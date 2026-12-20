@@ -354,7 +354,8 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 	}
 	if strings.HasPrefix(spec.path, "/api/browser-profiles") || spec.path == browserVaultPolicyPath {
 		cmd.Flags().String(workspaceFlagName, "", "Deprecated. Select the CompozyOS profile instead.")
-		cmd.Flags().Lookup(workspaceFlagName).Deprecated = "omit --workspace. Browser data belongs to the CompozyOS profile. Remove this flag before v0.8.15."
+		cmd.Flags().Lookup(workspaceFlagName).Deprecated = "omit --workspace. Browser data belongs to the " +
+			"CompozyOS profile. Remove this flag before v0.8.15."
 	}
 	if spec.op == browserArtifactOp || spec.op == browserJournalExportOp || spec.op == browserDownloadOp {
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")

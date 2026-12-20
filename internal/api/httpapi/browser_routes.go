@@ -3,6 +3,7 @@ package httpapi
 import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/gin-gonic/gin"
 )
 
 func WithBrowser(service core.BrowserService) Option { return func(s *Server) { s.browser = service } }
@@ -87,6 +88,10 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 		handlers.BrowserOperation("download-dismiss"),
 	)
 
+	registerProfileBrowserRoutes(r, admin, handlers)
+}
+
+func registerProfileBrowserRoutes(r, admin gin.IRouter, handlers *Handlers) {
 	r.GET("/browsers", handlers.BrowserOperation("all-list"))
 	r.GET("/browser-profiles", handlers.BrowserOperation("profiles"))
 	admin.POST("/browser-profiles", handlers.BrowserOperation("profile-create"))

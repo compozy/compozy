@@ -160,7 +160,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 				browser: &browserRuntime{}, sessions: sessions, logger: slog.New(slog.DiscardHandler),
 				signInDeferred: []func(context.Context) error{func(context.Context) error { return nil }},
 			}
-			m := browser.NewService(browser.ServiceConfig{
+			m := browser.NewService(&browser.ServiceConfig{
 				Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
 				Login: browser.LoginConfig{
 					Waker:     browserLoginBridge{state},

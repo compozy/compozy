@@ -125,7 +125,7 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				return err
 			}
 			req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
-			return t.checkNavigation(ctx, m.cfg, req)
+			return t.checkNavigation(ctx, &m.cfg, req)
 		},
 		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
 			m.mu.Lock()

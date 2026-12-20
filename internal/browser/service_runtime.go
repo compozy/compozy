@@ -416,10 +416,23 @@ func (t *liveTab) driverStopped() bool {
 }
 
 func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), error) {
+	release, err := m.holdLastCheckpoint(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.markClosed(ctx, t.owner, t.id); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// Workspace removal can retire the last driver after the workspace store has gone.
+func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), error) {
 	s := m.cfg.Runtime.state
 	l := t.lease
 	if l == nil || s.cookies.Cipher == nil || m.cfg.Runtime.Purges == nil {
-		return func() {}, m.markClosed(ctx, t.owner, t.id)
+		return func() {}, nil
 	}
 	// Serialize the final snapshot and lease release with the next first tab.
 	release, err := s.beginOpen(ctx, l.key)
@@ -435,9 +448,6 @@ func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), erro
 		}
 	}
 	l.mu.Unlock()
-	if err == nil {
-		err = m.markClosed(ctx, t.owner, t.id)
-	}
 	if err != nil {
 		release()
 		return nil, err

@@ -84,6 +84,10 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 		handlers.BrowserOperation("download-dismiss"),
 	)
 
+	registerProfileBrowserRoutes(api, handlers)
+}
+
+func registerProfileBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/browsers", handlers.BrowserOperation("all-list"))
 	api.GET("/browser-profiles", handlers.BrowserOperation("profiles"))
 	api.POST("/browser-profiles", handlers.BrowserOperation("profile-create"))

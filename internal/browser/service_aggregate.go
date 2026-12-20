@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -18,17 +19,9 @@ func (m *Manager) aggregate(ctx context.Context, a Actor, op string, raw []byte)
 	if err := m.authorizeProfile(ctx, a); err != nil {
 		return nil, err
 	}
-	owners, err := m.cfg.Runtime.WorkspaceIDs(ctx)
+	actors, err := m.aggregateOwners(ctx, a)
 	if err != nil {
 		return nil, err
-	}
-	slices.Sort(owners)
-	actors := make([]Actor, 0, len(owners))
-	for _, id := range slices.Compact(owners) {
-		a.WorkspaceID = id
-		if m.authorize(ctx, a) == nil {
-			actors = append(actors, a)
-		}
 	}
 	switch op {
 	case "all-list":
@@ -71,6 +64,32 @@ func (m *Manager) aggregate(ctx context.Context, a Actor, op string, raw []byte)
 	return m.aggregateJournal(ctx, a.ProfileID, actors, req)
 }
 
+func (m *Manager) aggregateOwners(ctx context.Context, a Actor) ([]Actor, error) {
+	owners, err := m.cfg.Runtime.WorkspaceIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(owners)
+	actors := make([]Actor, 0, len(owners))
+	for _, id := range slices.Compact(owners) {
+		a.WorkspaceID = id
+		if err := m.authorize(ctx, a); err != nil {
+			if e, ok := errors.AsType[*Error](err); ok {
+				switch e.Code {
+				case ErrorCodeDisabled,
+					ErrorCodePermissionDenied,
+					ErrorCodeWorkspaceAccessDenied,
+					ErrorCodeRemoteScopeDenied:
+					continue
+				}
+			}
+			return nil, err
+		}
+		actors = append(actors, a)
+	}
+	return actors, ctx.Err()
+}
+
 func serverPage(profile string, rows []DevServerInfo, r ListRequest) (map[string]any, error) {
 	type position struct{ Profile, Owner, Session, URL string }
 	key := func(row DevServerInfo) position { return position{profile, row.WorkspaceID, row.SessionID, row.URL} }
@@ -105,7 +124,7 @@ func serverPage(profile string, rows []DevServerInfo, r ListRequest) (map[string
 		}
 		next = base64.RawURLEncoding.EncodeToString(raw)
 	}
-	return map[string]any{"servers": rows, "total": total, "next_cursor": next}, nil
+	return map[string]any{opServers: rows, "total": total, "next_cursor": next}, nil
 }
 
 func (m *Manager) aggregateTabs(ctx context.Context, owners []Actor, r ListRequest) (TabPage, error) {

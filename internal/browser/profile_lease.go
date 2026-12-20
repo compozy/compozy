@@ -126,7 +126,7 @@ func (l *ProfileLease) SwitchRuntime(
 	if req.Runtime == l.runtime {
 		return SwitchRuntimeResult{Runtime: l.runtime}, nil
 	}
-	if len(l.tabs) > 1 && req.Scope != "profile" {
+	if len(l.tabs) > 1 && req.Scope != switchProfileScope {
 		return result, l.conflict()
 	}
 	tabs := slices.Sorted(maps.Keys(l.tabs))

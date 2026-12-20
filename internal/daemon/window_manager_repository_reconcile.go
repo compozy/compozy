@@ -162,9 +162,14 @@ func (r *windowManagerRepository) reconcileBrowserWindows(
 	if r.browserTabs == nil || (workspaceID != windowmanager.GlobalDesktopWorkspaceID && !hasBrowserWindow(snapshot)) {
 		return snapshot, false, nil
 	}
+	_, live := r.liveBrowserLayouts.Load(workspaceID)
 	var readErr error
 	byWorkspace := make(map[windowmanager.WorkspaceID]map[string]bool)
 	keep := func(route windowmanager.RouteIntent, id string) bool {
+		// An explicit tab link may still be resolving its owner or attaching its guest.
+		if live {
+			return true
+		}
 		ws := browserWindowWorkspace(workspaceID, route)
 		if ws == "" || readErr != nil {
 			return true

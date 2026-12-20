@@ -11,7 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
-func (t *liveTab) checkNavigation(ctx context.Context, cfg ServiceConfig, req NavigationRequest) error {
+func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
 	req.TabID = t.id
 	req.Actor = t.owner
 	// The desktop relay can request a guard before the tab has a controller.

@@ -151,20 +151,32 @@ func browserProfileReplacement(c *gin.Context, op string) string {
 	}
 }
 
+func validateBrowserTicket(ctx context.Context, raw []byte) error {
+	var ticket browser.TicketRequest
+	if err := json.Unmarshal(raw, &ticket); err != nil {
+		return browserDenied(browser.ErrorCodeInvalidRequest)
+	}
+	principal, remote := remotehost.PrincipalFromContext(ctx)
+	if remote && ticket.Mode == browser.AttachOperate && !principal.Scopes[remoteproto.ScopeBrowserW] {
+		return browserDenied(browser.ErrorCodeRemoteScopeDenied)
+	}
+	return nil
+}
+
 func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if h.Browser == nil {
 			browserError(c, browserDenied(browser.ErrorCodeDisabled))
 			return
 		}
-		if strings.HasPrefix(op, "all-") && c.Query("all_workspaces") != "true" {
+		if strings.HasPrefix(op, "all-") && c.Query("all_workspaces") != trueValue {
 			browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
 			return
 		}
 		if c.Param("workspace_id") != "" && browser.ProfileOperation(op) {
 			// Remove the workspace aliases in v0.8.15.
 			replacement := browserProfileReplacement(c, op)
-			c.Header("Deprecation", "true")
+			c.Header("Deprecation", trueValue)
 			c.Header("Warning", `299 CompozyOS "Use `+replacement+` without a workspace before v0.8.15."`)
 		}
 		actor, err := h.browserActor(c, op)
@@ -193,16 +205,8 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			return
 		}
 		if op == "attach-ticket" {
-			var ticket browser.TicketRequest
-			if err := json.Unmarshal(raw, &ticket); err != nil {
-				browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
-				return
-			}
-			if principal, remote := remotehost.PrincipalFromContext(
-				ctx,
-			); remote && ticket.Mode == browser.AttachOperate &&
-				!principal.Scopes[remoteproto.ScopeBrowserW] {
-				browserError(c, browserDenied(browser.ErrorCodeRemoteScopeDenied))
+			if err := validateBrowserTicket(ctx, raw); err != nil {
+				browserError(c, err)
 				return
 			}
 		}

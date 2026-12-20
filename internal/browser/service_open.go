@@ -231,7 +231,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	}
 	t.logs = NewLogBuffers(t.id, t.values)
 	t.media.manager = m
-	if err := t.start(ctx, m.cfg); err != nil {
+	if err := t.start(ctx, &m.cfg); err != nil {
 		return err
 	}
 	if err := t.initializeDisplay(ctx, r.Viewport, r.colorScheme); err != nil {

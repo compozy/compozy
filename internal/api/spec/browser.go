@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	browserListID        = "browserList"
 	browserWorkspacePath = "/api/workspaces/{workspace_id}"
 	browserTabsPath      = browserWorkspacePath + "/browsers"
 	browserTabPath       = browserTabsPath + "/{tab_id}"
@@ -75,7 +76,7 @@ func browserOperations() []OperationSpec {
 			spec.OperationID += "ForProfile"
 		}
 		switch entry.id {
-		case "browserList", "browserServers", browserJournalListID, browserFacetsID:
+		case browserListID, "browserServers", browserJournalListID, browserFacetsID:
 			all := spec
 			all.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
 			all.OperationID += "All"
@@ -83,7 +84,7 @@ func browserOperations() []OperationSpec {
 			all.AppAccess = AppAccessDenied
 			parameterSource := entry.id
 			if entry.id == "browserServers" {
-				parameterSource = "browserList"
+				parameterSource = browserListID
 			}
 			all.Parameters = append(browserParameters(all.Path, parameterSource),
 				boolQueryParam("all_workspaces", "Set to true for All Projects"))
@@ -109,7 +110,7 @@ func browserTabRoutes() []browserRoute {
 			AppAccessAllowed, contract.BrowserOpenRequest{}, contract.BrowserTabSnapshot{},
 		},
 		{
-			httpMethodGet, browserTabsPath, "browserList", "Browser list",
+			httpMethodGet, browserTabsPath, browserListID, "Browser list",
 			AppAccessAllowed, nil, contract.BrowserTabPage{},
 		},
 		{
@@ -383,7 +384,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			queryParam("ticket", "Single-use browser ticket", true),
 			boolQueryParam("paused", "Start the stream without frames until the viewer resumes it"),
 		)
-	case "browserList":
+	case browserListID:
 		params = append(
 			params,
 			limit,

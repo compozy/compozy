@@ -19,7 +19,7 @@ const (
 )
 
 func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) error {
-	cfg := m.cfg.Runtime
+	cfg := &m.cfg.Runtime
 	s := cfg.state
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -62,7 +62,7 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 }
 
 func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenRequest) (RuntimeKind, bool, error) {
-	cfg := m.cfg.Runtime
+	cfg := &m.cfg.Runtime
 	kind := r.Runtime
 	if kind == "" {
 		kind = cfg.Default
@@ -97,7 +97,7 @@ func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenReques
 	return kind, desktop, nil
 }
 
-func (cfg RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenRequest) (ProfileRecord, error) {
+func (cfg *RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenRequest) (ProfileRecord, error) {
 	if cfg.Purges == nil && !t.profile.Ephemeral {
 		// Standalone headless services have no desktop partitions.
 		if cfg.Desktop != nil || r.BrowserProfile != profileDefault {
@@ -146,18 +146,8 @@ func (m *Manager) openProfilePage(
 		_, _, ids := l.State()
 		first = len(ids) == 1
 	}
-	// An auto restore can inherit a desktop lease even when the viewer requested no desktop.
-	if remote := m.cfg.Runtime.Remote; kind == RuntimeDesktop && t.restore != nil && remote != nil && remote(ctx) {
-		return denied()
-	}
-	if auto && !first {
-		t.info.RuntimeReason = runtimeLeased
-		if t.restore != nil && t.requestedRuntime != RuntimeAuto && t.requestedRuntime != kind {
-			if err := m.storeTabRuntime(ctx, t.owner, t.id, p.BrowserProfile, string(kind)); err != nil {
-				return err
-			}
-			t.requestedRuntime = kind
-		}
+	if err := m.reconcileRuntimeChoice(ctx, t, kind, auto && !first); err != nil {
+		return err
 	}
 	if err := m.launchPage(ctx, t, p, kind); err != nil {
 		return err
@@ -168,8 +158,25 @@ func (m *Manager) openProfilePage(
 	return nil
 }
 
+func (m *Manager) reconcileRuntimeChoice(ctx context.Context, t *liveTab, kind RuntimeKind, leased bool) error {
+	// An auto restore can inherit a desktop lease even when the viewer requested no desktop.
+	if remote := m.cfg.Runtime.Remote; kind == RuntimeDesktop && t.restore != nil && remote != nil && remote(ctx) {
+		return denied()
+	}
+	if leased {
+		t.info.RuntimeReason = runtimeLeased
+		if t.restore != nil && t.requestedRuntime != RuntimeAuto && t.requestedRuntime != kind {
+			if err := m.storeTabRuntime(ctx, t.owner, t.id, t.profile.BrowserProfile, string(kind)); err != nil {
+				return err
+			}
+			t.requestedRuntime = kind
+		}
+	}
+	return nil
+}
+
 func (m *Manager) restoreProfileCookies(ctx context.Context, t *liveTab, p ProfileRecord) error {
-	cfg := m.cfg.Runtime
+	cfg := &m.cfg.Runtime
 	s := cfg.state
 	if cfg.Cipher != nil && cfg.Purges != nil {
 		row, err := s.store.checkpoint(ctx, p.ProcessKey)
@@ -197,7 +204,7 @@ func (m *Manager) restoreProfileCookies(ctx context.Context, t *liveTab, p Profi
 	return nil
 }
 
-func (cfg RuntimeConfig) desktopChoice(ctx context.Context, t *liveTab, reveal, restored bool) (bool, string) {
+func (cfg *RuntimeConfig) desktopChoice(ctx context.Context, t *liveTab, reveal, restored bool) (bool, string) {
 	if cfg.Remote != nil && cfg.Remote(ctx) {
 		return false, runtimeRemote
 	}
@@ -219,7 +226,7 @@ func (cfg RuntimeConfig) desktopChoice(ctx context.Context, t *liveTab, reveal, 
 
 // The relay authenticates the operator and keeps its transport ID separate.
 // Only local viewer requests can use this binding.
-func (cfg RuntimeConfig) desktopOperator(a Actor) bool {
+func (cfg *RuntimeConfig) desktopOperator(a Actor) bool {
 	return a.Kind == ActorHuman && a.IsOperator && a.ID != "" && cfg.Desktop != nil &&
 		cfg.Desktop.Connected(a.ProfileID, a.ID)
 }

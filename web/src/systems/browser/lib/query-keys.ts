@@ -12,6 +12,8 @@ const profileRoot = (scope: BrowserProfileScope) =>
   computerQueryKey(scope.computerId, "browser", scope.profile ?? "");
 const root = (scope: BrowserScope) =>
   [...profileRoot(scope), "workspace", scope.workspaceId] as const;
+const tabs = (scope: BrowserScope) => [...root(scope), "tabs"] as const;
+
 export const browserKeys = {
   profile: profileRoot,
   all: root,
@@ -24,7 +26,8 @@ export const browserKeys = {
     [...root(s), "thumbnail", id, width] as const,
   artifact: (s: BrowserScope, id: string) => [...root(s), "artifact", id] as const,
   engine: (s: BrowserProfileScope) => [...profileRoot(s), "engine"] as const,
-  tabs: (s: BrowserScope) => [...root(s), "tabs"] as const,
+  tabs,
+  counts: (s: BrowserScope) => [...tabs(s), "counts"] as const,
   tab: (s: BrowserScope, id: string) => [...root(s), "tab", id] as const,
   profiles: (s: BrowserProfileScope) => [...profileRoot(s), "profiles"] as const,
   clearPreview: (s: BrowserProfileScope, id: string) =>

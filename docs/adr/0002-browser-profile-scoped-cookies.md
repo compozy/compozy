@@ -8,10 +8,12 @@ This exception to SD-013 covers the browser data listed below for upgrades from 
 One computer and one CompozyOS profile define the catalog, recent addresses and Vault origin rules.
 Within that catalog, each persistent browser profile has one cookie jar and one active runtime lease.
 Agents in any project can use that account. A workspace no longer isolates a signed-in account.
+Workspace-scoped app tokens with Browser access use shared profiles on authorized tabs but cannot administer profiles or read the aggregate Journal.
 Use separate CompozyOS profiles for separate trust boundaries. Incognito tabs use independent temporary storage.
 
 ## Migration notes
 
+Migration `00263_schema.sql` is forward-only under CompozyOS policy, so back up `$COMPOZY_HOME` before upgrading for point-in-time rollback.
 Migration `00263` merges Vault origins for each CompozyOS profile and secret reference.
 It removes duplicates, sorts the origins and retains the earliest creation time and latest update time.
 This union widens access. A previously project-specific origin can receive the same secret from another project or User.

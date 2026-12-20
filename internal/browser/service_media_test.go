@@ -243,7 +243,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		tab.profile.Ephemeral = true
 		tab.media.life = life
 		tab.cancel = stop
-		requireOK(t, tab.handle(life, ServiceConfig{}, CDPEvent{Method: cdpFetchRequestPaused, Params: []byte(
+		requireOK(t, tab.handle(life, &ServiceConfig{}, CDPEvent{Method: cdpFetchRequestPaused, Params: []byte(
 			`{"requestId":"file","resourceType":"Document","responseStatusCode":200,` +
 				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment"}]}`,
 		)}))
@@ -252,7 +252,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		requireOK(t, tab.handle(life, ServiceConfig{}, CDPEvent{
+		requireOK(t, tab.handle(life, &ServiceConfig{}, CDPEvent{
 			Method: "Page.javascriptDialogOpening", Params: []byte(`{"type":"alert","message":"Ready"}`),
 		}))
 		if tab.snapshot().PendingDialog == nil || ctx.Err() != nil {
@@ -279,7 +279,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 			}
 		}
 		m := NewService(
-			ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
+			&ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
 		)
 		defer func() { requireOK(t, m.Shutdown(ctx)) }()
 		a := Actor{Kind: ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile", IsOperator: true}
@@ -289,7 +289,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		requireOK(t, err)
 		event := func(method, params string) {
 			t.Helper()
-			requireOK(t, live.handle(ctx, m.cfg, CDPEvent{Method: method, Params: json.RawMessage(params)}))
+			requireOK(t, live.handle(ctx, &m.cfg, CDPEvent{Method: method, Params: json.RawMessage(params)}))
 		}
 		page.body = "%PDF-1.4"
 		event(
@@ -406,7 +406,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			m := NewService(
-				ServiceConfig{
+				&ServiceConfig{
 					OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return new(mediaPage), nil },
 				},
 			)

@@ -33,6 +33,7 @@ const harness = vi.hoisted(() => ({
   navigate: vi.fn(),
   filters: {} as Record<string, string>,
   hasProject: true,
+  directProject: false,
   allProjects: false,
   aggregate: false,
   renderTab: false,
@@ -61,13 +62,19 @@ vi.mock("@/systems/browser/components/electron-browser-host", () => ({
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
   useWindowDataWorkspace: () => {
+    if (harness.directProject) return windowDataScope("ws_a", undefined);
     if (harness.allProjects) return windowDataScope("global", harness.filters.workspace);
     return harness.hasProject ? { kind: "project", workspaceId: "ws_a" } : null;
   },
-  useWindowBindingSearch: () => (harness.allProjects ? harness.filters : { workspace: "ws_a" }),
+  useWindowBindingSearch: () =>
+    harness.allProjects || harness.directProject ? harness.filters : { workspace: "ws_a" },
   useActiveWorkspace: () => ({
     focus: { kind: "user" },
-    dataScope: harness.allProjects ? { kind: "all" } : undefined,
+    dataScope: harness.allProjects
+      ? { kind: "all" }
+      : harness.directProject
+        ? windowDataScope("ws_a", undefined)
+        : undefined,
     pending: false,
     workspaces: [{ id: "ws_a", name: "Checkout" }],
     setActiveWorkspaceId: harness.choose,
@@ -164,6 +171,7 @@ function mount(
 
 afterEach(() => {
   harness.hasProject = true;
+  harness.directProject = false;
   harness.allProjects = false;
   harness.aggregate = false;
   harness.renderTab = false;
@@ -354,6 +362,37 @@ describe("Browser window", () => {
     await props.onReveal?.();
     expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
     expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("keeps a direct project tab mounted when the first tab list is empty", async () => {
+    harness.directProject = true;
+    harness.renderTab = true;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const list = vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+    const get = vi.spyOn(browserApi, "get").mockResolvedValue(page);
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    const props = mount("/browser/" + page.tab_id, client);
+    expect(props).toMatchObject({ ...scope, mode: "tab", tabId: page.tab_id });
+    await waitFor(() =>
+      expect(client.getQueryData(browserKeys.tab(scope, page.tab_id))).toEqual(page)
+    );
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining(scope),
+      expect.anything(),
+      expect.any(AbortSignal)
+    );
+    expect(get).toHaveBeenCalledWith(
+      expect.objectContaining(scope),
+      page.tab_id,
+      expect.any(AbortSignal)
+    );
+    expect(harness.app.mock.calls.at(-1)?.[0]).toMatchObject({
+      ...scope,
+      mode: "tab",
+      tabId: page.tab_id,
+    });
+    expect(harness.close).not.toHaveBeenCalled();
+    expect(harness.navigate).not.toHaveBeenCalled();
   });
 
   it("keeps All Projects Start and Journal unbound and routes tabs to their owners", () => {

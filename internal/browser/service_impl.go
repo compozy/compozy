@@ -95,7 +95,8 @@ type liveTab struct {
 
 var _ Service = (*Manager)(nil)
 
-func NewService(cfg ServiceConfig) *Manager {
+func NewService(options *ServiceConfig) *Manager {
+	cfg := *options
 	if cfg.MaxTabs <= 0 {
 		cfg.MaxTabs = 32
 	}
@@ -228,24 +229,8 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	if m.removing[a.WorkspaceID] != "" {
 		return TabPage{}, denied()
 	}
-	var ids []string
-	for id, t := range m.tabs {
-		if t.ready && t.same(a) {
-			ids = append(ids, id)
-		}
-	}
-	for id, d := range m.dormant {
-		if t := m.tabs[id]; (t == nil || t.opening) && d.listed(a) {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	page := TabPage{Tabs: []TabSnapshot{}, Total: len(ids)}
-	for _, id := range ids {
-		if t := m.tabs[id]; t != nil && t.ready && t.control.Observe().LoginReqID != "" {
-			page.PendingLogins++
-		}
-	}
+	ids, logins := m.listedTabsLocked(a)
+	page := TabPage{Tabs: []TabSnapshot{}, Total: len(ids), PendingLogins: logins}
 	if r.Cursor != "" {
 		ids = ids[sort.Search(len(ids), func(i int) bool { return ids[i] > r.Cursor }):]
 	}
@@ -263,6 +248,28 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 		page.NextCursor = ids[r.Limit-1]
 	}
 	return page, nil
+}
+
+func (m *Manager) listedTabsLocked(a Actor) ([]string, int) {
+	var ids []string
+	for id, t := range m.tabs {
+		if t.ready && t.same(a) {
+			ids = append(ids, id)
+		}
+	}
+	for id, d := range m.dormant {
+		if t := m.tabs[id]; (t == nil || t.opening) && d.listed(a) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	var logins int
+	for _, id := range ids {
+		if t := m.tabs[id]; t != nil && t.ready && t.control.Observe().LoginReqID != "" {
+			logins++
+		}
+	}
+	return ids, logins
 }
 
 func (t *liveTab) stop(ctx context.Context) error {
@@ -373,7 +380,7 @@ func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, 
 	return m.retireMatching(ctx, match, reason)
 }
 
-func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (RemovalHandle, error) {
+func (m *Manager) PrepareWorkspaceRemoval(_ context.Context, ws string) (RemovalHandle, error) {
 	gate := &m.cfg.Runtime.state.gate
 	gate.Lock()
 	defer gate.Unlock()

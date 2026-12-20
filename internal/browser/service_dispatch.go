@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	opServers         = "servers"
 	opGet             = "get"
 	opSnapshot        = "snapshot"
 	opLogs            = "logs"
@@ -132,7 +133,7 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return m.manageDownloads(ctx, a, id, op, raw)
 	case opJournalList, opJournalExport, opJournalFacets, opRecentVisits:
 		return m.executeJournal(ctx, a, op, id, raw)
-	case "servers":
+	case opServers:
 		servers, err := m.ListDevServers(ctx, a)
 		return struct {
 			Servers []DevServerInfo `json:"servers"`
@@ -333,7 +334,7 @@ func AllowsApp(op string) bool {
 		opWait,
 		opLogs,
 		opProfiles,
-		"servers",
+		opServers,
 		"uploads",
 		mediaDownload,
 		"pdf",

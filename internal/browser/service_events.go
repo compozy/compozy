@@ -28,14 +28,14 @@ type pageEvent struct {
 	}
 }
 
-func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
+func (t *liveTab) start(ctx context.Context, cfg *ServiceConfig) error {
 	if err := t.startWorkers(ctx, cfg); err != nil {
 		return err
 	}
 	return t.guard(ctx, "", targetPage)
 }
 
-func (t *liveTab) startWorkers(ctx context.Context, cfg ServiceConfig) error {
+func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	t.cancel = cancel
 	t.watchDone = life.Done()
@@ -88,7 +88,7 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}, nil)
 }
 
-func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) error {
+func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
 	case "Page.windowOpen":
 		if e.SessionID == "" {
@@ -145,7 +145,7 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 	return t.handlePageEvent(ctx, cfg, e, p)
 }
 
-func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPEvent, p pageEvent) error {
+func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	ctx, stop := context.WithTimeout(ctx, 32*time.Second)
 	defer stop()
@@ -190,7 +190,7 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 	return t.updatePageEvent(e, p)
 }
 
-func (t *liveTab) continueRequest(ctx context.Context, cfg ServiceConfig, sid string, p pageEvent) error {
+func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid string, p pageEvent) error {
 	req := NavigationRequest{
 		URL:          p.Request.URL,
 		ResourceType: p.ResourceType,

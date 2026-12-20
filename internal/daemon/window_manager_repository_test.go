@@ -371,6 +371,45 @@ func daemonTestTab(id windowmanager.WindowID) windowmanager.Tab {
 // Owning layer: daemon repository/clientstate SQLite; canonical suite: window_manager_repository_test.go.
 func TestWindowManagerRepositoryReconcile(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a new project tab through focus and reconcile it on a cold restore", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		empty := func(context.Context, string, windowmanager.WorkspaceID) (map[string]bool, error) {
+			return map[string]bool{}, nil
+		}
+		f.repository.browserTabs = empty
+		if _, err := f.repository.Load(ctx, ws); !errors.Is(err, windowmanager.ErrSnapshotNotFound) {
+			t.Fatalf("initial layout error = %v", err)
+		}
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		const id = "direct-browser"
+		tab := daemonTestTab(id)
+		s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+		s.Desktops[0].ActiveTabID = tab.ID
+		s.Windows[id] = windowmanager.Window{
+			ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+			Route: windowmanager.RouteIntent{Pathname: "/browser/brw_window", Search: windowmanager.RouteSearch{}},
+		}
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		live, err := f.repository.Load(ctx, ws)
+		if err != nil || live.Revision != s.Revision || live.Windows[id].ID != id {
+			t.Fatalf("fresh tab lost on reload, revision=%d, error=%v", live.Revision, err)
+		}
+		restarted, err := newWindowManagerRepository(f.engine, testWindowManagerProfileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		restarted.browserTabs = empty
+		cold, err := restarted.Load(ctx, ws)
+		if err != nil || len(cold.Windows) != 0 {
+			t.Fatalf("stale tab survived restart, windows=%v, error=%v", cold.Windows, err)
+		}
+	})
+
 	t.Run("Should restore global Browser windows only from their local workspace and profile", func(t *testing.T) {
 		t.Parallel()
 		f := newDaemonWindowManagerFixture(t)

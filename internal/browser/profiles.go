@@ -61,8 +61,9 @@ func (p ProfileRecord) Partition() string {
 
 func newProfile(a Actor, id, name string) ProfileRecord {
 	digest := sha256.Sum256([]byte(a.ProfileID + "\x00" + id))
+	key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: id}
 	return ProfileRecord{
-		ProcessKey:    ProcessKey{ProfileID: a.ProfileID, BrowserProfile: id},
+		ProcessKey:    key,
 		Name:          name,
 		PartitionHash: hex.EncodeToString(digest[:10]),
 		Generation:    1,

@@ -175,9 +175,15 @@ func (d *BrowserCatalog) RecordVisit(
 	generation int64,
 	v BrowserVisit,
 ) error {
-	return catalogError("save visit", sqlcgen.New(d.DB).
-		UpsertBrowserVisit(ctx, sqlcgen.UpsertBrowserVisitParams{ProfileID: profile, BrowserProfile: slug, ProfileGen: generation, Url: v.URL, Title: v.Title, VisitedAt: v.VisitedAt}),
-	)
+	params := sqlcgen.UpsertBrowserVisitParams{
+		ProfileID:      profile,
+		BrowserProfile: slug,
+		ProfileGen:     generation,
+		Url:            v.URL,
+		Title:          v.Title,
+		VisitedAt:      v.VisitedAt,
+	}
+	return catalogError("save visit", sqlcgen.New(d.DB).UpsertBrowserVisit(ctx, params))
 }
 
 func (d *BrowserCatalog) Visits(ctx context.Context, profile string) ([]BrowserVisit, error) {

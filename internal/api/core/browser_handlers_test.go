@@ -448,7 +448,7 @@ func probeJPEG(t *testing.T, width int) []byte {
 
 func newProbeTab(t *testing.T, page *probePage) (*browser.Manager, browser.Actor, string) {
 	t.Helper()
-	m := browser.NewService(browser.ServiceConfig{
+	m := browser.NewService(&browser.ServiceConfig{
 		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
 	})
 	t.Cleanup(func() {

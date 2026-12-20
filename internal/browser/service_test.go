@@ -1106,7 +1106,7 @@ func TestBrowserService(t *testing.T) {
 				manager: &Manager{cfg: ServiceConfig{Journal: j}}, ready: true, id: "tab",
 				owner: owner, driver: page, control: NewSessionControl(page),
 			}
-			tab.initMedia(ctx, tab.manager.cfg)
+			tab.initMedia(ctx, &tab.manager.cfg)
 			defer func() {
 				cancel()
 				tab.workers.Wait()
@@ -1473,7 +1473,7 @@ func TestBrowserService(t *testing.T) {
 		t.Parallel()
 		page := &servicePage{fail: "Network.enable"}
 		m := NewService(
-			ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
+			&ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
 		)
 		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
 		_, err := m.Open(t.Context(), actor, OpenRequest{URL: "https://example.com", Ephemeral: true})
@@ -1492,7 +1492,7 @@ func TestBrowserService(t *testing.T) {
 		ctx := t.Context()
 		page := &servicePage{}
 		m := NewService(
-			ServiceConfig{
+			&ServiceConfig{
 				MaxTabs:  1,
 				OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
 			},
@@ -1546,7 +1546,7 @@ func TestBrowserService(t *testing.T) {
 		ctx := t.Context()
 		page := &servicePage{}
 		m := NewService(
-			ServiceConfig{
+			&ServiceConfig{
 				IdleTimeout: time.Second,
 				OpenPage:    func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
 			},
@@ -1582,7 +1582,7 @@ func TestBrowserService(t *testing.T) {
 			t,
 			live.handle(
 				ctx,
-				m.cfg,
+				&m.cfg,
 				CDPEvent{
 					Method: "Network.responseReceived",
 					Params: []byte(`{"requestId":"r","response":{"status":503,"url":"https://example.org/private"}}`),
@@ -1629,7 +1629,7 @@ func TestBrowserService(t *testing.T) {
 			`{"requestId":"2","resourceType":"Document","redirectedRequestId":"1",` +
 				`"request":{"url":"https://example.org/"}}`,
 		} {
-			requireOK(t, tab.handle(t.Context(), cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
+			requireOK(t, tab.handle(t.Context(), &cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
 		}
 		methods := page.recordedMethods()
 		if len(calls) != 1 || !slices.Equal(methods, []string{"Fetch.failRequest", "Fetch.failRequest"}) {

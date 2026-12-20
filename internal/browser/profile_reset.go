@@ -15,7 +15,7 @@ import (
 )
 
 // ResetLegacyProfiles retires only the old storage identities. Remove in v0.8.15.
-func (cfg ServiceConfig) ResetLegacyProfiles(ctx context.Context, profile, storage string) error {
+func (cfg *ServiceConfig) ResetLegacyProfiles(ctx context.Context, profile, storage string) error {
 	catalog := cfg.Runtime.Catalog
 	done, err := catalog.ResetDone(ctx, profile, storage)
 	if err != nil || done {
@@ -69,7 +69,7 @@ func (cfg ServiceConfig) ResetLegacyProfiles(ctx context.Context, profile, stora
 }
 
 // RecoverHeadlessPurges runs before tab restoration and before the service accepts new opens.
-func (cfg ServiceConfig) RecoverHeadlessPurges(ctx context.Context) error {
+func (cfg *ServiceConfig) RecoverHeadlessPurges(ctx context.Context) error {
 	if cfg.Runtime.Catalog == nil {
 		return nil
 	}
@@ -86,7 +86,7 @@ func (cfg ServiceConfig) RecoverHeadlessPurges(ctx context.Context) error {
 	return err
 }
 
-func (cfg ServiceConfig) finishHeadlessPurge(ctx context.Context, profile, id string) error {
+func (cfg *ServiceConfig) finishHeadlessPurge(ctx context.Context, profile, id string) error {
 	if pool := cfg.Pool; pool != nil {
 		key := headless.Profile{ProfileID: profile, BrowserProfile: id}
 		if err := pool.CloseIdleProcess(key); err != nil {

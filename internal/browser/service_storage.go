@@ -175,6 +175,31 @@ func (m *Manager) discardRetiredTab(ctx context.Context, a Actor, id string) err
 	return m.markClosed(ctx, a, id)
 }
 
+func (m *Manager) reconcileTabProfile(ctx context.Context, a Actor, r *workspacedb.BrowserTab) (bool, error) {
+	profile, err := m.cfg.Runtime.Catalog.GetBrowserProfile(ctx, a.ProfileID, r.BrowserProfile)
+	if errors.Is(err, sql.ErrNoRows) {
+		pending := m.cfg.Runtime.ResetPending
+		if pending != nil && pending(a.ProfileID, WorkspaceStorageID(a.ProfileID, a.WorkspaceID)) {
+			return false, nil
+		}
+		return false, m.discardRetiredTab(ctx, a, r.ID)
+	}
+	if err == nil && profile.ClearedAt > 0 && r.CreatedAt <= profile.ClearedAt {
+		return false, m.discardRetiredTab(ctx, a, r.ID)
+	}
+	if err != nil {
+		return false, err
+	}
+	if profile.RequestedRuntime != "" && r.CreatedAt <= profile.RuntimeSwitchedAt &&
+		r.RequestedRuntime != profile.RequestedRuntime {
+		r.RequestedRuntime = profile.RequestedRuntime
+		if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 func (m *Manager) reconcileTab(
 	ctx context.Context,
 	a Actor,
@@ -183,26 +208,9 @@ func (m *Manager) reconcileTab(
 	liveRun func(string) (bool, error),
 ) error {
 	if m.cfg.Runtime.Catalog != nil {
-		profile, err := m.cfg.Runtime.Catalog.GetBrowserProfile(ctx, a.ProfileID, r.BrowserProfile)
-		if errors.Is(err, sql.ErrNoRows) {
-			pending := m.cfg.Runtime.ResetPending
-			if pending != nil && pending(a.ProfileID, WorkspaceStorageID(a.ProfileID, a.WorkspaceID)) {
-				return nil
-			}
-			return m.discardRetiredTab(ctx, a, r.ID)
-		}
-		if err == nil && profile.ClearedAt > 0 && r.CreatedAt <= profile.ClearedAt {
-			return m.discardRetiredTab(ctx, a, r.ID)
-		}
-		if err != nil {
+		keep, err := m.reconcileTabProfile(ctx, a, &r)
+		if err != nil || !keep {
 			return err
-		}
-		if profile.RequestedRuntime != "" && r.CreatedAt <= profile.RuntimeSwitchedAt &&
-			r.RequestedRuntime != profile.RequestedRuntime {
-			r.RequestedRuntime = profile.RequestedRuntime
-			if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime); err != nil {
-				return err
-			}
 		}
 	}
 	tracked := (r.Autonomous || r.Background) && r.OwnerLoopRunID != ""

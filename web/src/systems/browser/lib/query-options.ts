@@ -76,6 +76,14 @@ export const browserQueries = {
       queryFn: ({ signal }) => api.status(scope, signal),
       refetchInterval: query => (query.state.data?.engine.state === "installing" ? 1200 : false),
     }),
+  counts: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.counts(scope),
+      queryFn: ({ signal }) => api.list(scope, { limit: 1 }, signal),
+      refetchInterval: recoveryInterval,
+      retry: false,
+      enabled: active(scope),
+    }),
   tabs: (scope: BrowserScope) =>
     infiniteQueryOptions({
       queryKey: keys.tabs(scope),

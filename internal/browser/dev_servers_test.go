@@ -30,7 +30,7 @@ func TestListWorkspaceDevServers(t *testing.T) {
 				DevServerInfo{WorkspaceID: owner, SessionID: "s", URL: "http://localhost:5173"},
 			)
 		}
-		manager := NewService(ServiceConfig{Processes: processes, Runtime: RuntimeConfig{
+		manager := NewService(&ServiceConfig{Processes: processes, Runtime: RuntimeConfig{
 			WorkspaceIDs: func(context.Context) ([]string, error) { return []string{"ws_b", userWorkspace, "ws_a"}, nil },
 		}})
 		t.Cleanup(func() { requireOK(t, manager.Shutdown(context.WithoutCancel(ctx))) })
@@ -114,11 +114,50 @@ func (j unavailableOwnerJournal) Facets(_ context.Context, a Actor, _ JournalLis
 
 func TestBrowserAggregateJournal(t *testing.T) {
 	t.Parallel()
+	t.Run("Should stop aggregate reads on resolution failures and omit only denied owners", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		unavailable := errors.New("project resolution interrupted")
+		resolutionErr := unavailable
+		manager := NewService(&ServiceConfig{
+			Runtime: RuntimeConfig{
+				WorkspaceIDs: func(context.Context) ([]string, error) {
+					return []string{userWorkspace, "ws_a", "ws_b"}, nil
+				},
+			},
+			Authorize: func(_ context.Context, actor Actor) error {
+				switch actor.WorkspaceID {
+				case "ws_a":
+					return browserDisabled()
+				case "ws_b":
+					return resolutionErr
+				default:
+					return nil
+				}
+			},
+		})
+		t.Cleanup(func() { requireOK(t, manager.Shutdown(context.WithoutCancel(ctx))) })
+		a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p"}
+		for _, op := range []string{"all-list", "all-servers", "all-journal-list", "all-journal-facets"} {
+			t.Run("Should fail "+op+" before pagination", func(t *testing.T) {
+				got, err := manager.Execute(ctx, a, op, "", nil)
+				if !errors.Is(err, unavailable) || got != nil {
+					t.Fatalf("result=%v, error=%v", got, err)
+				}
+			})
+		}
+		resolutionErr = denied()
+		owners, err := manager.aggregateOwners(ctx, a)
+		requireOK(t, err)
+		if len(owners) != 1 || owners[0].WorkspaceID != userWorkspace {
+			t.Fatalf("unexpected owners: %v", owners)
+		}
+	})
 	t.Run("Should return no partial page or facets if an authorized project fails", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		unavailable := errors.New("journal unavailable")
-		m := NewService(ServiceConfig{Journal: unavailableOwnerJournal{err: unavailable}})
+		m := NewService(&ServiceConfig{Journal: unavailableOwnerJournal{err: unavailable}})
 		t.Cleanup(func() { requireOK(t, m.Shutdown(context.WithoutCancel(ctx))) })
 		a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p", WorkspaceID: "ws_a"}
 		b := a

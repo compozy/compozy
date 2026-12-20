@@ -1236,7 +1236,7 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		}
 	})
 
-	t.Run("Should delete all browser data owned by the removed CompozyOS profile", func(t *testing.T) {
+	t.Run("Should delete the browser catalog and preserve pending Chromium cleanup", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, database, _ := newTestManager(t)
@@ -1273,11 +1273,15 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
 			SELECT profile_id FROM browser_profiles UNION ALL SELECT profile_id FROM browser_recent_urls
 			UNION ALL SELECT profile_id FROM browser_profile_retirements UNION ALL SELECT profile_id FROM browser_profile_resets
-			UNION ALL SELECT profile_id FROM pending_headless_profile_purges UNION ALL SELECT profile_id FROM pending_desktop_partition_purges
+			UNION ALL SELECT profile_id FROM pending_desktop_partition_purges
 			UNION ALL SELECT profile_id FROM vault_browser_policies
 		) WHERE profile_id=?`, p.ID).Scan(&n)
 		if err != nil || n != 0 {
 			t.Fatalf("orphaned browser records=%d, error=%v", n, err)
+		}
+		const pending = `SELECT COUNT(*) FROM pending_headless_profile_purges WHERE profile_id=? AND id='retired'`
+		if err := db.QueryRowContext(ctx, pending, p.ID).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("pending Chromium cleanup=%d, error=%v", n, err)
 		}
 	})
 

@@ -15,7 +15,7 @@ func TestNativeBrowser(t *testing.T) {
 	t.Parallel()
 	t.Run("Should bind browser tools to the scoped service and preserve result fields", func(t *testing.T) {
 		t.Parallel()
-		m := browser.NewService(browser.ServiceConfig{})
+		m := browser.NewService(&browser.ServiceConfig{})
 		defer func() {
 			if err := m.Shutdown(t.Context()); err != nil {
 				t.Error(err)

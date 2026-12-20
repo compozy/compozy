@@ -51,7 +51,7 @@ func TestBrowserAccess(t *testing.T) {
 		browserCheck(t, jpeg.Encode(&frame, image.NewRGBA(image.Rect(0, 0, 20, 20)), nil))
 		p := &delayedBrowserPage{frame: base64.StdEncoding.EncodeToString(frame.Bytes())}
 		m := browser.NewService(
-			browser.ServiceConfig{
+			&browser.ServiceConfig{
 				OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil },
 			},
 		)
@@ -122,7 +122,7 @@ func TestBrowserAccess(t *testing.T) {
 	t.Run("Should share tabs, navigation, ownership and closure between HTTP and UDS", func(t *testing.T) {
 		t.Parallel()
 		m := browser.NewService(
-			browser.ServiceConfig{OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
+			&browser.ServiceConfig{OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
 				return new(delayedBrowserPage), nil
 			}},
 		)

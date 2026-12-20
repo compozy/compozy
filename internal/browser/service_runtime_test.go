@@ -151,7 +151,7 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 	requireOK(t, err)
 	t.Cleanup(func() { requireOK(t, global.Close(context.WithoutCancel(ctx))) })
 	purges.queue = &globaldb.BrowserPurges{DB: global.DB()}
-	m := NewService(ServiceConfig{
+	m := NewService(&ServiceConfig{
 		Runtime: RuntimeConfig{
 			Catalog:    &globaldb.BrowserCatalog{DB: global.DB()},
 			Purges:     purges,
@@ -394,9 +394,7 @@ func TestServiceRuntime(t *testing.T) {
 			VALUES(?,'https://example.test','Legacy',1)`, a.ProfileID)
 		requireOK(t, err)
 		retry := func() error { return m.cfg.ResetLegacyProfiles(ctx, a.ProfileID, a.WorkspaceID) }
-		if err := retry(); err == nil {
-			t.Fatal("accepted a corrupt partition hash")
-		}
+		requireCode(t, retry(), ErrorCodeInvalidRequest)
 		var retained int
 		requireOK(t, db.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM browser_profiles p
 			JOIN browser_recent_urls v USING (profile_id) WHERE p.profile_id=? AND p.cookie_sync_blob=x'ff'`, a.ProfileID).Scan(&retained))
@@ -1577,6 +1575,40 @@ func TestServiceRuntime(t *testing.T) {
 			j.requireTabClose(t, tab, ActorSystem, CloseProfileCleared)
 		}
 	})
+	t.Run("Should save the final shared checkpoint before removing a workspace", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.CheckpointTab(ctx, a, tab.TabID))
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		page := live.driver.(*runtimeTestPage)
+		page.cookies = []Cookie{{Name: "latest", Session: true}}
+		h, err := m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		m.cfg.Database = func(context.Context, string) (*workspacedb.DB, error) {
+			return nil, errors.New("workspace already removed")
+		}
+		page.exportErr = errors.New("temporary export failure")
+		if err := m.CommitWorkspaceRemoval(ctx, h); !errors.Is(err, page.exportErr) || page.isClosed() {
+			t.Fatalf("failed export closed the driver or lost its error: %v", err)
+		}
+		page.exportErr = nil
+		requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
+		if !page.isClosed() {
+			t.Fatal("workspace driver remained open")
+		}
+		key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: profileDefault}
+		row, err := m.cfg.Runtime.state.store.checkpoint(ctx, key)
+		requireOK(t, err)
+		cookies, err := m.cfg.Runtime.state.cookies.Open(key, 1, row.CookieSyncBlob)
+		requireOK(t, err)
+		if len(cookies) != 1 || cookies[0].Name != "latest" {
+			t.Fatal("workspace removal kept a stale checkpoint")
+		}
+	})
 	t.Run(
 		"Should scope profile deletion and preserve shared profiles on workspace removal",
 		func(t *testing.T) {
@@ -1632,7 +1664,7 @@ func TestServiceRuntime(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		desktop := &runtimeTestDesktop{}
-		m := NewService(ServiceConfig{Runtime: RuntimeConfig{Desktop: desktop, Purges: &profileFixture{}}})
+		m := NewService(&ServiceConfig{Runtime: RuntimeConfig{Desktop: desktop, Purges: &profileFixture{}}})
 		a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "alpha", IsOperator: true}
 		raw := []byte(`{"desktop_client_id":"client","product_wc_id":42}`)
 		v, err := m.executeRuntime(ctx, a, "relay-ticket", "", raw)

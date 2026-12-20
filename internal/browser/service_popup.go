@@ -361,7 +361,7 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	child.logs = NewLogBuffers(child.id, child.values)
 	child.media.manager = m
 	child.media.mainFrameID = p.target
-	if err := child.startWorkers(ctx, m.cfg); err != nil {
+	if err := child.startWorkers(ctx, &m.cfg); err != nil {
 		return err
 	}
 	if err := m.persist(ctx, child, saveNewTab); err != nil {

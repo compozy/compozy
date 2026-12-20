@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const switchProfileScope = "profile"
+
 type runtimeSwitch struct {
 	manager        *Manager
 	actor          Actor
@@ -30,7 +32,7 @@ func (m *Manager) SwitchRuntime(
 	if a.Kind != ActorHuman && a.Kind != ActorAgent {
 		return empty, denied()
 	}
-	if r.Scope != "" && r.Scope != "profile" && r.Scope != "tab" {
+	if r.Scope != "" && r.Scope != switchProfileScope && r.Scope != "tab" {
 		return empty, invalidAction()
 	}
 	s := m.cfg.Runtime.state
@@ -53,7 +55,7 @@ func (m *Manager) SwitchRuntime(
 	if err != nil {
 		return empty, err
 	}
-	op := &runtimeSwitch{manager: m, actor: a, profile: profile, whole: r.Scope == "profile"}
+	op := &runtimeSwitch{manager: m, actor: a, profile: profile, whole: r.Scope == switchProfileScope}
 	defer func() {
 		if op.source != nil {
 			m.cleanup.Done()
@@ -245,7 +247,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 				return err
 			}
 		}
-		if err := t.start(ctx, m.cfg); err != nil {
+		if err := t.start(ctx, &m.cfg); err != nil {
 			return err
 		}
 		if err := t.initializeDisplay(ctx, info.Viewport, info.ColorScheme); err != nil {
