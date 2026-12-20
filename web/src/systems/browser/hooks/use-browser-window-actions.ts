@@ -42,19 +42,32 @@ function blockerMessage(blocker: string) {
   }
 }
 
-export function useProfileActionScope(scope: BrowserScope, id: string, clear: boolean) {
+export function useProfileActionScope(
+  scope: BrowserScope & { tabId?: string },
+  id: string,
+  clear: boolean
+) {
   const pages = useBrowserTabs(scope, !clear);
   const preview = useQuery(browserQueries.clearPreview(scope, clear ? id : ""));
-  return clear ? clearPreviewScope(id, preview) : switchProfileScope(id, pages);
+  // Settings can clear an unused profile. A tab must count itself in its preview.
+  return clear
+    ? clearPreviewScope(id, preview, scope.tabId ? 1 : 0)
+    : switchProfileScope(id, pages);
 }
 
-function clearPreviewScope(id: string, preview: UseQueryResult<ClearPreview>) {
-  if (preview.isPending || preview.isFetching) return { count: 0 };
+function clearPreviewScope(id: string, preview: UseQueryResult<ClearPreview>, minimum: number) {
+  if (preview.isPending || preview.isFetching) return { count: undefined };
   const result = preview.data;
   const count = result?.affected_tabs;
-  if (preview.isError || result?.id !== id || !count || count < 1 || !Number.isSafeInteger(count))
+  if (
+    preview.isError ||
+    result?.id !== id ||
+    count == null ||
+    count < minimum ||
+    !Number.isSafeInteger(count)
+  )
     return {
-      count: 0,
+      count: undefined,
       error:
         "Could not verify the affected tabs. Update CompozyOS on this computer before you clear browser data.",
     };
@@ -62,11 +75,11 @@ function clearPreviewScope(id: string, preview: UseQueryResult<ClearPreview>) {
 }
 
 function switchProfileScope(id: string, pages: ReturnType<typeof useBrowserTabs>) {
-  if (pages.isPending || pages.isFetching) return { count: 0 };
+  if (pages.isPending || pages.isFetching) return { count: undefined };
   const count = pages.tabs.filter(page => page.browser_profile === id).length;
   if (pages.isError || pages.hasNextPage || !count)
     return {
-      count: 0,
+      count: undefined,
       error: "Could not verify the profile and its tabs. Close this dialog and try again.",
     };
   return { count };

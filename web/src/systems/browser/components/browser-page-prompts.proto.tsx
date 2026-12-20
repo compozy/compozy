@@ -40,7 +40,7 @@ function ProfilePreview({ state }: PreviewProps) {
   return (
     <BrowserProfileConfirm
       profile={fixtures.profile}
-      count={checking ? 0 : fixtures.count}
+      count={checking ? undefined : fixtures.count}
       clear={state === "clear"}
       desktop={state === "streamed"}
       pending={false}
