@@ -114,14 +114,20 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 				"CLI/API commands, and `tool_id` inputs.\n\n",
 		)
 		builder.WriteString(
-			"When the operator asks you to use subagents, delegate, spawn agents, or parallelize work, " +
-				"use `compozy__subagent_capabilities` to pick a target and `compozy__subagent_delegate` to delegate, " +
-				"or use CompozyOS child sessions (`compozy__session_create` or `compozy__session_spawn`) " +
-				"when workspace instructions call for them. Provider-native helpers run outside CompozyOS supervision " +
+			"When you delegate or parallelize work, choose the surface by what the work does. " +
+				"Delegate work that edits files, runs commands that change state, commits, pushes, or opens pull requests " +
+				"to a CompozyOS child session (`compozy__session_create` or `compozy__session_spawn`). " +
+				"Use subagents only for read-only work, such as research, code search, log analysis, or review. " +
+				"Subagents can run without CompozyOS tools such as `compozy__skill_view`, " +
+				"so they cannot load the skills that implementation work needs. " +
+				"This rule also applies when the operator asks for subagents in general terms. " +
+				"If policy refuses a child session, do the work in this session or ask the root session to spawn the child. " +
+				"For read-only delegation, use `compozy__subagent_capabilities` to pick a target and " +
+				"`compozy__subagent_delegate` to delegate. Provider-native helpers run outside CompozyOS supervision " +
 				"and lack its provider, model, and effort overrides, worktree isolation, and monitor wakes. " +
-				"Use provider-native delegation, such as Claude `Task`/`Agent` or Codex agent spawning, only if the " +
-				"operator explicitly asks for the provider's own tool or the CompozyOS subagent tools " +
-				"are withheld or unavailable.\n\n",
+				"Use provider-native delegation, such as Claude `Task`/`Agent` or Codex agent spawning, only for " +
+				"read-only work, and only if the operator explicitly asks for the provider's own tool or the CompozyOS " +
+				"subagent tools are withheld or unavailable.\n\n",
 		)
 		builder.WriteString(
 			"Never wait on external work from a shell or a provider-internal task, inside or outside your turn. " +

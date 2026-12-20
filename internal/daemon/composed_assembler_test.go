@@ -990,15 +990,17 @@ func TestComposedAssemblerRuntimeEnvelopeEndTurnGuidance(t *testing.T) {
 
 func TestComposedAssemblerRuntimeEnvelopeDelegationGuidance(t *testing.T) {
 	t.Parallel()
-	t.Run("Should route delegation through CompozyOS when native tools are available", func(t *testing.T) {
+	t.Run("Should route write work to child sessions and keep subagents read-only", func(t *testing.T) {
 		t.Parallel()
 		envelope := renderCompozyRuntimeEnvelope(session.StartupPromptContext{})
 		for _, want := range []string{
-			"asks you to use subagents, delegate, spawn agents, or parallelize work",
+			"commits, pushes, or opens pull requests " +
+				"to a CompozyOS child session (`compozy__session_create` or `compozy__session_spawn`)",
+			"Use subagents only for read-only work",
+			"also applies when the operator asks for subagents in general terms",
 			"`compozy__subagent_capabilities` to pick a target",
 			"`compozy__subagent_delegate` to delegate",
-			"(`compozy__session_create` or `compozy__session_spawn`) when workspace instructions call for them",
-			"only if the operator explicitly asks for the provider's own tool or " +
+			"only for read-only work, and only if the operator explicitly asks for the provider's own tool or " +
 				"the CompozyOS subagent tools are withheld or unavailable",
 		} {
 			if !strings.Contains(envelope, want) {
