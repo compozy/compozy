@@ -96,7 +96,8 @@ func (f browserMediaFixture) UploadForDocument(
 	generation uint64,
 	next func() (browser.UploadFile, error),
 ) (browser.ActResult, error) {
-	if generation != 7 {
+	// Like browser.Manager, verify the chooser and the document before reading the body.
+	if generation != 7 || chooser != "fc_test" {
 		return browser.ActResult{}, &browser.Error{Code: browser.ErrorCodeStaleRef}
 	}
 	return f.Upload(ctx, actor, tab, chooser, next)
