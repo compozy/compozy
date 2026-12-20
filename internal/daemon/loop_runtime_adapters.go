@@ -368,12 +368,11 @@ func collectLoopPromptResult(
 	if strings.TrimSpace(sessionID) == "" {
 		return looppkg.ActionPromptResult{}, errors.New("daemon: loop prompt session id is required")
 	}
-	// Loop prompts are daemon-initiated and yield to host CPU pressure at admission.
-	events, err := sessions.Prompt(
-		session.WithManagedRun(admission.WithBackgroundWork(ctx), string(req.Owner.LoopRunID)),
-		sessionID,
-		req.Message,
-	)
+	// A run-agent prompt can have a binding without a queued input owner.
+	if session.ManagedRunID(ctx) == "" && req.Owner.LoopRunID != "" {
+		ctx = session.WithManagedRun(ctx, string(req.Owner.LoopRunID))
+	}
+	events, err := sessions.Prompt(admission.WithBackgroundWork(ctx), sessionID, req.Message)
 	if err != nil {
 		return looppkg.ActionPromptResult{}, err
 	}

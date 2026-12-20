@@ -59,6 +59,12 @@ Integrated Browser · S10 · US-017 · IT-017
 37. List tabs as another agent and as a remote operator. Confirm both see only `/report` for the dormant tab.
 38. List tabs as the local operator. Confirm the full address appears. Make the page available and restore it.
 39. Confirm the request includes `id=42` and the address bar retains `#details`. Restart again and verify the full URL.
+   - Save a desktop tab without a window in a separate profile. Restart the daemon. Connect the desktop.
+   - Confirm the tab stays dormant. Disconnect the desktop. Open a remote headless tab in that profile.
+   - In another profile, open a headless window and an automatic window. Restart with the desktop connected.
+   - Restore the automatic window first. Verify both windows use headless. Repeat in reverse order.
+   - Use a legacy tab without a saved runtime. Set the default to headless and restart with the desktop connected.
+   - Confirm the dormant list shows `auto`. Open the tab and verify it uses headless.
 40. Open two tabs with `compozy browser open <url> --runtime headless --workspace <workspace>`. Record both IDs.
 41. Leave one tab without a window. View the other tab once. Keep its window in the saved layout.
 42. Restart the daemon before the idle timeout. List the tabs before you connect a viewer.
@@ -66,5 +72,9 @@ Integrated Browser · S10 · US-017 · IT-017
 44. Check another workspace and another profile. Neither list should include these IDs.
 45. Close the windowless tab from the list. Check for one `close` entry and the `closed_by_user` reason.
 46. Reopen the saved window. Verify its original tab ID, URL and title.
+47. Check the list and the restored tab. Both must show `headless` without `runtime_reason` or a desktop fallback banner.
+48. Restart again with the window visible. Request an attach ticket while the page loads. Check for HTTP 200.
+49. List tabs during the restore. Confirm the saved tab appears once. Leave its viewer connected beyond the idle timeout.
+50. Confirm the page still responds. Hide the window and disconnect all viewers. Verify the idle timeout closes the tab.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

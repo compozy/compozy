@@ -229,19 +229,17 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	); err != nil {
 		return err
 	}
+	if err := m.retireDormant(ctx, CloseProfileCleared, func(_ string, d dormantTab) bool {
+		return d.workspace == a.WorkspaceID && d.profile == a.ProfileID && d.request.BrowserProfile == id
+	}); err != nil {
+		return err
+	}
 	if err := m.removeRuntimeData(p); err != nil {
 		return err
 	}
 	if err := s.profiles.clear(ctx, a, id, remove); err != nil {
 		return err
 	}
-	m.mu.Lock()
-	for tab, d := range m.dormant {
-		if d.workspace == a.WorkspaceID && d.profile == a.ProfileID && d.request.BrowserProfile == id {
-			delete(m.dormant, tab)
-		}
-	}
-	m.mu.Unlock()
 	return m.dispatchPurges(ctx)
 }
 

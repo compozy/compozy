@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -147,6 +148,53 @@ func TestBrowserServiceLogin(t *testing.T) {
 		requireOK(t, err)
 		if record.DeliveryState != loginAcknowledged {
 			t.Fatal("The stopped session still requires a wake.")
+		}
+	})
+	t.Run("Should defer login delivery until session recovery and retry failed wakes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, f := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		r, err := m.RequestLogin(ctx, a, tab.TabID, LoginRequest{Reason: "Confirm sign-in"})
+		requireOK(t, err)
+
+		// A session can appear stopped before the daemon restores its owner.
+		f.wakeErr = ErrLoginSessionEnded
+		ready := false
+		restarted := NewService(ServiceConfig{
+			Database: m.cfg.Database,
+			Login:    LoginConfig{Waker: f, ClearAttention: f.FinishLogin, WakeReady: func() bool { return ready }},
+		})
+		defer func() { requireOK(t, restarted.Shutdown(ctx)) }()
+		requireOK(t, restarted.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{tab.TabID: true}, nil
+		}, nil))
+		requireOK(t, restarted.Sweep(ctx, time.Now()))
+		h := &restarted.cfg.Login.state.handoff
+		record, err := h.Get(ctx, a, tab.TabID, r.ID)
+		requireOK(t, err)
+		if record.Status != "interrupted" || record.DeliveryState != loginPending || f.attention {
+			t.Fatalf("Unexpected login receipt before session recovery: %+v", record)
+		}
+
+		ready = true
+		f.wakeErr = context.DeadlineExceeded
+		if err := restarted.Sweep(ctx, time.Now()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("The sweep did not report the wake failure: %v", err)
+		}
+		f.wakeErr = nil
+		requireOK(t, restarted.Sweep(ctx, time.Now()))
+		record, err = h.Get(ctx, a, tab.TabID, r.ID)
+		requireOK(t, err)
+		if record.DeliveryState != loginDelivered ||
+			f.messages["browser-login-"+r.ID] != "Browser login "+r.ID+" interrupted" {
+			t.Fatal("The session did not receive the interrupted login result.")
+		}
+		clear(f.messages)
+		requireOK(t, restarted.Sweep(ctx, time.Now()))
+		if len(f.messages) != 0 {
+			t.Fatal("The next sweep repeated the login wake.")
 		}
 	})
 	t.Run("Should interrupt pending logins and recover unacknowledged sessions", func(t *testing.T) {

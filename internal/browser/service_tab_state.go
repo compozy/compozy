@@ -28,11 +28,15 @@ func (m *Manager) rememberCloseLocked(a Actor, id string, reason CloseReason) {
 	})
 }
 
+func closedTabError(reason CloseReason) error {
+	return &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: reason}
+}
+
 func (m *Manager) missingLocked(a Actor, id string) error {
 	for _, entry := range slices.Backward(m.recentlyClosed) {
 		if entry.id == id && entry.workspace == a.WorkspaceID && entry.profile == a.ProfileID &&
 			time.Now().Before(entry.expires) {
-			return &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: entry.reason}
+			return closedTabError(entry.reason)
 		}
 	}
 	return missingTab()
@@ -85,7 +89,9 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		return TabSnapshot{}, err
 	}
 	remote := m.cfg.Runtime.Remote != nil && m.cfg.Runtime.Remote(ctx)
-	m.mu.Lock()
+	if err := m.lockIndexed(ctx, a); err != nil {
+		return TabSnapshot{}, err
+	}
 	if m.closed || m.removing[a.WorkspaceID] != "" {
 		m.mu.Unlock()
 		return TabSnapshot{}, missingTab()
@@ -156,20 +162,48 @@ func (m *Manager) Close(ctx context.Context, a Actor, id string) error {
 		m.mu.Unlock()
 		return denied()
 	}
-	return m.closeTabLocked(ctx, t, reason)
+	return m.closeTabAsLocked(ctx, t, a, reason)
+}
+
+func (t *liveTab) systemActor() Actor {
+	return Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: t.owner.WorkspaceID, ProfileID: t.owner.ProfileID}
 }
 
 func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) error {
+	return m.closeTabAs(ctx, t, t.systemActor(), reason)
+}
+
+func (m *Manager) closeTabAs(ctx context.Context, t *liveTab, a Actor, reason CloseReason) error {
 	m.mu.Lock()
 	if m.tabs[t.id] != t || !t.ready {
 		m.mu.Unlock()
 		return missingTab()
 	}
-	return m.closeTabLocked(ctx, t, reason)
+	return m.closeTabAsLocked(ctx, t, a, reason)
 }
 
-// The caller owns the current tab. closeTabLocked releases Manager.mu.
 func (m *Manager) closeTabLocked(ctx context.Context, t *liveTab, reason CloseReason) error {
+	return m.closeTabAsLocked(ctx, t, t.systemActor(), reason)
+}
+
+// Roll back a failed close only if the tab can still serve its owner.
+func (m *Manager) afterCheckpointFailure(t *liveTab, reason CloseReason) CloseReason {
+	switch reason {
+	case CloseLoopCanceled, CloseLoopEnded, CloseCrashed, CloseByPage, CloseBlocked:
+		return reason
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t.loopClose != "" {
+		return t.loopClose
+	}
+	t.ready = true
+	t.closing = false
+	return ""
+}
+
+// The caller owns the current tab. closeTabAsLocked releases Manager.mu.
+func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, reason CloseReason) error {
 	t.ready = false
 	t.closing = true
 	var children []*liveTab
@@ -183,17 +217,23 @@ func (m *Manager) closeTabLocked(ctx context.Context, t *liveTab, reason CloseRe
 	m.mu.Unlock()
 	var checkpointErr error
 	if reason != "" && !t.profile.Ephemeral {
+		started := time.Now()
 		release, err := m.prepareTabClose(ctx, t)
 		switch {
 		case err != nil:
-			if reason != CloseCrashed && reason != CloseByPage && reason != CloseBlocked {
-				m.mu.Lock()
-				t.ready = true
-				t.closing = false
-				m.mu.Unlock()
+			t.recordFailedClose(ctx, a, reason, started, err)
+			reason = m.afterCheckpointFailure(t, reason)
+			if reason == "" {
 				return err
 			}
 			checkpointErr = err
+			if reason == CloseLoopCanceled || reason == CloseLoopEnded {
+				// The export can exhaust the cleanup deadline. Keep the last saved cookies.
+				a = t.systemActor()
+				save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				checkpointErr = errors.Join(err, m.markClosed(save, t.owner, t.id))
+				cancel()
+			}
 		case len(children) > 0:
 			// Each child needs the same profile gate to close.
 			release()
@@ -201,9 +241,13 @@ func (m *Manager) closeTabLocked(ctx context.Context, t *liveTab, reason CloseRe
 			defer release()
 		}
 	}
-	var childErr error
+	var childErr, recordErr error
 	for _, child := range children {
-		if err := m.closeTab(ctx, child, reason); !errors.Is(err, missingTab()) {
+		err := m.closeTabAs(ctx, child, a, reason)
+		switch {
+		case errors.Is(err, errCloseUnrecorded):
+			recordErr = errCloseUnrecorded
+		case !errors.Is(err, missingTab()):
 			childErr = errors.Join(childErr, err)
 		}
 	}
@@ -212,7 +256,18 @@ func (m *Manager) closeTabLocked(ctx context.Context, t *liveTab, reason CloseRe
 	m.rememberCloseLocked(t.owner, t.id, reason)
 	m.mu.Unlock()
 	t.observe("browser_closed", "", 0)
-	return errors.Join(childErr, checkpointErr, m.closeLogin(ctx, t, reason != ""), t.stop(ctx))
+	if reason != "" && !t.profile.Ephemeral && m.cfg.Journal != nil {
+		a.LoopRunID = t.owner.LoopRunID
+		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		if err := m.recordClose(save, a, t.snapshot(), t.values, reason); err != nil {
+			recordErr = err
+		}
+		cancel()
+	}
+	if err := errors.Join(childErr, checkpointErr, m.closeLogin(ctx, t, reason != ""), t.stop(ctx)); err != nil {
+		return err
+	}
+	return recordErr
 }
 
 func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool, reason CloseReason) error {
@@ -227,7 +282,13 @@ func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool,
 	var err error
 	for _, t := range tabs {
 		// Closing an opener also retires its children from this batch.
-		if closeErr := m.closeTab(ctx, t, reason); !errors.Is(closeErr, missingTab()) {
+		// A viewer can attach while an earlier tab closes.
+		m.mu.Lock()
+		if m.tabs[t.id] != t || !t.ready || reason == CloseIdle && !match(t) {
+			m.mu.Unlock()
+			continue
+		}
+		if closeErr := m.closeTabLocked(ctx, t, reason); !errors.Is(closeErr, missingTab()) {
 			err = errors.Join(err, closeErr)
 		}
 	}

@@ -2,6 +2,7 @@ package browser
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -52,6 +53,7 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		TaintedSecretRefsJSON: "[]",
 		LastURL:               info.URL,
 		LastURLFailed:         failed,
+		RequestedRuntime:      string(t.requestedRuntime),
 		Title:                 info.Title,
 		ViewportJSON:          string(raw),
 		Zoom:                  info.Zoom,
@@ -82,6 +84,7 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 }
 
 type dormantTab struct {
+	relayLost          bool
 	idleEligible       bool
 	activity           time.Time
 	title              string
@@ -100,6 +103,7 @@ func (m *Manager) ReconcileWorkspace(
 	windowIDs func() (map[string]bool, error),
 	liveRun func(string) (bool, error),
 ) error {
+	defer m.beginIndex(a)()
 	q, _, err := m.storage(ctx, a)
 	if err != nil {
 		return err
@@ -164,7 +168,8 @@ func (m *Manager) reconcileTab(
 		profile:      a.ProfileID,
 		workspace:    a.WorkspaceID,
 		request: OpenRequest{
-			Reveal: visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
+			Runtime: RuntimeKind(r.RequestedRuntime),
+			Reveal:  visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
 			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
 			zoom: r.Zoom, colorScheme: r.ColorScheme,
 		},
@@ -328,14 +333,14 @@ func (d dormantTab) snapshot(id string, localOperator bool) TabSnapshot {
 	return TabSnapshot{
 		TabID: id, State: "dormant", Origin: &r.origin, BrowserProfile: r.BrowserProfile,
 		URL: address, Title: d.title, Viewport: r.Viewport, Zoom: r.zoom, ColorScheme: r.colorScheme,
-		Runtime: RuntimeAuto, LastActivityAt: d.activity, VaultTainted: d.tainted,
+		Runtime: cmp.Or(r.Runtime, RuntimeAuto), LastActivityAt: d.activity, VaultTainted: d.tainted,
 		Control: ControlState{Owner: Unclaimed}, Viewer: &TabViewer{CanClose: true},
 		PendingFileChoosers: []FileChooser{},
 	}
 }
 
-func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
-	return m.retireDormant(ctx, CloseLoopCanceled, func(_ string, d dormantTab) bool { return d.loopRunID == runID })
+func (m *Manager) closeDormantRun(ctx context.Context, runID string, reason CloseReason) error {
+	return m.retireDormant(ctx, reason, func(_ string, d dormantTab) bool { return d.loopRunID == runID })
 }
 
 func (m *Manager) sweepDormant(ctx context.Context, now time.Time, idle time.Duration) error {
@@ -370,8 +375,6 @@ func (d dormantTab) systemActor() Actor {
 	return Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: d.workspace, ProfileID: d.profile}
 }
 
-var errDormantCloseUnrecorded = errors.New("browser tab closed without a journal entry")
-
 // The caller reserves the row under Manager.mu. Never hold that lock across a database write.
 func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dormantTab, reason CloseReason) error {
 	var err error
@@ -384,7 +387,7 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 		case err == nil:
 			delete(m.dormant, id)
 			m.rememberCloseLocked(a, id, reason)
-		case reason == CloseLoopCanceled:
+		case reason == CloseLoopCanceled || reason == CloseLoopEnded:
 			// The next reconciliation can retry the write. A stopped run cannot resume a tab.
 			delete(m.dormant, id)
 		default:
@@ -396,37 +399,6 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 	if err != nil || tab.request.Ephemeral || m.cfg.Journal == nil {
 		return err
 	}
-	if recordErr := m.recordDormantClose(ctx, a, id, tab, reason); recordErr != nil {
-		slog.WarnContext(ctx, "Cannot record the browser tab closure.", fieldTabID, id, "error", recordErr)
-		if reason == CloseByUser || reason == CloseByAgent {
-			return errDormantCloseUnrecorded
-		}
-	}
-	return nil
-}
-
-// The operation recorder has no live tab for these closes. Do not copy saved page data into the journal.
-func (m *Manager) recordDormantClose(
-	ctx context.Context,
-	a Actor,
-	id string,
-	tab dormantTab,
-	reason CloseReason,
-) error {
 	a.LoopRunID = tab.loopRunID
-	entry := journalOperation(opClose, nil)
-	entry.TabID, entry.CreatedAt = id, time.Now().UTC()
-	entry.ActorKind, entry.ActorLabel = a.Kind, journalActorLabel(a.Kind)
-	if a.Kind == ActorAgent {
-		entry.SessionID = a.ID
-	}
-	entry.Detail = &JournalDetail{Action: string(reason)}
-	switch reason {
-	case CloseLoopCanceled:
-		entry.Summary = "The tab closed because the Loop run ended."
-	case CloseIdle:
-		entry.Summary = "The tab closed after the idle timeout."
-	}
-	info := TabSnapshot{TabID: id, BrowserProfile: tab.request.BrowserProfile}
-	return m.cfg.Journal.Record(ctx, a, info, nil, entry)
+	return m.recordClose(ctx, a, tab.snapshot(id, false), nil, reason)
 }

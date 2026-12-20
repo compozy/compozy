@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/workspace"
 )
@@ -38,8 +40,197 @@ func (s *loginTestSessions) EnqueueSyntheticWake(
 	return s.wake.EnqueueSyntheticWake(ctx, id, opts)
 }
 
+type loginRecoverySessions struct {
+	loginTestSessions
+	restartSessionManager
+	skip      bool
+	partial   bool
+	resumeErr error
+}
+
+func (s *loginRecoverySessions) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
+	if s.skip {
+		return nil, errors.New("checkpoint journal unavailable")
+	}
+	if s.partial {
+		return session.NewCheckpointResumeFilter("sess-login"), errors.New("one checkout requires recovery")
+	}
+	return session.NewCheckpointResumeFilter(), nil
+}
+
+func (s *loginRecoverySessions) ResumeInterruptedSessions(context.Context, session.CheckpointResumeFilter) error {
+	return s.resumeErr
+}
+
+func pendingLoginDB(t *testing.T, a browser.Actor) *workspacedb.DB {
+	t.Helper()
+	ctx := t.Context()
+	db, err := workspacedb.Open(ctx, workspacedb.Options{
+		HomeDir: t.TempDir(), WorkspaceID: a.WorkspaceID, WorkspaceRoot: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := db.InsertBrowserLoginRequest(ctx, workspacedb.BrowserLoginRequest{
+		ID: "blr_pending", ProfileID: a.ProfileID, TabID: "brw_login", SessionID: a.ID,
+		RequesterActorKind: string(a.Kind), RequesterActorID: a.ID, Reason: "Confirm sign-in",
+		DeliveryMode: "wake", CreatedAt: 1, DeadlineAt: 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func runDeferredLoginRecovery(t *testing.T, state *bootState) error {
+	t.Helper()
+	ctx := t.Context()
+	d := &Daemon{checkpointBootAttempts: 1}
+	for _, step := range d.servingBootSteps(ctx, state, &bootCleanup{}, time.Now()) {
+		switch step.name {
+		case "recoverCheckpointRewinds", "resumeBootInterruptedSessions":
+			if err := step.run(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var resumeErr error
+	for _, work := range state.signInDeferred {
+		resumeErr = errors.Join(resumeErr, work(ctx))
+	}
+	return resumeErr
+}
+
 func TestBrowserLoginBridge(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name             string
+		skip             bool
+		partial          bool
+		stopReason       store.StopReason
+		deleteAfterSweep bool
+		resumeErr        error
+		want             string
+	}{
+		{name: "Should deliver only the recovered session wake after a partial resume", partial: true, want: "pending"},
+		{
+			name:    "Should acknowledge a canceled requester in a blocked checkout",
+			partial: true, stopReason: store.StopUserCanceled, want: "acknowledged",
+		},
+		{
+			name:    "Should acknowledge a blocked requester deleted after the first sweep",
+			partial: true, stopReason: store.StopShutdown, deleteAfterSweep: true, want: "pending",
+		},
+		{name: "Should retain a login receipt after a skipped deferred resume", skip: true, want: "pending"},
+		{name: "Should retain a login receipt after a failed deferred resume", resumeErr: context.DeadlineExceeded, want: "pending"},
+		{name: "Should acknowledge a stopped session only after a successful deferred resume", want: "acknowledged"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			a := browser.Actor{
+				Kind:        browser.ActorAgent,
+				ID:          "sess-login",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-login",
+			}
+			db := pendingLoginDB(t, a)
+			sessions := &loginRecoverySessions{skip: tc.skip, partial: tc.partial, resumeErr: tc.resumeErr}
+			sessions.wake.status = &session.Info{ID: a.ID, State: session.StateStopped, StopReason: tc.stopReason}
+			if tc.partial {
+				if err := db.InsertBrowserLoginRequest(ctx, workspacedb.BrowserLoginRequest{
+					ID: "blr_other", ProfileID: a.ProfileID, TabID: "brw_other", SessionID: "sess-other",
+					RequesterActorKind: string(a.Kind), RequesterActorID: "sess-other", Reason: "Complete login",
+					DeliveryMode: "inline", CreatedAt: 1, DeadlineAt: 1000,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				sessions.wake.statusFn = func(_ context.Context, id string) (*session.Info, error) {
+					if id == a.ID {
+						return sessions.wake.status, sessions.wake.statusErr
+					}
+					return &session.Info{ID: id, State: session.StateActive}, nil
+				}
+			}
+			state := &bootState{
+				browser: &browserRuntime{}, sessions: sessions, logger: slog.New(slog.DiscardHandler),
+				signInDeferred: []func(context.Context) error{func(context.Context) error { return nil }},
+			}
+			m := browser.NewService(browser.ServiceConfig{
+				Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+				Login: browser.LoginConfig{
+					Waker:     browserLoginBridge{state},
+					WakeReady: func() bool { return state.browser.sessionRecovery.Load() != nil },
+				},
+			})
+			defer func() {
+				if err := m.Shutdown(ctx); err != nil {
+					t.Error(err)
+				}
+			}()
+			if err := m.ReconcileWorkspace(
+				ctx,
+				a,
+				func() (map[string]bool, error) { return nil, nil },
+				nil,
+			); err != nil {
+				t.Fatal(err)
+			}
+			resumeErr := runDeferredLoginRecovery(t, state)
+			if !errors.Is(resumeErr, tc.resumeErr) {
+				t.Fatalf("Deferred recovery error = %v", resumeErr)
+			}
+			if err := m.Sweep(ctx, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			row, err := db.GetBrowserLoginRequest(ctx, a.ProfileID, "blr_pending")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row.Status != "interrupted" || row.DeliveryState != tc.want {
+				t.Fatalf("Login status = %s, delivery = %s, want %s", row.Status, row.DeliveryState, tc.want)
+			}
+			if tc.partial {
+				if sessions.wake.calls != 1 || sessions.wake.id != "sess-other" {
+					t.Fatalf("Unrelated wake calls = %d, destination = %q", sessions.wake.calls, sessions.wake.id)
+				}
+				if tc.want == "acknowledged" {
+					return
+				}
+				if tc.deleteAfterSweep {
+					sessions.wake.status = nil
+					sessions.wake.statusErr = session.ErrSessionNotFound
+				} else {
+					sessions.wake.status = &session.Info{ID: a.ID, State: session.StateActive}
+				}
+				if err := m.Sweep(ctx, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				retried, err := db.GetBrowserLoginRequest(ctx, a.ProfileID, "blr_pending")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.deleteAfterSweep {
+					if retried.DeliveryState != "acknowledged" || sessions.wake.calls != 1 {
+						t.Fatalf(
+							"Deleted requester delivery = %s, wake calls = %d",
+							retried.DeliveryState,
+							sessions.wake.calls,
+						)
+					}
+					return
+				}
+				if retried.DeliveryState != "delivered" || sessions.wake.calls != 2 ||
+					sessions.wake.id != a.ID || sessions.wake.opts.MessageID != "browser-login-blr_pending" {
+					t.Fatal("The recovered session did not receive its original login wake.")
+				}
+			}
+		})
+	}
 	t.Run("Should identify a stopped session as a terminal login destination", func(t *testing.T) {
 		t.Parallel()
 		sessions := &loginTestSessions{wake: monitorWakeManagerStub{status: &session.Info{State: session.StateStopped}}}

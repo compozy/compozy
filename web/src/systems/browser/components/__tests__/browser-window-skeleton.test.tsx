@@ -7,6 +7,7 @@ import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
 import { BrowserWindowApp } from "../browser-window-app";
+import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
@@ -151,33 +152,34 @@ it("offers Browser when the saved window points to a closed tab with no cached a
   expect(onOpenStart).toHaveBeenCalledOnce();
 });
 
-it.each(["closed_by_page", "navigation_blocked"])(
-  "handles the popup close reason %s from the tab request",
-  async reason => {
-    const onClose = vi.fn();
-    const request = vi
-      .spyOn(api, "daemonFetch")
-      .mockResolvedValue(
-        Response.json(
-          { error: { code: "browser_tab_not_found", message: "Tab not found.", reason } },
-          { status: 404 }
-        )
-      );
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <BrowserWindowApp {...app} onClose={onClose} />
-      </QueryClientProvider>
+it.each([
+  ["closed_by_page", null],
+  ["navigation_blocked", "The browser blocked this popup."],
+  ["loop_ended", "This tab closed when its Loop finished."],
+] as const)("handles the close reason %s from the tab request", async (reason, description) => {
+  const onClose = vi.fn();
+  const request = vi
+    .spyOn(api, "daemonFetch")
+    .mockResolvedValue(
+      Response.json(
+        { error: { code: "browser_tab_not_found", message: "Tab not found.", reason } },
+        { status: 404 }
+      )
     );
-    if (reason === "closed_by_page") {
-      await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(screen.queryByText("This tab closed")).toBeNull();
-    } else {
-      await screen.findByText("The browser blocked this popup.");
-      expect(onClose).not.toHaveBeenCalled();
-    }
-    expect(request).toHaveBeenCalledOnce();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrowserWindowApp {...app} onClose={onClose} />
+    </QueryClientProvider>
+  );
+  if (description === null) {
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(screen.queryByText("This tab closed")).toBeNull();
+  } else {
+    await screen.findByText(description);
+    expect(onClose).not.toHaveBeenCalled();
   }
-);
+  expect(request).toHaveBeenCalledOnce();
+});
 
 function WindowToolbar() {
   return useTopbarSlotValue()?.toolbar ?? null;
@@ -943,6 +945,47 @@ it("translates the desktop attachment failure without requesting a new guest", a
   }
 });
 
+it("waits for Show here when another window shows the same headless tab", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 800, 600)
+    );
+    const ticket = vi
+      .spyOn(browserApi, "attachTicket")
+      .mockRejectedValue(new BrowserApiError("Tab in use.", 409, "browser_tab_shown_elsewhere"));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <HeadlessBrowserSurface
+          scope={app}
+          tab={tab}
+          agentName="Review"
+          interactive
+          readOnly={false}
+          onPopup={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole("status")).toHaveTextContent("Shown in another window");
+    expect(screen.getByLabelText("Browser page")).toHaveAttribute("tabindex", "-1");
+    fireEvent.focus(window);
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(ticket).toHaveBeenCalledTimes(1);
+    expect(ticket.mock.calls[0]?.[2]).toEqual({ mode: "operate" });
+    fireEvent.click(screen.getByRole("button", { name: "Show here" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(ticket).toHaveBeenCalledTimes(2);
+    expect(ticket).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: app.workspaceId }),
+      tab.tab_id,
+      { mode: "operate", takeover: true },
+      expect.any(AbortSignal)
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
   const client = new QueryClient();
   const key = browserKeys.tab(app, tab.tab_id);
@@ -1003,7 +1046,7 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
   expect(ticket).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ workspaceId: app.workspaceId }),
     tab.tab_id,
-    "read",
+    { mode: "read" },
     expect.any(AbortSignal)
   );
   const socket = sockets[0]!;

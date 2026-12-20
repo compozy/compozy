@@ -14,6 +14,7 @@ import {
   Users,
   X,
 } from "@compozy/ui/icons";
+import { BrowserProfileConfirm, useProfileActionScope } from "@/systems/browser";
 import { SettingRow, SettingsGroup } from "@/systems/settings";
 import type { BrowserProfile, BrowserScope, BrowserSettingsApi } from "./-browser-settings-api";
 import { BrowserSettingLabel } from "./-browser-setting-label";
@@ -64,6 +65,11 @@ export function BrowserProfiles({
         );
     },
   });
+  function cancelChange() {
+    if (change.isPending) return;
+    change.reset();
+    setSelected(null);
+  }
   return (
     <SettingsGroup
       title={
@@ -127,14 +133,32 @@ export function BrowserProfiles({
         description={m.web_routes_browser_discards_site_data_when_the_last_tab({}, { locale })}
         control={<Pill size="xs">{m.web_routes_temporary({}, { locale })}</Pill>}
       />
-      {!viewer && selected && (
+      {!viewer && selected?.kind === "clear" && (
         <ProfileConfirmation
-          selected={selected}
+          scope={scope}
+          profile={selected.profile}
           pending={change.isPending}
           error={change.error?.message}
-          onCancel={() => {
-            change.reset();
-            setSelected(null);
+          onCancel={cancelChange}
+          onConfirm={() => change.mutate(selected)}
+        />
+      )}
+      {!viewer && selected?.kind === "delete" && (
+        <ConfirmDialog
+          open
+          title={m.web_routes_delete_profile_question(
+            { profile: selected.profile.name },
+            { locale }
+          )}
+          description={m.web_routes_browser_deletes_this_profile_and_all_of_its({}, { locale })}
+          tone="destructive"
+          confirmIcon={Trash2}
+          confirmLabel={m.web_routes_delete_profile({}, { locale })}
+          cancelLabel={m.web_routes_cancel({}, { locale })}
+          isPending={change.isPending}
+          error={change.error?.message}
+          onOpenChange={open => {
+            if (!open) cancelChange();
           }}
           onConfirm={() => change.mutate(selected)}
         />
@@ -244,13 +268,15 @@ function PersistentProfileRow({
 }
 
 function ProfileConfirmation({
-  selected,
+  scope,
+  profile,
   pending,
   error,
   onCancel,
   onConfirm,
 }: {
-  selected: Action;
+  scope: BrowserScope;
+  profile: BrowserProfile;
   pending: boolean;
   error?: string;
   onCancel: () => void;
@@ -258,37 +284,20 @@ function ProfileConfirmation({
 }) {
   const locale = useLocale();
 
-  const remove = selected.kind === "delete";
+  const preview = useProfileActionScope(scope, profile.id, true);
+  const disabled = preview.count == null || Boolean(preview.error) || pending;
   return (
-    <ConfirmDialog
-      open
-      title={
-        remove
-          ? m.web_routes_delete_profile_question({ profile: selected.profile.name }, { locale })
-          : m.web_routes_clear_cookies_and_cache_for_profile(
-              { profile: selected.profile.name },
-              { locale }
-            )
-      }
-      description={
-        remove
-          ? m.web_routes_browser_deletes_this_profile_and_all_of_its({}, { locale })
-          : m.web_routes_you_must_sign_in_to_sites_again_in({}, { locale })
-      }
-      tone="destructive"
-      confirmIcon={remove ? Trash2 : Eraser}
-      confirmLabel={
-        remove
-          ? m.web_routes_delete_profile({}, { locale })
-          : m.web_routes_clear_cookies_and_cache({}, { locale })
-      }
-      cancelLabel={m.web_routes_cancel({}, { locale })}
-      isPending={pending}
-      error={error}
-      onOpenChange={open => {
-        if (!open && !pending) onCancel();
+    <BrowserProfileConfirm
+      clear
+      profile={profile.id === "default" ? m.web_routes_default({}, { locale }) : profile.name}
+      count={preview.count}
+      disabled={disabled}
+      pending={pending}
+      error={error ?? preview.error}
+      onClose={onCancel}
+      onConfirm={() => {
+        if (!disabled) onConfirm();
       }}
-      onConfirm={onConfirm}
     />
   );
 }

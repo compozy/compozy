@@ -25,7 +25,7 @@ const (
 type BrowserService interface {
 	Execute(context.Context, browser.Actor, string, string, []byte) (any, error)
 	GetArtifact(context.Context, browser.Actor, string) (browser.ArtifactHandle, error)
-	Attach(context.Context, browser.Actor, string, string, *wire.FrameWindow) (*browser.Stream, error)
+	PrepareStream(context.Context, browser.Actor, string, string, *wire.FrameWindow) (*browser.PendingStream, error)
 }
 
 // Keep cleanup failures available to middleware without exposing them to clients.

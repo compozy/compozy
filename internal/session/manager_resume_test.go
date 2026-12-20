@@ -53,6 +53,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should reopen a disjoint checkout after a recovery failure", instance: true, independent: true, wantLive: true},
 		{name: "Should record why an idle instance main cannot resume", instance: true, disabled: true},
 		{name: "Should preserve an explicit idle instance stop", instance: true, explicit: true},
+		{name: "Should preserve an explicit idle instance stop in a blocked checkout", instance: true, explicit: true, blocked: true},
 		{name: "Should explain why an ordinary idle session has no continuation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,7 +93,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 				h.resolver.byRef[h.workspaceID] = workspace
 				h.resolver.mu.Unlock()
 			}
-			var filter CheckpointResumeFilter
+			filter := NewCheckpointResumeFilter()
 			if tc.blocked {
 				filter.blockCheckout(filepath.Join(main.CWD, "nested"), main.ID)
 			}
@@ -100,9 +101,13 @@ func TestResumeInterruptedSession(t *testing.T) {
 				filter.blockCheckout(t.TempDir(), main.ID)
 			}
 			for range 2 {
-				if err := h.manager.ResumeInterruptedSessions(t.Context(), filter); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), *filter); err != nil {
 					t.Fatal(err)
 				}
+			}
+			wantPending := (tc.blocked && !tc.explicit) || tc.disabled
+			if filter.ResumePending(main.ID) != wantPending || filter.ResumePending("other") {
+				t.Fatalf("Unexpected recovery state for %s", main.ID)
 			}
 			_, live := h.manager.Get(main.ID)
 			if live != tc.wantLive || len(managerPromptCalls(h)) != 1 {

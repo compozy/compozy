@@ -53,7 +53,7 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 		RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error)
 	})
 	if !ok {
-		return &session.CheckpointResumeFilter{}
+		return session.NewCheckpointResumeFilter()
 	}
 	attempts, delay := d.checkpointBootAttempts, d.checkpointBootBaseDelay
 	if attempts <= 0 {

@@ -432,7 +432,7 @@ export function BrowserProfileConfirm({
   onConfirm,
 }: {
   profile?: string;
-  count: number;
+  count: number | undefined;
   clear: boolean;
   desktop?: boolean;
   disabled: boolean;
@@ -446,7 +446,7 @@ export function BrowserProfileConfirm({
   const affected =
     count === 1
       ? m.browser_count_tab({ count }, { locale })
-      : m.browser_count_tabs({ count }, { locale });
+      : m.browser_count_tabs({ count: count ?? 0 }, { locale });
   const description = clear
     ? m.browser_this_closes_tabs_in_profile_and_removes_cookies(
         { tabs: affected, profile: profile ?? "" },
@@ -468,7 +468,7 @@ export function BrowserProfileConfirm({
           : m.browser_switch_all_tabs_in_this_browser_profile({}, { locale })
       }
       description={
-        count && profile
+        count != null && profile
           ? description
           : error
             ? undefined

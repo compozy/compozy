@@ -109,7 +109,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
         {m.browser_reconnecting({}, { locale })}
       </Pill>
     );
-  const stopped = stream.state === "error";
+  const stopped = stream.state === "error" || stream.state === "elsewhere";
   const connecting = stream.state === "connecting" || stream.state === "reconnecting";
   return (
     <>
@@ -121,7 +121,8 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
       {(redacted || stopped || connecting) && (
         <div
           role="status"
-          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body data-[state=elsewhere]:bg-canvas"
+          data-state={stream.state}
         >
           {redacted ? (
             m.browser_vault_protected_page_hidden({}, { locale })
@@ -138,11 +139,14 @@ function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped:
   const locale = useLocale();
 
   if (stopped) {
+    const elsewhere = stream.state === "elsewhere";
     return (
       <>
-        {stream.reason ?? m.browser_this_tab_is_closed({}, { locale })}
-        <Button variant="secondary" size="sm" onClick={stream.retry}>
-          {m.browser_reconnect({}, { locale })}
+        {elsewhere
+          ? m.browser_shown_in_another_window({}, { locale })
+          : (stream.reason ?? m.browser_this_tab_is_closed({}, { locale }))}
+        <Button variant="secondary" size="sm" onClick={elsewhere ? stream.showHere : stream.retry}>
+          {elsewhere ? m.browser_show_here({}, { locale }) : m.browser_reconnect({}, { locale })}
         </Button>
       </>
     );

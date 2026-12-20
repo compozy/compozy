@@ -33,15 +33,17 @@ type ServiceConfig struct {
 }
 
 type Manager struct {
-	recentlyClosed []closedTab
-	cleanup        sync.WaitGroup
-	cfg            ServiceConfig
-	mu             sync.Mutex
-	tabs           map[string]*liveTab
-	dormant        map[string]dormantTab
-	removing       map[string]string
-	tickets        *AttachTickets
-	closed         bool
+	recentlyClosed   []closedTab
+	cleanup          sync.WaitGroup
+	cfg              ServiceConfig
+	mu               sync.Mutex
+	tabs             map[string]*liveTab
+	pendingLoopOpens map[string]pendingLoopOpen
+	dormant          map[string]dormantTab
+	indexing         map[tabScope]*tabIndex
+	removing         map[string]string
+	tickets          *AttachTickets
+	closed           bool
 }
 
 type liveTab struct {
@@ -63,6 +65,8 @@ type liveTab struct {
 	owner            Actor
 	id               string
 	profile          headless.Profile
+	requestedRuntime RuntimeKind
+	restore          *tabRestore
 	driver           PageDriver
 	control          *SessionControl
 	hub              *StreamHub
@@ -78,6 +82,7 @@ type liveTab struct {
 	blocked          uint64
 	status           int
 	opening, closing bool
+	loopClose        CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
 	ready            bool
 	attaching        *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
 	activity         time.Time
@@ -99,11 +104,13 @@ func NewService(cfg ServiceConfig) *Manager {
 	}
 	cfg.initRuntime()
 	m := &Manager{
-		cfg:      cfg,
-		tabs:     make(map[string]*liveTab),
-		dormant:  make(map[string]dormantTab),
-		removing: make(map[string]string),
-		tickets:  NewAttachTickets(),
+		cfg:              cfg,
+		tabs:             make(map[string]*liveTab),
+		pendingLoopOpens: make(map[string]pendingLoopOpen),
+		dormant:          make(map[string]dormantTab),
+		indexing:         make(map[tabScope]*tabIndex),
+		removing:         make(map[string]string),
+		tickets:          NewAttachTickets(),
 	}
 	m.initLogin()
 	return m
@@ -211,7 +218,9 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	if r.Limit == 0 {
 		r.Limit = 50
 	}
-	m.mu.Lock()
+	if err := m.lockIndexed(ctx, a); err != nil {
+		return TabPage{}, err
+	}
 	defer m.mu.Unlock()
 	if m.removing[a.WorkspaceID] != "" {
 		return TabPage{}, denied()
@@ -223,14 +232,14 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 		}
 	}
 	for id, d := range m.dormant {
-		if id > r.Cursor && m.tabs[id] == nil && d.listed(a) {
+		if t := m.tabs[id]; id > r.Cursor && (t == nil || t.opening) && d.listed(a) {
 			ids = append(ids, id)
 		}
 	}
 	slices.Sort(ids)
 	page := TabPage{Tabs: []TabSnapshot{}}
 	for _, id := range ids[:min(len(ids), r.Limit)] {
-		if t := m.tabs[id]; t != nil {
+		if t := m.tabs[id]; t != nil && t.ready {
 			page.Tabs = append(page.Tabs, t.viewLocked(ctx, a))
 		} else {
 			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a)))
@@ -298,20 +307,47 @@ func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action Con
 }
 
 func (m *Manager) MintAttachTicket(ctx context.Context, a Actor, b AttachBinding) (AttachTicket, error) {
-	t, err := m.lookup(ctx, a, b.TabID)
-	if err != nil {
-		return AttachTicket{}, err
-	}
-	return t.hub.mintTicket(a, b)
+	return m.mintAttachTicket(ctx, a, b, false)
 }
 
-func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string) error {
-	if id == "" {
+func (m *Manager) mintAttachTicket(ctx context.Context, a Actor, b AttachBinding, takeover bool) (AttachTicket, error) {
+	if err := m.authorize(ctx, a); err != nil {
+		return AttachTicket{}, err
+	}
+	if err := m.restoreForViewer(ctx, a, b); err != nil {
+		return AttachTicket{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.tabs[b.TabID]
+	if t == nil || !t.ready || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {
+		return AttachTicket{}, m.missingLocked(a, b.TabID)
+	}
+	t.activity = time.Now()
+	return t.hub.mintTicket(a, b, takeover)
+}
+
+func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string, reason CloseReason) error {
+	if id == "" || (reason != CloseLoopCanceled && reason != CloseLoopEnded) {
 		return invalidAction()
 	}
+	m.mu.Lock()
+	for tabID, pending := range m.pendingLoopOpens {
+		if pending.runID == id && pending.reason == "" {
+			pending.reason = reason
+			m.pendingLoopOpens[tabID] = pending
+		}
+	}
+	// A reserved tab cannot retire until its current driver and lease are known.
+	for _, t := range m.tabs {
+		if t.owner.LoopRunID == id && t.loopClose == "" {
+			t.loopClose = reason
+		}
+	}
+	m.mu.Unlock()
 	return errors.Join(
-		m.closeDormantRun(ctx, id),
-		m.retireMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, CloseLoopCanceled),
+		m.closeDormantRun(ctx, id, reason),
+		m.retireMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, reason),
 	)
 }
 
@@ -399,7 +435,7 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 	err := m.retireMatching(ctx, func(t *liveTab) bool {
 		return !t.loginPinned() && !t.watches.pinned() && idleTimeout > 0 &&
 			now.Sub(t.activity) >= idleTimeout &&
-			len(t.hub.Viewers()) == 0 &&
+			!t.hub.hasViewerOrTicket(now) &&
 			t.control.Observe().Owner == Unclaimed
 	}, CloseIdle)
 	if m.cfg.Pool != nil {

@@ -552,5 +552,8 @@
     "browser_start": "Início",
     "browser_now": "Agora",
     "browser_show_in_folder": "Mostrar na pasta",
-    "browser_could_not_show_the_file": "Não foi possível mostrar o arquivo."
+    "browser_could_not_show_the_file": "Não foi possível mostrar o arquivo.",
+    "browser_this_tab_closed_when_its_loop_finished": "Esta aba foi fechada quando o Loop terminou.",
+    "browser_shown_in_another_window": "Exibida em outra janela",
+    "browser_show_here": "Mostrar aqui"
 }

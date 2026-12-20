@@ -163,7 +163,8 @@ func (l *ProfileLease) SwitchRuntime(
 	if report.SkippedCount > 0 {
 		return result, failure(ErrorCodeProfileRuntimeConflict, "The new driver could not import all browser cookies.")
 	}
-	if err := s.Save(ctx, l.key, old, old+1, cookies); err != nil {
+	checkpoint := CookieCheckpoint{Profile: l.key, Generation: old + 1, Runtime: req.Runtime, TabIDs: tabs}
+	if err := s.save(ctx, old, checkpoint, cookies); err != nil {
 		return result, err
 	}
 	l.runtime = req.Runtime

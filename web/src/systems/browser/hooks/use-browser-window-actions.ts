@@ -45,25 +45,39 @@ function blockerMessage(blocker: string, locale: Locale = getLocale()) {
   }
 }
 
-export function useProfileActionScope(scope: BrowserScope, id: string, clear: boolean) {
+export function useProfileActionScope(
+  scope: BrowserScope & { tabId?: string },
+  id: string,
+  clear: boolean
+) {
   const locale = useLocale();
 
   const pages = useBrowserTabs(scope, !clear);
   const preview = useQuery(browserQueries.clearPreview(scope, clear ? id : ""));
-  return clear ? clearPreviewScope(id, preview, locale) : switchProfileScope(id, pages, locale);
+  // Settings can clear an unused profile. A tab must count itself in its preview.
+  return clear
+    ? clearPreviewScope(id, preview, scope.tabId ? 1 : 0, locale)
+    : switchProfileScope(id, pages, locale);
 }
 
 function clearPreviewScope(
   id: string,
   preview: UseQueryResult<ClearPreview>,
+  minimum: number,
   locale: Locale = getLocale()
 ) {
-  if (preview.isPending || preview.isFetching) return { count: 0 };
+  if (preview.isPending || preview.isFetching) return { count: undefined };
   const result = preview.data;
   const count = result?.affected_tabs;
-  if (preview.isError || result?.id !== id || !count || count < 1 || !Number.isSafeInteger(count))
+  if (
+    preview.isError ||
+    result?.id !== id ||
+    count == null ||
+    count < minimum ||
+    !Number.isSafeInteger(count)
+  )
     return {
-      count: 0,
+      count: undefined,
       error: m.browser_could_not_verify_the_affected_tabs_update_compozyos({}, { locale }),
     };
   return {
@@ -77,11 +91,11 @@ function switchProfileScope(
   pages: ReturnType<typeof useBrowserTabs>,
   locale: Locale = getLocale()
 ) {
-  if (pages.isPending || pages.isFetching) return { count: 0 };
+  if (pages.isPending || pages.isFetching) return { count: undefined };
   const count = pages.tabs.filter(page => page.browser_profile === id).length;
   if (pages.isError || pages.hasNextPage || !count)
     return {
-      count: 0,
+      count: undefined,
       error: m.browser_could_not_verify_the_profile_and_its_tabs({}, { locale }),
     };
   return { count };

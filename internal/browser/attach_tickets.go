@@ -26,10 +26,11 @@ func NewAttachTickets() *AttachTickets {
 	return &AttachTickets{tickets: make(map[[sha256.Size]byte]AttachTicket), now: time.Now}
 }
 
-func (r *AttachTickets) Mint(actor Actor, b AttachBinding) (AttachTicket, error) {
+func (r *AttachTickets) Mint(actor Actor, b AttachBinding, takeover bool) (AttachTicket, error) {
 	if !validActor(actor) || b.ProfileID == "" || b.TabID == "" || actor.ProfileID != b.ProfileID ||
 		actor.WorkspaceID != b.WorkspaceID ||
 		(b.Mode != AttachRead && b.Mode != AttachOperate) ||
+		(takeover && b.Mode != AttachOperate) ||
 		(b.Mode == AttachOperate && actor.Kind != ActorHuman) {
 		return AttachTicket{}, denied()
 	}
@@ -56,7 +57,7 @@ func (r *AttachTickets) Mint(actor Actor, b AttachBinding) (AttachTicket, error)
 	if len(r.tickets) >= attachCapacity {
 		delete(r.tickets, oldest)
 	}
-	t := AttachTicket{Binding: b, Actor: actor, ExpiresAt: now.Add(AttachTicketTTL)}
+	t := AttachTicket{Binding: b, Actor: actor, ExpiresAt: now.Add(AttachTicketTTL), takeover: takeover}
 	r.tickets[sha256.Sum256([]byte(token))] = t
 	t.Token = token
 	return t, nil

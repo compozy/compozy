@@ -33,6 +33,7 @@ const closeReasons = (locale: Locale) => ({
   navigation_blocked: m.browser_the_browser_blocked_this_popup({}, { locale }),
   idle: m.browser_this_tab_closed_after_a_period_of_inactivity({}, { locale }),
   loop_cancelled: m.browser_the_loop_stopped({}, { locale }),
+  loop_ended: m.browser_this_tab_closed_when_its_loop_finished({}, { locale }),
   profile_cleared: m.browser_the_browser_profile_was_cleared({}, { locale }),
   runtime_switch: m.browser_this_tab_moved_to_another_runtime({}, { locale }),
   crashed: m.browser_the_browser_stopped_unexpectedly({}, { locale }),

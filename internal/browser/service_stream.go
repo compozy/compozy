@@ -30,6 +30,20 @@ type Stream struct {
 }
 
 func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window *wire.FrameWindow) (*Stream, error) {
+	pending, err := m.PrepareStream(ctx, a, id, token, window)
+	if err != nil {
+		return nil, err
+	}
+	return pending.Start(ctx)
+}
+
+// PrepareStream consumes the ticket without changing the live viewer during the handshake.
+func (m *Manager) PrepareStream(
+	ctx context.Context,
+	a Actor,
+	id, token string,
+	window *wire.FrameWindow,
+) (*PendingStream, error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return nil, err
@@ -42,14 +56,30 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 		a.Kind == ActorApp && ticket.Binding.Mode != AttachRead {
 		return nil, denied()
 	}
-	viewer, err := t.hub.Attach(token, ticket.Binding.Mode, window)
+	viewer, previous, err := t.hub.claim(token, ticket.Binding.Mode, window)
 	if err != nil {
 		return nil, err
 	}
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
+	return &PendingStream{stream: s, previous: previous}, nil
+}
+
+type PendingStream struct {
+	stream   *Stream
+	previous *Viewer
+}
+
+func (p *PendingStream) Mode() string { return p.stream.viewer.mode }
+
+func (p *PendingStream) Start(ctx context.Context) (*Stream, error) {
+	s := p.stream
+	t, viewer := s.tab, s.viewer
+	if err := viewer.publish(ctx, p.previous); err != nil {
+		return nil, err
+	}
 	t.control.setOnTransfer(t.controlTransferred)
-	err = t.hub.sendControl(viewer)
+	err := t.hub.sendControl(viewer)
 	if err == nil {
 		err = s.sendViewport()
 	}
@@ -81,12 +111,20 @@ func (s *Stream) SetRemote(remote bool) { s.remote = remote }
 
 func (s *Stream) Done() <-chan struct{} { return s.tab.media.life.Done() }
 
-func (s *Stream) Mode() string { return s.viewer.mode }
+// Replaced closes only when another window takes this viewer's place.
+func (s *Stream) Replaced() <-chan struct{} { return s.viewer.replaced }
+
 func (s *Stream) Close(ctx context.Context) error {
 	if s.stopCursor != nil {
 		s.stopCursor()
 	}
-	err := errors.Join(s.setCasting(ctx, false), s.tab.disconnectMedia(s.viewer), s.viewer.Disconnect(ctx))
+	err := s.setCasting(ctx, false)
+	select {
+	case <-s.Replaced():
+		return err
+	default:
+	}
+	err = errors.Join(err, s.tab.disconnectMedia(s.viewer), s.viewer.Disconnect(ctx))
 	return errors.Join(err, s.setDisplay(ctx, displayRequest{}), s.tab.hub.BroadcastControl())
 }
 
@@ -113,6 +151,11 @@ func (s *Stream) resetCapture() {
 }
 
 func (s *Stream) Handle(ctx context.Context, raw []byte) error {
+	select {
+	case <-s.Replaced():
+		return shownElsewhere()
+	default:
+	}
 	kind, _, err := wire.DecodeClient(raw)
 	if err != nil {
 		return err
@@ -127,6 +170,18 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if msg.Action == "" {
 		msg.Action = msg.Event
 	}
+	if err := s.validateFrame(kind, msg); err != nil {
+		return err
+	}
+	err = s.handleInput(ctx, kind, msg)
+	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
+		// A replacement dialog can arrive while the previous answer is in transit.
+		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
+	}
+	return err
+}
+
+func (s *Stream) validateFrame(kind string, msg streamInput) error {
 	if msg.Revision != 0 {
 		_, revision := s.tab.media.viewport.Current()
 		// A resize invalidates coordinates, but the previous frame can still own a held input.
@@ -136,12 +191,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			return denied()
 		}
 	}
-	err = s.handleInput(ctx, kind, msg)
-	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
-		// A replacement dialog can arrive while the previous answer is in transit.
-		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
-	}
-	return err
+	return nil
 }
 
 func (msg streamInput) isRelease(kind string) bool {
@@ -177,6 +227,10 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 		}
 	}
 	err := s.viewer.handle(ctx, kind, time.Now(), passive, func(ctx context.Context, epoch uint64) error {
+		// Fill can publish a newer revision while this input waits for admission.
+		if err := s.validateFrame(kind, msg); err != nil {
+			return err
+		}
 		return s.dispatch(ctx, epoch, kind, msg)
 	})
 	if err == nil && kind == inputFrameCap {

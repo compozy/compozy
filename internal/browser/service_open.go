@@ -11,20 +11,22 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
+type pendingLoopOpen struct {
+	runID  string
+	reason CloseReason
+}
+
 func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if reason := m.pendingLoopOpens[t.id].reason; reason != "" {
+		return nil, closedTabError(reason)
+	}
 	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
 		return nil, denied()
 	}
 	if existing := m.tabs[t.id]; existing != nil {
-		if !restore || !existing.same(t.owner) {
-			return nil, denied()
-		}
-		if existing.ready {
-			return existing, nil
-		}
-		return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
+		return reserveExisting(existing, t, restore)
 	}
 	if restore && !m.canRestoreLocked(t) {
 		return nil, missingTab()
@@ -45,6 +47,18 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 	}
 	m.tabs[t.id] = t
 	return nil, nil
+}
+
+// A restore can join an existing tab with the same owner. The caller holds Manager.mu.
+func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
+	if !restore || !existing.same(t.owner) {
+		return nil, denied()
+	}
+	if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
+		(existing.restore.viewer || t.restore.viewer) {
+		return existing, nil
+	}
+	return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
 }
 
 func (m *Manager) canRestoreLocked(t *liveTab) bool {
@@ -71,6 +85,31 @@ func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot
 	return m.open(ctx, a, "brw_"+strings.ToLower(rand.Text()), r, false)
 }
 
+func (m *Manager) prepareAndReserve(
+	ctx context.Context, a Actor, id string, r *OpenRequest, restore bool,
+) (tab, existing *liveTab, err error) {
+	// Fresh opens have no dormant row to invalidate during authorization and URL checks.
+	if !restore && a.LoopRunID != "" {
+		m.mu.Lock()
+		m.pendingLoopOpens[id] = pendingLoopOpen{runID: a.LoopRunID}
+		m.mu.Unlock()
+		defer func() {
+			m.mu.Lock()
+			delete(m.pendingLoopOpens, id)
+			m.mu.Unlock()
+		}()
+	}
+	if err := m.prepareOpen(ctx, a, r); err != nil {
+		return nil, nil, err
+	}
+	tab = m.newLiveTab(a, id, *r)
+	if restore {
+		tab.restore = &tabRestore{done: make(chan struct{}), viewer: r.forViewer}
+	}
+	existing, err = m.reserve(tab, r.ReuseExisting, restore)
+	return tab, existing, err
+}
+
 func (m *Manager) open(
 	ctx context.Context,
 	a Actor,
@@ -78,22 +117,15 @@ func (m *Manager) open(
 	r OpenRequest,
 	restore bool,
 ) (_ TabSnapshot, err error) {
-	if err := m.prepareOpen(ctx, a, &r); err != nil {
-		return TabSnapshot{}, err
-	}
-	t := m.newLiveTab(a, id, r)
-	existing, err := m.reserve(t, r.ReuseExisting, restore)
+	t, existing, err := m.prepareAndReserve(ctx, a, id, &r, restore)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
 	if existing != nil {
-		m.mu.Lock()
-		view := existing.viewLocked(ctx, a)
-		m.mu.Unlock()
-		return view, nil
+		return m.existingView(ctx, a, existing)
 	}
 	defer func() {
-		if err != nil {
+		if err != nil && t.opening {
 			m.mu.Lock()
 			delete(m.tabs, id)
 			m.mu.Unlock()
@@ -103,6 +135,10 @@ func (m *Manager) open(
 				return ok && p.opener == t
 			}, CloseCrashed)
 			err = errors.Join(driverError(err), childErr, t.stop(ctx))
+		}
+		if t.restore != nil {
+			t.restore.err = err
+			close(t.restore.done)
 		}
 	}()
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
@@ -123,8 +159,15 @@ func (m *Manager) open(
 	}
 	delete(m.dormant, id)
 	t.attaching = nil
-	t.ready = true
 	t.opening = false
+	if t.loopClose != "" {
+		closed := closedTabError(t.loopClose)
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return TabSnapshot{}, errors.Join(closed, m.closeTabLocked(clean, t, t.loopClose))
+	}
+	t.ready = true
+	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
 	return view, nil
@@ -173,6 +216,9 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	if err := m.openRuntime(ctx, t, r); err != nil {
 		return err
 	}
+	if restore && t.info.RuntimeReason == runtimeRequested {
+		t.info.RuntimeReason = ""
+	}
 	t.control = NewSessionControl(t.driver)
 
 	t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
@@ -201,13 +247,14 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 		origin = TabOrigin{CreatorKind: a.Kind, Background: a.Kind == ActorAgent}
 	}
 	return &liveTab{
-		opening:  true,
-		manager:  m,
-		id:       id,
-		owner:    a,
-		activity: time.Now(),
-		frames:   map[string]string{"": ""},
-		requests: make(map[string]LogEntry),
+		requestedRuntime: cmp.Or(r.Runtime, RuntimeAuto),
+		opening:          true,
+		manager:          m,
+		id:               id,
+		owner:            a,
+		activity:         time.Now(),
+		frames:           map[string]string{"": ""},
+		requests:         make(map[string]LogEntry),
 		profile: headless.Profile{
 			ProfileID:      a.ProfileID,
 			WorkspaceID:    a.WorkspaceID,

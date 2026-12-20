@@ -140,10 +140,15 @@ export const browserApi = {
       signal,
     });
   },
-  attachTicket(scope: BrowserScope, tabId: string, mode: "read" | "operate", signal?: AbortSignal) {
+  attachTicket(
+    scope: BrowserScope,
+    tabId: string,
+    body: Body<"browserAttachTicket">,
+    signal?: AbortSignal
+  ) {
     return json<Result<"browserAttachTicket", 200>>(scope, tab(tabId) + "/attach-ticket", {
       method: "POST",
-      body: { mode },
+      body,
       signal,
     });
   },

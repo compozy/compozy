@@ -10,6 +10,9 @@ type CookieCheckpoint struct {
 	Profile    ProcessKey
 	Generation uint64
 	Ciphertext []byte
+	// A runtime switch commits the tab choices with the new profile generation.
+	Runtime RuntimeKind
+	TabIDs  []string
 }
 
 // SaveCheckpoint compares expectedGeneration with the stored generation and
@@ -34,7 +37,12 @@ func cookieAAD(key ProcessKey, generation uint64) ([]byte, error) {
 }
 
 func (s CookieSync) Save(ctx context.Context, key ProcessKey, expected, generation uint64, cookies []Cookie) error {
-	aad, err := cookieAAD(key, generation)
+	return s.save(ctx, expected, CookieCheckpoint{Profile: key, Generation: generation}, cookies)
+}
+
+func (s CookieSync) save(ctx context.Context, expected uint64, checkpoint CookieCheckpoint, cookies []Cookie) error {
+	generation := checkpoint.Generation
+	aad, err := cookieAAD(checkpoint.Profile, generation)
 	if err != nil {
 		return err
 	}
@@ -50,7 +58,8 @@ func (s CookieSync) Save(ctx context.Context, key ProcessKey, expected, generati
 	if err != nil {
 		return err
 	}
-	return s.Store.SaveCheckpoint(ctx, expected, CookieCheckpoint{key, generation, sealed})
+	checkpoint.Ciphertext = sealed
+	return s.Store.SaveCheckpoint(ctx, expected, checkpoint)
 }
 
 func (s CookieSync) Open(key ProcessKey, generation uint64, sealed []byte) ([]Cookie, error) {

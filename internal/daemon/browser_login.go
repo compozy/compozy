@@ -107,13 +107,24 @@ func (b browserLoginBridge) clear(ctx context.Context, r browser.LoginReceipt) e
 	return b.publish(commit)
 }
 
-func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string) (err error) {
-	defer func() {
-		if errors.Is(err, session.ErrSessionNotActive) || errors.Is(err, session.ErrSessionNotFound) ||
-			errors.Is(err, store.ErrSessionNotFound) {
-			err = errors.Join(browser.ErrLoginSessionEnded, err)
+func (b browserLoginBridge) loginWakeError(sid string, info *session.Info, err error) error {
+	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+		return errors.Join(browser.ErrLoginSessionEnded, err)
+	}
+	if !errors.Is(err, session.ErrSessionNotActive) {
+		return err
+	}
+	// A later stop or deletion takes precedence over the boot recovery filter.
+	if info != nil && (info.StopReason == "" || info.StopReason == store.StopShutdown) && b.state.browser != nil {
+		recovery := b.state.browser.sessionRecovery.Load()
+		if recovery == nil || recovery.ResumePending(sid) {
+			return browser.ErrLoginSessionPending
 		}
-	}()
+	}
+	return errors.Join(browser.ErrLoginSessionEnded, err)
+}
+
+func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string) error {
 	sessions, ok := b.state.sessions.(interface {
 		monitorSessionManager
 		monitorWakeLedger
@@ -123,14 +134,14 @@ func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string
 	}
 	admitted, err := sessions.SyntheticWakeAdmitted(ctx, sid, id)
 	if err != nil || admitted {
-		return err
+		return b.loginWakeError(sid, nil, err)
 	}
 	info, err := sessions.Status(ctx, sid)
 	if err != nil {
-		return err
+		return b.loginWakeError(sid, info, err)
 	}
 	if info == nil || info.State == session.StateStopping || info.State == session.StateStopped {
-		return session.ErrSessionNotActive
+		return b.loginWakeError(sid, info, session.ErrSessionNotActive)
 	}
 	_, err = sessions.EnqueueSyntheticWake(ctx, sid, session.SyntheticPromptOpts{
 		MessageID: id,
@@ -143,5 +154,5 @@ func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string
 			Summary:     "Browser login result",
 		},
 	})
-	return err
+	return b.loginWakeError(sid, info, err)
 }

@@ -11,6 +11,7 @@ const (
 	ErrorCodeDisabled                   ErrorCode = "browser_disabled"
 	ErrorCodeOperatorOnly               ErrorCode = "browser_operator_only"
 	ErrorCodeTabNotFound                ErrorCode = "browser_tab_not_found"
+	ErrorCodeTabShownElsewhere          ErrorCode = "browser_tab_shown_elsewhere"
 	ErrorCodeTabLimitReached            ErrorCode = "browser_tab_limit_reached"
 	ErrorCodeProcessLimitReached        ErrorCode = "browser_process_limit_reached"
 	ErrorCodeEngineInstalling           ErrorCode = "browser_engine_installing"
@@ -66,6 +67,7 @@ func HTTPStatus(code ErrorCode) int {
 	case ErrorCodeTabNotFound:
 		return 404
 	case ErrorCodeTabLimitReached,
+		ErrorCodeTabShownElsewhere,
 		ErrorCodeProcessLimitReached,
 		ErrorCodeStaleRef,
 		ErrorCodeControlHuman,

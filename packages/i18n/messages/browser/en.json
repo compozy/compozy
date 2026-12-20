@@ -552,5 +552,8 @@
     "browser_start": "Start",
     "browser_now": "Now",
     "browser_show_in_folder": "Show in folder",
-    "browser_could_not_show_the_file": "Could not show the file."
+    "browser_could_not_show_the_file": "Could not show the file.",
+    "browser_this_tab_closed_when_its_loop_finished": "This tab closed when its Loop finished.",
+    "browser_shown_in_another_window": "Shown in another window",
+    "browser_show_here": "Show here"
 }

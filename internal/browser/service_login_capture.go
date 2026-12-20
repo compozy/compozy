@@ -108,11 +108,17 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	if s.castFailed.Load() {
 		return 0, false, io.EOF
 	}
-	native := s.tab.snapshot().Runtime == RuntimeDesktop
+	info := s.tab.snapshot()
+	native := info.Runtime == RuntimeDesktop
 	active := !s.window.Paused()
 	tainted := s.tab.vault.Tainted(s.tab.id)
 	if err := s.setCasting(ctx, active && !native && !tainted); err != nil {
 		return 0, false, err
+	}
+	// Navigation notices also arrive before Page.navigate. The next
+	// notice wakes the writer when the new document is ready to paint.
+	if !native && info.Loading {
+		return 0, false, nil
 	}
 	if !s.window.CanCapture(time.Now()) || (!native || tainted) && !s.window.NeedsFrame() && s.latest.Load() == nil {
 		return 0, false, nil
@@ -155,37 +161,31 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	display, revision := s.viewer.display, state.revision
 	info := t.snapshot()
 	state.mu.Unlock()
+	if info.Runtime != RuntimeDesktop && info.Loading {
+		return nil
+	}
 	gen := t.control.Refs().annotationSequence()
 	latest := s.latest.Swap(nil)
 	s.viewer.mu.Lock()
 	limits := s.limits
 	s.viewer.mu.Unlock()
 	quality := limits.jpegQuality()
-	vp := info.pageViewport()
-	width, height := display.frameSize(vp, limits.width, info.Zoom)
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
-	if display.DPR > 0 {
-		motion := display
-		motion.DPR = 1
-		meta.MotionWidth, _ = motion.frameSize(vp, limits.width, info.Zoom)
-	}
+	tainted := v.Tainted(t.id) || info.VaultTainted
+	width, height := display.captureSize(info, limits.width, tainted, &meta)
 	var err error
-	if v.Tainted(t.id) || info.VaultTainted {
+	if tainted {
 		masked, err = s.maskedJPEG(width, height, quality)
 		if err != nil || masked == nil {
 			return err
 		}
 	} else {
-		if display.DPR == 0 && limits.width == 0 && info.Scale <= 1 {
-			// Legacy clients request the original capture.
-			width, height = 0, 0
-		}
 		if s.canUseCast(latest, meta) {
 			raw, err = t.castJPEG(ctx, info, latest.data, width, height, quality)
 		} else {
 			raw, err = t.captureStream(ctx, info, width, height, quality)
 		}
-		if err != nil {
+		if err != nil || raw == nil {
 			return err
 		}
 	}
@@ -210,6 +210,20 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		motion := len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth)
 		return s.window.OfferFrame(data, motion, now, meta, version)
 	})
+}
+
+func (d displayRequest) captureSize(info TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
+	if !masked && d.DPR == 0 && capWidth == 0 && info.Scale <= 1 {
+		// Legacy clients request the original capture.
+		return 0, 0
+	}
+	vp := info.pageViewport()
+	if d.DPR > 0 {
+		motion := d
+		motion.DPR = 1
+		meta.MotionWidth, _ = motion.frameSize(vp, capWidth, info.Zoom)
+	}
+	return d.frameSize(vp, capWidth, info.Zoom)
 }
 
 func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
@@ -263,8 +277,12 @@ func (t *liveTab) castJPEG(
 func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, height, quality int) ([]byte, error) {
 	params := map[string]any{"format": "jpeg", "quality": quality}
 	target := float64(width) / float64(info.pageViewport().Width)
-	encoded, _, err := t.captureScreenshot(ctx, params, target)
-	if err != nil {
+	var navigation *uint64
+	if info.Runtime != RuntimeDesktop {
+		navigation = &info.NavigationID
+	}
+	encoded, _, err := t.captureScreenshot(ctx, params, target, navigation)
+	if err != nil || encoded == "" {
 		return nil, err
 	}
 	raw, err := base64.StdEncoding.DecodeString(encoded)

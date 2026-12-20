@@ -96,6 +96,7 @@ type Viewport struct {
 }
 type OpenRequest struct {
 	// Only restoration supplies previous display settings.
+	forViewer      bool
 	origin         TabOrigin
 	zoom           float64
 	colorScheme    string
@@ -135,6 +136,7 @@ const (
 	CloseByAgent        CloseReason = "closed_by_agent"
 	CloseIdle           CloseReason = "idle"
 	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
+	CloseLoopEnded      CloseReason = "loop_ended"
 	CloseProfileCleared CloseReason = "profile_cleared"
 	CloseRuntimeSwitch  CloseReason = "runtime_switch"
 	CloseCrashed        CloseReason = "crashed"
@@ -430,5 +432,6 @@ type AttachTicket struct {
 	Binding   AttachBinding
 	Actor     Actor
 	ExpiresAt time.Time
+	takeover  bool
 }
 type RemovalHandle struct{ ID, WorkspaceID string }
