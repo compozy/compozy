@@ -18,7 +18,8 @@ import {
 import { parseWindowManagerStreamFrame } from "../lib/window-manager-stream-schema";
 import {
   browserWindowManagerSocket,
-  type WindowManagerSocket,
+  refreshWindowManagerContext,
+  type BoundWindowManagerSocket,
   type WindowManagerSocketFactory,
 } from "../lib/window-manager-stream-socket";
 import { reconcileWindowManagerSnapshot, windowManagerKeys } from "../lib/window-manager-query";
@@ -112,13 +113,7 @@ export function useWindowManagerStream({
   );
   const publishClientInvalidated = useEffectEvent(onClientInvalidated);
   const publishError = useEffectEvent(onError);
-  const boundSocketRef = useRef<{
-    bindingKey: string;
-    ready: boolean;
-    socket: WindowManagerSocket;
-    /** Reports a client-side stream failure and reconnects for a fresh fence snapshot. */
-    recover: (cause: Error) => void;
-  } | null>(null);
+  const boundSocketRef = useRef<BoundWindowManagerSocket | null>(null);
   // Consecutive client-side stream failures, kept across sockets so a frame that
   // fails on every reconnect backs off instead of spinning; a snapshot resets it.
   const recoveryAttemptRef = useRef(0);
@@ -141,25 +136,7 @@ export function useWindowManagerStream({
     }
     contextRefreshTimerRef.current = setTimeout(() => {
       contextRefreshTimerRef.current = null;
-      const bound = boundSocketRef.current;
-      if (
-        bound === null ||
-        !bound.ready ||
-        bindingKey === null ||
-        bound.bindingKey !== bindingKey ||
-        clientContextFrame === null
-      ) {
-        return;
-      }
-      try {
-        bound.socket.send(clientContextFrame);
-      } catch (cause) {
-        bound.recover(
-          cause instanceof Error
-            ? cause
-            : new Error(m.shell_commands_unable_to_refresh_the_client_context({}, { locale }))
-        );
-      }
+      refreshWindowManagerContext(boundSocketRef.current, bindingKey, clientContextFrame);
     }, 75);
   });
 
