@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -510,6 +511,45 @@ func TestProviderModelsLanguage(t *testing.T) {
 		toon, err := bundle.toon()
 		if err != nil || !strings.Contains(toon, "live") || !strings.Contains(toon, "1234") {
 			t.Fatalf("model change TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestProviderModelRefreshErrorLanguage(t *testing.T) {
+	t.Run("Should localize only the guidance in human refresh failures", func(t *testing.T) {
+		failure := &providerModelRefreshAPIError{payload: ProviderModelRefreshRecord{
+			Error: "discovery command failed",
+			Sources: []ProviderModelSourceStatusRecord{
+				{ProviderID: "active", RefreshState: "failed", FailureReason: "auth_required"},
+				{ProviderID: "local", RefreshState: "failed", FailureReason: "timeout"},
+				{ProviderID: "other", RefreshState: "failed", LastError: "provider detail"},
+				{ProviderID: "ready", RefreshState: "succeeded"},
+			},
+		}}
+		args := []string{"provider", "models", "refresh"}
+		t.Setenv("COMPOZY_LANG", "")
+		english := failure.Error()
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var stderr bytes.Buffer
+		code := writeExecutionError(&stderr, args, failure)
+		const want = "erro: Não foi possível atualizar a lista de modelos. " +
+			"active (auth_required): Faça login para atualizar a lista de modelos. " +
+			"local (timeout): A atualização da lista de modelos demorou demais. Tente novamente. " +
+			"other (refresh_failed): Não foi possível atualizar a lista de modelos. Tente novamente.\n"
+		if code == 0 || stderr.String() != want || failure.Error() != english {
+			t.Fatalf("refresh error = %q, exit = %d, cause = %v", stderr.String(), code, failure)
+		}
+		for _, mode := range []string{"json", "jsonl", "toon"} {
+			flags := []string{"provider", "models", "refresh", "-o", mode}
+			t.Setenv("COMPOZY_LANG", "")
+			var original bytes.Buffer
+			originalCode := writeExecutionError(&original, flags, failure)
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			stderr.Reset()
+			got := writeExecutionError(&stderr, flags, failure)
+			if got != originalCode || got != code || stderr.String() != original.String() {
+				t.Fatalf("%s refresh error = %q, exit = %d", mode, stderr.String(), got)
+			}
 		}
 	})
 }

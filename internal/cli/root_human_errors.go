@@ -33,7 +33,7 @@ func (format OutputFormat) renderExecutionError(err error) (string, bool) {
 		format.renderSkillSourceExecutionError,
 	)
 	if localize {
-		renderers = append(renderers, renderProviderUsageExecutionError)
+		renderers = append(renderers, renderProviderModelRefreshError, renderProviderUsageExecutionError)
 	}
 	renderers = append(renderers, format.renderProfileExecutionError, format.renderTerminalExecutionError)
 	if localize {

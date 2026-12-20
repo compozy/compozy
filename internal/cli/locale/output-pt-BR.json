@@ -3368,6 +3368,7 @@
     "Provider Model Refresh": "Atualização de modelos do provider",
     "Provider Model Status": "Status dos modelos do provider",
     "accepts at most 1 arg(s), received %s": "o comando aceita no máximo 1 argumento e recebeu %s",
+    "Could not refresh the model list.": "Não foi possível atualizar a lista de modelos.",
     "Sign in to update the model list.": "Faça login para atualizar a lista de modelos.",
     "The model list took too long to update. Try refreshing again.": "A atualização da lista de modelos demorou demais. Tente novamente.",
     "Could not update the model list. Try refreshing again.": "Não foi possível atualizar a lista de modelos. Tente novamente.",
