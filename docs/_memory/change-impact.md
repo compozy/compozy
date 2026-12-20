@@ -15,6 +15,11 @@
   `POST /browser-profiles/{id}/clear` keeps its released shape. These new operations are not available to Apps.
   `load_error.retry_url` gives the full failed address to a local operator viewer only. Shared snapshots and journal entries omit it.
   Tab snapshots add `monitor_pinned` while an active browser monitor keeps the tab open. The stream endpoint accepts `paused`.
+  A run-agent prompt retains its Loop run ID. The browser stores it in the existing tab owner column.
+  A completed Loop closes its tabs with the new 404 reason `loop_ended`. Cancellation and restart cleanup keep `loop_cancelled`.
+  The Web client shows the reason. OpenAPI and the generated SDK include the new enum value.
+  `compozy__browser_journal` shows one close per persistent tab with the actor, reason, redacted URL and title.
+  The existing Loop terminal hook triggers cleanup. No new tool, hook, config key or official skill change is required.
   A tab close during a runtime switch returns 409 `browser_profile_runtime_conflict`, not 404. Other scopes still get 404.
   An upload `files` list is optional, and an empty list cancels the chooser. Artifact thumbnails return an ETag and 304.
   `compozy__browser_journal` accepts the same filters. Error responses keep `phase`, `retryable` and `effect_may_have_committed`.

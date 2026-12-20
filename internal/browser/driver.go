@@ -109,7 +109,7 @@ type CoreService interface {
 	PrepareWorkspaceRemoval(ctx context.Context, workspaceID string) (RemovalHandle, error)
 	CommitWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
 	RollbackWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
-	CloseLoopRunTabs(ctx context.Context, loopRunID string) error
+	CloseLoopRunTabs(ctx context.Context, loopRunID string, reason CloseReason) error
 }
 
 type Service interface {

@@ -52,7 +52,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[browser.CloseReason](): {
 			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseByPage),
 			string(browser.CloseBlocked), string(browser.CloseIdle),
-			string(browser.CloseLoopCanceled), string(browser.CloseProfileCleared),
+			string(browser.CloseLoopCanceled), string(browser.CloseLoopEnded), string(browser.CloseProfileCleared),
 			string(browser.CloseRuntimeSwitch), string(browser.CloseCrashed),
 		},
 		reflect.TypeFor[agentinstance.ProposalDispositionState](): {"dismissed", "snoozed"},

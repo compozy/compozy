@@ -352,6 +352,14 @@ func (r UnrecordedResult) MarshalJSON() ([]byte, error) {
 }
 
 func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	// Both explicit and automatic closes record the tab at retirement.
+	if op == opClose {
+		out, err := m.execute(ctx, a, op, id, raw)
+		if errors.Is(err, errCloseUnrecorded) {
+			return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
+		}
+		return out, err
+	}
 	m.mu.Lock()
 	t := m.tabs[id]
 	if t != nil && (!t.ready || !t.same(a)) {
@@ -372,9 +380,6 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		m.mu.Lock()
 		t = m.tabs[opened.TabID]
 		m.mu.Unlock()
-	}
-	if errors.Is(err, errDormantCloseUnrecorded) {
-		return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
 	}
 	if t == nil || errors.Is(err, &Error{Code: ErrorCodePermissionDenied}) ||
 		errors.Is(err, &Error{Code: ErrorCodeOperatorOnly}) {

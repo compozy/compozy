@@ -150,33 +150,34 @@ it("offers Browser when the saved window points to a closed tab with no cached a
   expect(onOpenStart).toHaveBeenCalledOnce();
 });
 
-it.each(["closed_by_page", "navigation_blocked"])(
-  "handles the popup close reason %s from the tab request",
-  async reason => {
-    const onClose = vi.fn();
-    const request = vi
-      .spyOn(api, "daemonFetch")
-      .mockResolvedValue(
-        Response.json(
-          { error: { code: "browser_tab_not_found", message: "Tab not found.", reason } },
-          { status: 404 }
-        )
-      );
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <BrowserWindowApp {...app} onClose={onClose} />
-      </QueryClientProvider>
+it.each([
+  ["closed_by_page", null],
+  ["navigation_blocked", "The browser blocked this popup."],
+  ["loop_ended", "This tab closed when its Loop finished."],
+] as const)("handles the close reason %s from the tab request", async (reason, description) => {
+  const onClose = vi.fn();
+  const request = vi
+    .spyOn(api, "daemonFetch")
+    .mockResolvedValue(
+      Response.json(
+        { error: { code: "browser_tab_not_found", message: "Tab not found.", reason } },
+        { status: 404 }
+      )
     );
-    if (reason === "closed_by_page") {
-      await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(screen.queryByText("This tab closed")).toBeNull();
-    } else {
-      await screen.findByText("The browser blocked this popup.");
-      expect(onClose).not.toHaveBeenCalled();
-    }
-    expect(request).toHaveBeenCalledOnce();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrowserWindowApp {...app} onClose={onClose} />
+    </QueryClientProvider>
+  );
+  if (description === null) {
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(screen.queryByText("This tab closed")).toBeNull();
+  } else {
+    await screen.findByText(description);
+    expect(onClose).not.toHaveBeenCalled();
   }
-);
+  expect(request).toHaveBeenCalledOnce();
+});
 
 function WindowToolbar() {
   return useTopbarSlotValue()?.toolbar ?? null;

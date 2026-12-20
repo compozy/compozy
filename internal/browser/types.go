@@ -135,6 +135,7 @@ const (
 	CloseByAgent        CloseReason = "closed_by_agent"
 	CloseIdle           CloseReason = "idle"
 	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
+	CloseLoopEnded      CloseReason = "loop_ended"
 	CloseProfileCleared CloseReason = "profile_cleared"
 	CloseRuntimeSwitch  CloseReason = "runtime_switch"
 	CloseCrashed        CloseReason = "crashed"

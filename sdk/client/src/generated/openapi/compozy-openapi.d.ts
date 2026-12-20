@@ -11680,6 +11680,7 @@ export interface components {
         | "navigation_blocked"
         | "idle"
         | "loop_cancelled"
+        | "loop_ended"
         | "profile_cleared"
         | "runtime_switch"
         | "crashed";

@@ -30,6 +30,7 @@ const closeReasons = {
   navigation_blocked: "The browser blocked this popup.",
   idle: "This tab closed after a period of inactivity.",
   loop_cancelled: "The loop stopped.",
+  loop_ended: "This tab closed when its Loop finished.",
   profile_cleared: "The browser profile was cleared.",
   runtime_switch: "This tab moved to another runtime.",
   crashed: "The browser stopped unexpectedly.",
