@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 
@@ -72,22 +72,26 @@ type AgentSettingsEditorEventPayloadMap = {
   draftPatched: { patch: Partial<AgentSettingsDraft> };
   discardRequested: {};
   saveRequested: {
+    /** The active language when the user saves. Feedback for this save uses it. */
+    locale: Locale;
     name: string;
     save: (input: AgentSettingsSaveInput) => Promise<AgentPayload>;
     workspaceId: string | null;
   };
-  saveSucceeded: { requestId: number; agent: AgentPayload };
+  saveSucceeded: { requestId: number; agent: AgentPayload; locale: Locale };
   saveFailed: {
     requestId: number;
     kind: "conflict" | "denied" | "failed";
     error: string;
   };
-  reloadRequested: { reload: () => Promise<AgentPayload | undefined> };
+  reloadRequested: { locale: Locale; reload: () => Promise<AgentPayload | undefined> };
   reloadSucceeded: { requestId: number; agent: AgentPayload | undefined };
   reloadFailed: { requestId: number; error: string };
 };
 
-export function createAgentSettingsEditorLogic(locale: Locale = getLocale()) {
+// Each event carries the active language, so a store kept across a language change gives
+// feedback in the current language.
+export function createAgentSettingsEditorLogic() {
   return createStoreLogic<
     AgentSettingsEditorState,
     AgentSettingsEditorEventPayloadMap,
@@ -120,6 +124,7 @@ export function createAgentSettingsEditorLogic(locale: Locale = getLocale()) {
           !isDirty(context)
         )
           return;
+        const { locale } = event;
         const params = buildUpdateAgentParams(context.draft, event.workspaceId, locale);
         if (!params) return;
         const requestId = context.requestId + 1;
@@ -130,7 +135,7 @@ export function createAgentSettingsEditorLogic(locale: Locale = getLocale()) {
         };
         enqueue.effect(async ({ trigger }) => {
           try {
-            trigger.saveSucceeded({ requestId, agent: await event.save(input) });
+            trigger.saveSucceeded({ requestId, agent: await event.save(input), locale });
           } catch (error) {
             const conflict = isAgentDigestConflict(error);
             trigger.saveFailed({
@@ -147,7 +152,10 @@ export function createAgentSettingsEditorLogic(locale: Locale = getLocale()) {
       saveSucceeded: (context, event, enqueue) => {
         if (context.phase !== "saving" || context.requestId !== event.requestId) return;
         enqueue.effect(() =>
-          notifyUser({ message: m.agent_changes_saved({}, { locale }), tone: "success" })
+          notifyUser({
+            message: m.agent_changes_saved({}, { locale: event.locale }),
+            tone: "success",
+          })
         );
         return seedState(context.resourceKey, event.agent, context.requestId);
       },
@@ -159,6 +167,7 @@ export function createAgentSettingsEditorLogic(locale: Locale = getLocale()) {
       },
       reloadRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "reloading") return;
+        const { locale } = event;
         const requestId = context.requestId + 1;
         enqueue.effect(async ({ trigger }) => {
           try {

@@ -152,12 +152,10 @@ interface AuthoredFileEditorTrigger {
 
 /**
  * A `retained` draft (#1653), kept from an editor of this file that went away unsaved, is the
- * store's context as it is, instead of a seed from the payload.
+ * store's context as it is, instead of a seed from the payload. Handlers read the active
+ * language when each event runs, because the store can outlive a language change.
  */
-export function createAuthoredFileEditorLogic(
-  retained?: AuthoredFileEditorState,
-  locale: Locale = getLocale()
-) {
+export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState) {
   return createStoreLogic<
     AuthoredFileEditorState,
     AuthoredFileEditorEventPayloadMap,
@@ -207,11 +205,11 @@ export function createAuthoredFileEditorLogic(
           context.draft === context.baseline.body
         )
           return;
-        return startWrite(context, "save", context.draft, event.save, enqueue, locale);
+        return startWrite(context, "save", context.draft, event.save, enqueue, getLocale());
       },
       createRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "validating") return;
-        return startWrite(context, "create", event.body, event.save, enqueue, locale);
+        return startWrite(context, "create", event.body, event.save, enqueue, getLocale());
       },
       restoreRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "validating" || event.revisionId === "")
@@ -237,7 +235,7 @@ export function createAuthoredFileEditorLogic(
               expectedDigest,
               context.kind,
               "restore",
-              locale
+              getLocale()
             );
           }
         });
@@ -273,7 +271,7 @@ export function createAuthoredFileEditorLogic(
           })
         );
         return seedState(
-          toAuthoredFileEditorInput(context.resourceKey, context.kind, event.payload, locale),
+          toAuthoredFileEditorInput(context.resourceKey, context.kind, event.payload, getLocale()),
           context.requestId,
           context.observedSourceFingerprint
         );

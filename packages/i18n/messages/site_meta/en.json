@@ -34,5 +34,7 @@
     "site_meta_migration_summary": "Hard-cut command, configuration, storage, and extension migration guidance.",
     "site_meta_current_migration": "Current release and migration",
     "site_meta_published": "Published: {date}",
-    "site_meta_read": "{count} min read"
+    "site_meta_read": "{count} min read",
+    "site_meta_endpoints_one": "1 endpoint",
+    "site_meta_endpoints": "{count} endpoints"
 }

@@ -34,5 +34,7 @@
     "site_meta_migration_summary": "Instruções para migrar comandos, configuração, armazenamento e extensões sem período de transição.",
     "site_meta_current_migration": "Versão atual e migração",
     "site_meta_published": "Publicação: {date}",
-    "site_meta_read": "{count} min de leitura"
+    "site_meta_read": "{count} min de leitura",
+    "site_meta_endpoints_one": "1 endpoint",
+    "site_meta_endpoints": "{count} endpoints"
 }

@@ -100,10 +100,9 @@ export interface CmdPaletteViewProgramLogicOptions {
   readonly searchScheduler?: CmdPaletteViewSearchScheduler;
 }
 
-export function createCmdPaletteViewProgramLogic(
-  options: CmdPaletteViewProgramLogicOptions = {},
-  locale: Locale = getLocale()
-) {
+// Frames read the active language when they arrive, because the palette can stay open during a
+// language change.
+export function createCmdPaletteViewProgramLogic(options: CmdPaletteViewProgramLogicOptions = {}) {
   const budgetScheduler =
     options.budgetScheduler ??
     createCmdPaletteViewBudgetScheduler(VIEW_BUSY_BUDGET_MS, VIEW_DEGRADED_BUDGET_MS);
@@ -140,7 +139,7 @@ export function createCmdPaletteViewProgramLogic(
       },
       openSucceeded: (state, event, enqueue) => {
         enqueue.effect(budgetScheduler.cancel);
-        return acceptFrame(state, event.frame, true, locale);
+        return acceptFrame(state, event.frame, true, getLocale());
       },
       openFailed: (state, event, enqueue) => {
         enqueue.effect(budgetScheduler.cancel);
@@ -196,7 +195,7 @@ export function createCmdPaletteViewProgramLogic(
         };
       },
       frameReceived: (state, event, enqueue) => {
-        const next = acceptFrame(state, event.frame, false, locale);
+        const next = acceptFrame(state, event.frame, false, getLocale());
         if (next.pendingSeq === null) enqueue.effect(budgetScheduler.cancel);
         return next;
       },

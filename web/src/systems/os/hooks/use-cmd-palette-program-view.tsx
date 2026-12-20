@@ -80,7 +80,7 @@ export function useCmdPaletteProgramView({
   const attachmentWorkspace = client?.workspaceId;
   const registry = usePaletteRegistry();
   const [programLogic] = useState(() =>
-    createCmdPaletteViewProgramLogic({ query, catalogRevision: registry.catalogRevision }, locale)
+    createCmdPaletteViewProgramLogic({ query, catalogRevision: registry.catalogRevision })
   );
   const store = useStore(programLogic);
   const state = useSelector(store, snapshot => snapshot.context);

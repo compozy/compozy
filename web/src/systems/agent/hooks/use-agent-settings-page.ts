@@ -63,7 +63,7 @@ export function useAgentSettingsPage({ name, section }: UseAgentSettingsPageOpti
   // Edits kept from an editor of this agent that went away unsaved come back as unsaved (#1653);
   // a store replaced under the same key (a reload, following the server) does not resume them.
   const create = (retained?: AgentSettingsEditorState) =>
-    createAgentSettingsEditorLogic(locale).createStore({
+    createAgentSettingsEditorLogic().createStore({
       resourceKey,
       agent: agentQuery.data,
       retained,
@@ -149,13 +149,17 @@ export function useAgentSettingsPage({ name, section }: UseAgentSettingsPageOpti
     },
     onSave: () =>
       store.trigger.saveRequested({
+        locale,
         name,
         save: input => updateAgent.mutateAsync({ ...input, profile: destination }),
         workspaceId: runtimeWorkspaceId,
       }),
     onDiscard: () => store.trigger.discardRequested(),
     onReloadAndRetry: () =>
-      store.trigger.reloadRequested({ reload: async () => (await agentQuery.refetch()).data }),
+      store.trigger.reloadRequested({
+        locale,
+        reload: async () => (await agentQuery.refetch()).data,
+      }),
     onBackToDetail: () =>
       void navigate({ to: "/agents/$name", params: { name }, search: bindingSearch }),
     onOpenProviderSettings: () => void navigate({ to: "/settings/providers" }),

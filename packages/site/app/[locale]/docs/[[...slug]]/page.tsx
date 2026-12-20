@@ -18,7 +18,7 @@ import { getDocsPageSource } from "@/lib/get-llm-text";
 import { getDocsShell, neighboursOf } from "@/lib/docs-shell";
 import { normalizeDocsUrl } from "@/lib/docs-navigation";
 import { openapi, portugueseOpenapi } from "@/lib/openapi";
-import { countOf, isSdkUrl, sdkFacts, sdkResourceForUrl } from "@/lib/sdk-reference";
+import { isSdkUrl, sdkFacts, sdkResourceForUrl } from "@/lib/sdk-reference";
 import { SDK_PROSE } from "@/components/sdk/sdk-classes";
 import {
   absoluteUrl,
@@ -146,7 +146,10 @@ function factsOf(
   locale: Locale
 ): string | undefined {
   if (template.kind === "cli") return undefined;
-  if (template.kind === "api") return countOf(template.endpoints, "endpoint");
+  if (template.kind === "api")
+    return template.endpoints === 1
+      ? m.site_meta_endpoints_one({}, { locale })
+      : m.site_meta_endpoints({ count: template.endpoints.toLocaleString(locale) }, { locale });
   return sdkFacts(url, locale) ?? m.site_meta_read({ count: readingMinutes(content) }, { locale });
 }
 
