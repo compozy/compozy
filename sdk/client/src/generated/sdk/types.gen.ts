@@ -23035,7 +23035,7 @@ export type ListAutomationTriggerRunsResponse =
 export type BrowserJournalListAllData = {
   body?: never;
   path?: never;
-  query?: {
+  query: {
     /**
      * Journal filter
      */
@@ -23083,7 +23083,7 @@ export type BrowserJournalListAllData = {
     /**
      * Set to true for All Projects
      */
-    all_workspaces?: boolean;
+    all_workspaces: true;
   };
   url: "/api/browser-journal";
 };
@@ -23143,7 +23143,7 @@ export type BrowserJournalListAllResponse =
 export type BrowserJournalFacetsAllData = {
   body?: never;
   path?: never;
-  query?: {
+  query: {
     /**
      * Journal filter
      */
@@ -23183,7 +23183,7 @@ export type BrowserJournalFacetsAllData = {
     /**
      * Set to true for All Projects
      */
-    all_workspaces?: boolean;
+    all_workspaces: true;
   };
   url: "/api/browser-journal/facets";
 };
@@ -23789,7 +23789,7 @@ export type BrowserCookieBatchForProfileResponse =
 export type BrowserServersAllData = {
   body?: never;
   path?: never;
-  query?: {
+  query: {
     /**
      * Page size
      */
@@ -23805,7 +23805,7 @@ export type BrowserServersAllData = {
     /**
      * Set to true for All Projects
      */
-    all_workspaces?: boolean;
+    all_workspaces: true;
   };
   url: "/api/browser-servers";
 };
@@ -24325,7 +24325,7 @@ export type BrowserImportSourcesResponse =
 export type BrowserListAllData = {
   body?: never;
   path?: never;
-  query?: {
+  query: {
     /**
      * Page size
      */
@@ -24341,7 +24341,7 @@ export type BrowserListAllData = {
     /**
      * Set to true for All Projects
      */
-    all_workspaces?: boolean;
+    all_workspaces: true;
   };
   url: "/api/browsers";
 };

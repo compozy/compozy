@@ -87,8 +87,10 @@ func browserOperations() []OperationSpec {
 			if entry.id == browserServersID {
 				parameterSource = browserListID
 			}
-			all.Parameters = append(browserParameters(all.Path, parameterSource),
-				boolQueryParam("all_workspaces", "Set to true for All Projects"))
+			selector := boolQueryParam("all_workspaces", "Set to true for All Projects")
+			selector.Required = true
+			selector.TrueOnly = true
+			all.Parameters = append(browserParameters(all.Path, parameterSource), selector)
 			result = append(result, all)
 		}
 		result = append(result, spec)

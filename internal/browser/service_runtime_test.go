@@ -172,6 +172,37 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 	return m, a, desktop, purges
 }
 
+const firstVisitURL = "https://example.test/first"
+
+func runtimeVisitPage(t *testing.T) (*Manager, Actor, *liveTab) {
+	t.Helper()
+	ctx := t.Context()
+	m, actor, _, _ := runtimeService(t)
+	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+		page := &runtimeTestPage{runtime: RuntimeHeadless}
+		return mockPage{
+			PageDriver: page,
+			call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+				if reply, ok := out.(*evaluateReply); ok && method == cdpEvaluate {
+					reply.Result.Value = []byte(`{"url":"` + firstVisitURL + `","title":"New title"}`)
+					return nil
+				}
+				return page.Call(ctx, sid, epoch, method, params, out)
+			},
+		}, nil
+	}
+	tab, err := m.Open(ctx, actor, OpenRequest{Runtime: RuntimeHeadless})
+	requireOK(t, err)
+	live, err := m.lookup(ctx, actor, tab.TabID)
+	requireOK(t, err)
+	live.mu.Lock()
+	live.info.URL = firstVisitURL
+	live.info.Title = "Original"
+	live.mu.Unlock()
+	requireOK(t, m.persist(ctx, live, saveTitle))
+	return m, actor, live
+}
+
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
 	t.Run("Should retain the tab after a failed visit write and omit display changes from history", func(t *testing.T) {
@@ -217,45 +248,83 @@ func TestServiceRuntime(t *testing.T) {
 	t.Run("Should update the title of a background page without changing its visit time", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		m, actor, _, _ := runtimeService(t)
-		const address = "https://example.test/first"
-		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
-			page := &runtimeTestPage{runtime: RuntimeHeadless}
-			return mockPage{
-				PageDriver: page,
-				call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
-					if reply, ok := out.(*evaluateReply); ok && method == cdpEvaluate {
-						reply.Result.Value = []byte(`{"url":"` + address + `","title":"New title"}`)
-						return nil
-					}
-					return page.Call(ctx, sid, epoch, method, params, out)
-				},
-			}, nil
-		}
-		tab, err := m.Open(ctx, actor, OpenRequest{Runtime: RuntimeHeadless})
-		requireOK(t, err)
-		live, err := m.lookup(ctx, actor, tab.TabID)
-		requireOK(t, err)
-		live.mu.Lock()
-		live.info.URL = address
-		live.mu.Unlock()
+		m, actor, live := runtimeVisitPage(t)
 		catalog := m.cfg.Runtime.Catalog
-		for i, url := range []string{address, "https://example.test/second"} {
+		for i, url := range []string{firstVisitURL, "https://example.test/second"} {
 			visit := globaldb.BrowserVisit{URL: url, Title: "Original", VisitedAt: int64(i + 1)}
 			requireOK(t, catalog.RecordVisit(ctx, actor.ProfileID, profileDefault, live.profileGeneration, visit))
+		}
+		page, err := live.metadata(ctx)
+		requireOK(t, err)
+		if page.Title != "New title" {
+			t.Fatalf("live title = %q", page.Title)
 		}
 		live.refreshCommittedPage(ctx)
 		rows, err := catalog.Visits(ctx, actor.ProfileID)
 		requireOK(t, err)
-		if len(rows) != 2 || rows[1].URL != address || rows[1].VisitedAt != 1 || rows[1].Title != "New title" {
+		if len(rows) != 2 || rows[1].URL != firstVisitURL || rows[1].VisitedAt != 1 ||
+			rows[1].Title != "New title" {
 			t.Fatalf("title refresh reordered the recent addresses or lost the title: %+v", rows)
 		}
 		db, _, err := m.storage(ctx, actor)
 		requireOK(t, err)
-		saved, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.TabID)
+		saved, err := db.GetBrowserTab(ctx, actor.ProfileID, live.id)
 		requireOK(t, err)
 		if saved.Title != rows[1].Title {
 			t.Fatalf("saved title = %q", saved.Title)
+		}
+	})
+	t.Run("Should retry a navigation after a failed workspace save", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, actor, live := runtimeVisitPage(t)
+		live.mu.Lock()
+		live.nav.trackVisit(true)
+		live.mu.Unlock()
+		database := m.cfg.Database
+		m.cfg.Database = func(context.Context, string) (*workspacedb.DB, error) {
+			return nil, errors.New("workspace unavailable")
+		}
+		live.refreshCommittedPage(ctx)
+		m.cfg.Database = database
+		rows, err := m.cfg.Runtime.Catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 0 {
+			t.Fatal("The failed save recorded a visit.")
+		}
+		live.refreshCommittedPage(ctx)
+		rows, err = m.cfg.Runtime.Catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 1 || rows[0].URL != firstVisitURL {
+			t.Fatalf("visits after retry = %+v", rows)
+		}
+	})
+	t.Run("Should retain a newer same-document visit while the previous save completes", func(t *testing.T) {
+		t.Parallel()
+		m, _, live := runtimeVisitPage(t)
+		live.mu.Lock()
+		live.nav.trackVisit(true)
+		live.mu.Unlock()
+		database := m.cfg.Database
+		m.cfg.Database = func(ctx context.Context, ws string) (*workspacedb.DB, error) {
+			live.mu.Lock()
+			live.nav.trackVisit(true)
+			live.mu.Unlock()
+			return database(ctx, ws)
+		}
+		live.refreshCommittedPage(t.Context())
+		m.cfg.Database = database
+		live.mu.Lock()
+		pending := live.nav.pendingVisit && live.nav.visitGeneration == 2
+		live.mu.Unlock()
+		if !pending {
+			t.Fatal("The earlier save consumed the new navigation.")
+		}
+		live.refreshCommittedPage(t.Context())
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		if live.nav.pendingVisit {
+			t.Fatal("The new navigation stayed pending after its own save.")
 		}
 	})
 	t.Run("Should authorize the profile without granting workspace tab access", func(t *testing.T) {
@@ -725,6 +794,53 @@ func TestServiceRuntime(t *testing.T) {
 				t.Fatalf("Navigation error for %d = %+v, want %q", tc.code, page.info.LoadError, tc.want)
 			}
 		}
+	})
+	t.Run("Should distinguish a closed direct link from an unresolved tab after restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, owner, _, _ := runtimeService(t)
+		tab, err := m.Open(ctx, owner, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, owner, tab.TabID))
+		// The workspace row outlives the manager's bounded close history.
+		restarted := NewService(&ServiceConfig{Database: m.cfg.Database})
+		t.Cleanup(func() { requireOK(t, restarted.Shutdown(context.WithoutCancel(ctx))) })
+		const unresolved = "brw_resolving"
+		ids, err := restarted.RestorableTabs(ctx, owner, nil, tab.TabID, unresolved)
+		requireOK(t, err)
+		if open, known := ids[tab.TabID]; !known || open {
+			t.Fatalf("closed link = %v", ids)
+		}
+		if _, known := ids[unresolved]; known {
+			t.Fatalf("unresolved link = %v", ids)
+		}
+	})
+	t.Run("Should recheck the project on each desktop request while User remains enabled", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, owner, desktop, _ := runtimeService(t)
+		var disabled atomic.Bool
+		m.cfg.Runtime.AuthorizeProfile = func(context.Context, Actor) error { return nil }
+		m.cfg.Authorize = func(_ context.Context, actor Actor) error {
+			if disabled.Load() && actor.WorkspaceID == owner.WorkspaceID {
+				return browserDisabled()
+			}
+			return nil
+		}
+		var guest DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { guest = tab }
+		_, err := m.Open(ctx, owner, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		request := func() error { return guest.Guard(ctx, "https://example.test/page", resourceDocument, true) }
+		requireOK(t, request())
+		disabled.Store(true)
+		requireCode(t, request(), ErrorCodeDisabled)
+		disabled.Store(false)
+		handle, err := m.PrepareWorkspaceRemoval(ctx, owner.WorkspaceID)
+		requireOK(t, err)
+		requireCode(t, request(), ErrorCodePermissionDenied)
+		requireOK(t, m.RollbackWorkspaceRemoval(ctx, handle))
+		requireOK(t, request())
 	})
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
 		t.Parallel()

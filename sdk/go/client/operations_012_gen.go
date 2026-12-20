@@ -10,17 +10,6 @@ import (
 	"strings"
 )
 
-// DiffLoopRunParams carries the path, query, and header parameters.
-type DiffLoopRunParams struct {
-	WorkspaceID       string  `url:"workspace_id"`
-	RunID             string  `url:"run_id"`
-	Generation        *int    `url:"generation"`
-	AgainstGeneration *int    `url:"against_generation"`
-	AgainstRun        *string `url:"against_run"`
-	Profile           *string `url:"profile"`
-	AllProfiles       *bool   `url:"all_profiles"`
-}
-
 // DiffLoopRun Compare Loop generations or runs
 func (c *Client) DiffLoopRun(ctx context.Context, params DiffLoopRunParams) (*LoopDiffResponse, error) {
 	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/diff"
@@ -435,4 +424,22 @@ func (c *Client) EndBrowserSession(ctx context.Context, params EndBrowserSession
 type EnsureAgentInstanceMainParams struct {
 	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
+}
+
+// EnsureAgentInstanceMain Ensure the main session exists
+func (c *Client) EnsureAgentInstanceMain(ctx context.Context, params EnsureAgentInstanceMainParams) (*AgentInstanceResponse, error) {
+	path := "/api/agent-instances/{id}/ensure-main"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

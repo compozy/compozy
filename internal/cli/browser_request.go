@@ -50,7 +50,7 @@ func runBrowserOperation(
 			"--workspace is deprecated. Omit it before v0.8.15. Browser data belongs to the CompozyOS profile.",
 		)
 		if _, err := fmt.Fprintln(cmd.ErrOrStderr(), warning); err != nil {
-			return err
+			return fmt.Errorf("write browser workspace deprecation warning: %w", err)
 		}
 	}
 	client, err := browserClientForOperation(deps, spec.op)

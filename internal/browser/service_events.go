@@ -241,7 +241,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""
-			t.nav.pendingVisit = !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix)
+			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
 			if t.nav.pendingVisit {
 				t.info.URL = t.values.Scrub(p.Frame.URL)
 				t.info.LoadError = nil
@@ -257,7 +257,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	case cdpPageNavigatedWithinDocument:
 		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
 			t.info.URL = t.values.Scrub(p.URL)
-			t.nav.pendingVisit = true
+			t.nav.trackVisit(true)
 			t.info.LoadError = nil
 			t.nav.retryURL = ""
 			t.queueMetadata()

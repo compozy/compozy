@@ -73171,7 +73171,11 @@
             "description": "Set to true for All Projects",
             "in": "query",
             "name": "all_workspaces",
+            "required": true,
             "schema": {
+              "enum": [
+                true
+              ],
               "type": "boolean"
             }
           }
@@ -73382,7 +73386,11 @@
             "description": "Set to true for All Projects",
             "in": "query",
             "name": "all_workspaces",
+            "required": true,
             "schema": {
+              "enum": [
+                true
+              ],
               "type": "boolean"
             }
           }
@@ -74617,7 +74625,11 @@
             "description": "Set to true for All Projects",
             "in": "query",
             "name": "all_workspaces",
+            "required": true,
             "schema": {
+              "enum": [
+                true
+              ],
               "type": "boolean"
             }
           }
@@ -75843,7 +75855,11 @@
             "description": "Set to true for All Projects",
             "in": "query",
             "name": "all_workspaces",
+            "required": true,
             "schema": {
+              "enum": [
+                true
+              ],
               "type": "boolean"
             }
           }

@@ -10,35 +10,6 @@ import (
 	"strings"
 )
 
-// DeleteSession Delete one session and remove it from persisted history
-func (c *Client) DeleteSession(ctx context.Context, params DeleteSessionParams) error {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}"
-	query := url.Values{}
-	if params.Processes != nil {
-		query.Set("processes", *params.Processes)
-	}
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	if params.WithChildren != nil {
-		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteSessionAttachmentParams carries the path, query, and header parameters.
-type DeleteSessionAttachmentParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	SessionID    string  `url:"session_id"`
-	AttachmentID string  `url:"attachment_id"`
-	Profile      *string `url:"profile"`
-}
-
 // DeleteSessionAttachment Delete a session attachment
 func (c *Client) DeleteSessionAttachment(ctx context.Context, params DeleteSessionAttachmentParams) error {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}"
@@ -439,4 +410,15 @@ func (c *Client) DevExtension(ctx context.Context, params DevExtensionParams, bo
 		return nil, err
 	}
 	return &out, nil
+}
+
+// DiffLoopRunParams carries the path, query, and header parameters.
+type DiffLoopRunParams struct {
+	WorkspaceID       string  `url:"workspace_id"`
+	RunID             string  `url:"run_id"`
+	Generation        *int    `url:"generation"`
+	AgainstGeneration *int    `url:"against_generation"`
+	AgainstRun        *string `url:"against_run"`
+	Profile           *string `url:"profile"`
+	AllProfiles       *bool   `url:"all_profiles"`
 }

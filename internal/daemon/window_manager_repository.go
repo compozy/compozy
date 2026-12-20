@@ -235,7 +235,7 @@ func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmana
 	if len(entries) != len(ops) || entries[0].Deleted {
 		return errors.New("daemon: window-manager snapshot commit returned an invalid result")
 	}
-	r.trackBrowserLinks(&current, &snapshot)
+	r.trackBrowserLinks(ctx, &current, &snapshot)
 	r.emptyDesktopsSettled.Store(commit.WorkspaceID, struct{}{})
 	return nil
 }

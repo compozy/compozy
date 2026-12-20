@@ -408,8 +408,8 @@
             "app_access": "denied"
         },
         "browserJournalFacetsAll": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserJournalFacetsAll();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserJournalFacetsAll(ctx, client.BrowserJournalFacetsAllParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserJournalFacetsAll({ query: { \"all_workspaces\": true } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserJournalFacetsAll(ctx, client.BrowserJournalFacetsAllParams{AllWorkspaces: true})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "denied"
@@ -422,8 +422,8 @@
             "app_access": "allowed"
         },
         "browserJournalListAll": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserJournalListAll();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserJournalListAll(ctx, client.BrowserJournalListAllParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserJournalListAll({ query: { \"all_workspaces\": true } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserJournalListAll(ctx, client.BrowserJournalListAllParams{AllWorkspaces: true})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "denied"
@@ -436,8 +436,8 @@
             "app_access": "allowed"
         },
         "browserListAll": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserListAll();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserListAll(ctx, client.BrowserListAllParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserListAll({ query: { \"all_workspaces\": true } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserListAll(ctx, client.BrowserListAllParams{AllWorkspaces: true})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "denied"
@@ -632,8 +632,8 @@
             "app_access": "allowed"
         },
         "browserServersAll": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserServersAll();",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserServersAll(ctx, client.BrowserServersAllParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserServersAll({ query: { \"all_workspaces\": true } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserServersAll(ctx, client.BrowserServersAllParams{AllWorkspaces: true})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "denied"

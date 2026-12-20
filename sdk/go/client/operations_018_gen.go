@@ -10,30 +10,6 @@ import (
 	"strings"
 )
 
-// GetProfileSelectionsFrame preserves each response payload; select its variant using the event name or HTTP status.
-type GetProfileSelectionsFrame struct {
-	Raw        json.RawMessage
-	StatusCode int `json:"-"`
-}
-
-var _ json.Unmarshaler = (*GetProfileSelectionsFrame)(nil)
-
-var _ json.Marshaler = GetProfileSelectionsFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *GetProfileSelectionsFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
-}
-
-// MarshalJSON returns the original event payload.
-func (f GetProfileSelectionsFrame) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.Raw)
-}
-
-func (f *GetProfileSelectionsFrame) setResponseStatus(status int) {
-	f.StatusCode = status
-}
-
 // AsVariant1 decodes this payload as Variant1.
 func (f GetProfileSelectionsFrame) AsVariant1() (*[]ProfileSelection, error) {
 	var out []ProfileSelection
@@ -442,4 +418,12 @@ func (c *Client) GetSessionChanges(ctx context.Context, params GetSessionChanges
 		return nil, err
 	}
 	return &out, nil
+}
+
+// GetSessionCommandsParams carries the path, query, and header parameters.
+type GetSessionCommandsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }

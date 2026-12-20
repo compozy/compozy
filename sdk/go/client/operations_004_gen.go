@@ -274,7 +274,7 @@ type BrowserJournalFacetsAllParams struct {
 	ActorKind     *string `url:"actor_kind"`
 	Outcome       *string `url:"outcome"`
 	Profile       *string `url:"profile"`
-	AllWorkspaces *bool   `url:"all_workspaces"`
+	AllWorkspaces bool    `url:"all_workspaces"`
 }
 
 // BrowserJournalFacetsAll List journal facets across all projects and User
@@ -308,9 +308,7 @@ func (c *Client) BrowserJournalFacetsAll(ctx context.Context, params BrowserJour
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
@@ -398,5 +396,53 @@ type BrowserJournalListAllParams struct {
 	Cursor        *string `url:"cursor"`
 	Limit         *int    `url:"limit"`
 	Profile       *string `url:"profile"`
-	AllWorkspaces *bool   `url:"all_workspaces"`
+	AllWorkspaces bool    `url:"all_workspaces"`
+}
+
+// BrowserJournalListAll Browser journal list across all projects and User
+func (c *Client) BrowserJournalListAll(ctx context.Context, params BrowserJournalListAllParams) (*JournalPage, error) {
+	path := "/api/browser-journal"
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out JournalPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

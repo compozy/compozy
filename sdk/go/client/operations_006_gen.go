@@ -5,58 +5,9 @@ package client
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 )
-
-// BrowserProfileClearForProfile Browser profile clear
-func (c *Client) BrowserProfileClearForProfile(ctx context.Context, params BrowserProfileClearForProfileParams) (*BrowserClearedProfile, error) {
-	path := "/api/browser-profiles/{id}/clear"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserClearedProfile
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileClearPreviewParams carries the path, query, and header parameters.
-type BrowserProfileClearPreviewParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserProfileClearPreview Preview a browser profile clear (deprecated, remove in v0.8.15)
-func (c *Client) BrowserProfileClearPreview(ctx context.Context, params BrowserProfileClearPreviewParams) (*ProfileClearResult, error) {
-	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ProfileClearResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileClearPreviewForProfileParams carries the path, query, and header parameters.
-type BrowserProfileClearPreviewForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
 
 // BrowserProfileClearPreviewForProfile Preview a browser profile clear
 func (c *Client) BrowserProfileClearPreviewForProfile(ctx context.Context, params BrowserProfileClearPreviewForProfileParams) (*ProfileClearResult, error) {
@@ -443,5 +394,55 @@ type BrowserServersAllParams struct {
 	Limit         *int    `url:"limit"`
 	Cursor        *string `url:"cursor"`
 	Profile       *string `url:"profile"`
-	AllWorkspaces *bool   `url:"all_workspaces"`
+	AllWorkspaces bool    `url:"all_workspaces"`
+}
+
+// BrowserServersAll Browser servers across all projects and User
+func (c *Client) BrowserServersAll(ctx context.Context, params BrowserServersAllParams) (*BrowserServersResult, error) {
+	path := "/api/browser-servers"
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserServersResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserSnapshotParams carries the path, query, and header parameters.
+type BrowserSnapshotParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserSnapshot Browser snapshot
+func (c *Client) BrowserSnapshot(ctx context.Context, params BrowserSnapshotParams, body SnapshotRequest) (*SnapshotResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/snapshot"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SnapshotResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

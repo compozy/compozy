@@ -36830,7 +36830,7 @@ export interface operations {
   };
   browserJournalListAll: {
     parameters: {
-      query?: {
+      query: {
         /** @description Journal filter */
         kind?: string;
         /** @description Journal filter */
@@ -36854,7 +36854,7 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
         /** @description Set to true for All Projects */
-        all_workspaces?: boolean;
+        all_workspaces: true;
       };
       header?: never;
       path?: never;
@@ -36956,7 +36956,7 @@ export interface operations {
   };
   browserJournalFacetsAll: {
     parameters: {
-      query?: {
+      query: {
         /** @description Journal filter */
         kind?: string;
         /** @description Journal filter */
@@ -36976,7 +36976,7 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
         /** @description Set to true for All Projects */
-        all_workspaces?: boolean;
+        all_workspaces: true;
       };
       header?: never;
       path?: never;
@@ -37940,7 +37940,7 @@ export interface operations {
   };
   browserServersAll: {
     parameters: {
-      query?: {
+      query: {
         /** @description Page size */
         limit?: number;
         /** @description Next page cursor */
@@ -37948,7 +37948,7 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
         /** @description Set to true for All Projects */
-        all_workspaces?: boolean;
+        all_workspaces: true;
       };
       header?: never;
       path?: never;
@@ -38909,7 +38909,7 @@ export interface operations {
   };
   browserListAll: {
     parameters: {
-      query?: {
+      query: {
         /** @description Page size */
         limit?: number;
         /** @description Next page cursor */
@@ -38917,7 +38917,7 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
         /** @description Set to true for All Projects */
-        all_workspaces?: boolean;
+        all_workspaces: true;
       };
       header?: never;
       path?: never;

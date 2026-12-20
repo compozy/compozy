@@ -113,12 +113,13 @@ func (s *bootState) browserObservation(
 	return err
 }
 
-type browserRestorer func(context.Context, string, windowmanager.WorkspaceID) (map[string]bool, error)
+type browserRestorer func(context.Context, string, windowmanager.WorkspaceID, ...string) (map[string]bool, error)
 
 func (s *bootState) restorableBrowserTabs(
 	ctx context.Context,
 	profile string,
 	ws windowmanager.WorkspaceID,
+	pending ...string,
 ) (map[string]bool, error) {
 	if s.browser == nil {
 		return nil, nil
@@ -131,6 +132,7 @@ func (s *bootState) restorableBrowserTabs(
 		ctx,
 		browser.Actor{Kind: browser.ActorSystem, ID: browserSystemActorID, ProfileID: profile, WorkspaceID: id},
 		s.browserLoopRunLive(ctx, profile, id),
+		pending...,
 	)
 }
 

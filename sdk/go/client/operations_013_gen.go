@@ -10,24 +10,6 @@ import (
 	"strings"
 )
 
-// EnsureAgentInstanceMain Ensure the main session exists
-func (c *Client) EnsureAgentInstanceMain(ctx context.Context, params EnsureAgentInstanceMainParams) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/{id}/ensure-main"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // ExchangeSettingsMCPAuthParams carries the path, query, and header parameters.
 type ExchangeSettingsMCPAuthParams struct {
 	Name        string  `url:"name"`
@@ -441,4 +423,11 @@ func (c *Client) GetAgentContext(ctx context.Context, params GetAgentContextPara
 		return nil, err
 	}
 	return &out, nil
+}
+
+// GetAgentDefinitionSoulParams carries the path, query, and header parameters.
+type GetAgentDefinitionSoulParams struct {
+	Name        string  `url:"name"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
 }

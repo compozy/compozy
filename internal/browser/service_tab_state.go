@@ -32,12 +32,25 @@ func closedTabError(reason CloseReason) error {
 	return &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: reason}
 }
 
-func (m *Manager) missingLocked(a Actor, id string) error {
+func (m *Manager) wasClosed(a Actor, id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.closeReasonLocked(a, id) != ""
+}
+
+func (m *Manager) closeReasonLocked(a Actor, id string) CloseReason {
 	for _, entry := range slices.Backward(m.recentlyClosed) {
 		if entry.id == id && entry.workspace == a.WorkspaceID && entry.profile == a.ProfileID &&
 			time.Now().Before(entry.expires) {
-			return closedTabError(entry.reason)
+			return entry.reason
 		}
+	}
+	return ""
+}
+
+func (m *Manager) missingLocked(a Actor, id string) error {
+	if reason := m.closeReasonLocked(a, id); reason != "" {
+		return closedTabError(reason)
 	}
 	return missingTab()
 }

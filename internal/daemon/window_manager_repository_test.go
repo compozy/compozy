@@ -376,7 +376,7 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		f := newDaemonWindowManagerFixture(t)
 		ctx := t.Context()
 		ws := windowmanager.WorkspaceID(f.workspace.ID)
-		empty := func(context.Context, string, windowmanager.WorkspaceID) (map[string]bool, error) {
+		empty := func(context.Context, string, windowmanager.WorkspaceID, ...string) (map[string]bool, error) {
 			return map[string]bool{}, nil
 		}
 		f.repository.browserTabs = empty
@@ -419,6 +419,42 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		}
 	})
 
+	t.Run("Should prune project tabs closed before the first load and preserve unresolved links", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		catalog := map[string]bool{"brw_existing": true}
+		f.repository.browserTabs = func(
+			_ context.Context, _ string, _ windowmanager.WorkspaceID, pending ...string,
+		) (map[string]bool, error) {
+			if len(pending) > 0 {
+				catalog["brw_closed"] = false
+			}
+			return catalog, nil
+		}
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		for _, id := range []windowmanager.WindowID{"existing", "closed", "resolving"} {
+			tab := daemonTestTab(id)
+			s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+			s.Desktops[0].ActiveTabID = tab.ID
+			s.Windows[id] = windowmanager.Window{
+				ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+				Route: windowmanager.RouteIntent{
+					Pathname: "/browser/brw_" + string(id), Search: windowmanager.RouteSearch{},
+				},
+			}
+		}
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		delete(catalog, "brw_existing")
+		got, err := f.repository.Load(ctx, ws)
+		if err != nil || len(got.Windows) != 1 || got.Windows["resolving"].ID != "resolving" {
+			t.Fatalf("windows after external close = %v, error = %v", got.Windows, err)
+		}
+	})
+
 	t.Run("Should prune a confirmed project tab after an external close on either desktop", func(t *testing.T) {
 		t.Parallel()
 		f := newDaemonWindowManagerFixture(t)
@@ -430,7 +466,7 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 				const browserID = "brw_project"
 				open := map[string]bool{browserID: true}
 				f.repository.browserTabs = func(
-					_ context.Context, _ string, owner windowmanager.WorkspaceID,
+					_ context.Context, _ string, owner windowmanager.WorkspaceID, _ ...string,
 				) (map[string]bool, error) {
 					if owner != project {
 						t.Fatalf("unexpected tab owner %q", owner)
@@ -505,7 +541,9 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 			t.Fatal(err)
 		}
 		reads := map[windowmanager.WorkspaceID]int{}
-		f.repository.browserTabs = func(_ context.Context, profile string, ws windowmanager.WorkspaceID) (map[string]bool, error) {
+		f.repository.browserTabs = func(
+			_ context.Context, profile string, ws windowmanager.WorkspaceID, _ ...string,
+		) (map[string]bool, error) {
 			if profile != testWindowManagerProfileID {
 				t.Fatalf("unexpected profile %q", profile)
 			}

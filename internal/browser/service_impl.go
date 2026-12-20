@@ -181,6 +181,10 @@ func (t *liveTab) snapshotForRestore() TabSnapshot {
 func (t *liveTab) restoreState() (TabSnapshot, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.restoreStateLocked()
+}
+
+func (t *liveTab) restoreStateLocked() (TabSnapshot, bool) {
 	view := t.snapshotLocked()
 	return view, view.LoadError != nil && view.URL == t.values.Scrub(t.nav.retryURL)
 }

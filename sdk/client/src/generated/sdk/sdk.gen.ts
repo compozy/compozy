@@ -4788,14 +4788,14 @@ export class workspaces extends HeyApiClient {
    * Browser journal list across all projects and User
    */
   public browserJournalListAll<ThrowOnError extends boolean = true>(
-    options?: Options<BrowserJournalListAllData, ThrowOnError>
+    options: Options<BrowserJournalListAllData, ThrowOnError>
   ): RequestResult<
     BrowserJournalListAllResponses,
     BrowserJournalListAllErrors,
     ThrowOnError,
     "data"
   > {
-    return (options?.client ?? this.client).get<
+    return (options.client ?? this.client).get<
       BrowserJournalListAllResponses,
       BrowserJournalListAllErrors,
       ThrowOnError,
@@ -4811,14 +4811,14 @@ export class workspaces extends HeyApiClient {
    * List journal facets across all projects and User
    */
   public browserJournalFacetsAll<ThrowOnError extends boolean = true>(
-    options?: Options<BrowserJournalFacetsAllData, ThrowOnError>
+    options: Options<BrowserJournalFacetsAllData, ThrowOnError>
   ): RequestResult<
     BrowserJournalFacetsAllResponses,
     BrowserJournalFacetsAllErrors,
     ThrowOnError,
     "data"
   > {
-    return (options?.client ?? this.client).get<
+    return (options.client ?? this.client).get<
       BrowserJournalFacetsAllResponses,
       BrowserJournalFacetsAllErrors,
       ThrowOnError,
@@ -5030,9 +5030,9 @@ export class workspaces extends HeyApiClient {
    * Browser servers across all projects and User
    */
   public browserServersAll<ThrowOnError extends boolean = true>(
-    options?: Options<BrowserServersAllData, ThrowOnError>
+    options: Options<BrowserServersAllData, ThrowOnError>
   ): RequestResult<BrowserServersAllResponses, BrowserServersAllErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
+    return (options.client ?? this.client).get<
       BrowserServersAllResponses,
       BrowserServersAllErrors,
       ThrowOnError,
@@ -5202,9 +5202,9 @@ export class workspaces extends HeyApiClient {
    * Browser list across all projects and User
    */
   public browserListAll<ThrowOnError extends boolean = true>(
-    options?: Options<BrowserListAllData, ThrowOnError>
+    options: Options<BrowserListAllData, ThrowOnError>
   ): RequestResult<BrowserListAllResponses, BrowserListAllErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
+    return (options.client ?? this.client).get<
       BrowserListAllResponses,
       BrowserListAllErrors,
       ThrowOnError,

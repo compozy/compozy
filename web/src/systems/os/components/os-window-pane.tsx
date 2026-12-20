@@ -54,7 +54,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
       onPointerDownCapture={member.handlePointerDownCapture}
       onPointerEnter={member.handlePointerEnter}
       title={title}
-      controlsInToolbar={appId === "browser" && matchBrowserInstance(win.route.pathname) !== null}
+      controlsInToolbar={appId === "browser" && matchBrowserInstance(win.pathname) !== null}
       // Root heads show the app in the identity well until the surface
       // publishes its own glyph (or a drill-in trail replaces it).
       glyph={<AppIcon />}

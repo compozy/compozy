@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -27,25 +28,12 @@ func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string
 	return db, filepath.Dir(db.Path()), nil
 }
 
-type tabSave uint8
-
-const (
-	saveNewTab tabSave = iota
-	saveNavigation
-	saveTitle
-	saveDisplay
-)
-
-func (m *Manager) persist(ctx context.Context, t *liveTab, reason tabSave) error {
+func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, failed bool, reason tabSave) error {
 	create := reason == saveNewTab
-	if t.profile.Ephemeral {
-		return nil
-	}
 	q, _, err := m.storage(ctx, t.owner)
 	if err != nil {
 		return err
 	}
-	info, failed := t.restoreState()
 	raw, err := json.Marshal(info.Viewport)
 	if err != nil {
 		return err
@@ -342,10 +330,13 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 	}, nil
 }
 
+// RestorableTabs reports open tabs and distinguishes closed pending links (false)
+// from links whose owner has not saved the tab yet (absent).
 func (m *Manager) RestorableTabs(
 	ctx context.Context,
 	a Actor,
 	liveRun func(string) (bool, error),
+	pending ...string,
 ) (map[string]bool, error) {
 	q, _, err := m.storage(ctx, a)
 	if err != nil {
@@ -381,7 +372,34 @@ func (m *Manager) RestorableTabs(
 		}
 		ids[id] = true
 	}
+	for _, id := range pending {
+		if ids[id] {
+			continue
+		}
+		if _, known := candidates[id]; known || m.wasClosed(a, id) {
+			ids[id] = false
+			continue
+		}
+		closed, err := pendingTabClosed(ctx, q, a.ProfileID, id)
+		if err != nil {
+			return nil, err
+		}
+		if closed {
+			ids[id] = false
+		}
+	}
 	return ids, nil
+}
+
+func pendingTabClosed(ctx context.Context, q *workspacedb.DB, profile, id string) (bool, error) {
+	row, err := q.GetBrowserTab(ctx, profile, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("resolve pending browser tab: %w", err)
+	}
+	return row.Closed, nil
 }
 
 func (d dormantTab) listed(a Actor) bool {

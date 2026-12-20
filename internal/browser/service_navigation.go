@@ -305,6 +305,11 @@ type tabNavigation struct {
 	documentRequest string
 	command         displayMutex
 	refresh         chan struct{}
+	save            displayMutex
+	savedURL        string
+	savedTitle      string
+	titleSynced     bool // Display saves write the tab but skip the recent address.
+	visitGeneration uint64
 	pendingVisit    bool // Protected by liveTab.mu. A title notice can share the queued refresh.
 	awaitingStart   bool
 }
@@ -439,12 +444,15 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 	if m == nil {
 		return
 	}
-	view := t.snapshot()
-	if view.LoadError != nil || view.PendingDialog != nil {
+	t.mu.Lock()
+	version := t.pageVersionLocked()
+	blocked := t.info.LoadError != nil || t.info.PendingDialog != nil
+	t.mu.Unlock()
+	if blocked {
 		return
 	}
 	defer t.notifyNavigation()
-	t.refreshHistory(ctx, view.NavigationID)
+	t.refreshHistory(ctx, version.navigation)
 	var state struct{ URL, Title string }
 	if err := t.read(ctx, "({url:location.href,title:document.title.slice(0,1024)})", &state); err != nil {
 		return
@@ -452,28 +460,22 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 	t.mu.Lock()
 	url := t.values.Scrub(state.URL)
 	firstPopup := t.info.OpenerTabID != "" && t.info.URL == blankURL && !strings.HasPrefix(url, chromeErrorPrefix)
-	if view.NavigationID != t.info.NavigationID || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
+	if version != t.pageVersionLocked() || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
 		t.mu.Unlock()
 		return
 	}
-	reason := saveTitle
-	if t.nav.pendingVisit || firstPopup {
-		reason = saveNavigation
-		t.nav.pendingVisit = false
+	if firstPopup && url != blankURL && !t.nav.pendingVisit {
+		t.nav.trackVisit(true)
+		version = t.pageVersionLocked()
 	}
-	title := t.values.Scrub(state.Title)
-	if reason == saveTitle && title == t.info.Title {
-		t.mu.Unlock()
-		return
-	}
-	t.info.Title = title
+	t.info.Title = t.values.Scrub(state.Title)
 	t.info.URL = url
 	t.mu.Unlock()
 	m.mu.Lock()
 	current := m.tabs[t.id] == t && t.ready && !m.closed
 	m.mu.Unlock()
 	if current {
-		if err := m.persist(ctx, t, reason); err != nil && ctx.Err() == nil {
+		if err := m.persistPage(ctx, t, saveTitle, &version); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
 		}
 	}

@@ -10,13 +10,6 @@ import (
 	"strings"
 )
 
-// GetAgentDefinitionSoulParams carries the path, query, and header parameters.
-type GetAgentDefinitionSoulParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
 // GetAgentDefinitionSoul Inspect the resolved Soul read model for an agent definition
 func (c *Client) GetAgentDefinitionSoul(ctx context.Context, params GetAgentDefinitionSoulParams) (*AgentSoulPayload, error) {
 	path := "/api/agents/{name}/soul"
@@ -436,6 +429,16 @@ func (c *Client) GetBrowserApproval(ctx context.Context, params GetBrowserApprov
 	headers.Set("DPoP", params.DPoP)
 	var out BrowserApprovalStatus
 	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetBrowserStatus Read the hosted listener status
+func (c *Client) GetBrowserStatus(ctx context.Context) (*BrowserStatus, error) {
+	path := "/remote/v1/browser/status"
+	var out BrowserStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

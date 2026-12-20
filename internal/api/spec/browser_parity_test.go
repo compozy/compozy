@@ -29,6 +29,20 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			t.Fatal("The chooser accepted a cancellation without a chooser ID.")
 		}
 	})
+	t.Run("Should require a true selector for every All Projects browser read", func(t *testing.T) {
+		t.Parallel()
+		doc := sharedSpecDocument(t)
+		for _, path := range []string{
+			"/api/browsers", "/api/browser-servers", "/api/browser-journal", "/api/browser-journal/facets",
+		} {
+			op := doc.Paths.Value(path).Get
+			assertParameter(t, op, "all_workspaces", specParameterInQuery, true)
+			schema := parameterSchema(t, op, "all_workspaces", specParameterInQuery)
+			if schema.VisitJSON(true) != nil || schema.VisitJSON(false) == nil || schema.VisitJSON("true") == nil {
+				t.Fatalf("%s must accept only the boolean true", path)
+			}
+		}
+	})
 	t.Run("Should use closed browser values across snapshots and journal filters", func(t *testing.T) {
 		t.Parallel()
 		doc := sharedSpecDocument(t)
