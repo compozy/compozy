@@ -5193,5 +5193,21 @@
     "expected_run_id is only valid for \"replace\"": "expected_run_id só é válido para \"replace\"",
     "objective and expected_run_id are required for %q": "informe objective e expected_run_id para %q",
     "operation %q does not accept objective, expected_run_id, or runtime": "a operação %q não aceita objective, expected_run_id nem runtime",
-    "unsupported Goal operation %q": "a meta não aceita a operação %q"
+    "unsupported Goal operation %q": "a meta não aceita a operação %q",
+    "cli: dial window-manager stream": "cli: falha ao conectar ao fluxo do gerenciador de janelas",
+    "cli: close window-manager stream": "cli: falha ao fechar o fluxo do gerenciador de janelas",
+    "cli: window-manager watch context is required": "cli: informe o contexto para acompanhar o gerenciador de janelas",
+    "cli: window-manager watch handlers are required": "cli: informe as funções que processam as atualizações do gerenciador de janelas",
+    "cli: window-manager client watch handler is required": "cli: informe a função que processa as atualizações do cliente do gerenciador de janelas",
+    "cli: close stream handshake response": "cli: falha ao fechar a resposta de abertura do fluxo",
+    "cli: read window-manager stream": "cli: falha ao ler o fluxo do gerenciador de janelas",
+    "cli: decode window-manager frame": "cli: falha ao decodificar o frame do gerenciador de janelas",
+    "cli: decode window-manager event": "cli: falha ao decodificar o evento do gerenciador de janelas",
+    "cli: decode window-manager error": "cli: falha ao decodificar o erro do gerenciador de janelas",
+    "cli: unsupported window-manager frame %q": "cli: o gerenciador de janelas não aceita o frame %q",
+    "cli: window-manager %s arrived before snapshot": "cli: o gerenciador de janelas recebeu o frame %s antes do snapshot",
+    "cli: window-manager stream sent more than one snapshot": "cli: o gerenciador de janelas enviou mais de um snapshot no fluxo",
+    "cli: decode window-manager snapshot": "cli: falha ao decodificar o snapshot do gerenciador de janelas",
+    "cli: window-manager stream sent an unexpected client frame": "cli: o gerenciador de janelas enviou um frame de cliente inesperado",
+    "cli: decode window-manager client frame": "cli: falha ao decodificar o frame do cliente do gerenciador de janelas"
 }

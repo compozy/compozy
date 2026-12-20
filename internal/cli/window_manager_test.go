@@ -2405,3 +2405,31 @@ func TestLayoutDiagnosticLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowManagerFrameLanguage(t *testing.T) {
+	t.Run("Should keep the frame type when the stream has no snapshot", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		reader := windowManagerFrameReader{}
+		err := reader.handle([]byte("{\"type\":\"event\"}"))
+		assertErrorContains(t, err, "window-manager event arrived before snapshot")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "recebeu o frame event antes do snapshot") {
+			t.Fatalf("snapshot error = %q", got)
+		}
+	})
+
+	t.Run("Should retain the JSON parser cause in the human frame error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		reader := windowManagerFrameReader{}
+		err := reader.handle([]byte("{"))
+		assertErrorContains(t, err, "decode window-manager frame")
+		cause, ok := errors.AsType[*json.SyntaxError](err)
+		if !ok {
+			t.Fatalf("frame error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "frame do gerenciador de janelas: "+cause.Error()) {
+			t.Fatalf("human frame error = %q", got)
+		}
+	})
+}
