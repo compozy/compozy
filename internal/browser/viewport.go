@@ -93,23 +93,11 @@ type ViewportState struct {
 	// Chromium restores the metrics it saved when a screenshot started.
 	// Keep input revision reads independent of the screenshot.
 	metricsMu  displayMutex
-	metricsErr error
 	mu         displayMutex
 	revision   uint64
 	current    Viewport
 	box        Viewport
 	lastViewer string
-}
-
-func (s *ViewportState) lockMetrics(ctx context.Context) error {
-	if err := s.metricsMu.LockContext(ctx); err != nil {
-		return err
-	}
-	if err := s.metricsErr; err != nil {
-		s.metricsMu.Unlock()
-		return err
-	}
-	return nil
 }
 
 // Resize serializes dispatch and acknowledgment for one tab.

@@ -82,7 +82,7 @@ func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string
 	}
 	info := t.snapshot()
 	if info.Runtime != RuntimeDesktop && info.Zoom != *zoom {
-		if err := state.lockMetrics(ctx); err != nil {
+		if err := state.metricsMu.LockContext(ctx); err != nil {
 			return err
 		}
 		defer state.metricsMu.Unlock()
@@ -215,7 +215,7 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 			return nil
 		}
 	}
-	if err := state.lockMetrics(ctx); err != nil {
+	if err := state.metricsMu.LockContext(ctx); err != nil {
 		return err
 	}
 	defer state.metricsMu.Unlock()
@@ -274,17 +274,42 @@ func (s *Stream) sendViewerError(code ErrorCode, message string) error {
 	return s.window.Control(data)
 }
 
-// A density change affects rasterization only. Keep the CSS revision and the document.
-func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
-	t := s.tab
-	state := &t.media.viewport
-	deadline := time.Now().Add(displayTimeout)
-	work, cancel := context.WithDeadline(ctx, deadline)
+// Limit the caller's wait. The worker keeps the viewport lock through
+// publication, even if a sent resize outlasts the caller.
+func (t *liveTab) updateDisplay(ctx context.Context, update func(context.Context) error) error {
+	work, cancel := context.WithTimeout(ctx, displayTimeout)
 	defer cancel()
+	if t.media.life != nil {
+		stop := context.AfterFunc(t.media.life, cancel)
+		defer stop()
+	}
+	state := &t.media.viewport
 	if err := state.mu.LockContext(work); err != nil {
 		return err
 	}
-	defer state.mu.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		err := update(work)
+		state.mu.Unlock()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-work.Done():
+		return work.Err()
+	}
+}
+
+func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
+	return s.tab.updateDisplay(ctx, func(work context.Context) error {
+		return s.applyDisplay(work, next)
+	})
+}
+
+// A density change affects rasterization only. Keep the CSS revision and the document.
+func (s *Stream) applyDisplay(work context.Context, next displayRequest) error {
+	t := s.tab
 	previous := s.viewer.display
 	if previous == next {
 		return nil
@@ -301,17 +326,17 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 		}
 		if info.Runtime != RuntimeDesktop {
 			resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
-			if err := t.fitDisplay(work, deadline, info.Control.Epoch, s.viewer, resized); err != nil {
+			if err := t.fitDisplay(work, info.Control.Epoch, s.viewer, resized); err != nil {
 				s.viewer.display = previous
 				if updateTheme && !t.control.Observe().Draining {
-					rollback, stop := context.WithTimeout(ctx, time.Second)
+					rollback, stop := context.WithTimeout(t.media.life, time.Second)
 					defer stop()
 					return errors.Join(err, t.applyTheme(rollback, info.Control.Epoch, t.viewerTheme()))
 				}
 				return err
 			}
 			if resized && next.DPR > 0 {
-				state.lastViewer = s.viewer.actor.OwnerKey()
+				t.media.viewport.lastViewer = s.viewer.actor.OwnerKey()
 			}
 		}
 	}
@@ -321,23 +346,14 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 // A viewer can report a new box during an agent turn. Apply it once the
 // agent releases control, even if the viewer sends no further display event.
 func (t *liveTab) resumeFill(ctx context.Context, epoch uint64) {
-	deadline := time.Now().Add(displayTimeout)
-	work, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	if t.media.life != nil {
-		stop := context.AfterFunc(t.media.life, cancel)
-		defer stop()
-	}
-	state := &t.media.viewport
-	if err := state.mu.LockContext(work); err != nil {
-		return
-	}
-	defer state.mu.Unlock()
-	info := t.snapshot()
-	if info.Control.Epoch != epoch || info.Runtime == RuntimeDesktop || info.Viewport.Mode != viewportFill {
-		return
-	}
-	if err := t.fitDisplay(work, deadline, epoch, nil, true); err != nil && ctx.Err() == nil {
+	err := t.updateDisplay(ctx, func(work context.Context) error {
+		info := t.snapshot()
+		if info.Control.Epoch != epoch || info.Runtime == RuntimeDesktop || info.Viewport.Mode != viewportFill {
+			return nil
+		}
+		return t.fitDisplay(work, epoch, nil, true)
+	})
+	if err != nil && ctx.Err() == nil {
 		slog.Warn("Cannot resize the browser page after a control change.", fieldTabID, t.id, "error", err)
 	}
 }
@@ -370,16 +386,15 @@ func (t *liveTab) fillViewer(owner string, reporting *Viewer) *Viewer {
 // agent's CSS coordinates must stay stable between its snapshot and action.
 func (t *liveTab) fitDisplay(
 	ctx context.Context,
-	deadline time.Time,
 	epoch uint64,
 	viewer *Viewer,
 	resized bool,
 ) error {
 	state := &t.media.viewport
-	if err := state.lockMetrics(ctx); err != nil {
+	if err := state.metricsMu.LockContext(ctx); err != nil {
 		return err
 	}
-	defer t.unlockMetrics()
+	defer state.metricsMu.Unlock()
 	// A new agent can claim an unowned tab without changing the epoch
 	// while the last screenshot completes. Read ownership after that wait.
 	if err := t.control.admission.LockContext(ctx); err != nil {
@@ -412,7 +427,7 @@ func (t *liveTab) fitDisplay(
 		state.box = box
 		return nil
 	}
-	if err := t.applyFitMetrics(ctx, deadline, info.Control.Epoch, v, scale); err != nil {
+	if err := t.applyFitMetrics(ctx, info.Control.Epoch, v, scale); err != nil {
 		return err
 	}
 	if v != current {
@@ -422,26 +437,14 @@ func (t *liveTab) fitDisplay(
 	return nil
 }
 
-// Once sent, a CDP mutation can outlive its caller. Wait for the reply
-// within the original display budget before admitting another owner.
-func (t *liveTab) applyFitMetrics(
-	ctx context.Context,
-	deadline time.Time,
-	epoch uint64,
-	v Viewport,
-	scale float64,
-) error {
+// Once sent, only a reply or the end of this target can release admission.
+// A caller deadline cannot cancel a resize in Chromium.
+func (t *liveTab) applyFitMetrics(ctx context.Context, epoch uint64, v Viewport, scale float64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	work, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
-	defer cancel()
-	err := t.applyMetrics(work, epoch, v, scale)
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		// The target can still change size. Close admission permanently
-		// before releasing the locks for the manager to retire the tab.
-		t.media.viewport.metricsErr = err
-		t.control.Close()
+	if err := t.applyMetrics(t.media.life, epoch, v, scale); err != nil {
+		return err
 	}
-	return err
+	return t.media.life.Err()
 }

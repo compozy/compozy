@@ -15,27 +15,27 @@ import (
 
 const maxCapturePixels = 32 << 20
 
-// Retire an unacknowledged target after releasing the metrics lock.
-func (t *liveTab) unlockMetrics() {
-	state := &t.media.viewport
-	failed := state.metricsErr != nil
-	state.metricsMu.Unlock()
-	if failed && t.media.life != nil {
-		t.failEventWorker(t.media.life)
-	}
-}
-
 func (t *liveTab) captureScreenshot(
 	ctx context.Context,
 	params map[string]any,
 	targetScale float64,
+	streamNavigation *uint64,
 ) (string, TabSnapshot, error) {
 	state := &t.media.viewport
-	if err := state.lockMetrics(ctx); err != nil {
+	if err := state.metricsMu.LockContext(ctx); err != nil {
 		return "", TabSnapshot{}, err
 	}
-	defer t.unlockMetrics()
+	// beginNavigation takes this lock before it marks the outgoing page
+	// as loading. Do not race its replacement with a surface capture.
+	if streamNavigation != nil {
+		t.nav.command.Lock()
+		defer t.nav.command.Unlock()
+	}
 	info := t.snapshot()
+	if streamNavigation != nil && (info.Loading || info.NavigationID != *streamNavigation) {
+		state.metricsMu.Unlock()
+		return "", info, nil
+	}
 	scale := info.Scale
 	if scale <= 0 {
 		scale = 1
@@ -50,18 +50,24 @@ func (t *liveTab) captureScreenshot(
 			fieldScale:  targetScale / scale,
 		}
 	}
-	// Canceling a CDP read drops its reply. Chromium can still restore the
-	// previous metrics, so wait for its reply even if the viewer leaves.
-	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	// A canceled CDP read loses its reply. Let the caller leave, but keep
+	// metrics locked until Chromium restores them or the target closes.
+	work, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var shot struct{ Data string }
-	err := t.driver.Call(work, "", 0, "Page.captureScreenshot", params, &shot)
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		// Do not admit another capture or resize on an unacknowledged target.
-		state.metricsErr = err
-	}
-	if err != nil {
-		return "", info, err
+	done := make(chan error, 1)
+	go func() {
+		err := t.driver.Call(t.media.life, "", 0, "Page.captureScreenshot", params, &shot)
+		state.metricsMu.Unlock()
+		done <- err
+	}()
+	select {
+	case <-work.Done():
+		return "", info, work.Err()
+	case err := <-done:
+		if err != nil {
+			return "", info, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return "", info, err
@@ -74,7 +80,7 @@ func (t *liveTab) captureScreenshot(
 
 func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
 	params := map[string]any{"format": "png", "fromSurface": true}
-	encoded, info, err := t.captureScreenshot(ctx, params, targetScale)
+	encoded, info, err := t.captureScreenshot(ctx, params, targetScale, nil)
 	if err != nil {
 		return nil, err
 	}

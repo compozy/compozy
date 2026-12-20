@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 )
 
@@ -287,6 +288,7 @@ func testInputStream(t *testing.T, mode string, page PageDriver) *Stream {
 	hub := NewStreamHub(a.ProfileID, a.WorkspaceID, "tab", NewAttachTickets(), control)
 	viewer := &Viewer{mode: mode, actor: a, window: w, hub: hub}
 	tab := &liveTab{driver: page, control: control, hub: hub, vault: &VaultFill{}}
+	tab.media.life = t.Context()
 	tab.info.Viewport = Viewport{Width: 1280, Height: 800}
 	s := &Stream{viewer: viewer, window: w, tab: tab}
 	s.SetCaptureLimits(960, 60, 8)
@@ -410,6 +412,93 @@ func TestStreamInput(t *testing.T) {
 			t.Fatalf("actions = %v, want %v", actions, want)
 		}
 	})
+	t.Run("Should keep an attached viewer live through take, click, navigation and another click", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		m, _, operator, _ := loginService(t)
+		frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(testStreamJPEG(t)) + `"}`)
+		var stream *Stream
+		now := time.Now()
+		captures := 0
+		page := mockPage{PageDriver: &servicePage{}, call: func(
+			ctx context.Context, _ string, _ uint64, method string, params, out any,
+		) error {
+			switch method {
+			case "Page.navigate":
+				// A timer armed before navigation can fire after the loading notice.
+				_, active, err := stream.CaptureDelay(ctx)
+				if err != nil || active {
+					t.Errorf("The outgoing page scheduled a capture: active=%t, err=%v", active, err)
+				}
+				now = now.Add(time.Second)
+				_, err = stream.Next(ctx, now)
+				if captures != 1 {
+					t.Error("A pending timer captured the outgoing page.")
+				}
+				return err
+			case "Page.captureScreenshot":
+				captures++
+				return json.Unmarshal(frame, out)
+			case cdpEvaluate:
+				args, _ := params.(map[string]any)
+				if args[fieldExpression] == "document.readyState" {
+					return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
+				}
+				if out != nil {
+					return json.Unmarshal([]byte(`{"result":{"value":{"url":"https://example.test/form"}}}`), out)
+				}
+			}
+			return nil
+		}}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		tab, err := m.Open(ctx, operator, OpenRequest{Viewport: Viewport{Mode: viewportFill}})
+		requireOK(t, err)
+		binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		stream, err = m.Attach(ctx, operator, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":640,"css_height":480,"dpr":2}`)))
+		paint := func() {
+			t.Helper()
+			_, active, err := stream.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active {
+				t.Fatal("No frame was scheduled.")
+			}
+			now = now.Add(time.Second)
+			messages, err := stream.Next(ctx, now)
+			requireOK(t, err)
+			if len(messages) == 0 || !messages[len(messages)-1].Binary || len(messages[len(messages)-1].Data) == 0 {
+				t.Fatal("The viewer did not receive a page image.")
+			}
+			for _, msg := range messages {
+				if msg.Binary {
+					stream.window.Ack(now)
+				}
+			}
+		}
+		paint()
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
+		requireOK(t, err)
+		x, y := 20.0, 30.0
+		click := ActRequest{Action: "click", X: &x, Y: &y}
+		_, err = m.Act(ctx, operator, tab.TabID, click)
+		requireOK(t, err)
+		const destination = "https://example.test/form"
+		result, err := m.Navigate(ctx, operator, tab.TabID, NavigateRequest{URL: destination})
+		requireOK(t, err)
+		paint()
+		act, err := m.Act(ctx, operator, tab.TabID, click)
+		requireOK(t, err)
+		live, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if result.URL != destination || captures != 2 || !act.OK || live.State != "ready" || live.Control.Draining {
+			t.Fatalf("The destination lost the live viewer: captures=%d, tab=%+v", captures, live)
+		}
+	})
 	t.Run("Should capture the new static page without waiting for input or a screencast event", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -426,7 +515,6 @@ func TestStreamInput(t *testing.T) {
 				return nil
 			},
 		})
-		s.tab.media.life = ctx
 		s.tab.hub.viewers[s.viewer] = struct{}{}
 		s.SetCaptureLimits(0, 92, 30)
 		defer func() { requireOK(t, s.setCasting(ctx, false)) }()
@@ -582,26 +670,80 @@ func TestStreamInput(t *testing.T) {
 			requireOK(t, <-captured)
 		})
 	})
-	t.Run("Should reject new metrics after Chromium fails to acknowledge a screenshot", func(t *testing.T) {
+	t.Run("Should wait for a late screenshot reply before applying new metrics", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
+			ack := make(chan struct{})
+			applied := make(chan struct{})
 			s := testInputStream(t, AttachOperate, mockPage{
-				call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
-					if method != "Page.captureScreenshot" {
-						t.Fatalf("The failed target received %s.", method)
+				call: func(ctx context.Context, _ string, _ uint64, method string, _, out any) error {
+					switch method {
+					case "Page.captureScreenshot":
+						select {
+						case <-ack:
+							return json.Unmarshal([]byte(`{"data":"AQID"}`), out)
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					case "Emulation.setDeviceMetricsOverride":
+						close(applied)
 					}
-					<-ctx.Done()
-					return ctx.Err()
+					return nil
 				},
 			})
 			_, err := s.tab.capture(t.Context(), 1)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("The screenshot did not expire: %v", err)
 			}
-			err = s.tab.resizeMedia(t.Context(), 1, Viewport{Mode: viewportFill, Width: 900, Height: 600})
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("The failed target accepted a resize: %v", err)
+			box := Viewport{Mode: viewportFill, Width: 900, Height: 600}
+			resized := make(chan error, 1)
+			go func() { resized <- s.tab.resizeMedia(t.Context(), 1, box) }()
+			synctest.Wait()
+			select {
+			case <-applied:
+				t.Error("The resize preceded the screenshot reply.")
+			default:
 			}
+			close(ack)
+			requireOK(t, <-resized)
+			if got := s.tab.snapshot(); got.Viewport != box || got.Control.Draining {
+				t.Fatalf("The late reply did not preserve a usable tab: %+v", got)
+			}
+		})
+	})
+	t.Run("Should report the display timeout and publish the late reply on the same stream", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ack := make(chan struct{})
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(ctx context.Context, _ string, _ uint64, _ string, _, _ any) error {
+					select {
+					case <-ack:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				},
+			})
+			s.tab.info.Viewport.Mode = viewportFill
+			s.tab.hub.viewers[s.viewer] = struct{}{}
+			request := []byte(`{"type":"display","css_width":900,"css_height":600,"dpr":2}`)
+			requireOK(t, s.Handle(t.Context(), request))
+			messages, err := s.window.Flush(time.Now())
+			requireOK(t, err)
+			if len(messages) != 1 || !bytes.Contains(messages[0].Data, []byte(`"browser_display_failed"`)) {
+				t.Errorf("The viewer did not receive the timeout error: %v", messages)
+			}
+			close(ack)
+			synctest.Wait()
+			box := Viewport{Mode: viewportFill, Width: 900, Height: 600}
+			if info := s.tab.snapshot(); info.Viewport != box || info.Scale != 2 || info.Control.Draining {
+				t.Fatalf("The late display reply did not update the live tab: %+v", info)
+			}
+			requireOK(t, s.Handle(t.Context(), request))
+			requireViewportEvent(t, s, viewportMessage{
+				Type: fieldViewport, Viewport: box, Width: 900, Height: 600, Scale: 2, Revision: 1,
+			})
 		})
 	})
 	t.Run("Should keep the last display and accept a later update after a driver failure", func(t *testing.T) {
