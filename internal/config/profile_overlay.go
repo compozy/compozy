@@ -67,6 +67,11 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 		denied := profileOverlayPathError([]string{browserConfigKey, key})
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}
+	// An inline table such as session = { spawn = { ... } } passes the path check above.
+	if overlay.Session.Spawn != (sessionSpawnOverlay{}) {
+		denied := profileOverlayPathError(sessionSpawnSegments)
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
 	return overlay, nil
 }
 

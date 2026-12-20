@@ -1517,16 +1517,22 @@ func TestSessionSpawnConfig(t *testing.T) {
 		if !ok || mutationErr.Code != profileConfigKeyDeniedCode {
 			t.Fatalf("validateProfileMutationPath() error = %#v, want profile denial", mutationErr)
 		}
-		cfg := DefaultWithHome(HomePaths{})
-		profileFile := filepath.Join(t.TempDir(), "profile.toml")
-		writeFile(t, profileFile, "[session.spawn]\nmax_children = 10\n")
-		err = applyProfileConfigOverlayFile(profileFile, &cfg, "test-profile")
-		overlayErr, ok := errors.AsType[ValidationError](err)
-		if !ok || overlayErr.Code != profileConfigKeyDeniedCode || overlayErr.Path != "session.spawn" {
-			t.Fatalf("profile overlay error = %#v, want session.spawn denial", err)
-		}
-		if cfg.Session.Spawn.MaxChildren != DefaultSessionSpawnMaxChildren {
-			t.Fatalf("Session.Spawn after denied profile overlay = %#v, want the default", cfg.Session.Spawn)
+		for _, profileTOML := range []string{
+			"[session.spawn]\nmax_children = 10\n",
+			"session = { spawn = { max_children = 10 } }\n",
+		} {
+			cfg := DefaultWithHome(HomePaths{})
+			profileFile := filepath.Join(t.TempDir(), "profile.toml")
+			writeFile(t, profileFile, profileTOML)
+			err = applyProfileConfigOverlayFile(profileFile, &cfg, "test-profile")
+			overlayErr, ok := errors.AsType[ValidationError](err)
+			if !ok || overlayErr.Code != profileConfigKeyDeniedCode || overlayErr.Path != "session.spawn" {
+				t.Fatalf("profile overlay %q error = %#v, want session.spawn denial", profileTOML, err)
+			}
+			if cfg.Session.Spawn.MaxChildren != DefaultSessionSpawnMaxChildren {
+				t.Fatalf("Session.Spawn after denied profile overlay %q = %#v, want the default",
+					profileTOML, cfg.Session.Spawn)
+			}
 		}
 	})
 }
