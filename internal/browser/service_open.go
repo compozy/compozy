@@ -11,9 +11,17 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
+type pendingLoopOpen struct {
+	runID  string
+	reason CloseReason
+}
+
 func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if reason := m.pendingLoopOpens[t.id].reason; reason != "" {
+		return nil, closedTabError(reason)
+	}
 	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
 		return nil, denied()
 	}
@@ -71,6 +79,28 @@ func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot
 	return m.open(ctx, a, "brw_"+strings.ToLower(rand.Text()), r, false)
 }
 
+func (m *Manager) prepareAndReserve(
+	ctx context.Context, a Actor, id string, r *OpenRequest, restore bool,
+) (tab, existing *liveTab, err error) {
+	// Fresh opens have no dormant row to invalidate during authorization and URL checks.
+	if !restore && a.LoopRunID != "" {
+		m.mu.Lock()
+		m.pendingLoopOpens[id] = pendingLoopOpen{runID: a.LoopRunID}
+		m.mu.Unlock()
+		defer func() {
+			m.mu.Lock()
+			delete(m.pendingLoopOpens, id)
+			m.mu.Unlock()
+		}()
+	}
+	if err := m.prepareOpen(ctx, a, r); err != nil {
+		return nil, nil, err
+	}
+	tab = m.newLiveTab(a, id, *r)
+	existing, err = m.reserve(tab, r.ReuseExisting, restore)
+	return tab, existing, err
+}
+
 func (m *Manager) open(
 	ctx context.Context,
 	a Actor,
@@ -78,11 +108,7 @@ func (m *Manager) open(
 	r OpenRequest,
 	restore bool,
 ) (_ TabSnapshot, err error) {
-	if err := m.prepareOpen(ctx, a, &r); err != nil {
-		return TabSnapshot{}, err
-	}
-	t := m.newLiveTab(a, id, r)
-	existing, err := m.reserve(t, r.ReuseExisting, restore)
+	t, existing, err := m.prepareAndReserve(ctx, a, id, &r, restore)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
@@ -125,7 +151,7 @@ func (m *Manager) open(
 	t.attaching = nil
 	t.opening = false
 	if t.loopClose != "" {
-		closed := &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: t.loopClose}
+		closed := closedTabError(t.loopClose)
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		return TabSnapshot{}, errors.Join(closed, m.closeTabLocked(clean, t, t.loopClose))

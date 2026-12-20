@@ -28,11 +28,15 @@ func (m *Manager) rememberCloseLocked(a Actor, id string, reason CloseReason) {
 	})
 }
 
+func closedTabError(reason CloseReason) error {
+	return &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: reason}
+}
+
 func (m *Manager) missingLocked(a Actor, id string) error {
 	for _, entry := range slices.Backward(m.recentlyClosed) {
 		if entry.id == id && entry.workspace == a.WorkspaceID && entry.profile == a.ProfileID &&
 			time.Now().Before(entry.expires) {
-			return &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: entry.reason}
+			return closedTabError(entry.reason)
 		}
 	}
 	return missingTab()
@@ -180,6 +184,22 @@ func (m *Manager) closeTabLocked(ctx context.Context, t *liveTab, reason CloseRe
 	return m.closeTabAsLocked(ctx, t, t.systemActor(), reason)
 }
 
+// Roll back a failed close only if the tab can still serve its owner.
+func (m *Manager) afterCheckpointFailure(t *liveTab, reason CloseReason) CloseReason {
+	switch reason {
+	case CloseLoopCanceled, CloseLoopEnded, CloseCrashed, CloseByPage, CloseBlocked:
+		return reason
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t.loopClose != "" {
+		return t.loopClose
+	}
+	t.ready = true
+	t.closing = false
+	return ""
+}
+
 // The caller owns the current tab. closeTabAsLocked releases Manager.mu.
 func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, reason CloseReason) error {
 	t.ready = false
@@ -199,19 +219,18 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 		release, err := m.prepareTabClose(ctx, t)
 		switch {
 		case err != nil:
-			switch reason {
-			case CloseLoopCanceled, CloseLoopEnded:
-				// A terminal run cannot reclaim the tab. Keep the previous cookie checkpoint.
-				checkpointErr = errors.Join(err, m.markClosed(ctx, t.owner, t.id))
-			case CloseCrashed, CloseByPage, CloseBlocked:
-				checkpointErr = err
-			default:
-				t.recordFailedClose(ctx, a, reason, started, err)
-				m.mu.Lock()
-				t.ready = true
-				t.closing = false
-				m.mu.Unlock()
+			t.recordFailedClose(ctx, a, reason, started, err)
+			reason = m.afterCheckpointFailure(t, reason)
+			if reason == "" {
 				return err
+			}
+			checkpointErr = err
+			if reason == CloseLoopCanceled || reason == CloseLoopEnded {
+				// The export can exhaust the cleanup deadline. Keep the last saved cookies.
+				a = t.systemActor()
+				save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				checkpointErr = errors.Join(err, m.markClosed(save, t.owner, t.id))
+				cancel()
 			}
 		case len(children) > 0:
 			// Each child needs the same profile gate to close.
@@ -237,9 +256,11 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	t.observe("browser_closed", "", 0)
 	if reason != "" && !t.profile.Ephemeral && m.cfg.Journal != nil {
 		a.LoopRunID = t.owner.LoopRunID
-		if err := m.recordClose(ctx, a, t.snapshot(), t.values, reason); err != nil {
+		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		if err := m.recordClose(save, a, t.snapshot(), t.values, reason); err != nil {
 			recordErr = err
 		}
+		cancel()
 	}
 	if err := errors.Join(childErr, checkpointErr, m.closeLogin(ctx, t, reason != ""), t.stop(ctx)); err != nil {
 		return err

@@ -63,6 +63,20 @@ type switchCheckpointStore struct {
 	onCommit func()
 }
 
+type runtimeCloseJournal struct{ serviceJournal }
+
+func (j *runtimeCloseJournal) Record(
+	ctx context.Context, a Actor, tab TabSnapshot, values *RedactedValues, entry JournalEntry,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return errors.New("missing journal write deadline")
+	}
+	return j.serviceJournal.Record(ctx, a, tab, values, entry)
+}
+
 func (s switchCheckpointStore) SaveCheckpoint(ctx context.Context, expected uint64, row CookieCheckpoint) error {
 	if row.Generation > expected {
 		s.onCommit()
@@ -660,6 +674,76 @@ func TestServiceRuntime(t *testing.T) {
 		requireCloseReason(t, err, CloseLoopEnded)
 		j.requireClose(t, tab, ActorSystem, CloseLoopEnded)
 	})
+	t.Run("Should retire a Loop tab when its explicit close fails during Done", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		a.LoopRunID = "finished"
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		page := desktop.pages[0]
+		page.exportErr = errors.New("cookie export failed")
+		page.onExport = func(ctx context.Context) {
+			requireOK(t, m.CloseLoopRunTabs(ctx, a.LoopRunID, CloseLoopEnded))
+		}
+		_, err = m.Execute(ctx, a, opClose, tab.TabID, nil)
+		if !errors.Is(err, page.exportErr) {
+			t.Fatalf("Explicit close error = %v", err)
+		}
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseLoopEnded)
+		requireOK(t, m.CloseLoopRunTabs(ctx, a.LoopRunID, CloseLoopEnded))
+		if len(j.operations) != 2 || j.operations[0].Outcome != journalFailed ||
+			j.operations[0].Kind != opClose || j.operations[0].ActorKind != ActorHuman ||
+			j.operations[0].TabID != tab.TabID || !page.isClosed() {
+			t.Fatalf("Failed close and Loop retirement = %+v", j.operations)
+		}
+		terminal := serviceJournal{operations: j.operations[1:]}
+		terminal.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+	})
+	t.Run("Should reject a Loop open when Done runs during authorization", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		a.LoopRunID = "finished"
+		m.cfg.Authorize = func(ctx context.Context, actor Actor) error {
+			return m.CloseLoopRunTabs(ctx, actor.LoopRunID, CloseLoopEnded)
+		}
+		_, err := m.Execute(ctx, a, opOpen, "", []byte(`{"runtime":"desktop","reveal":true}`))
+		requireCloseReason(t, err, CloseLoopEnded)
+		if len(desktop.pages) != 0 {
+			t.Fatal("The finished Loop started a desktop page.")
+		}
+	})
+	t.Run("Should persist a Loop close when cookie export consumes the cleanup context", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		a.LoopRunID = "finished"
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		j := new(runtimeCloseJournal)
+		m.cfg.Journal = j
+		cleanup, cancel := context.WithCancel(ctx)
+		defer cancel()
+		page := desktop.pages[0]
+		page.onExport = func(context.Context) { cancel() }
+		page.exportErr = context.Canceled
+		err = m.CloseLoopRunTabs(cleanup, a.LoopRunID, CloseLoopEnded)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Close after cookie export cancellation = %v", err)
+		}
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 0 {
+			t.Fatalf("Open tabs after Loop retirement = %d", len(rows))
+		}
+		j.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+	})
 	t.Run("Should retire a fresh tab when its Loop finishes before publication", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -835,6 +919,35 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		tab.Title = "Report " + redacted
 		j.requireClose(t, tab, ActorHuman, CloseByUser)
+	})
+	t.Run("Should hide a pending login on dormant close after desktop disconnect", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		live.info.Title = "Private login"
+		live.info.URL = "https://example.org/private"
+		live.mu.Unlock()
+		_, err = m.RequestLogin(ctx, a, tab.TabID, LoginRequest{Reason: "Complete MFA"})
+		requireOK(t, err)
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		desktop.offline = true
+		requireOK(t, binding.Notify(ctx, "disconnected", false, 0, a.ID))
+		tabs, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if len(tabs.Tabs) != 1 || tabs.Tabs[0].Title != "" || tabs.Tabs[0].URL != "" {
+			t.Fatal("The dormant tab exposed the login page.")
+		}
+		_, err = m.Execute(ctx, a, opClose, tab.TabID, nil)
+		requireOK(t, err)
+		j.requireClose(t, TabSnapshot{TabID: tab.TabID}, ActorHuman, CloseByUser)
 	})
 	t.Run("Should preserve tab origin, desktop intent and native size across relay loss", func(t *testing.T) {
 		t.Parallel()

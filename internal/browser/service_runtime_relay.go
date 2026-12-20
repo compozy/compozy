@@ -209,6 +209,10 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	if info.Origin != nil {
 		req.origin = *info.Origin
 	}
+	// The restore request keeps the private address. A dormant view has no login pin.
+	if info.Control.LoginReqID != "" {
+		info.URL, info.Title = "", ""
+	}
 	// Publish the recovery intent before dropping the lease. A close that already
 	// reserved this binding wins. Recovery must not emit a user-close event.
 	t.ready = false

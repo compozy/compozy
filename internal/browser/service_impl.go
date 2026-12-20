@@ -33,15 +33,16 @@ type ServiceConfig struct {
 }
 
 type Manager struct {
-	recentlyClosed []closedTab
-	cleanup        sync.WaitGroup
-	cfg            ServiceConfig
-	mu             sync.Mutex
-	tabs           map[string]*liveTab
-	dormant        map[string]dormantTab
-	removing       map[string]string
-	tickets        *AttachTickets
-	closed         bool
+	recentlyClosed   []closedTab
+	cleanup          sync.WaitGroup
+	cfg              ServiceConfig
+	mu               sync.Mutex
+	tabs             map[string]*liveTab
+	pendingLoopOpens map[string]pendingLoopOpen
+	dormant          map[string]dormantTab
+	removing         map[string]string
+	tickets          *AttachTickets
+	closed           bool
 }
 
 type liveTab struct {
@@ -101,11 +102,12 @@ func NewService(cfg ServiceConfig) *Manager {
 	}
 	cfg.initRuntime()
 	m := &Manager{
-		cfg:      cfg,
-		tabs:     make(map[string]*liveTab),
-		dormant:  make(map[string]dormantTab),
-		removing: make(map[string]string),
-		tickets:  NewAttachTickets(),
+		cfg:              cfg,
+		tabs:             make(map[string]*liveTab),
+		pendingLoopOpens: make(map[string]pendingLoopOpen),
+		dormant:          make(map[string]dormantTab),
+		removing:         make(map[string]string),
+		tickets:          NewAttachTickets(),
 	}
 	m.initLogin()
 	return m
@@ -311,10 +313,16 @@ func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string, reason CloseR
 	if id == "" || (reason != CloseLoopCanceled && reason != CloseLoopEnded) {
 		return invalidAction()
 	}
-	// A reserved tab cannot retire until its current driver and lease are known.
 	m.mu.Lock()
+	for tabID, pending := range m.pendingLoopOpens {
+		if pending.runID == id && pending.reason == "" {
+			pending.reason = reason
+			m.pendingLoopOpens[tabID] = pending
+		}
+	}
+	// A reserved tab cannot retire until its current driver and lease are known.
 	for _, t := range m.tabs {
-		if t.owner.LoopRunID == id && !t.closing && t.loopClose == "" {
+		if t.owner.LoopRunID == id && t.loopClose == "" {
 			t.loopClose = reason
 		}
 	}
