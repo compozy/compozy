@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,36 +41,36 @@ func newDocCommand() *cobra.Command {
 					return err
 				}
 			default:
-				return fmt.Errorf("doc: unsupported language %q", language)
+				return cliErrorf("doc: unsupported language %q", language)
 			}
 
 			tmpDir, err := os.MkdirTemp("", "compozy-cli-docs-*")
 			if err != nil {
-				return fmt.Errorf("doc: create temp dir: %w", err)
+				return wrapCLIError("doc: create temp dir", err)
 			}
 			defer func() {
 				if cleanupErr := os.RemoveAll(tmpDir); cleanupErr != nil {
-					runErr = errors.Join(runErr, fmt.Errorf("doc: remove temp dir: %w", cleanupErr))
+					runErr = errors.Join(runErr, wrapCLIError("doc: remove temp dir", cleanupErr))
 				}
 			}()
 
 			if err := doc.GenMarkdownTree(root, tmpDir); err != nil {
-				return fmt.Errorf("doc: generate markdown: %w", err)
+				return wrapCLIError("doc: generate markdown", err)
 			}
 
 			absOutput, err := filepath.Abs(destination)
 			if err != nil {
-				return fmt.Errorf("doc: resolve output path: %w", err)
+				return wrapCLIError("doc: resolve output path", err)
 			}
 
 			if err := docpost.Process(cmd.Context(), tmpDir, absOutput, docpost.Options{
 				OutputProfiles: docOutputProfiles(root),
 				Portuguese:     language == cliPortuguese,
 			}); err != nil {
-				return fmt.Errorf("doc: post-process: %w", err)
+				return wrapCLIError("doc: post-process", err)
 			}
 
-			cmd.Printf("CLI docs generated in %s\n", absOutput)
+			cmd.Printf(commandLabel(cmd, "CLI docs generated in %s\n"), absOutput)
 			return nil
 		},
 	}

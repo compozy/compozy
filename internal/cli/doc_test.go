@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -533,6 +534,31 @@ func TestCommandTranslations(t *testing.T) {
 		}
 		if child.Example != "compozy example --json" || child.Flags().Lookup("private").Usage != "Hidden input" {
 			t.Fatal("executable example or hidden input changed")
+		}
+	})
+}
+
+func TestDocCommandLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	t.Run("Should keep the requested language separate from the CLI language", func(t *testing.T) {
+		var stderr strings.Builder
+		args := []string{docDocKey, "--language", "unsupported"}
+		code := executeContextWithDeps(t.Context(), newTestDeps(t, &stubClient{}), args, io.Discard, &stderr)
+		if code == 0 || !strings.Contains(stderr.String(), `idioma não disponível: "unsupported"`) {
+			t.Fatalf("doc error = %q, exit = %d", stderr.String(), code)
+		}
+	})
+	t.Run("Should retain source text, command names and flags across all missing fields", func(t *testing.T) {
+		root := &cobra.Command{Use: rootCompozyKey, Short: "Missing description"}
+		root.Flags().String("detail", "", "Missing flag")
+		err := requireCommandTranslations(root)
+		if err == nil || !strings.Contains(err.Error(), "missing pt-BR translation") {
+			t.Fatalf("expected a missing translation, got %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, `compozy (descrição): "Missing description"`) ||
+			!strings.Contains(text, `compozy (--detail): "Missing flag"`) {
+			t.Fatalf("translation errors = %q", text)
 		}
 	})
 }

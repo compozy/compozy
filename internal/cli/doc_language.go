@@ -21,8 +21,11 @@ func requireCommandTranslations(root *cobra.Command) error {
 				return
 			}
 			if strings.TrimSpace(portugueseCatalog()[source]) == "" {
-				missing = append(missing, fmt.Errorf("doc: missing pt-BR translation for %s %s: %q",
-					cmd.CommandPath(), field, source))
+				path := cmd.CommandPath()
+				missing = append(missing, &cliContextError{render: func(format OutputFormat) string {
+					const pattern = "doc: missing pt-BR translation for %s %s: %q"
+					return fmt.Sprintf(format.label(pattern), path, format.domainLabel("doc_field.", field), source)
+				}})
 			}
 		}
 		require("description", cmd.Short)

@@ -5338,5 +5338,16 @@
     "warning: window_manager.stack.grouped is retired and never fires; use window_manager.tab.split or window_manager.tab.unsplit for split transitions. It will be deleted in v0.8.0.": "aviso: o evento window_manager.stack.grouped foi descontinuado e não é mais emitido. Use window_manager.tab.split ou window_manager.tab.unsplit para acompanhar as divisões. O evento será removido na v0.8.0.",
     "warning: window_manager.stack.ungrouped is retired and never fires; use window_manager.tab.split or window_manager.tab.unsplit for split transitions. It will be deleted in v0.8.0.": "aviso: o evento window_manager.stack.ungrouped foi descontinuado e não é mais emitido. Use window_manager.tab.split ou window_manager.tab.unsplit para acompanhar as divisões. O evento será removido na v0.8.0.",
     "warning: window_manager.stack.activated is deprecated; use window_manager.tab.activated. It will be deleted in v0.8.0.": "aviso: o evento window_manager.stack.activated está obsoleto. Use window_manager.tab.activated. O evento será removido na v0.8.0.",
-    "warning: app %q is deprecated and will be removed in v0.5.0; use %q\n": "aviso: o app %q está obsoleto e será removido na v0.5.0. Use %q.\n"
+    "warning: app %q is deprecated and will be removed in v0.5.0; use %q\n": "aviso: o app %q está obsoleto e será removido na v0.5.0. Use %q.\n",
+    "doc: unsupported language %q": "doc: idioma não disponível: %q",
+    "doc: create temp dir": "doc: falha ao criar a pasta temporária",
+    "doc: remove temp dir": "doc: falha ao remover a pasta temporária",
+    "doc: generate markdown": "doc: falha ao gerar o Markdown",
+    "doc: resolve output path": "doc: falha ao determinar o caminho de saída",
+    "doc: post-process": "doc: falha ao processar a documentação gerada",
+    "CLI docs generated in %s\n": "Documentação da CLI gerada em %s\n",
+    "doc: missing pt-BR translation for %s %s: %q": "doc: falta a tradução em pt-BR de %s (%s): %q",
+    "doc_field.description": "descrição",
+    "doc_field.synopsis": "sinopse",
+    "doc_field.example": "exemplo"
 }
