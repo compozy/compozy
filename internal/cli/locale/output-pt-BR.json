@@ -5187,5 +5187,11 @@
     "cli: pull request refresh is unavailable": "cli: a atualização do pull request está indisponível",
     "session_pr.session_branch_unavailable: session has no branch (default branch, detached HEAD, or no git repository)": "session_branch_unavailable: a sessão não tem uma branch vinculada (branch padrão, HEAD desanexado ou sem repositório Git)",
     "session_pr.session has no branch (default branch, detached HEAD, or no git repository)": "a sessão não tem uma branch vinculada (branch padrão, HEAD desanexado ou sem repositório Git)",
-    "session_pr.pull request refresh failed": "falha ao atualizar o pull request"
+    "session_pr.pull request refresh failed": "falha ao atualizar o pull request",
+    "cli: Goal command is required": "cli: informe o comando da meta",
+    "goal objective is required for %q": "informe o objetivo da meta para %q",
+    "expected_run_id is only valid for \"replace\"": "expected_run_id só é válido para \"replace\"",
+    "objective and expected_run_id are required for %q": "informe objective e expected_run_id para %q",
+    "operation %q does not accept objective, expected_run_id, or runtime": "a operação %q não aceita objective, expected_run_id nem runtime",
+    "unsupported Goal operation %q": "a meta não aceita a operação %q"
 }

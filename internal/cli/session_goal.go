@@ -118,10 +118,10 @@ func runSessionGoalMutation(
 	request contract.SessionGoalCommandRequest,
 ) error {
 	if cmd == nil {
-		return errors.New("cli: Goal command is required")
+		return cliErrorf("cli: Goal command is required")
 	}
 	if err := request.Validate(); err != nil {
-		return wrapCLIError("cli: validate Goal command", err)
+		return sessionGoalValidationError(request.Operation, err)
 	}
 	client, err := clientFromDeps(deps)
 	if err != nil {
@@ -132,6 +132,44 @@ func runSessionGoalMutation(
 		return err
 	}
 	return writeCommandOutput(cmd, sessionGoalBundle(result))
+}
+
+func sessionGoalValidationError(operation contract.SessionGoalOperation, cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		detail := cause.Error()
+		if format == OutputHuman && usePortuguese() {
+			op := strings.TrimSpace(string(operation))
+			detail = format.label(detail)
+			for _, pattern := range []string{
+				"goal objective is required for %q",
+				"objective and expected_run_id are required for %q",
+				"operation %q does not accept objective, expected_run_id, or runtime",
+				"unsupported Goal operation %q",
+			} {
+				if detail == fmt.Sprintf(pattern, op) {
+					detail = fmt.Sprintf(format.label(pattern), op)
+					break
+				}
+			}
+		}
+		return format.label("cli: validate Goal command") + ": " + detail
+	}}
+}
+
+func renderSessionGoalExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	goal, ok := errors.AsType[*goalCommandAPIError](err)
+	if !ok || goal.result.ReasonCode == nil || goal.Error() != err.Error() {
+		return "", false
+	}
+	code := string(*goal.result.ReasonCode)
+	label, found := portugueseOutput()[code]
+	if !found || !strings.HasPrefix(code, "goal_") {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + code + ": " + label, true
 }
 
 func sessionGoalBundle(result contract.GoalCommandResult) outputBundle {

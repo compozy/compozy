@@ -26,6 +26,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/spf13/cobra"
 )
 
 func TestParseSinceFlagRFC3339(t *testing.T) {
@@ -7848,6 +7849,40 @@ func TestSessionPullRequestErrorLanguage(t *testing.T) {
 		err.payload.Error = "active"
 		if got, ok := renderSessionExecutionError(err); ok {
 			t.Fatalf("unexpected translation for forge text = %q", got)
+		}
+	})
+}
+
+func TestSessionGoalErrorLanguage(t *testing.T) {
+	t.Run("Should keep the operation and field names in Goal validation", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		request := contract.SessionGoalCommandRequest{
+			Operation: contract.SessionGoalOperationReplace, Objective: "active",
+		}
+		err := runSessionGoalMutation(&cobra.Command{}, commandDeps{}, "sess-1", request)
+		assertErrorContains(t, err, "objective and expected_run_id are required for \"replace\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe objective e expected_run_id para \"replace\"") {
+			t.Fatalf("human validation = %q", got)
+		}
+	})
+
+	t.Run("Should add a human explanation without changing the Goal reason code", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := contract.GoalCommandResult{
+			Outcome:    contract.GoalOutcomeError,
+			ReasonCode: new(contract.GoalReasonWaitTimeout),
+		}
+		err := &goalCommandAPIError{result: result}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "goal_wait_timeout: tempo de espera esgotado") {
+			t.Fatalf("human Goal error = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError([]string{"session", "goal", "status", "sess-1", "-o", "json"}, err)
+		var payload contract.GoalCommandResult
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.ReasonCode == nil ||
+			*payload.ReasonCode != contract.GoalReasonWaitTimeout {
+			t.Fatalf("Goal JSON = %s", data)
 		}
 	})
 }

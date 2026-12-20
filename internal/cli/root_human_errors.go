@@ -37,6 +37,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderProfileExecutionError,
 		renderTerminalExecutionError,
 		renderSessionExecutionError,
+		renderSessionGoalExecutionError,
 		renderSessionPanelExecutionError,
 		renderHeartbeatExecutionError,
 		renderToolApprovalExecutionError,
