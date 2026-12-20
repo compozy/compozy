@@ -202,6 +202,10 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 	if info.Runtime != RuntimeDesktop {
 		v = zoomViewport(box, info.Zoom)
 		scale = t.displayScale(v, info.Zoom)
+		// The stream can report the same settled pane before the toolbar action arrives.
+		if box.Mode == viewportFill && box == state.box && v == state.current && scale == info.Scale {
+			return nil
+		}
 	}
 	if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
 		return err
