@@ -166,10 +166,18 @@ describe("AppearanceSettingsPane", () => {
       renderPane();
       const language = screen.getByTestId("os-appearance-language");
       expect(language).toHaveTextContent("English");
+      expect(language.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
       await user.click(language);
       await user.click(await screen.findByRole("option", { name: "Português (Brasil)" }));
       expect(getLocalePreference()).toBe("pt-BR");
       expect(language).toHaveAccessibleName(/Idioma/);
+      expect(language.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "pt-BR"
+      );
       act(() => {
         setLocalePreference("system");
       });

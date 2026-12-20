@@ -871,7 +871,7 @@ describe("OsDock", () => {
   );
 
   it.each(["split", "compact"] as const)(
-    "Should let the keyboard select a language and return focus in the %s dock",
+    "Should let the keyboard filter and select a language with flags and return focus in the %s dock",
     async presentation => {
       const user = userEvent.setup();
       const original = getLocalePreference();
@@ -891,28 +891,136 @@ describe("OsDock", () => {
         />
       );
       const trigger = screen.getByRole("button", { name: "Language" });
-      trigger.focus();
+      expect(trigger.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
+      act(() => {
+        trigger.focus();
+      });
       await user.keyboard("{Enter}");
-      expect(await screen.findByRole("menuitemradio", { name: "System" })).toHaveAttribute(
-        "aria-checked",
+      const search = await screen.findByPlaceholderText("Search language…");
+      await waitFor(() => expect(search).toHaveFocus());
+      expect(screen.getByRole("option", { name: "System" })).toHaveAttribute(
+        "aria-current",
         "true"
       );
-      expect(screen.getByRole("menuitemradio", { name: "English" })).toHaveAttribute(
-        "aria-checked",
-        "false"
+      const englishOption = screen.getByRole("option", { name: "English" });
+      expect(englishOption).not.toHaveAttribute("aria-current");
+      expect(englishOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
       );
-      await user.keyboard("{End}{Enter}");
+      const portugueseOption = screen.getByRole("option", { name: "Português (Brasil)" });
+      expect(portugueseOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "pt-BR"
+      );
+
+      await user.type(search, "brasil");
+      await user.keyboard("{Enter}");
       await waitFor(() => expect(trigger).toHaveAccessibleName("Idioma"));
       expect(getLocalePreference()).toBe("pt-BR");
+      expect(trigger.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "pt-BR"
+      );
       await waitFor(() => expect(trigger).toHaveFocus());
+
       await user.click(trigger);
-      expect(
-        await screen.findByRole("menuitemradio", { name: "Português (Brasil)" })
-      ).toHaveAttribute("aria-checked", "true");
+      expect(await screen.findByRole("option", { name: "Português (Brasil)" })).toHaveAttribute(
+        "aria-current",
+        "true"
+      );
       await user.keyboard("{Escape}");
       await waitFor(() => expect(trigger).toHaveFocus());
     }
   );
+
+  it("Should update the System flag on device languagechange and re-sync highlight on reopen", async () => {
+    const user = userEvent.setup();
+    const originalPreference = getLocalePreference();
+    const originalLanguages = Object.getOwnPropertyDescriptor(window.navigator, "languages");
+    const originalLanguage = Object.getOwnPropertyDescriptor(window.navigator, "language");
+    try {
+      setLocalePreference("pt-BR");
+      Object.defineProperty(window.navigator, "languages", {
+        configurable: true,
+        value: ["en-US"],
+      });
+      Object.defineProperty(window.navigator, "language", {
+        configurable: true,
+        value: "en-US",
+      });
+
+      renderDock(
+        <DesktopDock
+          badges={{}}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+
+      const trigger = screen.getByRole("button", { name: "Idioma" });
+      await user.click(trigger);
+      const systemOption = await screen.findByRole("option", { name: "Sistema" });
+      expect(systemOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
+
+      Object.defineProperty(window.navigator, "languages", {
+        configurable: true,
+        value: ["pt-BR"],
+      });
+      Object.defineProperty(window.navigator, "language", {
+        configurable: true,
+        value: "pt-BR",
+      });
+      act(() => {
+        window.dispatchEvent(new Event("languagechange"));
+      });
+      await waitFor(() =>
+        expect(systemOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+          "data-locale",
+          "pt-BR"
+        )
+      );
+
+      const search = screen.getByPlaceholderText("Buscar idioma…");
+      await user.type(search, "english");
+      expect(screen.getByRole("option", { name: "English" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await user.keyboard("{Escape}");
+
+      await user.click(trigger);
+      const reopenedSearch = await screen.findByPlaceholderText("Buscar idioma…");
+      await waitFor(() => expect(reopenedSearch).toHaveFocus());
+      const reopenedPortuguese = screen.getByRole("option", {
+        name: "Português (Brasil)",
+      });
+      await waitFor(() => expect(reopenedPortuguese).toHaveAttribute("aria-selected", "true"));
+      await user.keyboard("{Enter}");
+      expect(getLocalePreference()).toBe("pt-BR");
+    } finally {
+      if (originalLanguages) {
+        Object.defineProperty(window.navigator, "languages", originalLanguages);
+      } else {
+        Reflect.deleteProperty(window.navigator, "languages");
+      }
+      if (originalLanguage) {
+        Object.defineProperty(window.navigator, "language", originalLanguage);
+      } else {
+        Reflect.deleteProperty(window.navigator, "language");
+      }
+      act(() => {
+        setLocalePreference(originalPreference);
+      });
+    }
+  });
 
   it("Should put the theme toggle and Settings in the rail foot, outside the launcher navigation", async () => {
     const user = userEvent.setup();

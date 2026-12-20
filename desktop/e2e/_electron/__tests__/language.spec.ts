@@ -25,13 +25,13 @@ type Language = (typeof languages)[number];
 const captureX11 = process.platform === "linux" && Boolean(process.env.CI && process.env.DISPLAY);
 
 function languageButton(page: Page) {
-  return page.getByRole("button", { name: /^(Language|Idioma)$/u });
+  return page.locator('[data-slot="os-rail-language"]');
 }
 
 async function selectLanguage(page: Page, language: Language) {
   await languageButton(page).click();
-  await page.getByRole("menuitemradio", { name: language.name, exact: true }).click();
-  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  await page.getByRole("option", { name: language.name, exact: true }).click();
+  await expect(page.getByTestId("os-rail-language-menu")).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("lang", language.tag);
 }
 
@@ -177,16 +177,13 @@ for (const language of languages) {
     for (const { theme, narrow } of displays) {
       const width = captureX11 ? await setDisplay(restart, page, theme, narrow) : null;
       await languageButton(page).click();
-      const selected = page.getByRole("menuitemradio", { name: language.name, exact: true });
-      await expect(selected).toHaveAttribute("aria-checked", "true");
+      const selected = page.getByRole("option", { name: language.name, exact: true });
+      await expect(selected).toHaveAttribute("aria-current", "true");
       if (width) {
-        await page
-          .getByRole("menu")
-          .filter({ has: selected })
-          .screenshot({
-            animations: "disabled",
-            path: test.info().outputPath(`language-restart-${language.tag}-${theme}-${width}.png`),
-          });
+        await page.getByTestId("os-rail-language-menu").screenshot({
+          animations: "disabled",
+          path: test.info().outputPath(`language-restart-${language.tag}-${theme}-${width}.png`),
+        });
       }
       await page.keyboard.press("Escape");
       if (!captureX11) break;

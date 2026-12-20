@@ -26,11 +26,11 @@ Move focus along the dock rail and compact tab bar with the keyboard. Keep the f
 
 Language preference coverage
 
-1. Use 2560 × 1440 in dark mode. Check the Language icon directly above Profile.
+1. Use 2560 × 1440 in dark mode. Check the Language flag button (US or Brazil flag for the active locale) directly above Profile.
 2. Confirm equal spacing through Theme and Settings. Verify that each control has a tooltip and an accessible name.
 3. Press Tab from Language through Profile, Theme, and Settings. Verify each focus indicator.
-4. Press Enter on Language. Select a language with the arrow keys and Enter.
-5. Open the menu again. Check the selected option. Press Escape and confirm focus returns to Language.
+4. Press Enter on Language. Filter or select a language in the flag combobox with the keyboard and Enter.
+5. Open the combobox again. Check the selected option and flag. Press Escape and confirm focus returns to Language.
 6. At 320 × 800, confirm the same order horizontally. Scroll the launchers to each end.
 7. Verify that the four controls stay visible and the menu fits the viewport.
 8. Repeat in light mode and with Portuguese labels. Check the tray for duplicate controls.
