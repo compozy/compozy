@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
@@ -21,7 +22,7 @@ import {
 } from "../../hooks/use-browser-page-events";
 import { BrowserInfobar } from "../browser-infobar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { browserDesktopBridge } from "../../lib/browser-desktop";
+import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
 import { BrowserViewportState } from "../browser-viewport-state";
 
@@ -891,6 +892,57 @@ it("lets the operator retry the same prompt after a temporary control conflict",
   await userEvent.click(confirm);
   expect(answer).toHaveBeenCalledTimes(2);
 });
+it("translates the desktop attachment failure without requesting a new guest", async () => {
+  const client = new QueryClient();
+  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
+  const bridge: BrowserDesktopBridge = {
+    authorize: vi.fn().mockRejectedValue(new Error("unavailable")),
+    setDisplay: vi.fn(),
+    showDownload: vi.fn(),
+    toggleDevTools: vi.fn(),
+    pick: vi.fn(),
+    on,
+  };
+  const current: BrowserTab = { ...tab, runtime: "desktop" };
+  function NativePage() {
+    const { host, failure } = useDesktopPage({
+      scope: app,
+      tab: current,
+      bridge,
+      visible: false,
+      interactive: true,
+      readOnly: false,
+      agentName: "Review",
+      onPopup: vi.fn(),
+    });
+    return (
+      <>
+        <div hidden ref={host} />
+        <span role="alert">{failure}</span>
+      </>
+    );
+  }
+  const page = (locale: "en" | "pt-BR") => (
+    <QueryClientProvider client={client}>
+      <LocaleProvider locale={locale}>
+        <NativePage />
+      </LocaleProvider>
+    </QueryClientProvider>
+  );
+  const { rerender, unmount } = render(page("en"));
+  try {
+    await screen.findByText("Could not attach the desktop tab.");
+    rerender(page("pt-BR"));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Não foi possível conectar a aba do desktop."
+    );
+    expect(bridge.authorize).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+    on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: current.tab_id });
+  }
+});
+
 it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
   const client = new QueryClient();
   const key = browserKeys.tab(app, tab.tab_id);

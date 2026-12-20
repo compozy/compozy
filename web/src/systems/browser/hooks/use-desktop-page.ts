@@ -1,6 +1,11 @@
 import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { leaseDesktopGuest, retryDesktopGuest } from "../lib/desktop-guest-layer";
+import {
+  leaseDesktopGuest,
+  retryDesktopGuest,
+  type DesktopGuestFailure,
+} from "../lib/desktop-guest-layer";
 import { useContext, useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -33,13 +38,20 @@ export function useDesktopPickCancellation(
   }, [bridge, tabId, sessionId]);
 }
 
+const guestFailures = {
+  reconnecting: m.browser_reconnecting,
+  unresponsive: m.browser_the_tab_stopped_responding,
+  attach: m.browser_could_not_attach_the_desktop_tab,
+};
+
 function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostProps["tab"]) {
+  const locale = useLocale();
   const host = useRef<HTMLDivElement>(null);
   const id = tab.tab_id;
   const preview = tab.viewport.mode === "fill" ? undefined : tab.viewport;
   const width = preview?.width;
   const height = preview?.height;
-  const [failure, setFailure] = useState("");
+  const [failure, setFailure] = useState<DesktopGuestFailure>();
   useLayoutEffect(() => {
     const element = host.current;
     if (element)
@@ -51,7 +63,11 @@ function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostP
         zoom: tab.zoom ?? 1,
       });
   }, [bridge, id, tab.control.draining, width, height, tab.zoom]);
-  return { host, failure, retry: () => retryDesktopGuest(id) };
+  return {
+    host,
+    failure: failure ? guestFailures[failure]({}, { locale }) : undefined,
+    retry: () => retryDesktopGuest(id),
+  };
 }
 
 export function useDesktopPage({

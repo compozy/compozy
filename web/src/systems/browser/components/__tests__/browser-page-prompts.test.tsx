@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -97,6 +98,26 @@ it.each(["OK", "Cancel", "Escape"])("takes control before a prompt answer via %s
     )
   );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("translates a refused answer without resubmitting the dialog", async () => {
+  const previous = getLocalePreference();
+  const { answer } = display(promptFixtures.dialog);
+  answer.mockResolvedValueOnce({ ...answered, ok: false });
+  try {
+    await userEvent.click(screen.getByRole("button", { name: "OK" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The page did not accept the answer. Try again.");
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(alert).toHaveTextContent("A página não aceitou a resposta. Tente novamente.");
+    expect(answer).toHaveBeenCalledOnce();
+  } finally {
+    act(() => {
+      setLocalePreference(previous);
+    });
+  }
 });
 
 it("keeps credentials local when a takeover fails or replaces the challenge", async () => {
