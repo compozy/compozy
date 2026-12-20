@@ -2391,6 +2391,41 @@ func TestBootstrapCompatibilityLanguage(t *testing.T) {
 }
 
 func TestBootstrapServiceLanguage(t *testing.T) {
+	t.Run("Should preserve the ownership exit code and recovery command", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := withCommandExitCode(service.ConflictExitCode, service.ErrDaemonConflict)
+		var stderr bytes.Buffer
+		code := writeExecutionError(&stderr, []string{"service", "install"}, err)
+		if code != service.ConflictExitCode || !strings.Contains(stderr.String(), "um daemon fora do serviço") ||
+			!strings.Contains(
+				stderr.String(),
+				"compozy daemon stop",
+			) || !strings.Contains(err.Error(), service.ConflictMessage) {
+			t.Fatalf("conflict = %d, %q, %v", code, stderr.String(), err)
+		}
+	})
+	t.Run("Should retain a quoted path and the system error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("active")
+		original := fmt.Errorf("service: write %q: %w", "/tmp/with: space", cause)
+		err := serviceOperationError(original)
+		if err.Error() != original.Error() || !errors.Is(err, original) || !errors.Is(err, cause) {
+			t.Fatalf("service error = %v", err)
+		}
+		if got := humanCLIErrorText(err); got != "service: falha ao gravar \"/tmp/with: space\": active" {
+			t.Fatalf("service message = %q", got)
+		}
+	})
+	t.Run("Should retain the systemd failure on the PID lookup path", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		manager := &testUserService{queryPID: func(context.Context) (int, error) {
+			return 0, fmt.Errorf("service: read systemd main PID: %w", os.ErrNotExist)
+		}}
+		_, err := checkedServicePID(t.Context(), commandDeps{}, compozyconfig.HomePaths{}, manager)
+		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(humanCLIErrorText(err), "PID principal do systemd") {
+			t.Fatalf("service PID error = %v", err)
+		}
+	})
 	t.Run("Should preserve the service timeout sentinel", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		wait := serviceBootWait{}

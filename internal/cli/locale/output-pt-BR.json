@@ -5355,5 +5355,14 @@
     "automation_input.invalid_required_read_spec": "invalid_required_read_spec: verifique o ID, a tool e os parâmetros de --require-read.",
     "automation_input.invalid_expires_at: use an RFC3339 timestamp": "invalid_expires_at: use o formato RFC3339 para --expires-at.",
     "automation_input.invalid_schedule_timezone: schedule.timezone": "invalid_schedule_timezone: use um fuso horário da IANA em schedule.timezone.",
-    "automation_input.invalid_schedule_timezone": "invalid_schedule_timezone: defina uma programação antes de informar --timezone."
+    "automation_input.invalid_schedule_timezone": "invalid_schedule_timezone: defina uma programação antes de informar --timezone.",
+    "cli: a daemon outside the user service owns this home. Quit the desktop app on the host. If its daemon still runs, run 'compozy daemon stop'. Then retry": "cli: um daemon fora do serviço de usuário controla esta pasta inicial. Feche o app para desktop no host. Se o daemon ainda estiver em execução, use 'compozy daemon stop'. Tente novamente.",
+    "service: no supported user service manager": "service: não há um gerenciador de serviços de usuário compatível",
+    "service: read LaunchAgent": "service: falha ao ler o LaunchAgent",
+    "service: read LaunchAgent configuration": "service: falha ao ler a configuração do LaunchAgent",
+    "service: previous LaunchAgent process did not exit": "service: o processo anterior do LaunchAgent não terminou",
+    "service: read systemd unit": "service: falha ao ler a unidade do systemd",
+    "service: read systemd main PID": "service: falha ao ler o PID principal do systemd",
+    "service: create directory for %s": "service: falha ao criar a pasta para %s",
+    "service: write %s": "service: falha ao gravar %s"
 }

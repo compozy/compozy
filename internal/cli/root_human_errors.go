@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/service"
 )
 
 func renderHumanExecutionError(err error) (string, bool) {
@@ -101,6 +102,9 @@ func renderHumanDiagnosticError(err error) (string, bool) {
 }
 
 func humanBootstrapErrorText(err error) (string, bool) {
+	if errors.Is(err, service.ErrDaemonConflict) && err.Error() == service.ErrDaemonConflict.Error() {
+		return humanLabel(err.Error()), true
+	}
 	if lock, ok := errors.AsType[*bootstrapLockOwnerBusy](err); ok && lock.Error() == err.Error() && lock.cause != nil {
 		return fmt.Sprintf(
 			humanLabel(

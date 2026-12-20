@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -71,7 +72,7 @@ func serviceVerb(
 			}
 			result, err := run(manager, cmd.Context())
 			if err != nil {
-				return err
+				return serviceOperationError(err)
 			}
 			if name == serviceInstallVerb && result.Installed {
 				probe := bootstrapDaemonProbe{deps: deps, homePaths: paths}
@@ -115,7 +116,12 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 	}
 	registration, err := manager.Registration(ctx)
 	if err != nil {
-		return false, writeBootstrapFailure(e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err)
+		return false, writeBootstrapFailure(
+			e.cmd,
+			bootstrapPhaseResolve,
+			bootstrapProbeUnavailable,
+			serviceOperationError(err),
+		)
 	}
 	if !registration.Enabled {
 		return false, nil
@@ -189,7 +195,7 @@ func (e *bootstrapExecution) startOrWaitForService(
 			}
 		}
 		if err := manager.Start(ctx); err != nil {
-			return DaemonStatus{}, err
+			return DaemonStatus{}, serviceOperationError(err)
 		}
 	}
 	return e.waitForUserService(ctx, probe, manager)
@@ -285,7 +291,7 @@ func checkedServicePID(
 ) (int, error) {
 	pid, err := manager.MainPID(ctx)
 	if err != nil {
-		return 0, err
+		return 0, serviceOperationError(err)
 	}
 	info, running, err := daemonInfo(paths, deps)
 	if err != nil || !running || info.PID == pid {
@@ -294,7 +300,7 @@ func checkedServicePID(
 	// The manager can replace its process between the PID and discovery reads.
 	pid, err = manager.MainPID(ctx)
 	if err != nil {
-		return 0, err
+		return 0, serviceOperationError(err)
 	}
 	info, running, err = daemonInfo(paths, deps)
 	if err == nil && running && info.PID != pid {
@@ -325,4 +331,32 @@ func serviceDaemonExit(cmd *cobra.Command, err error, launchd bool) error {
 	default:
 		return err
 	}
+}
+
+// Only the service manager supplies these operation labels. Keep paths and
+// errors from the operating system verbatim.
+func serviceOperationError(err error) error {
+	if !usePortuguese() || !strings.HasPrefix(err.Error(), "service: ") {
+		return err
+	}
+	return &cliContextError{cause: err, render: func(format OutputFormat) string {
+		if format != OutputHuman {
+			return err.Error()
+		}
+		cause := errors.Unwrap(err)
+		if cause == nil {
+			return humanLabel(err.Error())
+		}
+		label, found := strings.CutSuffix(err.Error(), ": "+cause.Error())
+		if !found {
+			return err.Error()
+		}
+		for _, prefix := range []string{"service: create directory for ", "service: write "} {
+			if path, ok := strings.CutPrefix(label, prefix); ok {
+				label = fmt.Sprintf(humanLabel(prefix+"%s"), path)
+				return label + ": " + humanCLIErrorText(cause)
+			}
+		}
+		return humanLabel(label) + ": " + humanCLIErrorText(cause)
+	}}
 }
