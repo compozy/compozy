@@ -6,7 +6,7 @@ import type { BootProgress } from "../../state/app-state";
  * Plain words for the runtime steps a user can wait on. The runtime reports its own step names;
  * any other step, or a newer runtime's, falls back to the phase line.
  */
-const STEP_LINES: Readonly<Record<string, () => string>> = {
+const STEP_LINES: Readonly<Record<string, typeof m.desktop_boot_checking>> = {
   bootSessionRepair: m.desktop_boot_checking,
   bootServers: m.desktop_boot_connections,
   reconcileBootInstances: m.desktop_boot_agents,
@@ -16,17 +16,22 @@ const STEP_LINES: Readonly<Record<string, () => string>> = {
   bootFinalize: m.desktop_boot_list,
 };
 
-const PHASE_LINES: Readonly<Record<string, () => string>> = {
+const PHASE_LINES: Readonly<Record<string, typeof m.desktop_boot_start_data>> = {
   starting: m.desktop_boot_start_data,
   serving: m.desktop_boot_resume,
 };
 
 /** The line for the runtime's current lifecycle step, or null when it reports none we name. */
 export function readinessLine(boot: BootProgress | undefined): string | null {
+  const locale = getLocale();
   if (!boot?.readiness) return null;
   return (
-    (boot.step && Object.hasOwn(STEP_LINES, boot.step) ? STEP_LINES[boot.step]?.() : undefined) ??
-    (Object.hasOwn(PHASE_LINES, boot.readiness) ? PHASE_LINES[boot.readiness]?.() : undefined) ??
+    (boot.step && Object.hasOwn(STEP_LINES, boot.step)
+      ? STEP_LINES[boot.step]?.({}, { locale })
+      : undefined) ??
+    (Object.hasOwn(PHASE_LINES, boot.readiness)
+      ? PHASE_LINES[boot.readiness]?.({}, { locale })
+      : undefined) ??
     null
   );
 }

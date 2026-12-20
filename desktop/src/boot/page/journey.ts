@@ -42,7 +42,7 @@ export interface JourneyView {
   readonly stalled: boolean;
 }
 
-const LABELS: Record<StepId, () => string> = {
+const LABELS: Record<StepId, typeof m.desktop_boot_download> = {
   download: m.desktop_boot_download,
   verify: m.desktop_boot_verify,
   install: m.desktop_boot_install,
@@ -216,9 +216,8 @@ export class BootJourney {
       if (status === "done" && duration !== undefined) meta = formatDuration(duration);
       else if (status === "failed" && id === "start" && attempt)
         meta = m.desktop_boot_attempt_short({ attempt }, { locale: getLocale() });
-      return meta === undefined
-        ? { id, label: LABELS[id](), status }
-        : { id, label: LABELS[id](), status, meta };
+      const label = LABELS[id]({}, { locale: getLocale() });
+      return meta === undefined ? { id, label, status } : { id, label, status, meta };
     });
   }
 
