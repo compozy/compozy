@@ -37,7 +37,7 @@ const languages = [
 ] as const;
 
 function languageButton(page: Page) {
-  return page.getByRole("button", { name: /^(Language|Idioma)$/ });
+  return page.locator('[data-slot="os-rail-language"]');
 }
 
 async function capture(page: Page, info: TestInfo, state: string) {
@@ -57,8 +57,8 @@ async function capture(page: Page, info: TestInfo, state: string) {
 async function changeLanguage(page: Page, name: string) {
   const button = languageButton(page);
   await button.click();
-  await page.getByRole("menuitemradio", { name, exact: true }).click();
-  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  await page.getByRole("option", { name, exact: true }).click();
+  await expect(page.getByTestId("os-rail-language-menu")).toHaveCount(0);
 }
 
 function railControls(page: Page, wide: boolean) {
@@ -108,13 +108,13 @@ for (const display of displays) {
     await page.setViewportSize(display);
     await page.goto(runtime.url("/settings/appearance"), { waitUntil: "domcontentloaded" });
     const select = page.getByTestId("os-appearance-language");
-    const selectedLanguage = select.locator('[data-slot="select-value"]');
+    const selectedLanguage = select.locator('[data-slot="language-value"]');
     await expect(select).toBeVisible();
     await verifyPlacement(page, display.width === 2560);
     const peer = await context.newPage();
     await peer.goto(runtime.url("/settings/appearance"), { waitUntil: "domcontentloaded" });
     const peerSelect = peer.getByTestId("os-appearance-language");
-    const peerSelectedLanguage = peerSelect.locator('[data-slot="select-value"]');
+    const peerSelectedLanguage = peerSelect.locator('[data-slot="language-value"]');
     await expect(peerSelect).toBeVisible();
     const mounted = await peerSelect.elementHandle();
     try {
@@ -125,14 +125,18 @@ for (const display of displays) {
           await changeLanguage(page, name);
           await expect(page.locator("html")).toHaveAttribute("lang", locale);
           await expect(languageButton(page)).toHaveAccessibleName(title);
+          await expect(languageButton(page).locator('[data-slot="locale-flag"]')).toHaveAttribute(
+            "data-locale",
+            locale
+          );
           await expect(selectedLanguage).toHaveText(name);
           await expect(peerSelectedLanguage).toHaveText(name);
           await expect(peer.locator("html")).toHaveAttribute("lang", locale);
           expect(await mounted.evaluate(node => node.isConnected)).toBe(true);
           await capture(page, info, "appearance");
           await languageButton(page).press("Enter");
-          await expect(page.getByRole("menuitemradio", { name, exact: true })).toHaveAttribute(
-            "aria-checked",
+          await expect(page.getByRole("option", { name, exact: true })).toHaveAttribute(
+            "aria-current",
             "true"
           );
           await capture(page, info, "menu");
@@ -147,8 +151,8 @@ for (const display of displays) {
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
       await expect(peerSelectedLanguage).toHaveText("System");
       await languageButton(page).click();
-      await expect(page.getByRole("menuitemradio", { name: "System" })).toHaveAttribute(
-        "aria-checked",
+      await expect(page.getByRole("option", { name: "System", exact: true })).toHaveAttribute(
+        "aria-current",
         "true"
       );
     } finally {

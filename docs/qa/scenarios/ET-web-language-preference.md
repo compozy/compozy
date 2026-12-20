@@ -19,8 +19,8 @@ overlaps: ET-web-theme-toggle-persists; ET-web-session-composer-text-entry; ET-s
 1. Open the desktop in two tabs on the same origin. Select a project.
 2. Inspect the rail at 2560 × 1440. Check Language, Profile, Theme, and Settings in that order.
 3. Compare the three vertical gaps. Check the same order horizontally at 320 × 800.
-4. Focus Language. Open the menu with Enter. Inspect System, English, and Português (Brasil).
-5. Select Português (Brasil). Verify the check mark, tooltip, navigation, command search, and Settings > Appearance.
+4. Focus Language (showing the active country flag — US for English, Brazil for Português (Brasil)). Open the custom combobox with Enter. Inspect the search input, English (US flag), Português (Brasil) (Brazil flag), and System (device icon with resolved flag preview).
+5. Filter or select Português (Brasil). Verify the rail flag flips to Brazil, the check mark, tooltip, navigation, command search, and Settings > Appearance combobox.
 6. Confirm that both tabs show the same language. Reload one tab and check the selection.
 7. Select Sistema in Appearance. Verify that both tabs follow the supported device language.
 8. Repeat with light and dark themes. Check text contrast, menu placement, and keyboard focus after Escape.

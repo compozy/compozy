@@ -1,16 +1,32 @@
 import { setLocalePreference, type LocalePreference } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_language";
 import { useLocale, useLocalePreference } from "@compozy/i18n/react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@compozy/ui";
+import { CommandSelect, CommandSelectShell, CommandSelectTrigger, LocaleFlag } from "@compozy/ui";
+import { Monitor } from "@compozy/ui/icons";
+import { useState } from "react";
 
 import { SettingRow } from "@/systems/settings/components/setting-row";
-import { languageOptions } from "../../lib/language-options";
+
+import { OsLanguageComboboxList } from "../../components/os-language-combobox-list";
+import { languageTriggerLabel } from "../../lib/language-options";
 
 export function LanguageSetting() {
   const locale = useLocale();
   const preference = useLocalePreference();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const label = m.shell_language_label({}, { locale });
-  const options = languageOptions(locale);
+  const currentLabel = languageTriggerLabel(preference, locale);
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    setSearch("");
+  }
+
+  function handleSelect(value: LocalePreference) {
+    setLocalePreference(value);
+    handleOpenChange(false);
+  }
 
   return (
     <SettingRow
@@ -18,24 +34,47 @@ export function LanguageSetting() {
       help={m.shell_language_help({}, { locale })}
       data-testid="os-appearance-language-row"
       control={
-        <Select<LocalePreference>
-          items={options}
-          value={preference}
-          onValueChange={value => {
-            if (value !== null) setLocalePreference(value);
-          }}
-        >
-          <SelectTrigger aria-label={label} data-testid="os-appearance-language">
-            <SelectValue lang={preference === "system" ? locale : preference} />
-          </SelectTrigger>
-          <SelectContent align="end">
-            {options.map(({ value, label }) => (
-              <SelectItem key={value} value={value} lang={value === "system" ? locale : value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CommandSelect open={open} onOpenChange={handleOpenChange}>
+          <CommandSelectTrigger
+            aria-label={label}
+            className="w-56 max-w-full"
+            data-testid="os-appearance-language"
+            selected
+          >
+            <span
+              data-slot="language-value"
+              lang={preference === "system" ? locale : preference}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-start text-small-body text-fg"
+            >
+              {preference === "system" ? (
+                <span
+                  aria-hidden="true"
+                  className="inline-grid h-[14px] w-[19px] shrink-0 place-items-center text-subtle"
+                >
+                  <Monitor className="size-3.5" />
+                </span>
+              ) : (
+                <LocaleFlag locale={preference} size="sm" />
+              )}
+              <span className="truncate">{currentLabel}</span>
+            </span>
+          </CommandSelectTrigger>
+          <CommandSelectShell
+            align="end"
+            className="w-64 max-w-[calc(100vw-2rem)] p-0"
+            aria-label={label}
+            inputPlaceholder={m.shell_language_search({}, { locale })}
+            inputProps={{ value: search, onValueChange: setSearch }}
+            commandProps={{ label, defaultValue: preference }}
+          >
+            <OsLanguageComboboxList
+              locale={locale}
+              preference={preference}
+              onSelect={handleSelect}
+              showHelp={false}
+            />
+          </CommandSelectShell>
+        </CommandSelect>
       }
     />
   );
