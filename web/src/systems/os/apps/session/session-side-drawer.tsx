@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { ResizableDrawer } from "@compozy/ui";
 import type { ReactNode } from "react";
 
@@ -8,7 +9,7 @@ import {
   SessionSidePanelBody,
   type SessionPayload,
   SessionTranscriptSelectionToolbar,
-  SIDE_CHAT_COPY,
+  sideChatCopy,
   sideChatHostRefusal,
   sideChatTitle,
   type SubagentNavigation,
@@ -40,6 +41,8 @@ export function SessionSideDrawer({
   openSession: SubagentNavigation["openSession"];
   children: ReactNode;
 }) {
+  const locale = useLocale();
+  const copy = sideChatCopy(locale);
   const drawer = useSessionSideDrawer({ chat, session, workspaceId, readOnly, openSession });
   const { currentSide, currentDraft, drillIn, header } = drawer;
   const view = chat.panel.view;
@@ -55,7 +58,7 @@ export function SessionSideDrawer({
   const drill = drillIn
     ? {
         sideId: drillIn.sideId,
-        sideTitle: currentSide ? sideChatTitle(currentSide) : SIDE_CHAT_COPY.untitled,
+        sideTitle: currentSide ? sideChatTitle(currentSide, locale) : copy.untitled,
         subagent: drillIn.subagent,
         workspaceId,
         readOnly,
@@ -98,7 +101,7 @@ export function SessionSideDrawer({
     <ResizableDrawer
       {...drawer.drawer}
       modal={false}
-      title={SIDE_CHAT_COPY.toggle}
+      title={copy.toggle}
       header={
         drill ? <SessionSideSubagentHeader {...drill} /> : <SessionSideHeader model={header} />
       }
@@ -116,7 +119,9 @@ export function SessionSideDrawer({
         {children}
       </div>
       <SessionTranscriptSelectionToolbar
-        enabled={!readOnly && session.archived_at === null && sideChatHostRefusal(session) === null}
+        enabled={
+          !readOnly && session.archived_at === null && sideChatHostRefusal(session, locale) === null
+        }
         hostRef={drawer.hostRef}
         onAsk={quote => chat.openNewDraft(quote)}
       />

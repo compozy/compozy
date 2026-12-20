@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import type { ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import { useRef, useState } from "react";
@@ -32,10 +34,14 @@ interface SidePanelView {
   drillIn: SessionSidePanelState["drillIn"];
 }
 
-function draftTabs(panel: SessionSidePanelState, parent: SessionPayload): SessionSideDraftTab[] {
+function draftTabs(
+  panel: SessionSidePanelState,
+  parent: SessionPayload,
+  locale: Locale
+): SessionSideDraftTab[] {
   return panel.drafts.map(draft => ({
     id: draft.id,
-    title: sideDraftTitle(draft.text),
+    title: sideDraftTitle(draft.text, locale),
     agentName: draft.agentName ?? parent.agent_name,
   }));
 }
@@ -68,11 +74,12 @@ function sidePanelView(
   panel: SessionSidePanelState,
   sides: readonly SessionSideItem[],
   parent: SessionPayload,
-  readOnly: boolean
+  readOnly: boolean,
+  locale: Locale
 ): SidePanelView {
   const currentSide = findSide(panel, sides);
   const currentDraft = readOnly ? null : findDraft(panel);
-  const drafts = readOnly ? [] : draftTabs(panel, parent);
+  const drafts = readOnly ? [] : draftTabs(panel, parent, locale);
   const tab = drafts.find(item => item.id === currentDraft?.id);
   const drillIn = currentSide && panel.drillIn?.sideId === currentSide.id ? panel.drillIn : null;
   return { currentSide, currentDraft, drafts, current: headerCurrent(currentSide, tab), drillIn };
@@ -131,6 +138,7 @@ export function useSessionSideDrawer({
   readOnly: boolean;
   openSession: SubagentNavigation["openSession"];
 }) {
+  const locale = useLocale();
   const hostRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const width = useSelector(chat.store, snapshot => snapshot.context.width);
@@ -148,7 +156,7 @@ export function useSessionSideDrawer({
     openSession,
     onClosedOpenChange: setClosedOpen,
   });
-  const view = sidePanelView(panel, list.sides, session, readOnly);
+  const view = sidePanelView(panel, list.sides, session, readOnly, locale);
   const renaming = view.currentSide !== null && panel.renamingId === view.currentSide.id;
   const mainComposer = () => findSessionFocusTarget(hostRef.current, "composer");
   /** Focus is in this panel: the drawer's popup holds the panel body. */

@@ -1,10 +1,11 @@
+import { useLocale } from "@compozy/i18n/react";
 import { ListChecks, MessageSquare } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import { cn, type TopbarSlotValue } from "@compozy/ui";
 
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
+import { sideChatPanelToggle } from "@/systems/session/lib/session-side";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { DraftShell, type DraftTab } from "../always-on-agents-shared/draft-shell";
@@ -93,6 +94,7 @@ export function SpecWindow({
   overlay,
   panel,
 }: SpecWindowProps) {
+  const locale = useLocale();
   const {
     shellRef,
     windowBodyRef,
@@ -122,7 +124,7 @@ export function SpecWindow({
         {topbar?.actions}
         <SessionPanelToggle onToggle={NOOP} open={false} panel="review" />
         <SessionPanelToggle
-          {...SIDE_CHAT_PANEL_TOGGLE}
+          {...sideChatPanelToggle(locale)}
           attention={false}
           count={0}
           onToggle={NOOP}

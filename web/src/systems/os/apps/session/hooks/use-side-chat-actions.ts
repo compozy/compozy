@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { toast } from "@compozy/ui";
 import { useEffect, useRef } from "react";
 
@@ -6,7 +7,7 @@ import { createClientId } from "@/lib/client-id";
 import {
   type SessionPayload,
   type SessionSideItem,
-  SIDE_CHAT_COPY,
+  sideChatCopy,
   sessionHasUnsentInput,
   type SideChatDeleteOutcome,
   sideChatStoppable,
@@ -21,18 +22,19 @@ import type { SessionWindowSideChat } from "../use-session-window-side-chat";
 
 /** What a settled delete tells the operator; a committed delete with failed cleanup says so. */
 function reportDeleteOutcome(outcome: SideChatDeleteOutcome): void {
+  const copy = sideChatCopy(getLocale());
   switch (outcome.kind) {
     case "changed":
-      if (outcome.side === null) toast.error(SIDE_CHAT_COPY.deleteRereadFailed);
+      if (outcome.side === null) toast.error(copy.deleteRereadFailed);
       return;
     case "gone":
-      toast.error(SIDE_CHAT_COPY.deleteGone);
+      toast.error(copy.deleteGone);
       return;
     case "cleanup-failed":
-      toast.error(SIDE_CHAT_COPY.deleteCleanupFailed, { description: outcome.message });
+      toast.error(copy.deleteCleanupFailed, { description: outcome.message });
       return;
     case "failed":
-      toast.error(outcome.message ?? SIDE_CHAT_COPY.deleteFailed);
+      toast.error(outcome.message ?? copy.deleteFailed);
       return;
     case "restore-failed":
     case "deleted":
@@ -85,7 +87,7 @@ export function useSideChatActions({
       { sideId: id },
       {
         onSuccess: () => store.trigger.sideClosed({ id, openIds: openIds() }),
-        onError: () => toast.error(SIDE_CHAT_COPY.closeFailed),
+        onError: () => toast.error(sideChatCopy(getLocale()).closeFailed),
       }
     );
   };
@@ -104,9 +106,10 @@ export function useSideChatActions({
         onSuccess: result => {
           store.trigger.sideLeft({ id, openIds: openIds() });
           const promoted = result.session;
-          toast.success(SIDE_CHAT_COPY.promoted, {
+          const copy = sideChatCopy(getLocale());
+          toast.success(copy.promoted, {
             action: {
-              label: SIDE_CHAT_COPY.openSession,
+              label: copy.openSession,
               onClick: () =>
                 openSession(
                   {
@@ -120,22 +123,23 @@ export function useSideChatActions({
             },
           });
         },
-        onError: () => toast.error(SIDE_CHAT_COPY.promoteFailed),
+        onError: () => toast.error(sideChatCopy(getLocale()).promoteFailed),
       }
     );
   };
 
   /** Resolves the refusal to show under the input, or null once the title is taken. */
   const commitRename = (id: string, title: string): string | null => {
-    const error = sideChatTitleError(title);
+    const locale = getLocale();
+    const error = sideChatTitleError(title, locale);
     if (error) return error;
     store.trigger.sideRenameStarted({ id: null });
     const side = findSide(id);
     const name = title.trim();
-    if (side && sideChatTitle(side) === name) return null;
+    if (side && sideChatTitle(side, locale) === name) return null;
     lifecycle.rename.mutate(
       { sideId: id, name },
-      { onError: () => toast.error(SIDE_CHAT_COPY.renameFailed) }
+      { onError: () => toast.error(sideChatCopy(getLocale()).renameFailed) }
     );
     return null;
   };
@@ -148,7 +152,7 @@ export function useSideChatActions({
       onStop: (id: string) =>
         lifecycle.stop.mutate(
           { sideId: id },
-          { onError: () => toast.error(SIDE_CHAT_COPY.stopFailed) }
+          { onError: () => toast.error(sideChatCopy(getLocale()).stopFailed) }
         ),
       onPromote: promote,
       // Closing a side chat that answers or whose subagents still work stops them: confirm first
@@ -170,7 +174,7 @@ export function useSideChatActions({
               onClosedOpenChange(false);
               chat.show({ kind: "side", id });
             },
-            onError: () => toast.error(SIDE_CHAT_COPY.reopenFailed),
+            onError: () => toast.error(sideChatCopy(getLocale()).reopenFailed),
           }
         ),
     },

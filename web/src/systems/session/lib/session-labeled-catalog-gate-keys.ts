@@ -51,9 +51,6 @@ export const LABELED_CATALOG_GATED_QUERY_OPTIONS = {
   refetchInterval: false,
 } as const;
 
-const DEFAULT_GATED_ERROR = (locale: Locale) =>
-  new Error(m.session_list_labeled_session_catalog_unavailable({}, { locale }));
-
 /**
  * `#849/#857`: cancels any in-flight fetch on a label-constrained query with `revert: false` so a
  * subsequent unmount, slot drop, or `cancelQueries` can never restore TanStack's `#revertState`.
@@ -74,7 +71,9 @@ export function purgeLabeledCatalogQueryData(
   cancelLabeledCatalogQueryWithoutRevert(query);
   const effectiveError =
     preserveError ??
-    (query.state.error instanceof Error ? query.state.error : DEFAULT_GATED_ERROR(locale));
+    (query.state.error instanceof Error
+      ? query.state.error
+      : defaultLabeledCatalogGateError(locale));
   const needsPurge =
     query.state.fetchStatus !== "idle" ||
     query.state.data !== undefined ||
@@ -271,7 +270,7 @@ export function resolveLabeledCatalogErrorTransition(
 }
 
 export function defaultLabeledCatalogGateError(locale: Locale): Error {
-  return DEFAULT_GATED_ERROR(locale);
+  return new Error(m.session_list_labeled_session_catalog_unavailable({}, { locale }));
 }
 
 export function isLabeledCatalogDeniedError(error: unknown): boolean {
