@@ -190,15 +190,18 @@ export const NarrowFiltered: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const toolbar = await canvas.findByTestId("agent-fleet-toolbar");
-    expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
+    await expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
     const strip = canvasElement.querySelector<HTMLElement>('[data-slot="os-window-toolbar"]');
     const body = canvasElement.querySelector<HTMLElement>('[data-slot="os-window-body"]');
     if (!strip || !body) throw new Error("Expected the Agents window toolbar and body");
-    expect(strip.scrollWidth).toBe(strip.clientWidth);
-    expect(body.clientHeight).toBeGreaterThan(0);
-    expect(canvas.getByRole("group", { name: "Agent status" })).toBeVisible();
-    expect(canvas.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
-    expect(canvas.getByRole("button", { name: "Remove Model filter" })).toBeVisible();
+    await expect(strip.scrollWidth).toBe(strip.clientWidth);
+    await expect(body.clientHeight).toBeGreaterThan(0);
+    await expect(canvas.getByRole("group", { name: "Agent status" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Rows" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(canvas.getByRole("button", { name: "Remove Model filter" })).toBeVisible();
   },
 };
 
@@ -230,12 +233,12 @@ export const SameNameCards: Story = {
       const label = canvas.getByText(workspace.name);
       const pill = label.closest<HTMLElement>('[data-slot="pill"]');
       if (!pill) throw new Error("Expected the workspace origin pill");
-      expect(label).toBeVisible();
-      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
-      expect(pill.clientHeight).toBeGreaterThanOrEqual(label.clientHeight);
+      await expect(label).toBeVisible();
+      await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      await expect(pill.clientHeight).toBeGreaterThanOrEqual(label.clientHeight);
       const bounds = pill.getBoundingClientRect();
-      expect(bounds.left).toBeGreaterThanOrEqual(list.left);
-      expect(bounds.right).toBeLessThanOrEqual(list.right);
+      await expect(bounds.left).toBeGreaterThanOrEqual(list.left);
+      await expect(bounds.right).toBeLessThanOrEqual(list.right);
     }
   },
 };

@@ -73,13 +73,15 @@ export const settingsRolesDraftLogic = createStoreLogic<
     saveRequested: (context, event, enqueue) => {
       if (!context.draft || context.pendingSaveAttempt !== null) return;
       const attempt = context.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute();
-          trigger.saveSucceeded({ attempt, nextRevision: readResultRevision(result) });
-        } catch {
-          trigger.saveFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute();
+            trigger.saveSucceeded({ attempt, nextRevision: readResultRevision(result) });
+          } catch {
+            trigger.saveFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingSaveAttempt: attempt };
     },

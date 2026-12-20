@@ -27,20 +27,22 @@ export const loopEditorValidationTransitions = {
     const definition = graphToDefinition(current.baseDefinition, current.nodes, current.edges);
     const generation = current.validationGeneration + 1;
     const scopeGeneration = current.scopeGeneration;
-    enqueue.effect(async ({ trigger }) => {
-      try {
-        trigger.validationSucceeded({
-          generation,
-          result: await event.execute(definition),
-          scopeGeneration,
-        });
-      } catch {
-        trigger.validationUnavailable({
-          generation,
-          notifyFailure: event.notifyFailure,
-          scopeGeneration,
-        });
-      }
+    enqueue.effect(({ trigger }) => {
+      void (async () => {
+        try {
+          trigger.validationSucceeded({
+            generation,
+            result: await event.execute(definition),
+            scopeGeneration,
+          });
+        } catch {
+          trigger.validationUnavailable({
+            generation,
+            notifyFailure: event.notifyFailure,
+            scopeGeneration,
+          });
+        }
+      })();
     });
     return {
       ...current,

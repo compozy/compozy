@@ -567,7 +567,7 @@ describe("useCmdPaletteContext store subscriptions", () => {
         },
       })
     );
-    act(() => vi.advanceTimersByTime(100));
+    void act(() => vi.advanceTimersByTime(100));
     expect(result.current!["desktop.windowCount"]).toBe(count - 1);
   });
 });
@@ -899,7 +899,7 @@ describe("useWorkspacesStripScroll", () => {
     rerender({ itemCount: 1 });
     act(() => result.current.trackProps.onScroll());
     const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 30 });
-    act(() => overlay.dispatchEvent(wheel));
+    void act(() => overlay.dispatchEvent(wheel));
 
     expect(wheel.defaultPrevented).toBe(true);
     expect(track.scrollLeft).toBe(30);
@@ -942,8 +942,8 @@ describe("useWorkspacesStripScroll", () => {
     vi.clearAllTimers();
     act(() => result.current.keepInView(tile));
     const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 30 });
-    act(() => overlay.dispatchEvent(wheel));
-    act(() => vi.advanceTimersByTime(90));
+    void act(() => overlay.dispatchEvent(wheel));
+    void act(() => vi.advanceTimersByTime(90));
 
     expect(onSettleFocus).toHaveBeenCalledExactlyOnceWith(0);
   });
@@ -1026,10 +1026,10 @@ describe("useWindowLiveDataEnabled", () => {
     );
     // The lease moves once the new focus has held for the settle interval.
     expect(result.current).toEqual({ primary: true, peer: true, third: false });
-    act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
+    void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
     expect(result.current).toEqual({ primary: true, peer: false, third: true });
     act(() => shell.setRuntimeState({ activeDesktopId: "desktop:other" }));
-    act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
+    void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
     expect(result.current).toEqual({ primary: false, peer: false, third: false });
   });
 
@@ -1064,7 +1064,7 @@ describe("useWindowLiveDataEnabled", () => {
     // A burst of switches that returns to the settled focus before the interval ends.
     for (let round = 0; round < 4; round += 1) {
       act(() => shell.setRuntimeState(passThrough));
-      act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
+      void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
       act(() =>
         shell.setRuntimeState({
           windows: passThrough.windows,
@@ -1072,10 +1072,10 @@ describe("useWindowLiveDataEnabled", () => {
           client: settled.client,
         })
       );
-      act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
+      void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
       expect(result.current).toEqual({ primary: true, peer: true, third: false });
     }
-    act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
+    void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
     expect(result.current).toEqual({ primary: true, peer: true, third: false });
     // Callers subscribe to the settled lease only: passing through never re-renders them.
     expect(renders).toBe(mountedRenders);

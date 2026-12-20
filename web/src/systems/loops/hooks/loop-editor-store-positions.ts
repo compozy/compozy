@@ -41,13 +41,15 @@ export const loopEditorPositionTransitions = {
       x: Math.round(node.position.x),
       y: Math.round(node.position.y),
     }));
-    enqueue.effect(async ({ trigger }) => {
-      try {
-        await event.execute(annotations);
-        trigger.positionsSaveSucceeded({ generation, scopeGeneration });
-      } catch {
-        trigger.positionsSaveFailed({ generation, scopeGeneration });
-      }
+    enqueue.effect(({ trigger }) => {
+      void (async () => {
+        try {
+          await event.execute(annotations);
+          trigger.positionsSaveSucceeded({ generation, scopeGeneration });
+        } catch {
+          trigger.positionsSaveFailed({ generation, scopeGeneration });
+        }
+      })();
     });
     return { ...current, pendingPositionsGeneration: generation };
   },

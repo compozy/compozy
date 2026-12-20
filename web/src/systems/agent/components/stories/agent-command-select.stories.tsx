@@ -152,12 +152,14 @@ export const Grouped: Story = {
   play: async ({ canvasElement }) => {
     const { canvas, popover } = storyScopes(canvasElement);
     await userEvent.click(await canvas.findByTestId("agent-command-select-trigger"));
-    await waitFor(() => {
-      expect(popover.getByTestId("agent-command-group-agents:root")).toHaveTextContent("Agents");
-      expect(
+    await waitFor(async () => {
+      await expect(popover.getByTestId("agent-command-group-agents:root")).toHaveTextContent(
+        "Agents"
+      );
+      await expect(
         popover.getByTestId("agent-command-group-category:Engineering/Platform")
       ).toBeInTheDocument();
-      expect(
+      await expect(
         popover.getByTestId("agent-command-group-category:Marketing/Campaigns")
       ).toBeInTheDocument();
     });

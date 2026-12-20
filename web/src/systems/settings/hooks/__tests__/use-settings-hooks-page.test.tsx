@@ -87,10 +87,10 @@ describe("useSettingsHooksPage", () => {
     const secondSettled = mutations.putHook.mock.calls[1]?.[1]?.onSettled;
     if (typeof secondSettled !== "function") throw new Error("Expected the second settlement.");
 
-    act(() => firstSettled());
+    void act(() => firstSettled());
     expect(result.current.pendingHookName).toBe("build");
 
-    act(() => secondSettled());
+    void act(() => secondSettled());
     expect(result.current.pendingHookName).toBeNull();
   });
 

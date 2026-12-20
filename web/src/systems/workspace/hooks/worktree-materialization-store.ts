@@ -62,19 +62,21 @@ export const worktreeMaterializationLogic = createStoreLogic<
     startRequested: (context, event, enqueue) => {
       if (context.status === "creating" || context.status === "active") return;
       const attempt = context.attempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.createSucceeded({
-            attempt,
-            worktree: await event.execute(event.name),
-            cancel: event.cancel,
-          });
-        } catch (cause) {
-          trigger.createFailed({
-            attempt,
-            error: cause instanceof Error && cause.message.trim() ? cause.message : undefined,
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.createSucceeded({
+              attempt,
+              worktree: await event.execute(event.name),
+              cancel: event.cancel,
+            });
+          } catch (cause) {
+            trigger.createFailed({
+              attempt,
+              error: cause instanceof Error && cause.message.trim() ? cause.message : undefined,
+            });
+          }
+        })();
       });
       return {
         status: "creating",
@@ -85,8 +87,10 @@ export const worktreeMaterializationLogic = createStoreLogic<
     },
     createSucceeded: (context, event, enqueue) => {
       if (context.cancelAfterCreateAttempts.includes(event.attempt)) {
-        enqueue.effect(async () => {
-          await event.cancel(event.worktree.id);
+        enqueue.effect(() => {
+          void (async () => {
+            await event.cancel(event.worktree.id);
+          })();
         });
         const cancelAfterCreateAttempts = context.cancelAfterCreateAttempts.filter(
           attempt => attempt !== event.attempt
@@ -125,27 +129,31 @@ export const worktreeMaterializationLogic = createStoreLogic<
       if (context.status !== "active" || !worktreeId) return;
       // The daemon rolls the artifacts back and deletes the row; a create that
       // already finished answers `worktree_not_pending` and stays as it is.
-      enqueue.effect(async () => {
-        await event.execute(worktreeId);
+      enqueue.effect(() => {
+        void (async () => {
+          await event.execute(worktreeId);
+        })();
       });
       return { ...context, status: "canceled" };
     },
     retryRequested: (context, event, enqueue) => {
       if (context.status !== "active" && context.status !== "failed") return;
       const attempt = context.attempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.createSucceeded({
-            attempt,
-            worktree: await event.execute(context.name),
-            cancel: event.cancel,
-          });
-        } catch (cause) {
-          trigger.createFailed({
-            attempt,
-            error: cause instanceof Error && cause.message.trim() ? cause.message : undefined,
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.createSucceeded({
+              attempt,
+              worktree: await event.execute(context.name),
+              cancel: event.cancel,
+            });
+          } catch (cause) {
+            trigger.createFailed({
+              attempt,
+              error: cause instanceof Error && cause.message.trim() ? cause.message : undefined,
+            });
+          }
+        })();
       });
       return {
         status: "creating",

@@ -78,16 +78,18 @@ export const mcpEditorLogic = createStoreLogic<
     saveRequested: (context, event, enqueue) => {
       if (context.editor.mode === "closed" || context.pendingSaveAttempt !== null) return;
       const attempt = context.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.saveSucceeded({
-            attempt,
-            name: event.name,
-            result: await event.execute(),
-          });
-        } catch {
-          trigger.saveFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.saveSucceeded({
+              attempt,
+              name: event.name,
+              result: await event.execute(),
+            });
+          } catch {
+            trigger.saveFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingSaveAttempt: attempt };
     },

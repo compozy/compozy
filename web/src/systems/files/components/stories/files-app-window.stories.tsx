@@ -71,9 +71,9 @@ export const ProjectTitle: Story = {
     await waitFor(() =>
       expect(canvas.getByTestId("files-story-tab")).toHaveTextContent(storyWorkspaceNames.hq)
     );
-    expect(canvas.getByTestId("topbar-title-text")).toHaveTextContent("Files");
+    await expect(canvas.getByTestId("topbar-title-text")).toHaveTextContent("Files");
     const context = canvasElement.querySelector('[data-slot="topbar-context"]');
-    expect(context?.querySelector('[data-testid="files-project-switcher"]')).not.toBeNull();
+    await expect(context?.querySelector('[data-testid="files-project-switcher"]')).not.toBeNull();
   },
 };
 
@@ -85,7 +85,7 @@ export const OpenFileTitle: Story = {
     await waitFor(() =>
       expect(canvas.getByTestId("files-story-tab")).toHaveTextContent("main.tsx")
     );
-    expect(canvas.getByTestId("topbar-title-text")).toHaveTextContent("Files");
+    await expect(canvas.getByTestId("topbar-title-text")).toHaveTextContent("Files");
   },
 };
 
@@ -111,8 +111,11 @@ export const MarkdownPreview: Story = {
     await waitFor(() =>
       expect(within(preview).getByRole("heading", { name: "File explorer" })).toBeVisible()
     );
-    expect(preview.querySelector("table")).not.toBeNull();
-    expect(canvas.getByTestId("file-viewer-mode-preview")).toHaveAttribute("aria-pressed", "true");
+    await expect(preview.querySelector("table")).not.toBeNull();
+    await expect(canvas.getByTestId("file-viewer-mode-preview")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
   },
 };
 
@@ -123,7 +126,7 @@ export const MarkdownSplit: Story = {
     const canvas = within(canvasElement);
     (await canvas.findByTestId("file-viewer-mode-split")).click();
     await waitFor(() => expect(canvas.getByTestId("file-viewer-split")).toBeVisible());
-    expect(canvas.getByTestId("file-viewer-text")).toBeVisible();
+    await expect(canvas.getByTestId("file-viewer-text")).toBeVisible();
     (await canvas.findByTestId("file-viewer-mode-preview")).click();
   },
 };

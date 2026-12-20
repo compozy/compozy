@@ -56,10 +56,10 @@ export const ReconnectingTooltip: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.hover(await canvas.findByTestId("session-transport-chip"));
-    await waitFor(() => {
+    await waitFor(async () => {
       const popup = document.querySelector('[data-slot="tooltip-content"][data-open]');
-      expect(popup).not.toBeNull();
-      expect(popup).toHaveTextContent(/Live updates lost at .+ · retrying every \d+s/);
+      await expect(popup).not.toBeNull();
+      await expect(popup).toHaveTextContent(/Live updates lost at .+ · retrying every \d+s/);
     });
   },
 };
@@ -125,8 +125,8 @@ export const SendGuard: Story = {
     await userEvent.click(editable);
     await userEvent.keyboard("Only touch the lifecycle tests, skip the store package");
     await userEvent.click(await canvas.findByTestId("composer-send-button"));
-    await waitFor(() => {
-      expect(canvas.getByTestId("composer-feedback-note")).toHaveTextContent(/Not sent/);
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("composer-feedback-note")).toHaveTextContent(/Not sent/);
     });
     await expect(editable).toHaveTextContent("Only touch the lifecycle tests");
   },

@@ -67,9 +67,9 @@ async function openContextMenu(
 ): Promise<void> {
   const trigger = within(canvasElement).getByText(triggerText);
   trigger.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  await waitFor(() => {
+  await waitFor(async () => {
     const menu = within(document.body).getByRole("menu");
-    expect(within(menu).getByRole("menuitem", { name: expectedItem })).toBeInTheDocument();
+    await expect(within(menu).getByRole("menuitem", { name: expectedItem })).toBeInTheDocument();
   });
 }
 
@@ -202,9 +202,11 @@ export const AnchoredAtPoint: Story = {
       })
     );
     const body = within(document.body);
-    await waitFor(() => {
+    await waitFor(async () => {
       const menu = body.getByRole("menu");
-      expect(within(menu).getByRole("menuitem", { name: "Archive session" })).toBeInTheDocument();
+      await expect(
+        within(menu).getByRole("menuitem", { name: "Archive session" })
+      ).toBeInTheDocument();
     });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());

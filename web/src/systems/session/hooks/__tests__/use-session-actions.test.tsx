@@ -276,7 +276,7 @@ describe("session actions", () => {
   });
 
   it("useCreateSession seeds detail without replacing infinite list caches", async () => {
-    act(() => setProfileView({ kind: "profile", profile: "open-design" }));
+    void act(() => setProfileView({ kind: "profile", profile: "open-design" }));
     vi.mocked(createSession).mockResolvedValue(createdSession);
 
     const queryClient = new QueryClient({
@@ -339,7 +339,7 @@ describe("session actions", () => {
   });
 
   it("Should announce the project and profile after aggregate session creation", async () => {
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     vi.mocked(createSession).mockResolvedValue(createdSession);
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -1332,7 +1332,7 @@ describe("session actions", () => {
         expect(includeChildren ? archiveSessionTree : archiveSession).toHaveBeenCalledOnce()
       );
       await waitFor(() => expect(result.current.pending).toBe(true));
-      act(() =>
+      void act(() =>
         queryClient.setQueryData(sessionKeys.detail(WORKSPACE_ID, subagent.id), {
           ...subagent,
           archived_at: "2026-11-08T16:29:12Z",
@@ -1839,7 +1839,7 @@ describe("session actions", () => {
     act(() => result.current.actions.onDelete(createdSession));
     await waitFor(() => expect(result.current.deleteDialog.open).toBe(true));
     expect(result.current.deleteDialog.session?.name).toBe("Prepared session");
-    act(() =>
+    void act(() =>
       client.setQueryData(
         sessionScopedDetailOptions(createdSession.id, { profile: createdSession.profile_name })
           .queryKey,

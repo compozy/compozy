@@ -89,13 +89,15 @@ export const vaultPageLogic = createStoreLogic<VaultPageFlow, VaultPageEvents>({
       }
       const attempt = context.nextAttempt + 1;
       const ref = context.deleteTargetRef;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute(ref);
-          trigger.deleteSucceeded({ attempt });
-        } catch {
-          trigger.deleteFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute(ref);
+            trigger.deleteSucceeded({ attempt });
+          } catch {
+            trigger.deleteFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingDeleteAttempt: attempt };
     },
@@ -142,12 +144,14 @@ export const vaultPageLogic = createStoreLogic<VaultPageFlow, VaultPageEvents>({
         return;
       }
       const attempt = context.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.putSucceeded({ attempt, ref: (await event.execute()).ref });
-        } catch {
-          trigger.putFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.putSucceeded({ attempt, ref: (await event.execute()).ref });
+          } catch {
+            trigger.putFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingPutAttempt: attempt };
     },

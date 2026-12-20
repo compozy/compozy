@@ -618,7 +618,7 @@ describe("SessionList entry preloading", () => {
     try {
       const { queryClient } = renderedEntry();
       fireEvent.pointerEnter(screen.getByTestId(`session-sidebar-session-${session.id}`));
-      act(() => setProfileView({ kind: "profile", profile: "other" }));
+      void act(() => setProfileView({ kind: "profile", profile: "other" }));
       await act(() => vi.advanceTimersByTimeAsync(100));
       expect(readPaths).toEqual([]);
       expect(queryClient.isFetching()).toBe(0);
@@ -636,7 +636,7 @@ describe("SessionList entry preloading", () => {
     const { queryClient } = renderedEntry();
     const preload = preloadSessionEntry(queryClient, session);
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
-    act(() => setProfileView({ kind: "profile", profile: "other" }));
+    void act(() => setProfileView({ kind: "profile", profile: "other" }));
     resolveDetail(Response.json({ session }));
     await preload;
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
@@ -1954,7 +1954,7 @@ describe("SessionList subagents", () => {
       )
     );
     const { queryClient } = renderList({ sessions: [parent], subagentThreadIds: [parent.id] });
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(agentsListOptions("foreign-workspace", "marketing").queryKey, [
         { ...primaryAgentFixture, name: "coder", label: "Foreign Coder" },
       ])
@@ -2977,7 +2977,7 @@ describe("SessionList subagents", () => {
       // Until the session batch reports (a canceled confirmation never does), nothing is sent.
       expect(writes(fetcher)).toEqual([]);
       const onSettled = vi.mocked(handler!).mock.calls[0]![1]!;
-      act(() => onSettled([{ id: "parent", status: parent }]));
+      void act(() => onSettled([{ id: "parent", status: parent }]));
       if (written)
         await waitFor(() => expect(writes(fetcher)).toEqual([`POST ${subagentPath(written)}`]));
       else {
@@ -4129,7 +4129,7 @@ describe("SessionList provider marks", () => {
         }),
       ],
     });
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(agentsListOptions("ws", "marketing").queryKey, [
         {
           ...primaryAgentFixture,

@@ -115,7 +115,7 @@ describe("LoopReferenceInput", () => {
 
     fireEvent.blur(input);
     fireEvent.focus(input);
-    act(() => vi.advanceTimersByTime(120));
+    void act(() => vi.advanceTimersByTime(120));
 
     expect(screen.getByTestId("loop-reference-suggestions")).toBeInTheDocument();
   });

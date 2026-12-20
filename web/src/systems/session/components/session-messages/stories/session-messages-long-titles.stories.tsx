@@ -188,17 +188,17 @@ export const CompactHeaders: Story = {
     const canvas = within(canvasElement);
     await canvasElement.ownerDocument.fonts.ready;
     const senders = canvas.getAllByRole("button", { name: "Refactor billing" });
-    expect(senders).toHaveLength(2);
+    await expect(senders).toHaveLength(2);
     const failure = canvas.getByText(sendError);
-    expect(getComputedStyle(failure).direction).toBe("ltr");
-    expect(failure.scrollWidth).toBeLessThanOrEqual(failure.clientWidth);
-    expect(failure.scrollHeight).toBeLessThanOrEqual(failure.clientHeight);
+    await expect(getComputedStyle(failure).direction).toBe("ltr");
+    await expect(failure.scrollWidth).toBeLessThanOrEqual(failure.clientWidth);
+    await expect(failure.scrollHeight).toBeLessThanOrEqual(failure.clientHeight);
     for (const card of canvas.getAllByRole("article")) {
       const header = within(card);
       const link = header.queryByTestId("session-message-party-link")?.getBoundingClientRect();
       if (link) {
-        expect(link.width).toBeGreaterThanOrEqual(24);
-        expect(link.height).toBeGreaterThanOrEqual(24);
+        await expect(link.width).toBeGreaterThanOrEqual(24);
+        await expect(link.height).toBeGreaterThanOrEqual(24);
       }
       const bounds = card.getBoundingClientRect();
       const time = header.getByTestId("session-message-time");
@@ -206,12 +206,12 @@ export const CompactHeaders: Story = {
         /^session-(message-chip|sent-reply-state|reply-outcome)$/
       );
       for (const item of [time, ...labels]) {
-        expect(item).toBeVisible();
+        await expect(item).toBeVisible();
         const rect = item.getBoundingClientRect();
-        expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
-        expect(rect.right).toBeLessThanOrEqual(bounds.right);
+        await expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+        await expect(rect.right).toBeLessThanOrEqual(bounds.right);
         if (link && rect.top < link.bottom && rect.bottom > link.top) {
-          expect(rect.right <= link.left || rect.left >= link.right).toBe(true);
+          await expect(rect.right <= link.left || rect.left >= link.right).toBe(true);
         }
       }
     }

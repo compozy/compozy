@@ -129,9 +129,9 @@ describe("useDebouncedValue", () => {
     rerender({ value: "r" });
     rerender({ value: "reviewer" });
     expect(result.current).toBe("initial");
-    act(() => vi.advanceTimersByTime(179));
+    void act(() => vi.advanceTimersByTime(179));
     expect(result.current).toBe("initial");
-    act(() => vi.advanceTimersByTime(1));
+    void act(() => vi.advanceTimersByTime(1));
     expect(result.current).toBe("reviewer");
     rerender({ value: "pending" });
     unmount();

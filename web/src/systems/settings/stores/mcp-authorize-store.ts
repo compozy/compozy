@@ -370,23 +370,25 @@ function enqueueBegin(
   mode: SettingsMCPAuthBeginMode,
   scopeApproval?: MCPAuthorizeScopeApproval
 ): void {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      trigger.beginSucceeded({
-        attemptId,
-        begin: await begin({
-          server,
-          filter,
-          mode,
-          ...(scopeApproval ? { scopeApproval } : {}),
-        }),
-      });
-    } catch (error) {
-      trigger.beginFailed({
-        attemptId,
-        error: errorMessage(error, { kind: "begin" }),
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        trigger.beginSucceeded({
+          attemptId,
+          begin: await begin({
+            server,
+            filter,
+            mode,
+            ...(scopeApproval ? { scopeApproval } : {}),
+          }),
+        });
+      } catch (error) {
+        trigger.beginFailed({
+          attemptId,
+          error: errorMessage(error, { kind: "begin" }),
+        });
+      }
+    })();
   });
 }
 
@@ -401,19 +403,21 @@ function enqueueExchange(
   const server = context.server;
   const filter = context.filter;
   const body = toExchangeBody(value);
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      trigger.exchangeSucceeded({
-        attemptId,
-        onConfirmed,
-        status: await exchange({ server, filter, body }),
-      });
-    } catch (error) {
-      trigger.exchangeFailed({
-        attemptId,
-        error: errorMessage(error, { kind: "exchange" }),
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        trigger.exchangeSucceeded({
+          attemptId,
+          onConfirmed,
+          status: await exchange({ server, filter, body }),
+        });
+      } catch (error) {
+        trigger.exchangeFailed({
+          attemptId,
+          error: errorMessage(error, { kind: "exchange" }),
+        });
+      }
+    })();
   });
 }
 

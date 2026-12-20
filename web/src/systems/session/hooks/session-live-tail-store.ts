@@ -181,15 +181,20 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         // Every frame queued since the last write applies as one ordered batch.
         const frames = context.pendingFrames;
         if (frames.length === 0) return { ...context, applyPhase: "idle" };
-        enqueue.effect(async ({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (!handles) return;
-          try {
-            const batch = await handles.runtime.applyFrames(frames, handles.abortController.signal);
-            trigger.applyCompleted({ ...batch, at: Date.now(), generation: event.generation });
-          } catch (error) {
-            trigger.applyFailed({ error, frame: frames[0]!, generation: event.generation });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            const handles = handlesByTrigger.get(trigger);
+            if (!handles) return;
+            try {
+              const batch = await handles.runtime.applyFrames(
+                frames,
+                handles.abortController.signal
+              );
+              trigger.applyCompleted({ ...batch, at: Date.now(), generation: event.generation });
+            } catch (error) {
+              trigger.applyFailed({ error, frame: frames[0]!, generation: event.generation });
+            }
+          })();
         });
         return { ...context, applyPhase: "applying", pendingFrames: [] };
       },
@@ -231,15 +236,17 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         if (event.generation !== context.generation || context.applyPhase !== "repair-scheduled") {
           return;
         }
-        enqueue.effect(async ({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (!handles) return;
-          try {
-            await handles.runtime.refreshTranscript(handles.abortController.signal);
-            trigger.repairSucceeded({ generation: event.generation });
-          } catch (error) {
-            trigger.repairFailed({ error, generation: event.generation });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            const handles = handlesByTrigger.get(trigger);
+            if (!handles) return;
+            try {
+              await handles.runtime.refreshTranscript(handles.abortController.signal);
+              trigger.repairSucceeded({ generation: event.generation });
+            } catch (error) {
+              trigger.repairFailed({ error, generation: event.generation });
+            }
+          })();
         });
         return { ...context, applyPhase: "repairing" };
       },

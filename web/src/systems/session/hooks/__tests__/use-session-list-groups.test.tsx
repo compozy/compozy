@@ -1063,7 +1063,7 @@ describe("useSessionListView", () => {
     const identity = renderHook(() => useProfileReadScope(), {
       wrapper: inWindow("w-resolve-main"),
     });
-    act(() => client.setQueryData(profilesListOptions().queryKey, [profile]));
+    void act(() => client.setQueryData(profilesListOptions().queryKey, [profile]));
     await waitFor(() => expect(identity.result.current.destinationOwner?.id).toBe(profile.id));
     await waitFor(() => expect(first.result.current.collapsedGroupKeys.has(key)).toBe(true));
     expect(other.result.current.collapsedGroupKeys.has(key)).toBe(false);
@@ -1090,7 +1090,7 @@ describe("useSessionListView", () => {
   it("W-14: Should keep a collapsed group when its profile is renamed", async () => {
     shell.group_by = "project";
     act(() => enableAllProjects());
-    act(() => setProfileView({ kind: "profile", profile: marketingProfileFixture.name }));
+    void act(() => setProfileView({ kind: "profile", profile: marketingProfileFixture.name }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(profilesListOptions().queryKey, [marketingProfileFixture]);
     const { result } = renderHook(() => useSessionListView(), {
@@ -1118,7 +1118,7 @@ describe("useSessionListView", () => {
   it("Should open folded groups during a search and ignore toggles until it clears", async () => {
     shell.group_by = "project";
     act(() => enableAllProjects());
-    act(() => setProfileView({ kind: "profile", profile: marketingProfileFixture.name }));
+    void act(() => setProfileView({ kind: "profile", profile: marketingProfileFixture.name }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(profilesListOptions().queryKey, [marketingProfileFixture]);
     const { result } = renderHook(() => useSessionListView(), {

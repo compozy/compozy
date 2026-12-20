@@ -280,7 +280,7 @@ export const DispatchingEditRefused: Story = {
     // and clipboard simulation would land on `body` there and the row would
     // save its original text.
     const edited = "Ship it with tests — and run the e2e lane too";
-    fireEvent.change(editor, { target: { value: edited } });
+    await fireEvent.change(editor, { target: { value: edited } });
     await waitFor(() => {
       if ((editor as HTMLTextAreaElement).value !== edited) {
         throw new Error("The queued-message editor did not take the edited text");

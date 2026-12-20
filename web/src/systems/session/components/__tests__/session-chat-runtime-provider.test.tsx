@@ -1384,13 +1384,14 @@ describe("SessionChatRuntimeProvider", () => {
       role: "assistant",
       parts: [{ type: "text", text: "Retained Global work.", state: "done" }],
     };
-    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       if (url.pathname === `/api/sessions/${primarySessionFixture.id}/transcript`) {
         return Promise.resolve(jsonResponse(transcriptPayload([message])));
       }
       return Promise.resolve(new Response(null, { status: 404 }));
     });
+    vi.stubGlobal("fetch", fetchMock);
     const eventSourceFactory = vi.fn((url: string) => new FakeSessionEventSource(url));
     render(
       <QueryClientProvider client={queryClient}>

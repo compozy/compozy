@@ -211,21 +211,21 @@ describe("useSessionCatalogStreams", () => {
     rerender();
     expect(sources).toHaveLength(1);
     expect(result.current).toBe("live");
-    act(() => vi.advanceTimersByTime(9_999));
+    void act(() => vi.advanceTimersByTime(9_999));
     act(() => sources[0]!.emit("open"));
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(result.current).toBe("live");
 
     act(() => sources[0]!.emit("error"));
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     act(() => sources[0]!.emit("error"));
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(result.current).toBe("stale");
     act(() => sources[0]!.emit("open"));
     expect(result.current).toBe("live");
     act(() => sources[0]!.emit("error"));
     unmount();
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(sources[0]!.closed).toBe(true);
     client.clear();
   });
@@ -243,13 +243,13 @@ describe("useSessionCatalogStreams", () => {
       () => useSessionCatalogStreams({ eventSourceFactory: factory }),
       { wrapper: wrapper(client) }
     );
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(result.current).toBe("stale");
-    act(() => setProfileView({ kind: "profile", profile: "other" }));
+    void act(() => setProfileView({ kind: "profile", profile: "other" }));
     expect(result.current).toBe("connecting");
     act(() => sources[0]!.emit("error"));
     act(() => sources[1]!.emit("open"));
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(result.current).toBe("live");
     unmount();
     client.clear();
@@ -602,7 +602,7 @@ describe("useSessionCatalogStreams", () => {
         session_id: "sess_global",
       });
     });
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists("") }),
       { cancelRefetch: false }
@@ -703,7 +703,7 @@ describe("useSessionCatalogStreams", () => {
         session_id: "",
       });
     });
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists("") }),
       { cancelRefetch: false }
@@ -1277,7 +1277,7 @@ describe("useSessionCatalogStreams", () => {
     expect(subagentReads.length).toBeGreaterThan(1);
     unmount();
     const before = invalidate.mock.calls.length;
-    act(() => vi.advanceTimersByTime(60_000));
+    void act(() => vi.advanceTimersByTime(60_000));
     expect(invalidate.mock.calls).toHaveLength(before);
   });
 
@@ -1592,7 +1592,7 @@ describe("useSessionCatalogStreams", () => {
       resolveRead(["old-snapshot"]);
       await Promise.resolve();
     });
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(read).toHaveBeenCalledTimes(2);
     await act(async () => {
       resolveRead(["reconciled"]);
@@ -1758,7 +1758,7 @@ describe("useSessionCatalogStreams", () => {
     );
     expect(sources).toHaveLength(1);
 
-    act(() => setProfileView({ kind: "profile", profile: "marketing" }));
+    void act(() => setProfileView({ kind: "profile", profile: "marketing" }));
 
     // A second socket opens under the new scope, and the first one is closed —
     // leaving a profile's scope stops its stream writes (US-010.EC-2).
@@ -1769,7 +1769,7 @@ describe("useSessionCatalogStreams", () => {
     expect(sources[0]?.closed).toBe(true);
     expect([...sources[0]!.listeners.values()].every(listeners => listeners.size === 0)).toBe(true);
 
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     expect(sources[2]?.url).toBe(
       "/api/sessions/catalog-stream?all_workspaces=true&all_profiles=true"
     );

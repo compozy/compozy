@@ -245,9 +245,9 @@ const SELECTED_SUBAGENTS = [
 ];
 
 /** Right-clicks a row at its center, so the menu opens beside it as a real pointer would. */
-const openRowMenu = (row: HTMLElement) => {
+const openRowMenu = async (row: HTMLElement) => {
   const box = row.getBoundingClientRect();
-  fireEvent.contextMenu(row, {
+  await fireEvent.contextMenu(row, {
     clientX: box.left + box.width / 2,
     clientY: box.top + box.height / 2,
   });
@@ -256,7 +256,7 @@ const openRowMenu = (row: HTMLElement) => {
 /** ⌘-clicks each titled subagent row, as the rail's toggle gesture. */
 const selectSubagents = async (canvasElement: HTMLElement, titles: readonly string[]) => {
   for (const title of titles) {
-    fireEvent.click(await subagentRow(canvasElement, title), { metaKey: true });
+    await fireEvent.click(await subagentRow(canvasElement, title), { metaKey: true });
   }
 };
 
@@ -265,7 +265,7 @@ export const SubagentRowMenu: Story = {
   ...SubagentRows,
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
-    openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
+    await openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole("menuitem", { name: "Archive subagent" })).toBeVisible();
   },
@@ -298,7 +298,7 @@ export const ArchivedSubagentMenu: Story = {
     const canvas = within(canvasElement);
     const row = await canvas.findByTestId("session-sidebar-session-sess-backfill");
     await expect(canvas.getByTestId("session-sidebar-thread-sess-parity")).toContainElement(row);
-    openRowMenu(row);
+    await openRowMenu(row);
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole("menuitem", { name: "Unarchive session" })).toBeVisible();
   },
@@ -320,7 +320,9 @@ export const ArchivedParentSubagentMenu: Story = {
     currentSessionId: "sess-old-notes",
   },
   play: async ({ canvasElement }) => {
-    openRowMenu(await subagentRow(canvasElement, "Backfill audit rows", "sess-parity-archived"));
+    await openRowMenu(
+      await subagentRow(canvasElement, "Backfill audit rows", "sess-parity-archived")
+    );
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole("menuitem", { name: "Delete subagent" })).toBeVisible();
     await expect(body.getByRole("menuitem", { name: "Rename subagent" })).toBeVisible();
@@ -333,7 +335,7 @@ export const ProviderNativeMenu: Story = {
   ...SubagentRows,
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
-    openRowMenu(await subagentRow(canvasElement, "Explore the ledger schema"));
+    await openRowMenu(await subagentRow(canvasElement, "Explore the ledger schema"));
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole("menuitem", { name: "Copy" })).toBeVisible();
     await expect(body.queryByRole("menuitem", { name: "Delete subagent" })).toBeNull();
@@ -358,7 +360,7 @@ export const MixedSelection: Story = {
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
     await selectSubagents(canvasElement, SELECTED_SUBAGENTS);
-    fireEvent.click(within(canvasElement).getByTestId("session-sidebar-session-sess-notes"), {
+    await fireEvent.click(within(canvasElement).getByTestId("session-sidebar-session-sess-notes"), {
       metaKey: true,
     });
     await expect(
@@ -373,10 +375,10 @@ export const SelectionMenu: Story = {
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
     await selectSubagents(canvasElement, SELECTED_SUBAGENTS);
-    fireEvent.click(within(canvasElement).getByTestId("session-sidebar-session-sess-notes"), {
+    await fireEvent.click(within(canvasElement).getByTestId("session-sidebar-session-sess-notes"), {
       metaKey: true,
     });
-    openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
+    await openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByTestId("session-sidebar-selection-menu-count")).toBeVisible();
   },
@@ -388,7 +390,7 @@ export const BulkDeleteSubagents: Story = {
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
     await selectSubagents(canvasElement, SELECTED_SUBAGENTS);
-    fireEvent.click(within(canvasElement).getByTestId("session-sidebar-selection-delete"));
+    await fireEvent.click(within(canvasElement).getByTestId("session-sidebar-selection-delete"));
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole("dialog", { name: "Delete 3 subagents" })).toBeVisible();
   },
@@ -399,7 +401,7 @@ export const RenameSubagent: Story = {
   ...SubagentRows,
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
-    openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
+    await openRowMenu(await subagentRow(canvasElement, "Review refund edge cases"));
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole("menuitem", { name: "Rename subagent" }));
     const name = await body.findByTestId("session-rename-name");

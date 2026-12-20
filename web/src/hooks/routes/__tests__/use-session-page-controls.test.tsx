@@ -992,7 +992,9 @@ describe("useSessionPageControls", () => {
       const { result } = renderControls(makeSession("active", "turn-live"));
       act(() => result.current.handleSteerQueuedPrompt(result.current.queuedPrompts[0]!));
       const [, options] = routeHookMocks.promoteInputMutation.mutate.mock.calls[0] ?? [];
-      act(() => options.onError(new SessionApiError("internal detail", 409, "sess-1", { code })));
+      void act(() =>
+        options.onError(new SessionApiError("internal detail", 409, "sess-1", { code }))
+      );
 
       expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(message);
       expect(routeHookMocks.promoteInputMutation.mutate).toHaveBeenCalledOnce();
@@ -1092,7 +1094,7 @@ describe("useSessionPageControls", () => {
     const { result } = renderControls(makeSession("active", "turn-live"));
     act(() => result.current.handleRemoveQueuedPrompt("inq-1"));
     const [, options] = routeHookMocks.cancelInputMutation.mutate.mock.calls[0] ?? [];
-    act(() => options.onError(new SessionApiError("queue entry not found", 404)));
+    void act(() => options.onError(new SessionApiError("queue entry not found", 404)));
     expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(
       "This queue item is no longer available."
     );
@@ -1106,7 +1108,7 @@ describe("useSessionPageControls", () => {
     const { result } = renderControls(makeSession("active", "turn-live"));
     act(() => result.current.handleRemoveQueuedPrompt("inq-1"));
     const [, options] = routeHookMocks.cancelInputMutation.mutate.mock.calls[0] ?? [];
-    act(() => options.onError(new Error("cancel failed")));
+    void act(() => options.onError(new Error("cancel failed")));
 
     expect(result.current.queuedPrompts).toEqual([
       { id: "inq-1", mode: "queue", owner: null, position: 1, status: "queued", text: "Keep me" },

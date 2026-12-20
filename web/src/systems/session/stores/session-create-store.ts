@@ -301,17 +301,19 @@ export const sessionCreateStoreLogic = createStoreLogic<
     submissionRequested: (context, event, enqueue) => {
       if (context.operation.status !== "idle") return;
       const attempt = context.attempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const session = await event.execute();
-          trigger.sessionCreated({ attempt, session });
-          trigger.navigationRequested({ attempt, execute: () => event.navigate(session) });
-        } catch (cause) {
-          trigger.submissionFailed({
-            attempt,
-            message: errorMessage(cause, { code: "create" }),
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const session = await event.execute();
+            trigger.sessionCreated({ attempt, session });
+            trigger.navigationRequested({ attempt, execute: () => event.navigate(session) });
+          } catch (cause) {
+            trigger.submissionFailed({
+              attempt,
+              message: errorMessage(cause, { code: "create" }),
+            });
+          }
+        })();
       });
       return {
         ...context,
@@ -401,16 +403,18 @@ export const sessionCreateStoreLogic = createStoreLogic<
       ) {
         return;
       }
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute();
-          trigger.navigationCompleted({ attempt: event.attempt });
-        } catch (cause) {
-          trigger.navigationFailed({
-            attempt: event.attempt,
-            message: errorMessage(cause, { code: "open" }),
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute();
+            trigger.navigationCompleted({ attempt: event.attempt });
+          } catch (cause) {
+            trigger.navigationFailed({
+              attempt: event.attempt,
+              message: errorMessage(cause, { code: "open" }),
+            });
+          }
+        })();
       });
       return { ...context, operation: { attempt: event.attempt, status: "navigating" } };
     },

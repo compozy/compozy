@@ -243,7 +243,7 @@ describe("SessionWindow", () => {
       expect.objectContaining({ liveTailEnabled: true })
     );
 
-    act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
+    void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
     expect(sessionWindowViewSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({ liveTailEnabled: false })
     );

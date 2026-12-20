@@ -45,7 +45,7 @@ export function KineticCenterBuild({
   const [fontsReady, setFontsReady] = useState(false);
   useEffect(() => {
     let active = true;
-    document.fonts.ready.then(() => {
+    void document.fonts.ready.then(() => {
       if (active) setFontsReady(true);
     });
     return () => {

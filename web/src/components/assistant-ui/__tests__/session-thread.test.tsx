@@ -10338,7 +10338,7 @@ describe("SessionThread composer dictation in parts", () => {
     expect(screen.getByTestId("composer-voice-level")).toHaveAttribute("data-frozen", "true");
 
     // Time spent paused neither counts on the clock nor sends a request.
-    act(() => vi.setSystemTime(Date.now() + 60_000));
+    void act(() => vi.setSystemTime(Date.now() + 60_000));
     expect(transcriptionCalls(fetchMock)).toBe(0);
 
     await user.click(screen.getByTestId("composer-voice-resume"));

@@ -1495,7 +1495,7 @@ describe("route query preloading", () => {
       "open-design"
     );
 
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     await waitFor(() => expect(mounted.result.current.list.data?.[0]?.name).toBe("general"));
     expect(adapterMocks.fetchAgents).toHaveBeenCalledTimes(2);
     expect(adapterMocks.fetchAgents).toHaveBeenLastCalledWith(

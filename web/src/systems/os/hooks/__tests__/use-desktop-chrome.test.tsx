@@ -253,7 +253,7 @@ describe("useDesktopChrome", () => {
     registration.status = "registered";
     const { result } = renderHook(() => useDesktopChrome("global"), { wrapper: wrapper() });
     expect(result.current.restoring).toBe(true);
-    act(() => vi.advanceTimersByTime(200));
+    void act(() => vi.advanceTimersByTime(200));
     expect(result.current.restoring).toBe(false);
     expect(useWindowManagerStream).toHaveBeenLastCalledWith(
       expect.objectContaining({ enabled: true })

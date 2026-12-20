@@ -101,23 +101,27 @@ type Trigger = {
 
 const runSave =
   (owner: string, io: RuntimeSaveIO, base: AgentPayload, patch: Partial<AgentSettingsDraft>) =>
-  async ({ trigger }: { trigger: Trigger }) => {
-    try {
-      trigger.saveSucceeded({ owner, agent: await io.save(base, patch) });
-    } catch (error) {
-      trigger.saveFailed({ owner, error });
-    }
+  ({ trigger }: { trigger: Trigger }) => {
+    void (async () => {
+      try {
+        trigger.saveSucceeded({ owner, agent: await io.save(base, patch) });
+      } catch (error) {
+        trigger.saveFailed({ owner, error });
+      }
+    })();
   };
 
 const runReread =
   (owner: string, io: RuntimeSaveIO) =>
-  async ({ trigger }: { trigger: Trigger }) => {
-    try {
-      await io.reread();
-      trigger.rereadSettled({ owner, ok: true });
-    } catch {
-      trigger.rereadSettled({ owner, ok: false });
-    }
+  ({ trigger }: { trigger: Trigger }) => {
+    void (async () => {
+      try {
+        await io.reread();
+        trigger.rereadSettled({ owner, ok: true });
+      } catch {
+        trigger.rereadSettled({ owner, ok: false });
+      }
+    })();
   };
 
 /** Immediate runtime saves for the agent's Model row; I/O stays in the owning hook. */

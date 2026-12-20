@@ -73,7 +73,7 @@ describe("useSettingsRestart", () => {
       ...statusFixture,
       daemon: { ...statusFixture.daemon, active_sessions: 120 },
     };
-    act(() => queryClient.setQueryData(statusKeys.current(), busyStatus));
+    void act(() => queryClient.setQueryData(statusKeys.current(), busyStatus));
     await waitFor(() => expect(result.current.activeSessionCount).toBe(120));
     expect(result.current.isRestartRequired).toBe(false);
 
@@ -81,7 +81,7 @@ describe("useSettingsRestart", () => {
       ...busyStatus,
       config: { ...statusFixture.config, restart_required: true },
     };
-    act(() => queryClient.setQueryData(statusKeys.current(), pendingRestartStatus));
+    void act(() => queryClient.setQueryData(statusKeys.current(), pendingRestartStatus));
     await waitFor(() => expect(result.current.isRestartRequired).toBe(true));
     expect(result.current.activeSessionCount).toBe(120);
     expect(queryClient.getQueryData(statusKeys.current())).toEqual(pendingRestartStatus);

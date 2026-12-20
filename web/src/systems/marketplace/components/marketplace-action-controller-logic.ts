@@ -130,15 +130,17 @@ function enqueueExtensionTrust(
   enqueue: MarketplaceActionControllerEnqueue,
   requestId: number
 ) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      const notify = await event.execute(entry);
-      trigger.extensionTrustSucceeded({
-        notifySuccess: notify ? event.notifySuccess : () => undefined,
-        requestId,
-      });
-    } catch (error) {
-      trigger.extensionTrustFailed({ error: event.describeFailure(error), requestId });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        const notify = await event.execute(entry);
+        trigger.extensionTrustSucceeded({
+          notifySuccess: notify ? event.notifySuccess : () => undefined,
+          requestId,
+        });
+      } catch (error) {
+        trigger.extensionTrustFailed({ error: event.describeFailure(error), requestId });
+      }
+    })();
   });
 }

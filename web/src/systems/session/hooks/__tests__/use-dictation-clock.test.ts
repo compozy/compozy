@@ -16,7 +16,7 @@ describe("useDictationClock", () => {
     const { result } = renderHook(() => useDictationClock());
 
     act(() => result.current.setSegment(true));
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     vi.setSystemTime(Date.now() - 60_000);
     act(() => result.current.setSegment(false));
 
@@ -28,9 +28,9 @@ describe("useDictationClock", () => {
     const { result } = renderHook(() => useDictationClock());
 
     act(() => result.current.setSegment(true));
-    act(() => vi.advanceTimersByTime(4_000));
+    void act(() => vi.advanceTimersByTime(4_000));
     act(() => result.current.setSegment(false));
-    act(() => vi.advanceTimersByTime(30_000));
+    void act(() => vi.advanceTimersByTime(30_000));
 
     expect(result.current.elapsedNow()).toBe(4_000);
   });

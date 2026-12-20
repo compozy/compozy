@@ -114,16 +114,18 @@ function enqueueDecision(
   event: SessionPermissionDecisionEventPayloadMap["decisionSubmitted"],
   requestId: number
 ) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      await event.execute(event);
-      trigger.decisionResolved({ requestId });
-    } catch (error) {
-      trigger.decisionFailed({
-        error: normalizePermissionError(error, getLocale()),
-        requestId,
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        await event.execute(event);
+        trigger.decisionResolved({ requestId });
+      } catch (error) {
+        trigger.decisionFailed({
+          error: normalizePermissionError(error, getLocale()),
+          requestId,
+        });
+      }
+    })();
   });
 }
 

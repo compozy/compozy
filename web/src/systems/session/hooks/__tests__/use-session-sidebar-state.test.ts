@@ -73,7 +73,7 @@ function resetSidebarStores() {
 
 /** A reload: clears in-memory stores without wiping storage, then rehydrates from localStorage. */
 async function reloadSidebarState() {
-  flushStorage(sessionSidebarStore);
+  void flushStorage(sessionSidebarStore);
   resetSidebarStores();
   await act(async () => {
     await rehydrateStore(sessionSidebarStore);
@@ -335,7 +335,7 @@ describe("useSessionSidebarState", () => {
 
     // Flush persistence and import a fresh module graph so this check fails if
     // sessionListShelfStore ever adds persistence and restores "later" on startup.
-    flushStorage(sessionSidebarStore);
+    void flushStorage(sessionSidebarStore);
     cleanup();
     vi.resetModules();
     const [freshSidebar, { WindowScopeContext: FreshWindowScopeContext }] = await Promise.all([

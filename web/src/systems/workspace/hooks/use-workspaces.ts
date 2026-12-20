@@ -69,7 +69,7 @@ export function useResolveWorkspace() {
       queryClient.setQueryData<WorkspacePayload[]>(workspaceKeys.list(), current =>
         reconcileWorkspaceList(current, workspace)
       );
-      queryClient.invalidateQueries({ queryKey: workspaceKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.lists() });
     },
   });
 }
@@ -83,7 +83,7 @@ export function useCreateWorkspace() {
       queryClient.setQueryData<WorkspacePayload[]>(workspaceKeys.list(), current =>
         reconcileWorkspaceList(current, workspace)
       );
-      queryClient.invalidateQueries({ queryKey: workspaceKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.lists() });
     },
   });
 }
