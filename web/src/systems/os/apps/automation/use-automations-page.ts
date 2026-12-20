@@ -97,6 +97,7 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
   const triggers = showTriggers ? loadedTriggers : [];
 
   const unavailableMessage = automationUnavailableMessage(
+    locale,
     page.automationRuntime,
     jobsQuery.error,
     lists.triggersError

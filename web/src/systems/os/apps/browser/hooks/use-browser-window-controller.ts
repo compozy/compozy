@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { shallowEqual } from "@xstate/store";
 import { useEffect } from "react";
 
@@ -111,6 +112,7 @@ function useBrowserSessions(
   computerId: ComputerId,
   enabled: boolean
 ) {
+  const locale = useLocale();
   const jump = useAttentionJump();
   const workspaceId = focusedWorkspaceSelector(workspace);
   const catalog = useSessionCatalog(
@@ -138,7 +140,7 @@ function useBrowserSessions(
   const open = new Set(recent);
   const sessions = candidates.flatMap(session =>
     session.state === "active" || session.state === "starting" || open.has(session.id)
-      ? [{ id: session.id, title: getSessionDisplayTitle(session) }]
+      ? [{ id: session.id, title: getSessionDisplayTitle(session, undefined, locale) }]
       : []
   );
   const targetSessionId = recent.find(id => sessions.some(session => session.id === id));

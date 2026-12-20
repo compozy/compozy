@@ -9,7 +9,6 @@ import {
   loopControlAnswer,
   LoopLifecycleConflictError,
   type LoopAmendment,
-  type LoopControlAnswer,
   type LoopDefinition,
   type LoopGraph,
   LoopInputValidationError,
@@ -72,12 +71,14 @@ function amendedOutput(
   return newest.amended ?? newest.original;
 }
 
-function timetravelAnswer(failure: unknown, subject: string): LoopControlAnswer | null {
+type AnswerInput = Parameters<typeof loopControlAnswer>[0];
+
+function timetravelAnswerInput(failure: unknown, subject: string): AnswerInput | null {
   if (!(failure instanceof LoopTimetravelError) && !(failure instanceof LoopRequestError)) {
     return null;
   }
   const details = failure.details;
-  return loopControlAnswer({
+  return {
     code: failure.code,
     message: failure.message,
     actualState: details.actual_state ?? "",
@@ -90,7 +91,7 @@ function timetravelAnswer(failure: unknown, subject: string): LoopControlAnswer 
     winnerReason: details.winner_reason ?? "",
     winnerRequestedAt: details.winner_requested_at ?? "",
     subject,
-  });
+  };
 }
 
 export function useLoopNodeControls(
@@ -100,11 +101,11 @@ export function useLoopNodeControls(
 ) {
   const locale = useLocale();
   const [request, setRequest] = useState<LoopNodeVerbRequest | null>(null);
-  const [answer, setAnswer] = useState<LoopControlAnswer | undefined>(undefined);
+  const [answer, setAnswer] = useState<AnswerInput | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [quarantineNodeId, setQuarantineNodeId] = useState<string | null>(null);
   const [timetravel, setTimetravel] = useState<LoopNodeTimetravelRequest | null>(null);
-  const [timetravelRefusal, setTimetravelRefusal] = useState<LoopControlAnswer | null>(null);
+  const [timetravelRefusal, setTimetravelRefusal] = useState<AnswerInput | null>(null);
   const [amendFieldErrors, setAmendFieldErrors] = useState<Readonly<Record<string, string>>>();
 
   const pauseNode = usePauseLoopNode();
@@ -142,7 +143,7 @@ export function useLoopNodeControls(
   const handleError = (failure: unknown, node: LoopNodeLifecycle) => {
     if (failure instanceof LoopLifecycleConflictError) {
       const conflict: LoopLifecycleConflictError = failure;
-      const resolved = loopControlAnswer({
+      const input: AnswerInput = {
         code: conflict.code,
         message: conflict.message,
         actualState: conflict.actualState,
@@ -152,10 +153,11 @@ export function useLoopNodeControls(
         winnerReason: conflict.winnerReason,
         winnerRequestedAt: conflict.winnerRequestedAt,
         subject: node.nodeId,
-      });
+      };
+      const resolved = loopControlAnswer(input, locale);
       // Information, not an error: the daemon answered, the state simply moved.
       toast.info(resolved.title, { description: resolved.detail });
-      setAnswer(resolved);
+      setAnswer(input);
       setError(undefined);
       return;
     }
@@ -185,10 +187,11 @@ export function useLoopNodeControls(
   };
 
   const handleTimetravelFailure = (failure: unknown, node: LoopNodeLifecycle) => {
-    const resolved = timetravelAnswer(failure, node.nodeId);
-    if (resolved) {
+    const input = timetravelAnswerInput(failure, node.nodeId);
+    if (input) {
+      const resolved = loopControlAnswer(input, locale);
       toast.info(resolved.title, { description: resolved.detail });
-      setTimetravelRefusal(resolved);
+      setTimetravelRefusal(input);
       return;
     }
     const message =
@@ -366,7 +369,7 @@ export function useLoopNodeControls(
   const rerunNode = timetravel?.verb === "rerun" ? timetravel.node : null;
   return {
     request,
-    answer,
+    answer: answer && loopControlAnswer(answer, locale),
     error,
     isPending,
 
@@ -387,7 +390,7 @@ export function useLoopNodeControls(
     amendFieldErrors,
     rerunNode,
     rerunSet: buildRerunSet(context.graph, rerunNode?.nodeId ?? ""),
-    timetravelAnswer: timetravelRefusal,
+    timetravelAnswer: timetravelRefusal && loopControlAnswer(timetravelRefusal, locale),
     isTimetravelPending,
     commitAmend,
     commitRerun,
