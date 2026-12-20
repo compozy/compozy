@@ -38,11 +38,14 @@ export interface SessionThreadModel {
 function sessionMatchesFilter(
   session: SessionPayload,
   normalizedFilter: string,
-  agentLabelOf: SessionAgentLabelOf | undefined
+  agentLabelOf: SessionAgentLabelOf | undefined,
+  locale: Locale
 ): boolean {
   if (normalizedFilter === "") return true;
   return (
-    getSessionDisplayTitle(session, agentLabelOf).toLocaleLowerCase().includes(normalizedFilter) ||
+    getSessionDisplayTitle(session, agentLabelOf, locale)
+      .toLocaleLowerCase()
+      .includes(normalizedFilter) ||
     session.agent_name.toLocaleLowerCase().includes(normalizedFilter)
   );
 }
@@ -80,13 +83,13 @@ function groupSessionThreads(
   sessions: readonly SessionPayload[],
   normalizedFilter: string,
   agentLabelOf: SessionAgentLabelOf | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionThreadModel[] {
   const tree = buildSessionTree(sessions);
   const threads: SessionThreadModel[] = [];
   for (const root of tree.roots) {
     const childSessions = filterThreadSessions(root, tree.childrenByParent, session =>
-      sessionMatchesFilter(session, normalizedFilter, agentLabelOf)
+      sessionMatchesFilter(session, normalizedFilter, agentLabelOf, locale)
     );
     if (childSessions === null) continue;
     // Rows, keyboard cycles and selection ranges all walk this one order.
@@ -98,7 +101,7 @@ function groupSessionThreads(
         ? {}
         : {
             revealed: childSessions.some(child =>
-              sessionMatchesFilter(child, normalizedFilter, agentLabelOf)
+              sessionMatchesFilter(child, normalizedFilter, agentLabelOf, locale)
             ),
           }),
     });
@@ -124,7 +127,7 @@ export function countRunningThreadSessions(threads: readonly SessionThreadModel[
 /** Rows whose own badge needs you: a collapsed folder's leading signal, outranking running. */
 export function countNeedsYouThreadSessions(
   threads: readonly SessionThreadModel[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): number {
   let needsYou = 0;
   for (const thread of threads) {

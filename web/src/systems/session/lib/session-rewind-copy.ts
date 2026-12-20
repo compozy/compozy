@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 /**
  * Plain-language operator copy, eligibility, and error mapping helpers for
@@ -22,7 +22,7 @@ export { ineligibleRewindMessage, shortCommitSha } from "./session-rewind-view-c
 export function sessionRewindRefusal(
   session: Pick<SessionPayload, "archived_at" | "computer_move" | "lineage" | "type">,
   options: { hasLiveGoal?: boolean } = {},
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (session.archived_at !== null) {
     return m.session_management_unarchive_this_session_before_rewinding({}, { locale });
@@ -43,7 +43,7 @@ export function sessionRewindRefusal(
 export function canRewindSession(
   session: Pick<SessionPayload, "archived_at" | "computer_move" | "lineage" | "type">,
   options: { hasLiveGoal?: boolean } = {},
-  locale: Locale = getLocale()
+  locale: Locale
 ): boolean {
   return sessionRewindRefusal(session, options, locale) === null;
 }
@@ -61,7 +61,7 @@ export function parseRewindCommand(text: string): { query: string } | null {
 export function formatCheckpointRelativeTime(
   isoTimestamp: string,
   nowMs = Date.now(),
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const parsed = Date.parse(isoTimestamp);
   if (Number.isNaN(parsed)) return "";
@@ -99,7 +99,7 @@ function nonBlankDetail(
 export function mapRewindErrorToState(
   error: unknown,
   options: { attemptLocked: boolean; mode: "files" | "conversation" },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionRewindErrorState {
   if (error instanceof SessionApiError) {
     const isNotFound = isSessionNotFoundRewindError(error);

@@ -108,6 +108,7 @@
     "session_inspector_turn": "Turn",
     "session_inspector_turn_cost": "Turn cost",
     "session_inspector_turns": "Turns",
+    "session_inspector_unavailable": "unavailable",
     "session_inspector_turn_usage_unavailable": "Turn usage unavailable",
     "session_inspector_show_earlier_turns": "Show earlier turns",
     "session_inspector_no_turns_yet": "No turns yet",

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Live transcript components (`_spec.md` "Live data flow"): the one wire → view mapping of a
 // live frame. The first frame carries the whole `block`; later frames carry a `block` or an
@@ -39,7 +39,7 @@ export function applyComponentLiveFrame(
   current: ComponentLiveFrame | null,
   frame: SessionComponentLiveFrame,
   footer: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ComponentLiveFrame {
   let document: unknown;
   if (frame.block) {

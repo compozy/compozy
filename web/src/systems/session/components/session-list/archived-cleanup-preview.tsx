@@ -33,7 +33,8 @@ function ProjectBreakdown({ impact }: { impact: CleanupImpact }) {
             {plural(
               rest.length,
               m.session_sidebar_more_project({}, { locale }),
-              m.session_sidebar_more_projects({}, { locale })
+              m.session_sidebar_more_projects({}, { locale }),
+              locale
             )}
           </span>
           <CountBadge count={restCount} />
@@ -90,7 +91,8 @@ export function ImpactPreview({
             children: plural(
               impact.keptLive,
               m.session_sidebar_child_session_is({}, { locale }),
-              m.session_sidebar_child_sessions_are({}, { locale })
+              m.session_sidebar_child_sessions_are({}, { locale }),
+              locale
             ),
             kept:
               impact.keptLive === 1

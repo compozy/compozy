@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
@@ -136,7 +136,7 @@ export function evaluateTogetherLabelHeadQueries(
       filters: SessionListFilters
     ) => boolean;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { sources, headSpecs, headQueries, gateStore, isHeadDenied } = input;
   const profilesPerComputer = new Map<string, number>();
@@ -416,7 +416,7 @@ export function finalizeTogetherLabelSectionsModel(
     offlineBucketCounts: ReadonlyMap<string, number>;
     headQueries: readonly UseQueryResult<SessionCatalogPageResponse>[];
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const {
     groupRef,

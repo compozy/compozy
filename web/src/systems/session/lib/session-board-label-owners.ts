@@ -49,7 +49,7 @@ export function resolveBoardLabelFacet(
     activeSources?: readonly SessionLabelSourceCatalog[];
     sk: string;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SharedLabelFacet | undefined {
   const { groupRef, facets, together, bandComputerId, sourceCatalog, activeSources, sk } = options;
   if (!groupRef) return undefined;
@@ -418,7 +418,7 @@ export function planBoardLabelDropForCard(
     offline: boolean;
     canOperate: boolean;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): BoardLabelDropPlan {
   const {
     card,

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 /**
  * The session list's Filter facets: one per question a person asks of a long list. Facets AND
@@ -104,7 +104,7 @@ export interface SessionListFilterFieldSources {
 /** The facets, in menu order; Project shows only where the list spans projects. */
 export function sessionListFilterFields(
   { agents, projects, labels }: SessionListFilterFieldSources,
-  locale: Locale = getLocale()
+  locale: Locale
 ): FilterFieldConfig<string>[] {
   return [
     ...(labels && !labels.allUnsupported

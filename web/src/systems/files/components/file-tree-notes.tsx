@@ -1,11 +1,11 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import type { FileTreeBridge } from "../hooks/use-file-tree-bridge";
 
-function folderLabel(path: string, locale = getLocale()): string {
+function folderLabel(path: string, locale: Locale): string {
   return path === "" ? m.files_this_folder({}, { locale }) : path;
 }
 

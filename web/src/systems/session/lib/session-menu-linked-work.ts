@@ -21,7 +21,7 @@ import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 import { pullRequestMenuTree, type PullRequestMenuActionId } from "./pull-request-menu-tree";
 import type { SessionCopyKind } from "./session-copy";
 import {
-  LINK_GROUP_LABEL,
+  linkGroupLabels,
   LIST_GROUPS_MIN,
   groupLinks,
   isRolledUp,
@@ -98,7 +98,7 @@ function itemNode(
   work: SessionMenuLinkedWork,
   item: SessionLinkedWorkItem,
   options: LinkedWorkMenuOptions,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MenuTreeNode {
   const key = `link-${linkKey(item)}`;
   return {
@@ -145,7 +145,7 @@ export function sessionLinkedWorkNode(
       : groups.map(group => ({
           kind: "group",
           id: `links-${group.id}`,
-          label: LINK_GROUP_LABEL[group.id],
+          label: linkGroupLabels(locale)[group.id],
           children: group.items.flatMap(item =>
             shown.has(item) ? [itemNode(work, item, options, locale)] : []
           ),

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_labels";
 import { useLocale } from "@compozy/i18n/react";
 import type { DragEvent } from "react";
@@ -67,7 +67,7 @@ function orderingItems(
   count: number,
   disabled: boolean,
   onStepOrder: (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => void,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   return (
     <>
@@ -347,10 +347,7 @@ function SettingsSectionLabelRow({
   );
 }
 
-function deriveSettingsSectionState(
-  props: SessionLabelSettingsSectionProps,
-  locale: Locale = getLocale()
-) {
+function deriveSettingsSectionState(props: SessionLabelSettingsSectionProps, locale: Locale) {
   const { group, archivedView, searching, readonly, saving, stale, collapsed } = props;
   const groupId = group?.id ?? null;
   const groupKey = groupId ?? "ungrouped";

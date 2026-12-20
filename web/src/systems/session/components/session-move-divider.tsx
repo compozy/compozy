@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { ArrowRight, ArrowRightLeft } from "@compozy/ui/icons";
@@ -41,14 +41,13 @@ const LEAD = (locale: Locale): Record<SessionMoveDividerState, string> => ({
 });
 
 /** The divider reads as one sentence to assistive tech (UT-063); the arrow is visual only. */
-const ACCESSIBLE_NAME: Record<SessionMoveDividerState, (from: string, to: string) => string> = {
-  moved: (from, to) =>
-    m.session_moves_session_moved_from_from_to_to({ from, to }, { locale: getLocale() }),
-  waiting: (from, to) =>
-    m.session_moves_session_moving_from_from_to_to({ from, to }, { locale: getLocale() }),
-  failed: (from, to) =>
-    m.session_moves_move_from_from_to_to_failed({ from, to }, { locale: getLocale() }),
-};
+const ACCESSIBLE_NAME = (
+  locale: Locale
+): Record<SessionMoveDividerState, (from: string, to: string) => string> => ({
+  moved: (from, to) => m.session_moves_session_moved_from_from_to_to({ from, to }, { locale }),
+  waiting: (from, to) => m.session_moves_session_moving_from_from_to_to({ from, to }, { locale }),
+  failed: (from, to) => m.session_moves_move_from_from_to_to_failed({ from, to }, { locale }),
+});
 
 function Side({
   computer,
@@ -106,7 +105,7 @@ export function SessionMoveDivider({
 }: SessionMoveDividerProps) {
   const locale = useLocale();
 
-  const label = ACCESSIBLE_NAME[state](from.name, to.name);
+  const label = ACCESSIBLE_NAME(locale)[state](from.name, to.name);
   return (
     <Separator
       aria-label={label}

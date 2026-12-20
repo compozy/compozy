@@ -1,5 +1,4 @@
 import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/panels";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type RefObject } from "react";
 
@@ -165,9 +164,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
       store.trigger.openFailed({
         failure: {
           code: unavailableMessage ? "profile_switch_required" : "not_connected",
-          message:
-            unavailableMessage ??
-            m.panels_this_window_isnt_connected_to_the_project_yet({}, { locale: getLocale() }),
+          ...(unavailableMessage ? { message: unavailableMessage } : {}),
           details: {},
         },
       });
@@ -237,7 +234,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
           recoveryRequested.current = true;
           recover(attachmentToken);
         }
-        store.trigger.openFailed({ failure: panelFailure(error, getLocale()) });
+        store.trigger.openFailed({ failure: panelFailure(error) });
       });
     return () => {
       controller.abort();

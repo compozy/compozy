@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -183,7 +183,7 @@ function SessionLinkRowMenu({
   );
 }
 
-function rowIcon(item: SessionLinkedWorkItem, locale: Locale = getLocale()): LucideIcon {
+function rowIcon(item: SessionLinkedWorkItem, locale: Locale): LucideIcon {
   const chip = linkChip(item, locale);
   if (chip.kind === "pull-request") return PULL_REQUEST_SHAPE_ICON[chip.shape];
   return item.worktree_name ? FolderGit2 : GitBranch;
@@ -193,11 +193,7 @@ const ROW_TARGET =
   "min-w-0 truncate text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring";
 
 /** The row's target: the child for a rolled-up item, else the pull request, else plain text. */
-function rowTarget(
-  item: SessionLinkedWorkItem,
-  actions: SessionLinkActions,
-  locale: Locale = getLocale()
-) {
+function rowTarget(item: SessionLinkedWorkItem, actions: SessionLinkActions, locale: Locale) {
   const title = linkTitle(item);
   const child = item.source_session_id;
   if (child) {

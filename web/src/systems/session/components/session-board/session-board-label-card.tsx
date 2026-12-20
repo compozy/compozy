@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
@@ -22,7 +22,7 @@ import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-c
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { isAlwaysOnSession } from "../../lib/always-on-session-view";
-import { SESSION_BOARD_COLUMNS, type SessionBoardPayload } from "../../lib/session-board-contract";
+import { sessionBoardColumns, type SessionBoardPayload } from "../../lib/session-board-contract";
 import { sessionBoardCardRollup, sessionBoardCardWaiting } from "../../lib/session-board-card";
 import type {
   BoardLabelDropPlan,
@@ -75,9 +75,9 @@ function formatMoveOptionLabel(option: BoardLabelMoveOption) {
     : column.label;
 }
 
-function resolveCardMetaStatusColumn(root: SessionBoardPayload, locale: Locale = getLocale()) {
+function resolveCardMetaStatusColumn(root: SessionBoardPayload, locale: Locale) {
   if (isAlwaysOnSession(root)) return null;
-  const statusCol = SESSION_BOARD_COLUMNS.find(c => c.id === root.board_column);
+  const statusCol = sessionBoardColumns(locale).find(c => c.id === root.board_column);
   if (!statusCol || statusCol.id === "needs_you" || sessionBoardCardWaiting(root, locale)) {
     return null;
   }
@@ -104,7 +104,7 @@ export function BoardLabelCardMoveMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={m.session_board_move_value_to_target_noun(
-          { value: getSessionDisplayTitle(root), target_noun: targetNoun },
+          { value: getSessionDisplayTitle(root, undefined, locale), target_noun: targetNoun },
           { locale }
         )}
         data-testid={`board-label-card-move-${root.id}`}
@@ -233,7 +233,7 @@ function BoardLabelCardChildDisclosure({
               : m.session_board_expand({}, { locale }),
             count: directChildCount,
             noun: childNoun,
-            title: getSessionDisplayTitle(root),
+            title: getSessionDisplayTitle(root, undefined, locale),
           },
           { locale }
         )}
@@ -257,7 +257,7 @@ function BoardLabelCardChildDisclosure({
       {expanded && directChildren.length > 0 ? (
         <div
           aria-label={m.session_board_child_sessions_of_value(
-            { value: getSessionDisplayTitle(root) },
+            { value: getSessionDisplayTitle(root, undefined, locale) },
             { locale }
           )}
           data-testid={`board-label-card-children-list-${root.id}`}
@@ -313,7 +313,7 @@ function deriveBoardLabelCardMeta(
     columns: readonly SessionBoardLabelColumnIdentity[];
     planMoveToColumn: (column: SessionBoardLabelColumnIdentity) => BoardLabelDropPlan;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const resolvedComputer = computerId ?? sessionComputerOf(root);
   const descendantTree = buildBoardLabelDescendantTree(root, descendants, resolvedComputer);

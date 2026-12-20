@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -57,7 +57,7 @@ export interface SessionPullRequestChipProps {
 }
 
 /** What the tooltip reads: the full branch name, or the PR and each of its signals. */
-function chipSummary(model: PullRequestChipModel, locale: Locale = getLocale()): string {
+function chipSummary(model: PullRequestChipModel, locale: Locale): string {
   if (model.kind === "branch") return model.branch;
   return [
     model.ariaLabel,

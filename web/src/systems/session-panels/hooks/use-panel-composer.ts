@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/panels";
 import { useState, type KeyboardEvent } from "react";
@@ -12,7 +12,7 @@ const MAX_SUGGESTIONS = 8;
 
 function notWokenNote(
   entry: { name?: unknown; reason?: unknown } | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (typeof entry?.name !== "string" || typeof entry.reason !== "string") return null;
   if (entry.reason === "paused") return null;
@@ -24,10 +24,7 @@ function notWokenNote(
 }
 
 /** The warnings and not-woken members that the send action reports. */
-function submissionNotes(
-  { structured }: PanelActionResponse["result"],
-  locale: Locale = getLocale()
-): string[] {
+function submissionNotes({ structured }: PanelActionResponse["result"], locale: Locale): string[] {
   if (!structured || typeof structured !== "object") return [];
   const notes =
     "warnings" in structured && Array.isArray(structured.warnings)

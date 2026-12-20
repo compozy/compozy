@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * The live-view transport as the screen reads it (S4, US-018). Pure
@@ -46,7 +46,7 @@ export interface SessionTransportHistoryReset {
  */
 export function describeSessionHistoryReset(
   reset: SessionTransportHistoryReset,
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   lead: string;
   rest: string;

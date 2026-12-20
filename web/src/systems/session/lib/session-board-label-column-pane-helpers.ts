@@ -1,31 +1,23 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
-
 import type { ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
-
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { SessionBoardLabelColumnIdentity } from "./session-board-label-columns";
 import {
-  emptyBoardLabelPagingState,
   isHeadConfirmedZeroBucket,
   mergeBoardOrderedEntries,
   resolveBoardLabelColumnPaneTotalCount,
   scopeLabelBoardFilters,
   serializeMatchedWorkspaces,
-  type BoardLabelPagingState,
   type BoardSpecFailureState,
   type HeadBucketStatus,
 } from "./session-board-label-query";
-import { retryGatedBoardLabelHead } from "./session-board-label-retry";
 import { buildBoardLabelColumnMergeEntries } from "./session-board-frontier";
 import { resolveBoardLabelSortContextForCatalogs } from "./session-board-multi-specs";
 import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { SESSION_BOARD_PAGE_SIZE } from "./session-catalog-options";
-import {
-  isLabeledCatalogDeniedForOfflineFallback,
-  type LabeledCatalogGateStore,
-} from "./session-labeled-catalog-gate";
+import { isLabeledCatalogDeniedForOfflineFallback } from "./session-labeled-catalog-gate";
 import { sourceCatalogKey } from "./session-labels-model";
 import {
   compileLabelReadForSource,
@@ -36,7 +28,18 @@ import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session
 import { sessionBoardSort, type SessionListSort } from "./session-list-preferences";
 import { readCachedOfflineThreadsForComputer } from "./session-offline-catalog";
 import { withSessionsComputer } from "./session-row-ref";
-import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+import type { SessionListFilters, SessionPayload } from "../types";
+import {
+  type BoardColumnRawSlot,
+  type BoardColumnQueryResult,
+} from "./session-board-label-column-paging";
+
+export {
+  type BoardColumnRawSlot,
+  type BoardColumnQueryResult,
+  retryBoardColumnFailedTargets,
+  appendBoardColumnCursor,
+} from "./session-board-label-column-paging";
 
 export interface BoardColumnSourcePlan {
   src: SessionLabelSourceCatalog;
@@ -46,27 +49,6 @@ export interface BoardColumnSourcePlan {
   scoped: ReturnType<typeof scopeLabelBoardFilters>;
   enabled: boolean;
   paused: boolean;
-}
-
-export interface BoardColumnRawSlot {
-  sk: string;
-  src: SessionLabelSourceCatalog;
-  compiled: CompiledSourceLabelRead;
-  workspaceMatched: boolean;
-  localBucketId: string | null;
-  filters: SessionListFilters;
-  cursor: string | undefined;
-  enabled: boolean;
-  paused: boolean;
-}
-
-export interface BoardColumnQueryResult {
-  data: SessionCatalogPageResponse | undefined;
-  isLoading: boolean;
-  isFetching: boolean;
-  isError: boolean;
-  error: unknown;
-  refetch: () => Promise<{ isError: boolean; data?: SessionCatalogPageResponse; error?: unknown }>;
 }
 
 export function buildBoardColumnSourcePlans(input: {
@@ -255,7 +237,7 @@ export function aggregateBoardColumnPaneSlots(
     labelSources: SessionLabelSourcesModel;
     boardSort: SessionListSort;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const {
     column,
@@ -455,53 +437,5 @@ export function aggregateBoardColumnPaneSlots(
     isFetchingNextPage,
     nextTarget,
     retryTargets,
-  };
-}
-
-export function retryBoardColumnFailedTargets(
-  input: {
-    retryTargets: ReadonlyArray<{ sk: string; index: number; filters: SessionListFilters }>;
-    slots: readonly BoardColumnRawSlot[];
-    queries: readonly BoardColumnQueryResult[];
-    gateStore: LabeledCatalogGateStore | null;
-    capturedResetKey: string;
-    setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
-  },
-  locale: Locale = getLocale()
-) {
-  const { retryTargets, slots, queries, gateStore, capturedResetKey, setPagingState } = input;
-  if (retryTargets.length === 0) return;
-  for (const target of retryTargets) {
-    const slot = slots[target.index];
-    const headQuery = queries[target.index];
-    if (!slot?.enabled || !headQuery) continue;
-    retryGatedBoardLabelHead(
-      {
-        gateStore,
-        computerId: slot.src.computerId,
-        key: target.sk,
-        filters: target.filters,
-        capturedResetKey,
-        refetch: () => headQuery.refetch(),
-        setPagingState,
-      },
-      locale
-    );
-  }
-}
-
-export function appendBoardColumnCursor(
-  prev: BoardLabelPagingState,
-  resetKey: string,
-  targetSk: string,
-  targetCursor: string
-): BoardLabelPagingState {
-  const base = prev.resetKey === resetKey ? prev : emptyBoardLabelPagingState(resetKey);
-  if (targetSk in base.failed) return base;
-  const existing = base.cursors[targetSk] ?? [];
-  if (existing.includes(targetCursor)) return base;
-  return {
-    ...base,
-    cursors: { ...base.cursors, [targetSk]: [...existing, targetCursor] },
   };
 }

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as sideMessages from "@compozy/i18n/messages/composer_states";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_side";
@@ -20,7 +20,7 @@ import type { SessionSideItem } from "../../adapters/session-side-api";
 import type { SessionSidesClosedStatus } from "../../hooks/use-session-sides";
 import { sideChatTitle } from "../../lib/session-side";
 
-function subagentCount(count: number, locale: Locale = getLocale()): string {
+function subagentCount(count: number, locale: Locale): string {
   if (count === 0) return "";
   return ` · ${count} ${count === 1 ? m.session_side_subagent_2({}, { locale }) : m.session_side_subagents_2({}, { locale })}`;
 }
@@ -38,7 +38,7 @@ function ClosedRow({
 }) {
   const locale = useLocale();
 
-  const title = sideChatTitle(side);
+  const title = sideChatTitle(side, locale);
   return (
     <li
       className="flex items-center gap-2 rounded-md px-2.5 py-2 transition-colors hover:bg-surface-2"

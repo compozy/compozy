@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { sessionBatchAction } from "../lib/session-menu-actions";
@@ -86,7 +86,7 @@ function selectionMoveUnder(
   selected: readonly SessionPayload[],
   selectedIds: ReadonlySet<string>,
   titleOf: (session: SessionPayload) => string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionSelectionMoveUnder | undefined {
   if (
     !handler ||
@@ -126,11 +126,12 @@ function bindToSelection(handler: ManyHandler, selected: readonly SessionPayload
 function bindUnarchive(
   handler: SessionLifecycleActionHandlers["onUnarchiveMany"],
   selected: readonly SessionPayload[],
-  waiting: ReadonlySet<SessionPayload>
+  waiting: ReadonlySet<SessionPayload>,
+  locale: Locale
 ) {
   if (!handler) return undefined;
   if (waiting.size === 0) return () => handler(selected);
-  const skipped = new Map([[getSubagentParentArchivedSkip(), waiting.size]]);
+  const skipped = new Map([[getSubagentParentArchivedSkip({}, { locale }), waiting.size]]);
   return () =>
     handler(
       selected.filter(session => !waiting.has(session)),
@@ -203,7 +204,7 @@ function buildSessionSelectionVerbs(
       : undefined;
     titleOf: (session: SessionPayload) => string;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionSelectionVerbs {
   const {
     sessions,
@@ -254,7 +255,12 @@ function buildSessionSelectionVerbs(
     onDelete: deleteSelected,
     onStop: bindToSelection(sessionActions.onStopMany, selectedSessions),
     onArchive: bindToSelection(sessionActions.onArchiveMany, selectedSessions),
-    onUnarchive: bindUnarchive(sessionActions.onUnarchiveMany, selectedSessions, waitingForParent),
+    onUnarchive: bindUnarchive(
+      sessionActions.onUnarchiveMany,
+      selectedSessions,
+      waitingForParent,
+      locale
+    ),
     onMoveToLater: bindLater(
       sessionActions.onMoveToLaterMany,
       selectedSessions,

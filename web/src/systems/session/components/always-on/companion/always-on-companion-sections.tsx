@@ -92,7 +92,7 @@ export function CompanionSchedulesSection({
       ) : (
         <ul className="flex flex-col divide-y divide-line-soft">
           {jobs.map(job => {
-            const nextRun = formatJobNextRun(job);
+            const nextRun = formatJobNextRun(job, locale);
             const readStatus = job.last_read_status;
             const unsatisfied = readStatus?.unsatisfied_reads ?? [];
             return (

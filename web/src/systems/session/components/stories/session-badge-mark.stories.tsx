@@ -18,7 +18,7 @@ function BadgeDictionary() {
   return (
     <div className="flex w-140 flex-col">
       {SESSION_BADGES.map(badge => {
-        const signal = SESSION_BADGE_SIGNAL[badge];
+        const signal = SESSION_BADGE_SIGNAL("en")[badge];
         return (
           <div
             key={badge}

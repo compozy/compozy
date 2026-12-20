@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
@@ -27,7 +27,7 @@ export interface ComponentActionApprovalRequest {
 function reportApproval(
   outcome: ReturnType<typeof componentApprovalOutcome>,
   title: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): void {
   if (outcome === null) return;
   if (outcome.tone === "success") toast.success(outcome.message, { description: title });

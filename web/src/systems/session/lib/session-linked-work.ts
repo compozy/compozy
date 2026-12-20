@@ -33,17 +33,20 @@ export interface SessionRunsIn {
 
 export type LinkGroupId = "needs-you" | "in-progress" | "done";
 
-export const LINK_GROUP_LABEL: Record<LinkGroupId, string> = {
+export const linkGroupLabels = (locale: Locale): Record<LinkGroupId, string> => ({
   get "needs-you"() {
-    return m.session_status_needs_you();
+    return m.session_status_needs_you({}, { locale });
   },
   get "in-progress"() {
-    return m.session_status_in_progress();
+    return m.session_status_in_progress({}, { locale });
   },
   get done() {
-    return m.session_status_done();
+    return m.session_status_done({}, { locale });
   },
-};
+});
+
+// The static design drafts use English labels.
+export const LINK_GROUP_LABEL = linkGroupLabels("en");
 
 /** Past this many items the list groups by Needs you, In progress and Done. */
 export const LIST_GROUPS_MIN = 5;
@@ -79,10 +82,7 @@ export function linkFacts(item: SessionLinkedWorkItem): SessionPullRequestFacts 
   };
 }
 
-export function linkChip(
-  item: SessionLinkedWorkItem,
-  locale: Locale = getLocale()
-): PullRequestChipModel {
+export function linkChip(item: SessionLinkedWorkItem, locale: Locale): PullRequestChipModel {
   const chip = pullRequestChipModel(linkFacts(item), locale);
   if (!chip)
     throw new Error(
@@ -96,12 +96,12 @@ export function isRolledUp(item: SessionLinkedWorkItem): boolean {
   return Boolean(item.source_session_id);
 }
 
-function needsYou(item: SessionLinkedWorkItem, locale: Locale = getLocale()): boolean {
+function needsYou(item: SessionLinkedWorkItem, locale: Locale): boolean {
   const chip = linkChip(item, locale);
   return chip.kind === "pull-request" && chip.signals.some(part => part.tone === "destructive");
 }
 
-function linkGroup(item: SessionLinkedWorkItem, locale: Locale = getLocale()): LinkGroupId {
+function linkGroup(item: SessionLinkedWorkItem, locale: Locale): LinkGroupId {
   const pr = item.pull_request;
   if (pr && pr.state !== "open") return "done";
   return needsYou(item, locale) ? "needs-you" : "in-progress";
@@ -149,11 +149,7 @@ export function needsYouLabel(count: number, locale: Locale = getLocale()): stri
   );
 }
 
-function moreCountLabel(
-  rest: number,
-  allPullRequests: boolean,
-  locale: Locale = getLocale()
-): string | null {
+function moreCountLabel(rest: number, allPullRequests: boolean, locale: Locale): string | null {
   if (rest <= 0) return null;
   if (!allPullRequests) return m.session_status_rest_more({ rest }, { locale });
   return `+${rest} ${rest === 1 ? "PR" : "PRs"}`;
@@ -319,10 +315,7 @@ export function linkStatus(
 }
 
 /** Why the status can't be trusted, when it can't. */
-export function linkCaution(
-  item: SessionLinkedWorkItem,
-  locale: Locale = getLocale()
-): string | null {
+export function linkCaution(item: SessionLinkedWorkItem, locale: Locale): string | null {
   const chip = linkChip(item, locale);
   if (chip.kind === "pull-request") return chip.causeText;
   return chip.marker === "unavailable" || chip.marker === "incomplete" ? chip.detail : null;
@@ -373,7 +366,7 @@ export interface SessionLinkFailure {
 /** Names what is still unlinked, because the rest of the selection went through. */
 export function linkFailureMessage(
   failures: readonly SessionLinkFailure[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (failures.length === 0) return null;
   const names = failures.map(({ candidate }) =>

@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -34,7 +34,7 @@ export interface BrowserWorkspaceJournalProps extends BrowserScope {
   tabId?: string;
   onOpenTab?: (id: string) => void;
 }
-function journalKindLabel(kind: string, locale = getLocale()) {
+function journalKindLabel(kind: string, locale: Locale) {
   switch (kind) {
     case "navigate":
       return m.browser_navigation({}, { locale });

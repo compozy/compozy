@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, FolderGit2, GitFork } from "@compozy/ui/icons";
@@ -39,7 +39,7 @@ export interface SessionMovedBannerProps {
 function headline(
   target: SessionMovedBannerProps["target"],
   waiting: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   if (waiting) {
     return m.session_moves_this_session_is_moving_to_destination_waiting_for(

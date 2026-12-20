@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { notifyUser } from "@/lib/user-feedback";
 
@@ -24,7 +25,8 @@ export const getFirstPromptSendFailed =
 export function sendFirstPrompt(
   sessionId: string,
   send: (text: string, prompt: SessionFirstPrompt) => void | Promise<void>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  locale: Locale = getLocale()
 ): void {
   const prompt = sessionStore.getSnapshot().context.firstPrompts[sessionId];
   if (!prompt || prompt.claimed || signal?.aborted) {
@@ -54,20 +56,20 @@ export function sendFirstPrompt(
         },
         () => {
           signal?.removeEventListener("abort", release);
-          if (!signal?.aborted) recoverFirstPrompt(sessionId);
+          if (!signal?.aborted) recoverFirstPrompt(sessionId, locale);
         }
       );
     } else {
       sessionStore.trigger.firstPromptSent({ sessionId });
     }
   } catch {
-    recoverFirstPrompt(sessionId);
+    recoverFirstPrompt(sessionId, locale);
   }
 }
 
 /** Returns an unsent handoff to the editable draft and reports the failed delivery once. */
-function recoverFirstPrompt(sessionId: string) {
+function recoverFirstPrompt(sessionId: string, locale: Locale) {
   if (!sessionStore.getSnapshot().context.firstPrompts[sessionId]) return;
   sessionStore.trigger.firstPromptRecovered({ sessionId });
-  notifyUser({ message: getFirstPromptSendFailed(), tone: "error" });
+  notifyUser({ message: getFirstPromptSendFailed({}, { locale }), tone: "error" });
 }

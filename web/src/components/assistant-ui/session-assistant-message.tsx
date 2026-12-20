@@ -5,7 +5,7 @@ import { AlertCircle } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { Marker } from "@compozy/ui";
-import { isGoalCommandFailureGuidance } from "@/systems/session/lib/session-goal-chat-transport";
+import { GOAL_FAILURE_MARKER } from "@/systems/session/lib/session-goal-chat-transport";
 import { assistantMessageHasContent } from "@/systems/session/lib/session-thinking-state";
 import { useAssistantMessagePlacement } from "./hooks/use-assistant-message-placement";
 import { MessageActions } from "./message-actions";
@@ -17,8 +17,6 @@ import { AssistantMessageTimeline } from "./session-timeline-render";
 // owned by SessionGoalCommandErrorNotice in the composer zone, and a provider
 // diagnostic already rendered by the timeline owns its own failure, never here.
 function SessionMessageErrorNotice() {
-  const locale = useLocale();
-
   const error = useAuiState(state => {
     const status = state.message.status;
     if (status?.type !== "incomplete" || status.reason !== "error") {
@@ -31,7 +29,7 @@ function SessionMessageErrorNotice() {
     return message;
   });
 
-  if (error === null || isGoalCommandFailureGuidance(error, locale)) {
+  if (error === null || error === GOAL_FAILURE_MARKER) {
     return null;
   }
 

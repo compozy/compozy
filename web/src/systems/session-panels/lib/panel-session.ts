@@ -1,5 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/panels";
+import { getLocale } from "@compozy/i18n";
 import { SessionPanelApiError } from "../adapters/session-panels-api";
 import type { PanelViewFrame } from "../types";
 
@@ -31,7 +30,7 @@ export type PanelPhase =
 
 export interface PanelFailure {
   code: string;
-  message: string;
+  message?: string;
   details: Record<string, unknown>;
 }
 
@@ -211,16 +210,13 @@ export const panelSessionTransitions = {
   },
 };
 
-export function panelFailure(error: unknown, locale: Locale = getLocale()): PanelFailure {
+export function panelFailure(error: unknown): PanelFailure {
   if (error instanceof SessionPanelApiError) {
     return { code: error.code, message: error.message, details: error.details };
   }
   return {
     code: "unavailable",
-    message:
-      error instanceof Error && error.message !== ""
-        ? error.message
-        : m.panels_the_panel_is_unavailable({}, { locale }),
+    ...(error instanceof Error && error.message ? { message: error.message } : {}),
     details: {},
   };
 }

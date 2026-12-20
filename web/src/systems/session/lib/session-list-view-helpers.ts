@@ -52,7 +52,7 @@ export const getSessionListNewFolderMultiComputerNote =
 export function focusedScopeName(
   scope: DataScope | null,
   workspaces: readonly { id: string; name: string }[],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (scope?.kind !== "project") return m.session_list_global({}, { locale });
   return (
@@ -131,7 +131,7 @@ export function manualSortNote(
 ): string | null {
   if (sort !== "manual" || !manualBlocked) return null;
   return multiComputer
-    ? getSessionListManualSortMultiComputerNote()
+    ? getSessionListManualSortMultiComputerNote({}, { locale })
     : m.session_list_manual_order_applies_inside_one_project_and_profile({}, { locale });
 }
 
@@ -143,7 +143,7 @@ export function newFolderUnavailableReason(
   multiComputer = false,
   locale: Locale = getLocale()
 ): string | null {
-  if (multiComputer) return getSessionListNewFolderMultiComputerNote();
+  if (multiComputer) return getSessionListNewFolderMultiComputerNote({}, { locale });
   if (groupBy === "project" && breadth.allProjects) {
     return breadth.allProfiles
       ? m.session_list_project_folders_belong_to_one_profile_choose_a({}, { locale })

@@ -42,7 +42,7 @@ const terminalProtocolErrorMessageForLocale = (locale = getLocale()) =>
 
 export class TerminalProtocolError extends Error {
   constructor(public readonly status: number) {
-    super(terminalProtocolErrorMessageForLocale());
+    super(terminalProtocolErrorMessageForLocale(getLocale()));
     this.name = "TerminalProtocolError";
   }
 }

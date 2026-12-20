@@ -40,15 +40,17 @@ export interface PanelFeedItemRowProps {
 
 /** Time only; the full date shows on hover, and the day divider carries the day. */
 function FeedClock({ iso }: { iso: string | undefined }) {
+  const locale = useLocale();
+
   const ms = iso ? Date.parse(iso) : Number.NaN;
   if (!Number.isFinite(ms)) return null;
   return (
     <time
       className="text-micro text-subtle tabular-nums"
       dateTime={iso}
-      title={formatMessageTimestampFull(ms)}
+      title={formatMessageTimestampFull(ms, locale)}
     >
-      {formatMessageTimestamp(ms)}
+      {formatMessageTimestamp(ms, locale)}
     </time>
   );
 }

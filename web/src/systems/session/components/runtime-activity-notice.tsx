@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { Activity, AlertCircle, AlertTriangle, Info, ListX, ScrollText } from "@compozy/ui/icons";
@@ -42,10 +42,7 @@ function humanizeKind(kind: string | undefined): string | null {
   return normalized.replaceAll("_", " ");
 }
 
-function describeActivity(
-  activity: RuntimeActivityPayload | undefined,
-  locale: Locale = getLocale()
-): string {
+function describeActivity(activity: RuntimeActivityPayload | undefined, locale: Locale): string {
   if (!activity) {
     return m.transcript_waiting_for_the_agent({}, { locale });
   }
@@ -64,10 +61,7 @@ function describeActivity(
 
 // One plain duration: how long the agent has been at it. Idle time is a
 // diagnostic the status row already owns.
-function activityMeta(
-  activity: RuntimeActivityPayload | undefined,
-  locale: Locale = getLocale()
-): string | null {
+function activityMeta(activity: RuntimeActivityPayload | undefined, locale: Locale): string | null {
   const elapsed = formatDuration(activity?.elapsed_seconds);
   return elapsed ? m.transcript_for_elapsed({ elapsed }, { locale }) : null;
 }
@@ -102,7 +96,7 @@ function normalizeErrorText(error: string | undefined): string | null {
   return trimmed;
 }
 
-function sessionErrorDescription(event: AgentEventPayload, locale: Locale = getLocale()): string {
+function sessionErrorDescription(event: AgentEventPayload, locale: Locale): string {
   return (
     normalizeErrorText(event.error) ||
     normalizeErrorText(event.failure?.summary) ||
@@ -143,7 +137,7 @@ function evidenceString(marker: TranscriptMarkerPayload, key: string): string | 
 }
 
 /** Who cleared the queue, from the marker's actor evidence: the operator reads as "You". */
-function queueClearActor(marker: TranscriptMarkerPayload, locale: Locale = getLocale()): string {
+function queueClearActor(marker: TranscriptMarkerPayload, locale: Locale): string {
   const kind = evidenceString(marker, "actor_kind");
   const id = evidenceString(marker, "actor_id");
   if (kind === null || kind === "user" || kind === "human") return m.transcript_you({}, { locale });

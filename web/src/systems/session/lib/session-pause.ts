@@ -1,15 +1,15 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 /** Client-written copy for the pause and context reports: counts and codes from the daemon. */
 
-export function thingsCount(count: number, locale: Locale = getLocale()) {
+export function thingsCount(count: number, locale: Locale) {
   return count === 1
     ? m.transcript_status_1_thing({}, { locale })
     : m.transcript_status_count_things({ count }, { locale });
 }
 
 /** "2 things are waiting"; empty when nothing is held. */
-export function heldPhrase(held: number, locale: Locale = getLocale()) {
+export function heldPhrase(held: number, locale: Locale) {
   if (held <= 0) return "";
   return held === 1
     ? m.transcript_status_waiting_one({ things: thingsCount(held, locale) }, { locale })
@@ -50,7 +50,7 @@ const BLOCKER = (locale: Locale): Record<string, string> => ({
 });
 
 /** What keeps a full conversation from moving on, in plain words, without repeats. */
-export function blockerPhrases(blockers: readonly string[], locale: Locale = getLocale()) {
+export function blockerPhrases(blockers: readonly string[], locale: Locale) {
   const phrases = blockers.map(code =>
     code.startsWith("active_monitor:")
       ? m.transcript_status_im_still_watching_for_something_to_happen({}, { locale })

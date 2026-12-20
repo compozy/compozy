@@ -3,7 +3,7 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
-import { SESSION_BOARD_COLUMNS, type SessionBoardColumnId } from "./session-board-contract";
+import { SESSION_BOARD_COLUMN_IDS, type SessionBoardColumnId } from "./session-board-contract";
 import type { BoardSpecFailureState } from "./session-board-label-retry";
 import { SESSION_BOARD_PAGE_SIZE } from "./session-catalog-options";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
@@ -348,7 +348,7 @@ export function buildTogetherColumnSlots(input: {
   const labelConstrained = hasBoardLabelConstraints(labelView, bucket);
   const sortContext = resolveBoardLabelSortContext(answered, localLens, labelView, labelSources);
   const slots: TogetherColumnSlot[] = [];
-  for (const column of SESSION_BOARD_COLUMNS) {
+  for (const columnId of SESSION_BOARD_COLUMN_IDS) {
     for (let index = 0; index < answered.length; index++) {
       const source = answered[index]!;
       const specs = boardFilterSpecsForSource(
@@ -365,14 +365,14 @@ export function buildTogetherColumnSlots(input: {
       for (const spec of specs) {
         const filters: SessionListFilters = {
           ...spec.filters,
-          board_column: [column.id],
+          board_column: [columnId],
           limit: SESSION_BOARD_PAGE_SIZE,
           skip_total: labelConstrained ? false : true,
         };
         const cursorKey = spec.specKey ?? source.key;
-        const bucketKey = `${column.id}:${cursorKey}`;
+        const bucketKey = `${columnId}:${cursorKey}`;
         slots.push({
-          columnId: column.id,
+          columnId,
           specKey: cursorKey,
           profileId: spec.profileId,
           catalogRevision: spec.catalogRevision,
@@ -385,7 +385,7 @@ export function buildTogetherColumnSlots(input: {
         if (!(bucketKey in activeFailed)) {
           for (const cursor of activeCursors[bucketKey] ?? []) {
             slots.push({
-              columnId: column.id,
+              columnId,
               specKey: cursorKey,
               profileId: spec.profileId,
               catalogRevision: spec.catalogRevision,

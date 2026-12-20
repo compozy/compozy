@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 /**
  * The move dialog's step list (`_uiux.md` S3), from the move record
@@ -71,7 +71,7 @@ function titleOf(
   done: boolean,
   move: SessionMoveStatusResponse,
   target: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { bytes_done: copied, bytes_total: total } = move.progress;
   switch (id) {
@@ -83,15 +83,15 @@ function titleOf(
       if (done)
         return m.session_management_copied_value(
           {
-            value: sessionMoveSizeLabel(total || move.bytes),
+            value: sessionMoveSizeLabel(total || move.bytes, locale),
           },
           { locale }
         );
       return total > 0
         ? m.session_management_copying_value_of_detail1(
             {
-              value: sessionMoveSizeLabel(copied),
-              detail1: sessionMoveSizeLabel(total),
+              value: sessionMoveSizeLabel(copied, locale),
+              detail1: sessionMoveSizeLabel(total, locale),
             },
             { locale }
           )
@@ -113,7 +113,7 @@ function titleOf(
 
 export function sessionMoveProgressView(
   move: SessionMoveStatusResponse,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionMoveProgressView {
   const target = move.target.computer_name || move.target.computer_id;
   const failed = move.phase === "aborted";

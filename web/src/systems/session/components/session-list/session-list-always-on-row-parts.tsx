@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -39,10 +39,7 @@ const LINE2_TONE: Record<AlwaysOnLineTone, string> = {
   subtle: "text-subtle",
 };
 
-function formatHoverCheckLine(
-  summary: SessionInstanceSummaryPayload,
-  locale: Locale = getLocale()
-): string {
+function formatHoverCheckLine(summary: SessionInstanceSummaryPayload, locale: Locale): string {
   const lastCheck = formatRelativeClock(summary.last_check_at, undefined, locale);
   const nextCheck =
     summary.state === "paused"

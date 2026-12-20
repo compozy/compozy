@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, ArrowRightLeft } from "@compozy/ui/icons";
@@ -58,7 +58,7 @@ const PROVIDER_ERROR_NEXT_STEP = (
   },
 });
 
-function providerErrorSubject(view: ProviderErrorView, locale: Locale = getLocale()): string {
+function providerErrorSubject(view: ProviderErrorView, locale: Locale): string {
   if (view.code === "provider_rate_limited") {
     return m.transcript_provider_is_rate_limited({ provider: view.provider }, { locale });
   }
@@ -75,14 +75,13 @@ function providerErrorSubject(view: ProviderErrorView, locale: Locale = getLocal
   }
 }
 
-function providerErrorOccurrence(
-  view: ProviderErrorView,
-  locale: Locale = getLocale()
-): string | null {
+function providerErrorOccurrence(view: ProviderErrorView, locale: Locale): string | null {
   if (view.occurrenceCount <= 1) {
     return null;
   }
-  const since = view.firstSeenAt ? formatMessageTimestamp(Date.parse(view.firstSeenAt)) : "";
+  const since = view.firstSeenAt
+    ? formatMessageTimestamp(Date.parse(view.firstSeenAt), locale)
+    : "";
   return since
     ? m.transcript_occurrence_count_times_since_since(
         {

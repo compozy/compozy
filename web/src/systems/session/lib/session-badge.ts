@@ -67,136 +67,145 @@ export interface SessionBadgeSignal {
   attention: SessionAttentionClass;
 }
 
-export const SESSION_BADGE_SIGNAL = {
-  // A stop whose ladder ran out without a verified death: the daemon still
-  // reads `stopping` and asks the operator to retry. Needs-you by the daemon's
-  // own class; nothing in the operator's work failed, the runtime is being
-  // honest about what it cannot prove, so its word names that.
-  "needs-attention": {
-    state: "attention",
-    tone: "attn",
-    speaks: true,
-    label: "needs-attention",
-    get displayLabel() {
-      return m.session_status_needs_attention();
+const createBadgeSignals = (locale: Locale) =>
+  ({
+    // A stop whose ladder ran out without a verified death: the daemon still
+    // reads `stopping` and asks the operator to retry. Needs-you by the daemon's
+    // own class; nothing in the operator's work failed, the runtime is being
+    // honest about what it cannot prove, so its word names that.
+    "needs-attention": {
+      state: "attention",
+      tone: "attn",
+      speaks: true,
+      label: "needs-attention",
+      get displayLabel() {
+        return m.session_status_needs_attention({}, { locale });
+      },
+      attention: "needs-you",
     },
-    attention: "needs-you",
-  },
-  "waiting-for-input": {
-    state: "attention",
-    tone: "attn",
-    speaks: true,
-    label: "waiting-for-input",
-    get displayLabel() {
-      return m.session_status_needs_your_answer();
+    "waiting-for-input": {
+      state: "attention",
+      tone: "attn",
+      speaks: true,
+      label: "waiting-for-input",
+      get displayLabel() {
+        return m.session_status_needs_your_answer({}, { locale });
+      },
+      attention: "needs-you",
     },
-    attention: "needs-you",
-  },
-  "waiting-for-auth": {
-    state: "attention",
-    tone: "attn",
-    speaks: true,
-    label: "waiting-for-auth",
-    get displayLabel() {
-      return m.session_status_needs_your_approval();
+    "waiting-for-auth": {
+      state: "attention",
+      tone: "attn",
+      speaks: true,
+      label: "waiting-for-auth",
+      get displayLabel() {
+        return m.session_status_needs_your_approval({}, { locale });
+      },
+      attention: "needs-you",
     },
-    attention: "needs-you",
-  },
-  failed: {
-    state: "failed",
-    tone: "destructive",
-    speaks: true,
-    label: "failed",
-    get displayLabel() {
-      return m.session_status_failed();
+    failed: {
+      state: "failed",
+      tone: "destructive",
+      speaks: true,
+      label: "failed",
+      get displayLabel() {
+        return m.session_status_failed({}, { locale });
+      },
+      attention: "needs-you",
     },
-    attention: "needs-you",
-  },
-  done: {
-    state: "done",
-    tone: "neutral",
-    speaks: false,
-    label: "done",
-    get displayLabel() {
-      return m.session_status_done();
+    done: {
+      state: "done",
+      tone: "neutral",
+      speaks: false,
+      label: "done",
+      get displayLabel() {
+        return m.session_status_done({}, { locale });
+      },
+      attention: "finished",
     },
-    attention: "finished",
-  },
-  running: {
-    state: "running",
-    tone: "neutral",
-    speaks: false,
-    label: "running",
-    get displayLabel() {
-      return m.session_status_working();
+    running: {
+      state: "running",
+      tone: "neutral",
+      speaks: false,
+      label: "running",
+      get displayLabel() {
+        return m.session_status_working({}, { locale });
+      },
+      attention: "none",
     },
-    attention: "none",
-  },
-  // Idle with open work signals: never done (ADR-003). Like running, the word
-  // stays neutral; the glyph alone carries the parked state. `waiting_on` picks the
-  // parked glyph the sidebar already draws; this entry is the `sessions` reason,
-  // and `sessionBadgeSignal(badge, "monitor")` swaps in the amber radar.
-  waiting: {
-    state: "delegated",
-    tone: "neutral",
-    speaks: true,
-    label: "waiting",
-    get displayLabel() {
-      return m.session_status_waiting_on_sessions();
+    // Idle with open work signals: never done (ADR-003). Like running, the word
+    // stays neutral; the glyph alone carries the parked state. `waiting_on` picks the
+    // parked glyph the sidebar already draws; this entry is the `sessions` reason,
+    // and `sessionBadgeSignal(badge, "monitor")` swaps in the amber radar.
+    waiting: {
+      state: "delegated",
+      tone: "neutral",
+      speaks: true,
+      label: "waiting",
+      get displayLabel() {
+        return m.session_status_waiting_on_sessions({}, { locale });
+      },
+      attention: "none",
     },
-    attention: "none",
-  },
-  idle: {
-    state: "idle",
-    tone: "neutral",
-    speaks: false,
-    label: "idle",
-    get displayLabel() {
-      return m.session_status_idle();
+    idle: {
+      state: "idle",
+      tone: "neutral",
+      speaks: false,
+      label: "idle",
+      get displayLabel() {
+        return m.session_status_idle({}, { locale });
+      },
+      attention: "none",
     },
-    attention: "none",
-  },
-  hung: {
-    state: "failed",
-    tone: "destructive",
-    speaks: true,
-    label: "hung",
-    get displayLabel() {
-      return m.session_status_stuck();
+    hung: {
+      state: "failed",
+      tone: "destructive",
+      speaks: true,
+      label: "hung",
+      get displayLabel() {
+        return m.session_status_stuck({}, { locale });
+      },
+      attention: "none",
     },
-    attention: "none",
-  },
-  unhealthy: {
-    state: "failed",
-    tone: "destructive",
-    speaks: true,
-    label: "unhealthy",
-    get displayLabel() {
-      return m.session_status_having_trouble();
+    unhealthy: {
+      state: "failed",
+      tone: "destructive",
+      speaks: true,
+      label: "unhealthy",
+      get displayLabel() {
+        return m.session_status_having_trouble({}, { locale });
+      },
+      attention: "none",
     },
-    attention: "none",
-  },
-  stopped: {
-    state: "stopped",
-    tone: "neutral",
-    speaks: false,
-    label: "stopped",
-    get displayLabel() {
-      return m.session_status_stopped();
+    stopped: {
+      state: "stopped",
+      tone: "neutral",
+      speaks: false,
+      label: "stopped",
+      get displayLabel() {
+        return m.session_status_stopped({}, { locale });
+      },
+      attention: "none",
     },
-    attention: "none",
-  },
-  unknown: {
-    state: "idle",
-    tone: "neutral",
-    speaks: true,
-    label: "unknown",
-    get displayLabel() {
-      return m.session_status_unknown();
+    unknown: {
+      state: "idle",
+      tone: "neutral",
+      speaks: true,
+      label: "unknown",
+      get displayLabel() {
+        return m.session_status_unknown({}, { locale });
+      },
+      attention: "none",
     },
-    attention: "none",
-  },
-} as const satisfies Record<SessionBadgeToken, SessionBadgeSignal>;
+  }) as const satisfies Record<SessionBadgeToken, SessionBadgeSignal>;
+
+// Sorting and filtering reuse the same signals for every row. Only displayLabel reads a message.
+const badgeSignals = {
+  en: createBadgeSignals("en"),
+  "pt-BR": createBadgeSignals("pt-BR"),
+};
+
+export const SESSION_BADGE_SIGNAL = (locale: Locale) => badgeSignals[locale];
 
 const BADGE_TOKENS: ReadonlySet<string> = new Set(SESSION_BADGES);
 
@@ -233,7 +242,7 @@ export function sessionBadgeSignal(
 ): SessionBadgeSignal {
   const token = toSessionBadge(badge);
   if (token === "waiting" && waitingOn === "monitor") return WAITING_ON_MONITOR_SIGNAL(locale);
-  return SESSION_BADGE_SIGNAL[token];
+  return SESSION_BADGE_SIGNAL(locale)[token];
 }
 
 export function sessionAttentionClass(

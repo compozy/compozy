@@ -1,3 +1,4 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { readArchivedDescendants } from "@/systems/session/lib/session-tree";
@@ -18,7 +19,7 @@ import { selectionMembersLabel } from "../lib/session-selection-verbs";
 import type { SessionPayload } from "../types";
 import type { SessionLifecycleAction, SessionProcessChoice } from "./session-lifecycle-types";
 import { sessionsRunningProcesses } from "../lib/session-processes";
-import { sessionRowKeyFor } from "../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
 
 /**
  * Archive always uses the daemon's stop-first operation: a live session stops
@@ -161,7 +162,7 @@ const actionLabels = {
 export function reportActionError(
   action: SessionLifecycleAction,
   error: unknown,
-  locale: Locale = getLocale()
+  locale: Locale
 ): void {
   const fallback = m.session_actions_failed_to_action_session(
     { action: actionLabels[action]() },
@@ -175,7 +176,7 @@ export function reportActionError(
 export function reportDeletedSessions(
   results: readonly SessionBatchResult[],
   subagentResults: readonly SessionBatchResult[] = [],
-  locale: Locale = getLocale()
+  locale: Locale
 ): void {
   const done = (rows: readonly SessionBatchResult[]) =>
     rows.filter(result => result.status === "done").length;
@@ -188,4 +189,18 @@ export function reportDeletedSessions(
         { locale }
       )
     );
+}
+
+export function lifecycleComputerScope(
+  computerOf?: (session: SessionPayload) => ComputerId | undefined
+) {
+  const rowComputerId = (session: SessionPayload): ComputerId | undefined => {
+    const resolved = computerOf?.(session) ?? sessionComputerOf(session);
+    return isRemoteComputerId(resolved) ? resolved : undefined;
+  };
+  const withComputer = <T extends SessionPayload>(session: T): T & { computerId?: ComputerId } => {
+    const targetComputer = rowComputerId(session);
+    return targetComputer ? { ...session, computerId: targetComputer } : session;
+  };
+  return { rowComputerId, withComputer };
 }

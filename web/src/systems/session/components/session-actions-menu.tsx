@@ -26,7 +26,7 @@ import type { AgentInstancePayload } from "@/systems/agent";
 import type { UseSessionTopbarSlotInput } from "../hooks/session-topbar-actions";
 import { sessionHasFileRoot } from "../lib/session-file-root";
 import { copySessionText } from "../lib/session-copy";
-import { SESSION_MENU_ACTIONS } from "../lib/session-menu-actions";
+import { sessionMenuActions } from "../lib/session-menu-actions";
 import { sessionProcessPorts, sessionRunningProcesses } from "../lib/session-processes";
 import { AlwaysOnAgentMenu } from "./always-on/always-on-agent-menu";
 import { SessionMarkSeenAction } from "./session-mark-seen-action";
@@ -186,7 +186,7 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
   const [confirmStop, setConfirmStop] = useState(false);
   if (!canStop && confirmStop) setConfirmStop(false);
   const processes = sessionRunningProcesses(session);
-  const StopIcon = input.isStopping ? Spinner : SESSION_MENU_ACTIONS.stop.icon;
+  const StopIcon = input.isStopping ? Spinner : sessionMenuActions(locale).stop.icon;
   const stop = () => {
     if (input.hasLiveGoal !== false || processes > 0) setConfirmStop(true);
     else input.onStop();
@@ -218,7 +218,7 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
                 onClick={stop}
               >
                 <StopIcon aria-hidden />
-                {SESSION_MENU_ACTIONS.stop.label}
+                {sessionMenuActions(locale).stop.label}
               </DropdownMenuItem>
             </>
           )}

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -53,7 +53,7 @@ function buildAlwaysOnCardAriaLabel(
     watchText: string;
     updatedAt: string;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   return [
     title,
@@ -68,7 +68,7 @@ function buildAlwaysOnCardAriaLabel(
           { locale }
         )
       : null,
-    formatRelativeTime(updatedAt),
+    formatRelativeTime(updatedAt, undefined, locale),
   ]
     .filter(Boolean)
     .join(", ");
@@ -210,7 +210,7 @@ export function SessionBoardAlwaysOnCardView({
 
   const selected = selection?.selected === true;
   const offline = computer?.offline === true;
-  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
+  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null), locale);
   const summaryView = alwaysOnRowSummary(session, summary, undefined, locale);
   const status = alwaysOnBoardStatusPill(session, summary, locale);
   const watchCount = summary.active_schedules_count;

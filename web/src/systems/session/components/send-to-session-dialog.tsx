@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { ConfirmDialog, Dock, Eyebrow, Spinner } from "@compozy/ui";
@@ -37,10 +38,10 @@ function SendLabel({ isPending }: { isPending: boolean }) {
 const getChangedNote = m.session_dialogs_the_card_changed_check_the_message_and_send;
 const getBusyNote = m.session_dialogs_the_agent_is_still_working_on_this_turn;
 
-function dialogNote(changed: boolean, busy: boolean): string | undefined {
-  if (changed && busy) return `${getChangedNote()} ${getBusyNote()}`;
-  if (changed) return getChangedNote();
-  return busy ? getBusyNote() : undefined;
+function dialogNote(changed: boolean, busy: boolean, locale: Locale): string | undefined {
+  if (changed && busy) return `${getChangedNote({}, { locale })} ${getBusyNote({}, { locale })}`;
+  if (changed) return getChangedNote({}, { locale });
+  return busy ? getBusyNote({}, { locale }) : undefined;
 }
 
 /**
@@ -94,7 +95,7 @@ export function SendToSessionDialog({
           : m.session_dialogs_from_this_card_compozy_os_sends_it_as({}, { locale })
       }
       isPending={isPending}
-      note={dialogNote(changed, busy)}
+      note={dialogNote(changed, busy, locale)}
       noteTone="warning"
       onConfirm={onConfirm}
       onOpenChange={nextOpen => {

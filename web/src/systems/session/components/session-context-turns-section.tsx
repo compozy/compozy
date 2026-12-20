@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { describeCost } from "@/lib/cost-provenance";
@@ -23,21 +23,27 @@ const VISIBLE_TURNS = 50;
 type Turn = SessionUsageTurnsResponse["turns"][number];
 
 /** "in · out · cache" plus what CompozyOS delivered; absent counters have no clause. */
-function turnDetails(turn: Turn, locale: Locale = getLocale()): string[] {
+function turnDetails(turn: Turn, locale: Locale): string[] {
   const usage = turn.usage;
   const parts: string[] = [];
   if (usage?.input_tokens != null)
     parts.push(
-      m.session_inspector_in_value({ value: formatContextTokens(usage.input_tokens) }, { locale })
+      m.session_inspector_in_value(
+        { value: formatContextTokens(usage.input_tokens, locale) },
+        { locale }
+      )
     );
   if (usage?.output_tokens != null)
     parts.push(
-      m.session_inspector_out_value({ value: formatContextTokens(usage.output_tokens) }, { locale })
+      m.session_inspector_out_value(
+        { value: formatContextTokens(usage.output_tokens, locale) },
+        { locale }
+      )
     );
   if (usage?.cache_read_tokens != null)
     parts.push(
       m.session_inspector_cache_value(
-        { value: formatContextTokens(usage.cache_read_tokens) },
+        { value: formatContextTokens(usage.cache_read_tokens, locale) },
         { locale }
       )
     );
@@ -45,7 +51,7 @@ function turnDetails(turn: Turn, locale: Locale = getLocale()): string[] {
     parts.push(
       m.session_inspector_cache_write_value(
         {
-          value: formatContextTokens(usage.cache_write_tokens),
+          value: formatContextTokens(usage.cache_write_tokens, locale),
         },
         { locale }
       )
@@ -53,14 +59,14 @@ function turnDetails(turn: Turn, locale: Locale = getLocale()): string[] {
   if (usage?.total_tokens != null && usage.input_tokens == null && usage.output_tokens == null)
     parts.push(
       m.session_inspector_value_tokens(
-        { value: formatContextTokens(usage.total_tokens) },
+        { value: formatContextTokens(usage.total_tokens, locale) },
         { locale }
       )
     );
   if (turn.injected)
     parts.push(
       m.session_inspector_value_injected(
-        { value: formatContextTokens(turn.injected.tokens) },
+        { value: formatContextTokens(turn.injected.tokens, locale) },
         { locale }
       )
     );
@@ -94,10 +100,10 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
       <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
         {context != null ? (
           <span className="font-mono text-mono-id tabular-nums text-fg">
-            {formatContextTokens(context)}
+            {formatContextTokens(context, locale)}
             <small className="text-faint">
               {usage?.context_size != null
-                ? ` / ${formatContextTokens(usage.context_size)}`
+                ? ` / ${formatContextTokens(usage.context_size, locale)}`
                 : m.session_inspector_used({}, { locale })}
             </small>
           </span>
@@ -115,9 +121,12 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
 }
 
 /** Only the figures the daemon recorded: before and after, before alone, or nothing. */
-function compactionTokens({ before, after }: SessionCompactionMarkerView): string | undefined {
-  const from = before != null ? formatContextTokens(before) : undefined;
-  const to = after != null ? formatContextTokens(after) : undefined;
+function compactionTokens(
+  { before, after }: SessionCompactionMarkerView,
+  locale: Locale
+): string | undefined {
+  const from = before != null ? formatContextTokens(before, locale) : undefined;
+  const to = after != null ? formatContextTokens(after, locale) : undefined;
   if (from && to) return `${from} → ${to}`;
   if (from) return from;
   return to ? `→ ${to}` : undefined;
@@ -125,7 +134,9 @@ function compactionTokens({ before, after }: SessionCompactionMarkerView): strin
 
 /** An observed agent compaction: who started it, how it ended, and the window before and after. */
 function SessionContextCompactionMarker({ marker }: { marker: SessionCompactionMarkerView }) {
-  const tokens = compactionTokens(marker);
+  const locale = useLocale();
+
+  const tokens = compactionTokens(marker, locale);
   return (
     <li
       className="flex items-start gap-1.75 px-2.5 py-1.5 text-micro leading-4 text-subtle"
@@ -150,14 +161,10 @@ function SessionContextCompactionMarker({ marker }: { marker: SessionCompactionM
   );
 }
 
-function turnsMeta(
-  count: number,
-  unavailable: boolean,
-  locale: Locale = getLocale()
-): string | undefined {
+function turnsMeta(count: number, unavailable: boolean, locale: Locale): string | undefined {
   if (count > 0)
-    return `${count.toLocaleString(getLocale())} ${count === 1 ? m.session_inspector_turn_2({}, { locale }) : m.session_inspector_turns_2({}, { locale })}`;
-  return unavailable ? "unavailable" : undefined;
+    return `${count.toLocaleString(locale)} ${count === 1 ? m.session_inspector_turn_2({}, { locale }) : m.session_inspector_turns_2({}, { locale })}`;
+  return unavailable ? m.session_inspector_unavailable({}, { locale }) : undefined;
 }
 
 /** Ships folded: the head carries the count, the per-turn history opens on demand. */

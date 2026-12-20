@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Empty, MediaStrip, type MediaStripItem } from "@compozy/ui";
@@ -208,7 +208,7 @@ function stripItems(
   images: readonly StripImage[],
   before: number,
   after: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MediaStripItem[] {
   return images.map((image, index) => ({
     id: image.id,

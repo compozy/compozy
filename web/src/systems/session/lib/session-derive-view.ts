@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 import type { SessionDerivePreview } from "../adapters/session-derive-api";
 import { formatContextBytes } from "./context-format";
@@ -25,17 +25,17 @@ export type SessionDerivePreviewView =
       turnInProgress: boolean;
     };
 
-function messages(count: number, locale: Locale = getLocale()): string {
+function messages(count: number, locale: Locale): string {
   return count === 1
     ? m.session_management_1_message({}, { locale })
-    : m.session_management_value_messages({ value: count.toLocaleString(getLocale()) }, { locale });
+    : m.session_management_value_messages({ value: count.toLocaleString(locale) }, { locale });
 }
 
 export function sessionDerivePreviewView(
   preview: SessionDerivePreview | undefined,
   status: "pending" | "error" | "success",
   timedOut = false,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionDerivePreviewView {
   if (status === "error") return { state: "error", reason: timedOut ? "timeout" : "failed" };
   if (status === "pending" || !preview) return { state: "measuring" };
@@ -43,13 +43,13 @@ export function sessionDerivePreviewView(
   const omitted = preview.truncated ? Math.max(0, preview.omitted_count) : 0;
   // The whole source: a fork cut or a truncated carry reads "k of n".
   const total = Math.max(preview.source_message_count, carried + omitted);
-  const size = formatContextBytes(Math.max(0, preview.replay_bytes));
+  const size = formatContextBytes(Math.max(0, preview.replay_bytes), locale);
   const turnInProgress = preview.source_turn_in_progress;
   const headline =
     carried < total
       ? m.session_management_carries_over_value_of_detail1(
           {
-            value: carried.toLocaleString(getLocale()),
+            value: carried.toLocaleString(locale),
             detail1: messages(total, locale),
           },
           { locale }
@@ -64,7 +64,7 @@ export function sessionDerivePreviewView(
     size,
     omitted: m.session_management_value_earlier_detail1_omitted_to_fit_the_context(
       {
-        value: omitted.toLocaleString(getLocale()),
+        value: omitted.toLocaleString(locale),
         detail1:
           omitted === 1
             ? m.session_management_message({}, { locale })
@@ -97,7 +97,7 @@ const FINGERPRINT_SUFFIX_LENGTH = 4;
  */
 export function sessionDeriveRouteOptions(
   routes: readonly SessionDeriveRoute[] | null | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionDeriveRouteOption[] {
   if (!routes || routes.length === 0) return [];
   const identities = routes.map(route => `${route.provider.trim()} · ${route.model.trim()}`);

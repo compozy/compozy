@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, type ComputerPayload } from "@/systems/computers";
@@ -33,7 +33,7 @@ export function activePeerIds(
 export function deriveSettingsOwnerAccess(
   selectedComputer: ComputerId,
   selectedRemote: ComputerPayload | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const isRemoteSelected = selectedComputer !== LOCAL_COMPUTER_ID;
   const computerName = isRemoteSelected
@@ -112,7 +112,7 @@ export function buildSettingsDraftEdit(
     groups: readonly SessionLabelGroupPayload[];
     labels: readonly SessionLabelPayload[];
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): { ok: true; request: SessionLabelCatalogEditRequest } | { ok: false; error: string } {
   if (draft.kind === "delete") {
     return {
@@ -289,7 +289,7 @@ export function deriveSettingsCatalogState(input: {
 
 export function classifySettingsApiError(
   err: unknown,
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   stale?: boolean;
   conflict?: { count: number; sessionIds: readonly string[] };
@@ -324,7 +324,7 @@ export function describeMovedGroupOrderError(
   movingName: string,
   targetGroupId: string | null,
   groups: readonly SessionLabelGroupPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): { stale: boolean; message: string } {
   const targetGroupName =
     targetGroupId === null

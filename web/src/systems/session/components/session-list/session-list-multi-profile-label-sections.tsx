@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
@@ -61,7 +61,7 @@ function evaluateMultiProfileHeadQueries(
     }[];
     gateStore: ReturnType<typeof useLabeledCatalogGateStore>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { isOffline, computerId, headSpecs, queries, gateStore } = input;
   const healthyEntries: MultiProfileHeadEntry[] = [];
@@ -368,7 +368,7 @@ export function MultiProfileLabelSectionsBody({
 
   const groupTitle = facet
     ? formatSharedGroupTitle(facet, labelSources.facets, locale)
-    : missingGroupDisplayName(facet, groupRef);
+    : missingGroupDisplayName(facet, groupRef, locale);
 
   if (isOffline) {
     return (

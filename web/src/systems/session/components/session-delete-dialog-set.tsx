@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { Info } from "@compozy/ui/icons";
@@ -488,7 +488,7 @@ function sessionDeleteNote(
   isDeleting: boolean,
   partial: boolean,
   active: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (isDeleting) return m.session_dialogs_dont_close_the_window_while_this_runs({}, { locale });
   if (partial || active === 0) return null;

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
@@ -68,7 +68,7 @@ export interface SessionFindBarProps {
 }
 
 /** The host's own words for a jump that could not land (the store keeps the error as thrown). */
-function jumpErrorText(error: unknown, locale: Locale = getLocale()): string {
+function jumpErrorText(error: unknown, locale: Locale): string {
   return error instanceof Error && error.message.length > 0
     ? error.message
     : m.transcript_couldnt_jump_to_that_match({}, { locale });
@@ -375,7 +375,7 @@ function SessionFindMatchRow({
   const locale = useLocale();
 
   const { label } = useAgentIdentityView(agentName);
-  const time = timeMs === null ? "" : formatMessageTimestamp(timeMs);
+  const time = timeMs === null ? "" : formatMessageTimestamp(timeMs, locale);
   return (
     <button
       type="button"

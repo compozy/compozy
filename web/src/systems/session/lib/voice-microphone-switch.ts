@@ -92,6 +92,6 @@ export async function switchMicrophone(
   target.watchTracks(media);
   target.showStream(media);
   if (target.phase.current === "paused") target.recorder.current?.pause();
-  if (fellBack) target.onNotice(getFallbackMicrophoneNotice());
+  if (fellBack) target.onNotice(getFallbackMicrophoneNotice({}, { locale: getLocale() }));
   return fellBack ? "" : id;
 }

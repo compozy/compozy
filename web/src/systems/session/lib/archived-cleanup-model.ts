@@ -67,35 +67,37 @@ export type CleanupChoiceCounts = Record<keyof CleanupWhat, number>;
 /** Above this many sessions the person types the count to confirm. */
 export const TYPED_CONFIRM_THRESHOLD = 100;
 
-export const CLEANUP_RANGE_ITEMS: readonly { value: CleanupRange; label: string }[] = [
+export const CLEANUP_RANGE_ITEMS = (
+  locale: Locale
+): readonly { value: CleanupRange; label: string }[] => [
   {
     value: "7",
     get label() {
-      return m.session_list_7_days_ago();
+      return m.session_list_7_days_ago({}, { locale });
     },
   },
   {
     value: "15",
     get label() {
-      return m.session_list_15_days_ago();
+      return m.session_list_15_days_ago({}, { locale });
     },
   },
   {
     value: "30",
     get label() {
-      return m.session_list_30_days_ago();
+      return m.session_list_30_days_ago({}, { locale });
     },
   },
   {
     value: "before",
     get label() {
-      return m.session_list_before_a_date();
+      return m.session_list_before_a_date({}, { locale });
     },
   },
   {
     value: "all",
     get label() {
-      return m.session_list_any_time();
+      return m.session_list_any_time({}, { locale });
     },
   },
 ];
@@ -213,8 +215,8 @@ export function cleanupPreviewable(options: CleanupOptions): boolean {
   return !nothingChecked(options.what) && (options.range !== "before" || options.before !== null);
 }
 
-export function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString(getLocale())} ${count === 1 ? one : many}`;
+export function plural(count: number, one: string, many: string, locale: Locale): string {
+  return `${count.toLocaleString(locale)} ${count === 1 ? one : many}`;
 }
 
 const DAY_FORMAT = {
@@ -222,8 +224,8 @@ const DAY_FORMAT = {
   "pt-BR": new Intl.DateTimeFormat("pt-BR", { month: "short", day: "numeric" }),
 };
 
-export function formatCleanupDay(day: Date): string {
-  return DAY_FORMAT[getLocale()].format(day);
+export function formatCleanupDay(day: Date, locale: Locale): string {
+  return DAY_FORMAT[locale].format(day);
 }
 
 /** "Before a date" means before that day starts here, whatever time the picker carried. */
@@ -232,13 +234,16 @@ export function cleanupDay(day: Date): Date {
 }
 
 /** The range as a sentence's tail: " more than 7 days ago", " before Nov 3", "". */
-export function rangePhrase(options: CleanupOptions, locale: Locale = getLocale()): string {
+export function rangePhrase(options: CleanupOptions, locale: Locale): string {
   switch (options.range) {
     case "all":
       return "";
     case "before":
       return options.before
-        ? m.session_list_before_value({ value: formatCleanupDay(options.before) }, { locale })
+        ? m.session_list_before_value(
+            { value: formatCleanupDay(options.before, locale) },
+            { locale }
+          )
         : "";
     default:
       return m.session_list_more_than_range_days_ago({ range: options.range }, { locale });
@@ -246,7 +251,7 @@ export function rangePhrase(options: CleanupOptions, locale: Locale = getLocale(
 }
 
 /** What the range keeps, said plainly under the choice. */
-export function rangeKeeps(options: CleanupOptions, locale: Locale = getLocale()): string {
+export function rangeKeeps(options: CleanupOptions, locale: Locale): string {
   switch (options.range) {
     case "all":
       return m.session_list_every_archived_session_counts_however_recent({}, { locale });
@@ -254,7 +259,7 @@ export function rangeKeeps(options: CleanupOptions, locale: Locale = getLocale()
       return options.before
         ? m.session_list_everything_archived_on_or_after_value_stays(
             {
-              value: formatCleanupDay(options.before),
+              value: formatCleanupDay(options.before, locale),
             },
             { locale }
           )
@@ -270,29 +275,28 @@ export function rangeKeeps(options: CleanupOptions, locale: Locale = getLocale()
 }
 
 /** The primary action carries the same number as the headline, so it doubles as confirmation. */
-export function cleanupActionLabel(
-  impact: Pick<CleanupImpact, "total">,
-  locale: Locale = getLocale()
-): string {
+export function cleanupActionLabel(impact: Pick<CleanupImpact, "total">, locale: Locale): string {
   return m.session_list_delete_value(
     {
       value: plural(
         impact.total,
         m.session_list_session({}, { locale }),
-        m.session_list_sessions({}, { locale })
+        m.session_list_sessions({}, { locale }),
+        locale
       ),
     },
     { locale }
   );
 }
 
-export function cleanupHeadline(impact: CleanupImpact, locale: Locale = getLocale()): string {
+export function cleanupHeadline(impact: CleanupImpact, locale: Locale): string {
   return m.session_list_value_will_be_deleted(
     {
       value: plural(
         impact.total,
         m.session_list_session({}, { locale }),
-        m.session_list_sessions({}, { locale })
+        m.session_list_sessions({}, { locale }),
+        locale
       ),
     },
     { locale }
@@ -304,7 +308,7 @@ export function cleanupDetail(
   what: CleanupWhat,
   impact: CleanupImpact,
   kept = "",
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const parts: string[] = [];
   if (impact.sessions > 0) {
@@ -312,7 +316,8 @@ export function cleanupDetail(
       plural(
         impact.sessions,
         m.session_list_archived_session({}, { locale }),
-        m.session_list_archived_sessions({}, { locale })
+        m.session_list_archived_sessions({}, { locale }),
+        locale
       )
     );
   }
@@ -321,7 +326,8 @@ export function cleanupDetail(
       plural(
         impact.children,
         m.session_list_child_session({}, { locale }),
-        m.session_list_child_sessions({}, { locale })
+        m.session_list_child_sessions({}, { locale }),
+        locale
       )
     );
   if (impact.subagents > 0)
@@ -329,7 +335,8 @@ export function cleanupDetail(
       plural(
         impact.subagents,
         m.session_list_subagent({}, { locale }),
-        m.session_list_subagents({}, { locale })
+        m.session_list_subagents({}, { locale }),
+        locale
       )
     );
   const sentences: string[] = [];
@@ -357,7 +364,7 @@ export function cleanupDetail(
 }
 
 /** Why nothing matches, in the person's own terms. */
-export function emptyReason(options: CleanupOptions, locale: Locale = getLocale()): string {
+export function emptyReason(options: CleanupOptions, locale: Locale): string {
   if (nothingChecked(options.what)) return m.session_list_choose_what_to_delete({}, { locale });
   if (options.range === "before" && !options.before)
     return m.session_list_pick_a_date_to_see_what_goes({}, { locale });
@@ -379,17 +386,14 @@ export function emptyReason(options: CleanupOptions, locale: Locale = getLocale(
 }
 
 /** The success toast: what went, in one sentence. */
-export function deletedSentence(
-  deleted: number,
-  scopeName: string,
-  locale: Locale = getLocale()
-): string {
+export function deletedSentence(deleted: number, scopeName: string, locale: Locale): string {
   return m.session_list_deleted_value_from_scope_name(
     {
       value: plural(
         deleted,
         m.session_list_session({}, { locale }),
-        m.session_list_sessions({}, { locale })
+        m.session_list_sessions({}, { locale }),
+        locale
       ),
       scope_name: scopeName,
     },
@@ -400,15 +404,16 @@ export function deletedSentence(
 /** The toast after a stop: what went before it stopped. */
 export function stoppedSentence(
   run: Pick<SessionHistoryCleanupRun, "deleted" | "total">,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   return m.session_list_stopped_after_deleting_value_of_detail1(
     {
-      value: run.deleted.toLocaleString(getLocale()),
+      value: run.deleted.toLocaleString(locale),
       detail1: plural(
         run.total,
         m.session_list_session({}, { locale }),
-        m.session_list_sessions({}, { locale })
+        m.session_list_sessions({}, { locale }),
+        locale
       ),
     },
     { locale }

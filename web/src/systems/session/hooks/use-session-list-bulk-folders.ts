@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -173,7 +173,7 @@ function bulkFolderSelection(
     selectedIds: ReadonlySet<string>;
     visibleOrder: readonly string[];
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const move = sessionBulkMove(sessions, selectedIds, visibleOrder, locale);
   const pairs = selectionPairs(move.sessions, source.pairOf);
@@ -185,7 +185,7 @@ function bulkFolderSelection(
   );
   const pairBlockedReason =
     distinctComputers.size > 1
-      ? getSessionBulkMoveDifferentComputers()
+      ? getSessionBulkMoveDifferentComputers({}, { locale })
       : pairs.length > 1
         ? m.session_actions_select_sessions_from_one_project_and_profile_to({}, { locale })
         : null;

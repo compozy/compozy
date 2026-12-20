@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
@@ -8,7 +8,7 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import {
-  SESSION_BOARD_COLUMNS,
+  sessionBoardColumns,
   type SessionBoardColumnId,
   type SessionBoardPayload,
 } from "../lib/session-board-contract";
@@ -101,7 +101,7 @@ function buildTogetherColumnView(
     ) => void;
     computerBySessionId: Map<string, SessionRowComputerInfo>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionsBoardColumnView {
   const {
     column,
@@ -405,7 +405,7 @@ export function useTogetherBoardColumns(options: {
       },
       locale
     );
-  const columns = SESSION_BOARD_COLUMNS.map(column =>
+  const columns = sessionBoardColumns(locale).map(column =>
     buildTogetherColumnView(
       {
         column,

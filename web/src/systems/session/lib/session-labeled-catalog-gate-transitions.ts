@@ -125,7 +125,7 @@ export function recordLabeledGateSelectorDenial(
   selectorHash: string,
   error: Error,
   epoch: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ): boolean {
   if (state.deniedSelectors.has(selectorHash)) return false;
   state.lastDenialEpoch.set(selectorHash, epoch);
@@ -196,7 +196,7 @@ export function resolveLabeledCatalogRetryOutcome(
   currentEntry: LabeledCatalogGateEntry | null,
   state: LabeledGateState,
   computerDenials: UnlabeledCatalogDenialStore,
-  locale: Locale = getLocale()
+  locale: Locale
 ): LabeledCatalogRetryAction {
   const family = state.prefixes.get(gateHash);
   const minDenialEpoch = family ? (state.lastDenialEpoch.get(family.denialSelectorHash) ?? 0) : 0;
@@ -321,7 +321,7 @@ export function applyLabeledCatalogSet(
     purgeFamily: (gateHash: string, family: LabeledCatalogPrefixMeta, err?: Error) => void;
     recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): boolean {
   const {
     queryClient,
@@ -392,7 +392,7 @@ export function classifyMultiPageSuccess(
     existing: LabeledCatalogGateEntry | undefined;
     selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): MultiPageSuccessAction {
   const { info, data, existing, selectorDenied } = input;
   if (!info.isHead && (existing || selectorDenied)) {

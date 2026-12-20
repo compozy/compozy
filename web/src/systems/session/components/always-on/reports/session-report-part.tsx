@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -64,7 +64,7 @@ function formatFailureBody(
   detail: string | undefined,
   incomplete: boolean,
   streak: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const headline =
     detail ||

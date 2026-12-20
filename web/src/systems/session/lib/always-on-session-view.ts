@@ -93,7 +93,7 @@ export function alwaysOnAttentionCount(
 export function formatNextCheckLabel(
   iso: string | null | undefined,
   now = new Date(),
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (!iso) return null;
   const date = new Date(iso);
@@ -105,7 +105,7 @@ export function formatNextCheckLabel(
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
   if (sameDay) return m.session_status_next_check_hh_mm({ hh, mm }, { locale });
-  const weekday = date.toLocaleDateString(getLocale(), { weekday: "short" });
+  const weekday = date.toLocaleDateString(locale, { weekday: "short" });
   return `${weekday} ${hh}:${mm}`;
 }
 

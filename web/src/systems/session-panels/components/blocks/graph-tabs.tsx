@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { PillGroup } from "@compozy/ui";
@@ -11,7 +11,7 @@ import { panelGraphLinks } from "../../lib/panel-graph-links";
 import { replayClock } from "../../lib/panel-timeline-replay";
 import type { PanelBlock, PanelTab } from "../../types";
 
-function windowLabel(block: PanelBlock | undefined, noun: string, locale: Locale = getLocale()) {
+function windowLabel(block: PanelBlock | undefined, noun: string, locale: Locale) {
   const page = block?.window;
   return page && (page.first > 1 || page.last < page.total)
     ? m.panels_noun_first_last_of_total(
@@ -26,10 +26,10 @@ function windowLabel(block: PanelBlock | undefined, noun: string, locale: Locale
     : "";
 }
 
-function replayLabel(timeline: PanelBlock | undefined, locale: Locale = getLocale()) {
+function replayLabel(timeline: PanelBlock | undefined, locale: Locale) {
   return timeline?.playhead == null
     ? ""
-    : m.panels_replay_value({ value: replayClock(timeline.playhead) }, { locale });
+    : m.panels_replay_value({ value: replayClock(timeline.playhead, locale) }, { locale });
 }
 
 function graphSummary(

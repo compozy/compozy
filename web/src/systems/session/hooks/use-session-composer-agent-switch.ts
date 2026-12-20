@@ -119,7 +119,7 @@ export function useSessionComposerAgentSwitch({
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : getSessionComposerSwitchOpenChildFailed()
+          : getSessionComposerSwitchOpenChildFailed({}, { locale })
       );
     }
   };
@@ -140,9 +140,9 @@ export function useSessionComposerAgentSwitch({
     }
     const { childSessionId, quote } = created;
     toast.error(message, {
-      description: getSessionComposerSwitchCommitted(),
+      description: getSessionComposerSwitchCommitted({}, { locale }),
       action: {
-        label: getSessionComposerSwitchOpenChild(),
+        label: getSessionComposerSwitchOpenChild({}, { locale }),
         onClick: () => void openCommittedChild(childSessionId, quote),
       },
     });
@@ -160,7 +160,7 @@ export function useSessionComposerAgentSwitch({
     }
     const failure = error instanceof Error ? sessionDeriveFailureText(error, locale) : "";
     if (failure === null) return;
-    report(failure || getSessionComposerSwitchFailed(), created);
+    report(failure || getSessionComposerSwitchFailed({}, { locale }), created);
   };
 
   const submit = async ({
@@ -172,11 +172,11 @@ export function useSessionComposerAgentSwitch({
   }): Promise<boolean> => {
     if (!chosenTarget || !armed) return false;
     if (!target) {
-      report(getSessionComposerSwitchUnavailable(), committed);
+      report(getSessionComposerSwitchUnavailable({}, { locale }), committed);
       return false;
     }
     if (attachmentCount > 0) {
-      report(getSessionComposerSwitchAttachmentsRefused(), committed);
+      report(getSessionComposerSwitchAttachmentsRefused({}, { locale }), committed);
       return false;
     }
     const sentQuote = peekSessionTerminalQuote(sessionKey);
@@ -199,7 +199,7 @@ export function useSessionComposerAgentSwitch({
       });
       const child = result.session;
       if (result.derived.child_deleted || !child) {
-        toast.error(getSessionComposerSwitchFailed());
+        toast.error(getSessionComposerSwitchFailed({}, { locale }));
         return false;
       }
       // A retry that replays the created session lands with the quote that request carried.

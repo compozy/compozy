@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -226,7 +226,7 @@ function ControlBanner({ app, tab, view }: ControlProps) {
   );
 }
 
-function controlLabel(tab: BrowserTab, view: BrowserWindowState, locale = getLocale()) {
+function controlLabel(tab: BrowserTab, view: BrowserWindowState, locale: Locale) {
   if (tab.control.draining) return m.browser_transferring_control({}, { locale });
   if (view.driving) return m.browser_you_are_driving({}, { locale });
   if (tab.control.owner.startsWith("agent:"))

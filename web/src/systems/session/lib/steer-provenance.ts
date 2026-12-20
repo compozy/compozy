@@ -168,10 +168,7 @@ function queuedPositions(messages: readonly ThreadMessageLike[]): ReadonlyMap<st
   return positions;
 }
 
-function steerMarkerVisits(
-  messages: readonly ThreadMessageLike[],
-  locale: Locale = getLocale()
-): MarkerVisit[] {
+function steerMarkerVisits(messages: readonly ThreadMessageLike[], locale: Locale): MarkerVisit[] {
   const visits: MarkerVisit[] = [];
   messages.forEach((message, messageIndex) => {
     if (message.role !== "assistant" || !Array.isArray(message.content)) return;

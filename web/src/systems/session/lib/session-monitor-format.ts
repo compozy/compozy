@@ -1,17 +1,14 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionMonitorPayload } from "../adapters/session-monitor-api";
 
 /** Composer trigger aria: "Monitors, {N} active". */
-export function monitorControlLabel(active: number, locale: Locale = getLocale()): string {
+export function monitorControlLabel(active: number, locale: Locale): string {
   return m.session_status_monitors_active_active({ active }, { locale });
 }
 
 /** What one monitor waits for, in plain words. */
-export function monitorWatchLabel(
-  monitor: SessionMonitorPayload,
-  locale: Locale = getLocale()
-): string {
+export function monitorWatchLabel(monitor: SessionMonitorPayload, locale: Locale): string {
   if (monitor.kind === "timer") return m.session_status_timer({}, { locale });
   if (monitor.kind === "pull_request") {
     return monitor.branch

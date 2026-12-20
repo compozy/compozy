@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic } from "@xstate/store";
 
@@ -52,12 +52,35 @@ interface SessionCreatePendingSubmit {
   request: CreateSessionParams;
 }
 
+export type SessionCreateError =
+  | string
+  | { code: "destination" | "agent" | "environment" | "create" | "open" };
+
+export function sessionCreateErrorMessage(error: SessionCreateError, locale: Locale): string {
+  if (typeof error === "string") return error;
+  switch (error.code) {
+    case "destination":
+      return m.session_actions_choose_a_destination_before_starting_the_session({}, { locale });
+    case "agent":
+      return m.session_actions_select_an_agent_before_starting_the_session({}, { locale });
+    case "environment":
+      return m.session_actions_choose_an_available_environment_before_starting_the_session(
+        {},
+        { locale }
+      );
+    case "create":
+      return m.session_actions_failed_to_create_session({}, { locale });
+    case "open":
+      return m.session_actions_failed_to_open_the_created_session({}, { locale });
+  }
+}
+
 interface SessionCreateStoreContext {
   open: boolean;
   restoreFocusOnClose: boolean;
   mode: EntityMode;
   draft: SessionCreateDialogDraft;
-  submitError: string | null;
+  submitError: SessionCreateError | null;
   attempt: number;
   operation: SessionCreateOperation;
   /** Non-null while a worktree is materializing for a submit the operator already asked for. */
@@ -108,12 +131,12 @@ type SessionCreateStoreEvents = {
   dialogOpenChanged: { open: boolean };
   modeSelected: { mode: EntityMode };
   navigationCompleted: { attempt: number };
-  navigationFailed: { attempt: number; message: string };
+  navigationFailed: { attempt: number; message: SessionCreateError };
   navigationRequested: { attempt: number; execute: () => Promise<void> };
   environmentSelected: { environment: SessionEnvironmentTarget };
   environmentRestored: { environment: SessionEnvironmentTarget };
   sessionNameChanged: { sessionName: string };
-  submissionFailed: { attempt: number; message: string };
+  submissionFailed: { attempt: number; message: SessionCreateError };
   submissionRequested: {
     agentName: string;
     execute: () => Promise<CreatedSessionPayload>;
@@ -127,7 +150,7 @@ type SessionCreateStoreEvents = {
    */
   fallbackRequested: { agentName: string; workspaceId: string };
   fallbackCompleted: { attempt: number };
-  validationFailed: { message: string };
+  validationFailed: { message: SessionCreateError };
 };
 
 export const sessionCreateStoreLogic = createStoreLogic<
@@ -286,10 +309,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         } catch (cause) {
           trigger.submissionFailed({
             attempt,
-            message: errorMessage(
-              cause,
-              m.session_actions_failed_to_create_session({}, { locale: getLocale() })
-            ),
+            message: errorMessage(cause, { code: "create" }),
           });
         }
       });
@@ -314,7 +334,12 @@ export const sessionCreateStoreLogic = createStoreLogic<
       ) {
         return;
       }
-      enqueue.effect(() => notifyUser({ message: event.message, tone: "error" }));
+      enqueue.effect(() =>
+        notifyUser({
+          message: sessionCreateErrorMessage(event.message, getLocale()),
+          tone: "error",
+        })
+      );
       return {
         ...context,
         operation: { status: "idle" },
@@ -383,10 +408,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         } catch (cause) {
           trigger.navigationFailed({
             attempt: event.attempt,
-            message: errorMessage(
-              cause,
-              m.session_actions_failed_to_open_the_created_session({}, { locale: getLocale() })
-            ),
+            message: errorMessage(cause, { code: "open" }),
           });
         }
       });
@@ -403,7 +425,12 @@ export const sessionCreateStoreLogic = createStoreLogic<
       ) {
         return;
       }
-      enqueue.effect(() => notifyUser({ message: event.message, tone: "error" }));
+      enqueue.effect(() =>
+        notifyUser({
+          message: sessionCreateErrorMessage(event.message, getLocale()),
+          tone: "error",
+        })
+      );
       return { ...context, operation: { status: "idle" }, submitError: event.message };
     },
   },
@@ -415,6 +442,6 @@ export function createSessionCreateStore(): SessionCreateStore {
   return sessionCreateStoreLogic.createStore();
 }
 
-function errorMessage(error: unknown, fallback: string): string {
+function errorMessage(error: unknown, fallback: SessionCreateError): SessionCreateError {
   return error instanceof Error && error.message.trim() !== "" ? error.message : fallback;
 }

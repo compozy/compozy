@@ -38,7 +38,7 @@ function unsupportedLabelProjection(message: string): LabelProjectionFailure {
 function validateLabelRevision(
   expectedRevision: string | undefined,
   actualRevision: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): LabelProjectionFailure | null {
   if (!expectedRevision) return null;
   const actual = actualRevision?.trim() ?? "";
@@ -210,7 +210,7 @@ export function isValidSourceGroupedBuckets(
   buckets: unknown,
   source: Pick<SessionLabelSourceCatalog, "labels">,
   groupId: string | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): boolean {
   return validateSourceGroupedBuckets(buckets, source, groupId, locale) === null;
 }

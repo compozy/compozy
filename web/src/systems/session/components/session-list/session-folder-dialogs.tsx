@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type FormEvent } from "react";
@@ -117,7 +117,7 @@ export function SessionFolderDialogs({
 /** Title, description, and confirm button for the create and rename dialogs. */
 function folderNameCopy(
   state: Exclude<SessionFolderDialogState<{ id: string; name: string }>, null | { kind: "delete" }>,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (state.kind === "rename") {
     return {

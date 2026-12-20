@@ -1,7 +1,7 @@
 // Same-turn work projection. Mixed activity retains chronological order in one
 // disclosure; tool-only activity keeps the existing live/settled presentation.
 
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 
@@ -70,7 +70,7 @@ export function workRowsFromCluster(
   options: DeriveSessionRowsOptions,
   atActiveTail: boolean,
   usedGroupIds: Set<string>,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   // A supervised terminal splits the display, but the surrounding calls still
@@ -101,17 +101,16 @@ export function workRowsFromCluster(
       }
       if (thoughts.length) rows.push(reasoningRowFromCluster(thoughts));
     } else if (split) {
-      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live));
+      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live, locale));
       if (split.running.length) rows.push(liveToolRow(tools[0]!, split.running, options));
       if (split.after.length)
-        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live));
+        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live, locale));
     } else {
       const groupId = workGroupId(segment, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
       const running = tools.filter(tool => tool.status === "running").length;
       const stopped = tools.filter(tool => tool.status === "interrupted").length;
       const thinking = reasoning.some(part => isStreamingState(part.state));
-      const locale = options.locale ?? getLocale();
       const label = [
         (tools.length === 1 ? m.web_chat_tools_one : m.web_chat_tools_many)(
           { count: tools.length.toLocaleString(locale) },
@@ -182,7 +181,8 @@ function settledWorkRows(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
   usedGroupIds: Set<string>,
-  active: boolean
+  active: boolean,
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   let chunk: SessionWorkEntry[] = [];
@@ -196,9 +196,7 @@ function settledWorkRows(
     } else {
       const groupId = workGroupId(tools, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
-      rows.push(
-        settledWorkRow(chunk, summarizeToolGroup(tools, options.locale), groupId, options, active)
-      );
+      rows.push(settledWorkRow(chunk, summarizeToolGroup(tools, locale), groupId, options, active));
     }
     chunk = [];
   };

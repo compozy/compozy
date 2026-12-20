@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
  * What a selection of sessions can do, as the selection menu (`selectionMenuTree`) reads it. The
@@ -73,11 +73,7 @@ const counted = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
 /** The members a count names: "3 sessions", "2 subagents", or "1 session and 2 subagents". */
-export function selectionMembersLabel(
-  total: number,
-  subagents = 0,
-  locale: Locale = getLocale()
-): string {
+export function selectionMembersLabel(total: number, subagents = 0, locale: Locale): string {
   const sessions = total - subagents;
   if (subagents === 0)
     return counted(
@@ -111,7 +107,7 @@ export function selectionMembersLabel(
 /** The selection's heading: its noun when it holds one kind, "{N} selected" when it mixes both. */
 export function selectionHeading(
   verbs: Pick<SessionSelectionVerbs, "count" | "subagents">,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const subagents = verbs.subagents?.count ?? 0;
   return subagents > 0 && subagents < verbs.count

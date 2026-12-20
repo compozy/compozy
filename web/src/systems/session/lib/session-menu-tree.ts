@@ -137,7 +137,7 @@ function verbNode(
   id: SessionMenuActionId,
   onSelect: () => void,
   extra: Partial<ItemNode> = {},
-  locale: Locale = getLocale()
+  locale: Locale
 ): ItemNode {
   const action = sessionRowAction(id, input.session, locale);
   return {
@@ -161,7 +161,7 @@ function isTopLevel(session: SessionPayload): boolean {
 }
 
 /** Copy ▸ — every text the session can hand out. Copying never waits on a pending action. */
-function copyNode(input: SessionMenuInput, locale: Locale = getLocale()): MenuTreeNode {
+function copyNode(input: SessionMenuInput, locale: Locale): MenuTreeNode {
   const { session, onCopy } = input;
   const branch = session.branch;
   const urls = linkedPullRequestUrls(input.linkedWork?.items ?? []);
@@ -175,7 +175,7 @@ function copyNode(input: SessionMenuInput, locale: Locale = getLocale()): MenuTr
     testId: testIdOf(input, "copy"),
     children: [
       copy("copy-id", session.id, "Session ID"),
-      copy("copy-title", getSessionDisplayTitle(session, input.agentLabelOf), "Title"),
+      copy("copy-title", getSessionDisplayTitle(session, input.agentLabelOf, locale), "Title"),
       separator("copy-work"),
       ...(branch
         ? [
@@ -218,7 +218,7 @@ function copyNode(input: SessionMenuInput, locale: Locale = getLocale()): MenuTr
  * host can derive them. Same setup copies only the setup, so it sits apart from the two that carry
  * the conversation.
  */
-function deriveNode(input: SessionMenuInput, locale: Locale = getLocale()): MenuTreeNode {
+function deriveNode(input: SessionMenuInput, locale: Locale): MenuTreeNode {
   const { session, onContinue, onFork, onSameSetup } = input;
   const offered = isUserControllableSession(session) && session.archived_at === null;
   return {
@@ -246,7 +246,7 @@ function deriveNode(input: SessionMenuInput, locale: Locale = getLocale()): Menu
 }
 
 /** Move ▸ — where the session lives: folder, thread, profile and manual order. */
-function moveNode(input: SessionMenuInput, locale: Locale = getLocale()): MenuTreeNode {
+function moveNode(input: SessionMenuInput, locale: Locale): MenuTreeNode {
   const { session, actions, layout } = input;
   const busy = actions.pendingAction !== null;
   const { onMakeTopLevel } = actions;
@@ -308,7 +308,7 @@ function moveNode(input: SessionMenuInput, locale: Locale = getLocale()): MenuTr
 }
 
 /** Stop, Move to Later or Back from Later, and Archive or Unarchive, gated on the session's state. */
-function lifecycleNodes(input: SessionMenuInput, locale: Locale = getLocale()): MenuTreeNode[] {
+function lifecycleNodes(input: SessionMenuInput, locale: Locale): MenuTreeNode[] {
   const { session, actions } = input;
   const archived = session.archived_at !== null;
   const subagent = isSubagentSession(session);
@@ -345,7 +345,7 @@ function lifecycleNodes(input: SessionMenuInput, locale: Locale = getLocale()): 
  * Pin to top or Unpin. A subagent follows its parent and is never its own row, so it has neither;
  * Unpin stays on an archived or parked session, whose pin waits for its return.
  */
-function pinNodes(input: SessionMenuInput, locale: Locale = getLocale()): MenuTreeNode[] {
+function pinNodes(input: SessionMenuInput, locale: Locale): MenuTreeNode[] {
   const { session, actions } = input;
   const { onPin, onUnpin } = actions;
   if (isSubagentSession(session)) return [];
@@ -363,7 +363,7 @@ function pinNodes(input: SessionMenuInput, locale: Locale = getLocale()): MenuTr
 function movedMenuTree(
   input: SessionMenuInput,
   moved: SessionMenuMoved,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MenuTreeNode[] {
   const { session, actions, onFork } = input;
   const reason = m.session_list_this_session_moved_to_target_name(

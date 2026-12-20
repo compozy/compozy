@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The selection's menu: the session menu's tree minus the verbs that mean something for one
@@ -37,11 +37,7 @@ const TEST_SUFFIX: Partial<Record<SessionBatchMenuActionId, string>> = {
   delete: "delete-item",
 };
 
-function folderGroup(
-  menu: SessionBulkFolderMenu,
-  testId: string,
-  locale: Locale = getLocale()
-): MenuTreeNode {
+function folderGroup(menu: SessionBulkFolderMenu, testId: string, locale: Locale): MenuTreeNode {
   const move = `${testId}-move`;
   if (menu.blockedReason !== null) {
     return {
@@ -108,7 +104,7 @@ export function selectionMenuTree(
   verbs: SessionSelectionVerbs,
   testId: string,
   host: MenuTreeHost,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MenuTreeNode[] {
   const { disabled } = verbs;
   // Verbs that reach subagent rows name both kinds; session-only verbs keep "{N} sessions".

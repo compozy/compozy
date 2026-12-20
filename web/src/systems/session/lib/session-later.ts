@@ -137,7 +137,7 @@ export function sessionIsInLater(session: Pick<SessionPayload, "later">): boolea
 }
 
 /** "2 messages waiting". */
-export function laterPendingLabel(count: number, locale: Locale = getLocale()): string {
+export function laterPendingLabel(count: number, locale: Locale): string {
   return m.session_list_count_detail1_waiting(
     {
       count,
@@ -154,7 +154,7 @@ export function laterPendingLabel(count: number, locale: Locale = getLocale()): 
 export function sessionLaterSpoken(
   details: SessionLaterDetails | null,
   formatDate: (iso: string) => string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (details === null) return null;
   return [
@@ -171,7 +171,7 @@ export function sessionLaterSpoken(
 }
 
 /** Why the Reason field cannot be sent, or `null`; counts the Markdown source. */
-export function laterReasonError(reason: string, locale: Locale = getLocale()): string | null {
+export function laterReasonError(reason: string, locale: Locale): string | null {
   return Array.from(reason.trim()).length > SESSION_LATER_REASON_MAX
     ? m.session_list_use_value_characters_or_fewer({ value: SESSION_LATER_REASON_MAX }, { locale })
     : null;
@@ -185,7 +185,7 @@ export function laterReasonError(reason: string, locale: Locale = getLocale()): 
 export function laterReturnAtFromDate(
   value: Date | null,
   now: number = Date.now(),
-  locale: Locale = getLocale()
+  locale: Locale
 ): { returnAt: string | null; error: string | null } {
   if (value === null) return { returnAt: null, error: null };
   if (!Number.isFinite(value.getTime()))
@@ -218,9 +218,7 @@ export function laterInThreeHours(now: number): Date {
 }
 
 /** One-click return dates beside the calendar, resolved when picked. */
-export function laterReturnPresets(
-  locale: Locale = getLocale()
-): { label: string; value: () => Date }[] {
+export function laterReturnPresets(locale: Locale): { label: string; value: () => Date }[] {
   return [
     {
       label: m.session_list_in_3_hours({}, { locale }),
@@ -256,7 +254,7 @@ const RETURN_FORMATTER = {
 };
 
 /** The return date in a dense row: "Nov 3, 09:00"; the hover title carries the full date. */
-export function formatLaterReturn(iso: string): string {
+export function formatLaterReturn(iso: string, locale: Locale = getLocale()): string {
   const time = Date.parse(iso);
-  return Number.isFinite(time) ? RETURN_FORMATTER[getLocale()].format(new Date(time)) : "—";
+  return Number.isFinite(time) ? RETURN_FORMATTER[locale].format(new Date(time)) : "—";
 }

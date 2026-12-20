@@ -108,6 +108,7 @@
     "session_inspector_turn": "Turno",
     "session_inspector_turn_cost": "Custo do turno",
     "session_inspector_turns": "Turnos",
+    "session_inspector_unavailable": "indisponível",
     "session_inspector_turn_usage_unavailable": "Uso do turno indisponível",
     "session_inspector_show_earlier_turns": "Mostrar turnos anteriores",
     "session_inspector_no_turns_yet": "Nenhum turno ainda",

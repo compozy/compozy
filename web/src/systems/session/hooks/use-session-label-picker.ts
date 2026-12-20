@@ -350,7 +350,10 @@ export function useSessionLabelPicker({
       }
       setApplyFailure({
         message: m.session_actions_name_was_created_but_could_not_be_applied(
-          { name: result.createdLabel.name, detail1: getSessionDisplayTitle(first) },
+          {
+            name: result.createdLabel.name,
+            detail1: getSessionDisplayTitle(first, undefined, locale),
+          },
           { locale }
         ),
         retryCatalogRevision: result.newCatalogRevision ?? undefined,

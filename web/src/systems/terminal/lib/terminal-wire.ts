@@ -60,7 +60,7 @@ const encoder = new TextEncoder();
 /** Decodes one server frame. Throws rather than guessing at a malformed one. */
 export function decodeTerminalServerFrame(
   raw: ArrayBuffer | Uint8Array,
-  locale: Locale = getLocale()
+  locale: Locale
 ): TerminalServerFrame {
   const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
   if (bytes.byteLength === 0) {
@@ -86,7 +86,7 @@ export function decodeTerminalServerFrame(
   return { op, payload: parseControlPayload(bytes.subarray(1), locale) };
 }
 
-function parseControlPayload(bytes: Uint8Array, locale: Locale = getLocale()): unknown {
+function parseControlPayload(bytes: Uint8Array, locale: Locale): unknown {
   try {
     return JSON.parse(decoder.decode(bytes)) as unknown;
   } catch {
@@ -174,8 +174,8 @@ export function encodeTerminalServerOutputFrame(
 }
 
 /** Renders trusted REDACTED_INPUT metadata. PTY output never calls this boundary. */
-export function renderTerminalRedactedInput(characters: number): string {
-  return terminalRedactedInputCopy(characters);
+export function renderTerminalRedactedInput(characters: number, locale: Locale): string {
+  return terminalRedactedInputCopy(characters, locale);
 }
 
 function prefix(op: number, payload: Uint8Array): TerminalFrameBytes {

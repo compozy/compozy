@@ -35,11 +35,12 @@ export function SessionLabelRemoteCreateDialog({
   request,
   isPending,
   error,
-  confirmLabel = m.session_labels_create_and_move(),
+  confirmLabel: providedConfirmLabel,
   onConfirm,
   onCancel,
 }: SessionLabelRemoteCreateDialogProps) {
   const locale = useLocale();
+  const confirmLabel = providedConfirmLabel ?? m.session_labels_create_and_move({}, { locale });
 
   if (!request) return null;
   return (

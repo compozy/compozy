@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
@@ -95,7 +95,11 @@ function Notice({ children, testId }: { children: React.ReactNode; testId: strin
   );
 }
 
-function footerText(state: FilesFindState, line?: number, locale = getLocale()): string | null {
+function footerText(
+  state: FilesFindState,
+  line: number | undefined,
+  locale: Locale
+): string | null {
   const parts: string[] = [];
   if (state.kind === "results") {
     const indexed =

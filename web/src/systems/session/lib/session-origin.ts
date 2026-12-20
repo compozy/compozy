@@ -83,10 +83,7 @@ export function subagentParentSessionId(session: SessionPayload): string | null 
 }
 
 /** Inspector Origin row: `continue · from claude` / `fork · through msg_…` / `fork`. */
-export function sessionOriginLedgerValue(
-  session: SessionPayload,
-  locale: Locale = getLocale()
-): string | null {
+export function sessionOriginLedgerValue(session: SessionPayload, locale: Locale): string | null {
   const kind = sessionOriginKind(session);
   if (kind === "continue") {
     const agent = session.lineage?.origin_agent_name?.trim();
@@ -110,10 +107,7 @@ export interface SessionSeedView {
 }
 
 /** Inspector Seed line from the child's read model; the client never infers it. */
-export function sessionSeedView(
-  session: SessionPayload,
-  locale: Locale = getLocale()
-): SessionSeedView | null {
+export function sessionSeedView(session: SessionPayload, locale: Locale): SessionSeedView | null {
   const derivation = session.derivation;
   if (!derivation || sessionOriginKind(session) === null) return null;
   if (derivation.seed !== "native_fork") {

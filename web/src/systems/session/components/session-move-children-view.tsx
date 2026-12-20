@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import type { MoveChild } from "@/systems/session/lib/session-move-view";
 
-function childAction(child: MoveChild, locale: Locale = getLocale()) {
+function childAction(child: MoveChild, locale: Locale) {
   switch (child.kind) {
     case "side":
       return m.session_moves_close_side_chat({}, { locale });

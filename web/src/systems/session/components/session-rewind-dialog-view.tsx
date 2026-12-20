@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -81,7 +81,7 @@ function deriveRewindDialogViewState(
     recoveringCheckout: boolean;
     error: SessionRewindErrorState | null;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const attemptLocked = error?.attemptLocked === true;
   const busy = submitting || recoveringCheckout;
@@ -111,7 +111,7 @@ function deriveRewindDialogViewState(
     truncatedBlocked && preview
       ? m.session_dialogs_load_all_value_files_before_restoring_files(
           {
-            value: preview.totalFilesToRestore.toLocaleString(getLocale()),
+            value: preview.totalFilesToRestore.toLocaleString(locale),
           },
           { locale }
         )

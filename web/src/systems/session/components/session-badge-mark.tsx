@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
@@ -58,7 +58,7 @@ function descendantOverlay(
   ownState: StateGlyphState,
   descendantsRunning: boolean,
   descendantsEscalation: SessionDescendantsEscalation | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): DescendantOverlay {
   const own = ESCALATION_STATES.has(ownState);
   if (descendantsEscalation === "attention" && ownState !== "attention") {

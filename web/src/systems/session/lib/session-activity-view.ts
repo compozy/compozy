@@ -38,7 +38,7 @@ export function describeTotalWork(
   return m.transcript_status_total_work_duration_across_turns_turn_suffix(
     {
       duration: formatWorkingElapsed(0, duration),
-      turns: turns.toLocaleString(getLocale()),
+      turns: turns.toLocaleString(locale),
       suffix: turns === 1 ? "" : "s",
     },
     { locale }
@@ -49,7 +49,7 @@ export function describeTotalWork(
 export function describeActivityStatus(
   status: SessionWorkingStatus,
   lastTurn: SessionLastTurn | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | undefined {
   switch (status.kind) {
     case "working":
@@ -103,7 +103,7 @@ export interface SessionActivityInput {
 
 export function deriveSessionActivityView(
   input: SessionActivityInput,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionActivityView {
   const { status, queued, goal, stopped } = input;
   return {

@@ -49,10 +49,10 @@ export interface SessionInheritedView {
 
 type SessionDerivation = NonNullable<SessionPayload["derivation"]>;
 
-function messages(count: number, locale: Locale = getLocale()): string {
+function messages(count: number, locale: Locale): string {
   return count === 1
     ? m.transcript_status_1_message({}, { locale })
-    : m.transcript_status_value_messages({ value: count.toLocaleString(getLocale()) }, { locale });
+    : m.transcript_status_value_messages({ value: count.toLocaleString(locale) }, { locale });
 }
 
 function nonNegative(value: number | null | undefined): number | null {
@@ -63,7 +63,7 @@ function isNativeClone(derivation: SessionDerivation): boolean {
   return derivation.seed === "native_fork" && derivation.native_state !== "failed";
 }
 
-function agentLine(derivation: SessionDerivation, locale: Locale = getLocale()): string | null {
+function agentLine(derivation: SessionDerivation, locale: Locale): string | null {
   if (isNativeClone(derivation))
     return m.transcript_status_the_agent_continues_from_its_own_copy_of({}, { locale });
   const received = nonNegative(derivation.replay_message_count);
@@ -73,7 +73,7 @@ function agentLine(derivation: SessionDerivation, locale: Locale = getLocale()):
   if (received < total) {
     return m.transcript_status_the_agent_gets_the_last_value_of_detail1(
       {
-        value: received.toLocaleString(getLocale()),
+        value: received.toLocaleString(locale),
         detail1: messages(total, locale),
       },
       { locale }
@@ -87,11 +87,11 @@ function agentLine(derivation: SessionDerivation, locale: Locale = getLocale()):
       );
 }
 
-function items(count: number, locale: Locale = getLocale()): string {
+function items(count: number, locale: Locale): string {
   return count === 1
     ? m.transcript_status_1_earlier_item_was({}, { locale })
     : m.transcript_status_value_earlier_items_were(
-        { value: count.toLocaleString(getLocale()) },
+        { value: count.toLocaleString(locale) },
         { locale }
       );
 }
@@ -106,7 +106,7 @@ function movedInheritedView(
   session: SessionPayload,
   derivation: SessionDerivation,
   workspaceId: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionInheritedView | null {
   const count = nonNegative(derivation.inherited_message_count);
   const omitted = nonNegative(derivation.copy_omitted_count) ?? 0;

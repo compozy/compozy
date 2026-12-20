@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffectEvent, useLayoutEffect } from "react";
@@ -98,7 +98,7 @@ function boardLabelColumnFrameClassName(collapsed: boolean, hoverPlan: BoardLabe
 function formatPartialLoadMessage(
   failedFirstSources: readonly { name: string }[],
   failedMoreSources: readonly { name: string }[],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (failedMoreSources.length > 0 && failedFirstSources.length === 0) {
     return m.session_board_couldnt_load_more_from_value(

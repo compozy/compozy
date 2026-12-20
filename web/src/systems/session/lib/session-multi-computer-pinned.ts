@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -274,7 +274,7 @@ export function aggregatePinnedEntries(
     deniedBySpec: readonly boolean[];
     hasLabelFilters?: boolean;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { specs, slots, queries, queryClient, sort, deniedBySpec, hasLabelFilters = false } = input;
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();

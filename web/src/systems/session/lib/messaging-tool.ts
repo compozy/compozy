@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { UIMessage } from "../types";
 import { SESSION_PROMPT_TOOL_NAME, sessionPromptMessageText } from "./session-message-payload";
@@ -47,10 +47,7 @@ function messagingOutput(result: UIMessage["toolResult"]): Record<string, unknow
   return {};
 }
 
-function promptState(
-  prompt: Record<string, unknown>,
-  locale: Locale = getLocale()
-): string | undefined {
+function promptState(prompt: Record<string, unknown>, locale: Locale): string | undefined {
   if (prompt.delivery === "held")
     return prompt.held_reason === "instance_archived"
       ? m.session_status_held_agent_archived({}, { locale })
@@ -66,10 +63,7 @@ function promptState(
   return undefined;
 }
 
-function subagentState(
-  output: Record<string, unknown>,
-  locale: Locale = getLocale()
-): string | undefined {
+function subagentState(output: Record<string, unknown>, locale: Locale): string | undefined {
   if (
     output.child_activity === "working" &&
     ["completed", "failed", "canceled", "interrupted"].includes(String(output.status))
@@ -105,7 +99,7 @@ function subagentState(
 /** Fallback rows only. The timeline removes calls already owned by a sent or subagent card. */
 export function messagingToolSummary(
   message: UIMessage,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MessagingToolSummary | null {
   const name = resolveRegisteredToolName(message.toolName ?? "");
   if (name !== SESSION_PROMPT_TOOL_NAME && name !== DELEGATE && name !== STATUS && name !== CANCEL)

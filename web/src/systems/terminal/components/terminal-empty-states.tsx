@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Moon, RotateCcw, TerminalSquare } from "@compozy/ui/icons";
@@ -68,7 +68,7 @@ function terminalHistoryActions(
     onOpenTerminal,
     onViewJournal,
   }: Pick<TerminalExpiredStateProps, "onOpenTerminal" | "onViewJournal">,
-  locale = getLocale()
+  locale: Locale
 ): ReactNode | undefined {
   if (!onOpenTerminal && !onViewJournal) return undefined;
   return (

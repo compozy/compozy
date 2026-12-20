@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
@@ -7,9 +7,9 @@ import { SettingRow } from "@/systems/settings/components/setting-row";
 
 import type { VoiceLocalModel } from "../adapters/session-voice-api";
 
-function megabytes(bytes: number, locale: Locale = getLocale()): string {
+function megabytes(bytes: number, locale: Locale): string {
   return m.composer_value_mb(
-    { value: Math.round(bytes / 1_000_000).toLocaleString(getLocale()) },
+    { value: Math.round(bytes / 1_000_000).toLocaleString(locale) },
     { locale }
   );
 }

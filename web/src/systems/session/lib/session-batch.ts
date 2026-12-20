@@ -28,7 +28,7 @@ export type SessionBatchAction =
 
 export function batchActionLabel(
   action: "stop" | "archive" | "unarchive" | "delete",
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   if (action === "stop") return m.session_list_stop_verb({}, { locale });
   if (action === "archive") return m.session_list_archive_verb({}, { locale });
@@ -37,10 +37,7 @@ export function batchActionLabel(
 }
 
 /** The per-session failure line when the daemon's error carries no text. */
-export function sessionBatchFailureMessage(
-  action: SessionBatchAction,
-  locale: Locale = getLocale()
-): string {
+export function sessionBatchFailureMessage(action: SessionBatchAction, locale: Locale): string {
   if (action === "mark-seen") return m.session_list_failed_to_mark_session_as_seen({}, { locale });
   if (action === "make-top-level")
     return m.session_list_failed_to_make_session_top_level({}, { locale });

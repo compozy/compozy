@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -48,7 +48,7 @@ export interface SessionCheckpointPickerDialogViewProps {
   onSelect: (checkpoint: SessionCheckpointItem) => void;
 }
 
-function formatAttachmentLabel(attachmentCount: number, locale: Locale = getLocale()): string {
+function formatAttachmentLabel(attachmentCount: number, locale: Locale): string {
   if (attachmentCount === 1) return m.session_dialogs_1_attachment({}, { locale });
   if (attachmentCount > 1)
     return m.session_dialogs_attachment_count_attachments(

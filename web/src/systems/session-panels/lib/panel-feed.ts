@@ -66,13 +66,13 @@ function timeMs(iso: string | undefined): number | null {
 }
 
 /** "Today", "Yesterday", or a short month and day, in the operator's time zone. */
-export function feedDayLabel(ms: number, nowMs: number, locale: Locale = getLocale()): string {
+export function feedDayLabel(ms: number, nowMs: number, locale: Locale): string {
   if (localDayKey(ms) === localDayKey(nowMs)) return m.panels_today({}, { locale });
   const yesterday = new Date(nowMs);
   yesterday.setDate(yesterday.getDate() - 1);
   if (localDayKey(ms) === localDayKey(yesterday.getTime()))
     return m.panels_yesterday({}, { locale });
-  return new Date(ms).toLocaleDateString(getLocale(), { month: "short", day: "numeric" });
+  return new Date(ms).toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
 /** The index of the first item at or after `unreadFrom`, or -1. */

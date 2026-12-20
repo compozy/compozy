@@ -32,11 +32,13 @@ export function SessionResumeFailure({
   isRetrying,
   onRetry,
   onDismiss,
-  title = m.transcript_couldnt_reconnect_to_this_session(),
-  retryLabel = m.transcript_try_again(),
+  title: providedTitle,
+  retryLabel: providedRetryLabel,
   showDismiss = true,
 }: SessionResumeFailureProps) {
   const locale = useLocale();
+  const title = providedTitle ?? m.transcript_couldnt_reconnect_to_this_session({}, { locale });
+  const retryLabel = providedRetryLabel ?? m.transcript_try_again({}, { locale });
 
   const normalizedMissingProvider = missingProvider?.trim() ?? "";
   const normalizedAgentName = agentName?.trim() ?? "";

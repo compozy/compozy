@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import { workspaceSelectorOrAll, type DataScope, type WorkspacePayload } from "@/systems/workspace";
@@ -210,36 +211,39 @@ export function resolveBoardGroupingLabelConfig(input: {
   return { singleFacetLabelParams, multiProfileLabel };
 }
 
-export function assembleSessionsBoardView(input: {
-  scope: DataScope | null;
-  params: ProfileScopeParams;
-  orderComputers: unknown;
-  breadth: ReturnType<typeof boardBreadth>;
-  effectiveGroupBy: SessionListGroupBy;
-  grouped: boolean;
-  banded: boolean;
-  togetherGrouped: boolean;
-  labelCanvasOwned: boolean;
-  singleGroupingActive: boolean;
-  emptyRemoteMatch: boolean;
-  targetComputerId: ComputerId;
-  targetWorkspaces: readonly WorkspacePayload[];
-  multi: ReturnType<typeof useSessionsBoardComputers>;
-  columns: SessionsBoardColumnView[];
-  singleGate: BoardLabelStatusGate;
-  activeGate: BoardLabelStatusGate;
-  arrangedGroups: readonly SessionListGroupSpec[];
-  arrangedLoadError: { retry: () => void } | undefined;
-  groupingLoading: boolean;
-  groupingError: { retry?: () => void } | undefined;
-  folds: { isCollapsed: (key: string) => boolean; toggle: (key: string) => void };
-  archive: SessionsBoardPage;
-  later: SessionsBoardPage;
-  shared: SessionListFilters;
-  labelReadBaseFilters: SessionListFilters;
-  sort: SessionListSort;
-  labelView?: SessionLabelViewState;
-}): SessionsBoardView {
+export function assembleSessionsBoardView(
+  input: {
+    scope: DataScope | null;
+    params: ProfileScopeParams;
+    orderComputers: unknown;
+    breadth: ReturnType<typeof boardBreadth>;
+    effectiveGroupBy: SessionListGroupBy;
+    grouped: boolean;
+    banded: boolean;
+    togetherGrouped: boolean;
+    labelCanvasOwned: boolean;
+    singleGroupingActive: boolean;
+    emptyRemoteMatch: boolean;
+    targetComputerId: ComputerId;
+    targetWorkspaces: readonly WorkspacePayload[];
+    multi: ReturnType<typeof useSessionsBoardComputers>;
+    columns: SessionsBoardColumnView[];
+    singleGate: BoardLabelStatusGate;
+    activeGate: BoardLabelStatusGate;
+    arrangedGroups: readonly SessionListGroupSpec[];
+    arrangedLoadError: { retry: () => void } | undefined;
+    groupingLoading: boolean;
+    groupingError: { retry?: () => void } | undefined;
+    folds: { isCollapsed: (key: string) => boolean; toggle: (key: string) => void };
+    archive: SessionsBoardPage;
+    later: SessionsBoardPage;
+    shared: SessionListFilters;
+    labelReadBaseFilters: SessionListFilters;
+    sort: SessionListSort;
+    labelView?: SessionLabelViewState;
+  },
+  locale: Locale
+): SessionsBoardView {
   const {
     scope,
     params,
@@ -273,14 +277,17 @@ export function assembleSessionsBoardView(input: {
 
   return {
     ...boardHeaderScope(scope, multi.scopedRemoteSource),
-    columns: resolveBoardColumns({
-      grouped,
-      banded,
-      labelCanvasOwned,
-      multi,
-      singleColumns: columns,
-      singleGate,
-    }),
+    columns: resolveBoardColumns(
+      {
+        grouped,
+        banded,
+        labelCanvasOwned,
+        multi,
+        singleColumns: columns,
+        singleGate,
+      },
+      locale
+    ),
     lanes: resolveBoardLanes({
       banded,
       togetherGrouped,

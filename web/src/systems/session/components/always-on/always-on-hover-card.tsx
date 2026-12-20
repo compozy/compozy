@@ -1,11 +1,11 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Pause, Play } from "@compozy/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  AGENT_AVATAR_STATE_LABEL,
+  agentAvatarStateLabels,
   Button,
   Eyebrow,
   HoverCardContent,
@@ -147,7 +147,7 @@ function NextWake({ instance }: { instance: AgentInstancePayload }) {
   );
 }
 
-function doingLine(instance: AgentInstancePayload, locale: Locale = getLocale()) {
+function doingLine(instance: AgentInstancePayload, locale: Locale) {
   return agentPauseCopy(instance, locale) || instance.now.trim() || null;
 }
 
@@ -229,7 +229,7 @@ export function AlwaysOnHoverCardContent({
         </div>
         {state === "unknown" ? null : (
           <Pill size="sm" tone={STATE_TONE[state] ?? "neutral"}>
-            {AGENT_AVATAR_STATE_LABEL[state]}
+            {agentAvatarStateLabels(locale)[state]}
           </Pill>
         )}
       </div>

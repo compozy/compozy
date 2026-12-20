@@ -47,7 +47,7 @@ type SessionPermissionDecisionEnqueue = EnqueueObject<
   SessionPermissionDecisionEventPayloadMap
 >;
 
-export function createSessionPermissionDecisionLogic(locale: Locale = getLocale()) {
+export function createSessionPermissionDecisionLogic() {
   return createStoreLogic<
     SessionPermissionDecisionState,
     SessionPermissionDecisionEventPayloadMap,
@@ -58,7 +58,7 @@ export function createSessionPermissionDecisionLogic(locale: Locale = getLocale(
       decisionSubmitted: (context, event, enqueue) => {
         if (context.permissionKey === event.permissionKey && context.phase !== "idle") return;
         const requestId = context.requestId + 1;
-        enqueueDecision(enqueue, event, requestId, locale);
+        enqueueDecision(enqueue, event, requestId);
         return {
           decision: event.decision,
           phase: "submitting",
@@ -78,7 +78,7 @@ export function createSessionPermissionDecisionLogic(locale: Locale = getLocale(
         enqueue.effect(() => {
           console.error("Failed to submit permission decision", event.error);
           notifyUser({
-            message: permissionDecisionFailureMessage(event.error, locale),
+            message: permissionDecisionFailureMessage(event.error, getLocale()),
             tone: "error",
           });
         });
@@ -88,7 +88,7 @@ export function createSessionPermissionDecisionLogic(locale: Locale = getLocale(
   });
 }
 
-function permissionDecisionFailureMessage(error: Error, locale: Locale = getLocale()): string {
+function permissionDecisionFailureMessage(error: Error, locale: Locale): string {
   const terminal = terminalPermissionFailure(error);
   if (terminal === "expired")
     return m.session_actions_this_permission_request_expired_the_action_was_not({}, { locale });
@@ -112,8 +112,7 @@ function terminalPermissionFailure(error: Error): "expired" | "canceled" | null 
 function enqueueDecision(
   enqueue: SessionPermissionDecisionEnqueue,
   event: SessionPermissionDecisionEventPayloadMap["decisionSubmitted"],
-  requestId: number,
-  locale: Locale = getLocale()
+  requestId: number
 ) {
   enqueue.effect(async ({ trigger }) => {
     try {
@@ -121,14 +120,14 @@ function enqueueDecision(
       trigger.decisionResolved({ requestId });
     } catch (error) {
       trigger.decisionFailed({
-        error: normalizePermissionError(error, locale),
+        error: normalizePermissionError(error, getLocale()),
         requestId,
       });
     }
   });
 }
 
-function normalizePermissionError(error: unknown, locale: Locale = getLocale()): Error {
+function normalizePermissionError(error: unknown, locale: Locale): Error {
   return error instanceof Error
     ? error
     : new Error(m.session_actions_failed_to_submit_permission_decision({}, { locale }));

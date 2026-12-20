@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow, Pill } from "@compozy/ui";
@@ -16,7 +16,7 @@ export interface BrowserNeedsYouCardProps {
   onResolve: (outcome: "completed" | "canceled") => void;
   onAcknowledge?: () => void;
 }
-const statesForLocale = (locale = getLocale()): Record<string, string> => ({
+const statesForLocale = (locale: Locale): Record<string, string> => ({
   completed: m.browser_sign_in_resolved({}, { locale }),
   canceled: m.browser_sign_in_canceled({}, { locale }),
   timed_out: m.browser_request_expired({}, { locale }),

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_labels";
 import { useLocale } from "@compozy/i18n/react";
 import { Fragment, useState } from "react";
@@ -315,7 +315,7 @@ function buildValueFilterChips(
   facets: readonly SharedLabelFacet[],
   operator: "is" | "is_not",
   onChange: (next: SessionLabelViewState) => void,
-  locale: Locale = getLocale()
+  locale: Locale
 ): LabelChipDescriptor[] {
   const sourceRefs = operator === "is" ? view.include : view.exclude;
   const grouped = new Map<

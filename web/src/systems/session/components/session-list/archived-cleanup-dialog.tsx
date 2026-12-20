@@ -166,7 +166,7 @@ function CleanupForm({
           aria-labelledby="archived-cleanup-range-label"
           className="flex-wrap"
           data-testid="archived-cleanup-range"
-          items={CLEANUP_RANGE_ITEMS.map(item => ({
+          items={CLEANUP_RANGE_ITEMS(locale).map(item => ({
             ...item,
             disabled: locked,
             testId: `archived-cleanup-range-${item.value}`,
@@ -182,7 +182,7 @@ function CleanupForm({
             defaultTime={[0, 0]}
             disabled={locked}
             formatValue={day =>
-              m.session_sidebar_before_value({ value: formatCleanupDay(day) }, { locale })
+              m.session_sidebar_before_value({ value: formatCleanupDay(day, locale) }, { locale })
             }
             id="archived-cleanup-before"
             onValueChange={before => update({ before: before && cleanupDay(before) })}
@@ -332,7 +332,8 @@ function PartialOutcome({
           total: plural(
             phase.total,
             m.session_sidebar_session({}, { locale }),
-            m.session_sidebar_sessions_2({}, { locale })
+            m.session_sidebar_sessions_2({}, { locale }),
+            locale
           ),
           threads:
             failed === 1

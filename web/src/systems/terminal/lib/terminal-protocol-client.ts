@@ -19,7 +19,8 @@ import type {
   TerminalStreamStatus,
 } from "./terminal-protocol-contract";
 import type { TerminalSignal } from "../types";
-import { decodeTerminalServerFrame, TERMINAL_SERVER_OP } from "./terminal-wire";
+import { readTerminalFrame, terminalAttachTimeout } from "./terminal-frame-errors";
+import { TERMINAL_SERVER_OP } from "./terminal-wire";
 import { TerminalCommandSender } from "./terminal-command-sender";
 import { terminalStreamFatalCode } from "./terminal-stream-fatal";
 import {
@@ -309,25 +310,10 @@ export class TerminalProtocolClient {
   }
 
   private handleMessage(event: MessageEvent<unknown>): void {
-    const data = event.data;
-    if (!(data instanceof ArrayBuffer) && !(data instanceof Uint8Array)) {
-      this.reportClientError(
-        new Error(
-          m.terminal_the_terminal_stream_sent_a_non_binary_frame({}, { locale: getLocale() })
-        ),
-        m.terminal_the_terminal_stream_sent_a_non_binary_frame({}, { locale: getLocale() })
-      );
-      this.reconnectFromCommitted();
-      return;
-    }
-    let frame;
-    try {
-      frame = decodeTerminalServerFrame(data, getLocale());
-    } catch (cause) {
-      this.reportClientError(
-        cause,
-        m.terminal_the_terminal_stream_sent_a_frame_this_client({}, { locale: getLocale() })
-      );
+    const frame = readTerminalFrame(event.data, getLocale(), (cause, message) =>
+      this.reportClientError(cause, message)
+    );
+    if (!frame) {
       this.reconnectFromCommitted();
       return;
     }
@@ -495,15 +481,7 @@ export class TerminalProtocolClient {
       return;
     }
     this.options.handlers?.onStreamError?.({
-      error: {
-        code: "attach_timeout",
-        message: m.terminal_the_terminal_did_not_connect_after_value_attempts(
-          {
-            value: TERMINAL_MAX_STALLED_ATTACHES,
-          },
-          { locale: getLocale() }
-        ),
-      },
+      error: terminalAttachTimeout(TERMINAL_MAX_STALLED_ATTACHES, getLocale()),
     });
     this.setStatus("closed");
   }

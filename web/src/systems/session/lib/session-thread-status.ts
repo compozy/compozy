@@ -202,7 +202,7 @@ function sessionStopAttribution(
   facts: SessionStopFacts,
   noWorkMs: number | null,
   recordedCause: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionStopAttribution | null {
   const stoppedState = facts.state === "stopped" || facts.state === "stopping";
   // The transcript can name the stop before the resource catches up. An active

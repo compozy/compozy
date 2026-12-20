@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,7 +26,7 @@ function blockingSessions(
   parentId: string,
   descendants: readonly SessionPayload[],
   agents: readonly SubagentPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const children = new Map<string, MoveChild>();
   for (const child of descendants) {

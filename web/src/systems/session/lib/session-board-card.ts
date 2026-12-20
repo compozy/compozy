@@ -57,7 +57,7 @@ export interface SessionBoardCardWaiting {
 
 function needsYouReason(
   session: SessionBoardPayload,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionBoardCardStatus | null {
   // The badge leads: a failure or a pending answer outranks the return, as the
   // daemon's badge order does. Only the plain needs-attention badge a return
@@ -72,7 +72,8 @@ function needsYouReason(
         ? { label: m.session_list_approval({}, { locale }), tone: "attn" }
         : { label: m.session_list_input({}, { locale }), tone: "attn" };
     case "needs-attention":
-      if (session.returned_from_later_at) return { label: getBackFromLaterReason(), tone: "attn" };
+      if (session.returned_from_later_at)
+        return { label: getBackFromLaterReason({}, { locale }), tone: "attn" };
       if (session.attention === ENDED_EARLY_ATTENTION)
         return { label: m.session_list_stopped_early({}, { locale }), tone: "attn" };
       return {
@@ -86,7 +87,7 @@ function needsYouReason(
 
 function pullRequestStatus(
   session: SessionBoardPayload,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionBoardCardStatus | null {
   return pullRequestPill(session.pull_request, session.pull_request_lookup, locale);
 }

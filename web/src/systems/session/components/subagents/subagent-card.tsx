@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
@@ -185,7 +185,7 @@ function cardTrigger(
     handleOpen: (event: MouseEvent<HTMLButtonElement>) => void;
     toggle: () => void;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (mode === "drill")
     return (
@@ -214,7 +214,7 @@ function cardTrigger(
   );
 }
 
-function subagentCardStatus(subagent: SubagentView, stale: boolean, locale: Locale = getLocale()) {
+function subagentCardStatus(subagent: SubagentView, stale: boolean, locale: Locale) {
   const display = subagentDisplay(subagent, { stale }, locale);
   const delegationSettled = !isSubagentLive(subagent.status);
   const activitySettled = delegationSettled && subagent.child_activity !== "working";

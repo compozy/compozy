@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
@@ -104,7 +104,7 @@ interface SessionThreadProps extends Omit<
 function inactivePlaceholder(
   sessionState: SessionState | undefined,
   startupFailed: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | undefined {
   if (sessionState === "starting") return m.web_chat_session_is_starting({}, { locale });
   if (startupFailed) return m.web_chat_session_failed_to_start({}, { locale });

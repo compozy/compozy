@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { ReadonlyThreadProvider, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import type { VirtualItem } from "@tanstack/react-virtual";
@@ -217,7 +217,7 @@ function ThreadMessageRows({
 // render nothing, so a transcript holding only those has said nothing yet.
 function hasNarrativeMessage(
   messages: ReturnType<typeof useSessionTranscriptThreadState>["messages"],
-  locale: Locale = getLocale()
+  locale: Locale
 ): boolean {
   return messages.some(
     message =>

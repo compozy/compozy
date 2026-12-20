@@ -101,7 +101,6 @@ import type {
   SessionWorkEntry,
 } from "./session-timeline-rows";
 export interface DeriveSessionRowsOptions {
-  locale?: Locale;
   activeTurnId?: string;
   /** Turns the operator stopped (Stop / Interrupt / cancel): open, "You stopped after". */
   interruptedTurnIds?: ReadonlySet<string>;
@@ -219,7 +218,7 @@ function deriveBaseRows(
   parts: readonly SessionTimelinePart[],
   { nested, boundaries, sentTools }: PartitionedParts,
   options: DeriveSessionRowsOptions,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   const usedWorkGroupIds = new Set<string>();
@@ -345,7 +344,7 @@ function deriveBaseRows(
 // is what the reader sees: markers, errors, decision asks and runtime warnings.
 // Goal metadata attributes every event in a Goal turn; it does not make an
 // otherwise hidden receipt visible. The message owns the Goal prompt header.
-function isProgressTick(part: SessionTimelineDataPart, locale: Locale = getLocale()): boolean {
+function isProgressTick(part: SessionTimelineDataPart, locale: Locale): boolean {
   if (part.name !== "data-compozy-event") return false;
   const data = part.data;
   if (!isAgentEventPayload(data)) return false;
@@ -401,7 +400,7 @@ export function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDat
 function activeTurnTail(
   parts: readonly SessionTimelinePart[],
   activeTurnId: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionTimelinePart | undefined {
   if (!activeTurnId) return undefined;
   for (let index = parts.length - 1; index >= 0; index -= 1) {
