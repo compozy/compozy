@@ -51,6 +51,10 @@ if [ "${#fmt_files[@]}" -gt 0 ]; then
     fail "oxfmt found unformatted files; run bunx oxfmt on them."
 fi
 if [ "${#lint_files[@]}" -gt 0 ]; then
+  if [ -f "packages/i18n/scripts/generate.ts" ]; then
+    bun packages/i18n/scripts/generate.ts --ensure ||
+      fail "failed to generate i18n messages before type-aware lint."
+  fi
   bunx --no-install oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern "${lint_files[@]}" ||
     fail "oxlint reported findings."
 fi
