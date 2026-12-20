@@ -152,6 +152,44 @@ func TestStreamHub(t *testing.T) {
 			t.Fatal("retained viewers")
 		}
 	})
+	t.Run("Should notify attached viewers when the agent turn or session ends", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		for _, mode := range []string{AttachRead, AttachOperate} {
+			owner, err := m.SetControl(ctx, agent, tab.TabID, ControlTake)
+			requireOK(t, err)
+			binding := AttachBinding{agent.ProfileID, agent.WorkspaceID, tab.TabID, mode}
+			ticket, err := m.MintAttachTicket(ctx, operator, binding)
+			requireOK(t, err)
+			window := wire.NewFrameWindow(nil)
+			stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, window)
+			requireOK(t, err)
+			_, err = window.Flush(time.Now())
+			requireOK(t, err)
+			if mode == AttachRead {
+				requireOK(t, m.TurnSettled(ctx, agent))
+			} else {
+				requireOK(t, m.SessionStopped(ctx, agent.ID))
+			}
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			var event struct {
+				Type string
+				ControlState
+			}
+			if len(messages) != 1 {
+				t.Fatalf("The %s viewer received %d messages after release.", mode, len(messages))
+			}
+			requireOK(t, json.Unmarshal(messages[0].Data, &event))
+			if event.Type != opControl || event.Owner != Unclaimed || event.Epoch != owner.Epoch+1 || event.Draining {
+				t.Fatalf("The %s viewer received the wrong control state: %+v", mode, event)
+			}
+			requireOK(t, stream.Close(ctx))
+		}
+	})
 	t.Run("Should cancel blocked input when the viewer disconnects", func(t *testing.T) {
 		t.Parallel()
 		tickets := NewAttachTickets()

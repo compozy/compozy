@@ -28,7 +28,8 @@ export async function renderFrame(
   jpeg: ArrayBuffer,
   signal: AbortSignal,
   viewport: BrowserViewport,
-  display?: BrowserDisplay
+  display?: BrowserDisplay,
+  zoom = 1
 ) {
   const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
   try {
@@ -36,7 +37,7 @@ export async function renderFrame(
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error("Canvas unavailable.");
     const box = display ? { width: display.cssWidth, height: display.cssHeight } : viewport;
-    const { width, height, frame } = browserCanvasSize(box, viewport, display?.dpr ?? 1);
+    const { width, height, frame } = browserCanvasSize(box, viewport, display?.dpr ?? 1, zoom);
     if (!width || !height) throw new Error("The browser viewport has no size.");
     // Commit CSS bounds and backing pixels in the same paint, after decode.
     if (canvas.width !== width) canvas.width = width;
@@ -168,7 +169,14 @@ export function useHeadlessBrowserSurface({
     onFrame: async (jpeg, signal, next) => {
       const el = canvas.current;
       if (!el || redacted || signal.aborted) return;
-      const result = await renderFrame(el, jpeg, signal, next ?? tab.viewport, display);
+      const result = await renderFrame(
+        el,
+        jpeg,
+        signal,
+        next ?? tab.viewport,
+        display,
+        tab.zoom || 1
+      );
       if (result && !signal.aborted) {
         setPainted(old =>
           old?.signal === signal && old.viewport === result ? old : { viewport: result, signal }

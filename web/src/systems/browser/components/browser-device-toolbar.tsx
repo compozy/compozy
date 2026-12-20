@@ -86,21 +86,24 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
     onResize,
   ]);
   const scale = viewportScale(box, width, height);
-  // A zoomed Fill viewport reports page CSS pixels. Never measure that preview as the pane.
-  const fill = size.mode === "fill";
+  // The previous canvas can be wider than the new pane. Keep it out of grid track sizing.
+  const preview =
+    size.mode === "fill"
+      ? { width: box.width || "100%", height: box.height || "100%" }
+      : { width: width * scale, height: height * scale };
   return (
     <>
       {open && <DeviceControls dimensions={dimensions} readOnly={readOnly} onClose={onClose} />}
       <div
         ref={measure}
         className={cn(
-          "grid min-h-0 min-w-0 flex-1 place-items-center overflow-auto bg-sunken",
-          open && "p-8"
+          "grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-1 place-items-center bg-sunken",
+          open ? "overflow-auto p-8" : "overflow-hidden"
         )}
       >
         <div
-          className={cn("relative bg-canvas", fill && "size-full", open && "shadow-card")}
-          style={fill ? undefined : { width: width * scale, height: height * scale }}
+          className={cn("relative min-h-0 min-w-0 bg-canvas", open && "shadow-card")}
+          style={preview}
         >
           <div className="relative size-full origin-top-left overflow-hidden">{children}</div>
           {open && (

@@ -50,6 +50,13 @@ func NewSessionControl(driver TakeoverDriver) *SessionControl {
 }
 
 func (c *SessionControl) Refs() *RefRegistry { return c.refs }
+
+func (c *SessionControl) setOnTransfer(notify func(context.Context, uint64)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onTransfer = notify
+}
+
 func (c *SessionControl) Observe() ControlState {
 	c.mu.Lock()
 	defer c.mu.Unlock()

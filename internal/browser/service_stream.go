@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -47,6 +48,7 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	}
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
+	t.control.setOnTransfer(t.controlTransferred)
 	control, err := t.hub.controlMessage()
 	if err == nil {
 		err = window.Control(control)
@@ -57,16 +59,25 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	if err == nil {
 		err = t.replayMedia(viewer)
 	}
+	if err == nil && t.media.life != nil && t.media.life.Err() != nil {
+		err = missingTab()
+	}
 	if err != nil {
 		return nil, errors.Join(err, viewer.Disconnect(ctx))
 	}
 	if viewer.mode == AttachOperate {
-		t.control.mu.Lock()
-		t.control.onTransfer = t.resumeFill
-		t.control.mu.Unlock()
 		s.startCursor(ctx)
 	}
 	return s, nil
+}
+
+// Automatic releases have no input handler to notify the viewers. Publish
+// the owner before Fill waits for any outstanding screenshot.
+func (t *liveTab) controlTransferred(ctx context.Context, epoch uint64) {
+	if err := t.hub.BroadcastControl(); err != nil {
+		slog.WarnContext(ctx, "Cannot send the browser control change.", fieldTabID, t.id, "error", err)
+	}
+	t.resumeFill(ctx, epoch)
 }
 
 func (s *Stream) SetRemote(remote bool) { s.remote = remote }

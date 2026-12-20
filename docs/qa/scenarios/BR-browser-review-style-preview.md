@@ -66,5 +66,11 @@ Integrated Browser · S7 · US-013 · E2E-013
 46. Reconnect the second operator on a 3× display. Give this operator control and resize the panel to 700 × 400.
 47. Disconnect the second operator. Check that Fill restores 900 × 600 at 2× without input from the first operator.
 48. Repeat steps 46 and 47 with the tab unclaimed. Check that the first panel regains its size and density.
+49. Keep the tab unclaimed at 100% zoom. Reduce the window width from 1440 to 1200, then 1100 pixels.
+50. At each size, compare the pane width with `display.css_width` and `innerWidth`. Check that the right edge stays visible.
+51. Give an agent control at 1139 × 663 CSS pixels. Enlarge the pane to 1239 × 689.
+52. Check that the canvas stays at 1139 × 663 with equal margins on opposite sides. Check the agent cursor position.
+53. End the turn without input. Check that the control strip clears the agent name and Fill matches the pane.
+54. Repeat steps 51 to 53 with a session stop, then with an idle timeout. Check the read-only viewer too.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.

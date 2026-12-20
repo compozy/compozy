@@ -162,12 +162,12 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	s.viewer.mu.Unlock()
 	quality := limits.jpegQuality()
 	vp := info.pageViewport()
-	width, height := display.frameSize(vp, limits.width)
+	width, height := display.frameSize(vp, limits.width, info.Zoom)
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
 	if display.DPR > 0 {
 		motion := display
 		motion.DPR = 1
-		meta.MotionWidth, _ = motion.frameSize(vp, limits.width)
+		meta.MotionWidth, _ = motion.frameSize(vp, limits.width, info.Zoom)
 	}
 	var err error
 	if v.Tainted(t.id) || info.VaultTainted {
