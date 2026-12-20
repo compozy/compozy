@@ -37,6 +37,7 @@ type Viewer struct {
 	mode     string
 	window   ViewerWindow
 	replaced chan struct{}
+	input    displayMutex
 	display  displayRequest // Protected by the tab viewport lock.
 	mu       sync.Mutex
 	closed   bool
@@ -83,40 +84,13 @@ func (h *StreamHub) sameOperator(a Actor, mode string) *Viewer {
 }
 
 func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return nil, failure(ErrorCodeTabNotFound, "The browser tab is closed.")
-	}
-	b := AttachBinding{ProfileID: h.profileID, WorkspaceID: h.workspaceID, TabID: h.tabID, Mode: mode}
-	t, err := h.tickets.Claim(token, b)
+	v, old, err := h.claim(token, mode, window)
 	if err != nil {
 		return nil, err
 	}
-	if old := h.sameOperator(t.Actor, mode); old != nil {
-		if !t.takeover {
-			return nil, shownElsewhere()
-		}
-		// Disconnect and input acquire the viewer lock first. Recheck the
-		// hub after taking that lock so a later viewer cannot be displaced.
-		h.mu.Unlock()
-		old.mu.Lock()
-		defer old.mu.Unlock()
-		h.mu.Lock()
-		if h.closed {
-			return nil, missingTab()
-		}
-		if current := h.sameOperator(t.Actor, mode); current != nil && current != old {
-			return nil, shownElsewhere()
-		}
-		if !old.closed {
-			old.closed = true
-			delete(h.viewers, old)
-			close(old.replaced)
-		}
+	if err := v.publish(context.Background(), old); err != nil {
+		return nil, err
 	}
-	v := &Viewer{hub: h, actor: t.Actor, mode: b.Mode, window: window, replaced: make(chan struct{})}
-	h.viewers[v] = struct{}{}
 	return v, nil
 }
 
@@ -232,7 +206,19 @@ func (v *Viewer) handle(
 	if state.Owner != v.actor.OwnerKey() || state.Draining {
 		return denied()
 	}
-	return c.mutate(ctx, v.actor, state.Epoch, dispatch)
+	return c.mutate(ctx, v.actor, state.Epoch, func(work context.Context, epoch uint64) error {
+		// Check again after the mutation queue. Disconnect can still cancel an active dispatch.
+		if err := v.input.LockContext(work); err != nil {
+			return err
+		}
+		defer v.input.Unlock()
+		select {
+		case <-v.replaced:
+			return shownElsewhere()
+		default:
+			return dispatch(work, epoch)
+		}
+	})
 }
 
 // Direct input can claim a free page. Only an explicit Take can interrupt its owner.

@@ -30,6 +30,20 @@ type Stream struct {
 }
 
 func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window *wire.FrameWindow) (*Stream, error) {
+	pending, err := m.PrepareStream(ctx, a, id, token, window)
+	if err != nil {
+		return nil, err
+	}
+	return pending.Start(ctx)
+}
+
+// PrepareStream consumes the ticket without changing the live viewer during the handshake.
+func (m *Manager) PrepareStream(
+	ctx context.Context,
+	a Actor,
+	id, token string,
+	window *wire.FrameWindow,
+) (*PendingStream, error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return nil, err
@@ -42,14 +56,30 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 		a.Kind == ActorApp && ticket.Binding.Mode != AttachRead {
 		return nil, denied()
 	}
-	viewer, err := t.hub.Attach(token, ticket.Binding.Mode, window)
+	viewer, previous, err := t.hub.claim(token, ticket.Binding.Mode, window)
 	if err != nil {
 		return nil, err
 	}
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
+	return &PendingStream{stream: s, previous: previous}, nil
+}
+
+type PendingStream struct {
+	stream   *Stream
+	previous *Viewer
+}
+
+func (p *PendingStream) Mode() string { return p.stream.viewer.mode }
+
+func (p *PendingStream) Start(ctx context.Context) (*Stream, error) {
+	s := p.stream
+	t, viewer := s.tab, s.viewer
+	if err := viewer.publish(ctx, p.previous); err != nil {
+		return nil, err
+	}
 	t.control.setOnTransfer(t.controlTransferred)
-	err = t.hub.sendControl(viewer)
+	err := t.hub.sendControl(viewer)
 	if err == nil {
 		err = s.sendViewport()
 	}
@@ -84,7 +114,6 @@ func (s *Stream) Done() <-chan struct{} { return s.tab.media.life.Done() }
 // Replaced closes only when another window takes this viewer's place.
 func (s *Stream) Replaced() <-chan struct{} { return s.viewer.replaced }
 
-func (s *Stream) Mode() string { return s.viewer.mode }
 func (s *Stream) Close(ctx context.Context) error {
 	if s.stopCursor != nil {
 		s.stopCursor()

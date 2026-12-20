@@ -367,6 +367,14 @@ func (t *liveTab) resumeFill(ctx context.Context, epoch uint64) {
 }
 
 func (t *liveTab) fillViewer(owner string, reporting *Viewer) *Viewer {
+	// Handover shares admission with Fill. The viewer can change during the metrics wait.
+	if reporting != nil {
+		select {
+		case <-reporting.replaced:
+			return nil
+		default:
+		}
+	}
 	if reporting != nil && reporting.display.DPR > 0 {
 		return reporting
 	}
