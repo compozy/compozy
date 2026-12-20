@@ -43,7 +43,7 @@ function useVaultSection(context: OsPaletteDomainContext) {
   const enabled = paletteDomainEnabled(context, "Vault");
   const vault = useVaultSecrets({}, { enabled });
   if (context.signals === null) return EMPTY_SECTION("Vault");
-  const rows = projectVaultRows(vault.data ?? [], context.scope, context.workspaceNames);
+  const rows = projectVaultRows(vault.data ?? [], context.scope, context.workspaceNames, locale);
   return section(
     "Vault",
     rows.map(row => rowSeed("Vault", row, [row.namespace, row.kind])),
@@ -79,7 +79,7 @@ function useMarketplaceSection(context: OsPaletteDomainContext) {
           key: `marketplace:${item.source_ref}:${item.entry_id}`,
           label: item.name,
           detail: item.description,
-          workspaceLabel: workspaceLabel(context.scope, projectId, context.workspaceNames),
+          workspaceLabel: workspaceLabel(context.scope, projectId, context.workspaceNames, locale),
           app: "marketplace",
           route: marketplaceEntryRoute({
             source: item.source,
@@ -134,7 +134,7 @@ function useExtensionSection(
         key: `extension:${workspaceId ?? "published"}:${extension.name}`,
         label: extension.name,
         detail: extensionRowDetail(extension, locale),
-        workspaceLabel: workspaceLabel(context.scope, workspaceId, context.workspaceNames),
+        workspaceLabel: workspaceLabel(context.scope, workspaceId, context.workspaceNames, locale),
         app: "marketplace",
         route: marketplaceEntryRoute({
           source: extension.marketplace?.source,

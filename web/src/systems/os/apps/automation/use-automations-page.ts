@@ -85,7 +85,7 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
         computerOf: item => ("event" in item ? undefined : jobsQuery.computerByJobId.get(item.id)),
         ...(profile.aggregate ? { ownerOf: profile.ownerOf } : {}),
         ...(allProjects
-          ? { projectOf: item => workspaceBadgeIdentity(item.workspace_id, workspaceNames) }
+          ? { projectOf: item => workspaceBadgeIdentity(item.workspace_id, workspaceNames, locale) }
           : {}),
       },
       locale
@@ -168,7 +168,7 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
     /** All projects: the project each suggestion belongs to. */
     suggestionProject: allProjects
       ? (suggestion: AutomationSuggestion) =>
-          workspaceBadgeIdentity(suggestion.workspace_id, workspaceNames)
+          workspaceBadgeIdentity(suggestion.workspace_id, workspaceNames, locale)
       : undefined,
     isFetchingMore: lists.isFetchingMore,
     isLoading,

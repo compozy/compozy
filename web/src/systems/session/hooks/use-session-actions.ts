@@ -152,7 +152,8 @@ export function useCreateSession() {
           : registeredWorkspaces;
         const projectLabel = workspaceBadgeIdentity(
           session.workspace_id,
-          new Map(workspaces.map(workspace => [workspace.id, workspace.name]))
+          new Map(workspaces.map(workspace => [workspace.id, workspace.name])),
+          locale
         ).name;
         notifyUser({
           message: sessionStartedToast(projectLabel, session.profile_name, locale),

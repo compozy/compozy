@@ -61,7 +61,7 @@ function useWorktreeSection(context: OsPaletteDomainContext, catalogs: OsPalette
   const all = context.scope.kind === "all";
   const rows = projectWorktreeRows(
     all ? catalogs.worktrees : (worktrees.data?.worktrees ?? []),
-    workspaceId => workspaceLabel(context.scope, workspaceId, context.workspaceNames)
+    workspaceId => workspaceLabel(context.scope, workspaceId, context.workspaceNames, locale)
   );
   return section(
     "Worktrees",
@@ -112,7 +112,8 @@ function useAgentSection(context: OsPaletteDomainContext, catalogs: OsPaletteWor
         workspaceLabel: workspaceLabel(
           context.scope,
           agent.origin === "workspace" ? workspaceId : undefined,
-          context.workspaceNames
+          context.workspaceNames,
+          locale
         ),
         app: "agents",
         route: agentRoute(agent.name),
@@ -151,7 +152,7 @@ function useLoopSection(context: OsPaletteDomainContext, catalogs: OsPaletteWork
         key: `loop:${workspaceId || "@user"}:${loop.name}`,
         label: loop.name,
         detail: loop.contract.goal,
-        workspaceLabel: workspaceLabel(context.scope, workspaceId, context.workspaceNames),
+        workspaceLabel: workspaceLabel(context.scope, workspaceId, context.workspaceNames, locale),
         app: "loops",
         // Opens through `openTarget`, bound to its own project (none: User).
         route: loopRoute(loop.name),
@@ -193,7 +194,7 @@ function useAutomationSection(context: OsPaletteDomainContext) {
     },
     locale
   );
-  const rows = projectAutomationRows(views, context.scope, context.workspaceNames);
+  const rows = projectAutomationRows(views, context.scope, context.workspaceNames, locale);
   const failed = jobs.isError ? jobs : triggers;
   return section(
     "Automations",

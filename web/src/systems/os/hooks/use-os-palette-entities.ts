@@ -17,7 +17,7 @@ import {
 } from "@/systems/session";
 import { type ProfileOwner, useProfileReadScope } from "@/systems/profiles";
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   SHELL_WORKTREE_SCOPE,
   useScopedWorktreeFilter,
   useWorktreeAggregate,
@@ -398,7 +398,7 @@ function projectPaletteSessions(
       workspaceLabel:
         dataScope?.kind === "all"
           ? workspaceId === ""
-            ? DESTINATION_COPY.user
+            ? destinationCopy(locale).user
             : (workspaceNameById.get(workspaceId) ?? workspaceId)
           : undefined,
       owner: profile.aggregate ? profile.ownerOf(session) : undefined,

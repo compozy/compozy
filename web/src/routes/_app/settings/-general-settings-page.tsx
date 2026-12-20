@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { WorkspaceManagement } from "@/systems/workspace";
-import { AGENT_PERMISSION_LEVELS } from "@/systems/agent";
+import { agentPermissionLevels } from "@/systems/agent";
 
 import { useSettingsGeneralPage } from "@/systems/settings/hooks/use-settings-general-page";
 import {
@@ -47,8 +47,8 @@ import { GeneralUpdateSection } from "./-general-update-section";
 import { IdleReleaseSelect } from "./-idle-release-select";
 import { VoiceDictationSection } from "./-general-voice-section";
 
-const permissionOptions = () =>
-  AGENT_PERMISSION_LEVELS.map(level => ({
+const permissionOptions = (locale: Locale) =>
+  agentPermissionLevels(locale).map(level => ({
     value: level.value,
     name: level.label,
     description: level.description,
@@ -364,7 +364,7 @@ export function GeneralSettingsPage() {
               return { ...current, permissions: { mode } };
             })
           }
-          options={permissionOptions()}
+          options={permissionOptions(locale)}
           value={draft.permissions.mode}
         />
       </SettingsGroup>

@@ -25,7 +25,7 @@ import {
   LoopRunPageBody,
   LoopRunPageSkeleton,
 } from "@/systems/loops";
-import { DESTINATION_COPY, useActiveWorkspace } from "@/systems/workspace";
+import { destinationCopy, useActiveWorkspace } from "@/systems/workspace";
 import { useLoopWindowScope } from "./hooks/use-loop-window-scope";
 import { LoopUnboundState } from "./loop-unbound-state";
 
@@ -43,7 +43,7 @@ export function LoopRunDetailLocation({
   const { scope, workspaceId, search } = useLoopWindowScope();
   const workspaceName =
     scope?.kind === "user"
-      ? DESTINATION_COPY.user
+      ? destinationCopy(locale).user
       : registeredWorkspaces.find(workspace => workspace.id === workspaceId)?.name;
   const openLoops = () => {
     void navigate({ to: "/loops" });

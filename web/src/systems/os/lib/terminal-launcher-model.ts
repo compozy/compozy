@@ -1,7 +1,7 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { TerminalInfo } from "@/systems/terminal";
-import { DESTINATION_COPY, USER_SCOPE_SELECTOR } from "@/systems/workspace";
+import { destinationCopy, USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { normalizeRankingText, subsequenceMatch } from "./ranking/normalize";
 
@@ -46,7 +46,7 @@ export function terminalLauncherDestinations(
   workspaces: readonly { id: string; name: string; root_missing?: boolean }[],
   worktrees: readonly TerminalLauncherWorktree[] = [],
   profile: string | null = null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): TerminalLauncherDestination[] {
   const destinations: TerminalLauncherDestination[] = [];
   for (const workspace of workspaces) {
@@ -75,7 +75,7 @@ export function terminalLauncherDestinations(
     value: USER_SCOPE_SELECTOR,
     workspaceId: USER_SCOPE_SELECTOR,
     worktreeId: null,
-    label: DESTINATION_COPY.user,
+    label: destinationCopy(locale).user,
     unavailableReason: null,
   });
   return destinations;
@@ -90,7 +90,7 @@ export function terminalLauncherProjectDestinations(
   project: { id: string; name: string; root_missing?: boolean },
   worktrees: readonly TerminalLauncherWorktree[] = [],
   profile: string | null = null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): TerminalLauncherDestination[] {
   return terminalLauncherDestinations([project], worktrees, profile, locale).filter(
     destination => destination.workspaceId === project.id

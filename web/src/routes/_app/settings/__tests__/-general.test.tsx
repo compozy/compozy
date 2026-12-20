@@ -816,12 +816,16 @@ describe("GeneralSettingsPage", () => {
     try {
       render(<GeneralSettingsPage />);
       const agent = screen.getByTestId("settings-page-general-default-agent");
+      const permission = screen.getByRole("radio", { name: /Full access/ });
+      expect(permission).toBeChecked();
       act(() => {
         setLocalePreference("pt-BR");
       });
       expect(screen.getByTestId("settings-page-general-default-runtime-select")).toHaveTextContent(
         "Automático (recomendado)"
       );
+      expect(permission).toHaveAccessibleName(/Acesso total/);
+      expect(permission).toBeChecked();
       expect(agent).toHaveValue("general");
       expect(personaState.setDraft).not.toHaveBeenCalled();
     } finally {

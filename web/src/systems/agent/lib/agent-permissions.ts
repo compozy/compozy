@@ -58,19 +58,6 @@ export function agentPermissionLevels(locale: Locale): AgentPermissionLevelOptio
   }));
 }
 
-export const AGENT_PERMISSION_LEVELS: readonly AgentPermissionLevelOption[] = PERMISSION_LEVELS.map(
-  ({ value, icon, label, description }) => ({
-    value,
-    icon,
-    get label() {
-      return label({}, { locale: getLocale() });
-    },
-    get description() {
-      return description({}, { locale: getLocale() });
-    },
-  })
-);
-
 /** What an always-on agent with no `permissions` runs at. */
 export const ALWAYS_ON_DEFAULT_PERMISSION: AgentPermissionLevel = "approve-edits";
 

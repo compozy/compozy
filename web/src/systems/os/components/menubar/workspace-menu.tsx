@@ -14,7 +14,7 @@ import {
 } from "@compozy/ui";
 
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   groupWorkspaceTree,
   WorkspaceWorkingDot,
   WorktreeAggregate,
@@ -121,17 +121,19 @@ function DestinationRows({
   onFocusUser,
   onEnableAllProjects,
 }: Pick<WorkspaceMenuProps, "breadthMode" | "focus" | "onFocusUser" | "onEnableAllProjects">) {
+  const locale = useLocale();
+  const copy = destinationCopy(locale);
   return (
     <>
       <MenubarItem
         data-testid="os-destination-all-projects"
         onClick={() => onEnableAllProjects?.()}
       >
-        {DESTINATION_COPY.allProjects}
+        {copy.allProjects}
         <ActiveCheck active={breadthMode === "all"} />
       </MenubarItem>
       <MenubarItem data-testid="os-destination-user" onClick={() => onFocusUser?.()}>
-        {DESTINATION_COPY.user}
+        {copy.user}
         <ActiveCheck active={breadthMode === "focused" && focus.kind === "user"} />
       </MenubarItem>
     </>

@@ -1,8 +1,8 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   allProjectsTooltipOn,
-  DESTINATION_COPY,
+  destinationCopy,
   focusLabel,
   type ActiveWorktreeSelection,
   type BreadthMode,
@@ -25,13 +25,14 @@ interface DesktopMenubarScopeInput {
 
 function fallbackChip(
   breadthMode: BreadthMode,
-  activeWorkspace: WorkspacePayload | undefined
+  activeWorkspace: WorkspacePayload | undefined,
+  locale: Locale
 ): WorkspaceChipIdentity {
   if (breadthMode === "all") {
-    return { kind: "all", name: DESTINATION_COPY.allProjects };
+    return { kind: "all", name: destinationCopy(locale).allProjects };
   }
   if (!activeWorkspace) {
-    return { kind: "user", name: DESTINATION_COPY.user };
+    return { kind: "user", name: destinationCopy(locale).user };
   }
   return { kind: "project", name: activeWorkspace.name };
 }
@@ -51,14 +52,17 @@ export function desktopMenubarScopeModel(
     scopePending,
     worktreeSelection,
   }: DesktopMenubarScopeInput,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const allProjectsOn = breadthMode === "all";
-  const workspace = chip ?? fallbackChip(breadthMode, activeWorkspace);
+  const workspace = chip ?? fallbackChip(breadthMode, activeWorkspace, locale);
   const toggleTooltip =
     !scopePending && allProjectsOn
-      ? allProjectsTooltipOn(focusLabel(focus, focusWorkspaceName ?? activeWorkspace?.name), locale)
-      : DESTINATION_COPY.allProjects;
+      ? allProjectsTooltipOn(
+          focusLabel(focus, focusWorkspaceName ?? activeWorkspace?.name, locale),
+          locale
+        )
+      : destinationCopy(locale).allProjects;
   const projectFocused = !allProjectsOn && focus.kind === "project";
   const fallback = projectFocused ? (worktreeSelection?.fallback ?? null) : null;
   const fallbackNotice = fallback

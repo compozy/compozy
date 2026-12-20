@@ -22,7 +22,6 @@ import {
   settingsUpdateRolledBackFixture,
   settingsUpdateStatusFixture,
 } from "@/systems/settings/mocks";
-import { DESTINATION_COPY } from "@/systems/workspace";
 
 import { shortcutLabel } from "../../lib/window-manager-shortcuts";
 import type { DesktopIndicatorItem } from "../../lib/desktop-indicator-controls";
@@ -35,8 +34,6 @@ import {
   MENUBAR_NEST_LISTING,
   READY_WORKTREE,
   MISSING_WORKTREE,
-  ALL_PROJECTS_CHIP,
-  USER_CHIP,
 } from "./_menubar-fixture";
 
 const meta: Meta<typeof OsMenuBar> = {
@@ -65,12 +62,10 @@ export const Populated: Story = {
 
 /** All projects on: the chip names All projects and the globe is pressed. */
 export const AllProjectsOn: Story = {
-  args: { workspace: { name: DESTINATION_COPY.allProjects } },
   render: () => (
     <MenubarFixture
       breadthMode="all"
       focus={{ kind: "project", workspaceId: WORKSPACES[0].id }}
-      chip={ALL_PROJECTS_CHIP}
       onToggleAllProjects={fn()}
     />
   ),
@@ -78,27 +73,19 @@ export const AllProjectsOn: Story = {
 
 /** User focused: the chip reads User; the globe is off. */
 export const UserFocused: Story = {
-  args: { workspace: { name: DESTINATION_COPY.user } },
   render: () => (
-    <MenubarFixture
-      breadthMode="focused"
-      focus={{ kind: "user" }}
-      chip={USER_CHIP}
-      onToggleAllProjects={fn()}
-    />
+    <MenubarFixture breadthMode="focused" focus={{ kind: "user" }} onToggleAllProjects={fn()} />
   ),
 };
 
 /** Zero projects: the switcher offers All projects and User; the globe is never locked. */
 export const ZeroProjects: Story = {
-  args: { workspace: { name: DESTINATION_COPY.user } },
   render: () => (
     <MenubarFixture
       overlay="workspace-menu"
       workspaces={[]}
       breadthMode="focused"
       focus={{ kind: "user" }}
-      chip={USER_CHIP}
       onToggleAllProjects={fn()}
     />
   ),
@@ -155,13 +142,11 @@ export const WorkspaceMenuOpen: Story = {
 
 /** All projects on: the switcher checks All projects, then lists User and the projects. */
 export const WorkspaceMenuOpenWhileAllProjects: Story = {
-  args: { workspace: { name: DESTINATION_COPY.allProjects } },
   render: () => (
     <MenubarFixture
       overlay="workspace-menu"
       breadthMode="all"
       focus={{ kind: "project", workspaceId: WORKSPACES[0].id }}
-      chip={ALL_PROJECTS_CHIP}
       onToggleAllProjects={fn()}
     />
   ),

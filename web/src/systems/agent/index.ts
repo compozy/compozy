@@ -143,7 +143,6 @@ export type {
 
 // Lib
 export {
-  AGENT_PERMISSION_LEVELS,
   agentPermissionLevels,
   agentPermissionSummary,
   permissionLabel,
