@@ -44,5 +44,9 @@ Integrated Browser · S7 · US-013 · E2E-013
 24. On a 2× display, open two streamed tabs in the same profile. Use Fill at 100% zoom.
 25. Before you interact with either page, compare each page's `innerWidth` and `innerHeight` with its reported viewport.
 26. Check that both pages report `devicePixelRatio === 2`. Check that the first frame in each tab shows sharp text.
+27. Let an agent control one tab. Resize the window and compare the page dimensions with the Fill viewport.
+28. Request an agent snapshot. Check that its dimensions match the viewport in CSS pixels.
+29. Take control, then release it. Check that the page still reports 2× and follows the Fill viewport.
+30. Save an operator screenshot. Check that its dimensions are twice the viewport width and height.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.

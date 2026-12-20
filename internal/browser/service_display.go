@@ -294,16 +294,15 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 	return nil
 }
 
-// The caller holds the viewport lock. A free page can fit the first operator
-// without changing the owner. A density change alone never changes layout.
+// The caller holds the viewport lock. Fill follows the operating viewer's
+// display without transferring input control or resizing a fixed preview.
 func (t *liveTab) fitDisplay(ctx context.Context, info TabSnapshot, previous, next displayRequest) error {
 	state := &t.media.viewport
 	current := info.pageViewport()
 	v, box := current, state.box
-	free := info.Control.Owner == Unclaimed && !info.Control.Annotating && !info.Control.DevTools &&
-		!info.Control.Draining
+	frozen := info.Control.Annotating || info.Control.DevTools || info.Control.Draining
 	resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
-	if free && v.Mode == viewportFill && resized && next.CSSWidth >= 100 && next.CSSHeight >= 100 {
+	if !frozen && v.Mode == viewportFill && resized && next.CSSWidth >= 100 && next.CSSHeight >= 100 {
 		box = Viewport{
 			Mode:   viewportFill,
 			Width:  min(4096, int(math.Round(next.CSSWidth))),

@@ -94,6 +94,76 @@ func TestBrowserMediaChromium(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should keep the fill size and density when the operator hands back control", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: browserForm(t), Viewport: Viewport{Mode: viewportFill}})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		_, err = m.SetControl(ctx, agent, tab.TabID, ControlTake)
+		requireOK(t, err)
+		operator := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+			IsOperator:  true,
+		}
+		binding := AttachBinding{agent.ProfileID, agent.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		check := func(owner string, height int) {
+			t.Helper()
+			// Manager.Evaluate would claim an unclaimed page.
+			var metrics [3]int
+			requireOK(t, live.read(ctx, "[devicePixelRatio, innerWidth, innerHeight]", &metrics))
+			info := live.snapshot()
+			if metrics != [3]int{2, 1379, height} || info.Scale != 2 || info.Control.Owner != owner ||
+				info.Viewport != (Viewport{Mode: viewportFill, Width: 1379, Height: height}) {
+				t.Fatalf(
+					"Page metrics = %v, viewport = %+v, scale = %v, owner = %s",
+					metrics,
+					info.Viewport,
+					info.Scale,
+					info.Control.Owner,
+				)
+			}
+		}
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":1379,"css_height":728,"dpr":2}`)))
+		check(agent.OwnerKey(), 728)
+		snapshot, err := m.Snapshot(ctx, agent, tab.TabID, SnapshotRequest{IncludeImage: true})
+		requireOK(t, err)
+		cfg, err := png.DecodeConfig(bytes.NewReader(snapshot.Image))
+		requireOK(t, err)
+		if cfg.Width != 1379 || cfg.Height != 728 {
+			t.Fatalf("Agent snapshot = %d × %d", cfg.Width, cfg.Height)
+		}
+		check(agent.OwnerKey(), 728)
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
+		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":1379,"css_height":689,"dpr":2}`)))
+		check(operator.OwnerKey(), 689)
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlRelease)
+		requireOK(t, err)
+		check(Unclaimed, 689)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":1379,"css_height":728,"dpr":2}`)))
+		check(Unclaimed, 728)
+		artifact, err := m.SaveScreenshot(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		file, err := m.GetArtifact(ctx, operator, artifact.ArtifactID)
+		requireOK(t, err)
+		cfg, err = png.DecodeConfig(file.Body)
+		requireOK(t, file.Body.Close())
+		requireOK(t, err)
+		if cfg.Width != 2758 || cfg.Height != 1456 {
+			t.Fatalf("Operator screenshot = %d × %d", cfg.Width, cfg.Height)
+		}
+	})
 	t.Run("Should preserve the document and CSS revision across display changes", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
