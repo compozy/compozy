@@ -1,9 +1,9 @@
-version: 0.8.12
-releaseDate: 2026-12-19T18:03:54.717Z
+version: 0.8.13
+releaseDate: 2026-12-20T06:50:03.072Z
 files:
-  - url: https://github.com/compozy/compozy/releases/download/v0.8.12/CompozyOS-0.8.12-mac-arm64.zip
-    sha512: sJ/rcZf8BePkVSXd+8BvJ848tsNY2a/n3gDVnlI/7b87U7Ma9SrrHZ0z/TY51y3oSEPCp6kdQyTCqz72r934Sg==
-    size: 224120002
-  - url: https://github.com/compozy/compozy/releases/download/v0.8.12/CompozyOS-0.8.12-mac-x64.zip
-    sha512: f7WdDQCqHR64H25a0RmsaQ5TGSk1r21GYqjw0vso54jkSo48aaZKmh+KnJ/YWp+ciI63pxs6wv+HUhkzVdusEw==
-    size: 237171256
+  - url: https://github.com/compozy/compozy/releases/download/v0.8.13/CompozyOS-0.8.13-mac-arm64.zip
+    sha512: ONJKfOQuxTS2E1tEVDVAk88dX97pidCz3e3bGkUqIreHjB8mFm6CY3ojf5F5iruF3TY2Q4EyY0dIpLJRZ+NYVA==
+    size: 225981908
+  - url: https://github.com/compozy/compozy/releases/download/v0.8.13/CompozyOS-0.8.13-mac-x64.zip
+    sha512: fPIHoJy/skICqCCgUBYtqpNy1UozWpqtKPTLXVgQgRhzfVIVVlt+Jq3+hxCA+UjAvuuNW54hTtVmJth6C7TKGQ==
+    size: 239118892
