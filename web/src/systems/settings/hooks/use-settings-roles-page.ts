@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
@@ -59,6 +60,10 @@ function errorMessage(error: unknown): string | null {
     return error.message;
   }
   return null;
+}
+
+function lastAppliedLabel(hasApplied: boolean, locale: Locale): string | null {
+  return hasApplied ? m.settings_providers_saved_applied_immediately({}, { locale }) : null;
 }
 
 function hasCompleteRoleRoster(roles: readonly { role: string }[]): boolean {
@@ -262,9 +267,7 @@ export function useSettingsRolesPage() {
     isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: errorMessage(mutation.error),
     warnings: mutation.data?.warnings,
-    lastAppliedLabel: draftFlow.hasApplied
-      ? m.settings_providers_saved_applied_immediately({}, { locale })
-      : null,
+    lastAppliedLabel: lastAppliedLabel(draftFlow.hasApplied, locale),
     restart: page.restart,
     setRoleEnabled,
     setRoleAgent,

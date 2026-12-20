@@ -139,7 +139,7 @@ export function RuntimeSelectorTrigger({
   needsAuth = false,
   disabled = false,
   readOnly = false,
-  modelPlaceholder: providedModelPlaceholder,
+  modelPlaceholder,
   speed,
   popupId,
   ariaLabelledby,
@@ -149,10 +149,6 @@ export function RuntimeSelectorTrigger({
   ...props
 }: RuntimeSelectorTriggerProps) {
   const locale = useLocale();
-  const modelPlaceholder =
-    providedModelPlaceholder === undefined
-      ? m.web_core_select_model({}, { locale })
-      : providedModelPlaceholder;
 
   const inert = disabled || readOnly;
   const view = runtimeTriggerView(

@@ -1,9 +1,15 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/vault";
 import { useLocale } from "@compozy/i18n/react";
 import { KeyRound } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { DataSurface, ListingRowSkeleton, type ListingViewMode } from "@compozy/ui";
+import {
+  DataSurface,
+  ListingRowSkeleton,
+  resolveDataSurfaceState,
+  type ListingViewMode,
+} from "@compozy/ui";
 
 import type { VaultNamespaceFilter } from "../lib/vault-route-search";
 import type { VaultSecret } from "../types";
@@ -13,6 +19,22 @@ import { VaultSecretsRow } from "./vault-secrets-row";
 // The loading skeleton sits in the same containers as the loaded list.
 const VAULT_CARDS_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3";
 const VAULT_ROWS_CLASS = "overflow-hidden rounded-lg bg-card shadow-card";
+
+function defaultEmptyTitle(namespace: VaultNamespaceFilter | undefined, locale: Locale): string {
+  return namespace === "browser"
+    ? m.vault_no_browser_secrets({}, { locale })
+    : m.vault_no_secrets_yet({}, { locale });
+}
+
+function defaultEmptyDescription(
+  namespace: VaultNamespaceFilter | undefined,
+  locale: Locale
+): string {
+  if (namespace === "browser") return m.vault_this_namespace_has_no_saved_secrets({}, { locale });
+  return namespace
+    ? m.vault_add_an_api_key_or_token_so_agents({}, { locale })
+    : m.vault_secrets_you_save_show_up_here({}, { locale });
+}
 
 interface VaultSecretsListProps {
   secrets: VaultSecret[];
@@ -44,25 +66,13 @@ export function VaultSecretsList({
   "data-testid": testId = "vault-secrets-list",
 }: VaultSecretsListProps) {
   const locale = useLocale();
-  const emptyDescription =
-    emptyDescriptionProp === undefined
-      ? namespace === "browser"
-        ? m.vault_this_namespace_has_no_saved_secrets({}, { locale })
-        : namespace
-          ? m.vault_add_an_api_key_or_token_so_agents({}, { locale })
-          : m.vault_secrets_you_save_show_up_here({}, { locale })
-      : emptyDescriptionProp;
-  const emptyTitle =
-    emptyTitleProp === undefined
-      ? namespace === "browser"
-        ? m.vault_no_browser_secrets({}, { locale })
-        : m.vault_no_secrets_yet({}, { locale })
-      : emptyTitleProp;
+  const emptyDescription = emptyDescriptionProp ?? defaultEmptyDescription(namespace, locale);
+  const emptyTitle = emptyTitleProp ?? defaultEmptyTitle(namespace, locale);
 
   return (
     <DataSurface
       className="flex min-h-0 flex-1 flex-col"
-      state={isLoading ? "loading" : error ? "error" : secrets.length === 0 ? "empty" : "ready"}
+      state={resolveDataSurfaceState({ isLoading, error, isEmpty: secrets.length === 0 })}
     >
       <DataSurface.Loading
         data-testid={`${testId}-loading`}

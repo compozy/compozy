@@ -18,7 +18,8 @@ export interface RuntimeTriggerInput {
   model: RuntimeModelOption | undefined;
   variant: RuntimeSelectorVariant;
   needsAuth: boolean;
-  modelPlaceholder: string;
+  /** Defaults to the localized "Select model" text. */
+  modelPlaceholder?: string;
   speed: RuntimeSpeed | undefined;
 }
 
@@ -60,7 +61,7 @@ function triggerModelName(input: RuntimeTriggerInput, locale: Locale = getLocale
   const fallback =
     provider?.runtime_strategy === "provider_managed"
       ? m.web_core_provider_managed({}, { locale })
-      : modelPlaceholder;
+      : (modelPlaceholder ?? m.web_core_select_model({}, { locale }));
   return model?.name || value.model || fallback;
 }
 

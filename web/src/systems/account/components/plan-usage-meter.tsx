@@ -48,43 +48,26 @@ export function PlanUsageMeter({
   used,
   limit,
   unitLabel,
-  lockedLabel: lockedLabelProp,
-  unlimitedLabel: unlimitedLabelProp,
+  lockedLabel,
+  unlimitedLabel,
   needsProCount = 0,
   action,
   compact = false,
   className,
 }: PlanUsageMeterProps) {
   const locale = useLocale();
-  const unlimitedLabel =
-    unlimitedLabelProp === undefined
-      ? m.account_unlimited_on_pro({}, { locale })
-      : unlimitedLabelProp;
-  const lockedLabel =
-    lockedLabelProp === undefined ? m.account_part_of_pro({}, { locale }) : lockedLabelProp;
-
   const unitSuffix = unitLabel ? ` ${unitLabel}` : "";
   const ariaPrefix = typeof label === "string" ? label : m.account_plan_usage({}, { locale });
 
   if (limit === 0) {
     return (
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center justify-between gap-2",
-          compact ? "text-meta" : "text-small-body",
-          className
-        )}
-        data-slot="plan-usage-meter"
-        data-state="locked"
-      >
-        {label ? <span className="font-medium text-fg">{label}</span> : null}
-        <div className="flex items-center gap-2">
-          <Pill size="xs" tone="brand">
-            {lockedLabel}
-          </Pill>
-          {action}
-        </div>
-      </div>
+      <LockedUsageMeter
+        action={action}
+        className={className}
+        compact={compact}
+        label={label}
+        lockedLabel={lockedLabel}
+      />
     );
   }
 
@@ -104,26 +87,15 @@ export function PlanUsageMeter({
 
   if (limit === null) {
     return (
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center justify-between gap-2",
-          compact ? "text-meta" : "text-small-body",
-          className
-        )}
-        data-slot="plan-usage-meter"
-        data-state="unlimited"
-      >
-        {label ? <span className="font-medium text-fg">{label}</span> : null}
-        <div className="flex items-center gap-2">
-          <span className="text-meta text-muted-foreground tabular-nums">
-            {used}
-            {unitSuffix}
-          </span>
-          <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
-          <span className="text-meta text-subtle">{unlimitedLabel}</span>
-          {action}
-        </div>
-      </div>
+      <UnlimitedUsageMeter
+        action={action}
+        className={className}
+        compact={compact}
+        label={label}
+        unitSuffix={unitSuffix}
+        unlimitedLabel={unlimitedLabel}
+        used={used}
+      />
     );
   }
 
@@ -165,6 +137,78 @@ type UsageMeterViewProps = Pick<
   PlanUsageMeterProps,
   "action" | "className" | "compact" | "label" | "used"
 > & { ariaPrefix: string };
+
+type CapStateProps = Pick<PlanUsageMeterProps, "action" | "className" | "compact" | "label">;
+
+function LockedUsageMeter({
+  action,
+  className,
+  compact,
+  label,
+  lockedLabel,
+}: CapStateProps & Pick<PlanUsageMeterProps, "lockedLabel">) {
+  const locale = useLocale();
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center justify-between gap-2",
+        compact ? "text-meta" : "text-small-body",
+        className
+      )}
+      data-slot="plan-usage-meter"
+      data-state="locked"
+    >
+      {label ? <span className="font-medium text-fg">{label}</span> : null}
+      <div className="flex items-center gap-2">
+        <Pill size="xs" tone="brand">
+          {lockedLabel ?? m.account_part_of_pro({}, { locale })}
+        </Pill>
+        {action}
+      </div>
+    </div>
+  );
+}
+
+function UnlimitedUsageMeter({
+  action,
+  className,
+  compact,
+  label,
+  unitSuffix,
+  unlimitedLabel,
+  used,
+}: CapStateProps &
+  Pick<PlanUsageMeterProps, "unlimitedLabel" | "used"> & {
+    unitSuffix: string;
+  }) {
+  const locale = useLocale();
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center justify-between gap-2",
+        compact ? "text-meta" : "text-small-body",
+        className
+      )}
+      data-slot="plan-usage-meter"
+      data-state="unlimited"
+    >
+      {label ? <span className="font-medium text-fg">{label}</span> : null}
+      <div className="flex items-center gap-2">
+        <span className="text-meta text-muted-foreground tabular-nums">
+          {used}
+          {unitSuffix}
+        </span>
+        <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
+        <span className="text-meta text-subtle">
+          {unlimitedLabel ?? m.account_unlimited_on_pro({}, { locale })}
+        </span>
+        {action}
+      </div>
+    </div>
+  );
+}
 
 function DowngradedUsageMeter({
   action,

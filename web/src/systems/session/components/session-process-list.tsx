@@ -206,6 +206,64 @@ export function ProcessListNote({ message, onRetry }: { message: string; onRetry
   );
 }
 
+type ProcessTreeRowsProps = Required<
+  Pick<
+    SessionProcessListProps,
+    "defaultExpanded" | "failed" | "stopAllExcludesTools" | "stopping" | "trees"
+  >
+> &
+  Pick<SessionProcessListProps, "onRetry" | "onStop">;
+
+/** Loaded rows. A failed refresh keeps the cached rows and adds a retry note. */
+function ProcessTreeRows({
+  defaultExpanded,
+  failed,
+  onRetry,
+  onStop,
+  stopAllExcludesTools,
+  stopping,
+  trees,
+}: ProcessTreeRowsProps) {
+  const locale = useLocale();
+
+  const row = (tree: SessionProcessTree) => (
+    <ProcessRow
+      key={tree.id}
+      tree={tree}
+      stopping={stopping !== null && stopping !== "all" && stopping.has(processIdentity(tree.lead))}
+      locked={stopping !== null}
+      expanded={defaultExpanded.includes(tree.id)}
+      onStop={onStop}
+    />
+  );
+  const left = stopAllExcludesTools ? trees.filter(tree => tree.kind !== "tool") : trees;
+  const turn = stopAllExcludesTools ? trees.filter(tree => tree.kind === "tool") : [];
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex max-h-80 flex-col gap-1 overflow-y-auto overscroll-contain">
+        {left.length > 0 ? <ul className="flex flex-col gap-0.5">{left.map(row)}</ul> : null}
+        {turn.length > 0 ? (
+          <section
+            aria-label={m.transcript_running_in_this_turn({}, { locale })}
+            className="flex flex-col gap-0.5"
+          >
+            <p className="px-0.5 pt-1 text-transcript-caption text-faint">
+              {m.transcript_running_in_this_turn_stop_all_leaves_these({}, { locale })}
+            </p>
+            <ul className="flex flex-col gap-0.5">{turn.map(row)}</ul>
+          </section>
+        ) : null}
+      </div>
+      {failed ? (
+        <ProcessListNote
+          message={m.transcript_couldnt_refresh_processes({}, { locale })}
+          onRetry={onRetry}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Process rows with every read state: placeholders before the first read, the
  * rows (cached rows stay when a refresh fails), an error with a retry, and a
@@ -241,43 +299,16 @@ export function SessionProcessList({
     );
   }
   if (trees.length > 0) {
-    const row = (tree: SessionProcessTree) => (
-      <ProcessRow
-        key={tree.id}
-        tree={tree}
-        stopping={
-          stopping !== null && stopping !== "all" && stopping.has(processIdentity(tree.lead))
-        }
-        locked={stopping !== null}
-        expanded={defaultExpanded.includes(tree.id)}
-        onStop={onStop}
-      />
-    );
-    const left = stopAllExcludesTools ? trees.filter(tree => tree.kind !== "tool") : trees;
-    const turn = stopAllExcludesTools ? trees.filter(tree => tree.kind === "tool") : [];
     return (
-      <div className="flex flex-col gap-1">
-        <div className="flex max-h-80 flex-col gap-1 overflow-y-auto overscroll-contain">
-          {left.length > 0 ? <ul className="flex flex-col gap-0.5">{left.map(row)}</ul> : null}
-          {turn.length > 0 ? (
-            <section
-              aria-label={m.transcript_running_in_this_turn({}, { locale })}
-              className="flex flex-col gap-0.5"
-            >
-              <p className="px-0.5 pt-1 text-transcript-caption text-faint">
-                {m.transcript_running_in_this_turn_stop_all_leaves_these({}, { locale })}
-              </p>
-              <ul className="flex flex-col gap-0.5">{turn.map(row)}</ul>
-            </section>
-          ) : null}
-        </div>
-        {failed ? (
-          <ProcessListNote
-            message={m.transcript_couldnt_refresh_processes({}, { locale })}
-            onRetry={onRetry}
-          />
-        ) : null}
-      </div>
+      <ProcessTreeRows
+        defaultExpanded={defaultExpanded}
+        failed={failed}
+        onRetry={onRetry}
+        onStop={onStop}
+        stopAllExcludesTools={stopAllExcludesTools}
+        stopping={stopping}
+        trees={trees}
+      />
     );
   }
   if (failed)
