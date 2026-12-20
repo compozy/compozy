@@ -198,7 +198,9 @@ func (v *Viewer) handle(
 
 // Direct input can claim a free page. Only an explicit Take can interrupt its owner.
 func (c *SessionControl) takeInput(ctx context.Context, a Actor) error {
-	c.mu.Lock()
+	if err := c.lockAdmission(ctx); err != nil {
+		return err
+	}
 	if c.state.Draining || !c.sameScope(a) || c.state.Owner != Unclaimed && !c.owns(a) {
 		c.mu.Unlock()
 		return denied()

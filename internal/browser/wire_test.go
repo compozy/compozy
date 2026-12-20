@@ -316,10 +316,12 @@ func TestStreamInput(t *testing.T) {
 			t.Fatalf("actions = %v, want %v", actions, want)
 		}
 	})
-	t.Run("Should apply new metrics after a pending screenshot restores the old display", func(t *testing.T) {
-		t.Parallel()
+	checkPendingScreenshot := func(t *testing.T, cancelViewer bool) {
+		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
+		capture, stop := context.WithCancel(ctx)
+		defer stop()
 		started := make(chan struct{})
 		display := make(chan struct{})
 		restored := make(chan struct{})
@@ -331,8 +333,12 @@ func TestStreamInput(t *testing.T) {
 				defer close(restored)
 				select {
 				case <-ctx.Done():
+					t.Error("The viewer canceled Chromium's pending screenshot.")
 					return ctx.Err()
 				case <-display:
+					if ctx.Err() != nil {
+						t.Error("The screenshot lost its reply before the display changed.")
+					}
 					return json.Unmarshal(frame, result)
 				}
 			case "Emulation.setEmulatedMedia":
@@ -355,7 +361,7 @@ func TestStreamInput(t *testing.T) {
 		s.SetCaptureLimits(0, 92, 30)
 		done := make(chan error, 1)
 		go func() {
-			_, err := s.Next(ctx, time.Now())
+			_, err := s.Next(capture, time.Now())
 			done <- err
 		}()
 		select {
@@ -363,14 +369,93 @@ func TestStreamInput(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
+		if cancelViewer {
+			stop()
+		}
 		requireOK(
 			t,
 			s.Handle(ctx, []byte(`{"type":"display","dpr":2,"css_width":1379,"css_height":728,"theme":"dark"}`)),
 		)
-		requireOK(t, <-done)
+		if err := <-done; !cancelViewer {
+			requireOK(t, err)
+		} else if !errors.Is(err, context.Canceled) {
+			t.Fatalf("The viewer received a canceled screenshot: %v", err)
+		}
 		if s.tab.snapshot().Scale != 2 || !s.window.NeedsFrame() {
 			t.Fatal("The stream did not request a new frame at 2×.")
 		}
+	}
+	t.Run("Should apply new metrics after a pending screenshot restores the old display", func(t *testing.T) {
+		t.Parallel()
+		checkPendingScreenshot(t, false)
+	})
+	t.Run("Should wait for Chromium to restore metrics after a viewer cancels a screenshot", func(t *testing.T) {
+		t.Parallel()
+		checkPendingScreenshot(t, true)
+	})
+	t.Run("Should use the published DPR for an agent screenshot during a density change", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			ack := make(chan struct{})
+			page := mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
+					switch method {
+					case "Emulation.setDeviceMetricsOverride":
+						<-ack
+					case "Page.captureScreenshot":
+						args, ok := params.(map[string]any)
+						if !ok {
+							t.Errorf("Unexpected screenshot parameters: %v", params)
+						}
+						clip, ok := args["clip"].(map[string]any)
+						if !ok || clip[fieldScale] != 0.5 || clip[fieldWidth] != 900 || clip[fieldHeight] != 600 {
+							t.Errorf("The agent requested the wrong CSS clip: %v", clip)
+						}
+						return json.Unmarshal([]byte(`{"data":"AQID"}`), result)
+					}
+					return nil
+				},
+			}
+			s := testInputStream(t, AttachOperate, page)
+			s.tab.hub.viewers[s.viewer] = struct{}{}
+			s.tab.info.Viewport.Mode = viewportFill
+			s.tab.info.Scale = 1
+			display := make(chan error, 1)
+			go func() { display <- s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2}) }()
+			synctest.Wait()
+			captured := make(chan error, 1)
+			go func() {
+				_, err := s.tab.capture(ctx, 1)
+				captured <- err
+			}()
+			synctest.Wait()
+			close(ack)
+			requireOK(t, <-display)
+			requireOK(t, <-captured)
+		})
+	})
+	t.Run("Should reject new metrics after Chromium fails to acknowledge a screenshot", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
+					if method != "Page.captureScreenshot" {
+						t.Fatalf("The failed target received %s.", method)
+					}
+					<-ctx.Done()
+					return ctx.Err()
+				},
+			})
+			_, err := s.tab.capture(t.Context(), 1)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("The screenshot did not expire: %v", err)
+			}
+			err = s.tab.resizeMedia(t.Context(), 1, Viewport{Mode: viewportFill, Width: 900, Height: 600})
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("The failed target accepted a resize: %v", err)
+			}
+		})
 	})
 	t.Run("Should keep the last display and accept a later update after a driver failure", func(t *testing.T) {
 		t.Parallel()

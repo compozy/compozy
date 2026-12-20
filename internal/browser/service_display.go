@@ -60,7 +60,9 @@ func (t *liveTab) initializeDisplay(ctx context.Context, v Viewport, scheme stri
 
 func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string, zoom *float64) error {
 	state := &t.media.viewport
-	state.mu.Lock()
+	if err := state.mu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer state.mu.Unlock()
 	if scheme != "" {
 		resolved := scheme
@@ -79,6 +81,10 @@ func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string
 	}
 	info := t.snapshot()
 	if info.Runtime != RuntimeDesktop && info.Zoom != *zoom {
+		if err := state.lockMetrics(ctx); err != nil {
+			return err
+		}
+		defer state.metricsMu.Unlock()
 		v := zoomViewport(state.box, *zoom)
 		scale := t.displayScale(v, *zoom)
 		if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
@@ -132,6 +138,7 @@ func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
 	return pageScale(v, zoom, densities...)
 }
 
+// Hold metricsMu until publishDisplay makes these metrics available to captures.
 func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, scale float64) error {
 	info := t.snapshot()
 	device := traits(v)
@@ -147,9 +154,6 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 			return err
 		}
 	}
-	state := &t.media.viewport
-	state.metricsMu.Lock()
-	defer state.metricsMu.Unlock()
 	if info.Runtime == RuntimeDesktop {
 		if v.Mode == viewportFill {
 			return t.driver.Call(ctx, "", epoch, "Emulation.clearDeviceMetricsOverride", nil, nil)
@@ -194,7 +198,9 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 		return err
 	}
 	state := &t.media.viewport
-	state.mu.Lock()
+	if err := state.mu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer state.mu.Unlock()
 	info := t.snapshot()
 	v = box
@@ -207,6 +213,10 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 			return nil
 		}
 	}
+	if err := state.lockMetrics(ctx); err != nil {
+		return err
+	}
+	defer state.metricsMu.Unlock()
 	if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
 		return err
 	}
@@ -266,7 +276,11 @@ func (s *Stream) sendViewerError(code ErrorCode, message string) error {
 func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 	t := s.tab
 	state := &t.media.viewport
-	state.mu.Lock()
+	work, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := state.mu.LockContext(work); err != nil {
+		return err
+	}
 	defer state.mu.Unlock()
 	previous := s.viewer.display
 	if previous == next {
@@ -275,8 +289,6 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 	s.viewer.display = next
 	info := t.snapshot()
 	if s.viewer.mode == AttachOperate {
-		work, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
 		updateTheme := info.ColorScheme == systemColorScheme && previous.Theme != next.Theme
 		if updateTheme {
 			if err := t.applyTheme(work, info.Control.Epoch, t.viewerTheme()); err != nil {
@@ -286,7 +298,7 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 		}
 		if info.Runtime != RuntimeDesktop {
 			resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
-			if err := t.fitDisplay(work, info, s.viewer, resized); err != nil {
+			if err := t.fitDisplay(work, info.Control.Epoch, s.viewer, resized); err != nil {
 				s.viewer.display = previous
 				if updateTheme {
 					rollback, stop := context.WithTimeout(ctx, time.Second)
@@ -305,35 +317,68 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 
 // A viewer can report a new box during an agent turn. Apply it once the
 // agent releases control, even if the viewer sends no further display event.
-func (t *liveTab) resumeFill(epoch uint64) {
+func (t *liveTab) resumeFill(ctx context.Context, epoch uint64) {
+	work, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if t.media.life != nil {
+		stop := context.AfterFunc(t.media.life, cancel)
+		defer stop()
+	}
 	state := &t.media.viewport
-	state.mu.Lock()
+	if err := state.mu.LockContext(work); err != nil {
+		return
+	}
 	defer state.mu.Unlock()
 	info := t.snapshot()
 	if info.Control.Epoch != epoch || info.Runtime == RuntimeDesktop || info.Viewport.Mode != viewportFill {
 		return
 	}
-	owner := info.Control.Owner
-	if owner == Unclaimed {
-		owner = state.lastViewer
+	if err := t.fitDisplay(work, epoch, nil, true); err != nil && ctx.Err() == nil {
+		slog.Warn("Cannot resize the browser page after a control change.", fieldTabID, t.id, "error", err)
 	}
+}
+
+func (t *liveTab) fillViewer(owner string) *Viewer {
+	var fallback *Viewer
 	for _, viewer := range t.hub.Viewers() {
-		if viewer.mode != AttachOperate || viewer.actor.OwnerKey() != owner || viewer.display.DPR == 0 {
+		if viewer.mode != AttachOperate || viewer.display.DPR == 0 {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(t.media.life, 5*time.Second)
-		defer cancel()
-		if err := t.fitDisplay(ctx, info, viewer, true); err != nil && t.media.life.Err() == nil {
-			slog.Warn("Cannot resize the browser page after a control change.", fieldTabID, t.id, "error", err)
+		key := viewer.actor.OwnerKey()
+		if key == owner || owner == Unclaimed && key == t.media.viewport.lastViewer {
+			return viewer
 		}
-		return
+		if owner == Unclaimed && (fallback == nil || key < fallback.actor.OwnerKey()) {
+			fallback = viewer
+		}
 	}
+	return fallback
 }
 
 // The caller holds the viewport lock. Density follows the viewers, but an
 // agent's CSS coordinates must stay stable between its snapshot and action.
-func (t *liveTab) fitDisplay(ctx context.Context, info TabSnapshot, viewer *Viewer, resized bool) error {
+func (t *liveTab) fitDisplay(ctx context.Context, epoch uint64, viewer *Viewer, resized bool) error {
 	state := &t.media.viewport
+	if err := state.lockMetrics(ctx); err != nil {
+		return err
+	}
+	defer state.metricsMu.Unlock()
+	// A new agent can claim an unowned tab without changing the epoch
+	// while the last screenshot completes. Read ownership after that wait.
+	if err := t.control.admission.LockContext(ctx); err != nil {
+		return err
+	}
+	defer t.control.admission.Unlock()
+	info := t.snapshot()
+	if viewer == nil {
+		if info.Control.Epoch != epoch || info.Control.Draining {
+			return nil
+		}
+		viewer = t.fillViewer(info.Control.Owner)
+		if viewer == nil {
+			return nil
+		}
+	}
 	current := info.pageViewport()
 	v, box := current, state.box
 	next := viewer.display

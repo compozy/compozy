@@ -14,6 +14,26 @@ import (
 	"time"
 )
 
+func newAgentFillStream(t *testing.T) (*Stream, Actor) {
+	t.Helper()
+	s := testInputStream(t, AttachOperate, mockPage{
+		call: func(context.Context, string, uint64, string, any, any) error { return nil },
+	})
+	tab := s.tab
+	tab.media.life = t.Context()
+	tab.hub.viewers[s.viewer] = struct{}{}
+	requireOK(t, tab.resizeMedia(t.Context(), 1, Viewport{Mode: viewportFill, Width: 1280, Height: 800}))
+	agent := Actor{
+		Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+		ProfileID: s.viewer.actor.ProfileID, WorkspaceID: s.viewer.actor.WorkspaceID,
+	}
+	tab.control.onTransfer = tab.resumeFill
+	t.Cleanup(tab.control.Close)
+	requireOK(t, tab.control.Take(t.Context(), agent))
+	requireOK(t, s.setDisplay(t.Context(), displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2}))
+	return s, agent
+}
+
 func TestViewport(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the device catalog and boundary dimensions", func(t *testing.T) {
@@ -87,27 +107,14 @@ func TestViewport(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
-			s := testInputStream(t, AttachOperate, mockPage{
-				call: func(context.Context, string, uint64, string, any, any) error { return nil },
-			})
+			s, agent := newAgentFillStream(t)
 			tab := s.tab
-			tab.media.life = ctx
-			tab.hub.viewers[s.viewer] = struct{}{}
-			box := Viewport{Mode: viewportFill, Width: 1280, Height: 800}
-			requireOK(t, tab.resizeMedia(ctx, 1, box))
-			agent := Actor{
-				Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
-				ProfileID: s.viewer.actor.ProfileID, WorkspaceID: s.viewer.actor.WorkspaceID,
-			}
 			control := tab.control
-			defer control.Close()
 			var transfers int
-			control.onTransfer = func(epoch uint64) {
+			control.onTransfer = func(ctx context.Context, epoch uint64) {
 				transfers++
-				tab.resumeFill(epoch)
+				tab.resumeFill(ctx, epoch)
 			}
-			requireOK(t, control.Take(ctx, agent))
-			requireOK(t, s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2}))
 			time.Sleep(AgentIdleTimeout)
 			synctest.Wait()
 			info := tab.snapshot()
@@ -121,6 +128,110 @@ func TestViewport(t *testing.T) {
 			requireCode(t, control.Release(ctx, agent), ErrorCodeControlLost)
 			if transfers != 1 || tab.snapshot().Viewport != info.Viewport {
 				t.Fatal("A failed fence applied the pending Fill box.")
+			}
+		})
+	})
+	t.Run("Should preserve the CSS viewport when a new agent claims the tab during a screenshot", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s, agent := newAgentFillStream(t)
+			tab := s.tab
+			box := tab.snapshot().Viewport
+			tab.media.viewport.metricsMu.Lock()
+			released := make(chan error, 1)
+			go func() { released <- tab.control.TurnSettled(ctx, agent) }()
+			synctest.Wait()
+			free := tab.control.Observe()
+			if free.Owner != Unclaimed || free.Draining {
+				t.Fatal("The previous turn still controls the tab.")
+			}
+			next := agent
+			next.ID = "second"
+			requireOK(t, tab.control.Take(ctx, next))
+			tab.media.viewport.metricsMu.Unlock()
+			requireOK(t, <-released)
+			info := tab.snapshot()
+			if info.Control.Epoch != free.Epoch || info.Control.Owner != next.OwnerKey() || info.Viewport != box {
+				t.Fatalf("A pending resize changed the new turn: %+v", info)
+			}
+			requireOK(t, tab.control.SessionStopped(ctx, next.ID))
+			if got := tab.snapshot().Viewport; got.Width != 900 || got.Height != 600 {
+				t.Fatalf("Fill did not resume after the second turn: %+v", got)
+			}
+		})
+	})
+	t.Run("Should admit a mutation only after Fill publishes the new viewport", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s, agent := newAgentFillStream(t)
+			tab := s.tab
+			publish := make(chan struct{})
+			tab.driver = mockPage{call: func(context.Context, string, uint64, string, any, any) error {
+				<-publish
+				return nil
+			}}
+			released := make(chan error, 1)
+			go func() { released <- tab.control.Release(ctx, agent) }()
+			synctest.Wait()
+			mutated := make(chan error, 1)
+			go func() {
+				mutated <- tab.control.Mutate(ctx, agent, func(context.Context, uint64) error {
+					if got := tab.snapshot().Viewport; got.Width != 900 || got.Height != 600 {
+						t.Errorf("The mutation saw the previous viewport: %+v", got)
+					}
+					return nil
+				})
+			}()
+			synctest.Wait()
+			if tab.control.Observe().Owner != Unclaimed {
+				t.Error("Control changed before Chromium acknowledged Fill.")
+			}
+			close(publish)
+			requireOK(t, <-released)
+			requireOK(t, <-mutated)
+		})
+	})
+	t.Run("Should resume Fill for a remaining operator when the last operator leaves", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, agent := newAgentFillStream(t)
+		hub := s.tab.hub
+		other := &Viewer{hub: hub, actor: s.viewer.actor, mode: AttachOperate, window: &viewerBuffer{}}
+		other.actor.ID = "other"
+		hub.viewers[other] = struct{}{}
+		last := &Stream{tab: s.tab, viewer: other}
+		requireOK(t, last.setDisplay(ctx, displayRequest{CSSWidth: 700, CSSHeight: 400, DPR: 2}))
+		requireOK(t, other.Disconnect(ctx))
+		requireOK(t, last.setDisplay(ctx, displayRequest{}))
+		requireOK(t, s.tab.control.Release(ctx, agent))
+		if got := s.tab.snapshot().Viewport; got.Width != 900 || got.Height != 600 {
+			t.Fatalf("Fill did not use the live operator: %+v", got)
+		}
+	})
+	t.Run("Should bound lifecycle releases while waiting for viewport and screenshot locks", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, agent := newAgentFillStream(t)
+			tab := s.tab
+			state := &tab.media.viewport
+			state.mu.Lock()
+			start := time.Now()
+			requireOK(t, tab.control.TurnSettled(t.Context(), agent))
+			state.mu.Unlock()
+			if time.Since(start) != 5*time.Second {
+				t.Fatal("The viewport wait exceeded the Fill deadline.")
+			}
+			requireOK(t, tab.control.Take(t.Context(), agent))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			state.metricsMu.Lock()
+			start = time.Now()
+			requireOK(t, tab.control.SessionStopped(ctx, agent.ID))
+			state.metricsMu.Unlock()
+			if time.Since(start) != time.Second || tab.snapshot().Viewport.Width != 1280 {
+				t.Fatal("The screenshot wait ignored cancellation.")
 			}
 		})
 	})
