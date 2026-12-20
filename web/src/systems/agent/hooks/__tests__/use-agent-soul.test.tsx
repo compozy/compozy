@@ -125,7 +125,7 @@ describe("use-agent-soul", () => {
       expect.any(AbortSignal),
       "open-design"
     );
-    act(() => setProfileView({ kind: "profile", profile: "default" }));
+    void act(() => setProfileView({ kind: "profile", profile: "default" }));
     await waitFor(() => expect(result.current.file.data).toEqual(original));
     await waitFor(() => expect(result.current.history.data).toEqual(defaultHistory));
     expect(queryClient.getQueryData(agentKeys.soul("coder", "ws_alpha", "open-design"))).toEqual(
@@ -242,7 +242,7 @@ describe("use-agent-soul", () => {
       } else {
         await waitFor(() => expect(adapter).toHaveBeenCalledOnce());
       }
-      act(() => setProfileView({ kind: "profile", profile: "default" }));
+      void act(() => setProfileView({ kind: "profile", profile: "default" }));
       rerender({ name: "reviewer", workspace: "ws_beta" });
       await waitFor(() => expect(result.current.profile).toBe("default"));
       act(() => onlineManager.setOnline(true));

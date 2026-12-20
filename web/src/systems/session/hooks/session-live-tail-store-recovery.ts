@@ -92,15 +92,17 @@ export const sessionLiveTailRecoveryTransitions: RecoveryTransitions = {
     ) {
       return;
     }
-    enqueue.effect(async ({ trigger }) => {
-      const handles = handlesByTrigger.get(trigger);
-      if (!handles) return;
-      try {
-        await handles.runtime.refreshTranscript(handles.abortController.signal);
-        trigger.queryRecoverySucceeded({ generation: event.generation });
-      } catch (error) {
-        trigger.queryRecoveryFailed({ error, generation: event.generation });
-      }
+    enqueue.effect(({ trigger }) => {
+      void (async () => {
+        const handles = handlesByTrigger.get(trigger);
+        if (!handles) return;
+        try {
+          await handles.runtime.refreshTranscript(handles.abortController.signal);
+          trigger.queryRecoverySucceeded({ generation: event.generation });
+        } catch (error) {
+          trigger.queryRecoveryFailed({ error, generation: event.generation });
+        }
+      })();
     });
     return { ...context, queryRecoveryPhase: "refreshing" };
   },
@@ -167,16 +169,18 @@ export const sessionLiveTailRecoveryTransitions: RecoveryTransitions = {
         enqueue
       );
     }
-    enqueue.effect(async ({ trigger }) => {
-      const handles = handlesByTrigger.get(trigger);
-      if (!handles) return;
-      clearTimer(handles.queryRecoveryTimer);
-      try {
-        await handles.runtime.refreshTranscript(handles.abortController.signal);
-        trigger.queryRecoverySucceeded({ generation: context.generation });
-      } catch (error) {
-        trigger.queryRecoveryFailed({ error, generation: context.generation });
-      }
+    enqueue.effect(({ trigger }) => {
+      void (async () => {
+        const handles = handlesByTrigger.get(trigger);
+        if (!handles) return;
+        clearTimer(handles.queryRecoveryTimer);
+        try {
+          await handles.runtime.refreshTranscript(handles.abortController.signal);
+          trigger.queryRecoverySucceeded({ generation: context.generation });
+        } catch (error) {
+          trigger.queryRecoveryFailed({ error, generation: context.generation });
+        }
+      })();
     });
     return { ...context, queryRecoveryPhase: "refreshing", recoveryAttempt: 0 };
   },

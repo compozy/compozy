@@ -1961,11 +1961,11 @@ describe("useWindowManagerStream", () => {
     act(() => sockets[0]?.message(rawSnapshotFrame(5)));
     expect(factory).toHaveBeenCalledOnce();
 
-    act(() => window.dispatchEvent(new Event("online")));
+    void act(() => window.dispatchEvent(new Event("online")));
     expect(factory).toHaveBeenCalledOnce();
 
     await act(() => vi.advanceTimersByTimeAsync(WINDOW_MANAGER_HEARTBEAT_INTERVAL_MS + 1));
-    act(() => window.dispatchEvent(new Event("online")));
+    void act(() => window.dispatchEvent(new Event("online")));
     await act(() => vi.advanceTimersByTimeAsync(1));
 
     // The wake check closes the quiet socket and the effect cleanup closes it again on reconnect.

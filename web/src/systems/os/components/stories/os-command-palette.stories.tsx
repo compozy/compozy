@@ -384,6 +384,14 @@ export const ProfilesView: Story = {
   render: renderPalette,
 };
 
+async function setPaletteQuery(
+  canvas: ReturnType<typeof within>,
+  value: string,
+  placeholder = "Search apps, sessions, and actions…"
+) {
+  await fireEvent.change(await canvas.findByPlaceholderText(placeholder), { target: { value } });
+}
+
 /** The Profiles view keeps an unavailable row visible with its typed runtime reason. */
 export const ProfilesViewUnavailable: Story = {
   args: OPEN_ARGS,
@@ -393,9 +401,7 @@ export const ProfilesViewUnavailable: Story = {
   render: renderPalette,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
-    fireEvent.change(await canvas.findByPlaceholderText("Switch profile…"), {
-      target: { value: "growth" },
-    });
+    await setPaletteQuery(canvas, "growth", "Switch profile…");
     await canvas.findByText("needs setup");
   },
 };
@@ -409,9 +415,7 @@ export const RootProfileSearch: Story = {
   render: renderPalette,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
-    fireEvent.change(await canvas.findByPlaceholderText("Search apps, sessions, and actions…"), {
-      target: { value: "profile" },
-    });
+    await setPaletteQuery(canvas, "profile");
     await canvas.findByTestId("os-palette-command-profile.create");
   },
 };
@@ -458,9 +462,7 @@ export const ProfileExtensionContribution: Story = {
   render: args => <PaletteStory args={args} profileExtension />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
-    fireEvent.change(await canvas.findByPlaceholderText("Search apps, sessions, and actions…"), {
-      target: { value: "campaign" },
-    });
+    await setPaletteQuery(canvas, "campaign");
     await canvas.findByTestId("os-palette-command-ext.campaigns.draft");
   },
 };
@@ -474,9 +476,7 @@ export const ProfileExtensionContributionAbsent: Story = {
   render: renderPalette,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
-    fireEvent.change(await canvas.findByPlaceholderText("Search apps, sessions, and actions…"), {
-      target: { value: "campaign" },
-    });
+    await setPaletteQuery(canvas, "campaign");
     await canvas.findByTestId("os-palette-empty");
   },
 };

@@ -270,7 +270,7 @@ describe("useAgentSettingsPage", () => {
       };
       renderedPrompts.length = 0;
       if (dimension === "profile") {
-        act(() => setProfileView({ kind: "profile", profile: "open-design" }));
+        void act(() => setProfileView({ kind: "profile", profile: "open-design" }));
       }
       rerender({ name: dimension === "agent" ? "replacement-agent" : primaryAgentFixture.name });
 

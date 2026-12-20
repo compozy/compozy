@@ -31,15 +31,17 @@ export const automationDeleteLogic = createStoreLogic<
     }),
     submissionRequested: (context, event, enqueue) => {
       if (!event.permitted || context.phase === "submitting") return;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute();
-          trigger.submissionSucceeded({ onSucceeded: event.onSucceeded });
-        } catch (cause) {
-          trigger.submissionFailed({
-            error: cause instanceof Error ? cause.message : event.fallbackError,
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute();
+            trigger.submissionSucceeded({ onSucceeded: event.onSucceeded });
+          } catch (cause) {
+            trigger.submissionFailed({
+              error: cause instanceof Error ? cause.message : event.fallbackError,
+            });
+          }
+        })();
       });
       return { ...context, error: null, phase: "submitting" };
     },

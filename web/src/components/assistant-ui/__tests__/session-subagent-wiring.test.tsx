@@ -446,14 +446,14 @@ describe("subagent card drill-in (UT-W16)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Inspect delegation" }));
     expect(await screen.findByText("Waiting for the subagent session to start.")).toBeVisible();
     vi.mocked(fetchSessionSubagents).mockReturnValueOnce(new Promise(() => undefined));
-    act(() =>
+    void act(() =>
       client.setQueryData<SubagentRoster>(sessionKeys.subagentRoster(WORKSPACE_ID, SESSION_ID), {
         rows: [queued],
         staleIds: new Set([queued.id]),
       })
     );
     expect(screen.getByText("Waiting for the subagent session to start.")).toBeVisible();
-    act(() =>
+    void act(() =>
       client.setQueryData<SubagentRoster>(sessionKeys.subagentRoster(WORKSPACE_ID, SESSION_ID), {
         rows: [],
         staleIds: new Set(),

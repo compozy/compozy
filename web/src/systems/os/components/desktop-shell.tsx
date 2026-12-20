@@ -389,7 +389,7 @@ function DesktopShellScopedBody({
         onRetry={() => manager.refreshSnapshot()}
         onResolveConflict={() => {
           manager.clearConflict();
-          manager.refreshSnapshot();
+          void manager.refreshSnapshot();
         }}
       />
       {/* Route matches mount here as sync-controllers; they render null. */}

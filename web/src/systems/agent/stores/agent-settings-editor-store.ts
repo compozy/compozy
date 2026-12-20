@@ -133,19 +133,24 @@ export function createAgentSettingsEditorLogic() {
           name: event.name,
           params,
         };
-        enqueue.effect(async ({ trigger }) => {
-          try {
-            trigger.saveSucceeded({ requestId, agent: await event.save(input), locale });
-          } catch (error) {
-            const conflict = isAgentDigestConflict(error);
-            trigger.saveFailed({
-              requestId,
-              kind: conflict ? "conflict" : isAgentPermissionDenied(error) ? "denied" : "failed",
-              error: conflict
-                ? m.agent_this_agent_changed_elsewhere_reload_the_latest_definition({}, { locale })
-                : errorMessage(error, m.agent_couldnt_save_agent({}, { locale })),
-            });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            try {
+              trigger.saveSucceeded({ requestId, agent: await event.save(input), locale });
+            } catch (error) {
+              const conflict = isAgentDigestConflict(error);
+              trigger.saveFailed({
+                requestId,
+                kind: conflict ? "conflict" : isAgentPermissionDenied(error) ? "denied" : "failed",
+                error: conflict
+                  ? m.agent_this_agent_changed_elsewhere_reload_the_latest_definition(
+                      {},
+                      { locale }
+                    )
+                  : errorMessage(error, m.agent_couldnt_save_agent({}, { locale })),
+              });
+            }
+          })();
         });
         return { ...toReady(context), phase: "saving", requestId };
       },
@@ -169,15 +174,17 @@ export function createAgentSettingsEditorLogic() {
         if (context.phase === "saving" || context.phase === "reloading") return;
         const { locale } = event;
         const requestId = context.requestId + 1;
-        enqueue.effect(async ({ trigger }) => {
-          try {
-            trigger.reloadSucceeded({ requestId, agent: await event.reload() });
-          } catch (error) {
-            trigger.reloadFailed({
-              requestId,
-              error: errorMessage(error, m.agent_couldnt_reload_agent({}, { locale })),
-            });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            try {
+              trigger.reloadSucceeded({ requestId, agent: await event.reload() });
+            } catch (error) {
+              trigger.reloadFailed({
+                requestId,
+                error: errorMessage(error, m.agent_couldnt_reload_agent({}, { locale })),
+              });
+            }
+          })();
         });
         return { ...toReady(context), phase: "reloading", requestId };
       },

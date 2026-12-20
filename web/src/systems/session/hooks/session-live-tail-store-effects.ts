@@ -302,15 +302,17 @@ export function refreshBeforePendingTerminal(
   context: SessionLiveTailContext,
   enqueue: SessionLiveTailEnqueue
 ): SessionLiveTailContext {
-  enqueue.effect(async ({ trigger }) => {
-    const handles = handlesByTrigger.get(trigger);
-    if (!handles) return;
-    try {
-      await handles.runtime.refreshTranscript(handles.abortController.signal);
-    } catch (error) {
-      handles.runtime.recordTranscriptFailure(error, { recovery: true });
-    }
-    trigger.terminalRefreshFinished({ generation: context.generation });
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      const handles = handlesByTrigger.get(trigger);
+      if (!handles) return;
+      try {
+        await handles.runtime.refreshTranscript(handles.abortController.signal);
+      } catch (error) {
+        handles.runtime.recordTranscriptFailure(error, { recovery: true });
+      }
+      trigger.terminalRefreshFinished({ generation: context.generation });
+    })();
   });
   return {
     ...context,

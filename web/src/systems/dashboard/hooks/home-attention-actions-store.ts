@@ -82,8 +82,10 @@ function startOperation(
   const { id } = event;
   if (!id || context.operations[id]?.status === "pending") return;
   const requestId = context.nextRequestId + 1;
-  enqueue.effect(async ({ trigger }) => {
-    await executeOperation(trigger, event, id, requestId);
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      await executeOperation(trigger, event, id, requestId);
+    })();
   });
   return {
     ...context,
@@ -122,17 +124,19 @@ async function executeOperation(
 }
 
 function enqueueRefresh(enqueue: HomeAttentionActionsEnqueue, refresh: () => Promise<unknown>) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      await refresh();
-    } catch (error) {
-      trigger.refreshFailed({
-        message: errorMessage(
-          error,
-          m.dashboard_failed_to_refresh_dashboard({}, { locale: getLocale() })
-        ),
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        await refresh();
+      } catch (error) {
+        trigger.refreshFailed({
+          message: errorMessage(
+            error,
+            m.dashboard_failed_to_refresh_dashboard({}, { locale: getLocale() })
+          ),
+        });
+      }
+    })();
   });
 }
 

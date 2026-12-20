@@ -162,7 +162,7 @@ describe("useLoopStream", () => {
       defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
     const factory = vi.fn(() => new FakeLoopStreamEventSource());
-    act(() => setProfileView(test.view));
+    void act(() => setProfileView(test.view));
     const { unmount } = renderHook(
       () => useLoopStream("ws_1", "looprun_1", { eventSourceFactory: factory }),
       {

@@ -2,7 +2,7 @@
 # Pre-push check on the files this branch changes against origin/main. It
 # catches the format and lint failures that would otherwise cost a full CI
 # round trip, in seconds:
-#   js/ts/css/html/json/yaml/md -> oxfmt --check; js/ts -> oxlint --deny-warnings
+#   js/ts/css/html/json/yaml/md -> oxfmt --check; js/ts -> oxlint --type-aware --deny-warnings
 #   *.go (root module)          -> vxfmt -l, then the full vxc.yml lint on the
 #                                  changed package trees (every linter, unlike
 #                                  the edit-time hook)
@@ -51,7 +51,11 @@ if [ "${#fmt_files[@]}" -gt 0 ]; then
     fail "oxfmt found unformatted files; run bunx oxfmt on them."
 fi
 if [ "${#lint_files[@]}" -gt 0 ]; then
-  bunx --no-install oxlint --deny-warnings --no-error-on-unmatched-pattern "${lint_files[@]}" ||
+  if [ -f "packages/i18n/scripts/generate.ts" ]; then
+    bun packages/i18n/scripts/generate.ts --ensure ||
+      fail "failed to generate i18n messages before type-aware lint."
+  fi
+  bunx --no-install oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern "${lint_files[@]}" ||
     fail "oxlint reported findings."
 fi
 

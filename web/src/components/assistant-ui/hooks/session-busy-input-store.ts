@@ -115,42 +115,44 @@ export const sessionBusyInputLogic = createStoreLogic<
         };
       }
       if (!event.canSubmit || !handler || context.phase === "submitting") return;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const outcome = await handler(event.draft);
-          // Acceptance consumes exactly what was sent — never text or files the
-          // operator added while the send was in flight; a refusal leaves the
-          // field exactly where it was (US-004.EC-3).
-          const remainingText = event.consumeSubmittedDraft(event.submission);
-          event.onSuccess?.();
-          trigger.submissionSucceeded({
-            action: event.action,
-            outcome: outcome ?? null,
-            remainingText,
-          });
-        } catch (error) {
-          const failure = classifySessionBusyInputFailure(error, {
-            attachmentCount: event.draft.attachments.length,
-          });
-          if (failure?.kind === "refusal") {
-            trigger.submissionRefused({
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const outcome = await handler(event.draft);
+            // Acceptance consumes exactly what was sent — never text or files the
+            // operator added while the send was in flight; a refusal leaves the
+            // field exactly where it was (US-004.EC-3).
+            const remainingText = event.consumeSubmittedDraft(event.submission);
+            event.onSuccess?.();
+            trigger.submissionSucceeded({
               action: event.action,
-              composerText: event.submission.composerText,
-              refusal: failure.refusal,
+              outcome: outcome ?? null,
+              remainingText,
             });
-          } else if (failure?.kind === "unconfirmed") {
-            // No proof of non-delivery: the send left with its identity (the strip
-            // keeps it with Retry), so the field is consumed as for an accepted send.
-            trigger.submissionUnconfirmed({
-              action: event.action,
-              message: failure.message,
-              remainingText: event.consumeSubmittedDraft(event.submission),
+          } catch (error) {
+            const failure = classifySessionBusyInputFailure(error, {
+              attachmentCount: event.draft.attachments.length,
             });
+            if (failure?.kind === "refusal") {
+              trigger.submissionRefused({
+                action: event.action,
+                composerText: event.submission.composerText,
+                refusal: failure.refusal,
+              });
+            } else if (failure?.kind === "unconfirmed") {
+              // No proof of non-delivery: the send left with its identity (the strip
+              // keeps it with Retry), so the field is consumed as for an accepted send.
+              trigger.submissionUnconfirmed({
+                action: event.action,
+                message: failure.message,
+                remainingText: event.consumeSubmittedDraft(event.submission),
+              });
+            }
+            event.onFailure?.(error);
+          } finally {
+            trigger.submissionFinished();
           }
-          event.onFailure?.(error);
-        } finally {
-          trigger.submissionFinished();
-        }
+        })();
       });
       return { ...context, feedback: null, phase: "submitting" };
     },

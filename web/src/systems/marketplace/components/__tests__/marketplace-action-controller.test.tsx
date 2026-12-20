@@ -509,7 +509,7 @@ describe("useMarketplaceActionController", () => {
       })
     );
     await user.type(screen.getByLabelText("Access token"), "discard-this-draft");
-    act(() => setProfileView({ kind: "profile", profile: "consulting" }));
+    void act(() => setProfileView({ kind: "profile", profile: "consulting" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Run 0" }));
     await screen.findByRole("heading", { name: "Add scoped-kit" });
@@ -1281,7 +1281,7 @@ describe("Add", () => {
     await userEvent.click(screen.getByRole("button", { name: `Add ${verified.name}` }));
     await waitFor(() => expect(io.install).toHaveBeenCalledOnce());
     expect(io.install.mock.calls[0]![0]).toMatchObject({ profile: "marketing" });
-    act(() => setProfileView({ kind: "profile", profile: "consulting" }));
+    void act(() => setProfileView({ kind: "profile", profile: "consulting" }));
     await waitFor(() =>
       expect(screen.getByRole("status", { name: "Destination" })).toHaveTextContent(":consulting")
     );
@@ -1296,7 +1296,7 @@ describe("Add", () => {
     view.rerenderRow(added, offIn("consulting"));
     expect(await screen.findByTestId(`marketplace-turn-on-${verified.entry_id}`)).toBeVisible();
     expect(screen.queryByTestId(`marketplace-enable-failed-${verified.entry_id}`)).toBeNull();
-    act(() => setProfileView({ kind: "profile", profile: "marketing" }));
+    void act(() => setProfileView({ kind: "profile", profile: "marketing" }));
     view.rerenderRow(added, offIn("marketing"));
     await userEvent.click(
       await screen.findByRole("button", { name: `Retry turning on ${verified.name}` })

@@ -12,5 +12,5 @@ export function useSettingsRestartState<T>(
 
 export function resetSettingsRestartStore() {
   settingsRestartStore.trigger.restartStateReset();
-  return clearStorage(settingsRestartStore);
+  void clearStorage(settingsRestartStore);
 }

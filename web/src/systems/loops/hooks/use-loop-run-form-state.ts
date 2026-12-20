@@ -138,13 +138,15 @@ export const loopRunFormLogic = createStoreLogic<
       if (current.pendingRequest) return;
       const attempt = current.nextAttempt + 1;
       const generation = current.dryRunGeneration + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute();
-          trigger.dryRunSucceeded({ attempt, generation, plan: result.dry_run ?? null });
-        } catch (error) {
-          trigger.dryRunFailed({ attempt, error });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute();
+            trigger.dryRunSucceeded({ attempt, generation, plan: result.dry_run ?? null });
+          } catch (error) {
+            trigger.dryRunFailed({ attempt, error });
+          }
+        })();
       });
       return {
         ...current,
@@ -197,20 +199,22 @@ export const loopRunFormLogic = createStoreLogic<
     runRequested: (current, event, enqueue) => {
       if (current.pendingRequest) return;
       const attempt = current.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute();
-          trigger.runSucceeded({
-            attempt,
-            // The owner the daemon returned, never the one we asked for: an
-            // echoed request would keep saying "default" even if the run was
-            // filed elsewhere, which is the misfile this exists to surface.
-            ownerProfile: event.announceOwner ? result.run?.profile_name : undefined,
-            runId: result.run?.id,
-          });
-        } catch (error) {
-          trigger.runFailed({ attempt, error, loopName: event.loopName });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute();
+            trigger.runSucceeded({
+              attempt,
+              // The owner the daemon returned, never the one we asked for: an
+              // echoed request would keep saying "default" even if the run was
+              // filed elsewhere, which is the misfile this exists to surface.
+              ownerProfile: event.announceOwner ? result.run?.profile_name : undefined,
+              runId: result.run?.id,
+            });
+          } catch (error) {
+            trigger.runFailed({ attempt, error, loopName: event.loopName });
+          }
+        })();
       });
       return {
         ...current,

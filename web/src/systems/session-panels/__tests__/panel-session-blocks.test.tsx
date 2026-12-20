@@ -1621,7 +1621,7 @@ describe("Swarm member inspection", () => {
 
   it("Should read a remote member's details and activity on its own computer", async () => {
     const user = userEvent.setup();
-    act(() => setProfileView({ kind: "profile", profile: "work" }));
+    void act(() => setProfileView({ kind: "profile", profile: "work" }));
     try {
       mountInspector(sessionLink(), members, "run-1", "mac-studio");
       await user.click(screen.getByRole("button", { name: "Open api" }));

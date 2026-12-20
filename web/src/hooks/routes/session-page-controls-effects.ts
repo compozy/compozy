@@ -20,16 +20,18 @@ export function enqueueBusyInput(
   enqueue: SessionPageControlsEnqueue,
   requestId: number
 ) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      const result = await execute();
-      trigger.busyInputSucceeded({ requestId, result });
-    } catch (error) {
-      trigger.busyInputFailed({
-        requestId,
-        error: normalizeError(error, m.web_core_busy_input_failed({}, { locale: getLocale() })),
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        const result = await execute();
+        trigger.busyInputSucceeded({ requestId, result });
+      } catch (error) {
+        trigger.busyInputFailed({
+          requestId,
+          error: normalizeError(error, m.web_core_busy_input_failed({}, { locale: getLocale() })),
+        });
+      }
+    })();
   });
 }
 
@@ -39,20 +41,22 @@ export function enqueueStop(
   requestId: number,
   failureMessage: string | null
 ) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      const result = await execute();
-      trigger.stopSucceeded({ requestId, result });
-    } catch (error) {
-      trigger.stopFailed({
-        error: normalizeError(
-          error,
-          m.web_core_failed_to_stop_session({}, { locale: getLocale() })
-        ),
-        failureMessage,
-        requestId,
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        const result = await execute();
+        trigger.stopSucceeded({ requestId, result });
+      } catch (error) {
+        trigger.stopFailed({
+          error: normalizeError(
+            error,
+            m.web_core_failed_to_stop_session({}, { locale: getLocale() })
+          ),
+          failureMessage,
+          requestId,
+        });
+      }
+    })();
   });
 }
 

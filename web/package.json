@@ -26,7 +26,7 @@
         "test:e2e:nightly:check": "bun run e2e/scripts/check-nightly-coverage.ts",
         "test:e2e:nightly:raw": "bun run test:e2e:nightly:check && COMPOZY_E2E_NIGHTLY_REPORT=1 playwright test --grep @nightly",
         "test:e2e:install": "playwright install chromium",
-        "lint": "bun run format:check && bunx oxlint --deny-warnings",
+        "lint": "bun ../packages/i18n/scripts/generate.ts --ensure && bun run format:check && bunx oxlint --type-aware --deny-warnings",
         "format": "bunx oxfmt",
         "format:check": "bunx oxfmt --check",
         "typecheck": "bun run typecheck:raw",

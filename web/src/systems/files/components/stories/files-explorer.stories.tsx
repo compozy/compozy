@@ -167,30 +167,30 @@ export const SearchResults: Story = {
     await within(results).findAllByRole("option");
     results.focus();
     await userEvent.keyboard("{ArrowDown}{ArrowDown}");
-    await waitFor(() => {
-      expect(canvas.getByTestId("viewer-find-count")).toHaveTextContent("2 of 2");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("viewer-find-count")).toHaveTextContent("2 of 2");
       const selected = within(results).getByRole("option", { selected: true });
-      expect(selected).toHaveAttribute("data-line", "4");
-      expect(results).toHaveAttribute("aria-activedescendant", selected.id);
-      expect(results).toHaveFocus();
+      await expect(selected).toHaveAttribute("data-line", "4");
+      await expect(results).toHaveAttribute("aria-activedescendant", selected.id);
+      await expect(results).toHaveFocus();
     });
 
     const header = within(canvas.getByTestId("file-viewer-header"));
     const directory = header.getByText("docs/").getBoundingClientRect();
     const file = header.getByText("guide.md").getBoundingClientRect();
-    expect(directory.right).toBeLessThanOrEqual(file.left);
+    await expect(directory.right).toBeLessThanOrEqual(file.left);
     const include = canvas.getByTestId("files-search-include");
-    expect(include).toHaveValue("**/*.md");
-    expect(getComputedStyle(include).direction).toBe("ltr");
-    expect(getComputedStyle(canvas.getByText("2 of 2")).direction).toBe("ltr");
+    await expect(include).toHaveValue("**/*.md");
+    await expect(getComputedStyle(include).direction).toBe("ltr");
+    await expect(getComputedStyle(canvas.getByText("2 of 2")).direction).toBe("ltr");
     const match = within(results).getByRole("option", { selected: true });
-    expect(match).toHaveTextContent("# File explorer");
-    expect(getComputedStyle(within(match).getByText("File")).direction).toBe("ltr");
+    await expect(match).toHaveTextContent("# File explorer");
+    await expect(getComputedStyle(within(match).getByText("File")).direction).toBe("ltr");
     const source = canvas
       .getByTestId("file-viewer-text")
       .querySelector('[data-slot="code-viewer-source"]');
     if (!source) throw new Error("Expected the Markdown source");
-    expect(getComputedStyle(source).direction).toBe("ltr");
+    await expect(getComputedStyle(source).direction).toBe("ltr");
   },
 };
 

@@ -370,7 +370,7 @@ export function SessionQueueStrip({
     if (!prompt || !canEditQueuedPrompt(prompt)) return;
     setMode({ ...editing, saving: true, notice: undefined });
     const settle = beginSave(editing.text, editing.original);
-    onSaveEdit(prompt, editing.text).then(outcome => {
+    void onSaveEdit(prompt, editing.text).then(outcome => {
       const failure = settle(outcome);
       setMode(current => {
         if (current.kind !== "editing" || current.id !== editing.id) return current;

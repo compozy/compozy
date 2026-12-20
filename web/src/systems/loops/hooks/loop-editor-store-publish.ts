@@ -78,27 +78,29 @@ export const loopEditorPublishTransitions = {
     const generation = current.publishGeneration + 1;
     const revision = current.structuralRevision;
     const scopeGeneration = current.scopeGeneration;
-    enqueue.effect(async ({ trigger }) => {
-      try {
-        const loop = await event.execute(definition, expectedVersion);
-        trigger.publishSucceeded({ generation, loop, revision, scopeGeneration });
-      } catch (error) {
-        if (error instanceof LoopValidationError) {
-          trigger.publishRejected({
+    enqueue.effect(({ trigger }) => {
+      void (async () => {
+        try {
+          const loop = await event.execute(definition, expectedVersion);
+          trigger.publishSucceeded({ generation, loop, revision, scopeGeneration });
+        } catch (error) {
+          if (error instanceof LoopValidationError) {
+            trigger.publishRejected({
+              generation,
+              result: error.result,
+              revision,
+              scopeGeneration,
+            });
+            return;
+          }
+          trigger.publishFailed({
+            error: error instanceof Error ? error.message : null,
             generation,
-            result: error.result,
             revision,
             scopeGeneration,
           });
-          return;
         }
-        trigger.publishFailed({
-          error: error instanceof Error ? error.message : null,
-          generation,
-          revision,
-          scopeGeneration,
-        });
-      }
+      })();
     });
     return {
       ...current,

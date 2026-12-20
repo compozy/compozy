@@ -418,7 +418,7 @@ describe("provider usage hooks", () => {
         queryClient.setQueryData(key, { ...final, revision: 19 });
       });
       expect(toast.warning).not.toHaveBeenCalled();
-      act(() => queryClient.setQueryData(key, final));
+      void act(() => queryClient.setQueryData(key, final));
       if (intent === "explicit" && outcome === "failure") {
         expect(toast.warning).toHaveBeenCalledWith("Claude usage still needs attention (work)", {
           description: "Keychain access denied",
@@ -426,7 +426,7 @@ describe("provider usage hooks", () => {
       }
       const warningCount = intent === "explicit" && outcome === "failure" ? 1 : 0;
       expect(toast.warning).toHaveBeenCalledTimes(warningCount);
-      act(() => queryClient.setQueryData(key, { ...final, revision: 22 }));
+      void act(() => queryClient.setQueryData(key, { ...final, revision: 22 }));
       expect(toast.warning).toHaveBeenCalledTimes(warningCount);
       expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     }
@@ -445,7 +445,7 @@ describe("provider usage hooks", () => {
     const { result } = renderHook(() => useRefreshProviderUsage("work"), { wrapper });
     act(() => result.current.mutate({ intent: "explicit" }));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(providerUsageKeys.envelope("work"), {
         ...initial,
         revision: 21,
@@ -453,7 +453,7 @@ describe("provider usage hooks", () => {
       })
     );
     expect(toast.warning).not.toHaveBeenCalled();
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(providerUsageKeys.envelope("work"), {
         ...initial,
         revision: 22,
@@ -501,7 +501,7 @@ describe("provider usage hooks", () => {
       } else unmount();
       if (timing === "after") act(() => respond(jsonResponse(initial)));
       await waitFor(() => expect(invalidate).toHaveBeenCalled());
-      act(() =>
+      void act(() =>
         queryClient.setQueryData(
           providerUsageKeys.envelope("work"),
           usageEnvelope([statusTargets().keychainDenied], { profile_id: "work", revision: 21 })

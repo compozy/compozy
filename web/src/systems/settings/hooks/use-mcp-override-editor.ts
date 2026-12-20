@@ -37,13 +37,15 @@ const overrideLogic = createStoreLogic({
     dismissed: context => (context.pending ? undefined : { ...context, editor: null, error: null }),
     requested: (context, event: { execute: () => Promise<unknown> }, enqueue) => {
       if (!context.editor || context.pending) return;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute();
-          trigger.succeeded();
-        } catch (error) {
-          trigger.failed({ message: error instanceof Error ? error.message : null });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute();
+            trigger.succeeded();
+          } catch (error) {
+            trigger.failed({ message: error instanceof Error ? error.message : null });
+          }
+        })();
       });
       return { ...context, pending: true, error: null };
     },

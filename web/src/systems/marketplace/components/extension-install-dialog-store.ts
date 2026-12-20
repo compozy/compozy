@@ -126,17 +126,19 @@ function enqueueInstall(
   requestId: number,
   execute: (request: ExtensionInstallRequest) => Promise<void>
 ) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      await execute(request);
-      trigger.installSucceeded({ requestId });
-    } catch (error) {
-      trigger.installFailed({
-        consentRequired: isExtensionConsentRequired(error),
-        error: installErrorMessage(error),
-        requestId,
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        await execute(request);
+        trigger.installSucceeded({ requestId });
+      } catch (error) {
+        trigger.installFailed({
+          consentRequired: isExtensionConsentRequired(error),
+          error: installErrorMessage(error),
+          requestId,
+        });
+      }
+    })();
   });
 }
 

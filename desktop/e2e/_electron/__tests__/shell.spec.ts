@@ -1577,9 +1577,6 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
   let updateEnvironment: Readonly<Record<string, string>> = {};
   let updateHome = "";
   let updateProcess: RunningCommand | undefined;
-  let updateResult:
-    | Promise<{ readonly exitCode: number; readonly stderr: string; readonly stdout: string }>
-    | undefined;
   const desktop = await launchDesktop({
     prepare: async context => {
       updateHome = context.home;
@@ -1601,7 +1598,7 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
     { env: updateEnvironment }
   );
   updateProcess = child;
-  updateResult = child.result;
+  const updateResult = child.result;
   await waitForUpdateOperation(updateHome);
   await product.goto(new URL("/settings/general", product.url()).toString(), {
     waitUntil: "domcontentloaded",
@@ -1620,7 +1617,6 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       // The daemon's named phase rides on data-phase; the visible label is plain words.
       await expect(progress).toHaveAttribute("data-phase", phase, { timeout: 30_000 });
     }
-    if (!updateResult) throw new Error("The runtime update fixture did not start.");
     const result = await updateResult;
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout.trim()).not.toBe("");

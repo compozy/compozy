@@ -36,7 +36,7 @@ export function createControlHandler(
         return publisher.diagnosticReport();
       case "copy_diagnostics": {
         const report = publisher.diagnosticReport();
-        clipboard.writeText(JSON.stringify(report, null, 2));
+        await clipboard.writeText(JSON.stringify(report, null, 2));
         return { copied: true };
       }
       case "export_diagnostics":

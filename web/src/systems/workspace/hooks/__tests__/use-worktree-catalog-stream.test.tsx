@@ -123,7 +123,7 @@ describe("useWorktreeCatalogStream", () => {
       expect(queryClient.getQueryState(untouched)?.isInvalidated).toBe(false);
       if (reason === "error") expect(view.result.current).toBe("stale");
       invalidate.mockClear();
-      act(() => vi.advanceTimersByTime(WORKTREE_REREAD_MAX_WAIT_MS));
+      void act(() => vi.advanceTimersByTime(WORKTREE_REREAD_MAX_WAIT_MS));
       expect(invalidate).not.toHaveBeenCalled();
     } finally {
       view.unmount();

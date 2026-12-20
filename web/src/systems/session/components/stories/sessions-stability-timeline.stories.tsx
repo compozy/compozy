@@ -29,8 +29,8 @@ async function expandToolRow(canvasElement: HTMLElement) {
   const toggle = row.querySelector<HTMLElement>("[aria-expanded]");
   if (!toggle) throw new Error("The tool row has no disclosure toggle.");
   await userEvent.click(toggle);
-  await waitFor(() => {
-    expect(canvas.getByTestId("detail-payload-truncation")).toBeVisible();
+  await waitFor(async () => {
+    await expect(canvas.getByTestId("detail-payload-truncation")).toBeVisible();
   });
   return canvas;
 }
@@ -62,9 +62,9 @@ async function openWorkGroup(canvasElement: HTMLElement) {
   const group = await canvas.findByTestId("work-summary-row");
   const toggle = within(group).getByRole("button");
   await userEvent.click(toggle);
-  await waitFor(() => {
-    expect(canvas.getByTestId("work-summary-entries")).toBeVisible();
-    expect(canvas.getAllByTestId("tool-call-row").length).toBeGreaterThan(0);
+  await waitFor(async () => {
+    await expect(canvas.getByTestId("work-summary-entries")).toBeVisible();
+    await expect(canvas.getAllByTestId("tool-call-row").length).toBeGreaterThan(0);
   });
   await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
 }
@@ -89,9 +89,9 @@ export const AllowedReceiptInGroup: Story = {
   play: async ({ canvasElement }) => {
     await openWorkGroup(canvasElement);
     const canvas = within(canvasElement);
-    await waitFor(() => {
-      expect(canvas.getByTestId("permission-allowed-receipt")).toBeVisible();
-      expect(canvas.getByTestId("permission-rejected-notice")).toBeVisible();
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("permission-allowed-receipt")).toBeVisible();
+      await expect(canvas.getByTestId("permission-rejected-notice")).toBeVisible();
     });
   },
 };
@@ -126,8 +126,8 @@ export const PartialFailureExpanded: Story = {
   play: async ({ canvasElement }) => {
     await openWorkGroup(canvasElement);
     const canvas = within(canvasElement);
-    await waitFor(() => {
-      expect(canvas.getByTestId("tool-call-state-word")).toHaveTextContent("failed");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("tool-call-state-word")).toHaveTextContent("failed");
     });
     const failedRow = canvas
       .getByTestId("tool-call-state-word")
@@ -147,9 +147,9 @@ export const SettledFoldExpanded: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByTestId("turn-fold-row"));
-    await waitFor(() => {
-      expect(canvas.getAllByTestId("tool-call-row").length).toBeGreaterThan(1);
-      expect(canvas.queryByTestId("work-summary-row")).not.toBeInTheDocument();
+    await waitFor(async () => {
+      await expect(canvas.getAllByTestId("tool-call-row").length).toBeGreaterThan(1);
+      await expect(canvas.queryByTestId("work-summary-row")).not.toBeInTheDocument();
     });
     canvas.getByTestId("turn-fold-row").scrollIntoView?.({ block: "start" });
   },
@@ -175,8 +175,8 @@ export const GiantPayloadShowAll: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await expandToolRow(canvasElement);
     await userEvent.click(canvas.getByTestId("detail-payload-show-all"));
-    await waitFor(() => {
-      expect(canvas.getByTestId("detail-payload-show-all")).toHaveTextContent("Show less");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("detail-payload-show-all")).toHaveTextContent("Show less");
     });
   },
 };

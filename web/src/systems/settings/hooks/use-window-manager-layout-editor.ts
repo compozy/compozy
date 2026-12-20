@@ -162,14 +162,16 @@ export const windowManagerLayoutEditorLogic = createStoreLogic<
       const fingerprint = windowManagerLayoutFingerprint(draft);
       const operation = context.operation + 1;
       const revision = context.revision;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute(revision, draft);
-          trigger.applySucceeded({ fingerprint, operation, revision });
-        } catch (cause) {
-          const error = cause instanceof Error ? cause : new LayoutEditorError("apply");
-          trigger.applyFailed({ error, fingerprint, operation, revision });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute(revision, draft);
+            trigger.applySucceeded({ fingerprint, operation, revision });
+          } catch (cause) {
+            const error = cause instanceof Error ? cause : new LayoutEditorError("apply");
+            trigger.applyFailed({ error, fingerprint, operation, revision });
+          }
+        })();
       });
       return { ...context, error: null, operation, phase: "saving" };
     },

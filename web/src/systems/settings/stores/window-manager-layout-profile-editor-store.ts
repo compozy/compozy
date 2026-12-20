@@ -133,17 +133,19 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
       const operation = context.operation + 1;
       const record = context.pendingDelete;
       const revision = context.revision;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute(record);
-          trigger.deleteSucceeded({ operation, record, revision });
-        } catch (cause) {
-          trigger.deleteFailed({
-            error: cause instanceof Error ? cause : new LayoutEditorError("deleteProfile"),
-            operation,
-            revision,
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute(record);
+            trigger.deleteSucceeded({ operation, record, revision });
+          } catch (cause) {
+            trigger.deleteFailed({
+              error: cause instanceof Error ? cause : new LayoutEditorError("deleteProfile"),
+              operation,
+              revision,
+            });
+          }
+        })();
       });
       return {
         ...context,
@@ -257,22 +259,24 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
       };
       const expectedVersion =
         previous !== null && previous.id === context.id.trim() ? previous.version : 0;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const record = await event.execute({
-            document: event.document,
-            draft,
-            expectedVersion,
-            workspaceId: event.workspaceId,
-          });
-          trigger.saveSucceeded({ operation, previous, record, revision });
-        } catch (cause) {
-          trigger.saveFailed({
-            error: cause instanceof Error ? cause : new LayoutEditorError("saveProfile"),
-            operation,
-            revision,
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const record = await event.execute({
+              document: event.document,
+              draft,
+              expectedVersion,
+              workspaceId: event.workspaceId,
+            });
+            trigger.saveSucceeded({ operation, previous, record, revision });
+          } catch (cause) {
+            trigger.saveFailed({
+              error: cause instanceof Error ? cause : new LayoutEditorError("saveProfile"),
+              operation,
+              revision,
+            });
+          }
+        })();
       });
       return { ...context, error: null, operation, phase: "saving" };
     },

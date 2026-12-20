@@ -360,14 +360,14 @@ describe("feed block [UT-046]", () => {
     fireEvent.click(trigger);
     const box = screen.getByRole("searchbox", { name: "Search" });
     fireEvent.change(box, { target: { value: "Entry" } });
-    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    void act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
     expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [
       { block: "messages", query: "Entry" },
     ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search field" }));
     fireEvent.keyDown(box, { key: "Escape" });
-    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    void act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
     expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [{ block: "messages", query: "" }]);
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(trigger).toHaveFocus();
@@ -390,7 +390,7 @@ describe("feed block [UT-046]", () => {
     expect(
       within(feed.viewport()).getAllByText("Entry 3", { selector: "mark" })[0]
     ).toHaveAttribute("data-slot", "search-highlight");
-    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    void act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
     expect(feed.sendEvent).toHaveBeenCalledWith("search", [
       { block: "messages", query: "entry 3" },
     ]);

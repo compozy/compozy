@@ -144,22 +144,24 @@ export const agentCreateDialogLogic = createStoreLogic<
     submissionRequested: (context, event, enqueue) => {
       if (context.status !== "editing" && context.status !== "failed") return;
       const attempt = context.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const { agent, landing, startError, workspace } = await event.execute();
-          trigger.submissionSucceeded({
-            agentName: agent.name,
-            attempt,
-            landing,
-            startError,
-            workspace,
-          });
-        } catch (cause) {
-          trigger.submissionFailed({
-            attempt,
-            error: errorMessage(cause, event.failureMessage),
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const { agent, landing, startError, workspace } = await event.execute();
+            trigger.submissionSucceeded({
+              agentName: agent.name,
+              attempt,
+              landing,
+              startError,
+              workspace,
+            });
+          } catch (cause) {
+            trigger.submissionFailed({
+              attempt,
+              error: errorMessage(cause, event.failureMessage),
+            });
+          }
+        })();
       });
       return { ...context, attempt, nextAttempt: attempt, status: "submitting" };
     },
@@ -195,19 +197,21 @@ export const agentCreateDialogLogic = createStoreLogic<
     },
     navigationRequested: (context, event, enqueue) => {
       if (context.status !== "navigation-pending" || context.attempt !== event.attempt) return;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute();
-          trigger.navigationCompleted({ attempt: event.attempt, draft: event.draft });
-        } catch (error) {
-          trigger.navigationFailed({
-            attempt: event.attempt,
-            error: errorMessage(
-              error,
-              m.agent_failed_to_open_the_created_agent({}, { locale: getLocale() })
-            ),
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute();
+            trigger.navigationCompleted({ attempt: event.attempt, draft: event.draft });
+          } catch (error) {
+            trigger.navigationFailed({
+              attempt: event.attempt,
+              error: errorMessage(
+                error,
+                m.agent_failed_to_open_the_created_agent({}, { locale: getLocale() })
+              ),
+            });
+          }
+        })();
       });
       return { ...context, status: "navigating" };
     },

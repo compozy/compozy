@@ -180,7 +180,7 @@ describe("use-agent-mutations", () => {
       } else {
         await waitFor(() => expect(adapter).toHaveBeenCalledOnce());
       }
-      act(() => setProfileView({ kind: "profile", profile: "default" }));
+      void act(() => setProfileView({ kind: "profile", profile: "default" }));
       await waitFor(() => expect(result.current.profile).toBe("default"));
       act(() => onlineManager.setOnline(true));
       await waitFor(() => expect(adapter).toHaveBeenCalledOnce());

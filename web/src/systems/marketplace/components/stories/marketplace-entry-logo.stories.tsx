@@ -38,8 +38,8 @@ export const GeneratorFailure: Story = {
       ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="marketplace-entry-logo"]'),
     ];
     // Icon and brand rungs are unaffected; both marble rungs fall back to their monogram.
-    await waitFor(() => {
-      expect(logos().map(logo => logo.dataset.rung)).toEqual([
+    await waitFor(async () => {
+      await expect(logos().map(logo => logo.dataset.rung)).toEqual([
         "icon",
         "brand",
         "monogram",
@@ -47,7 +47,7 @@ export const GeneratorFailure: Story = {
       ]);
     });
     const monograms = logos().filter(logo => logo.dataset.rung === "monogram");
-    expect(monograms.map(logo => logo.textContent)).toEqual(
+    await expect(monograms.map(logo => logo.textContent)).toEqual(
       logoLadderCatalog.slice(2).map(entry => entry.name.trim().charAt(0).toUpperCase())
     );
   },
@@ -78,6 +78,6 @@ export const MonochromeBrands: Story = {
     const logos = [
       ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="marketplace-entry-logo"]'),
     ];
-    expect(logos.map(logo => logo.dataset.rung)).toEqual(["brand", "brand", "icon"]);
+    await expect(logos.map(logo => logo.dataset.rung)).toEqual(["brand", "brand", "icon"]);
   },
 };

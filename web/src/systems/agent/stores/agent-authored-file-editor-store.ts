@@ -179,22 +179,24 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
         const requestId = context.requestId + 1;
         const resourceKey = context.resourceKey;
         const body = context.draft;
-        enqueue.effect(async ({ trigger }) => {
-          try {
-            const result = await event.validate(body);
-            trigger.validationSucceeded({
-              resourceKey,
-              requestId,
-              diagnostics: result.diagnostics ?? [],
-              validationStatus: result.validation_status,
-            });
-          } catch (error) {
-            trigger.validationFailed({
-              resourceKey,
-              requestId,
-              error: errorMessage(error, operationFailureFallback(context.kind, "validate")),
-            });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            try {
+              const result = await event.validate(body);
+              trigger.validationSucceeded({
+                resourceKey,
+                requestId,
+                diagnostics: result.diagnostics ?? [],
+                validationStatus: result.validation_status,
+              });
+            } catch (error) {
+              trigger.validationFailed({
+                resourceKey,
+                requestId,
+                error: errorMessage(error, operationFailureFallback(context.kind, "validate")),
+              });
+            }
+          })();
         });
         return { ...toReady(context), phase: "validating", requestId };
       },
@@ -218,26 +220,28 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
         const resourceKey = context.resourceKey;
         const expectedDigest = context.baseline.digest;
         const revisionId = event.revisionId;
-        enqueue.effect(async ({ trigger }) => {
-          try {
-            trigger.writeSucceeded({
-              resourceKey,
-              requestId,
-              expectedDigest,
-              payload: await event.restore(revisionId, expectedDigest),
-            });
-          } catch (error) {
-            triggerWriteFailure(
-              trigger,
-              error,
-              resourceKey,
-              requestId,
-              expectedDigest,
-              context.kind,
-              "restore",
-              getLocale()
-            );
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            try {
+              trigger.writeSucceeded({
+                resourceKey,
+                requestId,
+                expectedDigest,
+                payload: await event.restore(revisionId, expectedDigest),
+              });
+            } catch (error) {
+              triggerWriteFailure(
+                trigger,
+                error,
+                resourceKey,
+                requestId,
+                expectedDigest,
+                context.kind,
+                "restore",
+                getLocale()
+              );
+            }
+          })();
         });
         return { ...toReady(context), phase: "saving", operation: "restore", requestId };
       },
@@ -304,26 +308,28 @@ function startWrite(
   const requestId = context.requestId + 1;
   const resourceKey = context.resourceKey;
   const expectedDigest = context.baseline.digest;
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      trigger.writeSucceeded({
-        resourceKey,
-        requestId,
-        expectedDigest,
-        payload: await save(body, expectedDigest),
-      });
-    } catch (error) {
-      triggerWriteFailure(
-        trigger,
-        error,
-        resourceKey,
-        requestId,
-        expectedDigest,
-        context.kind,
-        operation,
-        locale
-      );
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        trigger.writeSucceeded({
+          resourceKey,
+          requestId,
+          expectedDigest,
+          payload: await save(body, expectedDigest),
+        });
+      } catch (error) {
+        triggerWriteFailure(
+          trigger,
+          error,
+          resourceKey,
+          requestId,
+          expectedDigest,
+          context.kind,
+          operation,
+          locale
+        );
+      }
+    })();
   });
   return { ...toReady(context), phase: "saving", operation, requestId };
 }

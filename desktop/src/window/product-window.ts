@@ -306,7 +306,9 @@ export class ProductWindow {
       const template = productContextMenu(
         params,
         window.webContents,
-        url => clipboard.writeText(url),
+        url => {
+          void clipboard.writeText(url);
+        },
         settings => {
           this.#spellcheck = settings;
           this.#scheduleSave();

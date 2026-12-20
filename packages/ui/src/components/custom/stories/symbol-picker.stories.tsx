@@ -27,7 +27,7 @@ function useLucideCatalog(): { icons: readonly SymbolIconOption[]; loading: bool
   const [icons, setIcons] = useState<readonly SymbolIconOption[]>([]);
   useEffect(() => {
     let cancelled = false;
-    import("lucide-static/tags.json").then(module => {
+    void import("lucide-static/tags.json").then(module => {
       if (cancelled) return;
       const tags = module.default as Record<string, readonly string[]>;
       setIcons(
@@ -134,7 +134,7 @@ export const IconsSearchEmpty: Story = {
   render: () => <Harness initial={{ kind: "icon", value: "compass" }} initialColor="#4cb782" />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    fireEvent.change(await canvas.findByLabelText("Search icons"), {
+    await fireEvent.change(await canvas.findByLabelText("Search icons"), {
       target: { value: "zzzz-no-such-icon" },
     });
     await canvas.findByText('No icons match "zzzz-no-such-icon". Try the Emojis tab.');
@@ -149,7 +149,7 @@ export const InvalidCustomHex: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByLabelText("Custom color");
-    fireEvent.change(input, { target: { value: "12ZZ" } });
+    await fireEvent.change(input, { target: { value: "12ZZ" } });
     await canvas.findByText("Enter a color like #4ea7fc.");
   },
 };
@@ -161,7 +161,7 @@ export const CustomColorArea: Story = {
   render: () => <Harness initial={{ kind: "icon", value: "compass" }} initialColor="#4ea7fc" />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    fireEvent.click(canvas.getByRole("button", { name: "Pick a custom color" }));
+    await fireEvent.click(canvas.getByRole("button", { name: "Pick a custom color" }));
     await within(canvasElement).findByLabelText("Hue");
   },
 };

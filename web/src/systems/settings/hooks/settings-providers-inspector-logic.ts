@@ -74,12 +74,14 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
       if (!context.deleteTarget || context.pendingDeleteAttempt !== null) return;
       const attempt = context.nextAttempt + 1;
       const name = context.deleteTarget.name;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.deleteSucceeded({ attempt, result: await event.execute(name) });
-        } catch {
-          trigger.deleteFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.deleteSucceeded({ attempt, result: await event.execute(name) });
+          } catch {
+            trigger.deleteFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingDeleteAttempt: attempt };
     },
@@ -164,17 +166,19 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
       }
       const attempt = context.nextAttempt + 1;
       const revision = context.draftRevision;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.saveSucceeded({
-            attempt,
-            name: event.name,
-            revision,
-            result: await event.execute(),
-          });
-        } catch (error) {
-          trigger.saveFailed({ attempt, error: providerSaveError(error), revision });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.saveSucceeded({
+              attempt,
+              name: event.name,
+              revision,
+              result: await event.execute(),
+            });
+          } catch (error) {
+            trigger.saveFailed({ attempt, error: providerSaveError(error), revision });
+          }
+        })();
       });
       return {
         ...context,

@@ -221,14 +221,16 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
       const expectedRevision =
         event.expectedRevisionOverride ??
         (context.hasDraftBaseRevision ? context.draftBaseRevision : context.sectionRevision);
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute(draft, expectedRevision);
-          trigger.saveSucceeded({ draftRevision, operation, revision, result });
-        } catch (cause) {
-          const error = cause instanceof Error ? cause : new LayoutEditorError("saveConfig");
-          trigger.saveFailed({ draftRevision, error, operation, revision });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute(draft, expectedRevision);
+            trigger.saveSucceeded({ draftRevision, operation, revision, result });
+          } catch (cause) {
+            const error = cause instanceof Error ? cause : new LayoutEditorError("saveConfig");
+            trigger.saveFailed({ draftRevision, error, operation, revision });
+          }
+        })();
       });
       return { ...context, error: null, result: null, operation, phase: "saving" };
     },

@@ -305,7 +305,7 @@ describe("LoopEditor", () => {
       target: { value: "Engineering draft" },
     });
     expect(screen.getByTestId("loop-editor-dirty-chip")).toBeInTheDocument();
-    act(() => setProfileView({ kind: "profile", profile: "studio" }));
+    void act(() => setProfileView({ kind: "profile", profile: "studio" }));
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Goal" })).toHaveValue("studio baseline")
     );
