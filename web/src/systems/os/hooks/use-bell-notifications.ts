@@ -71,9 +71,11 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
     } else sections.needsYou.push(row);
   }
   const clearable = hasBulkClearableNotifications(sections);
+  const complete = !stale && (query.data?.items.length ?? 0) >= (query.data?.total ?? 0);
   return {
     sections,
     clearable,
+    complete,
     count: stale ? 0 : (query.data?.needs_you ?? 0),
     total: query.data?.total ?? 0,
     snapshot: query.data?.snapshot,

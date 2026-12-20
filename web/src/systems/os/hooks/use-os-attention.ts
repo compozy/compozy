@@ -43,6 +43,7 @@ export interface OsAttentionModel {
   badges: OsAttentionBadges;
   notificationCount: number;
   notificationTotal?: number;
+  notificationsComplete?: boolean;
   notificationSnapshot?: string;
   acknowledging?: boolean;
   acknowledgementError?: string | null;
@@ -101,6 +102,7 @@ export function useOsAttention(
     badges,
     notificationCount: notifications.count,
     notificationTotal: notifications.total,
+    notificationsComplete: notifications.complete,
     notificationSnapshot: notifications.snapshot,
     acknowledging: notifications.pending,
     acknowledgementError: notifications.error,

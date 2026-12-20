@@ -106,7 +106,7 @@ func ResolveOperatorNotificationTarget(
 		)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("session: lookup notification target %s: %w", targetID, err)
 	}
 	if !operatorNotificationTargetAllowed(caller, target) {
 		return nil, fmt.Errorf(
@@ -124,7 +124,7 @@ func ResolveOperatorNotificationTarget(
 		if current.ID == caller.ID {
 			return target, nil
 		}
-		if current.ProfileID != caller.ProfileID || current.WorkspaceID != caller.WorkspaceID {
+		if !operatorNotificationTargetAllowed(caller, current) {
 			break
 		}
 		parentID := strings.TrimSpace(store.HierarchyParentSessionID(current.Lineage))
@@ -139,7 +139,7 @@ func ResolveOperatorNotificationTarget(
 			break
 		}
 		if nextErr != nil {
-			return nil, nextErr
+			return nil, fmt.Errorf("session: lookup notification ancestor %s: %w", parentID, nextErr)
 		}
 		current = next
 	}

@@ -541,6 +541,16 @@ func TestResolveOperatorNotificationTarget(t *testing.T) {
 				ParentSessionID: "sess-parent", Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole,
 			},
 		},
+		"sess-side": {
+			ID: "sess-side", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSide},
+		},
+		"sess-side-subagent": {
+			ID: "sess-side-subagent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{
+				ParentSessionID: "sess-side", Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole,
+			},
+		},
 	}
 	lookup := func(_ context.Context, id string) (*Info, error) {
 		info, ok := sessions[id]
@@ -578,6 +588,7 @@ func TestResolveOperatorNotificationTarget(t *testing.T) {
 		t.Parallel()
 		for _, targetID := range []string{
 			"sess-triage", "sess-other-ws", "sess-other-ws-child", "sess-cycle-a", "sess-missing",
+			"sess-side", "sess-side-subagent",
 		} {
 			_, err := ResolveOperatorNotificationTarget(t.Context(), lookup, parent, targetID)
 			if !errors.Is(err, ErrInvalidNotification) {

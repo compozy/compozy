@@ -220,7 +220,7 @@ func TestSessionWakeBridge(t *testing.T) {
 			Reason:         session.SpawnWakeReasonNeedsAttention,
 			Badge:          session.BadgeWaitingForInput,
 			Detail:         strings.Repeat("waiting for confirmation ", 10),
-		})
+		}, true)
 		if got := len([]rune(prompt)); got > 240 {
 			t.Fatalf("wake prompt runes = %d, want <= 240 (%q)", got, prompt)
 		}
@@ -229,6 +229,26 @@ func TestSessionWakeBridge(t *testing.T) {
 			t.Fatalf("wake prompt = %q, want escalation and clarify guidance preserved", prompt)
 		}
 	})
+
+	t.Run(
+		"Should instruct child wake recipients to report to their parent instead of compozy__notify",
+		func(t *testing.T) {
+			t.Parallel()
+
+			prompt := sessionWakePromptMessage(session.SpawnWakeEvent{
+				ChildSessionID: "sess-grandchild",
+				ChildAgentName: "worker",
+				Reason:         session.SpawnWakeReasonNeedsAttention,
+				Badge:          session.BadgeWaitingForAuth,
+				Detail:         "needs deploy approval",
+			}, false)
+			if strings.Contains(prompt, "compozy__notify") {
+				t.Fatalf("child recipient wake prompt = %q, must not suggest compozy__notify", prompt)
+			}
+			if !strings.Contains(prompt, "report to your parent") {
+				t.Fatalf("child recipient wake prompt = %q, want parent reporting guidance", prompt)
+			}
+		})
 
 	earlyStopWakePrompt := func(t *testing.T, event session.SpawnWakeEvent) string {
 		t.Helper()

@@ -62,14 +62,14 @@ describe("Toaster", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it("Should stack custom toasts to visibleToasts, hide overflow from interaction, and expand on hover", async () => {
+  it("Should stack custom toasts to visibleToasts, hide overflow from interaction, and expand on hover or keyboard focus", async () => {
     render(<Toaster position="top-right" expand={false} visibleToasts={3} />);
     act(() => {
       for (const label of ["First", "Second", "Third", "Fourth"]) {
         toast.custom(
           () => (
             <div data-testid={`card-${label}`}>
-              <span>{label}</span>
+              <button type="button">{label}</button>
             </div>
           ),
           { id: `custom-${label}`, duration: Infinity }
@@ -107,6 +107,16 @@ describe("Toaster", () => {
       expect(front?.getAttribute("data-expanded")).toBe("true");
     });
     fireEvent.mouseLeave(list);
+    await waitFor(() => {
+      expect(front?.getAttribute("data-expanded")).toBe("false");
+    });
+
+    const behindButton = screen.getByRole("button", { name: "Third" });
+    fireEvent.focus(behindButton);
+    await waitFor(() => {
+      expect(front?.getAttribute("data-expanded")).toBe("true");
+    });
+    fireEvent.blur(behindButton, { relatedTarget: document.body });
     await waitFor(() => {
       expect(front?.getAttribute("data-expanded")).toBe("false");
     });

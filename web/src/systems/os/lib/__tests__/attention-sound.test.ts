@@ -45,12 +45,16 @@ describe("attention sound (UT-069)", () => {
       () => clock
     );
 
+    expect(player.hasAllowance()).toBe(true);
+    expect(player.hasAllowance()).toBe(true);
     expect(player.consumeAllowance()).toBe(true);
+    expect(player.hasAllowance()).toBe(false);
     expect(player.consumeAllowance()).toBe(false);
     player.play();
     expect(element.play).not.toHaveBeenCalled();
 
     clock += SOUND_COOLDOWN_MS;
+    expect(player.hasAllowance()).toBe(true);
     expect(player.consumeAllowance()).toBe(true);
     clock += SOUND_COOLDOWN_MS;
     player.play();

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -184,11 +185,25 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 			if resp.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("target %s status/body = %d/%s, want 422", rejected, resp.Code, resp.Body.String())
 			}
+			var errPayload contract.ErrorPayload
+			if err := json.Unmarshal(resp.Body.Bytes(), &errPayload); err != nil {
+				t.Fatalf("target %s json.Unmarshal(error) = %v", rejected, err)
+			}
+			if !strings.Contains(errPayload.Error, "target_session_id must be the caller session or a descendant") {
+				t.Fatalf("target %s error = %q, want target validation explanation", rejected, errPayload.Error)
+			}
 		}
 
 		childResp := performAgentNotifyAs(t, manager, []byte(`{"title":"Direct from child"}`), "sess-child")
 		if childResp.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("child caller status/body = %d/%s, want 422", childResp.Code, childResp.Body.String())
+		}
+		var childErr contract.ErrorPayload
+		if err := json.Unmarshal(childResp.Body.Bytes(), &childErr); err != nil {
+			t.Fatalf("child caller json.Unmarshal(error) = %v", err)
+		}
+		if !strings.Contains(childErr.Error, "report to the parent session to escalate") {
+			t.Fatalf("child caller error = %q, want parent escalation instruction", childErr.Error)
 		}
 	})
 }

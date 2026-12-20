@@ -538,7 +538,7 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep attention edges and operator notifications live-only across replay", func(t *testing.T) {
+	t.Run("Should keep attention edges live-only while recovering operator notices on replay", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		ctx := testutil.Context(t)
@@ -564,7 +564,7 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 			WorkspaceID: h.workspaceID,
 			SessionID:   "sess-replay-row",
 			OperatorNotification: &OperatorNotification{
-				NotificationID: "ntf-live-only",
+				NotificationID: "ntf-recover-on-replay",
 				SessionID:      "sess-replay-row",
 				ProfileID:      store.DefaultProfileID,
 				WorkspaceID:    h.workspaceID,
@@ -585,9 +585,13 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		if first.SessionID != "sess-replay-row" {
 			t.Fatalf("replayed catalog event = %#v, want sess-replay-row", first)
 		}
+		second := assertCatalogEventName(t, replay, CatalogEventNameOperatorNotification)
+		if second.OperatorNotification == nil || second.OperatorNotification.NotificationID != "ntf-recover-on-replay" {
+			t.Fatalf("replayed operator notification = %#v, want ntf-recover-on-replay", second)
+		}
 		select {
 		case event := <-replay:
-			t.Fatalf("live-only signal was replayed on reconnect: %#v", event)
+			t.Fatalf("attention edge should not replay on reconnect: %#v", event)
 		default:
 		}
 	})
@@ -681,19 +685,21 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 				},
 			}
 			for _, tc := range cases {
-				before := tc.info
-				after := tc.info
-				after.PendingClarifyCount = 1
-				h.manager.publishLifecycleAttentionTransition(ctx, &before, &after)
-				gotAttention := false
-				for len(events) > 0 {
-					if event := <-events; event.Name == CatalogEventNameAttention && event.SessionID == tc.info.ID {
-						gotAttention = true
+				t.Run("Should enforce live attention visibility for "+tc.name, func(t *testing.T) {
+					before := tc.info
+					after := tc.info
+					after.PendingClarifyCount = 1
+					h.manager.publishLifecycleAttentionTransition(ctx, &before, &after)
+					gotAttention := false
+					for len(events) > 0 {
+						if event := <-events; event.Name == CatalogEventNameAttention && event.SessionID == tc.info.ID {
+							gotAttention = true
+						}
 					}
-				}
-				if gotAttention != tc.wantPublish {
-					t.Fatalf("%s: published attention = %v, want %v", tc.name, gotAttention, tc.wantPublish)
-				}
+					if gotAttention != tc.wantPublish {
+						t.Fatalf("%s: published attention = %v, want %v", tc.name, gotAttention, tc.wantPublish)
+					}
+				})
 			}
 		},
 	)
@@ -735,8 +741,8 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if subagentAtt.LastSeenRevision != subagentAtt.LastSettledRevision {
-			t.Fatalf("subagent attention = %+v, want seen == settled", subagentAtt)
+		if subagentAtt.LastSettledRevision == 0 || subagentAtt.LastSeenRevision != subagentAtt.LastSettledRevision {
+			t.Fatalf("subagent attention = %+v, want positive seen == settled", subagentAtt)
 		}
 		childAtt, err := db.GetSessionAttention(ctx, "sess-child-settle")
 		if err != nil {

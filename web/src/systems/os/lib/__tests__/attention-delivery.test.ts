@@ -418,6 +418,76 @@ describe("agent notifications (UT-083)", () => {
     vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
     expect(world.batches).toHaveLength(0);
   });
+
+  it("Should preserve arrival order across mixed agent notices and needs-you edges in one batch", () => {
+    const world = harness([target({ id: "sess-1" }), target({ id: "sess-2" })]);
+
+    world.engine.ingestNotification({
+      ...notification,
+      notification_id: "ntf-first",
+      session_id: "sess-1",
+    });
+    vi.advanceTimersByTime(50);
+    world.engine.ingestEdge(edge({ session_id: "sess-2" }));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS);
+
+    expect(world.batches).toHaveLength(1);
+    expect(world.batches[0]?.map(delivery => delivery.key)).toEqual([
+      "agent:ntf-first",
+      "needs-you:sess-2",
+    ]);
+  });
+
+  it("Should suppress replayed operator notices already seen before reconnect while delivering missed ones", () => {
+    const sharedSeen = new Set<string>();
+    const batches: AttentionDelivery[][] = [];
+    const context = {
+      mutedWorkspaceIds: new Set<string>(),
+      focusedSessionId: null,
+      appActive: true,
+      resolve: () => target(),
+    };
+    const first = createAttentionDeliveryEngine({
+      now: () => Date.now(),
+      getContext: () => context,
+      deliver: batch => batches.push(batch),
+      seenNotificationIds: sharedSeen,
+    });
+
+    first.ingestNotification({ ...notification, notification_id: "ntf-seen" });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    first.ingestNotification({
+      ...notification,
+      notification_id: "ntf-inflight",
+      title: "Dropped before batch flushed",
+    });
+    first.dispose();
+
+    const reconnected = createAttentionDeliveryEngine({
+      now: () => Date.now(),
+      getContext: () => context,
+      deliver: batch => batches.push(batch),
+      seenNotificationIds: sharedSeen,
+    });
+    reconnected.ingestNotification({ ...notification, notification_id: "ntf-seen" });
+    reconnected.ingestNotification({
+      ...notification,
+      notification_id: "ntf-inflight",
+      title: "Dropped before batch flushed",
+    });
+    reconnected.ingestNotification({
+      ...notification,
+      notification_id: "ntf-missed",
+      title: "Missed during disconnect",
+    });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+
+    expect(batches).toHaveLength(2);
+    expect(batches[1]?.map(delivery => delivery.key)).toEqual([
+      "agent:ntf-inflight",
+      "agent:ntf-missed",
+    ]);
+  });
 });
 
 describe("MCP sign-in notices (#2141)", () => {

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -61,7 +62,7 @@ func (n *daemonNativeTools) notifyOperator(
 		if errors.Is(err, session.ErrInvalidNotification) {
 			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 		}
-		return toolspkg.ToolResult{}, err
+		return toolspkg.ToolResult{}, fmt.Errorf("daemon: resolve notification target: %w", err)
 	}
 	publisher, ok := n.deps.Sessions.(operatorNotificationPublisher)
 	if !ok {

@@ -15,6 +15,8 @@ export const SOUND_COOLDOWN_MS = 10_000;
 
 export interface AttentionSoundPlayer {
   play: () => void;
+  /** Returns true when the cooldown window currently permits a sound, without spending it. */
+  hasAllowance: () => boolean;
   /** Claims the single sound slot for the current cooldown window without playing in-app audio. */
   consumeAllowance: () => boolean;
 }
@@ -25,6 +27,7 @@ export function createAttentionSoundPlayer(
 ): AttentionSoundPlayer {
   let element: HTMLAudioElement | null = null;
   let lastPlayedAt = Number.NEGATIVE_INFINITY;
+  const hasAllowance = () => now() - lastPlayedAt >= SOUND_COOLDOWN_MS;
   const consumeAllowance = () => {
     const current = now();
     if (current - lastPlayedAt < SOUND_COOLDOWN_MS) return false;
@@ -32,6 +35,7 @@ export function createAttentionSoundPlayer(
     return true;
   };
   return {
+    hasAllowance,
     consumeAllowance,
     play: () => {
       if (!consumeAllowance()) return;

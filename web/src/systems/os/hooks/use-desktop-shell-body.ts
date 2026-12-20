@@ -204,6 +204,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
   useDocumentTitleBadge(attention.notificationCount);
   useAttentionNotifier({
     sections: attention.sections,
+    sectionsComplete: attention.notificationsComplete,
     streamLive: model.sessionCatalogStreamStatus === "live",
     focusedSessionId: useFocusedSessionId(),
     onOpenBell: () => overlays.setOverlayOpen("bell", true),
