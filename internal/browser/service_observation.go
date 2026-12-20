@@ -373,6 +373,9 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		t = m.tabs[opened.TabID]
 		m.mu.Unlock()
 	}
+	if errors.Is(err, errDormantCloseUnrecorded) {
+		return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
+	}
 	if t == nil || errors.Is(err, &Error{Code: ErrorCodePermissionDenied}) ||
 		errors.Is(err, &Error{Code: ErrorCodeOperatorOnly}) {
 		return out, err
@@ -381,15 +384,19 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 	if recordErr := t.record(ctx, a, entry); recordErr != nil {
 		slog.WarnContext(ctx, "Cannot record the browser operation", fieldTabID, t.id, "operation", op)
 		if err == nil && entry.Outcome == journalOK && !journalRead(op) {
-			if action, ok := out.(ActResult); ok {
-				action.Outcome = journalUnrecorded
-				out = action
-			}
-			return UnrecordedResult{Result: out, Warning: JournalWarning{
-				Code:    string(journalUnrecorded),
-				Message: "The browser applied the action. The journal could not record it. Do not repeat the action.",
-			}}, nil
+			return unrecordedResult(out), nil
 		}
 	}
 	return out, err
+}
+
+func unrecordedResult(out any) UnrecordedResult {
+	if action, ok := out.(ActResult); ok {
+		action.Outcome = journalUnrecorded
+		out = action
+	}
+	return UnrecordedResult{Result: out, Warning: JournalWarning{
+		Code:    string(journalUnrecorded),
+		Message: "The browser applied the action. The journal could not record it. Do not repeat the action.",
+	}}
 }

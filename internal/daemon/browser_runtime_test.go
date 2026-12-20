@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -35,8 +36,45 @@ func (r *browserReleaseRecorder) SessionStopped(_ context.Context, id string) er
 	return nil
 }
 
+type browserRunRegistry struct {
+	Registry
+	extensionLoopRunReader
+	run looppkg.Run
+}
+
+func (r *browserRunRegistry) GetLoopRun(
+	_ context.Context, ws looppkg.WorkspaceID, id looppkg.RunID,
+) (looppkg.Run, error) {
+	if r.run.WorkspaceID != ws || r.run.ID != id {
+		return looppkg.Run{}, looppkg.ErrRunNotFound
+	}
+	return r.run, nil
+}
+
 func TestBrowserControlLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish a different Loop profile from a missing or stopped run", func(t *testing.T) {
+		t.Parallel()
+		registry := &browserRunRegistry{run: looppkg.Run{
+			ID: "run", WorkspaceID: "workspace", ProfileID: "owner", Status: looppkg.StatusRunning,
+		}}
+		state := &bootState{registry: registry}
+		owner := state.browserLoopRunLive(t.Context(), "owner", "workspace")
+		other := state.browserLoopRunLive(t.Context(), "other", "workspace")
+		if live, err := owner("run"); err != nil || !live {
+			t.Fatalf("Active run = %v, %v", live, err)
+		}
+		if live, err := other("run"); err == nil || live {
+			t.Fatalf("Foreign run = %v, %v", live, err)
+		}
+		if live, err := owner("missing"); err != nil || live {
+			t.Fatalf("Missing run = %v, %v", live, err)
+		}
+		registry.run.Status = looppkg.StatusDone
+		if live, err := owner("run"); err != nil || live {
+			t.Fatalf("Stopped run = %v, %v", live, err)
+		}
+	})
 	t.Run("Should timestamp browser hooks and identify the owning session", func(t *testing.T) {
 		t.Parallel()
 		actor := browser.Actor{Kind: browser.ActorAgent, ID: "agent", ProfileID: "profile", WorkspaceID: "workspace"}

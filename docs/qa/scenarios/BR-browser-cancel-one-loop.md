@@ -30,5 +30,7 @@ Integrated Browser · S11 · US-019 · IT-018 · UT-050
 10. Restart with a background tab outside a Loop. Close it from the list. Confirm that Chromium does not start.
 11. Repeat with a windowless operator tab. Let the idle timeout expire. Check for one system `close` entry with reason `idle`.
 12. Restart with a saved tab from a stopped Loop. Expect one system `close` entry with reason `loop_cancelled`.
+13. In a fixture that rejects journal writes, close a dormant tab. Expect `closed: true` and `outcome: applied_unrecorded`.
+14. Confirm `journal_warning.retryable` is false. Restart and verify the tab stays closed. Do not repeat the close request.
 
 2026-12-19 · Local scope. No concurrent provider runs. The local operator opened independent tabs. This does not establish cancellation behavior between Loops.
