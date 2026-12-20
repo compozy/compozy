@@ -214,6 +214,9 @@ func (c SessionConfig) Validate() error {
 	if err := c.Derive.Validate(); err != nil {
 		return err
 	}
+	if err := c.Spawn.Validate(); err != nil {
+		return err
+	}
 	if err := c.Attachments.Validate(); err != nil {
 		return err
 	}

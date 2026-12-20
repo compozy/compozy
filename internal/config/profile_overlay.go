@@ -27,6 +27,7 @@ var profileOverlayDeniedPaths = [][]string{
 	toolSurfaceToolsClarifyTimeoutSegments,
 	mcpStdioConfigSegments,
 	mcpStatusProbeTimeoutSegments,
+	sessionSpawnSegments,
 }
 
 func applyProfileConfigOverlayFile(path string, dst *Config, source string) error {
@@ -64,6 +65,11 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 	}
 	if key := overlay.Browser.globalKey(); key != "" {
 		denied := profileOverlayPathError([]string{browserConfigKey, key})
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
+	// An inline table such as session = { spawn = { ... } } passes the path check above.
+	if overlay.Session.Spawn != (sessionSpawnOverlay{}) {
+		denied := profileOverlayPathError(sessionSpawnSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}
 	return overlay, nil

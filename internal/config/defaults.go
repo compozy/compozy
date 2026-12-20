@@ -21,6 +21,7 @@ func defaultSessionConfig() SessionConfig {
 		BusyInput:        DefaultSessionBusyInputConfig(),
 		Messaging:        DefaultSessionMessagingConfig(),
 		Derive:           DefaultSessionDeriveConfig(),
+		Spawn:            DefaultSessionSpawnConfig(),
 		Move:             DefaultSessionMoveConfig(),
 		Checkpoints:      DefaultSessionCheckpointsConfig(),
 		Attachments:      DefaultSessionAttachmentsConfig(),

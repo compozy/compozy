@@ -351,6 +351,7 @@ type Manager struct {
 	busyInputMu                  sync.RWMutex
 	messaging                    compozyconfig.SessionMessagingConfig
 	deriveConfig                 compozyconfig.SessionDeriveConfig
+	spawnMaxChildren             int
 	sessionHealthStaleAfter      time.Duration
 	lifecycleCtx                 context.Context
 	now                          func() time.Time

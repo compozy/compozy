@@ -10,6 +10,21 @@ import (
 // minSpawnedGovernedDepth is the shallowest governed depth a spawned session can have.
 const minSpawnedGovernedDepth = 1
 
+// WithSpawnMaxChildren sets the live governed-child cap of sessions whose stored spawn
+// budget leaves max_children unset (session.spawn.max_children). A non-positive value
+// selects store.DefaultSpawnMaxChildren. Spawned children store the resolved cap, so a
+// changed value applies to sessions without a stored cap only.
+func WithSpawnMaxChildren(maxChildren int) Option {
+	return func(manager *Manager) {
+		manager.spawnMaxChildren = maxChildren
+	}
+}
+
+// effectiveSpawnBudget resolves unset caps with the configured defaults.
+func (m *Manager) effectiveSpawnBudget(budget store.SessionSpawnBudget) store.SessionSpawnBudget {
+	return store.EffectiveSessionSpawnBudget(budget, m.spawnMaxChildren)
+}
+
 // ChildSpawnAllowance is the spawn budget a session holds for its own governed children.
 type ChildSpawnAllowance struct {
 	// Budget is the effective budget the spawn engine enforces for this session's children.
@@ -30,19 +45,26 @@ func (m *Manager) ChildSpawnAllowance(ctx context.Context, info *Info) (ChildSpa
 	if err != nil {
 		return ChildSpawnAllowance{}, err
 	}
-	return childSpawnAllowance(info.ID, LineageSpawnBudget(info.Lineage), governance.depth), nil
+	budget := m.effectiveSpawnBudget(LineageSpawnBudget(info.Lineage))
+	return childSpawnAllowance(info.ID, budget, governance.depth), nil
 }
 
 // ChildSpawnAllowanceFor is the lookup-free allowance. User, coordinator, and
 // provenance-linked sessions sit at governed depth 0, so their result is exact. A
 // spawned session's depth needs the ancestor walk; without it the session is reported
 // at the shallowest spawned depth and never as eligible, since a deeper actual depth
-// could exceed the cap.
-func ChildSpawnAllowanceFor(sessionType Type, budget store.SessionSpawnBudget) ChildSpawnAllowance {
+// could exceed the cap. defaultMaxChildren is the configured cap for an unset
+// max_children; a non-positive value selects store.DefaultSpawnMaxChildren.
+func ChildSpawnAllowanceFor(
+	sessionType Type,
+	budget store.SessionSpawnBudget,
+	defaultMaxChildren int,
+) ChildSpawnAllowance {
+	effective := store.EffectiveSessionSpawnBudget(budget, defaultMaxChildren)
 	if normalizeSessionType(sessionType) != SessionTypeSpawned {
-		return childSpawnAllowance("", budget, 0)
+		return childSpawnAllowance("", effective, 0)
 	}
-	allowance := childSpawnAllowance("", budget, minSpawnedGovernedDepth)
+	allowance := childSpawnAllowance("", effective, minSpawnedGovernedDepth)
 	if allowance.Allowed {
 		allowance.Allowed = false
 		allowance.BlockedReason = fmt.Sprintf(
@@ -54,9 +76,10 @@ func ChildSpawnAllowanceFor(sessionType Type, budget store.SessionSpawnBudget) C
 	return allowance
 }
 
+// childSpawnAllowance evaluates an already effective budget at the governed depth.
 func childSpawnAllowance(sessionID string, budget store.SessionSpawnBudget, depth int) ChildSpawnAllowance {
 	allowance := ChildSpawnAllowance{
-		Budget:        store.EffectiveSessionSpawnBudget(budget),
+		Budget:        budget,
 		GovernedDepth: depth,
 		Allowed:       true,
 	}

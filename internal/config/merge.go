@@ -94,6 +94,7 @@ type sessionOverlay struct {
 	Checkpoints      sessionCheckpointsOverlay  `toml:"checkpoints"`
 	Move             sessionMoveOverlay         `toml:"move"`
 	Derive           sessionDeriveOverlay       `toml:"derive"`
+	Spawn            sessionSpawnOverlay        `toml:"spawn"`
 	Voice            sessionVoiceOverlay        `toml:"voice"`
 }
 

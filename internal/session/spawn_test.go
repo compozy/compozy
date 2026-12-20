@@ -2141,6 +2141,44 @@ func TestManagerSpawnReportsTheExhaustedBudget(t *testing.T) {
 		}
 	})
 
+	t.Run("Should apply the configured default cap to a session without a stored cap", func(t *testing.T) {
+		t.Parallel()
+
+		const configuredMax = 2
+		h := newHarness(t, WithSpawnMaxChildren(configuredMax))
+		root := createSession(t, h)
+		cleanupSessionStop(t, h, root.ID)
+		spawn := func() (*Session, error) {
+			return h.manager.Spawn(testutil.Context(t), &SpawnOpts{
+				ParentSessionID: root.ID, AgentName: "coder", TTL: time.Minute,
+			})
+		}
+		for i := range configuredMax {
+			child, err := spawn()
+			if err != nil {
+				t.Fatalf("Spawn(child %d) error = %v", i, err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+			if got := LineageSpawnBudget(child.Info().Lineage).MaxChildren; got != configuredMax {
+				t.Fatalf("child %d stored max_children = %d, want the configured %d", i, got, configuredMax)
+			}
+		}
+
+		_, err := spawn()
+		limit, ok := errors.AsType[*SpawnLimitError](err)
+		if !ok || limit.Limit != SpawnLimitMaxChildren || limit.Max != configuredMax || !limit.DefaultCap {
+			t.Fatalf("Spawn(over configured cap) error = %T %v, want default max_children %d", err, err, configuredMax)
+		}
+		rootInfo, err := h.manager.Status(testutil.Context(t), root.ID)
+		if err != nil {
+			t.Fatalf("Status(root) error = %v", err)
+		}
+		allowance, err := h.manager.ChildSpawnAllowance(testutil.Context(t), rootInfo)
+		if err != nil || allowance.Budget.MaxChildren != configuredMax {
+			t.Fatalf("ChildSpawnAllowance(root) = %#v, %v; want max_children %d", allowance, err, configuredMax)
+		}
+	})
+
 	t.Run("Should name the roles.coordinator key when a coordinator exhausts a cap", func(t *testing.T) {
 		t.Parallel()
 
@@ -2210,6 +2248,12 @@ func TestManagerSpawnReportsTheExhaustedBudget(t *testing.T) {
 		if strings.Contains(explicit.Recovery(), "default") || !strings.Contains(unset.Recovery(), "default") {
 			t.Fatalf("Recovery() explicit = %q, unset = %q; want default wording only when unset",
 				explicit.Recovery(), unset.Recovery())
+		}
+		if strings.Contains(explicit.Recovery(), sessionSpawnMaxChildrenKey) ||
+			!strings.Contains(unset.Recovery(), sessionSpawnMaxChildrenKey) ||
+			strings.Contains(unset.Recovery(), coordinatorMaxChildrenConfigKey) {
+			t.Fatalf("Recovery() explicit = %q, unset = %q; want only the unset cap to name %s",
+				explicit.Recovery(), unset.Recovery(), sessionSpawnMaxChildrenKey)
 		}
 	})
 }

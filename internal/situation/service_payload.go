@@ -44,7 +44,7 @@ func (s *Service) soulPayload(ctx context.Context, info *session.Info) (contract
 	return soulPayloadFromSnapshot(&snapshot), nil
 }
 
-func sessionPayload(info *session.Info) contract.AgentSessionPayload {
+func sessionPayload(info *session.Info, spawnMaxChildren int) contract.AgentSessionPayload {
 	if info == nil {
 		return contract.AgentSessionPayload{}
 	}
@@ -54,7 +54,7 @@ func sessionPayload(info *session.Info) contract.AgentSessionPayload {
 		Type:  info.Type,
 		State: info.State,
 
-		Lineage:   contract.SessionLineagePayloadFromStore(info.Lineage),
+		Lineage:   contract.SessionLineagePayloadWithSpawnDefault(info.Lineage, spawnMaxChildren),
 		CreatedAt: info.CreatedAt.UTC(),
 		UpdatedAt: info.UpdatedAt.UTC(),
 	}

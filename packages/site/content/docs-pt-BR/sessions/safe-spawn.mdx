@@ -14,7 +14,7 @@ Nas sessões de sistema que o daemon gerencia, inclusive as de metas de Loops, a
 | Identidade válida da sessão mãe | O CompozyOS deve gerenciar a sessão solicitante. O daemon identifica essa sessão com a credencial que ele mesmo emitiu.   |
 | TTL                             | `--ttl-seconds` é obrigatório e deve ter um valor positivo. Toda sessão criada com `spawn` precisa de um prazo.           |
 | Profundidade máxima             | O limite é `1`. Uma sessão filha criada com `spawn` não pode usar `spawn` para criar outras sessões filhas.               |
-| Número máximo de sessões filhas | O limite padrão é `5` por sessão mãe. Só contam as sessões filhas ativas. Os subagentes nunca entram na contagem.         |
+| Número máximo de sessões filhas | O limite padrão por sessão mãe é `session.spawn.max_children` (`5`). Só contam as sessões filhas ativas.                  |
 | Workspace de destino            | A sessão filha herda o workspace da sessão mãe. Se a política permitir, use `--workspace` para escolher outro workspace.  |
 | Permissões                      | A sessão filha só pode receber ferramentas, skills, servidores MCP e caminhos do workspace que a sessão mãe pode usar.    |
 | Permissões desconhecidas        | O daemon considera qualquer permissão desconhecida uma ampliação de acesso e recusa a criação da sessão filha.            |
@@ -37,7 +37,16 @@ Cada sessão gerenciada pode consultar seus limites efetivos na seção `limits`
 
 Só os ancestrais do tipo `spawned` contam para o limite de profundidade. Uma sessão de usuário criada com `--parent`, um fork ou uma continuação mantém `lineage.spawn_depth` para exibição. Para o limite de criação, sua profundidade é `0` e ela pode criar sessões filhas. O campo `lineage.spawn_budget` informa os mesmos limites efetivos. Se não houver um valor salvo para um limite, o campo mostra o valor padrão em vez de `0`.
 
-Em sessões comuns, o valor padrão de `max_children` é fixo em `5`.
+O valor padrão de `max_children` vem de `session.spawn.max_children` no `config.toml` global
+(padrão `5`, mínimo `1`). Ele vale para toda sessão sem um limite salvo, como sessões de usuário e
+sessões criadas com `--parent`. Uma sessão filha criada com `spawn` salva o limite da sessão mãe no
+momento da criação. Por isso, mudar o valor não altera as sessões filhas que já existem. Reinicie o
+daemon para aplicar uma mudança:
+
+```toml
+[session.spawn]
+max_children = 10
+```
 
 Quando um limite impede a criação, o daemon retorna `spawn_budget_exhausted`. A causa indica qual limite a sessão atingiu.
 

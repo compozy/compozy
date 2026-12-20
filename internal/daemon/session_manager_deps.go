@@ -42,6 +42,7 @@ type SessionManagerDeps struct {
 	SessionBusyInput        compozyconfig.SessionBusyInputConfig
 	SessionMessaging        compozyconfig.SessionMessagingConfig
 	SessionDerive           compozyconfig.SessionDeriveConfig
+	SpawnMaxChildren        int
 	SessionInputQueue       store.SessionInputQueueStore
 	SessionPromptAdmission  store.SessionPromptAdmissionStore
 	SessionAttachments      session.AttachmentOpener
@@ -114,6 +115,7 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 		SessionBusyInput:        state.cfg.Session.BusyInput,
 		SessionMessaging:        state.cfg.Session.Messaging,
 		SessionDerive:           state.cfg.Session.Derive,
+		SpawnMaxChildren:        state.cfg.Session.Spawn.MaxChildren,
 		SessionInputQueue:       sessionInputQueueStoreDependency(state.registry),
 		SessionPromptAdmission:  sessionPromptAdmissionStoreDependency(state.registry),
 		SessionAttachments:      state.sessionAttachments,
