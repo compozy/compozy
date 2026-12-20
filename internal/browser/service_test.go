@@ -884,6 +884,19 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		j := &serviceJournal{}
 		m.cfg.Journal = j
+		unavailable := errors.New("cannot verify Loop ownership")
+		err = m.ReconcileWorkspace(ctx, operator,
+			func() (map[string]bool, error) { return nil, nil },
+			func(string) (bool, error) { return false, unavailable },
+		)
+		if !errors.Is(err, unavailable) || len(j.operations) != 0 {
+			t.Fatalf("Unverified runs = %v, journal = %+v", err, j.operations)
+		}
+		skipped, err := m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		if len(skipped.Tabs) != 0 {
+			t.Fatalf("Unverified tabs = %+v", skipped.Tabs)
+		}
 		live := map[string]bool{agent.LoopRunID: true}
 		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, live))
 		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, live))
@@ -1168,6 +1181,35 @@ func TestBrowserService(t *testing.T) {
 		if err == nil || errors.Is(err, j.err) {
 			t.Fatalf("driver failure = %v", err)
 		}
+	})
+	t.Run("Should report a journal failure after a dormant close without reopening the tab", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		j := &serviceJournal{err: errors.New("journal unavailable")}
+		m.cfg.Journal = j
+		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, nil))
+		result, err := m.Execute(ctx, operator, opClose, tab.TabID, nil)
+		requireOK(t, err)
+		data, err := json.Marshal(result)
+		requireOK(t, err)
+		var reply struct {
+			CloseResult
+			Outcome ActionOutcome  `json:"outcome"`
+			Warning JournalWarning `json:"journal_warning"`
+		}
+		requireOK(t, json.Unmarshal(data, &reply))
+		if !reply.Closed || reply.TabID != tab.TabID || reply.Outcome != journalUnrecorded ||
+			reply.Warning.Code != string(journalUnrecorded) || reply.Warning.Message == "" || reply.Warning.Retryable {
+			t.Fatalf("Dormant close result = %s", data)
+		}
+		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, nil))
+		_, err = m.Get(ctx, operator, tab.TabID)
+		requireCloseReason(t, err, CloseByUser)
+		j.requireClose(t, tab.TabID, ActorHuman, CloseByUser)
 	})
 	t.Run("Should omit passive display changes from the journal", func(t *testing.T) {
 		t.Parallel()

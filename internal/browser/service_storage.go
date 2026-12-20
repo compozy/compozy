@@ -370,6 +370,8 @@ func (d dormantTab) systemActor() Actor {
 	return Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: d.workspace, ProfileID: d.profile}
 }
 
+var errDormantCloseUnrecorded = errors.New("browser tab closed without a journal entry")
+
 // The caller reserves the row under Manager.mu. Never hold that lock across a database write.
 func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dormantTab, reason CloseReason) error {
 	var err error
@@ -391,14 +393,26 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 		}
 	}
 	m.mu.Unlock()
-	if err == nil && !tab.request.Ephemeral && m.cfg.Journal != nil {
-		m.recordDormantClose(ctx, a, id, tab, reason)
+	if err != nil || tab.request.Ephemeral || m.cfg.Journal == nil {
+		return err
 	}
-	return err
+	if recordErr := m.recordDormantClose(ctx, a, id, tab, reason); recordErr != nil {
+		slog.WarnContext(ctx, "Cannot record the browser tab closure.", fieldTabID, id, "error", recordErr)
+		if reason == CloseByUser || reason == CloseByAgent {
+			return errDormantCloseUnrecorded
+		}
+	}
+	return nil
 }
 
 // The operation recorder has no live tab for these closes. Do not copy saved page data into the journal.
-func (m *Manager) recordDormantClose(ctx context.Context, a Actor, id string, tab dormantTab, reason CloseReason) {
+func (m *Manager) recordDormantClose(
+	ctx context.Context,
+	a Actor,
+	id string,
+	tab dormantTab,
+	reason CloseReason,
+) error {
 	a.LoopRunID = tab.loopRunID
 	entry := journalOperation(opClose, nil)
 	entry.TabID, entry.CreatedAt = id, time.Now().UTC()
@@ -414,7 +428,5 @@ func (m *Manager) recordDormantClose(ctx context.Context, a Actor, id string, ta
 		entry.Summary = "The tab closed after the idle timeout."
 	}
 	info := TabSnapshot{TabID: id, BrowserProfile: tab.request.BrowserProfile}
-	if err := m.cfg.Journal.Record(ctx, a, info, nil, entry); err != nil {
-		slog.WarnContext(ctx, "Cannot record the browser tab closure.", fieldTabID, id, "error", err)
-	}
+	return m.cfg.Journal.Record(ctx, a, info, nil, entry)
 }
