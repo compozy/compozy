@@ -3,15 +3,8 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url";
 import { parseSync, Visitor } from "oxc-parser";
 
-const scopes = [
-  "web/src",
-  "desktop/src",
-  "packages/ui/src",
-  "packages/site/app",
-  "packages/site/components",
-  "packages/site/lib",
-  "sdk/react/src",
-];
+import { nonProduct, scopes } from "./locale-source.mjs";
+
 const attributes = new Set([
   "alt",
   "aria-label",
@@ -30,8 +23,6 @@ const attributes = new Set([
   "errorMessage",
   "helperText",
 ]);
-const nonProduct =
-  /\/(?:__tests__|fixtures|test|mocks|drafts|stories|storybook|generated)\/|\.(?:proto|stories|test|spec|gen|d)\.[tj]sx?$/;
 const excludedElements = new Set(["code", "pre", "kbd", "script", "style"]);
 const technical =
   /^(?:https?:\/\/\S+|[\w.-]+@\S+|(?:\.{0,2}\/|~\/|[a-zA-Z]:\\)\S*|#\S+|[\w-]+\.[\w.-]+|\w+(?:[_:/][\w.-]+)+|sess-[a-f\d]+|ACP|API|CLI|HTTP|HTTPS|JSON|JSON-RPC|MCP|OAuth|SSH|UDS|URL|CompozyOS|GitHub|GitLab|OpenAI|macOS|Windows|Linux)$/;

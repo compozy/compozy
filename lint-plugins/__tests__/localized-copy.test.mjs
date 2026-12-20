@@ -1,3 +1,4 @@
+import { localeFindings } from "../reactive-locale.mjs";
 import { describe, expect, it } from "vitest";
 import { additions, copyFindings } from "../localized-copy.mjs";
 
@@ -69,5 +70,74 @@ describe("User-visible literals", () => {
     expect(additions(previous, current)).toEqual([
       { path: "web/src/example.tsx", line: 2, kind: "text", text: "Save" },
     ]);
+  });
+});
+
+describe("Locale dependencies", () => {
+  const imports = [
+    'import * as copy from "@compozy/i18n/messages/example";',
+    'import { save as label } from "@compozy/i18n/messages/example";',
+    'import { getLocale as current } from "@compozy/i18n";',
+    'import { useMemo as memoize } from "react";',
+  ].join("\n");
+  const findings = source =>
+    localeFindings("web/src/example.tsx", imports + "\n" + source).map(row => row.kind);
+
+  it("Should require a locale in the options of named and namespace calls", () => {
+    expect(
+      findings(`function help(locale) {
+      label(); copy.title({ locale }); copy["text"]({}, { mode: 1 });
+      copy.save({}, { locale }); label({}, { locale: "en" });
+    }`)
+    ).toEqual(["missing locale", "missing locale", "missing locale"]);
+  });
+
+  it("Should reject device reads in render, hook, memo and JSX expressions", () => {
+    expect(
+      findings(`
+      const Panel = () => current();
+      function useName() { return memoize(() => current(), []); }
+      function useDevice() { return current(); }
+      function renderTitle() { return <p>{current()}</p>; }
+      function Info() { return React.useMemo(() => current(), []); }
+    `)
+    ).toEqual(Array(5).fill("render getter"));
+  });
+
+  it("Should reject import-time copy even when its locale is explicit", () => {
+    expect(findings('const first = [copy.save({}, { locale: "en" }), current()];')).toEqual([
+      "module scope",
+      "module scope",
+    ]);
+  });
+
+  it("Should allow device reads in effects, event handlers, callbacks and imperative modules", () => {
+    expect(
+      findings(`function Panel() {
+      useEffect(() => current(), []);
+      const click = () => current();
+      return <button onClick={() => current()} />;
+    }`)
+    ).toEqual([]);
+    expect(
+      localeFindings(
+        "desktop/src/menu.ts",
+        'import { getLocale } from "@compozy/i18n"; function Menu() { return getLocale(); }'
+      )
+    ).toEqual([]);
+  });
+
+  it("Should skip fixtures, prototypes, tests, stories, drafts and generated output", () => {
+    for (const file of [
+      "fixtures/item.ts",
+      "item.proto.tsx",
+      "item.test.ts",
+      "item.stories.tsx",
+      "drafts/view.tsx",
+      "generated/view.ts",
+      "view.gen.ts",
+    ]) {
+      expect(localeFindings("web/src/" + file, imports + "\nlabel();")).toEqual([]);
+    }
   });
 });

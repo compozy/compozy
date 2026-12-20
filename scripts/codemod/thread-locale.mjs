@@ -2,7 +2,8 @@
 // The report lists the edits that need a human decision, grouped by product area.
 import { mkdirSync, writeFileSync } from "node:fs";
 import ts from "typescript";
-import { hasLocale, i18nImports, nameOf, pathOf, project, visit } from "./locale-project.mjs";
+import { hasLocale, i18nImports, nameOf, visit } from "../../lint-plugins/locale-source.mjs";
+import { pathOf, project } from "./locale-project.mjs";
 
 const { sources, references } = project();
 const apply = process.argv.includes("--write");

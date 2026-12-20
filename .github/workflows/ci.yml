@@ -194,6 +194,8 @@ jobs:
     needs: changes
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true') && 2 || 1 }}
 
       - name: Install ripgrep
         run: |
@@ -219,6 +221,26 @@ jobs:
         uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
+
+      - name: Reject new hardcoded UI text
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
+        env:
+          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: node lint-plugins/localized-copy.mjs
+
+      - name: Verify locale dependencies
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
+        run: node lint-plugins/reactive-locale.mjs
+
+      - name: Upload the UI text inventory
+        if: always() && (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-copy-inventory
+          path: .tmp/i18n-copy.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Verify bundled extension languages
         run: bun packages/i18n/scripts/extension-catalogs.ts
@@ -252,8 +274,6 @@ jobs:
       CI_WEB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ matrix.lane == 'lint' && 2 || 1 }}
 
       - name: Set up Go for scaffold tests
         if: matrix.lane == 'site-sdk'
@@ -283,22 +303,6 @@ jobs:
         uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
         with:
           team: ${{ vars.TURBO_TEAM }}
-
-      - name: Reject new hardcoded UI text
-        if: matrix.lane == 'lint'
-        env:
-          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
-        run: node lint-plugins/localized-copy.mjs
-
-      - name: Upload the UI text inventory
-        if: always() && matrix.lane == 'lint'
-        uses: actions/upload-artifact@v7
-        with:
-          name: i18n-copy-inventory
-          path: .tmp/i18n-copy.json
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Run frontend verification
         env:
