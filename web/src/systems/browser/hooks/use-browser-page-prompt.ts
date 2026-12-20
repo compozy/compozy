@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
@@ -18,11 +21,13 @@ export interface BrowserPagePromptOptions {
 }
 
 type PromptFailure = { message: string; stale?: boolean };
-const refused = { message: "The page did not accept the answer. Try again." };
-const pageChanged = {
-  message: "The page changed. Refresh to see its current request.",
+const refused = (locale: Locale) => ({
+  message: m.browser_the_page_did_not_accept_the_answer_try({}, { locale }),
+});
+const pageChanged = (locale: Locale) => ({
+  message: m.browser_the_page_changed_refresh_to_see_its_current({}, { locale }),
   stale: true,
-};
+});
 const staleCodes = new Set([
   "browser_stale_prompt",
   "browser_stale_ref",
@@ -78,6 +83,8 @@ export function useBrowserPagePrompt({
   onOpenTab,
   onRefresh,
 }: BrowserPagePromptOptions) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const { open } = useBrowserTabs(scope, false);
   const [busy, setBusy] = useState(false);
@@ -86,7 +93,7 @@ export function useBrowserPagePrompt({
   const waitForTimeout = useDialogTimeout();
   const dialog = tab.pending_dialog;
   const identity = dialog && dialogIdentity(dialog);
-  const visibleFailure = dialog && !identity ? pageChanged : failure;
+  const visibleFailure = dialog && !identity ? pageChanged(locale) : failure;
   const chooser = tab.pending_file_choosers?.[0];
   const auth = Boolean(dialog && ["basic", "digest", "http_auth"].includes(dialog.type));
   const sendDialog = auth ? send : undefined;
@@ -100,7 +107,7 @@ export function useBrowserPagePrompt({
     setFailure(undefined);
     try {
       if (!tab.control.owner.startsWith("human:") && !(await onFirstPress?.())) {
-        setFailure({ message: "Could not take control of this tab. Try again." });
+        setFailure({ message: m.browser_could_not_take_control_of_this_tab_try({}, { locale }) });
         onRefresh();
         return;
       }
@@ -116,13 +123,21 @@ export function useBrowserPagePrompt({
         { throwOnError: true, cancelRefetch: !sendDialog }
       );
       const next = client.getQueryData<BrowserTab>(queryKey)?.pending_dialog;
-      if (dialog && sameDialog(dialog, next)) setFailure(refused);
+      if (dialog && sameDialog(dialog, next)) setFailure(refused(locale));
     } catch (cause) {
       if (cause instanceof BrowserApiError && cause.status === 409) {
         onRefresh();
-        setFailure(staleCodes.has(cause.code) ? pageChanged : { message: "Control changed." });
+        setFailure(
+          staleCodes.has(cause.code)
+            ? pageChanged(locale)
+            : { message: m.browser_control_changed({}, { locale }) }
+        );
       } else {
-        setFailure(dialog ? refused : { message: "The page did not accept the files. Try again." });
+        setFailure(
+          dialog
+            ? refused(locale)
+            : { message: m.browser_the_page_did_not_accept_the_files_try({}, { locale }) }
+        );
       }
     } finally {
       submitted.current = false;
@@ -131,26 +146,28 @@ export function useBrowserPagePrompt({
   }
 
   async function respond(form?: FormData) {
-    if (!dialog || !identity) return pageChanged;
+    if (!dialog || !identity) return pageChanged(locale);
     const value = (name: string) => String(form?.get(name) ?? "");
     const fields = { ...identity, accept: Boolean(form), prompt_text: value("prompt") };
     if (sendDialog) {
       const current = client.getQueryData<BrowserTab>(queryKey);
-      if (current && !sameDialog(dialog, current.pending_dialog)) return pageChanged;
+      if (current && !sameDialog(dialog, current.pending_dialog)) return pageChanged(locale);
       const sent = sendDialog({
         type: "dialog",
         ...fields,
         username: value("username"),
         password: value("password"),
       });
-      return sent ? undefined : { message: "The page disconnected. Try again." };
+      return sent
+        ? undefined
+        : { message: m.browser_the_page_disconnected_try_again({}, { locale }) };
     }
     const result = await browserApi.answerDialog(scope, tab.tab_id, fields);
-    return result.ok ? undefined : refused;
+    return result.ok ? undefined : refused(locale);
   }
 
   async function openStreamed() {
-    if (!onOpenTab || !challenge) return pageChanged;
+    if (!onOpenTab || !challenge) return pageChanged(locale);
     // The current profile holds a desktop lease. Leave its tabs and storage in place.
     const result = await open
       .mutateAsync({
@@ -163,16 +180,20 @@ export function useBrowserPagePrompt({
         viewport: tab.viewport,
       })
       .catch(() => undefined);
-    if (!result) return { message: "Could not open a streamed tab. Try again." };
+    if (!result)
+      return { message: m.browser_could_not_open_a_streamed_tab_try_again({}, { locale }) };
     if (!("tab_id" in result))
-      return { message: "The streamed browser is installing. Try again when it finishes." };
+      return {
+        message: m.browser_the_streamed_browser_is_installing_try_again_when({}, { locale }),
+      };
     onOpenTab(result.tab_id);
     return respond();
   }
 
   async function upload(files: File[]) {
-    if (!chooser) return pageChanged;
-    if (files.length > 1 && !chooser.multiple) return { message: "Choose one file." };
+    if (!chooser) return pageChanged(locale);
+    if (files.length > 1 && !chooser.multiple)
+      return { message: m.browser_choose_one_file({}, { locale }) };
     const result = await browserApi.uploads(
       scope,
       tab.tab_id,
@@ -181,7 +202,9 @@ export function useBrowserPagePrompt({
       undefined,
       chooser.document_gen
     );
-    return result.ok ? undefined : { message: "The page did not accept the files." };
+    return result.ok
+      ? undefined
+      : { message: m.browser_the_page_did_not_accept_the_files({}, { locale }) };
   }
 
   return {

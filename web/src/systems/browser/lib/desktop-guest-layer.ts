@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
 import { isRenderedElement, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop";
 import { browserFrameRect } from "./browser-input";
@@ -79,7 +81,7 @@ class DesktopGuest {
         this.#retryAt = 0;
         clearTimeout(this.#retry);
         this.#stage.replaceChildren();
-        this.fail("Reconnecting…");
+        this.fail(m.browser_reconnecting({}, { locale: getLocale() }));
       }),
       subscribeToBrowser(bridge, id, "open_tab", () => {
         clearTimeout(this.#retry);
@@ -90,7 +92,11 @@ class DesktopGuest {
       }),
       subscribeToBrowser(bridge, id, "crash", data => {
         clearTimeout(this.#retry);
-        this.fail(data.exhausted ? "The tab stopped responding." : "Reconnecting…");
+        this.fail(
+          data.exhausted
+            ? m.browser_the_tab_stopped_responding({}, { locale: getLocale() })
+            : m.browser_reconnecting({}, { locale: getLocale() })
+        );
         this.#retryAt = data.exhausted ? Infinity : Date.now() + Number(data.delay);
       }),
     ];
@@ -127,7 +133,8 @@ class DesktopGuest {
         this.#stage.append(guest);
       })
       .catch(() => {
-        if (this.#attempt === attempt) this.fail("Could not attach the desktop tab.");
+        if (this.#attempt === attempt)
+          this.fail(m.browser_could_not_attach_the_desktop_tab({}, { locale: getLocale() }));
       });
   }
 

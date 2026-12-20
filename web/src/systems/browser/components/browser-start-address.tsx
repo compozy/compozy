@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useId, useState } from "react";
 import {
   Button,
@@ -28,6 +30,8 @@ import type { StartProps } from "./browser-start-page";
 export function AddressField(
   props: StartProps & { input: string; onInput: (value: string) => void }
 ) {
+  const locale = useLocale();
+
   const { input, onInput, readOnly } = props;
   const [show, setShow] = useState(false);
   const [rejected, setRejected] = useState<string>();
@@ -49,7 +53,7 @@ export function AddressField(
       shouldFilter={false}
       value={selection.value}
       onValueChange={selection.setValue}
-      label="Address"
+      label={m.browser_address({}, { locale })}
       className="relative h-auto overflow-visible bg-transparent p-0"
       loop
     >
@@ -69,12 +73,12 @@ export function AddressField(
           >
             <InputGroupInput
               ref={field}
-              aria-label="Address"
+              aria-label={m.browser_address({}, { locale })}
               aria-expanded={suggest}
               aria-activedescendant={suggest ? selection.activeId : undefined}
               aria-invalid={invalid}
               aria-describedby={invalid ? errorId : undefined}
-              placeholder="Search or enter an address"
+              placeholder={m.browser_search_or_enter_an_address({}, { locale })}
               disabled={readOnly}
               onBlur={() => setShow(false)}
               onFocus={() => setShow(true)}
@@ -94,12 +98,16 @@ export function AddressField(
           </CommandInput>
         </div>
         <InputGroupAddon align="inline-end">
-          {props.opening ? <Spinner aria-label="Opening tab" /> : <Kbd>↵</Kbd>}
+          {props.opening ? (
+            <Spinner aria-label={m.browser_opening_tab({}, { locale })} />
+          ) : (
+            <Kbd>↵</Kbd>
+          )}
         </InputGroupAddon>
       </InputGroup>
       {invalid && (
         <p role="alert" id={errorId} className="mt-2 text-small-body text-destructive">
-          {props.openError ?? "Enter an HTTP or HTTPS address."}
+          {props.openError ?? m.browser_enter_an_http_or_https_address({}, { locale })}
         </p>
       )}
       {suggest && (
@@ -124,6 +132,8 @@ export function AddressField(
 function AddressProfile(
   props: Pick<StartProps, "profiles" | "profile" | "readOnly" | "onProfile" | "onSettings">
 ) {
+  const locale = useLocale();
+
   return (
     <InputGroupAddon>
       {props.profiles.length > 1 && (
@@ -133,10 +143,11 @@ function AddressProfile(
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label="Browser profile"
+                aria-label={m.browser_browser_profile({}, { locale })}
                 disabled={props.readOnly}
               >
-                {props.profiles.find(p => p.id === props.profile)?.name ?? "Default"}
+                {props.profiles.find(p => p.id === props.profile)?.name ??
+                  m.browser_default({}, { locale })}
                 <ChevronDown />
               </Button>
             }
@@ -148,7 +159,9 @@ function AddressProfile(
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={props.onSettings}>Manage profiles…</DropdownMenuItem>
+            <DropdownMenuItem onClick={props.onSettings}>
+              {m.browser_manage_profiles({}, { locale })}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -171,11 +184,17 @@ function AddressSuggestions({
   selection: ReturnType<typeof useAddressSelection>;
   submit: (value: string) => void;
 }) {
+  const locale = useLocale();
+
   const text = input.trim();
   const addressOption = (
     <CommandItem {...selection.option("address")} onSelect={() => submit(input)}>
       <Globe />
-      <span className="truncate">{direct ? "Open " + text : "Search for “" + text + "”"}</span>
+      <span className="truncate">
+        {direct
+          ? m.browser_open_text({ text }, { locale })
+          : m.browser_search_for_text({ text }, { locale })}
+      </span>
     </CommandItem>
   );
   return (
@@ -185,7 +204,7 @@ function AddressSuggestions({
     >
       {direct && addressOption}
       {tabs.length > 0 && (
-        <CommandGroup heading="Open tabs">
+        <CommandGroup heading={m.browser_open_tabs({}, { locale })}>
           {tabs.slice(0, 5).map(tab => (
             <CommandItem
               key={tab.id}
@@ -207,8 +226,8 @@ function AddressSuggestions({
         </CommandGroup>
       )}
       {[
-        { name: "Dev servers", items: servers },
-        { name: "Recent", items: recent },
+        { name: m.browser_dev_servers_2({}, { locale }), items: servers },
+        { name: m.browser_recent({}, { locale }), items: recent },
       ].map(
         ({ name, items }) =>
           items.length > 0 && (

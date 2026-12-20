@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -5,6 +8,8 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope } from "../types";
 
 export function useBrowserFindBar(scope: BrowserScope, tabId: string) {
+  const locale = useLocale();
+
   const [text, setText] = useState("");
   const debounce = useRef<number | undefined>(undefined);
   const request = useRef<AbortController | null>(null);
@@ -26,7 +31,9 @@ export function useBrowserFindBar(scope: BrowserScope, tabId: string) {
       request.current = null;
       void browserApi
         .find({ workspaceId, computerId, profile }, tabId, { direction: "close" })
-        .catch(() => toast.error("Could not clear the search highlight."));
+        .catch(() =>
+          toast.error(m.browser_could_not_clear_the_search_highlight({}, { locale: getLocale() }))
+        );
     };
   }, [searching, workspaceId, computerId, profile, tabId]);
   useEffect(() => {
@@ -45,11 +52,11 @@ export function useBrowserFindBar(scope: BrowserScope, tabId: string) {
   const result =
     data &&
     (data.count === 0 && !data.truncated
-      ? "No match"
+      ? m.browser_no_match({}, { locale })
       : data.active_index + "/" + data.count + (data.truncated ? "+" : ""));
   return {
     text,
-    result: error ? "Find unavailable" : result,
+    result: error ? m.browser_find_unavailable({}, { locale }) : result,
     busy: isPending,
     onChange(value: string) {
       reset();

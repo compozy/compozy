@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useId, useState } from "react";
 import { Button, DateTimePicker, Popover, PopoverTrigger, PopoverContent } from "@compozy/ui";
 import { CalendarClock } from "@compozy/ui/icons";
@@ -11,6 +13,8 @@ export function JournalTime({
   range: JournalRange;
   onChange: (range: JournalRange) => void;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   function apply(next: JournalRange) {
     onChange(next);
@@ -20,9 +24,9 @@ export function JournalTime({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button size="sm" variant="secondary" aria-label="Time range">
+          <Button size="sm" variant="secondary" aria-label={m.browser_time_range({}, { locale })}>
             <CalendarClock />
-            <span className="max-w-36 truncate">{rangeLabel(range)}</span>
+            <span className="max-w-36 truncate">{rangeLabel(range, locale)}</span>
           </Button>
         }
       />
@@ -35,7 +39,7 @@ export function JournalTime({
               key={label}
               onClick={() => apply(journalPreset(label))}
             >
-              {label}
+              {rangeLabel({ preset: label }, locale)}
             </Button>
           ))}
         </div>
@@ -51,6 +55,8 @@ export function JournalCustomRange({
   range: JournalRange;
   onApply: (range: JournalRange) => void;
 }) {
+  const locale = useLocale();
+
   const [since, setSince] = useState(() => (range.since ? new Date(range.since) : null));
   const [until, setUntil] = useState(() => (range.until ? new Date(range.until) : null));
   const invalid = Boolean(since && until && since > until);
@@ -63,21 +69,21 @@ export function JournalCustomRange({
   return (
     <div className="space-y-2">
       <span className="eyebrow" id={id + "from"}>
-        From
+        {m.browser_from({}, { locale })}
       </span>
       <DateTimePicker
         aria-labelledby={id + "from"}
-        placeholder="Start time"
+        placeholder={m.browser_start_time({}, { locale })}
         minuteStep={5}
         value={since}
         onValueChange={setSince}
       />
       <span className="eyebrow" id={id + "to"}>
-        To
+        {m.browser_to({}, { locale })}
       </span>
       <DateTimePicker
         aria-labelledby={id + "to"}
-        placeholder="End time"
+        placeholder={m.browser_end_time({}, { locale })}
         minuteStep={5}
         defaultTime={[23, 55]}
         value={until}
@@ -86,11 +92,11 @@ export function JournalCustomRange({
       />
       {invalid && (
         <p className="text-small-body text-destructive" role="alert">
-          The end must follow the start.
+          {m.browser_the_end_must_follow_the_start({}, { locale })}
         </p>
       )}
       <Button size="sm" disabled={invalid || (!since && !until)} onClick={apply}>
-        Apply range
+        {m.browser_apply_range({}, { locale })}
       </Button>
     </div>
   );

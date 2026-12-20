@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useState } from "react";
 import {
   Button,
@@ -61,24 +64,35 @@ function JournalFacet({
   value,
   onChange,
 }: {
-  name: string;
+  name: "Tab" | "Session";
   options: Choice[];
   value?: string;
   onChange: (value?: string) => void;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
+  const facetLabel =
+    name === "Tab" ? m.browser_tab({}, { locale }) : m.browser_session({}, { locale });
   const selected = options.find(item => item.value === value);
   return (
     <CommandSelect open={open} onOpenChange={setOpen}>
       <CommandSelectTrigger
         className="h-control-compact w-auto max-w-44"
-        aria-label={name}
+        aria-label={facetLabel}
         selected={Boolean(value)}
-        label={selected?.label ?? name}
+        label={selected?.label ?? facetLabel}
       />
-      <CommandSelectShell className="w-80" inputPlaceholder={"Search " + name.toLowerCase() + "s"}>
+      <CommandSelectShell
+        className="w-80"
+        inputPlaceholder={
+          name === "Tab"
+            ? m.browser_search_tabs({}, { locale })
+            : m.browser_search_sessions({}, { locale })
+        }
+      >
         <CommandList>
-          <CommandEmpty>No matches</CommandEmpty>
+          <CommandEmpty>{m.browser_no_matches({}, { locale })}</CommandEmpty>
           <CommandItem
             value="all"
             onSelect={() => {
@@ -86,7 +100,9 @@ function JournalFacet({
               setOpen(false);
             }}
           >
-            All {name.toLowerCase()}s
+            {name === "Tab"
+              ? m.browser_all_tabs({}, { locale })
+              : m.browser_all_sessions({}, { locale })}
           </CommandItem>
           {options.map(item => (
             <CommandItem
@@ -114,47 +130,57 @@ function JournalFacet({
   );
 }
 
-function journalChips({
-  filters: f,
-  tabs,
-  sessions,
-}: Pick<ToolbarProps, "filters" | "tabs" | "sessions">) {
+function journalChips(
+  { filters: f, tabs, sessions }: Pick<ToolbarProps, "filters" | "tabs" | "sessions">,
+  locale: Locale = getLocale()
+) {
   const chips: { name: string; label: string; clear: JournalFilters }[] = [];
-  if (f.q) chips.push({ name: "Search", label: f.q, clear: { q: undefined } });
+  if (f.q)
+    chips.push({ name: m.browser_search({}, { locale }), label: f.q, clear: { q: undefined } });
   if (f.actor_kind)
     chips.push({
-      name: "Actor",
-      label: f.actor_kind === "human" ? "You" : "Agents",
+      name: m.browser_actor({}, { locale }),
+      label:
+        f.actor_kind === "human" ? m.browser_you({}, { locale }) : m.browser_agents({}, { locale }),
       clear: { actor_kind: undefined },
     });
   if (f.tab_id)
     chips.push({
-      name: "Tab",
-      label: tabs.find(t => t.value === f.tab_id)?.label ?? "Selected tab",
+      name: m.browser_tab({}, { locale }),
+      label: tabs.find(t => t.value === f.tab_id)?.label ?? m.browser_selected_tab({}, { locale }),
       clear: { tab_id: undefined },
     });
   if (f.session_id)
     chips.push({
-      name: "Session",
-      label: sessions.find(t => t.value === f.session_id)?.label ?? "Selected session",
+      name: m.browser_session({}, { locale }),
+      label:
+        sessions.find(t => t.value === f.session_id)?.label ??
+        m.browser_selected_session({}, { locale }),
       clear: { session_id: undefined },
     });
-  if (f.outcome) chips.push({ name: "Outcome", label: "Errors", clear: { outcome: undefined } });
+  if (f.outcome)
+    chips.push({
+      name: m.browser_outcome({}, { locale }),
+      label: m.browser_errors({}, { locale }),
+      clear: { outcome: undefined },
+    });
   if (f.kind)
     chips.push({
-      name: "Event",
-      label: browserJournalKind(f.kind).label,
+      name: m.browser_event({}, { locale }),
+      label: browserJournalKind(f.kind, locale).label,
       clear: { kind: undefined },
     });
   if (f.since || f.until)
     chips.push({
-      name: "Time",
-      label: rangeLabel(f),
+      name: m.browser_time({}, { locale }),
+      label: rangeLabel(f, locale),
       clear: { preset: undefined, since: undefined, until: undefined },
     });
   return chips;
 }
 function JournalCatalogFilters(props: ToolbarProps) {
+  const locale = useLocale();
+
   const { filters: f, tabs, sessions, kinds, actors, onChange } = props;
   const update = (next: JournalFilters) => onChange({ ...f, ...next });
   const error = f.outcome === "failed";
@@ -164,19 +190,19 @@ function JournalCatalogFilters(props: ToolbarProps) {
     <>
       <SearchInput
         containerClassName="min-w-40 flex-1"
-        aria-label="Search the journal"
-        placeholder="Search the journal"
+        aria-label={m.browser_search_the_journal({}, { locale })}
+        placeholder={m.browser_search_the_journal({}, { locale })}
         value={f.q ?? ""}
         onChange={q => update({ q: q || undefined })}
       />
       <PillGroup
         size="sm"
-        aria-label="Filter by actor"
+        aria-label={m.browser_filter_by_actor({}, { locale })}
         value={f.actor_kind ?? "all"}
         items={[
-          { label: "All", value: "all" },
-          { label: "Agents", value: "agent", badge: count("agent") },
-          { label: "You", value: "human", badge: count("human") },
+          { label: m.browser_all({}, { locale }), value: "all" },
+          { label: m.browser_agents({}, { locale }), value: "agent", badge: count("agent") },
+          { label: m.browser_you({}, { locale }), value: "human", badge: count("human") },
         ]}
         onChange={value =>
           update({ actor_kind: value === "agent" || value === "human" ? value : undefined })
@@ -188,7 +214,7 @@ function JournalCatalogFilters(props: ToolbarProps) {
         aria-pressed={error}
         onClick={() => update({ outcome: error ? undefined : "failed" })}
       >
-        Errors
+        {m.browser_errors({}, { locale })}
         {errors ? <span className="font-normal tabular-nums text-subtle">{errors}</span> : null}
       </Button>
       <JournalFacet
@@ -204,13 +230,19 @@ function JournalCatalogFilters(props: ToolbarProps) {
         onChange={session_id => update({ session_id })}
       />
       <Select value={f.kind ?? ""} onValueChange={kind => update({ kind: kind || undefined })}>
-        <SelectTrigger size="sm" aria-label="Event kind" className="max-w-44">
-          <SelectValue>{f.kind ? browserJournalKind(f.kind).label : "Event"}</SelectValue>
+        <SelectTrigger
+          size="sm"
+          aria-label={m.browser_event_kind({}, { locale })}
+          className="max-w-44"
+        >
+          <SelectValue>
+            {f.kind ? browserJournalKind(f.kind, locale).label : m.browser_event({}, { locale })}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="">All events</SelectItem>
+          <SelectItem value="">{m.browser_all_events({}, { locale })}</SelectItem>
           {kinds.map(k => {
-            const { icon: Icon, label } = browserJournalKind(k.value);
+            const { icon: Icon, label } = browserJournalKind(k.value, locale);
             return (
               <SelectItem key={k.value} value={k.value}>
                 <Icon />
@@ -225,9 +257,11 @@ function JournalCatalogFilters(props: ToolbarProps) {
 }
 
 export function JournalToolbar(props: ToolbarProps) {
+  const locale = useLocale();
+
   const { filters: f, onChange, onExport, exporting } = props;
   const update = (next: JournalFilters) => onChange({ ...f, ...next });
-  const chips = journalChips(props);
+  const chips = journalChips(props, locale);
   const clear = () => onChange({});
   return (
     <div className="sticky top-0 z-10 space-y-2 border-b border-line bg-canvas px-4 py-3">
@@ -237,7 +271,7 @@ export function JournalToolbar(props: ToolbarProps) {
           <JournalTime range={f} onChange={update} />
           {chips.length > 0 && (
             <Button variant="ghost" size="sm" onClick={clear}>
-              Clear filters
+              {m.browser_clear_filters({}, { locale })}
             </Button>
           )}
         </ListingToolbar.Leading>
@@ -250,12 +284,12 @@ export function JournalToolbar(props: ToolbarProps) {
                     {exporting ? (
                       <>
                         <Spinner />
-                        Exporting…
+                        {m.browser_exporting({}, { locale })}
                       </>
                     ) : (
                       <>
                         <Download />
-                        Export
+                        {m.browser_export({}, { locale })}
                       </>
                     )}
                   </Button>
@@ -263,10 +297,10 @@ export function JournalToolbar(props: ToolbarProps) {
               />
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => onExport("markdown-zip")}>
-                  Markdown (.zip)
+                  {m.browser_markdown_zip_label({}, { locale })}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onExport("json-zip")}>
-                  JSON (.zip)
+                  {m.browser_json_zip_label({}, { locale })}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -277,8 +311,11 @@ export function JournalToolbar(props: ToolbarProps) {
         <CommandSelectChipStrip>
           {chips.map(chip => (
             <CommandSelectChip
-              key={chip.name}
-              aria-label={"Remove " + chip.name.toLowerCase() + " filter"}
+              key={Object.keys(chip.clear)[0]}
+              aria-label={m.browser_remove_name_filter(
+                { name: chip.name.toLocaleLowerCase(locale) },
+                { locale }
+              )}
               onRemove={() => update(chip.clear)}
             >
               {chip.label}

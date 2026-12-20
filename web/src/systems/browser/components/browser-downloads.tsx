@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import {
   Button,
   Popover,
@@ -28,6 +30,8 @@ export function BrowserDownloads({
   busy?: boolean;
   error?: string;
 }) {
+  const locale = useLocale();
+
   if (!items.length) return null;
   return (
     <Popover>
@@ -36,7 +40,11 @@ export function BrowserDownloads({
           render={
             <PopoverTrigger
               render={
-                <Button variant="quiet" size="sm" aria-label={"Downloads (" + items.length + ")"} />
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  aria-label={m.browser_downloads_count({ count: items.length }, { locale })}
+                />
               }
             />
           }
@@ -49,14 +57,14 @@ export function BrowserDownloads({
             {items.length}
           </span>
         </TooltipTrigger>
-        <TooltipContent>Downloads</TooltipContent>
+        <TooltipContent>{m.browser_downloads({}, { locale })}</TooltipContent>
       </Tooltip>
       <PopoverContent align="end" className="w-80 max-w-[var(--available-width)]">
         <PopoverHeader className="flex-row items-center justify-between">
-          <PopoverTitle>Downloads</PopoverTitle>
+          <PopoverTitle>{m.browser_downloads({}, { locale })}</PopoverTitle>
           {onClear && (
             <Button size="sm" variant="ghost" disabled={busy} onClick={onClear}>
-              Clear
+              {m.browser_clear({}, { locale })}
             </Button>
           )}
         </PopoverHeader>
@@ -75,7 +83,7 @@ export function BrowserDownloads({
                 </p>
                 {item.size !== undefined && (
                   <p className="text-meta text-muted-foreground">
-                    {item.size.toLocaleString()} bytes
+                    {m.browser_size_bytes({ size: item.size.toLocaleString(locale) }, { locale })}
                   </p>
                 )}
               </div>
@@ -83,10 +91,10 @@ export function BrowserDownloads({
                 size="sm"
                 variant="secondary"
                 disabled={busy}
-                aria-label={"Save " + item.name}
+                aria-label={m.browser_save_name({ name: item.name }, { locale })}
                 onClick={() => onSave(item)}
               >
-                Save
+                {m.browser_save({}, { locale })}
               </Button>
             </li>
           ))}

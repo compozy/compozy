@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useId, useState } from "react";
 import {
   Alert,
@@ -52,20 +55,24 @@ interface Actions {
   closing?: boolean;
 }
 
-function closeWarning(tab: StartTab) {
-  if (tab.protection === "Monitored") return "Closing this tab can interrupt a browser monitor.";
-  if (tab.protection === "Background") return "Closing this tab can interrupt background work.";
+function closeWarning(tab: StartTab, locale: Locale = getLocale()) {
+  if (tab.protection === "Monitored")
+    return m.browser_closing_this_tab_can_interrupt_a_browser_monitor({}, { locale });
+  if (tab.protection === "Background")
+    return m.browser_closing_this_tab_can_interrupt_background_work({}, { locale });
   if (tab.group === "Agents driving" || tab.group === "Needs you")
-    return "This can interrupt an agent or a pending sign-in.";
+    return m.browser_this_can_interrupt_an_agent_or_a_pending({}, { locale });
 }
 
-function closeDescription(tabs: StartTab[]) {
+function closeDescription(tabs: StartTab[], locale: Locale = getLocale()) {
   const warnings = new Set<string>();
   for (const tab of tabs) {
-    const warning = closeWarning(tab);
+    const warning = closeWarning(tab, locale);
     if (warning) warnings.add(warning);
   }
-  return [...warnings].join(" ") || "You will lose unsaved changes in these tabs.";
+  return (
+    [...warnings].join(" ") || m.browser_you_will_lose_unsaved_changes_in_these_tabs({}, { locale })
+  );
 }
 
 export function BrowserStartTabs({
@@ -73,17 +80,20 @@ export function BrowserStartTabs({
   limit,
   ...actions
 }: Actions & { tabs: StartTab[]; limit?: boolean }) {
+  const locale = useLocale();
+
   const [selection, setSelection] = useState<StartTab[]>([]);
   const closable = tabs.filter(t => t.canClose);
   const idle = closable.filter(t => t.group === "Idle" && t.idle !== false);
   const confirm = (items: StartTab[]) => {
-    if (items.length === 1 && !closeWarning(items[0]!)) void actions.onClose(items.map(t => t.id));
+    if (items.length === 1 && !closeWarning(items[0]!, locale))
+      void actions.onClose(items.map(t => t.id));
     else setSelection(items);
   };
   const picked = closable.filter(item => selection.some(t => t.id === item.id));
   const closeIdle = idle.length > 0 && (
     <Button variant="ghost" size="sm" disabled={actions.closing} onClick={() => confirm(idle)}>
-      Close idle tabs
+      {m.browser_close_idle_tabs({}, { locale })}
     </Button>
   );
   const render = (tab: StartTab) => (
@@ -93,12 +103,12 @@ export function BrowserStartTabs({
     <>
       {limit && (
         <Alert variant="warning">
-          <AlertTitle>Tab limit reached. Close a tab to open another.</AlertTitle>
+          <AlertTitle>{m.browser_tab_limit_reached_close_a_tab_to_open({}, { locale })}</AlertTitle>
           {closeIdle}
         </Alert>
       )}
       <ListGroup
-        label="Open tabs"
+        label={m.browser_open_tabs({}, { locale })}
         count={tabs.length}
         actions={
           <>
@@ -109,7 +119,9 @@ export function BrowserStartTabs({
                 onClick={() => confirm(closable)}
                 disabled={actions.closing}
               >
-                {closable.length === tabs.length ? "Close all…" : "Close available tabs…"}
+                {closable.length === tabs.length
+                  ? m.browser_close_all({}, { locale })
+                  : m.browser_close_available_tabs({}, { locale })}
               </Button>
             )}
           </>
@@ -127,10 +139,18 @@ export function BrowserStartTabs({
         onOpenChange={open => {
           if (!open) setSelection([]);
         }}
-        title={picked.length === 1 ? "Close this tab?" : "Close " + picked.length + " tabs?"}
-        description={closeDescription(picked)}
-        confirmLabel={picked.length === 1 ? "Close tab" : "Close tabs"}
-        cancelLabel="Cancel"
+        title={
+          picked.length === 1
+            ? m.browser_close_this_tab({}, { locale })
+            : m.browser_close_count_tabs({ count: picked.length }, { locale })
+        }
+        description={closeDescription(picked, locale)}
+        confirmLabel={
+          picked.length === 1
+            ? m.browser_close_tab({}, { locale })
+            : m.browser_close_tabs({}, { locale })
+        }
+        cancelLabel={m.browser_cancel({}, { locale })}
         isPending={actions.closing}
         onConfirm={async () => {
           await actions.onClose(picked.map(t => t.id));
@@ -156,6 +176,8 @@ function TabGroups({
   render: (tab: StartTab) => React.ReactNode;
   idleAction: React.ReactNode;
 }) {
+  const locale = useLocale();
+
   const [collapsed, setCollapsed] = useState<ReadonlySet<StartTab["group"]>>(
     () => new Set(["Idle"])
   );
@@ -187,7 +209,15 @@ function TabGroups({
             }}
           >
             {folded ? <ChevronRight /> : <ChevronDown />}
-            {group}
+            {
+              {
+                "Needs you": m.browser_needs_you({}, { locale }),
+                "Agents driving": m.browser_agents_driving({}, { locale }),
+                Yours: m.browser_yours({}, { locale }),
+                Idle: m.browser_idle({}, { locale }),
+                Dormant: m.browser_dormant({}, { locale }),
+              }[group]
+            }
           </Button>
         }
         count={count}
@@ -209,22 +239,24 @@ function TabRow({
   onJournal,
   closing,
 }: Actions & { tab: StartTab; close: () => void }) {
+  const locale = useLocale();
+
   const statusId = useId();
   const dormant = tab.group === "Dormant";
   const open = () => onOpenTab(tab.id);
   const nodes: MenuTreeNode[] = [
-    { kind: "item", id: "open", label: "Open", onSelect: open },
+    { kind: "item", id: "open", label: m.browser_open({}, { locale }), onSelect: open },
     {
       kind: "item",
       id: "copy",
-      label: "Copy address",
+      label: m.browser_copy_address({}, { locale }),
       disabled: !tab.url,
       onSelect: () => void copyBrowserAddress(tab.url),
     },
     {
       kind: "item",
       id: "external",
-      label: "Open in system browser",
+      label: m.browser_open_in_system_browser({}, { locale }),
       disabled: !browserLocation(tab.url).host,
       onSelect: () => window.open(tab.url, "_blank", "noopener,noreferrer"),
     },
@@ -233,7 +265,7 @@ function TabRow({
     nodes.push({
       kind: "item",
       id: "journal",
-      label: "Show in Journal",
+      label: m.browser_show_in_journal({}, { locale }),
       onSelect: () => onJournal(tab.id),
     });
   if (tab.canClose)
@@ -242,7 +274,7 @@ function TabRow({
       {
         kind: "item",
         id: "close",
-        label: "Close tab",
+        label: m.browser_close_tab({}, { locale }),
         destructive: true,
         disabled: closing,
         onSelect: close,
@@ -292,7 +324,7 @@ function TabRow({
                     <Button
                       size="icon-sm"
                       variant="ghost"
-                      aria-label="Close tab"
+                      aria-label={m.browser_close_tab({}, { locale })}
                       disabled={closing}
                       onClick={close}
                     >
@@ -300,13 +332,17 @@ function TabRow({
                     </Button>
                   }
                 />
-                <TooltipContent>Close tab</TooltipContent>
+                <TooltipContent>{m.browser_close_tab({}, { locale })}</TooltipContent>
               </Tooltip>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button size="icon-sm" variant="ghost" aria-label="Tab actions">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={m.browser_tab_actions({}, { locale })}
+                  >
                     <Ellipsis />
                   </Button>
                 }

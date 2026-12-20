@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
@@ -18,6 +20,8 @@ function storedProfile(key: string) {
 }
 
 export function useStartController(props: BrowserWindowAppProps) {
+  const locale = useLocale();
+
   const key = JSON.stringify([...browserKeys.all(props), "start-profile"]);
   const [selected, setSelected] = useState(() => storedProfile(key));
   const engine = useBrowserEngine(props);
@@ -30,9 +34,9 @@ export function useStartController(props: BrowserWindowAppProps) {
   });
   const logins = useBrowserLoginRequests(props, tabs.tabs);
   const choices = [
-    { id: "default", name: "Default" },
+    { id: "default", name: m.browser_default({}, { locale }) },
     ...profiles.profiles.filter(p => !["default", "incognito"].includes(p.id)),
-    { id: "incognito", name: "Incognito" },
+    { id: "incognito", name: m.browser_incognito({}, { locale }) },
   ];
   const profile = choices.some(p => p.id === selected) ? selected : "default";
   function chooseProfile(id: string) {
@@ -99,9 +103,9 @@ export function useStartController(props: BrowserWindowAppProps) {
     if (failed.length)
       toast.error(
         failed.length === 1
-          ? "Could not close the tab."
-          : "Could not close " + failed.length + " tabs.",
-        { action: { label: "Retry", onClick: () => void close(failed) } }
+          ? m.browser_could_not_close_the_tab({}, { locale })
+          : m.browser_could_not_close_count_tabs({ count: failed.length }, { locale }),
+        { action: { label: m.browser_retry({}, { locale }), onClick: () => void close(failed) } }
       );
   }
   return {

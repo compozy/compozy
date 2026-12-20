@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useBrowserLoginRequests } from "../hooks/use-browser-login-requests";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
 import type { BrowserTab } from "../types";
@@ -31,15 +33,19 @@ export function BrowserControlStrip({
   onAction,
   onCancel,
 }: BrowserStripProps) {
+  const locale = useLocale();
+
   if (state === "idle") return null;
   const text = {
-    dormant: "Dormant",
-    agent: agent + " is driving",
-    paused: "You are driving. " + agent + " is paused.",
-    login: agent + " needs you to sign in" + (host ? " to " + host : ""),
-    devtools: "DevTools is open. Agents are paused.",
-    transfer: detail ?? "Transferring control…",
-    viewer: "View only",
+    dormant: m.browser_dormant({}, { locale }),
+    agent: m.browser_agent_is_driving({ agent }, { locale }),
+    paused: m.browser_you_are_driving_agent_is_paused({ agent }, { locale }),
+    login: host
+      ? m.browser_agent_needs_you_to_sign_in_to_host({ agent, host }, { locale })
+      : m.browser_agent_needs_you_to_sign_in({ agent }, { locale }),
+    devtools: m.browser_devtools_is_open_agents_are_paused({}, { locale }),
+    transfer: detail ?? m.browser_transferring_control({}, { locale }),
+    viewer: m.browser_view_only({}, { locale }),
   }[state];
   return (
     <div
@@ -63,13 +69,15 @@ export function BrowserControlStrip({
 }
 
 function StripActions({ state, pending, onAction, onCancel }: Omit<BrowserStripProps, "agent">) {
+  const locale = useLocale();
+
   if (state === "idle") return null;
   const action = {
     dormant: "",
-    agent: "Take control",
-    paused: "Hand back",
-    login: "Done signing in",
-    devtools: "Close DevTools",
+    agent: m.browser_take_control({}, { locale }),
+    paused: m.browser_hand_back({}, { locale }),
+    login: m.browser_done_signing_in({}, { locale }),
+    devtools: m.browser_close_devtools({}, { locale }),
     transfer: "",
     viewer: "",
   }[state];
@@ -87,7 +95,7 @@ function StripActions({ state, pending, onAction, onCancel }: Omit<BrowserStripP
       )}
       {state === "login" && onCancel && (
         <Button variant="ghost" size="sm" disabled={pending} onClick={onCancel}>
-          Cancel
+          {m.browser_cancel({}, { locale })}
         </Button>
       )}
     </>
@@ -101,6 +109,8 @@ type ControlProps = {
   onTake: () => void;
 };
 export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
+  const locale = useLocale();
+
   const login = useBrowserLoginRequests(
     app,
     tab.control.login_req_id && !app.readOnly ? [tab] : []
@@ -120,7 +130,7 @@ export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
     return (
       <BrowserControlStrip
         state="login"
-        agent={requester?.title ?? "Agent"}
+        agent={requester?.title ?? m.browser_agent({}, { locale })}
         host={URL.canParse(request.url) ? new URL(request.url).host : undefined}
         detail={request.reason}
         pending={login.resolve.isPending || app.stale}
@@ -134,6 +144,8 @@ export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
 type DriverProps = Omit<ControlProps, "app">;
 
 function DriverBanner({ tab, view, onTake }: DriverProps) {
+  const locale = useLocale();
+
   if (tab.state === "switching" || tab.state === "attaching" || view.profileAction.isPending)
     return (
       <BrowserControlStrip
@@ -141,10 +153,10 @@ function DriverBanner({ tab, view, onTake }: DriverProps) {
         agent={view.agentName}
         detail={
           view.profileAction.variables === "clear"
-            ? "Clearing browser data…"
+            ? m.browser_clearing_browser_data({}, { locale })
             : tab.state === "attaching"
-              ? "Connecting…"
-              : "Moving this tab…"
+              ? m.browser_connecting({}, { locale })
+              : m.browser_moving_this_tab({}, { locale })
         }
       />
     );
@@ -154,6 +166,8 @@ function DriverBanner({ tab, view, onTake }: DriverProps) {
 }
 
 function DriverActions({ tab, view, onTake }: DriverProps) {
+  const locale = useLocale();
+
   const pending = view.controlPending || view.control.isPending;
   if (tab.control.devtools)
     return (
@@ -169,7 +183,7 @@ function DriverActions({ tab, view, onTake }: DriverProps) {
       <BrowserControlStrip
         state="agent"
         agent={view.agentName}
-        detail={view.chrome.loading ? "Loading the page" : undefined}
+        detail={view.chrome.loading ? m.browser_loading_the_page({}, { locale }) : undefined}
         pending={pending}
         onAction={onTake}
       />
@@ -188,7 +202,7 @@ function DriverActions({ tab, view, onTake }: DriverProps) {
       <BrowserControlStrip
         state="viewer"
         agent={view.agentName}
-        detail="Another person is driving."
+        detail={m.browser_another_person_is_driving({}, { locale })}
       />
     );
   return null;

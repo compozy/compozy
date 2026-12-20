@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { toast } from "@compozy/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -116,11 +119,11 @@ function noticeMatchesPage(notice: PageNotice, from: string, to: string) {
   return from.split("#", 1)[0] === to.split("#", 1)[0];
 }
 
-function popupPrompt(url: string) {
+function popupPrompt(url: string, locale: Locale = getLocale()) {
   const { host } = browserLocation(url);
   return host
-    ? "This page wants to open a new tab at " + host
-    : "This page wants to open a new tab.";
+    ? m.browser_this_page_wants_to_open_a_new_tab({ host }, { locale })
+    : m.browser_this_page_wants_to_open_a_new_tab_label({}, { locale });
 }
 
 export function useBrowserPageInbox(
@@ -128,6 +131,8 @@ export function useBrowserPageInbox(
   tab: BrowserTab,
   interactive: boolean
 ) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const { open, close } = useBrowserTabs(app, false);
   const blocked = Boolean(app.readOnly || tab.vault_tainted);
@@ -149,9 +154,12 @@ export function useBrowserPageInbox(
     if (blocked) return;
     if (app.visible === false && notice.kind !== "clipboard" && app.onReveal) {
       const reveal = app.onReveal;
-      toast.info(tab.title || "Browser", {
-        description: notice.kind === "popup" ? "This page wants to open a tab." : "PDF ready",
-        action: { label: "Show tab", onClick: () => void reveal() },
+      toast.info(tab.title || m.browser_browser({}, { locale }), {
+        description:
+          notice.kind === "popup"
+            ? m.browser_this_page_wants_to_open_a_tab({}, { locale })
+            : m.browser_pdf_ready({}, { locale }),
+        action: { label: m.browser_show_tab({}, { locale }), onClick: () => void reveal() },
       });
     }
     setInbox(previous => {
@@ -227,19 +235,19 @@ export function useBrowserPageInbox(
             (close.data && (!close.data.closed || close.data.tab_id !== item.tabId)));
         return {
           text: closeFailed
-            ? "Could not close the popup. Try again."
-            : (open.error?.message ?? popupPrompt(item.url)),
-          label: "Allow",
+            ? m.browser_could_not_close_the_popup_try_again({}, { locale })
+            : (open.error?.message ?? popupPrompt(item.url, locale)),
+          label: m.browser_allow({}, { locale }),
           pending: popupPending,
           action: () => allowPopup(item),
-          dismissLabel: "Block",
+          dismissLabel: m.browser_block({}, { locale }),
           dismiss: () => blockPopup(item),
         };
       }
       case "pdf":
         return {
-          text: "PDF ready · " + item.name,
-          label: "Open",
+          text: m.browser_pdf_ready_name({ name: item.name }, { locale }),
+          label: m.browser_open({}, { locale }),
           action: () => {
             item.open();
             dismiss();
@@ -248,8 +256,10 @@ export function useBrowserPageInbox(
         };
       case "clipboard":
         return {
-          text: copyFailed ? "Could not copy the page text." : "Copy the page's selected text",
-          label: copyFailed ? "Retry" : "Copy",
+          text: copyFailed
+            ? m.browser_could_not_copy_the_page_text({}, { locale })
+            : m.browser_copy_the_page_s_selected_text({}, { locale }),
+          label: copyFailed ? m.browser_retry({}, { locale }) : m.browser_copy({}, { locale }),
           pending: !interactive,
           action: async () => {
             try {
@@ -282,11 +292,13 @@ async function clearDownloads(
     items.slice(0, 4).map(item => browserApi.dismissDownload(scope, id, item.id, signal))
   );
   if (batch.some(result => result.status === "rejected" || !result.value.ok))
-    throw new Error("Could not clear all downloads. Try again.");
+    throw new Error(m.browser_could_not_clear_all_downloads_try_again({}, { locale: getLocale() }));
   return clearDownloads(scope, id, items.slice(4), signal);
 }
 
 function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
+  const locale = useLocale();
+
   const id = tab.tab_id;
   const client = useQueryClient();
   const options = browserQueries.downloads(scope, id);
@@ -330,7 +342,8 @@ function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
           saveBrowserFile(blob, file.name);
           if (supported) {
             const result = await browserApi.dismissDownload(scope, id, file.id, controller.signal);
-            if (!result.ok) throw new Error("The file was saved. Clear the list to dismiss it.");
+            if (!result.ok)
+              throw new Error(m.browser_the_file_was_saved_clear_the_list_to({}, { locale }));
           } else setLegacy(previous => previous.filter(row => row.id !== file.id));
         } else if (supported) {
           await clearDownloads(scope, id, items, controller.signal);
