@@ -352,13 +352,8 @@ func (r UnrecordedResult) MarshalJSON() ([]byte, error) {
 }
 
 func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
-	// Both explicit and automatic closes record the tab at retirement.
 	if op == opClose {
-		out, err := m.execute(ctx, a, op, id, raw)
-		if errors.Is(err, errCloseUnrecorded) {
-			return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
-		}
-		return out, err
+		return m.executeClose(ctx, a, id, raw)
 	}
 	m.mu.Lock()
 	t := m.tabs[id]
@@ -391,6 +386,15 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		if err == nil && entry.Outcome == journalOK && !journalRead(op) {
 			return unrecordedResult(out), nil
 		}
+	}
+	return out, err
+}
+
+// Both explicit and automatic closes record the tab at retirement.
+func (m *Manager) executeClose(ctx context.Context, a Actor, id string, raw []byte) (any, error) {
+	out, err := m.execute(ctx, a, opClose, id, raw)
+	if errors.Is(err, errCloseUnrecorded) {
+		return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
 	}
 	return out, err
 }
