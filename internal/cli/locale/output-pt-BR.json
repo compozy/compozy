@@ -5285,5 +5285,10 @@
     "cli: build %s %s request": "cli: falha ao preparar a solicitação %s %s",
     "cli: %s %s via %s": "cli: falha em %s %s via %s",
     "Daemon unavailable": "Daemon indisponível",
-    "CompozyOS daemon is not reachable at %s while requesting %s %s.": "Não foi possível acessar o daemon do CompozyOS em %s durante a solicitação %s %s."
+    "CompozyOS daemon is not reachable at %s while requesting %s %s.": "Não foi possível acessar o daemon do CompozyOS em %s durante a solicitação %s %s.",
+    "cli: parse %s": "cli: falha ao interpretar %s",
+    "cli: %s must be positive, got %q": "cli: %s deve ter um valor positivo. Valor recebido: %q",
+    "%s must be between %s and %s, got %s": "%s deve ficar entre %s e %s. Valor recebido: %s",
+    "validate config: ": "falha ao validar a configuração: ",
+    "load config: ": "falha ao carregar a configuração: "
 }
