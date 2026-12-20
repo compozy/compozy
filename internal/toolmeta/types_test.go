@@ -12,6 +12,17 @@ import (
 func TestValidateDescriptorMetadata(t *testing.T) {
 	t.Parallel()
 
+	for _, hint := range []string{"auto", "none", "command", "path", "delegate", "query", "arg:status"} {
+		if err := ValidateDescriptorMetadata("List records", hint); err != nil {
+			t.Errorf("hint %q: %v", hint, err)
+		}
+	}
+	for _, hint := range []string{"input.field", "url", "arg:password", "arg:" + strings.Repeat("x", 65), "arg:multi\nline"} {
+		if err := ValidateDescriptorMetadata("List records", hint); err == nil {
+			t.Errorf("accepted hint %q", hint)
+		}
+	}
+
 	tests := []struct {
 		name         string
 		friendlyVerb string

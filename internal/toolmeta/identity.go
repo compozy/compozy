@@ -83,34 +83,20 @@ type IdentityInput struct {
 	ToolError, KnownWorkspaceRoot, IsResult             bool
 }
 
+const registryPart = `[a-z][a-z0-9]*(_[a-z0-9]+)*`
+
 var (
-	registrySegment = regexp.MustCompile("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
-	simplePair      = regexp.MustCompile("^([a-zA-Z][a-zA-Z0-9_-]*)[:/]([a-zA-Z][a-zA-Z0-9_-]*)$")
-	rawEncoding     = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
+	registrySegment = regexp.MustCompile("^" + registryPart + "$")
+	registryName    = regexp.MustCompile("^(compozy(__" + registryPart + ")+" +
+		"|ext(__" + registryPart + "){2,}" +
+		"|mcp__" + registryPart + "__(" + registryPart + "|raw__x[a-z2-7]+))$")
+	simplePair         = regexp.MustCompile("^([a-zA-Z][a-zA-Z0-9_-]*)[:/]([a-zA-Z][a-zA-Z0-9_-]*)$")
+	rawEncoding        = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
+	segmentPunctuation = strings.NewReplacer("-", "_", ".", "_")
 )
 
 func validRegistryID(id string) bool {
-	if len(id) > 64 {
-		return false
-	}
-	parts := strings.Split(id, "__")
-	if len(parts) < 2 {
-		return false
-	}
-	for _, part := range parts {
-		if !registrySegment.MatchString(part) {
-			return false
-		}
-	}
-	switch parts[0] {
-	case "compozy":
-		return true
-	case "ext":
-		return len(parts) >= 3
-	case "mcp":
-		return len(parts) == 3 || len(parts) == 4 && parts[2] == "raw" && strings.HasPrefix(parts[3], "x") && len(parts[3]) > 1
-	}
-	return false
+	return len(id) <= 64 && registryName.MatchString(id)
 }
 
 // ResolveRegistryToolID mirrors tools.Canonicalize. The registry imports toolmeta.
@@ -122,23 +108,25 @@ func ResolveRegistryToolID(id ToolIdentity) string {
 		return id.MCPTool
 	}
 	segment := func(s string) string {
-		return strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToLower(strings.Trim(s, " \t\n\r\v\f")))
-	}
-	server, tool := segment(id.MCPServer), segment(id.MCPTool)
-	if !registrySegment.MatchString(server) || strings.TrimSpace(id.MCPTool) == "" || strings.ContainsRune(id.MCPTool, 0) || !utf8.ValidString(id.MCPTool) {
-		return ""
-	}
-	if !registrySegment.MatchString(tool) {
-		if len(id.MCPTool) > 64 {
+		if len(s) != utf8.RuneCountInString(s) {
 			return ""
 		}
-		tool = "raw__x" + rawEncoding.EncodeToString([]byte(id.MCPTool))
+		return segmentPunctuation.Replace(strings.ToLower(strings.Trim(s, " \t\n\r\v\f")))
 	}
-	candidate := "mcp__" + server + "__" + tool
-	if validRegistryID(candidate) {
-		return candidate
+	server, tool := segment(id.MCPServer), segment(id.MCPTool)
+	if !registrySegment.MatchString(server) || strings.TrimSpace(id.MCPTool) == "" ||
+		strings.ContainsRune(id.MCPTool, 0) || !utf8.ValidString(id.MCPTool) {
+		return ""
 	}
-	return ""
+	prefix := "mcp__" + server + "__"
+	if registrySegment.MatchString(tool) && len(prefix)+len(tool) <= 64 {
+		return prefix + tool
+	}
+	prefix += "raw__x"
+	if len(prefix)+rawEncoding.EncodedLen(len(id.MCPTool)) > 64 {
+		return ""
+	}
+	return prefix + rawEncoding.EncodeToString([]byte(id.MCPTool))
 }
 
 func registryIdentity(name string) (ToolIdentity, bool) {
@@ -176,7 +164,7 @@ func ParsePresentationTitle(title string) (ToolIdentity, bool) {
 	if pair := simplePair.FindStringSubmatch(title); pair != nil {
 		id := ToolIdentity{Category: CategoryMCP, MCPServer: pair[1], MCPTool: pair[2], Strength: rank}
 		id.CanonicalToolID = ResolveRegistryToolID(id)
-		return id, true
+		return id, id.CanonicalToolID != ""
 	}
 	return ToolIdentity{}, false
 }
@@ -206,12 +194,12 @@ func mcpIdentity(in IdentityInput, args map[string]any) (ToolIdentity, bool) {
 		return id, true
 	}
 	for _, name := range []string{in.ProviderToolName, in.ToolName} {
-		if id, ok := registryIdentity(name); ok {
+		if id, ok := registryIdentity(name); ok && !strings.Contains(name, " ") {
 			return id, true
 		}
 	}
 	for _, title := range []string{in.ProviderToolName, in.ToolName, in.Title} {
-		if in.ToolKind != "" && in.ToolKind != "mcp" && !strings.Contains(title, " ") {
+		if in.ToolKind != "" && in.ToolKind != "mcp" && strings.ContainsAny(title, "/:") {
 			continue
 		}
 		if id, ok := ParsePresentationTitle(title); ok {
@@ -239,7 +227,8 @@ func UnwrapToolArguments(id ToolIdentity, rawInput json.RawMessage) (string, jso
 	if json.Unmarshal(obj[keys[0]], &server) != nil || server == "" {
 		return registryID, rawInput
 	}
-	if obj[keys[1]] == nil && server == HostedServerName && id.MCPServer == server {
+	// AGY can put the hosted tool name only in the structured call ID.
+	if obj["ServerName"] != nil && obj["ToolName"] == nil && server == HostedServerName && id.MCPServer == server && id.Strength == 4 {
 		tool = id.MCPTool
 	} else if json.Unmarshal(obj[keys[1]], &tool) != nil || tool == "" {
 		return registryID, rawInput
@@ -251,27 +240,31 @@ func UnwrapToolArguments(id ToolIdentity, rawInput json.RawMessage) (string, jso
 	return registryID, inner
 }
 
-var builtinAliases = map[string]struct {
-	category ToolCategory
-	id       string
-}{
-	"bash": {CategoryExecute, "Bash"}, "shell": {CategoryExecute, "Bash"}, "execute": {CategoryExecute, "Bash"},
-	"run_shell_command": {CategoryExecute, "Bash"}, "exec_command": {CategoryExecute, "Bash"}, "shell_command": {CategoryExecute, "Bash"},
-	"read": {CategoryRead, "Read"}, "read_file": {CategoryRead, "Read"}, "view_file": {CategoryRead, "Read"}, "readfile": {CategoryRead, "Read"},
-	"write": {CategoryWrite, "Write"}, "write_file": {CategoryWrite, "Write"}, "write_to_file": {CategoryWrite, "Write"}, "writefile": {CategoryWrite, "Write"},
-	"edit": {CategoryEdit, "Edit"}, "replace": {CategoryEdit, "Edit"}, "edit_file": {CategoryEdit, "Edit"},
-	"apply_patch": {CategoryEdit, "Edit"}, "multiedit": {CategoryEdit, "Edit"}, "notebookedit": {CategoryEdit, "NotebookEdit"},
-	"delete": {CategoryDelete, "Delete"}, "delete_file": {CategoryDelete, "Delete"},
-	"move": {CategoryMove, "Move"}, "move_file": {CategoryMove, "Move"}, "rename": {CategoryMove, "Move"},
-	"grep": {CategorySearch, "Grep"}, "search": {CategorySearch, "Grep"}, "search_file_content": {CategorySearch, "Grep"}, "grep_search": {CategorySearch, "Grep"},
-	"glob": {CategorySearch, "Glob"}, "list_directory": {CategorySearch, "Glob"}, "list_dir": {CategorySearch, "Glob"},
-	"ls": {CategorySearch, "Glob"}, "find_by_name": {CategorySearch, "Glob"},
-	"websearch": {CategorySearch, "WebSearch"}, "web_search": {CategorySearch, "WebSearch"}, "google_web_search": {CategorySearch, "WebSearch"},
-	"fetch": {CategoryFetch, "WebFetch"}, "webfetch": {CategoryFetch, "WebFetch"}, "web_fetch": {CategoryFetch, "WebFetch"}, "read_url_content": {CategoryFetch, "WebFetch"},
-	"agent": {CategorySubagent, "Agent"}, "subagent": {CategorySubagent, "Agent"}, "spawn_agent": {CategorySubagent, "Agent"},
-	"task": {CategoryTask, "Task"}, "todowrite": {CategoryTask, "TodoWrite"}, "update_plan": {CategoryTask, "TodoWrite"}, "update_steps": {CategoryTask, "TodoWrite"},
-	"think": {CategoryThink, "Think"}, "thought": {CategoryThink, "Think"}, "mcp": {CategoryMCP, ""},
-}
+var builtinAliases = func() map[string]ToolIdentity {
+	aliases := make(map[string]ToolIdentity)
+	add := func(category ToolCategory, id, names string) {
+		for name := range strings.FieldsSeq(names) {
+			aliases[name] = ToolIdentity{Category: category, CanonicalToolID: id}
+		}
+	}
+	add(CategoryExecute, "Bash", "bash shell execute run_shell_command exec_command shell_command")
+	add(CategoryRead, "Read", "read read_file view_file readfile")
+	add(CategoryWrite, "Write", "write write_file write_to_file writefile")
+	add(CategoryEdit, "Edit", "edit replace edit_file apply_patch multiedit")
+	add(CategoryEdit, "NotebookEdit", "notebookedit")
+	add(CategoryDelete, "Delete", "delete delete_file")
+	add(CategoryMove, "Move", "move move_file rename")
+	add(CategorySearch, "Grep", "grep search search_file_content grep_search")
+	add(CategorySearch, "Glob", "glob list_directory list_dir ls find_by_name")
+	add(CategorySearch, "WebSearch", "websearch web_search google_web_search")
+	add(CategoryFetch, "WebFetch", "fetch webfetch web_fetch read_url_content")
+	add(CategorySubagent, "Agent", "agent subagent spawn_agent")
+	add(CategoryTask, "Task", "task")
+	add(CategoryTask, "TodoWrite", "todowrite update_plan update_steps")
+	add(CategoryThink, "Think", "think thought")
+	add(CategoryMCP, "", "mcp")
+	return aliases
+}()
 
 // InferCanonicalIdentity does not consult the registry or infer permissions from provider prose.
 func InferCanonicalIdentity(in IdentityInput) ToolIdentity {
@@ -286,8 +279,8 @@ func InferCanonicalIdentity(in IdentityInput) ToolIdentity {
 	}
 	id.Visibility = VisibilityVisible
 	if id.Category == CategoryRead {
-		path := textArg(args, "file_path", "filePath", "Path", "path", "TargetFile", "AbsolutePath", "notebook_path")
-		id.Visibility = classifyRead(id.Outcome, path, in)
+		id.Visibility = classifyRead(id.Outcome, id.Target, in)
+		id.Target = cleanTarget(id.Target, cmp.Or(in.WorktreeRoot, in.WorkspaceRoot))
 	}
 	id.Target = capRunes(oneLine(redact.String(id.Target)), 256)
 	return id
@@ -295,15 +288,15 @@ func InferCanonicalIdentity(in IdentityInput) ToolIdentity {
 
 func builtinIdentity(in IdentityInput, args map[string]any) ToolIdentity {
 	name := cmp.Or(in.ProviderToolName, in.ToolName, in.Title)
-	entry, named := builtinAliases[strings.ToLower(name)]
+	id, named := builtinAliases[strings.ToLower(name)]
 	if !named {
-		entry = builtinAliases[in.ToolKind]
+		id = builtinAliases[in.ToolKind]
 	}
-	category := cmp.Or(entry.category, CategoryOther)
-	id := ToolIdentity{Category: category, CanonicalToolID: entry.id}
-	id.Target = builtinTarget(category, args, cmp.Or(in.WorktreeRoot, in.WorkspaceRoot))
+	id.Category = cmp.Or(id.Category, CategoryOther)
+	id.Target = builtinTarget(id.Category, args, cmp.Or(in.WorktreeRoot, in.WorkspaceRoot))
 	switch {
-	case named && (id.Target != "" || len(args) > 0 && (category == CategoryTask || category == CategorySubagent || category == CategoryThink)):
+	case named && (in.ProviderToolName != "" || in.ToolName != "") &&
+		(id.Target != "" || len(args) > 0 && (id.Category == CategoryTask || id.Category == CategorySubagent || id.Category == CategoryThink)):
 		id.Strength = 4
 	case in.ToolKind != "" && id.Target != "":
 		id.Strength = 3
@@ -332,7 +325,11 @@ func cleanTarget(path, root string) string {
 func builtinTarget(category ToolCategory, args map[string]any, root string) string {
 	switch category {
 	case CategoryRead, CategoryWrite, CategoryEdit, CategoryDelete:
-		return cleanTarget(textArg(args, "file_path", "filePath", "Path", "path", "TargetFile", "AbsolutePath", "notebook_path"), root)
+		path := textArg(args, "file_path", "filePath", "Path", "path", "TargetFile", "AbsolutePath", "notebook_path")
+		if category == CategoryRead {
+			return path
+		}
+		return cleanTarget(path, root)
 	case CategoryMove:
 		src := cleanTarget(textArg(args, "source", "from", "old_path", "SourcePath"), root)
 		dst := cleanTarget(textArg(args, "destination", "to", "new_path", "DestinationPath"), root)
@@ -393,7 +390,7 @@ func classifyRead(outcome ToolOutcome, target string, in IdentityInput) ToolVisi
 		return VisibilityVisible
 	}
 	slash := filepath.ToSlash(path)
-	if schemaPath.MatchString(slash) && (agyCache.MatchString(slash) || strings.Contains(slash, "/.compozy/") ||
+	if schemaPath.MatchString(slash) && (agyCache.MatchString(slash) || in.CompozyHome == "" && strings.Contains(slash, "/.compozy/") ||
 		filepath.IsAbs(in.CompozyHome) && withinRoot(in.CompozyHome, path)) {
 		return VisibilityInternal
 	}
@@ -457,9 +454,9 @@ func ExtractHostedResultOutcome(rawResult json.RawMessage, toolError bool) ToolO
 		Output    json.RawMessage `json:"raw_output"`
 	}
 	if json.Unmarshal(rawResult, &envelope) == nil {
-		if len(envelope.RawOutput) > 0 {
+		if envelope.RawOutput != nil {
 			rawResult = envelope.RawOutput
-		} else if len(envelope.Output) > 0 {
+		} else if envelope.Output != nil {
 			rawResult = envelope.Output
 		}
 	}

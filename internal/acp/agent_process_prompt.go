@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -71,6 +72,7 @@ type activePromptState struct {
 }
 
 type toolCallProjection struct {
+	mcpServer        string
 	parentToolCallID string
 	providerToolName string
 	status           string
@@ -331,6 +333,7 @@ func (a *activePromptState) shouldSuppressToolCallLocked(event AgentEvent) bool 
 
 func newToolCallProjection(event AgentEvent) toolCallProjection {
 	projection := toolCallProjection{
+		mcpServer:        event.ProviderMCPServer(),
 		parentToolCallID: event.ParentToolCallID(),
 		providerToolName: event.ProviderToolName(),
 		status:           event.ToolStatus(),
@@ -349,40 +352,19 @@ func newToolCallProjection(event AgentEvent) toolCallProjection {
 }
 
 func (p toolCallProjection) merge(next toolCallProjection) (toolCallProjection, bool) {
-	changed := false
-	if next.parentToolCallID != "" && next.parentToolCallID != p.parentToolCallID {
-		p.parentToolCallID = next.parentToolCallID
-		changed = true
+	previous := p
+	p.mcpServer = cmp.Or(next.mcpServer, p.mcpServer)
+	p.parentToolCallID = cmp.Or(next.parentToolCallID, p.parentToolCallID)
+	p.providerToolName = cmp.Or(next.providerToolName, p.providerToolName)
+	p.status = cmp.Or(next.status, p.status)
+	p.title = cmp.Or(next.title, p.title)
+	p.name = cmp.Or(next.name, p.name)
+	p.kind = cmp.Or(next.kind, p.kind)
+	if next.hasInput {
+		p.inputDigest, p.hasInput = next.inputDigest, true
 	}
-	if next.providerToolName != "" && next.providerToolName != p.providerToolName {
-		p.providerToolName = next.providerToolName
-		changed = true
-	}
-	if next.status != "" && next.status != p.status {
-		p.status = next.status
-		changed = true
-	}
-	if next.title != "" && next.title != p.title {
-		p.title = next.title
-		changed = true
-	}
-	if next.name != "" && next.name != p.name {
-		p.name = next.name
-		changed = true
-	}
-	if next.kind != "" && next.kind != p.kind {
-		p.kind = next.kind
-		changed = true
-	}
-	if next.hasInput && (!p.hasInput || next.inputDigest != p.inputDigest) {
-		p.inputDigest = next.inputDigest
-		p.hasInput = true
-		changed = true
-	}
-	if next.prechecked && !p.prechecked {
-		p.prechecked = true
-		changed = true
-	}
+	p.prechecked = p.prechecked || next.prechecked
+	changed := previous != p
 	p.async = p.async || next.async
 	return p, changed
 }
@@ -395,9 +377,11 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 	if event.Type == EventTypeToolResult {
 		projection := a.seenToolCalls[strings.TrimSpace(event.ToolCallID)]
 		if projection.syntheticResult && projection.hasResult {
-			if !toolResultHasOutput(event) {
+			merged, changed := projection.merge(newToolCallProjection(event))
+			if !toolResultHasOutput(event) && !changed {
 				return true
 			}
+			a.seenToolCalls[strings.TrimSpace(event.ToolCallID)] = merged
 			event = event.WithToolResultUpdate()
 		}
 	}

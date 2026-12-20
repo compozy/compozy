@@ -8157,7 +8157,6 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Public surfaces (HTTP/UDS/CLI/SDK/hooks/config/native tools):** No route, DTO, CLI verb, config key, hook, or `compozy__*` tool change. `session.mcp_changed` continues to appear in `message.parts` as `data-compozy-event` so live-tail MCP invalidation and transcript consumers keep working.
 - **Workspace isolation:** No change; projection upgrades stay scoped to each session's `events.db`.
 - **Web, docs, official skill, and QA:** No web UI or `skills/compozy/` change required. Updated `docs/qa/scenarios/RT-session-transcript-whitespace.md`; covered by unit tests in `internal/transcript/transcript_ui_projection_test.go`, upgrade tests in `internal/store/sessiondb/transcript_projection_upgrade_test.go`, and `web/e2e/__tests__/session-transcript-whitespace.spec.ts`.
-
 ## Notification storm fix, stacked toasts, and parent escalation
 
 - **User state / SQLite:** No SQLite schema or `config.toml` changes. Subagents continue settling with `seen = true`, while spawned child sessions preserve their `done` badge for bell and supervision state without emitting live operator attention pop-ups.
@@ -8165,3 +8164,20 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Stream & lifecycle behavior:** `sessionCatalogBroadcaster` keeps `session_attention_changed` and `operator_notification` live-only (excluded from reconnect replay alongside `mcp_auth_grant_rejected`). Live `session_attention_changed` and `approval_expired` operator notification publication skips non-public sessions (`SessionTypeTriage`, internal spawn roles, verification, side families) and child/subagent sessions while preserving catalog upserts, wait badges, attention hooks, and creator wakes.
 - **Workspace isolation:** Escalated `target_session_id` resolution enforces same-profile, same-workspace, public-session, and hierarchy-descendant boundaries at every hop.
 - **Web, UI, docs, official skill, and QA:** `<ThemeToaster>` (and `web/proto.canvas.tsx`) switches to stacked mode (`expand={false}`, `visibleToasts={3}`, 5.5 s duration, hover-to-expand) with `@compozy/ui` `Toaster` targeting `toast.custom` inner content (`[data-title]>*>*`) so collapsed background cards keep their floating surface while hidden 4th+ cards stay `invisible` and non-interactive; removed finished pop-up toasts, the overflow ledge toast, and unused i18n keys; added chronological 350 ms micro-batching isolated from resolve retries, stale-`done`-to-`needs-you` grace waiting, 15 s bounded dedup, immediate SSE resolution dismiss plus paginated-safe reactive dismiss, shared 10 s sound cooldown across in-app chimes and OS notifications (`silent`), and `line-clamp-2` on toast bodies and bell row titles/reasons. Updated `internal/daemon/runtime_prompt.go`, `internal/daemon/session_wake_bridge.go` (bounded child agent names preserving `compozy__notify` inside the 240-rune cap), `skills/compozy/references/native-tools.md`, and `docs/qa/scenarios/RT-web-attention-toast-delivery.md`.
+
+## Unified tool calls (`unified-tool-calls`) — 2026-12-20
+
+- **Storage.** S1 adds optional identity, strength, visibility, outcome, presentation and permission attribution fields to `compozy.session.event.v1`.
+  S2 upgrades the transcript projection from version 5 to version 6. It preserves event bytes and entry IDs without new SQLite tables.
+- **Isolation.** Ingestion reads descriptor metadata once per registry event in the session workspace. Global sessions use the empty workspace ID.
+  Only known cache reads outside both workspace and worktree roots can become internal. Unknown roots and failed reads stay visible.
+- **Native tools and CLI.** S2 enriches paged events for `compozy__session_events`, `compozy__session_history`, `compozy__session_describe` and their CLI readers.
+  Indexed projection reads preserve pagination cursors. The official skill in `skills/compozy/` needs no new commands or flags.
+- **HTTP and UDS.** S2 adds optional transcript fields and prompt SSE metadata to the existing frames and regenerates OpenAPI and clients.
+  The raw stream retains its origin filter and omits retrospective enrichment.
+- **Extensions, MCP and hooks.** S1 snapshots existing `friendly_verb` and `preview` hints, including the MCP `compozy/` keys.
+  Title parsing affects display only. Hook dispatch retains `NormalizeHostedToolName` and the original permission resource.
+  Only verified Claude and Codex bridges can defer hosted approval. No configuration keys change.
+- **Web and docs.** S3 covers prototypes. S4 uses the metadata for live and settled tool rows, grouped activity and permission receipts.
+  Product text uses English and Brazilian Portuguese. Descriptor labels retain their original language.
+  S5 owns `packages/site/content/docs/sessions/events.mdx`, session QA scenarios and end-to-end verification.

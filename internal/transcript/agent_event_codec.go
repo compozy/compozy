@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 const legacyEventContentKey = "content"
@@ -71,7 +72,19 @@ func marshalAgentEvent(event acp.AgentEvent, authoredText string) (string, error
 }
 
 func canonicalPayloadFromAgentEvent(event acp.AgentEvent, authoredText string) canonicalEventPayload {
+	identity := event.ToolIdentity()
 	return canonicalEventPayload{
+		CanonicalToolID:          identity.CanonicalToolID,
+		ToolCategory:             string(identity.Category),
+		MCPServer:                identity.MCPServer,
+		MCPTool:                  identity.MCPTool,
+		ToolTarget:               identity.Target,
+		ToolVisibility:           string(identity.Visibility),
+		ToolOutcome:              string(identity.Outcome),
+		ToolIdentityStrength:     identity.Strength,
+		ToolPresentation:         event.ToolPresentation(),
+		ProviderToolCallID:       redactStructuralString(event.ProviderToolCallID()),
+		OriginalDenialActor:      event.OriginalDenialActor(),
 		Schema:                   CanonicalSchema,
 		ParentToolCallID:         event.ParentToolCallID(),
 		ProviderToolName:         event.ProviderToolName(),
@@ -88,7 +101,7 @@ func canonicalPayloadFromAgentEvent(event acp.AgentEvent, authoredText string) c
 		AuthoredText:             authoredText,
 		Title:                    event.Title,
 		ToolName:                 event.ToolName(),
-		ToolKind:                 strings.TrimSpace(event.ToolKind()),
+		ToolKind:                 strings.TrimSpace(firstNonEmpty(event.ToolKind(), identity.ToolKind)),
 		ToolCallID:               event.ToolCallID,
 		ToolInput:                event.ToolInput(),
 		ToolError:                event.ToolError(),
@@ -207,8 +220,17 @@ func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEve
 		WithPromptOrigin(decoded.Origin).
 		WithRequestID(decoded.RequestID).
 		WithResolvedBy(decoded.ResolvedBy).
+		WithPermissionAttribution(decoded.ProviderToolCallID, decoded.OriginalDenialActor).
 		WithDelivery(decoded.Delivery).
 		WithDailyBudgetUsageEvidence(decoded.CanonicalUsageProjection, decoded.ProviderUsageMissing)
+	if decoded.ToolVisibility != "" || decoded.ToolIdentityStrength != 0 || decoded.ToolPresentation != nil || decoded.ToolOutcome != "" {
+		event = event.WithToolIdentity(toolmeta.ToolIdentity{
+			CanonicalToolID: decoded.CanonicalToolID, Category: toolmeta.ToolCategory(decoded.ToolCategory), ToolKind: decoded.ToolKind,
+			MCPServer: decoded.MCPServer, MCPTool: decoded.MCPTool, Target: decoded.ToolTarget,
+			Visibility: toolmeta.ToolVisibility(decoded.ToolVisibility), Outcome: toolmeta.ToolOutcome(decoded.ToolOutcome),
+			Strength: decoded.ToolIdentityStrength,
+		}, decoded.ToolPresentation)
+	}
 	if decoded.ProviderToolAsync {
 		event = event.WithProviderToolAsync()
 	}

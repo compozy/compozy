@@ -52,7 +52,7 @@ func TestRegistryIdentity(t *testing.T) {
 			t.Errorf("registry ID = %q, want %q", got, name)
 		}
 	}
-	for _, tool := range []string{"List.All", "list-issues", "issues:list", "state__updated", "123", "raw?", "🔭", strings.Repeat("a", 65)} {
+	for _, tool := range []string{"List.All", "list-issues", "issues:list", "state__updated", "123", "raw?", "🔭", "K", strings.Repeat("a", 65)} {
 		want, err := tools.Canonicalize("my-Server", tool)
 		got := toolmeta.ResolveRegistryToolID(toolmeta.ToolIdentity{MCPServer: "my-Server", MCPTool: tool})
 		if got != want.String() || strings.Contains(got, ":") || err == nil && tools.ToolID(got).Validate() != nil {
@@ -93,11 +93,16 @@ func TestToolArgumentWrappers(t *testing.T) {
 			t.Fatalf("identity=%+v args=%s outer=%s", id, args, raw)
 		}
 	}
+	hosted := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: "mcp__compozy-hosted-tools__compozy__notify"})
+	raw := json.RawMessage(`{"ServerName":"compozy-hosted-tools","Arguments":{"title":"notice"}}`)
+	if key, got := toolmeta.UnwrapToolArguments(hosted, raw); key != "compozy__notify" || string(got) != `{"title":"notice"}` {
+		t.Fatalf("server-qualified AGY input: %q %s", key, got)
+	}
 	id := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ProviderToolName: "mcp__github__lookup", MCPServer: "github", RawInput: json.RawMessage(`{"server":"wrong","tool":"x"}`)})
 	if id.CanonicalToolID != "mcp__github__lookup" {
 		t.Fatal(id)
 	}
-	for _, input := range []string{`{"server":"github","tool":"lookup"}`, `{"server":"other","tool":"lookup","arguments":{}}`, `{"server":"github","tool":"lookup","arguments":null}`, `{"arguments":{}}`} {
+	for _, input := range []string{`{"server":"github","tool":"lookup"}`, `{"server":"github","arguments":{}}`, `{"server":"other","tool":"lookup","arguments":{}}`, `{"server":"github","tool":"lookup","arguments":null}`, `{"arguments":{}}`} {
 		if _, got := toolmeta.UnwrapToolArguments(id, json.RawMessage(input)); string(got) != input {
 			t.Fatalf("unwrapped %s as %s", input, got)
 		}

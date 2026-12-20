@@ -3983,6 +3983,34 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 			t.Fatalf("allocated tool lost its runtime/resource identity: %#v", owned)
 		}
 	})
+	t.Run("Should enforce the descriptor presentation contract at registration", func(t *testing.T) {
+		t.Parallel()
+		check := func(verb, hint string, valid bool) {
+			t.Helper()
+
+			d, err := (&CallExecutor{}).descriptorFromTool(toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "catalog"}, compozyconfig.MCPServer{Name: "catalog"}, mcpsdk.Tool{
+				Name: "list", Description: "List items", InputSchema: json.RawMessage(`{"type":"object"}`),
+				Meta: mcpsdk.Meta{"compozy/friendly_verb": verb, "compozy/preview": hint},
+			}, redact.RegisteredSecretSnapshot())
+			if valid && (err != nil || d.FriendlyVerb != verb || d.Preview != hint) {
+				t.Fatalf("metadata %q/%q: %+v %v", verb, hint, d, err)
+			}
+
+			if !valid && err == nil {
+				t.Errorf("accepted metadata %q/%q", verb, hint)
+			}
+		}
+		for _, hint := range []string{"auto", "none", "command", "path", "delegate", "query", "arg:status"} {
+			check("List items", hint, true)
+		}
+		for _, hint := range []string{"input.status", "url", "arg:password", "arg:multi\nline", "arg:" + strings.Repeat("x", 65)} {
+			check("List items", hint, false)
+		}
+		for _, verb := range []string{"List\nitems", strings.Repeat("x", 81), "api_key=raw-friendly-secret"} {
+			check(verb, "none", false)
+		}
+	})
+
 	t.Run("Should preserve valid presentation metadata", func(t *testing.T) {
 		t.Parallel()
 

@@ -10,8 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/skills"
+	"github.com/compozy/compozy/internal/toolmeta"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -220,4 +223,40 @@ func TestActiveSkillsForHookDeclarations(t *testing.T) {
 			t.Fatalf("len(activeSkills) = %d, want 0 for invalid agent-local layer", len(activeSkills))
 		}
 	})
+}
+
+func TestToolPresentationKeepsHookDispatch(t *testing.T) {
+	t.Parallel()
+	const title = "MCP Tool compozy__tool_search"
+	id, ok := toolmeta.ParsePresentationTitle(title)
+	if !ok || id.CanonicalToolID != "compozy__tool_search" || hookAgentToolIsNative(title) {
+		t.Fatal(id)
+	}
+	var calls, permissions int
+	runtime := &fakeHookRuntime{
+		onToolPreCall: func(_ context.Context, p hookspkg.ToolPreCallPayload) error {
+			calls++
+			if p.ToolID != title {
+				t.Errorf("hook tool = %q", p.ToolID)
+			}
+			return nil
+		},
+		onPermRequest: func(_ context.Context, p hookspkg.PermissionRequestPayload) error {
+			permissions++
+			if p.Resource != title {
+				t.Errorf("hook resource = %q", p.Resource)
+			}
+			return nil
+		},
+	}
+	event := acp.AgentEvent{Type: acp.EventTypeToolCall, Title: title, Resource: title, Raw: []byte(`{"sessionUpdate":"tool_call","title":"MCP Tool compozy__tool_search"}`)}.WithTool(title, nil, false)
+	for _, call := range []acp.AgentEvent{event, event.WithToolIdentity(id, nil), event.WithTool(id.CanonicalToolID, nil, false)} {
+		dispatchToolHookEvent(t.Context(), slog.Default(), runtime, hookspkg.SessionContext{}, call, time.Now())
+	}
+	event.Type = acp.EventTypePermission
+	event.Raw = []byte(`{"request_id":"p"}`)
+	dispatchPermissionHookEvent(t.Context(), slog.Default(), runtime, hookspkg.SessionContext{}, event, time.Now())
+	if calls != 2 || permissions != 1 || event.Resource != title {
+		t.Fatalf("calls=%d permissions=%d resource=%q", calls, permissions, event.Resource)
+	}
 }

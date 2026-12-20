@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -194,6 +195,33 @@ func TestResolveManifestToolDescriptorsIncludesDigestAndMetadata(t *testing.T) {
 		}
 		if got, want := runtime.Capabilities, []string{"logs.read", "tool.provider"}; !slices.Equal(got, want) {
 			t.Fatalf("RuntimeDescriptor.Capabilities = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should enforce the descriptor presentation contract at registration", func(t *testing.T) {
+		t.Parallel()
+		check := func(verb, hint string, valid bool) {
+			t.Helper()
+
+			ds, err := ResolveManifestToolDescriptors(&Manifest{Name: "catalog", Resources: ResourcesConfig{Tools: map[string]ToolConfig{
+				"list": {Description: "List items", FriendlyVerb: verb, Preview: hint, Backend: ToolBackendConfig{Kind: "extension_host", Handler: "list"}, InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true},
+			}}})
+			if valid && (err != nil || len(ds) != 1 || ds[0].Tool.Presentation().Preview != hint || ds[0].Tool.Presentation().FriendlyVerb != verb) {
+				t.Fatalf("metadata %q/%q: %+v %v", verb, hint, ds, err)
+			}
+
+			if !valid && err == nil {
+				t.Errorf("accepted metadata %q/%q", verb, hint)
+			}
+		}
+		for _, hint := range []string{"auto", "none", "command", "path", "delegate", "query", "arg:status"} {
+			check("List items", hint, true)
+		}
+		for _, hint := range []string{"input.status", "url", "arg:password", "arg:multi\nline", "arg:" + strings.Repeat("x", 65)} {
+			check("List items", hint, false)
+		}
+		for _, verb := range []string{"List\nitems", strings.Repeat("x", 81), "api_key=raw-friendly-secret"} {
+			check(verb, "none", false)
 		}
 	})
 
