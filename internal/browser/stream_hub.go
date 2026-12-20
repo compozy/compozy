@@ -362,6 +362,17 @@ type tabCast struct {
 	done        chan struct{}
 }
 
+type screencastSource interface {
+	SubscribeScreencast(context.Context) (<-chan CDPEvent, error)
+}
+
+func subscribeCast(ctx context.Context, page PageDriver) (<-chan CDPEvent, error) {
+	if source, ok := page.(screencastSource); ok {
+		return source.SubscribeScreencast(ctx)
+	}
+	return page.SubscribeEvents(ctx)
+}
+
 func (s *Stream) setCasting(ctx context.Context, active bool) error {
 	t := s.tab
 	cast := &t.hub.cast
@@ -385,7 +396,7 @@ func (s *Stream) setCasting(ctx context.Context, active bool) error {
 	}
 	if len(cast.subscribers) == 0 {
 		life, cancel := context.WithCancel(t.media.life)
-		events, err := t.driver.SubscribeEvents(life)
+		events, err := subscribeCast(life, t.driver)
 		if err != nil {
 			cancel()
 			return err

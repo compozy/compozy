@@ -225,7 +225,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		popup := &popupPage{
 			PageDriver: opener.driver, opener: opener, sid: "child", target: "target",
-			subs: make(map[chan CDPEvent]struct{}),
+			subs: make(map[chan CDPEvent]string),
 		}
 		requireOK(t, opener.registerPopup(ctx, popup))
 		failed, cancel := context.WithCancel(ctx)

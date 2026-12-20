@@ -557,25 +557,90 @@ func TestStreamInput(t *testing.T) {
 			t.Fatalf("actions = %v, want %v", actions, want)
 		}
 	})
+	t.Run("Should reject a click that waits for Fill and allow releases from the old frame", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			ack := make(chan struct{})
+			var actions []string
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+					args, _ := params.(map[string]any)
+					switch method {
+					case "Emulation.setDeviceMetricsOverride":
+						if args[fieldWidth] == 900 {
+							<-ack
+						}
+					case cdpDispatchMouseEvent, cdpDispatchKeyEvent:
+						action, _ := args[fieldType].(string)
+						actions = append(actions, action)
+					}
+					return nil
+				},
+			})
+			tab := s.tab
+			tab.hub.viewers[s.viewer] = struct{}{}
+			requireOK(t, tab.control.Take(ctx, s.viewer.actor))
+			epoch := tab.control.Observe().Epoch
+			requireOK(t, tab.resizeMedia(ctx, epoch, Viewport{Mode: viewportFill, Width: 800, Height: 600}))
+			press := []byte(
+				`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"x":40,"y":60,"revision":1}`,
+			)
+			requireOK(t, s.Handle(ctx, press))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Shift","revision":1}`)))
+			err := s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2})
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Expected a display timeout, got %v", err)
+			}
+			result := make(chan error, 1)
+			go func() { result <- s.Handle(ctx, press) }()
+			synctest.Wait()
+			select {
+			case err := <-result:
+				t.Fatalf("The press did not wait for Fill: %v", err)
+			default:
+			}
+			close(ack)
+			requireCode(t, <-result, ErrorCodePermissionDenied)
+			if _, revision := tab.media.viewport.Current(); revision != 2 || len(actions) != 2 {
+				t.Fatalf("The stale press reached CDP: revision=%d, actions=%v", revision, actions)
+			}
+			requireOK(
+				t,
+				s.Handle(ctx, []byte(`{"type":"mouse","action":"mouseReleased","button":"left","revision":1}`)),
+			)
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Shift","revision":1}`)))
+			if !slices.Equal(actions, []string{cdpMousePressed, cdpRawKeyDown, cdpMouseReleased, cdpKeyUp}) {
+				t.Fatalf("Unexpected input across Fill: %v", actions)
+			}
+		})
+	})
 	t.Run("Should drain events and stop casting while disconnect waits for a late Fill reply", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
-			events := make(chan CDPEvent, 256)
 			ack := make(chan struct{})
+			frameACK := make(chan struct{})
 			frames := 0
-			s := testInputStream(t, AttachOperate, mockPage{
-				PageDriver: &runtimeTestPage{events: events},
+			page := mockPage{
 				call: func(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
 					switch method {
 					case "Emulation.setDeviceMetricsOverride":
 						<-ack
 					case "Page.screencastFrameAck":
 						frames++
+						<-frameACK
 					}
 					return nil
 				},
-			})
+			}
+			popup := &popupPage{
+				PageDriver: page,
+				opener:     &liveTab{control: NewSessionControl(fenceDriver{})},
+				sid:        "popup",
+				subs:       make(map[chan CDPEvent]string),
+			}
+			s := testInputStream(t, AttachOperate, popup)
 			tab := s.tab
 			tab.hub.viewers[s.viewer] = struct{}{}
 			tab.info.Viewport.Mode = viewportFill
@@ -588,15 +653,22 @@ func TestStreamInput(t *testing.T) {
 			if _, rev := tab.media.viewport.Current(); rev != 0 {
 				t.Error("Fill published before the reply.")
 			}
-			frame := CDPEvent{Method: headless.ScreencastFrameEvent, Params: []byte(`{"data":"image","sessionId":1}`)}
-			events <- frame
-			synctest.Wait()
-			for range cap(events) + 1 {
-				events <- CDPEvent{Method: "Page.loadEventFired"}
+			frame := CDPEvent{
+				SessionID: popup.sid, Method: headless.ScreencastFrameEvent,
+				Params: []byte(`{"data":"image","sessionId":1}`),
 			}
-			events <- frame
+			popup.send(frame)
 			synctest.Wait()
-			if frames != 2 || s.latest.Load() != nil || len(events) != 0 {
+			if frames != 1 {
+				t.Fatal("The first frame did not reach the ACK handler.")
+			}
+			for range 257 {
+				popup.send(CDPEvent{SessionID: popup.sid, Method: "Page.loadEventFired"})
+			}
+			popup.send(frame)
+			close(frameACK)
+			synctest.Wait()
+			if frames != 2 || s.latest.Load() != nil || s.castFailed.Load() {
 				t.Error("The subscriber must acknowledge and discard frames during Fill.")
 			}
 			requireOK(t, s.setCasting(ctx, false))
