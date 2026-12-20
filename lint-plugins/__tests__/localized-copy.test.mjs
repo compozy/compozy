@@ -1,4 +1,4 @@
-import { localeFindings } from "../reactive-locale.mjs";
+import { localeFindings, projectFindings } from "../reactive-locale.mjs";
 import { describe, expect, it } from "vitest";
 import { additions, copyFindings } from "../localized-copy.mjs";
 
@@ -140,4 +140,37 @@ describe("Locale dependencies", () => {
       expect(localeFindings("web/src/" + file, imports + "\nlabel();")).toEqual([]);
     }
   });
+});
+
+it("Should resolve omitted helper locales across aliases, barrels and local scopes", () => {
+  const files = new Map([
+    [
+      "web/src/copy.ts",
+      `import { getLocale } from "@compozy/i18n";
+      export function title(value, locale = getLocale()) { return value; }`,
+    ],
+    ["web/src/index.ts", 'export { title as name } from "./copy";'],
+    [
+      "web/src/panel.tsx",
+      `import { name as label } from "@/index";
+      import { getLocale } from "@compozy/i18n";
+      const local = (locale = getLocale()) => locale;
+      function Panel({ locale }) {
+        const a = label(1);
+        const b = label(2, locale);
+        const c = local(undefined);
+        return <button onClick={() => label(3)}>{a}{b}{c}</button>;
+      }`,
+    ],
+    [
+      "web/src/other.tsx",
+      `import { title } from "./copy";
+      export function Other() { return <p>{title(4)}</p>; }`,
+    ],
+  ]);
+  expect(
+    projectFindings(files)
+      .map(row => row.name)
+      .sort()
+  ).toEqual(["label", "local", "title"]);
 });

@@ -3,15 +3,17 @@ import { execFileSync } from "node:child_process";
 import { dirname, join, resolve, relative } from "node:path";
 import ts from "typescript";
 
-import { nonProduct, scopes, visit } from "../../lint-plugins/locale-source.mjs";
+import { i18nImports, nonProduct, scopes, visit } from "./locale-source.mjs";
 
-export function project() {
-  const paths = execFileSync("git", ["ls-files", "-z", "--", ...scopes], {
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  })
-    .split("\0")
-    .filter(file => /\.[tj]sx?$/.test(file) && !nonProduct.test(file));
+export function project(inputs) {
+  const paths = inputs
+    ? [...inputs.keys()]
+    : execFileSync("git", ["ls-files", "-z", "--", ...scopes], {
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+      })
+        .split("\0")
+        .filter(file => /\.[tj]sx?$/.test(file) && !nonProduct.test(file));
   const files = new Set(paths.map(path => resolve(path)));
   const host = {
     ...ts.sys,
@@ -27,7 +29,7 @@ export function project() {
     getScriptFileNames: () => [...files],
     getScriptVersion: () => "0",
     getScriptSnapshot(path) {
-      const text = ts.sys.readFile(path);
+      const text = inputs ? inputs.get(relative(process.cwd(), path)) : ts.sys.readFile(path);
       return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
     },
     getDefaultLibFileName: () => "",
@@ -62,7 +64,27 @@ export function project() {
     return value;
   }
   // Index references once. A separate language-service search for each helper revisits the entire graph.
+  const defaults = new Map();
   for (const source of sources) {
+    const imports = i18nImports(source);
+    visit(source, fn => {
+      if (!ts.isFunctionLike(fn) || !fn.body) return;
+      const last = fn.parameters.at(-1);
+      if (
+        last?.name.text !== "locale" ||
+        !last.initializer ||
+        !ts.isCallExpression(last.initializer) ||
+        !imports.isGetter(last.initializer.expression)
+      )
+        return;
+      const name = ts.isVariableDeclaration(fn.parent) ? fn.parent.name : fn.name;
+      if (!name || !ts.isIdentifier(name)) return;
+      const key = symbol(name);
+      if (key) {
+        refs.set(key, []);
+        defaults.set(key, fn.parameters.length - 1);
+      }
+    });
     for (const stmt of source.statements) {
       if (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) continue;
       const declarations = ts.isVariableStatement(stmt)
@@ -99,7 +121,22 @@ export function project() {
         list.push(ts.isPropertyAccessExpression(parent) && parent.name === node ? parent : node);
     });
   }
-  return { sources, references: name => refs.get(symbol(name)) ?? [] };
+  const omitted = new Map();
+  for (const [key, index] of defaults) {
+    for (const ref of refs.get(key)) {
+      const call = ref.parent;
+      if (
+        !ts.isCallExpression(call) ||
+        call.expression !== ref ||
+        call.arguments.some(ts.isSpreadElement)
+      )
+        continue;
+      const argument = call.arguments[index];
+      if (!argument || (ts.isIdentifier(argument) && argument.text === "undefined"))
+        omitted.set(call, index);
+    }
+  }
+  return { sources, omitted, references: name => refs.get(symbol(name)) ?? [] };
 }
 
 export const pathOf = node => relative(process.cwd(), node.getSourceFile().fileName);

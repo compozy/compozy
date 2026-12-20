@@ -3,9 +3,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import ts from "typescript";
 import { hasLocale, i18nImports, nameOf, visit } from "../../lint-plugins/locale-source.mjs";
-import { pathOf, project } from "./locale-project.mjs";
+import { pathOf, project } from "../../lint-plugins/locale-project.mjs";
 
-const { sources, references } = project();
+const { sources, references, omitted } = project();
+const defaults = process.argv.includes("--defaults");
 const apply = process.argv.includes("--write");
 const reports = new Map();
 const changes = new Map();
@@ -241,8 +242,20 @@ function message(node, value) {
   }
 }
 
+// The optional second pass includes helpers that already have a device default.
+if (defaults) {
+  for (const [node, arity] of omitted) {
+    const scope = owner(node);
+    if (!scope || ts.isVariableDeclaration(scope) || !component(scope) || inEffect(node, scope))
+      continue;
+    report(node, "defaulted helper");
+    if (node.arguments.length > arity)
+      uses.push({ node: node.arguments[arity], kind: "undefined" });
+    else uses.push({ node, kind: "helper", arity });
+  }
+}
 for (const source of sources) {
-  if (!source.text.includes(i18n)) continue;
+  if (defaults || !source.text.includes(i18n)) continue;
   const imports = i18nImports(source);
   visit(source, node => {
     if (!ts.isCallExpression(node)) return;
@@ -297,6 +310,7 @@ for (const use of uses) {
     memoDependencies(node, scope);
   }
   if (kind === "message") message(node, value);
+  if (kind === "undefined") edit(node, node.getStart(), value, node.end);
   if (kind === "getter") {
     edit(node, node.getStart(), value, node.end);
     replaced.add(node.expression);
@@ -412,7 +426,7 @@ for (const [source, { edits, imports }] of changes) {
 }
 
 mkdirSync(".tmp", { recursive: true });
-const reportPath = ".tmp/thread-locale.md";
+const reportPath = defaults ? ".tmp/thread-locale-defaults.md" : ".tmp/thread-locale.md";
 const lines = ["# Locale migration residuals", ""];
 for (const [area, entries] of [...reports].sort()) {
   lines.push(

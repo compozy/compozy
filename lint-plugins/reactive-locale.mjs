@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { project, pathOf } from "./locale-project.mjs";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
-import { hasLocale, i18nImports, nameOf, nonProduct, scopes, visit } from "./locale-source.mjs";
+import { hasLocale, i18nImports, nameOf, nonProduct, visit } from "./locale-source.mjs";
 
 function reactBindings(source) {
   const memos = new Set(["useMemo"]);
@@ -46,7 +45,11 @@ function contextOf(node, { react, memos }) {
 export function localeFindings(path, text) {
   if (nonProduct.test(path) || !/\.[jt]sx?$/.test(path) || !text.includes("@compozy/i18n"))
     return [];
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  return sourceFindings(ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true), new Map());
+}
+
+function sourceFindings(source, omitted) {
+  const path = pathOf(source);
   if (source.parseDiagnostics.length)
     throw new Error(`Cannot parse ${path}: ${source.parseDiagnostics[0].messageText}`);
   const imports = i18nImports(source);
@@ -62,12 +65,17 @@ export function localeFindings(path, text) {
   visit(source, node => {
     if (!ts.isCallExpression(node)) return;
     const message = imports.isMessage(node.expression);
-    if (!message && !imports.isGetter(node.expression)) return;
+    const helper = omitted.has(node);
+    if (!message && !helper && !imports.isGetter(node.expression)) return;
     const context = contextOf(node, react);
     const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
     const name = node.expression.getText();
     if (message && !hasLocale(node.arguments[1]))
       findings.push({ path, line, name, kind: "missing locale" });
+    if (helper) {
+      if (context === "render") findings.push({ path, line, name, kind: "defaulted helper" });
+      return;
+    }
     if (context === "module") findings.push({ path, line, name, kind: "module scope" });
     if (!message && context === "render")
       findings.push({ path, line, name, kind: "render getter" });
@@ -75,17 +83,18 @@ export function localeFindings(path, text) {
   return findings;
 }
 
+export function projectFindings(inputs) {
+  const { sources, omitted } = project(inputs);
+  const related = new Set([...omitted.keys()].map(call => call.getSourceFile()));
+  return sources
+    .filter(source => related.has(source) || source.text.includes("@compozy/i18n"))
+    .flatMap(source => sourceFindings(source, omitted));
+}
+
 function report() {
-  const paths = execFileSync("git", ["ls-files", "-z", "--", ...scopes], {
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  }).split("\0");
-  const findings = [];
-  for (const path of paths) {
-    if (nonProduct.test(path) || !/\.[jt]sx?$/.test(path)) continue;
-    findings.push(...localeFindings(path, readFileSync(path, "utf8")));
-  }
+  const findings = projectFindings();
   const guidance = {
+    "defaulted helper": "Pass the render locale to this helper.",
     "missing locale": "Pass { locale } as the second argument.",
     "module scope": "Move the lookup into a function that receives the locale.",
     "render getter": "Read useLocale() at the top of the component or hook.",
