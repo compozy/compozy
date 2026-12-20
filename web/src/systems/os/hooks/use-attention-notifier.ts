@@ -12,6 +12,8 @@ import { mcpAuthNoticeLocation, type MCPAuthNoticeTarget } from "@/systems/setti
 
 import {
   createAttentionDeliveryEngine,
+  NEEDS_YOU_TOAST_PREFIX,
+  needsYouToastKey,
   takeMCPAuthDelivery,
   type AttentionDelivery,
   type AttentionDeliveryContext,
@@ -202,8 +204,8 @@ export function useAttentionNotifier({
     const listMayBeTruncated = activeNeedsYouIds.size >= 100;
     for (const id of toast.activeIds()) {
       const key = String(id);
-      if (!key.startsWith("needs-you:")) continue;
-      const sessionId = key.slice("needs-you:".length);
+      if (!key.startsWith(NEEDS_YOU_TOAST_PREFIX)) continue;
+      const sessionId = key.slice(NEEDS_YOU_TOAST_PREFIX.length);
       if (
         finishedSessionIds.has(sessionId) ||
         (streamLive && !listMayBeTruncated && !activeNeedsYouIds.has(sessionId))
@@ -265,7 +267,7 @@ export function useAttentionNotifier({
       now: () => Date.now(),
       getContext: () => contextRef.current,
       deliver: batch => renderRef.current(batch),
-      onResolveNeedsYou: sessionId => toast.dismiss(`needs-you:${sessionId}`),
+      onResolveNeedsYou: sessionId => toast.dismiss(needsYouToastKey(sessionId)),
     });
     engineRef.current = engine;
     const unsubscribeEdges = subscribeAttentionEdges(edge => engine.ingestEdge(edge));

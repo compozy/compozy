@@ -214,7 +214,7 @@ func TestSessionWakeBridge(t *testing.T) {
 	t.Run("Should keep compozy__notify guidance within 240 runes for long child agent names", func(t *testing.T) {
 		t.Parallel()
 
-		prompt := formatSpawnWakePrompt(session.SpawnWakeEvent{
+		prompt := sessionWakePromptMessage(session.SpawnWakeEvent{
 			ChildSessionID: "sess_0123456789abcdef0123456789",
 			ChildAgentName: strings.Repeat("agent-name-", 10),
 			Reason:         session.SpawnWakeReasonNeedsAttention,

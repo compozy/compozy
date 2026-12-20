@@ -35,6 +35,12 @@ export const RESOLVE_GRACE_MS = 5_000;
 const RESOLVE_RETRY_MS = 250;
 /** Upper bound on remembered operator notification ids for long-lived tabs. */
 export const SEEN_NOTIFICATION_IDS_CAP = 512;
+/** Stable Sonner toast id prefix for needs-you session alerts. */
+export const NEEDS_YOU_TOAST_PREFIX = "needs-you:";
+
+export function needsYouToastKey(sessionId: string): string {
+  return `${NEEDS_YOU_TOAST_PREFIX}${sessionId}`;
+}
 
 export type AttentionDeliveryTarget = Pick<
   OsSessionAttentionRow,
@@ -204,7 +210,7 @@ export function createAttentionDeliveryEngine(
       lastDelivered.set(edge.sessionId, now);
       batch.push({
         kind: "needs-you",
-        key: `needs-you:${edge.sessionId}`,
+        key: needsYouToastKey(edge.sessionId),
         target,
       });
     }
