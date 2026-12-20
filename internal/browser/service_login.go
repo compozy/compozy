@@ -12,6 +12,7 @@ type LoginConfig struct {
 	Attention      AttentionNotifier
 	ClearAttention func(context.Context, LoginReceipt) error
 	Waker          SessionWaker
+	WakeReady      func() bool
 	Policy         VaultPolicy
 	Reader         VaultReader
 	RestoreValue   func(context.Context, ProcessKey, string) ([]byte, error)
@@ -32,7 +33,7 @@ type loginScope struct{ profile, workspace string }
 func (m *Manager) initLogin() {
 	cfg := &m.cfg.Login
 	cfg.state = &loginState{
-		handoff: LoginHandoff{Store: loginRepository{m}, Tabs: m, Attention: m, Waker: m},
+		handoff: LoginHandoff{Store: loginRepository{m}, Tabs: m, Attention: m, Waker: m, deferWake: m.deferLoginWake},
 		pending: make(map[string]chan struct{}), scopes: make(map[loginScope]bool),
 		profiles: make(map[ProcessKey]*VaultFill), tabs: make(map[string]*liveTab),
 	}
@@ -172,13 +173,25 @@ func (m *Manager) WakeSession(ctx context.Context, sid, id, msg string) error {
 	return m.cfg.Login.Waker.WakeSession(ctx, sid, id, msg)
 }
 
-func (m *Manager) recoverLogin(ctx context.Context, a Actor) error {
+func (m *Manager) scheduleLoginSweep(a Actor) {
 	st := m.cfg.Login.state
-	err := st.handoff.Recover(ctx, a)
+	st.mu.Lock()
+	st.scopes[loginScope{a.ProfileID, a.WorkspaceID}] = true
+	st.mu.Unlock()
+}
+
+func (m *Manager) deferLoginWake(a Actor) bool {
+	if ready := m.cfg.Login.WakeReady; ready == nil || ready() {
+		return false
+	}
+	m.scheduleLoginSweep(a)
+	return true
+}
+
+func (m *Manager) recoverLogin(ctx context.Context, a Actor) error {
+	err := m.cfg.Login.state.handoff.Recover(ctx, a)
 	if err != nil {
-		st.mu.Lock()
-		st.scopes[loginScope{a.ProfileID, a.WorkspaceID}] = true
-		st.mu.Unlock()
+		m.scheduleLoginSweep(a)
 	}
 	return err
 }

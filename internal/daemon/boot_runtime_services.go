@@ -29,7 +29,6 @@ func (d *Daemon) bootRuntimeServices(
 	if err := recoverProfiles(ctx, state); err != nil {
 		return err
 	}
-	d.reconcileBrowserTabs(ctx, state)
 	providerVault, err := d.buildProviderVault(state)
 	if err != nil {
 		return err
@@ -58,6 +57,8 @@ func (d *Daemon) bootRuntimeServices(
 	if err := d.bootSessionRuntime(ctx, state, cleanup); err != nil {
 		return err
 	}
+	// Login recovery publishes attention changes through the session manager.
+	d.reconcileBrowserTabs(ctx, state)
 	d.bootComputers(ctx, state, cleanup)
 	return d.bootRemoteHost(ctx, state, cleanup)
 }
