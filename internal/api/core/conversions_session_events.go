@@ -1,11 +1,11 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
-
 	"fmt"
 	"log/slog"
-
+	"slices"
 	"strings"
 	"time"
 
@@ -268,4 +268,36 @@ func sessionEventProviderError(event store.SessionEvent) *acp.ProviderErrorDiagn
 		return nil
 	}
 	return decoded.ProviderError
+}
+
+type displayTranscriptReader interface {
+	TranscriptPage(context.Context, string, transcript.PageQuery) (transcript.Page, error)
+}
+
+// EnrichDisplayEventPage resolves only the assignments on the selected page.
+// A retained event remains readable when its projection is absent or archived.
+func EnrichDisplayEventPage(
+	ctx context.Context, reader displayTranscriptReader, sessionID string, events []store.SessionEvent,
+) []store.SessionEvent {
+	var result []store.SessionEvent
+	for i, event := range events {
+		if event.Type != acp.EventTypeToolCall && event.Type != acp.EventTypeToolResult {
+			continue
+		}
+		if result == nil {
+			result = slices.Clone(events)
+		}
+		var parts []transcript.UIMessagePart
+		if reader != nil && !event.Archived && event.Sequence > 0 && ctx.Err() == nil {
+			page, err := reader.TranscriptPage(ctx, sessionID, transcript.PageQuery{AssignedSequence: event.Sequence, Limit: 1})
+			if err == nil && len(page.Entries) == 1 {
+				parts = page.Entries[0].Message.Parts
+			}
+		}
+		result[i].Content = transcript.DisplayToolContent(event, parts)
+	}
+	if result == nil {
+		return events
+	}
+	return result
 }

@@ -39,6 +39,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	sdk "github.com/compozy/compozy/sdk/go/client"
 	"github.com/gorilla/websocket"
 )
 
@@ -1854,7 +1855,16 @@ func (d *integrationDriver) Prompt(
 	proc *session.AgentProcess,
 	req acp.PromptRequest,
 ) (<-chan acp.AgentEvent, error) {
-	ch := make(chan acp.AgentEvent, 2)
+	ch := make(chan acp.AgentEvent, 4)
+	tool := acp.AgentEvent{Type: acp.EventTypeToolCall, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: time.Now().UTC(), ToolCallID: "remote"}
+	if strings.Contains(req.Message, "__finish_remote__") {
+		ch <- tool
+		tool.Type = acp.EventTypeToolResult
+		tool.Raw = json.RawMessage(`{"rawOutput":{"ok":true}}`)
+		ch <- tool
+	} else if strings.Contains(req.Message, "__start_remote__") {
+		ch <- tool.WithTool("mcp__demo__find", json.RawMessage(`{"ServerName":"demo","ToolName":"find","Arguments":{"query":"docs"}}`), false)
+	}
 	ch <- acp.AgentEvent{
 		Type:      "agent_message",
 		SessionID: proc.SessionID,
@@ -2792,4 +2802,75 @@ func TestUDSScheduledInstanceJob(t *testing.T) {
 			t.Fatalf("delivery: %+v %v", event, err)
 		}
 	})
+}
+
+func TestUDSToolTranscriptParity(t *testing.T) {
+	t.Parallel()
+	runtime := newIntegrationRuntime(t)
+	client, err := sdk.New(t.Context(), sdk.WithBaseURL("http://unix"), sdk.WithHTTPClient(runtime.client), sdk.WithToken(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, global := range []bool{false, true} {
+		request := map[string]any{"agent_name": "coder"}
+		if global {
+			request["scope"] = "user"
+		} else {
+			request["workspace_path"] = runtime.workspace
+		}
+		created := createIntegrationSessionPayloadFromRequest(t, runtime, request)
+		base := sessionAPIPath(created.WorkspaceID, created.ID, "")
+		if global {
+			base = "http://unix/api/sessions/" + created.ID
+		}
+		for _, msg := range []string{"__start_remote__", "__finish_remote__"} {
+			// Workspace-free sessions expose the read routes only.
+			if global {
+				events, promptErr := runtime.manager.Prompt(t.Context(), created.ID, msg)
+				collectIntegrationPromptEvents(t, mustIntegrationPrompt(t, events, promptErr), 5*time.Second)
+				if err := runtime.manager.WaitForPromptDrains(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			resp := mustUnixRequest(t, runtime.client, http.MethodPost, base+"/prompt", integrationPromptJSON(t, msg), nil)
+			body := string(readAndCloseHTTPBody(t, resp))
+			if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"canonicalToolId":"mcp__demo__find"`) {
+				t.Fatalf("prompt = %s", body)
+			}
+			if err := runtime.manager.WaitForPromptDrains(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var page *sdk.SessionTranscriptResponse
+		if global {
+			page, err = client.GetGlobalSessionTranscript(t.Context(), sdk.GetGlobalSessionTranscriptParams{SessionID: created.ID})
+		} else {
+			page, err = client.GetSessionTranscript(t.Context(), sdk.GetSessionTranscriptParams{WorkspaceID: created.WorkspaceID, SessionID: created.ID})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tool sdk.UIMessagePart
+		for _, entry := range page.Entries {
+			if entry.StartSequence == 0 {
+				t.Fatal("missing start_sequence")
+			}
+			for _, part := range entry.Message.Parts {
+				if part.ToolCallID == "remote" {
+					tool = part
+				}
+			}
+		}
+		if tool.ToolOutcome != "completed" || tool.MCPServer != "demo" || tool.MCPTool != "find" || !strings.Contains(string(tool.Input), `"Arguments"`) || !strings.Contains(string(tool.Output), `"raw_output":{"ok":true}`) {
+			t.Fatalf("non-hosted projection = %#v", tool)
+		}
+		for _, route := range []string{"/events?type=tool_result&limit=1", "/history?limit=1"} {
+			resp := mustUnixRequest(t, runtime.client, http.MethodGet, base+route, nil, nil)
+			body := string(readAndCloseHTTPBody(t, resp))
+			if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"canonical_tool_id":"mcp__demo__find"`) {
+				t.Fatalf("%s = %s", route, body)
+			}
+		}
+	}
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 func redactPromptOrigin(meta *acp.PromptOriginMeta) *acp.PromptOriginMeta {
@@ -50,6 +51,52 @@ func DisplayEventContent(event store.SessionEvent) string {
 	content, err := json.Marshal(fields)
 	if err != nil {
 		return "null"
+	}
+	return string(content)
+}
+
+// DisplayToolContent adds display facts to a copy of the envelope. Raw streams never call it.
+func DisplayToolContent(event store.SessionEvent, parts []UIMessagePart) string {
+	decoded := decodeStoredEvent(event)
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(event.Content), &fields) != nil || fields == nil {
+		return event.Content
+	}
+	var part UIMessagePart
+	for _, candidate := range parts {
+		if candidate.ToolCallID != "" && candidate.ToolCallID == decoded.parsed.ToolCallID {
+			part = candidate
+			break
+		}
+	}
+	if part.ToolCallID == "" {
+		part.mergeStoredTool(decoded)
+	}
+	id := part.ToolIdentity()
+	// A call announcement does not claim a later result.
+	if event.Type == acp.EventTypeToolCall {
+		id.Outcome = decoded.agent.ToolIdentity().Outcome
+	}
+	display, err := json.Marshal(struct {
+		toolmeta.ToolIdentity
+		Presentation *ToolPresentationPart `json:"tool_presentation,omitempty"`
+	}{id, part.ToolPresentation})
+	if err != nil {
+		return event.Content
+	}
+	var additions map[string]json.RawMessage
+	if json.Unmarshal(display, &additions) != nil {
+		return event.Content
+	}
+	for key, value := range additions {
+		if key == "tool_kind" && len(fields[key]) != 0 {
+			continue
+		}
+		fields[key] = value
+	}
+	content, err := json.Marshal(fields)
+	if err != nil {
+		return event.Content
 	}
 	return string(content)
 }

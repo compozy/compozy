@@ -6,6 +6,8 @@ import (
 	"math"
 	"slices"
 
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -230,4 +232,12 @@ func nativeTurnFirstSequence(turn store.TurnHistory) int64 {
 		first = min(first, event.Sequence)
 	}
 	return first
+}
+
+func (n *daemonNativeTools) sessionEventsPayload(ctx context.Context, info *session.Info, events []store.SessionEvent) []any {
+	payload := make([]any, 0, len(events))
+	for _, event := range core.EnrichDisplayEventPage(ctx, n.deps.Sessions, info.ID, events) {
+		payload = append(payload, core.SessionEventPayloadFromEvent(event, info))
+	}
+	return payload
 }

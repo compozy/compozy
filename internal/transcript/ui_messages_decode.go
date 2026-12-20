@@ -212,3 +212,9 @@ func (d *decodedStoredEvent) dataPayload() json.RawMessage {
 	}
 	return json.RawMessage(encoded)
 }
+
+// AssignedToolEvent decodes upgrade events with the same legacy ID and update rules as the projector.
+func AssignedToolEvent(stored store.SessionEvent) (acp.AgentEvent, bool) {
+	decoded := decodeStoredEvent(stored)
+	return decoded.agent, decoded.parsed.Type == acp.EventTypeToolCall && followsToolRoute(decoded)
+}

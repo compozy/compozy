@@ -13,6 +13,8 @@ import (
 
 // Projector routes ordered events to deterministic, independently rebuildable entries.
 type Projector struct {
+	decisions       map[string][]ToolDecision
+	settled         map[string]bool
 	state           ProjectionState
 	resolver        ProjectionResolver
 	identities      map[string]EntryIdentity
@@ -35,6 +37,8 @@ func NewProjector(state ProjectionState, resolver ProjectionResolver) (*Projecto
 		return nil, fmt.Errorf("%w: negative generation %d", ErrProjectionCorrupt, state.Generation)
 	}
 	return &Projector{
+		decisions:       make(map[string][]ToolDecision),
+		settled:         make(map[string]bool),
 		state:           state,
 		resolver:        resolver,
 		identities:      make(map[string]EntryIdentity),
@@ -105,12 +109,22 @@ func (p *Projector) Assign(ctx context.Context, stored store.SessionEvent) (Assi
 	toolKey := strings.TrimSpace(toolLifecycleKey(decoded.parsed))
 	if decoded.parsed.Type == acp.EventTypeToolCall && toolKey != "" {
 		p.toolRoutes[toolKey] = identity.Key
+		if !followsToolRoute(decoded) {
+			delete(p.settled, toolKey)
+		}
+	} else if decoded.parsed.Type == acp.EventTypeToolResult {
+		p.settled[toolKey] = true
+	}
+	decisionKey, err := p.assignDecision(ctx, decoded, identity)
+	if err != nil {
+		return Assignment{}, err
 	}
 	return Assignment{
-		Entry:         identity,
-		CompletedKeys: completed,
-		ToolKey:       toolKey,
-		Decoded:       &DecodedEvent{decoded: decoded},
+		DecisionEntryKey: decisionKey,
+		Entry:            identity,
+		CompletedKeys:    completed,
+		ToolKey:          toolKey,
+		Decoded:          &DecodedEvent{decoded: decoded},
 	}, nil
 }
 
@@ -289,6 +303,9 @@ func (p *Projector) resolveTool(
 		return EntryIdentity{}, ok, err
 	}
 	p.toolRoutes[toolKey] = identity.Key
+	if current, ok := p.identities[identity.Key]; ok {
+		return current, true, nil
+	}
 	p.remember(identity)
 	return identity, true, nil
 }
@@ -338,4 +355,37 @@ func classifyProjectionEvent(decoded *decodedStoredEvent) EntryKind {
 
 func (p *Projector) compactionEntryKey(decoded *decodedStoredEvent) string {
 	return fmt.Sprintf("g%d:compaction:%s", p.state.Generation, decoded.agent.Compaction.CompactionID)
+}
+
+// Decisions returns only cross-entry hints. The receipt stays in its assigned entry.
+func (p *Projector) Decisions(key string) []ToolDecision { return p.decisions[key] }
+
+func (p *Projector) assignDecision(ctx context.Context, decoded *decodedStoredEvent, receipt EntryIdentity) (string, error) {
+	if decoded.parsed.Type != acp.EventTypePermission {
+		return "", nil
+	}
+	decision := PermissionDecision(decoded.agent)
+	if decision.CallID == "" || decision.Outcome == "" || p.settled[decision.CallID] {
+		return "", nil
+	}
+	owner, found, err := p.resolveTool(ctx, decision.CallID)
+	if err != nil || !found {
+		return "", err
+	}
+	if resolver, ok := p.resolver.(interface {
+		ToolSettled(context.Context, string, string) (bool, error)
+	}); ok {
+		settled, err := resolver.ToolSettled(ctx, owner.Key, decision.CallID)
+		if err != nil || settled {
+			return "", err
+		}
+	}
+	p.settled[decision.CallID] = true
+	if owner.Key == receipt.Key {
+		return "", nil
+	}
+	owner.UpdatedSequence = max(owner.UpdatedSequence, decoded.stored.Sequence)
+	p.remember(owner)
+	p.decisions[owner.Key] = append(p.decisions[owner.Key], decision)
+	return owner.Key, nil
 }

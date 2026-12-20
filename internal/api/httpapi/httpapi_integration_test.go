@@ -38,6 +38,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	vaultpkg "github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	sdk "github.com/compozy/compozy/sdk/go/client"
 )
 
 func TestHTTPPromptIdentityRoundTrip(t *testing.T) {
@@ -3772,4 +3773,148 @@ func TestHTTPWorkspaceLayoutRoundTripWithRealSessionManager(t *testing.T) {
 			t.Fatalf("layout after folder delete = %#v", layout)
 		}
 	})
+}
+
+func TestHTTPToolTranscriptParity(t *testing.T) {
+	t.Parallel()
+	runtime := newIntegrationRuntime(t)
+	id := createIntegrationSession(t, runtime)
+	base := mustURL(runtime.host, runtime.port, "")
+	path := base + "/api/workspaces/ws-workspace/sessions/" + id
+	client, err := sdk.New(t.Context(), sdk.WithBaseURL(base), sdk.WithHTTPClient(runtime.client), sdk.WithToken(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.driver.mu.Lock()
+	runtime.driver.promptHook = func(proc *session.AgentProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		ch := make(chan acp.AgentEvent, 4)
+		event := acp.AgentEvent{Type: acp.EventTypeToolCall, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: time.Now().UTC(), ToolCallID: "hosted"}
+		if strings.Contains(req.Message, "finish hosted") {
+			ch <- event
+			receipt := event
+			receipt.Type, receipt.Action, receipt.ToolCallID, receipt.Decision = acp.EventTypePermission, "session/request_permission", "gate", "reject-once"
+			ch <- receipt.WithPermissionAttribution("hosted", "").WithResolvedBy("policy")
+			event.Type, event.Error = acp.EventTypeToolResult, "denied"
+			event.Raw = json.RawMessage(`{"status":"failed","rawOutput":{"code":"denied"}}`)
+			ch <- event.WithTool("", nil, true)
+		} else {
+			ch <- event.WithTool("mcp__compozy-hosted-tools__compozy__tool_search", json.RawMessage(`{"ServerName":"compozy-hosted-tools","ToolName":"compozy__tool_search","Arguments":{"query":"schedule"}}`), false)
+		}
+		ch <- acp.AgentEvent{Type: acp.EventTypeDone, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: time.Now().UTC(), StopReason: "end_turn"}
+		close(ch)
+		return ch, nil
+	}
+	runtime.driver.mu.Unlock()
+	prompt := func(message string) string {
+		t.Helper()
+		resp := mustHTTPRequest(t, runtime.client, http.MethodPost, path+"/prompt", integrationPromptJSON(t, message), nil)
+		body := readAndCloseHTTPBody(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("prompt %d: %s", resp.StatusCode, body)
+		}
+		if err := runtime.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	first := prompt("start hosted")
+	if !strings.Contains(first, `"Arguments":{"query":"schedule"}`) || !strings.Contains(first, `"tool-input-available"`) {
+		t.Fatalf("first stream = %s", first)
+	}
+	params := sdk.GetSessionTranscriptParams{WorkspaceID: "ws-workspace", SessionID: id}
+	before, err := client.GetSessionTranscript(t.Context(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := prompt("finish hosted")
+	page, err := client.GetSessionTranscript(t.Context(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tool sdk.UIMessagePart
+	for _, entry := range page.Entries {
+		if entry.StartSequence <= 0 {
+			t.Fatalf("missing start sequence = %#v", entry)
+		}
+		for _, part := range entry.Message.Parts {
+			if part.ToolCallID == "hosted" {
+				tool = part
+			}
+		}
+	}
+	if tool.Type != "tool-mcp__compozy-hosted-tools__compozy__tool_search" || tool.ToolName != "" || tool.ToolOutcome != "declined" || tool.CanonicalToolID != "compozy__tool_search" || tool.ToolPresentation == nil || tool.ToolPresentation.Source != "curated" || string(tool.Input) != `{"query":"schedule"}` {
+		t.Fatalf("materialized tool = %#v", tool)
+	}
+	var output transcript.UIAgentEventPayload
+	if err := json.Unmarshal(tool.Output, &output); err != nil || output.Type != "tool_result" || !bytes.Contains(output.Raw, []byte(`"raw_output":{"code":"denied"}`)) {
+		t.Fatalf("tool output = %s, %v", tool.Output, err)
+	}
+	snapshot, err := json.Marshal(tool.ToolPresentation)
+	if err != nil || !strings.Contains(second, `"toolPresentation":`+string(snapshot)) || !strings.Contains(second, `"toolOutcome":"declined"`) || !strings.Contains(second, `"provider_tool_call_id":"hosted"`) {
+		t.Fatalf("second stream = %s, %v", second, err)
+	}
+	for _, route := range []string{"/events?type=tool_result&limit=1", "/history?limit=1", "/transcript"} {
+		resp := mustHTTPRequest(t, runtime.client, http.MethodGet, path+route, nil, nil)
+		body := string(readAndCloseHTTPBody(t, resp))
+		if route == "/transcript" {
+			if strings.Contains(body, "next_before_sequence") || !strings.Contains(body, `"start_sequence"`) {
+				t.Fatalf("transcript cursors = %s", body)
+			}
+		} else if !strings.Contains(body, `"canonical_tool_id":"compozy__tool_search"`) || !strings.Contains(body, `"tool_outcome":"declined"`) {
+			t.Fatalf("%s = %s", route, body)
+		}
+	}
+	for _, kind := range []string{"transcript_snapshot", "transcript_delta"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		options := sdk.StreamSessionParams{SessionID: id, WorkspaceID: "ws-workspace", Frames: new("transcript")}
+		if kind == "transcript_delta" {
+			options.AfterSequence = &before.MaxSequence
+			options.Epoch = &before.Epoch
+			options.Generation = &before.Generation
+		}
+		stream, err := client.StreamSession(ctx, options)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		frame, err := stream.Next()
+		for err == nil && frame.Event != kind {
+			frame, err = stream.Next()
+		}
+		cancel()
+		if closeErr := stream.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		if err != nil || !bytes.Contains(frame.Data.Raw, []byte(`"toolOutcome":"declined"`)) || !bytes.Contains(frame.Data.Raw, []byte(`"resolved_by":"policy"`)) {
+			t.Fatalf("%s = %s, %v", kind, frame.Data.Raw, err)
+		}
+	}
+	ledger, err := runtime.manager.Events(t.Context(), id, store.EventQuery{Type: acp.EventTypeToolResult, Limit: 1})
+	if err != nil || len(ledger) != 1 || strings.Contains(ledger[0].Content, "compozy__tool_search") {
+		t.Fatalf("result ledger = %#v, %v", ledger, err)
+	}
+	raw := mustHTTPRequest(t, runtime.client, http.MethodGet, path+"/stream?frames=raw", nil, map[string]string{"Last-Event-ID": strconv.FormatInt(ledger[0].Sequence-1, 10)})
+	records := collectLiveSSE(t, raw.Body, 1, 3*time.Second)
+	if len(records) != 1 || records[0].Event != "tool_result" || bytes.Contains(records[0].Data, []byte("compozy__tool_search")) || bytes.Contains(records[0].Data, []byte("tool_target")) {
+		t.Fatalf("raw replay = %#v", records)
+	}
+}
+
+func TestHTTPRawStreamOriginReplay(t *testing.T) {
+	t.Parallel()
+	runtime := newIntegrationRuntime(t)
+	id := createIntegrationSession(t, runtime)
+	origin := acp.ExtensionPromptOrigin("tool-audit")
+	origin.Hop = 2
+	events, err := runtime.manager.PromptWithOpts(t.Context(), id, session.PromptOpts{Message: "extension notice", PromptMeta: acp.PromptMeta{Origin: origin}})
+	collectIntegrationPromptEvents(t, mustIntegrationPrompt(t, events, err), 5*time.Second)
+	rows, err := runtime.manager.Events(t.Context(), id, store.EventQuery{Type: acp.EventTypeUserMessage, Limit: 1})
+	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Content, `"hop":2`) {
+		t.Fatalf("private origin = %#v, %v", rows, err)
+	}
+	resp := mustHTTPRequest(t, runtime.client, http.MethodGet, mustURL(runtime.host, runtime.port, "/api/workspaces/ws-workspace/sessions/"+id+"/stream?frames=raw"), nil, map[string]string{"Last-Event-ID": strconv.FormatInt(rows[0].Sequence-1, 10)})
+	records := collectLiveSSE(t, resp.Body, 1, 3*time.Second)
+	if len(records) != 1 || records[0].ID != strconv.FormatInt(rows[0].Sequence, 10) || !bytes.Contains(records[0].Data, []byte(origin.Provenance)) || bytes.Contains(records[0].Data, []byte(`"hop":2`)) {
+		t.Fatalf("public origin = %#v", records)
+	}
 }

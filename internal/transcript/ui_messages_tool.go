@@ -191,15 +191,20 @@ func (part *UIMessagePart) MergeToolIdentity(next toolmeta.ToolIdentity, snapsho
 	}
 	part.CanonicalToolID, part.ToolCategory, part.ToolKind = merged.CanonicalToolID, string(merged.Category), merged.ToolKind
 	part.MCPServer, part.MCPTool, part.ToolTarget = merged.MCPServer, merged.MCPTool, merged.Target
-	part.ToolVisibility, part.ToolOutcome, part.ToolIdentityStrength = string(merged.Visibility), string(merged.Outcome), merged.Strength
+	part.ToolVisibility, part.ToolOutcome = string(merged.Visibility), string(merged.Outcome)
+	part.ToolIdentityStrength = merged.Strength
 }
 
 func (part *UIMessagePart) mergeStoredTool(decoded *decodedStoredEvent) {
 	event := decoded.agent
 	id := event.ToolIdentity()
 	if !event.ToolIdentityEnriched() {
-		facts := toolmeta.IdentityInput{ToolName: decoded.parsed.ToolName, ToolKind: event.ToolKind(), ProviderToolName: event.ProviderToolName(),
-			Title: event.Title, RawInput: decoded.parsed.ToolInput, ToolError: decoded.parsed.ToolError, IsResult: decoded.parsed.Type == acp.EventTypeToolResult}
+		facts := toolmeta.IdentityInput{
+			ToolName: decoded.parsed.ToolName, ToolKind: event.ToolKind(),
+			ProviderToolName: event.ProviderToolName(), Title: event.Title,
+			RawInput: decoded.parsed.ToolInput, ToolError: decoded.parsed.ToolError,
+			IsResult: decoded.parsed.Type == acp.EventTypeToolResult,
+		}
 		if result := decoded.parsed.ToolResult; result != nil {
 			facts.RawResult = result.RawOutput
 		}
@@ -209,7 +214,8 @@ func (part *UIMessagePart) mergeStoredTool(decoded *decodedStoredEvent) {
 		id.Outcome = toolmeta.ExtractHostedResultOutcome(nil, decoded.parsed.ToolError)
 	}
 	// Keep the provider spelling. Only a stronger name can replace a provisional label.
-	if name := strings.TrimSpace(decoded.parsed.ToolName); name != "" && id.Strength > part.ToolIdentityStrength && part.ToolIdentityStrength < 3 {
+	name := strings.TrimSpace(decoded.parsed.ToolName)
+	if name != "" && id.Strength > part.ToolIdentityStrength && part.ToolIdentityStrength < 3 {
 		part.Type, part.ToolName = toolPartType(name), ""
 		part.Title = firstNonEmpty(strings.TrimSpace(event.Title), name)
 	}

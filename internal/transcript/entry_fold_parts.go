@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 // ProjectedPartChange is an ordered part update and any new text for that part.
@@ -33,16 +34,24 @@ func NewEntryPartFold(identity EntryIdentity) (*EntryFold, error) {
 }
 
 // AppendPartChanges returns only part changes made by this batch on an entry part fold.
-func (f *EntryFold) AppendPartChanges(events []store.SessionEvent) ([]ProjectedPartChange, error) {
+func (f *EntryFold) AppendPartChanges(events []store.SessionEvent, decisions ...ToolDecision) ([]ProjectedPartChange, error) {
 	return f.appendPartChangesWith(func() error {
-		return f.Append(events)
+		if err := f.Append(events); err != nil {
+			return err
+		}
+		f.applyDecisions(decisions)
+		return nil
 	})
 }
 
 // AppendDecodedPartChanges returns only part changes made by already-decoded events on an entry part fold.
-func (f *EntryFold) AppendDecodedPartChanges(events []*DecodedEvent) ([]ProjectedPartChange, error) {
+func (f *EntryFold) AppendDecodedPartChanges(events []*DecodedEvent, decisions ...ToolDecision) ([]ProjectedPartChange, error) {
 	return f.appendPartChangesWith(func() error {
-		return f.AppendDecoded(events)
+		if err := f.AppendDecoded(events); err != nil {
+			return err
+		}
+		f.applyDecisions(decisions)
+		return nil
 	})
 }
 
@@ -88,4 +97,13 @@ func (b *uiMessageBuilder) partForUpdate(index int) *UIMessagePart {
 		}
 	}
 	return &b.parts[index]
+}
+
+// A later generic result can already be present when the entry is rebuilt.
+func (f *EntryFold) applyDecisions(decisions []ToolDecision) {
+	for _, decision := range decisions {
+		if index, ok := f.builder.toolIndices[decision.CallID]; ok {
+			f.builder.partForUpdate(index).MergeToolIdentity(toolmeta.ToolIdentity{Outcome: decision.Outcome}, nil)
+		}
+	}
 }

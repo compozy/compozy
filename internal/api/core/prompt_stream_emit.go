@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -98,9 +99,10 @@ func (e *PromptStreamEncoder) emitToolResult(writer FlushWriter, event acp.Agent
 	}
 	if err := WriteSSE(writer, SSEMessage{
 		Data: promptToolOutputAvailablePayload{
-			Type:       "tool-output-available",
-			ToolCallID: toolCallID,
-			Output:     promptAgentEventPayloadFromEvent(event),
+			Type:             "tool-output-available",
+			ToolCallID:       toolCallID,
+			Output:           promptAgentEventPayloadFromEvent(event),
+			ProviderMetadata: e.toolMetadata(toolCallID),
 		},
 	}); err != nil {
 		return err
@@ -135,9 +137,18 @@ func (e *PromptStreamEncoder) emitUnresolvedToolResults(writer FlushWriter, even
 			Error:      errorText,
 			Raw:        raw,
 		}
-		if err := e.ensureToolInputAvailable(writer, toolCallID, synthetic, true); err != nil {
-			return err
+		outcome := toolmeta.ToolOutcome(e.tools[toolCallID].ToolOutcome)
+		if outcome == "" {
+			outcome = toolmeta.OutcomeFailed
+			if event.PromptStopReason == acp.PromptStopReasonCancelled || event.StopReason == "canceled" ||
+				event.StopReason == string(acp.PromptStopReasonCancelled) {
+				outcome = toolmeta.OutcomeCanceled
+			}
 		}
+		synthetic = synthetic.WithToolIdentity(
+			toolmeta.ToolIdentity{Outcome: outcome, Visibility: toolmeta.VisibilityVisible},
+			nil,
+		)
 		if err := e.emitToolResult(writer, synthetic); err != nil {
 			return err
 		}
@@ -148,6 +159,27 @@ func (e *PromptStreamEncoder) emitUnresolvedToolResults(writer FlushWriter, even
 func (e *PromptStreamEncoder) emitPermission(writer FlushWriter, event acp.AgentEvent) error {
 	if err := e.closeOpenBlocks(writer); err != nil {
 		return err
+	}
+	decision := transcript.PermissionDecision(event)
+	if decision.Outcome != "" {
+		part, ok := e.tools[decision.CallID]
+		if !ok {
+			part, ok = e.seeds[decision.CallID]
+		}
+		if ok && part.ToolOutcome == "" {
+			part.MergeToolIdentity(toolmeta.ToolIdentity{Outcome: decision.Outcome}, nil)
+			e.tools[decision.CallID] = part
+			delete(e.seeds, decision.CallID)
+			if _, started := e.toolStarted[decision.CallID]; !started {
+				if err := e.ensureToolCallStarted(
+					writer,
+					decision.CallID,
+					acp.AgentEvent{ToolCallID: decision.CallID},
+				); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return WriteSSE(writer, SSEMessage{
 		Data: promptDataEventEnvelope{
@@ -201,24 +233,17 @@ func (e *PromptStreamEncoder) ensureToolCallStarted(
 	toolCallID string,
 	event acp.AgentEvent,
 ) error {
+	e.mergeTool(toolCallID, event)
 	if _, ok := e.toolStarted[toolCallID]; ok {
-		if toolName := e.toolName(event); toolName != "" {
-			e.toolNames[toolCallID] = toolName
-		}
 		return nil
 	}
-
 	e.toolStarted[toolCallID] = struct{}{}
-	if toolName := e.toolName(event); toolName != "" {
-		e.toolNames[toolCallID] = toolName
-	}
-
 	return WriteSSE(writer, SSEMessage{
 		Data: promptToolInputStartPayload{
 			Type:             "tool-input-start",
 			ToolCallID:       toolCallID,
 			ToolName:         e.toolNameByID(toolCallID),
-			ProviderMetadata: promptAttribution(event.ParentToolCallID()),
+			ProviderMetadata: e.toolMetadata(toolCallID),
 		},
 	})
 }
@@ -250,10 +275,11 @@ func (e *PromptStreamEncoder) ensureToolInputAvailable(
 
 	return WriteSSE(writer, SSEMessage{
 		Data: promptToolInputAvailablePayload{
-			Type:       "tool-input-available",
-			ToolCallID: toolCallID,
-			ToolName:   e.toolNameByID(toolCallID),
-			Input:      input,
+			Type:             "tool-input-available",
+			ToolCallID:       toolCallID,
+			ToolName:         e.toolNameByID(toolCallID),
+			Input:            input,
+			ProviderMetadata: e.toolMetadata(toolCallID),
 		},
 	})
 }
@@ -264,4 +290,71 @@ func (e *PromptStreamEncoder) errorText(event acp.AgentEvent) string {
 		errorText = strings.TrimSpace(event.Text)
 	}
 	return errorText
+}
+
+// SeedUnresolvedTools retains only active metadata. A seed emits no frames until its call resumes.
+func (e *PromptStreamEncoder) SeedUnresolvedTools(parts []transcript.UIMessagePart) {
+	e.seeds = make(map[string]transcript.UIMessagePart)
+	for _, part := range parts {
+		if part.ToolCallID == "" || part.ToolOutcome != "" ||
+			(part.State != "input-streaming" && part.State != "input-available") {
+			continue
+		}
+		part.Input, part.Output, part.RawInput, part.Data = nil, nil, nil, nil
+		e.seeds[part.ToolCallID] = part
+	}
+}
+
+func (e *PromptStreamEncoder) mergeTool(callID string, event acp.AgentEvent) {
+	name := e.toolName(event)
+	id := event.ToolIdentity()
+	if !event.ToolIdentityEnriched() {
+		input := event.ToolInput()
+		if len(input) == 0 {
+			if value, ok := promptNormalizedToolInput(event); ok {
+				input, _ = json.Marshal(value)
+			}
+		}
+		facts := toolmeta.IdentityInput{
+			ToolName: name, ProviderToolName: event.ProviderToolName(), Title: event.Title,
+			ToolKind: event.ToolKind(), RawInput: input, ToolError: event.ToolError() || event.Error != "",
+			IsResult: event.Type == acp.EventTypeToolResult,
+		}
+		if facts.IsResult {
+			facts.RawResult = event.Raw
+		}
+		id = toolmeta.InferCanonicalIdentity(facts)
+	}
+	part := e.tools[callID]
+	if seed, ok := e.seeds[callID]; ok {
+		delete(e.seeds, callID)
+		input, ready := promptNormalizedToolInput(event)
+		if event.Type == acp.EventTypeToolResult || name == "" && (!ready || !promptToolInputReady(input)) {
+			part = seed
+		}
+	}
+	if e.toolNames[callID] == "" && strings.HasPrefix(part.Type, "tool-") {
+		e.toolNames[callID] = strings.TrimPrefix(part.Type, "tool-")
+	}
+	if name != "" && (e.toolNames[callID] == "" || id.Strength > part.ToolIdentityStrength) {
+		e.toolNames[callID] = name
+	}
+	if parent := event.ParentToolCallID(); parent != "" {
+		part.ParentToolCallID = parent
+	}
+	if event.Type == acp.EventTypeToolResult && id.Outcome == "" {
+		id.Outcome = toolmeta.ExtractHostedResultOutcome(event.Raw, event.ToolError() || event.Error != "")
+	}
+	part.MergeToolIdentity(id, event.ToolPresentation())
+	e.tools[callID] = part
+}
+
+func (e *PromptStreamEncoder) toolMetadata(callID string) *promptProviderMetadata {
+	part := e.tools[callID]
+	return &promptProviderMetadata{Compozy: promptCompozyPartMetadata{
+		ParentToolCallID: part.ParentToolCallID, CanonicalToolID: part.CanonicalToolID,
+		ToolCategory: part.ToolCategory, ToolKind: part.ToolKind, MCPServer: part.MCPServer, MCPTool: part.MCPTool,
+		ToolTarget: part.ToolTarget, ToolVisibility: part.ToolVisibility, ToolOutcome: part.ToolOutcome,
+		ToolIdentityStrength: part.ToolIdentityStrength, ToolPresentation: part.ToolPresentation,
+	}}
 }
