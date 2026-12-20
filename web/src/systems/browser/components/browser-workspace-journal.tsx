@@ -1,3 +1,4 @@
+import { browserOwnerName } from "../lib/browser-owner";
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
@@ -18,7 +19,7 @@ export interface BrowserWorkspaceJournalProps extends BrowserScope {
   projectNames?: Record<string, string>;
   onOpenTab?: (id: string, owner?: string) => void;
   onOpenStart?: () => void;
-  onOpenSession?: (id: string) => void;
+  onOpenSession?: (id: string, owner?: string) => void;
 }
 export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
   const locale = useLocale();
@@ -103,7 +104,7 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
       entry,
       project:
         props.workspaceId === "global" && entry.workspace_id
-          ? (props.projectNames?.[entry.workspace_id] ?? entry.workspace_id)
+          ? browserOwnerName(entry.workspace_id, props.projectNames, locale)
           : undefined,
       day: journalDay(entry.created_at, now, locale),
       actor: actorName(entry, locale),

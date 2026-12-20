@@ -365,14 +365,16 @@ func TestBrowserLoginBridge(t *testing.T) {
 			}
 		}
 		for _, owner := range []string{"other", "@user"} {
-			peer := a
-			peer.WorkspaceID = owner
-			value, err := cfg.Login.Reader.ReadBrowserSecret(ctx, peer, ref, origin)
-			equal := string(value) == "rotated"
-			clear(value)
-			if err != nil || !equal {
-				t.Fatal("The shared origin grant did not apply to the other owner.")
-			}
+			t.Run("Should apply the shared origin grant to "+owner, func(t *testing.T) {
+				peer := a
+				peer.WorkspaceID = owner
+				value, err := cfg.Login.Reader.ReadBrowserSecret(ctx, peer, ref, origin)
+				equal := string(value) == "rotated"
+				clear(value)
+				if err != nil || !equal {
+					t.Fatal("The shared origin grant did not apply to the other owner.")
+				}
+			})
 		}
 		foreign := a
 		foreign.ProfileID = "other"

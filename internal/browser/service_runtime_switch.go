@@ -215,14 +215,16 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		info.PendingFileChoosers = []FileChooser{}
 		info.PendingDialog = nil
 		t := &liveTab{
-			requestedRuntime: target,
-			id:               old.id,
-			owner:            old.owner,
-			profile:          old.profile,
-			info:             info,
-			activity:         time.Now(),
-			frames:           map[string]string{"": ""},
-			requests:         make(map[string]LogEntry),
+			requestedRuntime:  target,
+			profileGeneration: old.profileGeneration + 1,
+			createdAfter:      old.createdAfter,
+			id:                old.id,
+			owner:             old.owner,
+			profile:           old.profile,
+			info:              info,
+			activity:          time.Now(),
+			frames:            map[string]string{"": ""},
+			requests:          make(map[string]LogEntry),
 		}
 		t.manager = m
 		t.media.manager = m

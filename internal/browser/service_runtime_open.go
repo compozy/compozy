@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 )
 
@@ -52,6 +53,11 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		}
 		desktop = false
 	}
+	if p.Generation > math.MaxInt64 {
+		return denied()
+	}
+	t.profileGeneration = int64(p.Generation)
+	t.createdAfter = p.lastDecision
 	return m.openProfilePage(ctx, t, p, kind, auto, desktop)
 }
 

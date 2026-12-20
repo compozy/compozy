@@ -101,6 +101,7 @@ export function BrowserProfiles({
       {cookiePreference}
       {!viewer && draft !== null && (
         <ProfileName
+          scope={scope}
           api={api}
           draft={draft}
           setDraft={setDraft}
@@ -301,12 +302,13 @@ function ProfileConfirmation({
 }
 
 function ProfileName({
+  scope,
   api,
   draft,
   setDraft,
   limit,
   profiles,
-}: Pick<Props, "api" | "profiles"> & {
+}: Pick<Props, "api" | "profiles" | "scope"> & {
   draft: string;
   setDraft: (value: string | null) => void;
   limit: boolean;

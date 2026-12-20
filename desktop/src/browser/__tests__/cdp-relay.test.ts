@@ -309,6 +309,30 @@ it("closes live guests before acknowledging a partition purge", async () => {
   expect(f.partition.closeAllConnections).toHaveBeenCalledOnce();
 });
 
+it("shares a pending purge and ignores its delayed retry after a guest reopens", async () => {
+  const f = fixture();
+  const ack = { type: "purge_ack", purge_id: "clear", ok: true };
+  f.receive(purge);
+  f.receive(purge);
+  expect(await f.next()).toEqual(ack);
+  expect(await f.next()).toEqual(ack);
+  expect(f.partition.clearStorageData).toHaveBeenCalledOnce();
+
+  f.receive(open);
+  const approved = await f.authorize();
+  expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
+  expect(await f.next()).toMatchObject({ type: "attached" });
+  f.receive(purge);
+  expect(await f.next()).toEqual(ack);
+  const replacement = fixture();
+  vi.mocked(session.fromPartition).mockReturnValue(f.session);
+  replacement.receive(purge);
+  expect(await replacement.next()).toEqual(ack);
+  expect(f.guest.close).not.toHaveBeenCalled();
+  expect(f.partition.clearStorageData).toHaveBeenCalledOnce();
+  expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBe(f.contents);
+});
+
 it("retires guests from the previous relay before clearing a shared session", async () => {
   const previous = await attached();
   const replacement = fixture();

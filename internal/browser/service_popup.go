@@ -332,6 +332,7 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 		zoom: view.Zoom, colorScheme: view.ColorScheme, origin: origin,
 	})
 	child.info.OpenerTabID = t.id
+	child.profileGeneration, child.createdAfter = t.profileGeneration, t.createdAfter
 	if _, err := m.reserve(child, false, false); err != nil {
 		return err
 	}

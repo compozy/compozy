@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -20,8 +21,11 @@ type Transport interface {
 }
 
 type Hub struct {
-	mu       sync.Mutex
-	profiles map[string]*Relay
+	// Set before Connect. Zero selects the default for that duration.
+	PurgeRetryDelay  time.Duration
+	PurgeSendTimeout time.Duration
+	mu               sync.Mutex
+	profiles         map[string]*Relay
 }
 
 type TabBinding struct {
@@ -56,18 +60,22 @@ type Callbacks struct {
 }
 
 type Relay struct {
-	mu              sync.Mutex
-	hub             *Hub
-	profile, client string
-	transport       Transport
-	callbacks       Callbacks
-	closed          bool
-	policy          Policy
-	purges          map[string]Purge
-	retries         map[string]*time.Timer
-	bindings        map[string]authorization
-	drivers         map[string]*Driver
-	lastGen         map[string]uint64
+	mu                      sync.Mutex
+	hub                     *Hub
+	profile, client         string
+	transport               Transport
+	callbacks               Callbacks
+	closed                  bool
+	policy                  Policy
+	purges                  map[string]Purge
+	purgeMu                 sync.Mutex
+	completed               map[string]struct{}
+	retries                 map[string]context.CancelFunc
+	retryWG                 sync.WaitGroup
+	retryDelay, sendTimeout time.Duration
+	bindings                map[string]authorization
+	drivers                 map[string]*Driver
+	lastGen                 map[string]uint64
 }
 
 func reject(code browser.ErrorCode) *browser.Error {
@@ -106,10 +114,19 @@ func (h *Hub) Connect(
 		purges: make(
 			map[string]Purge,
 		),
-		retries:  make(map[string]*time.Timer),
-		bindings: make(map[string]authorization),
-		drivers:  make(map[string]*Driver),
-		lastGen:  make(map[string]uint64),
+		retries:     make(map[string]context.CancelFunc),
+		completed:   make(map[string]struct{}),
+		retryDelay:  h.PurgeRetryDelay,
+		sendTimeout: h.PurgeSendTimeout,
+		bindings:    make(map[string]authorization),
+		drivers:     make(map[string]*Driver),
+		lastGen:     make(map[string]uint64),
+	}
+	if r.retryDelay <= 0 {
+		r.retryDelay = time.Second
+	}
+	if r.sendTimeout <= 0 {
+		r.sendTimeout = 5 * time.Second
 	}
 	if old != nil {
 		old.invalidate()
@@ -117,7 +134,9 @@ func (h *Hub) Connect(
 	h.profiles[profile] = r
 	h.mu.Unlock()
 	if old != nil {
-		if err := old.transport.Close(); err != nil {
+		err := old.transport.Close()
+		old.retryWG.Wait()
+		if err != nil {
 			return nil, errors.Join(err, r.Close())
 		}
 	}
@@ -140,8 +159,8 @@ func (r *Relay) invalidate() bool {
 	for _, d := range r.drivers {
 		d.invalidateLocked()
 	}
-	for _, timer := range r.retries {
-		timer.Stop()
+	for _, cancel := range r.retries {
+		cancel()
 	}
 	clear(r.retries)
 	clear(r.bindings)
@@ -149,6 +168,13 @@ func (r *Relay) invalidate() bool {
 }
 
 func (r *Relay) Close() error {
+	err := r.disconnect()
+	r.retryWG.Wait()
+	return err
+}
+
+// A failed send can run on a retry worker. Only the owner joins those workers.
+func (r *Relay) disconnect() error {
 	if !r.invalidate() {
 		return nil
 	}
@@ -274,6 +300,8 @@ func (r *Relay) Driver(tab string) (*Driver, error) {
 }
 
 func (r *Relay) PendingPurges(ctx context.Context, rows []Purge) error {
+	r.purgeMu.Lock()
+	defer r.purgeMu.Unlock()
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -282,6 +310,12 @@ func (r *Relay) PendingPurges(ctx context.Context, rows []Purge) error {
 	var send []Purge
 	for _, p := range rows {
 		if p.Status != "pending" {
+			continue
+		}
+		if _, done := r.completed[p.ID]; done {
+			continue
+		}
+		if _, pending := r.purges[p.ID]; pending {
 			continue
 		}
 		r.purges[p.ID] = p
@@ -306,40 +340,69 @@ func (r *Relay) PendingPurges(ctx context.Context, rows []Purge) error {
 }
 
 func (r *Relay) ack(ctx context.Context, e Envelope) error {
+	// Serialize durable acknowledgments with the final pending check and transport write.
+	r.purgeMu.Lock()
+	defer r.purgeMu.Unlock()
 	r.mu.Lock()
 	p, ok := r.purges[e.PurgeID]
-	if ok && !r.closed && e.OK != nil && !*e.OK && r.retries[p.ID] == nil {
-		r.retries[p.ID] = time.AfterFunc(time.Second, func() {
-			r.mu.Lock()
-			delete(r.retries, p.ID)
-			pending := !r.closed && r.purges[p.ID] == p
-			r.mu.Unlock()
-			if pending {
-				retry, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				if err := r.send(retry, Envelope{Type: "pending_partition_purges", Purges: []Purge{p}}); err != nil {
-					_ = r.Close()
-				}
-			}
-		})
-	}
-	r.mu.Unlock()
-	if !ok || e.OK == nil || !*e.OK {
+	if !ok || r.closed || e.OK == nil {
+		r.mu.Unlock()
 		return nil
 	}
+	if !*e.OK {
+		r.retryLocked(ctx, p)
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Unlock()
 	if r.callbacks.Ack != nil {
 		if err := r.callbacks.Ack(ctx, p); err != nil {
 			return err
 		}
 	}
 	r.mu.Lock()
-	if r.purges[p.ID] == p {
-		if timer := r.retries[p.ID]; timer != nil {
-			timer.Stop()
-			delete(r.retries, p.ID)
-		}
-		delete(r.purges, p.ID)
+	if cancel := r.retries[p.ID]; cancel != nil {
+		cancel()
+		delete(r.retries, p.ID)
 	}
+	delete(r.purges, p.ID)
+	r.completed[p.ID] = struct{}{}
 	r.mu.Unlock()
 	return nil
+}
+
+func (r *Relay) retryLocked(ctx context.Context, p Purge) {
+	if r.retries[p.ID] != nil {
+		return
+	}
+	// The relay owns this retry beyond the lifetime of the incoming frame.
+	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	r.retries[p.ID] = cancel
+	r.retryWG.Go(func() {
+		defer cancel()
+		timer := time.NewTimer(r.retryDelay)
+		defer timer.Stop()
+		select {
+		case <-lifetime.Done():
+			return
+		case <-timer.C:
+		}
+		r.purgeMu.Lock()
+		defer r.purgeMu.Unlock()
+		r.mu.Lock()
+		pending := !r.closed && lifetime.Err() == nil && r.purges[p.ID] == p
+		r.mu.Unlock()
+		if !pending {
+			return
+		}
+		sendCtx, stop := context.WithTimeout(lifetime, r.sendTimeout)
+		defer stop()
+		err := r.send(sendCtx, Envelope{Type: "pending_partition_purges", Purges: []Purge{p}})
+		r.mu.Lock()
+		delete(r.retries, p.ID)
+		r.mu.Unlock()
+		if err != nil && !errors.Is(err, context.Canceled) {
+			slog.WarnContext(ctx, "Cannot retry the desktop partition purge.", "purge_id", p.ID, "error", err)
+		}
+	})
 }

@@ -37,6 +37,35 @@ interface Pending {
 }
 
 const sessions = new WeakMap<Electron.Session, BrowserSession>();
+// Relay replacement retains the Electron session. A delayed frame must not clear its successor.
+interface PurgeHistory {
+  running: Map<string, Promise<void>>;
+  completed: Set<string>;
+}
+const purgeHistory = new WeakMap<BrowserSession, PurgeHistory>();
+const recentPurgeLimit = 256;
+
+function historyFor(session: BrowserSession): PurgeHistory {
+  let history = purgeHistory.get(session);
+  if (!history) {
+    history = { running: new Map(), completed: new Set() };
+    purgeHistory.set(session, history);
+  }
+  return history;
+}
+
+async function clearPartition(target: BrowserSession, history: PurgeHistory, id: string) {
+  try {
+    await target.purge(true);
+    history.completed.add(id);
+    if (history.completed.size > recentPurgeLimit) {
+      const oldest = history.completed.values().next().value;
+      if (oldest !== undefined) history.completed.delete(oldest);
+    }
+  } finally {
+    history.running.delete(id);
+  }
+}
 
 function partitionSession(partition: string): BrowserSession {
   partitionHash(partition);
@@ -62,7 +91,7 @@ export class CdpRelay {
   readonly #pending = new Map<string, Pending>();
   readonly #grants = new Map<string, AttachGrant>();
   readonly #guests = new Map<string, Guest>();
-  readonly #purges = new Set<string>();
+  readonly #purges = new Map<string, string>();
   readonly #crashes = new Map<string, ReturnType<typeof webviewCrashRecovery>>();
   #closed = false;
   #line = "";
@@ -342,13 +371,22 @@ export class CdpRelay {
   }
 
   async #purge(purge_id: string, partition: string): Promise<void> {
-    this.#purges.add(partition);
-    for (const [id, grant] of this.#grants) {
-      if (grant.partition === partition) this.#grants.delete(id);
-    }
     try {
-      await partitionSession(partition).purge(true);
-      this.#purges.delete(partition);
+      const target = partitionSession(partition);
+      const history = historyFor(target);
+      if (!history.completed.has(purge_id)) {
+        this.#purges.set(partition, purge_id);
+        for (const [id, grant] of this.#grants) {
+          if (grant.partition === partition) this.#grants.delete(id);
+        }
+        let pending = history.running.get(purge_id);
+        if (!pending) {
+          pending = clearPartition(target, history, purge_id);
+          history.running.set(purge_id, pending);
+        }
+        await pending;
+      }
+      if (this.#purges.get(partition) === purge_id) this.#purges.delete(partition);
       this.#send({ type: "purge_ack", purge_id, ok: true });
     } catch {
       this.#send({ type: "purge_ack", purge_id, ok: false });

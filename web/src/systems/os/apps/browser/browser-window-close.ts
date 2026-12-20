@@ -99,21 +99,6 @@ async function closePage(
   const { id } = page;
   let scope = page.scope;
   let listed: BrowserTab | undefined;
-  if (scope.workspaceId === "global") {
-    const signal = AbortSignal.timeout(15000);
-    let cursor = "";
-    do {
-      const result = await browserApi.list(scope, { cursor, limit: 100 }, signal);
-      listed = result.tabs?.find(tab => tab.tab_id === id);
-      const owner = listed?.workspace_id;
-      if (owner) {
-        scope = { ...scope, workspaceId: owner };
-        break;
-      }
-      cursor = result.next_cursor ?? "";
-    } while (cursor && current());
-    if (scope.workspaceId === "global") return true;
-  }
   const refresh = () => {
     void context.client.invalidateQueries({
       queryKey: browserKeys.tabs({ ...scope, workspaceId: "global" }),
@@ -123,6 +108,22 @@ async function closePage(
   };
   if (!current()) return false;
   try {
+    if (scope.workspaceId === "global") {
+      const signal = AbortSignal.timeout(15000);
+      let cursor = "";
+      do {
+        const result = await browserApi.list(scope, { cursor, limit: 100 }, signal);
+        listed = result.tabs?.find(tab => tab.tab_id === id);
+        const owner = listed?.workspace_id;
+        if (owner) {
+          scope = { ...scope, workspaceId: owner };
+          break;
+        }
+        cursor = result.next_cursor ?? "";
+      } while (cursor && current());
+      if (scope.workspaceId === "global") return true;
+    }
+    if (!current()) return false;
     // A GET would reopen a dormant page just to close its window.
     const cached = context.client.getQueryState(browserQueries.tab(scope, id).queryKey);
     const list = context.client.getQueryState(browserQueries.tabs(scope).queryKey);

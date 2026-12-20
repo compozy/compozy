@@ -18,7 +18,7 @@ import { BrowserSiteIcon } from "./browser-site-icon";
 
 export interface JournalActions {
   onOpenTab?: (id: string) => void;
-  onOpenSession?: (id: string) => void;
+  onOpenSession?: (id: string, owner?: string) => void;
   onSelectTab?: (id: string) => void;
   artifact?: (id: string, full: boolean) => React.ReactNode;
 }
@@ -196,7 +196,7 @@ export function JournalDetails({
                   size="sm"
                   variant="link"
                   className="max-w-full px-0"
-                  onClick={() => actions.onOpenSession?.(item.sessionId!)}
+                  onClick={() => actions.onOpenSession?.(item.sessionId!, item.entry.workspace_id)}
                 >
                   <span className="truncate">{item.session}</span>
                 </Button>

@@ -1,3 +1,4 @@
+import { browserOwnerName } from "../lib/browser-owner";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
@@ -69,7 +70,7 @@ function startTab(
     id: tab.tab_id,
     project:
       props.workspaceId === "global" && tab.workspace_id
-        ? (props.projectNames?.[tab.workspace_id] ?? tab.workspace_id)
+        ? browserOwnerName(tab.workspace_id, props.projectNames, locale)
         : undefined,
     url: tab.url,
     title: browserPageTitle(tab.title, tab.url, locale),
@@ -181,7 +182,7 @@ function startLinks(
       owner: server.workspace_id,
       project:
         props.workspaceId === "global" && server.workspace_id
-          ? (props.projectNames?.[server.workspace_id] ?? server.workspace_id)
+          ? browserOwnerName(server.workspace_id, props.projectNames, locale)
           : undefined,
       title:
         (port ? ":" + port : host) +

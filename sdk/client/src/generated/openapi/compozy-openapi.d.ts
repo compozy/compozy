@@ -11874,6 +11874,7 @@ export interface components {
       name: string;
     };
     BrowserError: {
+      active_runtime?: string;
       clear_result?: components["schemas"]["BrowserClearedProfile"] | null;
       code: string;
       effect_may_have_committed?: boolean | null;

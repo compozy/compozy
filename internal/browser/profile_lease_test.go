@@ -103,7 +103,11 @@ func TestProfileLease(t *testing.T) {
 			_, err = l.SwitchRuntime(t.Context(), "a", req, syncer, op)
 			requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 			req.Scope = "profile"
+			l.savedGeneration = 7
 			result, err := l.SwitchRuntime(t.Context(), "a", req, syncer, op)
+			if l.savedGeneration != 0 {
+				t.Fatal("switch retained a stale checkpoint digest")
+			}
 			runtime, gen, tabs := l.State()
 			if !op.finished || !slices.Equal(tabs, []string{"a", "b"}) || len(op.checkpoints) == 0 {
 				t.Fatal("missing cleanup or backup")

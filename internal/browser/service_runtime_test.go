@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
@@ -145,7 +147,7 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 	requireOK(t, err)
 	desktop := &runtimeTestDesktop{}
 	purges := &profileFixture{}
-	global, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), globaldb.GlobalDatabaseName))
+	global, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), store.GlobalDatabaseName))
 	requireOK(t, err)
 	t.Cleanup(func() { requireOK(t, global.Close(context.WithoutCancel(ctx))) })
 	purges.queue = &globaldb.BrowserPurges{DB: global.DB()}
@@ -195,7 +197,7 @@ func TestServiceRuntime(t *testing.T) {
 		if len(rows.Visits) != 1 || rows.Visits[0].URL != "https://example.org/catalog" {
 			t.Fatal(rows)
 		}
-		_, err = m.cfg.Runtime.Catalog.DB.ExecContext(
+		_, err = m.cfg.Runtime.Catalog.(*globaldb.BrowserCatalog).DB.ExecContext(
 			ctx,
 			`CREATE TRIGGER reject_visit BEFORE INSERT ON browser_recent_urls BEGIN SELECT RAISE(ABORT,'visit rejected'); END`,
 		)
@@ -248,6 +250,59 @@ func TestServiceRuntime(t *testing.T) {
 			if row.Closed == pending {
 				t.Fatalf("pending=%t, closed=%t", pending, row.Closed)
 			}
+		}
+	})
+	t.Run("Should keep a new explicit runtime after the previous lease ends", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		_, err = m.SwitchRuntime(ctx, a, first.TabID, SwitchRuntimeRequest{Scope: "profile", Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, first.TabID))
+		next, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return nil, nil }, nil))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, next.TabID)
+		requireOK(t, err)
+		if row.Closed || row.RequestedRuntime != string(RuntimeHeadless) {
+			t.Fatalf("fresh tab after restart: closed=%t runtime=%q", row.Closed, row.RequestedRuntime)
+		}
+	})
+	t.Run("Should retire unclosed tabs even after the same slug is recreated", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		create := CreateProfileRequest{ID: "qa", Name: "QA"}
+		_, err := m.CreateProfile(ctx, a, create)
+		requireOK(t, err)
+		stale, err := m.Open(ctx, a, OpenRequest{BrowserProfile: create.ID, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		catalog := m.cfg.Runtime.Catalog
+		prior, err := catalog.GetBrowserProfile(ctx, a.ProfileID, create.ID)
+		requireOK(t, err)
+		// Interrupt deletion after the global commit, before the workspace closes the tab.
+		requireOK(t, catalog.ClearBrowserProfile(ctx, prior, true, nil))
+		requireOK(t, m.cfg.RecoverHeadlessPurges(ctx))
+		_, err = m.CreateProfile(ctx, a, create)
+		requireOK(t, err)
+		next, err := catalog.GetBrowserProfile(ctx, a.ProfileID, create.ID)
+		requireOK(t, err)
+		if next.ProfileGen != prior.ProfileGen+2 || next.ClearedAt == 0 {
+			t.Fatalf("recreated generation=%d, retirement=%d", next.ProfileGen, next.ClearedAt)
+		}
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return nil, nil }, nil))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, stale.TabID)
+		requireOK(t, err)
+		if !row.Closed {
+			t.Fatal("old tab reappeared under the recreated slug")
 		}
 	})
 	t.Run("Should repair interrupted clears and switches before restored tabs become available", func(t *testing.T) {
@@ -324,6 +379,44 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
+	})
+	t.Run("Should keep invalid sources intact and skip deleted slugs on retry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		_, err = db.DB().ExecContext(ctx, `INSERT INTO browser_profiles
+			(profile_id,id,name,kind,partition_hash,profile_gen,cookie_sync_blob,created_at,updated_at)
+			VALUES(?,'qa','Legacy','persistent','00000000000000000000',1,x'ff',1,2)`, a.ProfileID)
+		requireOK(t, err)
+		_, err = db.DB().ExecContext(ctx, `INSERT INTO browser_recent_urls (profile_id,url,title,visited_at)
+			VALUES(?,'https://example.test','Legacy',1)`, a.ProfileID)
+		requireOK(t, err)
+		retry := func() error { return m.cfg.ResetLegacyProfiles(ctx, a.ProfileID, a.WorkspaceID) }
+		if err := retry(); err == nil {
+			t.Fatal("accepted a corrupt partition hash")
+		}
+		var retained int
+		requireOK(t, db.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM browser_profiles p
+			JOIN browser_recent_urls v USING (profile_id) WHERE p.profile_id=? AND p.cookie_sync_blob=x'ff'`, a.ProfileID).Scan(&retained))
+		if retained != 1 {
+			t.Fatal("failed validation retired source data")
+		}
+		_, err = m.CreateProfile(ctx, a, CreateProfileRequest{ID: "qa", Name: "QA"})
+		requireOK(t, err)
+		requireOK(t, m.DeleteProfile(ctx, a, "qa"))
+		hash := sha256.Sum256([]byte(a.ProfileID + "\x00" + a.WorkspaceID + "\x00qa"))
+		_, err = db.DB().
+			ExecContext(ctx, `UPDATE browser_profiles SET partition_hash=? WHERE profile_id=?`, fmt.Sprintf("%x", hash[:10]), a.ProfileID)
+		requireOK(t, err)
+		requireOK(t, retry())
+		requireOK(t, retry())
+		profiles, err := m.ListProfiles(ctx, a)
+		requireOK(t, err)
+		if slices.ContainsFunc(profiles, func(p ProfileSummary) bool { return p.ID == "qa" }) {
+			t.Fatal("pending reset recreated a deleted slug")
+		}
 	})
 	t.Run("Should retire legacy jars once and keep every distinct profile name", func(t *testing.T) {
 		t.Parallel()
@@ -402,6 +495,9 @@ func TestServiceRuntime(t *testing.T) {
 		requireCode(t, err, ErrorCodeTabNotFound)
 		_, err = m.Open(ctx, user, OpenRequest{Runtime: RuntimeDesktop})
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		if strings.Contains(err.Error(), first.TabID) || !strings.Contains(err.Error(), string(RuntimeHeadless)) {
+			t.Fatalf("runtime conflict disclosed the project tab or omitted the runtime: %v", err)
+		}
 		res, err := m.Execute(ctx, global, "all-list", "", []byte(`{"limit":1}`))
 		requireOK(t, err)
 		page := res.(TabPage)
@@ -1494,7 +1590,7 @@ func TestServiceRuntime(t *testing.T) {
 				requireOK(t, err)
 			}
 			requireOK(t, m.ClearProfile(ctx, a, "qa"))
-			queue := globaldb.BrowserPurges{DB: m.cfg.Runtime.Catalog.DB}
+			queue := globaldb.BrowserPurges{DB: m.cfg.Runtime.Catalog.(*globaldb.BrowserCatalog).DB}
 			read := func() []globaldb.DesktopPartitionPurge {
 				rows, err := queue.Pending(ctx)
 				requireOK(t, err)

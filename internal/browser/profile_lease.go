@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -53,13 +52,13 @@ func (l *ProfileLease) State() (RuntimeKind, uint64, []string) {
 }
 
 func (l *ProfileLease) conflict() error {
-	return failure(
-		ErrorCodeProfileRuntimeConflict,
-		"Switch the entire browser profile or use another profile. Active tabs include "+strings.Join(
-			slices.Sorted(maps.Keys(l.tabs)),
-			", ",
-		)+".",
-	)
+	return &Error{
+		Code:          ErrorCodeProfileRuntimeConflict,
+		ActiveRuntime: l.runtime,
+		Message: "The browser profile uses " + string(
+			l.runtime,
+		) + ". Switch the entire profile or select another profile.",
+	}
 }
 
 // Acquire reserves the tab before launch. Release the reservation if launch fails.
@@ -146,6 +145,8 @@ func (l *ProfileLease) SwitchRuntime(
 	}
 	cookies = liveCookies(cookies, time.Now())
 	old := l.generation
+	// A failed switch can still replace the source checkpoint.
+	l.savedGeneration = 0
 	if err := s.Save(ctx, l.key, old, old, cookies); err != nil {
 		return result, err
 	}

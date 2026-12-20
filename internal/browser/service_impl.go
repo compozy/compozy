@@ -48,45 +48,47 @@ type Manager struct {
 }
 
 type liveTab struct {
-	iconVersion      uint64
-	iconRequests     chan iconRequest
-	findMu           sync.Mutex
-	findOverlay      bool
-	nav              tabNavigation
-	pageContext      int
-	popupResult      chan string // Protected by mu. The event worker completes each request.
-	popups           map[string]*popupPage
-	watchDone        <-chan struct{}
-	manager          *Manager
-	lease            *ProfileLease
-	media            tabMedia
-	vault            *VaultFill
-	loginDocs        loginDocuments
-	watches          tabWatches
-	owner            Actor
-	id               string
-	profile          headless.Profile
-	requestedRuntime RuntimeKind
-	restore          *tabRestore
-	driver           PageDriver
-	control          *SessionControl
-	hub              *StreamHub
-	values           *RedactedValues
-	logs             *LogBuffers
-	cancel           context.CancelFunc
-	workers          sync.WaitGroup
-	mu               sync.Mutex
-	info             TabSnapshot
-	frames           map[string]string
-	requests         map[string]LogEntry
-	networkAt        time.Time
-	blocked          uint64
-	status           int
-	opening, closing bool
-	loopClose        CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
-	ready            bool
-	attaching        *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
-	activity         time.Time
+	profileGeneration int64
+	createdAfter      int64
+	iconVersion       uint64
+	iconRequests      chan iconRequest
+	findMu            sync.Mutex
+	findOverlay       bool
+	nav               tabNavigation
+	pageContext       int
+	popupResult       chan string // Protected by mu. The event worker completes each request.
+	popups            map[string]*popupPage
+	watchDone         <-chan struct{}
+	manager           *Manager
+	lease             *ProfileLease
+	media             tabMedia
+	vault             *VaultFill
+	loginDocs         loginDocuments
+	watches           tabWatches
+	owner             Actor
+	id                string
+	profile           headless.Profile
+	requestedRuntime  RuntimeKind
+	restore           *tabRestore
+	driver            PageDriver
+	control           *SessionControl
+	hub               *StreamHub
+	values            *RedactedValues
+	logs              *LogBuffers
+	cancel            context.CancelFunc
+	workers           sync.WaitGroup
+	mu                sync.Mutex
+	info              TabSnapshot
+	frames            map[string]string
+	requests          map[string]LogEntry
+	networkAt         time.Time
+	blocked           uint64
+	status            int
+	opening, closing  bool
+	loopClose         CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
+	ready             bool
+	attaching         *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
+	activity          time.Time
 
 	loginEpoch uint64 // Protected by control.mu.
 }

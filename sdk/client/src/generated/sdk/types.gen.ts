@@ -1609,6 +1609,7 @@ export type BrowserCreateProfileRequest = {
 };
 
 export type BrowserError = {
+  active_runtime?: string;
   clear_result?: BrowserClearedProfile | null;
   code: string;
   effect_may_have_committed?: boolean | null;

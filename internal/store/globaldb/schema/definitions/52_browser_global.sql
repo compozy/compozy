@@ -36,6 +36,7 @@ CREATE TABLE browser_profiles (
 	cookie_sync_blob BLOB,
 	cookie_synced_at INTEGER,
 	requested_runtime TEXT NOT NULL DEFAULT '',
+	runtime_switched_at INTEGER NOT NULL DEFAULT 0,
 	cleared_at INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
@@ -80,5 +81,13 @@ CREATE TABLE browser_profile_resets (
 CREATE TABLE pending_headless_profile_purges (
   profile_id TEXT NOT NULL,
   id TEXT NOT NULL,
+  PRIMARY KEY (profile_id, id)
+);
+
+CREATE TABLE browser_profile_retirements (
+  profile_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  retired_at INTEGER NOT NULL,
+  last_generation INTEGER NOT NULL,
   PRIMARY KEY (profile_id, id)
 );

@@ -87,7 +87,7 @@ func (q *Queries) FinishHeadlessPurge(ctx context.Context, arg FinishHeadlessPur
 }
 
 const getBrowserProfile = `-- name: GetBrowserProfile :one
-SELECT profile_id, id, name, kind, partition_hash, profile_gen, cookie_sync_blob, cookie_synced_at, requested_runtime, cleared_at, created_at, updated_at FROM browser_profiles WHERE profile_id = ?1 AND id = ?2
+SELECT profile_id, id, name, kind, partition_hash, profile_gen, cookie_sync_blob, cookie_synced_at, requested_runtime, runtime_switched_at, cleared_at, created_at, updated_at FROM browser_profiles WHERE profile_id = ?1 AND id = ?2
 `
 
 type GetBrowserProfileParams struct {
@@ -108,6 +108,7 @@ func (q *Queries) GetBrowserProfile(ctx context.Context, arg GetBrowserProfilePa
 		&i.CookieSyncBlob,
 		&i.CookieSyncedAt,
 		&i.RequestedRuntime,
+		&i.RuntimeSwitchedAt,
 		&i.ClearedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -132,9 +133,17 @@ func (q *Queries) HasHeadlessPurge(ctx context.Context, arg HasHeadlessPurgePara
 }
 
 const insertBrowserProfile = `-- name: InsertBrowserProfile :exec
-INSERT INTO browser_profiles (profile_id, id, name, kind, partition_hash, created_at, updated_at)
-VALUES (?1, ?2, ?3, 'persistent', ?4,
-        ?5, ?6)
+INSERT INTO browser_profiles (
+  profile_id, id, name, kind, partition_hash, created_at, updated_at, profile_gen, cleared_at
+)
+VALUES (
+  ?1, ?2, ?3, 'persistent', ?4,
+  ?5, ?6,
+  COALESCE((SELECT last_generation + 1 FROM browser_profile_retirements
+            WHERE profile_id = ?1 AND id = ?2), 1),
+  COALESCE((SELECT retired_at FROM browser_profile_retirements
+            WHERE profile_id = ?1 AND id = ?2), 0)
+)
 `
 
 type InsertBrowserProfileParams struct {
@@ -159,7 +168,7 @@ func (q *Queries) InsertBrowserProfile(ctx context.Context, arg InsertBrowserPro
 }
 
 const listBrowserProfiles = `-- name: ListBrowserProfiles :many
-SELECT profile_id, id, name, kind, partition_hash, profile_gen, cookie_sync_blob, cookie_synced_at, requested_runtime, cleared_at, created_at, updated_at FROM browser_profiles WHERE profile_id = ?1 ORDER BY id
+SELECT profile_id, id, name, kind, partition_hash, profile_gen, cookie_sync_blob, cookie_synced_at, requested_runtime, runtime_switched_at, cleared_at, created_at, updated_at FROM browser_profiles WHERE profile_id = ?1 ORDER BY id
 `
 
 func (q *Queries) ListBrowserProfiles(ctx context.Context, profileID string) ([]BrowserProfile, error) {
@@ -181,6 +190,7 @@ func (q *Queries) ListBrowserProfiles(ctx context.Context, profileID string) ([]
 			&i.CookieSyncBlob,
 			&i.CookieSyncedAt,
 			&i.RequestedRuntime,
+			&i.RuntimeSwitchedAt,
 			&i.ClearedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -273,9 +283,32 @@ func (q *Queries) MarkBrowserReset(ctx context.Context, arg MarkBrowserResetPara
 	return err
 }
 
+const retireBrowserProfile = `-- name: RetireBrowserProfile :exec
+INSERT INTO browser_profile_retirements (profile_id, id, retired_at, last_generation)
+SELECT p.profile_id, p.id, p.cleared_at, p.profile_gen FROM browser_profiles AS p
+WHERE p.profile_id = ?1 AND p.id = ?2
+ON CONFLICT (profile_id, id) DO UPDATE SET
+  retired_at = max(retired_at, excluded.retired_at),
+  last_generation = max(last_generation + 1, excluded.last_generation)
+`
+
+type RetireBrowserProfileParams struct {
+	ProfileID string `json:"profile_id"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) RetireBrowserProfile(ctx context.Context, arg RetireBrowserProfileParams) error {
+	_, err := q.db.ExecContext(ctx, retireBrowserProfile, arg.ProfileID, arg.ID)
+	return err
+}
+
 const seedBrowserProfile = `-- name: SeedBrowserProfile :exec
 INSERT INTO browser_profiles (profile_id, id, name, kind, partition_hash, created_at, updated_at)
-VALUES (?, ?, ?, 'persistent', ?, ?, ?)
+SELECT ?1, ?2, ?3, 'persistent',
+       ?4, ?5, ?6
+WHERE NOT EXISTS (
+  SELECT 1 FROM browser_profile_retirements WHERE profile_id = ?1 AND id = ?2
+)
 ON CONFLICT (profile_id, id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at
 WHERE excluded.updated_at > browser_profiles.updated_at OR
       (excluded.updated_at = browser_profiles.updated_at AND excluded.name < browser_profiles.name)
@@ -304,20 +337,29 @@ func (q *Queries) SeedBrowserProfile(ctx context.Context, arg SeedBrowserProfile
 
 const updateBrowserProfile = `-- name: UpdateBrowserProfile :execrows
 UPDATE browser_profiles
-SET requested_runtime = CASE WHEN CAST(?1 AS INTEGER) > 0 THEN '' WHEN CAST(?2 AS TEXT) = '' THEN requested_runtime ELSE CAST(?2 AS TEXT) END,
-    cleared_at = CASE WHEN CAST(?1 AS INTEGER) = 0 THEN cleared_at ELSE CAST(?1 AS INTEGER) END, profile_gen = ?3,
-    cookie_sync_blob = ?4, cookie_synced_at = ?5,
-    updated_at = ?6
+SET requested_runtime = CASE
+      WHEN CAST(?1 AS INTEGER) > 0 THEN ''
+      WHEN CAST(?2 AS TEXT) = '' THEN requested_runtime
+      ELSE CAST(?2 AS TEXT) END,
+    runtime_switched_at = CASE
+      WHEN CAST(?2 AS TEXT) = '' THEN runtime_switched_at
+      ELSE max(?3, cleared_at + 1, runtime_switched_at + 1) END,
+    cleared_at = CASE
+      WHEN CAST(?1 AS INTEGER) = 0 THEN cleared_at
+      ELSE max(CAST(?1 AS INTEGER), cleared_at + 1, runtime_switched_at + 1) END,
+    profile_gen = ?4,
+    cookie_sync_blob = ?5, cookie_synced_at = ?6,
+    updated_at = ?3
 WHERE profile_id = ?7 AND id = ?8 AND profile_gen = ?9
 `
 
 type UpdateBrowserProfileParams struct {
 	ClearTime      int64         `json:"clear_time"`
 	Runtime        string        `json:"runtime"`
+	UpdatedAt      int64         `json:"updated_at"`
 	ProfileGen     int64         `json:"profile_gen"`
 	CookieSyncBlob []byte        `json:"cookie_sync_blob"`
 	CookieSyncedAt sql.NullInt64 `json:"cookie_synced_at"`
-	UpdatedAt      int64         `json:"updated_at"`
 	ProfileID      string        `json:"profile_id"`
 	ID             string        `json:"id"`
 	ExpectedGen    int64         `json:"expected_gen"`
@@ -327,10 +369,10 @@ func (q *Queries) UpdateBrowserProfile(ctx context.Context, arg UpdateBrowserPro
 	result, err := q.db.ExecContext(ctx, updateBrowserProfile,
 		arg.ClearTime,
 		arg.Runtime,
+		arg.UpdatedAt,
 		arg.ProfileGen,
 		arg.CookieSyncBlob,
 		arg.CookieSyncedAt,
-		arg.UpdatedAt,
 		arg.ProfileID,
 		arg.ID,
 		arg.ExpectedGen,
@@ -343,27 +385,31 @@ func (q *Queries) UpdateBrowserProfile(ctx context.Context, arg UpdateBrowserPro
 
 const upsertBrowserVisit = `-- name: UpsertBrowserVisit :exec
 INSERT INTO browser_recent_urls (profile_id, browser_profile, url, title, visited_at)
-VALUES (?, ?, ?, ?, ?)
+SELECT p.profile_id, p.id, CAST(?1 AS TEXT), CAST(?2 AS TEXT), CAST(?3 AS INTEGER)
+FROM browser_profiles AS p
+WHERE p.profile_id = ?4 AND p.id = ?5 AND p.profile_gen = ?6
 ON CONFLICT (profile_id, url) DO UPDATE SET title = excluded.title,
   visited_at = excluded.visited_at, browser_profile = excluded.browser_profile
 WHERE excluded.visited_at >= browser_recent_urls.visited_at
 `
 
 type UpsertBrowserVisitParams struct {
-	ProfileID      string `json:"profile_id"`
-	BrowserProfile string `json:"browser_profile"`
 	Url            string `json:"url"`
 	Title          string `json:"title"`
 	VisitedAt      int64  `json:"visited_at"`
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	ProfileGen     int64  `json:"profile_gen"`
 }
 
 func (q *Queries) UpsertBrowserVisit(ctx context.Context, arg UpsertBrowserVisitParams) error {
 	_, err := q.db.ExecContext(ctx, upsertBrowserVisit,
-		arg.ProfileID,
-		arg.BrowserProfile,
 		arg.Url,
 		arg.Title,
 		arg.VisitedAt,
+		arg.ProfileID,
+		arg.BrowserProfile,
+		arg.ProfileGen,
 	)
 	return err
 }

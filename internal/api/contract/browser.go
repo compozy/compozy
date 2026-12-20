@@ -29,6 +29,7 @@ type BrowserLogsResult = browser.LogsResult
 type BrowserEvaluateRequest = browser.EvaluateRequest
 type BrowserEvaluateResult = browser.EvaluateResult
 type BrowserError struct {
+	ActiveRuntime          browser.RuntimeKind    `json:"active_runtime,omitempty"`
 	ClearResult            *BrowserClearedProfile `json:"clear_result,omitempty"`
 	Reason                 browser.CloseReason    `json:"reason,omitempty"`
 	Retryable              *bool                  `json:"retryable,omitempty"`

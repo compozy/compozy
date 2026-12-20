@@ -59,7 +59,7 @@ export interface BrowserWindowAppProps extends BrowserScope {
   onReveal?: () => Promise<void>;
   onOpenJournal: () => void;
   onOpenSettings: () => void;
-  onOpenSession: (sessionId: string) => void;
+  onOpenSession: (sessionId: string, owner?: string) => void;
   onOpenVault: () => void;
   sessions?: readonly BrowserSessionTarget[];
   targetSessionId?: string;

@@ -3,42 +3,47 @@ package globaldb
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"fmt"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-var ErrBrowserProfileConflict = errors.New("browser profile changed")
+var ErrBrowserProfileConflict = browserdata.ErrBrowserProfileConflict
 
 type BrowserCatalog struct{ DB *sql.DB }
-type BrowserProfile struct {
-	UpdatedAt, ClearedAt               int64
-	RequestedRuntime                   string
-	ProfileID, ID, Name, PartitionHash string
-	ProfileGen                         int64
-	CookieSyncBlob                     []byte
+type BrowserProfile = browserdata.BrowserProfile
+type BrowserVisit = browserdata.BrowserVisit
+type HeadlessPurge = browserdata.HeadlessPurge
+
+func catalogError(op string, err error) error {
+	if err != nil {
+		return fmt.Errorf("browser catalog: %s: %w", op, err)
+	}
+	return nil
 }
 
 func browserProfile(row sqlcgen.BrowserProfile) BrowserProfile {
 	return BrowserProfile{
-		ProfileID:        row.ProfileID,
-		ID:               row.ID,
-		Name:             row.Name,
-		PartitionHash:    row.PartitionHash,
-		UpdatedAt:        row.UpdatedAt,
-		ClearedAt:        row.ClearedAt,
-		RequestedRuntime: row.RequestedRuntime,
-		ProfileGen:       row.ProfileGen,
-		CookieSyncBlob:   row.CookieSyncBlob,
+		ProfileID:         row.ProfileID,
+		ID:                row.ID,
+		Name:              row.Name,
+		PartitionHash:     row.PartitionHash,
+		UpdatedAt:         row.UpdatedAt,
+		ClearedAt:         row.ClearedAt,
+		RuntimeSwitchedAt: row.RuntimeSwitchedAt,
+		RequestedRuntime:  row.RequestedRuntime,
+		ProfileGen:        row.ProfileGen,
+		CookieSyncBlob:    row.CookieSyncBlob,
 	}
 }
 
 func (d *BrowserCatalog) ListBrowserProfiles(ctx context.Context, profile string) ([]BrowserProfile, error) {
 	rows, err := sqlcgen.New(d.DB).ListBrowserProfiles(ctx, profile)
 	if err != nil {
-		return nil, err
+		return nil, catalogError("list profiles", err)
 	}
 	out := make([]BrowserProfile, len(rows))
 	for i, row := range rows {
@@ -49,14 +54,22 @@ func (d *BrowserCatalog) ListBrowserProfiles(ctx context.Context, profile string
 
 func (d *BrowserCatalog) GetBrowserProfile(ctx context.Context, profile, id string) (BrowserProfile, error) {
 	row, err := sqlcgen.New(d.DB).GetBrowserProfile(ctx, sqlcgen.GetBrowserProfileParams{ProfileID: profile, ID: id})
-	return browserProfile(row), err
+	return browserProfile(row), catalogError("get profile", err)
 }
 
 func (d *BrowserCatalog) InsertBrowserProfile(ctx context.Context, p BrowserProfile) error {
 	now := time.Now().UnixMilli()
-	return sqlcgen.New(d.DB).InsertBrowserProfile(ctx, sqlcgen.InsertBrowserProfileParams{
-		ProfileID: p.ProfileID, ID: p.ID, Name: p.Name, PartitionHash: p.PartitionHash, CreatedAt: now, UpdatedAt: now,
-	})
+	return catalogError(
+		"insert profile",
+		sqlcgen.New(d.DB).InsertBrowserProfile(ctx, sqlcgen.InsertBrowserProfileParams{
+			ProfileID:     p.ProfileID,
+			ID:            p.ID,
+			Name:          p.Name,
+			PartitionHash: p.PartitionHash,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}),
+	)
 }
 
 func requireBrowserProfileRow(n int64, err error) error {
@@ -77,10 +90,23 @@ func (d *BrowserCatalog) SaveBrowserCheckpoint(
 	runtime string,
 ) error {
 	now := time.Now().UnixMilli()
-	return requireBrowserProfileRow(sqlcgen.New(d.DB).UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{
-		ProfileID: profile, ID: id, ExpectedGen: expected, ProfileGen: generation, CookieSyncBlob: ciphertext,
-		CookieSyncedAt: sql.NullInt64{Int64: now, Valid: true}, UpdatedAt: now, Runtime: runtime, ClearTime: int64(0),
-	}))
+	return catalogError(
+		"save checkpoint",
+		requireBrowserProfileRow(sqlcgen.New(d.DB).UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{
+			ProfileID:      profile,
+			ID:             id,
+			ExpectedGen:    expected,
+			ProfileGen:     generation,
+			CookieSyncBlob: ciphertext,
+			CookieSyncedAt: sql.NullInt64{
+				Int64: now,
+				Valid: true,
+			},
+			UpdatedAt: now,
+			Runtime:   runtime,
+			ClearTime: int64(0),
+		})),
+	)
 }
 
 func (d *BrowserCatalog) ClearBrowserProfile(
@@ -89,69 +115,79 @@ func (d *BrowserCatalog) ClearBrowserProfile(
 	remove bool,
 	purge *DesktopPartitionPurge,
 ) error {
-	return store.ExecuteWrite(ctx, d.DB, func(ctx context.Context, tx *store.WriteTx) error {
-		q := sqlcgen.New(tx)
-		now := time.Now().UnixMilli()
-		if err := requireBrowserProfileRow(q.UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{
-			ProfileID:   p.ProfileID,
-			ID:          p.ID,
-			ExpectedGen: p.ProfileGen,
-			ProfileGen:  p.ProfileGen + 1,
-			UpdatedAt:   now,
-			ClearTime:   now,
-			Runtime:     "",
-		})); err != nil {
-			return err
-		}
-		if err := q.ClearBrowserVisits(
-			ctx,
-			sqlcgen.ClearBrowserVisitsParams{ProfileID: p.ProfileID, BrowserProfile: p.ID},
-		); err != nil {
-			return err
-		}
-		// This marker must survive deletion of the profile itself.
-		if err := q.EnqueueHeadlessPurge(
-			ctx,
-			sqlcgen.EnqueueHeadlessPurgeParams{ProfileID: p.ProfileID, ID: p.ID},
-		); err != nil {
-			return err
-		}
-		if purge != nil {
-			params, err := browserPurgeParams(*purge)
-			if err != nil {
+	return catalogError(
+		"clear profile",
+		store.ExecuteWrite(ctx, d.DB, func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			now := time.Now().UnixMilli()
+			if err := requireBrowserProfileRow(q.UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{
+				ProfileID:   p.ProfileID,
+				ID:          p.ID,
+				ExpectedGen: p.ProfileGen,
+				ProfileGen:  p.ProfileGen + 1,
+				UpdatedAt:   now,
+				ClearTime:   now,
+				Runtime:     "",
+			})); err != nil {
 				return err
 			}
-			if err := q.EnqueueDesktopPartitionPurge(ctx, params); err != nil {
+			if err := q.ClearBrowserVisits(
+				ctx,
+				sqlcgen.ClearBrowserVisitsParams{ProfileID: p.ProfileID, BrowserProfile: p.ID},
+			); err != nil {
 				return err
 			}
-		}
-		if remove {
-			return requireBrowserProfileRow(
-				q.DeleteBrowserProfile(ctx, sqlcgen.DeleteBrowserProfileParams{ProfileID: p.ProfileID, ID: p.ID}),
-			)
-		}
-		return nil
-	})
+			// This marker must survive deletion of the profile itself.
+			if err := q.EnqueueHeadlessPurge(
+				ctx,
+				sqlcgen.EnqueueHeadlessPurgeParams{ProfileID: p.ProfileID, ID: p.ID},
+			); err != nil {
+				return err
+			}
+			if purge != nil {
+				params, err := browserPurgeParams(*purge)
+				if err != nil {
+					return err
+				}
+				if err := q.EnqueueDesktopPartitionPurge(ctx, params); err != nil {
+					return err
+				}
+			}
+			if remove {
+				if err := q.RetireBrowserProfile(
+					ctx,
+					sqlcgen.RetireBrowserProfileParams{ProfileID: p.ProfileID, ID: p.ID},
+				); err != nil {
+					return err
+				}
+				return requireBrowserProfileRow(
+					q.DeleteBrowserProfile(ctx, sqlcgen.DeleteBrowserProfileParams{ProfileID: p.ProfileID, ID: p.ID}),
+				)
+			}
+			return nil
+		}),
+	)
 }
 
-type BrowserVisit struct {
-	URL, Title string
-	VisitedAt  int64
-}
-
-func (d *BrowserCatalog) RecordVisit(ctx context.Context, profile, slug string, v BrowserVisit) error {
-	return sqlcgen.New(d.DB).
-		UpsertBrowserVisit(ctx, sqlcgen.UpsertBrowserVisitParams{ProfileID: profile, BrowserProfile: slug, Url: v.URL, Title: v.Title, VisitedAt: v.VisitedAt})
+func (d *BrowserCatalog) RecordVisit(
+	ctx context.Context,
+	profile, slug string,
+	generation int64,
+	v BrowserVisit,
+) error {
+	return catalogError("save visit", sqlcgen.New(d.DB).
+		UpsertBrowserVisit(ctx, sqlcgen.UpsertBrowserVisitParams{ProfileID: profile, BrowserProfile: slug, ProfileGen: generation, Url: v.URL, Title: v.Title, VisitedAt: v.VisitedAt}),
+	)
 }
 
 func (d *BrowserCatalog) Visits(ctx context.Context, profile string) ([]BrowserVisit, error) {
 	rows, err := sqlcgen.New(d.DB).ListBrowserVisits(ctx, profile)
 	if err != nil {
-		return nil, err
+		return nil, catalogError("list visits", err)
 	}
 	out := make([]BrowserVisit, len(rows))
 	for i, row := range rows {
-		out[i] = BrowserVisit{row.Url, row.Title, row.VisitedAt}
+		out[i] = BrowserVisit{URL: row.Url, Title: row.Title, VisitedAt: row.VisitedAt}
 	}
 	return out, nil
 }
@@ -159,7 +195,7 @@ func (d *BrowserCatalog) Visits(ctx context.Context, profile string) ([]BrowserV
 func (d *BrowserCatalog) ResetDone(ctx context.Context, profile, storage string) (bool, error) {
 	done, err := sqlcgen.New(d.DB).
 		BrowserResetDone(ctx, sqlcgen.BrowserResetDoneParams{ProfileID: profile, StorageID: storage})
-	return done, err
+	return done, catalogError("read reset state", err)
 }
 
 // Commit the seed, purge queue and completion marker together. The source contains no cookie data.
@@ -169,53 +205,58 @@ func (d *BrowserCatalog) ResetLegacy(
 	profiles []BrowserProfile,
 	purges []DesktopPartitionPurge,
 ) error {
-	return store.ExecuteWrite(ctx, d.DB, func(ctx context.Context, tx *store.WriteTx) error {
-		q := sqlcgen.New(tx)
-		done, err := q.BrowserResetDone(ctx, sqlcgen.BrowserResetDoneParams{ProfileID: profile, StorageID: storage})
-		if err != nil || done {
-			return err
-		}
-		for _, p := range profiles {
-			if err := q.SeedBrowserProfile(ctx, sqlcgen.SeedBrowserProfileParams{
-				ProfileID:     profile,
-				ID:            p.ID,
-				Name:          p.Name,
-				PartitionHash: p.PartitionHash,
-				CreatedAt:     p.UpdatedAt,
-				UpdatedAt:     p.UpdatedAt,
-			}); err != nil {
+	return catalogError(
+		"reset legacy storage",
+		store.ExecuteWrite(ctx, d.DB, func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			done, err := q.BrowserResetDone(ctx, sqlcgen.BrowserResetDoneParams{ProfileID: profile, StorageID: storage})
+			if err != nil || done {
 				return err
 			}
-		}
-		for _, purge := range purges {
-			pending, err := q.HasPendingDesktopPartitionPurge(ctx, purge.Partition)
-			if err != nil {
-				return err
+			for _, p := range profiles {
+				if err := q.SeedBrowserProfile(ctx, sqlcgen.SeedBrowserProfileParams{
+					ProfileID:     profile,
+					ID:            p.ID,
+					Name:          p.Name,
+					PartitionHash: p.PartitionHash,
+					CreatedAt:     p.UpdatedAt,
+					UpdatedAt:     p.UpdatedAt,
+				}); err != nil {
+					return err
+				}
 			}
-			if pending {
-				continue
+			for _, purge := range purges {
+				pending, err := q.HasPendingDesktopPartitionPurge(ctx, purge.Partition)
+				if err != nil {
+					return err
+				}
+				if pending {
+					continue
+				}
+				params, err := browserPurgeParams(purge)
+				if err != nil {
+					return err
+				}
+				if err := q.EnqueueDesktopPartitionPurge(ctx, params); err != nil {
+					return err
+				}
 			}
-			params, err := browserPurgeParams(purge)
-			if err != nil {
-				return err
-			}
-			if err := q.EnqueueDesktopPartitionPurge(ctx, params); err != nil {
-				return err
-			}
-		}
-		return q.MarkBrowserReset(
-			ctx,
-			sqlcgen.MarkBrowserResetParams{ProfileID: profile, StorageID: storage, CompletedAt: time.Now().UnixMilli()},
-		)
-	})
+			return q.MarkBrowserReset(
+				ctx,
+				sqlcgen.MarkBrowserResetParams{
+					ProfileID:   profile,
+					StorageID:   storage,
+					CompletedAt: time.Now().UnixMilli(),
+				},
+			)
+		}),
+	)
 }
-
-type HeadlessPurge struct{ ProfileID, ID string }
 
 func (d *BrowserCatalog) PendingHeadlessPurges(ctx context.Context) ([]HeadlessPurge, error) {
 	rows, err := sqlcgen.New(d.DB).ListHeadlessPurges(ctx)
 	if err != nil {
-		return nil, err
+		return nil, catalogError("list Chromium purges", err)
 	}
 	out := make([]HeadlessPurge, len(rows))
 	for i, row := range rows {
@@ -225,9 +266,13 @@ func (d *BrowserCatalog) PendingHeadlessPurges(ctx context.Context) ([]HeadlessP
 }
 
 func (d *BrowserCatalog) HasHeadlessPurge(ctx context.Context, profile, id string) (bool, error) {
-	return sqlcgen.New(d.DB).HasHeadlessPurge(ctx, sqlcgen.HasHeadlessPurgeParams{ProfileID: profile, ID: id})
+	pending, err := sqlcgen.New(d.DB).HasHeadlessPurge(ctx, sqlcgen.HasHeadlessPurgeParams{ProfileID: profile, ID: id})
+	return pending, catalogError("read Chromium purge", err)
 }
 
 func (d *BrowserCatalog) FinishHeadlessPurge(ctx context.Context, profile, id string) error {
-	return sqlcgen.New(d.DB).FinishHeadlessPurge(ctx, sqlcgen.FinishHeadlessPurgeParams{ProfileID: profile, ID: id})
+	return catalogError(
+		"complete Chromium purge",
+		sqlcgen.New(d.DB).FinishHeadlessPurge(ctx, sqlcgen.FinishHeadlessPurgeParams{ProfileID: profile, ID: id}),
+	)
 }

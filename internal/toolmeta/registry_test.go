@@ -158,7 +158,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__browser_logs":            expectedNativeEntry("Reading", " ", false, "🌐", "auto"),
 		"compozy__browser_navigate":        expectedNativeEntry("Navigating", " ", false, "🌐", "auto"),
 		"compozy__browser_open":            expectedNativeEntry("Opening", " ", false, "🌐", "auto"),
-		"compozy__browser_profiles":        expectedNativeEntry("Listing", " ", false, "🌐", "auto"),
+		"compozy__browser_profiles":        expectedNativeEntry("Listing browser profiles", " ", true, "🌐", "auto"),
 		"compozy__browser_request_login":   expectedNativeEntry("Requesting", " ", false, "🌐", "auto"),
 		"compozy__browser_save_screenshot": expectedNativeEntry("Saving", " ", false, "🌐", "auto"),
 		"compozy__browser_snapshot":        expectedNativeEntry("Inspecting", " ", false, "🌐", "auto"),

@@ -54,13 +54,25 @@ describe("browserApi", () => {
       expect(browserKeys.tab({ ...scope, ...other }, "tab")).not.toEqual(key);
     }
   });
-  it("reports an unsupported remote route without a workspace fallback", async () => {
-    const request = respond({}, 404);
-    await expect(browserApi.profiles(scope)).rejects.toMatchObject({
-      status: 501,
-      code: "browser_scope_unavailable",
+  it.each([{}, { code: "route_not_remote" }])(
+    "reports an unsupported remote route without a workspace fallback for %o",
+    async body => {
+      const request = respond(body, 404);
+      await expect(browserApi.profiles(scope)).rejects.toMatchObject({
+        status: 501,
+        code: "browser_scope_unavailable",
+      });
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  );
+  it("preserves a typed remote resource failure on an aggregate route", async () => {
+    respond({ code: "browser_tab_not_found", message: "Tab closed." }, 404);
+    await expect(
+      browserApi.list({ ...scope, workspaceId: "global" }, { limit: 1 })
+    ).rejects.toMatchObject({
+      code: "browser_tab_not_found",
+      status: 404,
     });
-    expect(request).toHaveBeenCalledTimes(1);
   });
   it("shares the profile catalog and queries All Projects without a project pin", async () => {
     const all = { ...scope, workspaceId: "global" };

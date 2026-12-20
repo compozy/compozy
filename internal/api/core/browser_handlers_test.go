@@ -74,9 +74,15 @@ func TestBrowserHandlers(t *testing.T) {
 		} {
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
-			if deprecated := rec.Header().Get("Deprecation") == "true" &&
-				rec.Header().Get("Warning") != ""; deprecated != (i < 2) {
-				t.Fatalf("deprecation headers for %s: %v", tc.path, rec.Header())
+			deprecation := rec.Header().Get("Deprecation")
+			warning := rec.Header().Get("Warning")
+			if i < 2 {
+				want := "/api" + strings.TrimPrefix(tc.path, "/workspaces/ws")
+				if deprecation != "true" || !strings.Contains(warning, want+" ") {
+					t.Fatalf("deprecation headers for %s: %v", tc.path, rec.Header())
+				}
+			} else if deprecation != "" || warning != "" {
+				t.Fatalf("unexpected deprecation headers for %s: %v", tc.path, rec.Header())
 			}
 			var result browser.ProfileClearResult
 			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK ||

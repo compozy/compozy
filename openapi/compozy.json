@@ -5911,6 +5911,9 @@
       },
       "BrowserError": {
         "properties": {
+          "active_runtime": {
+            "type": "string"
+          },
           "clear_result": {
             "oneOf": [
               {

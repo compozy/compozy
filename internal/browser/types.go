@@ -42,7 +42,7 @@ type SessionWaker interface {
 	WakeSession(ctx context.Context, sessionID, messageID, message string) error
 }
 type ProcessSnapshotter interface {
-	DevServers(ctx context.Context, actor Actor) ([]DevServerInfo, error)
+	DevServers(ctx context.Context, profile string) ([]DevServerInfo, error)
 }
 type VaultReader interface {
 	ReadBrowserSecret(ctx context.Context, actor Actor, ref, origin string) ([]byte, error)

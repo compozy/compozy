@@ -867,24 +867,32 @@ type AutomationWatchEvent struct {
 }
 
 type BrowserProfile struct {
-	ProfileID        string        `json:"profile_id"`
-	ID               string        `json:"id"`
-	Name             string        `json:"name"`
-	Kind             string        `json:"kind"`
-	PartitionHash    string        `json:"partition_hash"`
-	ProfileGen       int64         `json:"profile_gen"`
-	CookieSyncBlob   []byte        `json:"cookie_sync_blob"`
-	CookieSyncedAt   sql.NullInt64 `json:"cookie_synced_at"`
-	RequestedRuntime string        `json:"requested_runtime"`
-	ClearedAt        int64         `json:"cleared_at"`
-	CreatedAt        int64         `json:"created_at"`
-	UpdatedAt        int64         `json:"updated_at"`
+	ProfileID         string        `json:"profile_id"`
+	ID                string        `json:"id"`
+	Name              string        `json:"name"`
+	Kind              string        `json:"kind"`
+	PartitionHash     string        `json:"partition_hash"`
+	ProfileGen        int64         `json:"profile_gen"`
+	CookieSyncBlob    []byte        `json:"cookie_sync_blob"`
+	CookieSyncedAt    sql.NullInt64 `json:"cookie_synced_at"`
+	RequestedRuntime  string        `json:"requested_runtime"`
+	RuntimeSwitchedAt int64         `json:"runtime_switched_at"`
+	ClearedAt         int64         `json:"cleared_at"`
+	CreatedAt         int64         `json:"created_at"`
+	UpdatedAt         int64         `json:"updated_at"`
 }
 
 type BrowserProfileReset struct {
 	ProfileID   string `json:"profile_id"`
 	StorageID   string `json:"storage_id"`
 	CompletedAt int64  `json:"completed_at"`
+}
+
+type BrowserProfileRetirement struct {
+	ProfileID      string `json:"profile_id"`
+	ID             string `json:"id"`
+	RetiredAt      int64  `json:"retired_at"`
+	LastGeneration int64  `json:"last_generation"`
 }
 
 type BrowserRecentUrl struct {

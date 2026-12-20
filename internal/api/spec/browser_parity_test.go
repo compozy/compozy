@@ -111,10 +111,13 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Run("Should restrict desktop relay to the local socket and match app permissions", func(t *testing.T) {
 		t.Parallel()
 		allowed := strings.Fields(
-			"Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles Servers Uploads Download Pdf JournalList JournalExport",
+			"Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles ProfilesForProfile Servers Uploads Download Pdf JournalList JournalExport",
 		)
 		denied := strings.Fields(
 			"Find JournalFacets RecentVisits Downloads DownloadDismiss " +
+				"ListAll ServersAll JournalListAll JournalFacetsAll RecentVisitsForProfile " +
+				"ProfileCreateForProfile ProfileDeleteForProfile ProfileClearForProfile ProfileClearPreviewForProfile " +
+				"CookieBatchForProfile ProfileImportForProfile VaultPoliciesForProfile VaultPutForProfile VaultDeleteForProfile " +
 				"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileClearPreview ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
 		)
 		seen := map[string]bool{}

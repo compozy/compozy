@@ -30,15 +30,15 @@ func TestBrowserHostAPI(t *testing.T) {
 			SourceUser,
 			&Manifest{Permissions: PermissionsConfig{Requires: []string{"browser/profiles/list"}}},
 		)
-		service := new(browserHostStub)
-		h := NewHostAPIHandler(
-			nil,
-			nil,
-			nil,
-			WithHostAPICapabilityChecker(checker),
-			WithHostAPIBrowser(func() HostAPIBrowser { return service }),
-		)
 		for _, raw := range []string{"{}", `{"workspace_id":"ws"}`} {
+			service := new(browserHostStub)
+			h := NewHostAPIHandler(
+				nil,
+				nil,
+				nil,
+				WithHostAPICapabilityChecker(checker),
+				WithHostAPIBrowser(func() HostAPIBrowser { return service }),
+			)
 			_, err := h.Handle(t.Context(), "fixture", "browser/profiles/list", json.RawMessage(raw))
 			if err != nil || service.actor.WorkspaceID != "" || service.operation != "profiles" {
 				t.Fatalf("profiles = %+v, %v", service, err)

@@ -16,7 +16,7 @@ import (
 
 type browserProcesses struct{ state *bootState }
 
-func (b browserProcesses) DevServers(ctx context.Context, a browser.Actor) ([]browser.DevServerInfo, error) {
+func (b browserProcesses) DevServers(ctx context.Context, profile string) ([]browser.DevServerInfo, error) {
 	if b.state.sessionProcesses == nil {
 		return nil, nil
 	}
@@ -27,24 +27,17 @@ func (b browserProcesses) DevServers(ctx context.Context, a browser.Actor) ([]br
 	var out []browser.DevServerInfo
 	for _, p := range snap.Processes {
 		o := p.Owner
-		if o.ProfileID != a.ProfileID ||
-			browser.WorkspaceStorageID(
-				o.ProfileID,
-				o.WorkspaceID,
-			) != browser.WorkspaceStorageID(
-				a.ProfileID,
-				a.WorkspaceID,
-			) ||
-			o.SessionID == "" {
+		if o.ProfileID != profile || o.SessionID == "" {
 			continue
 		}
 		for _, port := range p.Ports {
 			out = append(
 				out,
 				browser.DevServerInfo{
-					SessionID: o.SessionID,
-					URL:       "http://localhost:" + strconv.Itoa(port),
-					Label:     o.Name,
+					WorkspaceID: o.WorkspaceID,
+					SessionID:   o.SessionID,
+					URL:         "http://localhost:" + strconv.Itoa(port),
+					Label:       o.Name,
 				},
 			)
 		}

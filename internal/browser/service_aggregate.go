@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 )
@@ -49,16 +48,9 @@ func (m *Manager) aggregate(ctx context.Context, a Actor, op string, raw []byte)
 		if req.Limit < 1 || req.Limit > 100 || len(req.Cursor) > 2048 {
 			return nil, invalidAction()
 		}
-		rows := []DevServerInfo{}
-		for _, owner := range actors {
-			servers, err := m.ListDevServers(ctx, owner)
-			if err != nil {
-				continue
-			}
-			for _, server := range servers {
-				server.WorkspaceID = owner.WorkspaceID
-				rows = append(rows, server)
-			}
+		rows, err := listOwnerDevServers(ctx, actors, m.cfg.Processes)
+		if err != nil {
+			return nil, err
 		}
 		slices.SortFunc(rows, func(a, b DevServerInfo) int {
 			return cmp.Or(
@@ -128,7 +120,7 @@ func (m *Manager) aggregateTabs(ctx context.Context, owners []Actor, r ListReque
 	for _, owner := range owners {
 		page, err := m.List(ctx, owner, r)
 		if err != nil {
-			continue
+			return TabPage{}, err
 		}
 		out.Total += page.Total
 		out.PendingLogins += page.PendingLogins
@@ -181,10 +173,7 @@ func (m *Manager) aggregateJournal(
 	for _, a := range owners {
 		rows, err := m.ListJournal(ctx, a, r)
 		if err != nil {
-			if errors.Is(err, &Error{Code: ErrorCodeInvalidRequest}) {
-				return page, err
-			}
-			continue
+			return JournalPage{}, err
 		}
 		for _, row := range rows.Entries {
 			row.WorkspaceID = a.WorkspaceID
@@ -236,12 +225,12 @@ func (m *Manager) aggregateFacets(ctx context.Context, owners []Actor, r Journal
 		Actors:   []JournalFacet{},
 	}
 	for _, a := range owners {
-		if m.journalAccess(ctx, a, r.TabID) != nil {
-			continue
+		if err := m.journalAccess(ctx, a, r.TabID); err != nil {
+			return JournalFacets{}, err
 		}
 		rows, err := m.cfg.Journal.Facets(ctx, a, r)
 		if err != nil {
-			continue
+			return JournalFacets{}, err
 		}
 		out.Tabs = combineBrowserFacets(out.Tabs, rows.Tabs)
 		out.Sessions = combineBrowserFacets(out.Sessions, rows.Sessions)

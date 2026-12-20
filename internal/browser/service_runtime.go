@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/importer"
-	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
@@ -55,10 +54,11 @@ type DesktopRuntime interface {
 }
 
 type RuntimeConfig struct {
+	CleanupTimeout time.Duration
 	// Keep tabs whose legacy profile metadata must be retried at the next boot.
 	ResetPending     func(profile, storage string) bool
 	AuthorizeProfile func(context.Context, Actor) error
-	Catalog          *globaldb.BrowserCatalog
+	Catalog          ProfileCatalog
 	WorkspaceIDs     func(context.Context) ([]string, error)
 	Policy           DesktopPolicy
 	Remote           func(context.Context) bool
@@ -85,6 +85,9 @@ type runtimeState struct {
 
 func (cfg *ServiceConfig) initRuntime() {
 	r := &cfg.Runtime
+	if r.CleanupTimeout <= 0 {
+		r.CleanupTimeout = 30 * time.Second
+	}
 	db := runtimeProfiles{catalog: r.Catalog}
 	r.state = &runtimeState{
 		profiles: ProfileManager{Profiles: db, Purges: r.Purges},
@@ -260,7 +263,7 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if err := s.profiles.clear(ctx, a, id, remove); err != nil {
 		return err
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.cfg.Runtime.CleanupTimeout)
 	defer cancel()
 	liveErr := m.closeMatching(cleanup, func(t *liveTab) bool {
 		return t.owner.ProfileID == a.ProfileID && t.profile.BrowserProfile == id

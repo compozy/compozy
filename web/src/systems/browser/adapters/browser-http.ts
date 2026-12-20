@@ -77,7 +77,14 @@ export function browserStreamUrl(scope: BrowserScope, tabId: string, ticket: str
 async function failure(response: Response) {
   const data = await response.json().catch(() => null);
   const error = data?.error ?? data;
-  const message = typeof error === "string" ? error : error?.message;
+  const active = error?.active_runtime;
+  const message =
+    error?.code === "browser_profile_runtime_conflict" &&
+    (active === "desktop" || active === "headless")
+      ? m.browser_active_profile_runtime({ runtime: active }, { locale: getLocale() })
+      : typeof error === "string"
+        ? error
+        : error?.message;
   return new BrowserApiError(
     typeof message === "string"
       ? message
@@ -113,7 +120,11 @@ async function request(
       path === "/api/browser-journal/recent-visits")
   ) {
     const error = await failure(response);
-    if (error.code === "browser_failed" || response.status === 501) {
+    if (
+      error.code === "browser_failed" ||
+      (response.status === 404 && error.code === "route_not_remote") ||
+      response.status === 501
+    ) {
       throw new BrowserApiError(
         m.browser_update_remote_profile_scope({}, { locale: getLocale() }),
         501,

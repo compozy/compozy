@@ -5,10 +5,32 @@ import (
 	"errors"
 	"math"
 
-	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/browser/browserdata"
 )
 
-type runtimeProfiles struct{ catalog *globaldb.BrowserCatalog }
+// ProfileCatalog stores shared state independently of workspace tab databases.
+type ProfileCatalog interface {
+	ListBrowserProfiles(context.Context, string) ([]browserdata.BrowserProfile, error)
+	GetBrowserProfile(context.Context, string, string) (browserdata.BrowserProfile, error)
+	InsertBrowserProfile(context.Context, browserdata.BrowserProfile) error
+	SaveBrowserCheckpoint(context.Context, string, string, int64, int64, []byte, string) error
+	ClearBrowserProfile(context.Context, browserdata.BrowserProfile, bool, *browserdata.DesktopPartitionPurge) error
+	RecordVisit(context.Context, string, string, int64, browserdata.BrowserVisit) error
+	Visits(context.Context, string) ([]browserdata.BrowserVisit, error)
+	ResetDone(context.Context, string, string) (bool, error)
+	ResetLegacy(
+		context.Context,
+		string,
+		string,
+		[]browserdata.BrowserProfile,
+		[]browserdata.DesktopPartitionPurge,
+	) error
+	PendingHeadlessPurges(context.Context) ([]browserdata.HeadlessPurge, error)
+	HasHeadlessPurge(context.Context, string, string) (bool, error)
+	FinishHeadlessPurge(context.Context, string, string) error
+}
+
+type runtimeProfiles struct{ catalog ProfileCatalog }
 
 var _ ProfileRepository = runtimeProfiles{}
 var _ CookieCheckpointStore = runtimeProfiles{}
@@ -28,22 +50,23 @@ func (r runtimeProfiles) Profiles(ctx context.Context, profile string) ([]Profil
 			return nil, denied()
 		}
 		p.Generation = uint64(row.ProfileGen)
+		p.lastDecision = max(row.ClearedAt, row.RuntimeSwitchedAt)
 		out = append(out, p)
 	}
 	return out, nil
 }
 
 func (r runtimeProfiles) InsertProfile(ctx context.Context, p ProfileRecord) error {
-	return r.catalog.InsertBrowserProfile(ctx, globaldb.BrowserProfile{
+	return r.catalog.InsertBrowserProfile(ctx, browserdata.BrowserProfile{
 		ProfileID: p.ProfileID, ID: p.BrowserProfile, Name: p.Name, PartitionHash: p.PartitionHash,
 	})
 }
-func (r runtimeProfiles) checkpoint(ctx context.Context, key ProcessKey) (globaldb.BrowserProfile, error) {
+func (r runtimeProfiles) checkpoint(ctx context.Context, key ProcessKey) (browserdata.BrowserProfile, error) {
 	return r.catalog.GetBrowserProfile(ctx, key.ProfileID, key.BrowserProfile)
 }
 func (r runtimeProfiles) SaveCheckpoint(ctx context.Context, expected uint64, c CookieCheckpoint) error {
 	if expected > math.MaxInt64 || c.Generation > math.MaxInt64 {
-		return runtimeProfileError(globaldb.ErrBrowserProfileConflict)
+		return runtimeProfileError(browserdata.ErrBrowserProfileConflict)
 	}
 	return runtimeProfileError(
 		r.catalog.SaveBrowserCheckpoint(
@@ -58,7 +81,7 @@ func (r runtimeProfiles) SaveCheckpoint(ctx context.Context, expected uint64, c 
 	)
 }
 func runtimeProfileError(err error) error {
-	if errors.Is(err, globaldb.ErrBrowserProfileConflict) {
+	if errors.Is(err, browserdata.ErrBrowserProfileConflict) {
 		return &Error{
 			Code:    ErrorCodeProfileRuntimeConflict,
 			Message: "The browser profile changed. Select the profile again.",
@@ -75,11 +98,11 @@ func (r runtimeProfiles) ClearBrowserProfile(
 	purge *PartitionPurge,
 ) error {
 	if p.Generation >= math.MaxInt64 {
-		return runtimeProfileError(globaldb.ErrBrowserProfileConflict)
+		return runtimeProfileError(browserdata.ErrBrowserProfileConflict)
 	}
-	return runtimeProfileError(r.catalog.ClearBrowserProfile(ctx, globaldb.BrowserProfile{
+	return runtimeProfileError(r.catalog.ClearBrowserProfile(ctx, browserdata.BrowserProfile{
 		ProfileID: p.ProfileID, ID: p.BrowserProfile, ProfileGen: int64(p.Generation),
-	}, remove, (*globaldb.DesktopPartitionPurge)(purge)))
+	}, remove, (*browserdata.DesktopPartitionPurge)(purge)))
 }
 
 // Only the first page may restore the profile checkpoint.

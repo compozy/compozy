@@ -9,8 +9,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
-	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
 // ResetLegacyProfiles retires only the old storage identities. Remove in v0.8.15.
@@ -21,9 +22,9 @@ func (cfg ServiceConfig) ResetLegacyProfiles(ctx context.Context, profile, stora
 		return err
 	}
 	a := Actor{ProfileID: profile}
-	seed := func(id, name string, updated int64) globaldb.BrowserProfile {
+	seed := func(id, name string, updated int64) browserdata.BrowserProfile {
 		p := newProfile(a, id, name)
-		return globaldb.BrowserProfile{
+		return browserdata.BrowserProfile{
 			ProfileID:     profile,
 			ID:            id,
 			Name:          name,
@@ -31,28 +32,31 @@ func (cfg ServiceConfig) ResetLegacyProfiles(ctx context.Context, profile, stora
 			UpdatedAt:     updated,
 		}
 	}
-	profiles := []globaldb.BrowserProfile{seed(profileDefault, "Default", 0)}
-	var purges []globaldb.DesktopPartitionPurge
+	profiles := []browserdata.BrowserProfile{seed(profileDefault, "Default", 0)}
+	var purges []browserdata.DesktopPartitionPurge
 	if storage != "" {
 		db, err := cfg.Database(ctx, storage)
 		if err != nil {
 			return err
 		}
-		rows, err := db.RetireBrowserData(ctx, profile)
+		rows, err := db.RetireBrowserData(ctx, profile, func(row workspacedb.LegacyBrowserProfile) error {
+			if _, err := ValidateProfile("", row.ID, false); err != nil || row.ID == "" || row.ID == profileIncognito {
+				return invalidAction()
+			}
+			legacy := sha256.Sum256([]byte(profile + "\x00" + storage + "\x00" + row.ID))
+			if row.PartitionHash != hex.EncodeToString(legacy[:10]) ||
+				row.PartitionHash == newProfile(a, row.ID, row.Name).PartitionHash {
+				return invalidAction()
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
 		for _, row := range rows {
-			if _, err := ValidateProfile("", row.ID, false); err != nil || row.ID == "" || row.ID == profileIncognito {
-				return invalidAction()
-			}
 			record := seed(row.ID, row.Name, row.UpdatedAt)
-			legacy := sha256.Sum256([]byte(profile + "\x00" + storage + "\x00" + row.ID))
-			if row.PartitionHash != hex.EncodeToString(legacy[:10]) || row.PartitionHash == record.PartitionHash {
-				return invalidAction()
-			}
 			profiles = append(profiles, record)
-			purges = append(purges, globaldb.DesktopPartitionPurge{
+			purges = append(purges, browserdata.DesktopPartitionPurge{
 				ID:          rand.Text(),
 				ProfileID:   profile,
 				WorkspaceID: storage,

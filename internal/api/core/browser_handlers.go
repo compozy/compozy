@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -124,6 +125,32 @@ func (h *BaseHandlers) browserArtifact(c *gin.Context, actor browser.Actor) {
 	c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, nil)
 }
 
+func browserProfileReplacement(c *gin.Context, op string) string {
+	if strings.HasPrefix(op, "vault-") {
+		return "/api/browser-vault-policies"
+	}
+	if op == "recent-visits" {
+		return "/api/browser-journal/recent-visits"
+	}
+	path := "/api/browser-profiles"
+	if id := c.Param("id"); id != "" {
+		path += "/" + url.PathEscape(id)
+	}
+	switch op {
+	case "profile-clear":
+		if c.Request.Method == http.MethodGet {
+			return path + "/clear-preview"
+		}
+		return path + "/clear"
+	case "profile-import":
+		return path + "/cookies/import"
+	case "cookie-batch":
+		return path + "/cookies/import-batch"
+	default:
+		return path
+	}
+}
+
 func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if h.Browser == nil {
@@ -136,13 +163,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		if c.Param("workspace_id") != "" && browser.ProfileOperation(op) {
 			// Remove the workspace aliases in v0.8.15.
-			replacement := "/api/browser-profiles"
-			if strings.HasPrefix(op, "vault-") {
-				replacement = "/api/browser-vault-policies"
-			}
-			if op == "recent-visits" {
-				replacement = "/api/browser-journal/recent-visits"
-			}
+			replacement := browserProfileReplacement(c, op)
 			c.Header("Deprecation", "true")
 			c.Header("Warning", `299 CompozyOS "Use `+replacement+` without a workspace before v0.8.15."`)
 		}

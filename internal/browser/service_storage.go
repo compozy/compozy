@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -51,6 +51,7 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, reason tabSave) error
 	}
 	row := workspacedb.BrowserTab{
 		ID:                    t.id,
+		CreatedAt:             t.createdAfter + 1,
 		ProfileID:             t.owner.ProfileID,
 		BrowserProfile:        info.BrowserProfile,
 		CreatorKind:           string(t.owner.Kind),
@@ -86,12 +87,18 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, reason tabSave) error
 	if catalog != nil && reason != saveDisplay && !failed && !info.VaultTainted && info.Control.LoginReqID == "" {
 		url := journalLocation(info.URL, t.values)
 		if url != "" && url != blankURL {
-			visit := globaldb.BrowserVisit{
+			visit := browserdata.BrowserVisit{
 				URL:       url,
 				Title:     capChars(t.values.Scrub(info.Title), 160),
 				VisitedAt: visited,
 			}
-			if err := catalog.RecordVisit(ctx, row.ProfileID, row.BrowserProfile, visit); err != nil {
+			if err := catalog.RecordVisit(
+				ctx,
+				row.ProfileID,
+				row.BrowserProfile,
+				t.profileGeneration,
+				visit,
+			); err != nil {
 				slog.WarnContext(ctx, "Cannot save the recent browser visit.", "profile_id", row.ProfileID)
 			}
 		}
@@ -184,13 +191,14 @@ func (m *Manager) reconcileTab(
 			}
 			return m.discardRetiredTab(ctx, a, r.ID)
 		}
-		if err == nil && profile.ClearedAt > 0 && r.UpdatedAt <= profile.ClearedAt {
+		if err == nil && profile.ClearedAt > 0 && r.CreatedAt <= profile.ClearedAt {
 			return m.discardRetiredTab(ctx, a, r.ID)
 		}
 		if err != nil {
 			return err
 		}
-		if profile.RequestedRuntime != "" && r.RequestedRuntime != profile.RequestedRuntime {
+		if profile.RequestedRuntime != "" && r.CreatedAt <= profile.RuntimeSwitchedAt &&
+			r.RequestedRuntime != profile.RequestedRuntime {
 			r.RequestedRuntime = profile.RequestedRuntime
 			if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime); err != nil {
 				return err

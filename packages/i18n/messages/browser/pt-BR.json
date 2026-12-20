@@ -213,6 +213,7 @@
     "browser_start_a_new_annotation": "Inicie uma nova anotação.",
     "browser_start_session_with_annotation": "Iniciar sessão com anotação",
     "browser_stop": "Parar",
+    "browser_active_profile_runtime": "O perfil do navegador usa o runtime {runtime}. Troque o runtime do perfil inteiro ou selecione outro perfil.",
     "browser_switch_runtime": "Trocar runtime",
     "browser_switch_runtime_for_this_profile": "Trocar o runtime deste perfil?",
     "browser_switch_to_desktop": "Mudar para desktop",

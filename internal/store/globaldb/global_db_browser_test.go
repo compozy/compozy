@@ -7,6 +7,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/store"
@@ -290,46 +291,63 @@ func TestGlobalDBBrowserMigration(t *testing.T) {
 
 func TestBrowserCatalog(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	catalog := BrowserCatalog{DB: openTestGlobalDB(t).DB()}
-	p := BrowserProfile{ProfileID: "p", ID: "qa", Name: "QA", PartitionHash: "fixture", ProfileGen: 1}
-	if err := catalog.InsertBrowserProfile(ctx, p); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := catalog.DB.ExecContext(ctx, "UPDATE browser_profiles SET profile_id='q'"); err == nil {
-		t.Fatal("changed profile owner")
-	}
-	for i := range 34 {
-		v := BrowserVisit{URL: fmt.Sprintf("https://example.test/%d", i), Title: "visit", VisitedAt: int64(i)}
-		if err := catalog.RecordVisit(ctx, "p", "qa", v); err != nil {
+	t.Run("Should preserve profile ownership and discard stale visits across a clear", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		catalog := BrowserCatalog{DB: openTestGlobalDB(t).DB()}
+		p := BrowserProfile{ProfileID: "p", ID: "qa", Name: "QA", PartitionHash: "fixture", ProfileGen: 1}
+		if err := catalog.InsertBrowserProfile(ctx, p); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := catalog.RecordVisit(ctx, "p", "qa", BrowserVisit{"https://example.test/33", "older", 1}); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := catalog.Visits(ctx, "p")
-	if err != nil || len(rows) != 32 || rows[0].Title != "visit" || rows[31].VisitedAt != 2 {
-		t.Fatalf("visits=%v err=%v", rows, err)
-	}
-	if err := catalog.SaveBrowserCheckpoint(ctx, "p", "qa", 1, 2, []byte("sealed"), "desktop"); err != nil {
-		t.Fatal(err)
-	}
-	if err := catalog.ClearBrowserProfile(ctx, p, false, nil); !errors.Is(err, ErrBrowserProfileConflict) {
-		t.Fatalf("stale clear = %v", err)
-	}
-	if pending, err := catalog.HasHeadlessPurge(ctx, p.ProfileID, p.ID); err != nil || pending {
-		t.Fatalf("stale clear scheduled cleanup = %t, error = %v", pending, err)
-	}
-	p.ProfileGen = 2
-	if err := catalog.ClearBrowserProfile(ctx, p, false, nil); err != nil {
-		t.Fatal(err)
-	}
-	got, err := catalog.GetBrowserProfile(ctx, "p", "qa")
-	if err != nil || got.ProfileGen != 3 || len(got.CookieSyncBlob) > 0 || got.RequestedRuntime != "" {
-		t.Fatalf("clear=%+v err=%v", got, err)
-	}
-	if rows, err = catalog.Visits(ctx, "p"); err != nil || len(rows) != 0 {
-		t.Fatalf("visits after clear=%v err=%v", rows, err)
-	}
+		if _, err := catalog.DB.ExecContext(
+			ctx,
+			"UPDATE browser_profiles SET profile_id='q'",
+		); err == nil ||
+			!strings.Contains(err.Error(), "profile_owner_immutable") {
+			t.Fatal("changed profile owner")
+		}
+		for i := range 34 {
+			v := BrowserVisit{URL: fmt.Sprintf("https://example.test/%d", i), Title: "visit", VisitedAt: int64(i)}
+			if err := catalog.RecordVisit(ctx, "p", "qa", 1, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := catalog.RecordVisit(
+			ctx,
+			"p",
+			"qa",
+			1,
+			BrowserVisit{URL: "https://example.test/33", Title: "older", VisitedAt: 1},
+		); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := catalog.Visits(ctx, "p")
+		if err != nil || len(rows) != 32 || rows[0].Title != "visit" || rows[31].VisitedAt != 2 {
+			t.Fatalf("visits=%v err=%v", rows, err)
+		}
+		if err := catalog.SaveBrowserCheckpoint(ctx, "p", "qa", 1, 2, []byte("sealed"), "desktop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.ClearBrowserProfile(ctx, p, false, nil); !errors.Is(err, ErrBrowserProfileConflict) {
+			t.Fatalf("stale clear = %v", err)
+		}
+		if pending, err := catalog.HasHeadlessPurge(ctx, p.ProfileID, p.ID); err != nil || pending {
+			t.Fatalf("stale clear scheduled cleanup = %t, error = %v", pending, err)
+		}
+		p.ProfileGen = 2
+		if err := catalog.ClearBrowserProfile(ctx, p, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		got, err := catalog.GetBrowserProfile(ctx, "p", "qa")
+		if err != nil || got.ProfileGen != 3 || len(got.CookieSyncBlob) > 0 || got.RequestedRuntime != "" {
+			t.Fatalf("clear=%+v err=%v", got, err)
+		}
+		late := BrowserVisit{URL: "https://late.test", Title: "stale", VisitedAt: 35}
+		if err := catalog.RecordVisit(ctx, "p", "qa", 2, late); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err = catalog.Visits(ctx, "p"); err != nil || len(rows) != 0 {
+			t.Fatalf("visits after clear=%v err=%v", rows, err)
+		}
+	})
 }

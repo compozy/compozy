@@ -213,6 +213,7 @@
     "browser_start_a_new_annotation": "Start a new annotation.",
     "browser_start_session_with_annotation": "Start session with annotation",
     "browser_stop": "Stop",
+    "browser_active_profile_runtime": "The browser profile uses {runtime}. Switch the entire profile or select another profile.",
     "browser_switch_runtime": "Switch runtime",
     "browser_switch_runtime_for_this_profile": "Switch runtime for this profile?",
     "browser_switch_to_desktop": "Switch to desktop",

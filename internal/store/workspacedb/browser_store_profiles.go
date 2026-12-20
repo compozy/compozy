@@ -14,16 +14,14 @@ type LegacyBrowserProfile struct {
 	UpdatedAt, ProfileGen   int64
 }
 
-func (d *DB) RetireBrowserData(ctx context.Context, profile string) ([]LegacyBrowserProfile, error) {
+func (d *DB) RetireBrowserData(
+	ctx context.Context,
+	profile string,
+	validate func(LegacyBrowserProfile) error,
+) ([]LegacyBrowserProfile, error) {
 	var out []LegacyBrowserProfile
 	err := store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
-		if err := q.RetireBrowserCheckpoints(ctx, profile); err != nil {
-			return err
-		}
-		if err := q.RetireBrowserVisits(ctx, profile); err != nil {
-			return err
-		}
 		rows, err := q.ListBrowserProfiles(ctx, profile)
 		if err != nil {
 			return err
@@ -31,8 +29,14 @@ func (d *DB) RetireBrowserData(ctx context.Context, profile string) ([]LegacyBro
 		out = make([]LegacyBrowserProfile, len(rows))
 		for i, row := range rows {
 			out[i] = LegacyBrowserProfile{row.ID, row.Name, row.PartitionHash, row.UpdatedAt, row.ProfileGen}
+			if err := validate(out[i]); err != nil {
+				return err
+			}
 		}
-		return nil
+		if err := q.RetireBrowserCheckpoints(ctx, profile); err != nil {
+			return err
+		}
+		return q.RetireBrowserVisits(ctx, profile)
 	})
 	return out, err
 }

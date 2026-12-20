@@ -370,6 +370,20 @@ describe("Browser window", () => {
     ]);
   });
 
+  it("opens a global Journal session in the owner project without pinning Journal", () => {
+    harness.allProjects = true;
+    const props = mount("/browser/journal");
+    props.onOpenSession("s2", "ws_b");
+    expect(harness.jump).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws_b", sessionId: "s2" })
+    );
+    props.onOpenSession("s3", "@user");
+    expect(harness.jump).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: "", sessionId: "s3" })
+    );
+    expect(props.workspaceId).toBe("global");
+  });
+
   it("offers the project picker before starting a browser without a workspace", async () => {
     const user = userEvent.setup();
     harness.hasProject = false;
@@ -670,6 +684,22 @@ function closeSetup(windows: OsWindow[]) {
 }
 
 describe("Browser window close guard", () => {
+  it("offers to close only the unbound window when owner discovery fails", async () => {
+    const win = browserView("first");
+    const windows = [{ ...win, route: { ...win.route, search: {} } }];
+    const { get, close, guard, closeViewOnly } = closeSetup(windows);
+    vi.spyOn(browserApi, "list").mockRejectedValueOnce(
+      new BrowserApiError("Unavailable", 500, "browser_failed")
+    );
+    const notice = vi.spyOn(toast, "error");
+    await expect(guard(windows, () => true)).resolves.toBe(false);
+    const action = notice.mock.calls[0]?.[1]?.action;
+    expect(action?.label).toBe("Close window only");
+    action?.onClick();
+    expect(closeViewOnly).toHaveBeenCalledExactlyOnceWith("first");
+    expect(get).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
   it.each(["switching", "attaching"] as const)(
     "retains the last window while the page is %s and closes it after a retry",
     async state => {

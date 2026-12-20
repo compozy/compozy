@@ -49,6 +49,7 @@ type ProfileRecord struct {
 	ProcessKey
 	Name, PartitionHash string
 	Generation          uint64
+	lastDecision        int64
 }
 
 func (p ProfileRecord) Partition() string {

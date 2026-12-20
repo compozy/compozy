@@ -180,12 +180,14 @@ function PendingSignIns(props: StartProps) {
                   )}
                 </ListingRow.Description>
               </ListingRow.Main>
-              {tab.project && <Pill size="xs">{tab.project}</Pill>}
-              <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
-                {props.readOnly
-                  ? m.browser_view({}, { locale })
-                  : m.browser_sign_in({}, { locale })}
-              </Button>
+              <ListingRow.Trail className="flex items-center gap-2">
+                {tab.project && <Pill size="xs">{tab.project}</Pill>}
+                <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
+                  {props.readOnly
+                    ? m.browser_view({}, { locale })
+                    : m.browser_sign_in({}, { locale })}
+                </Button>
+              </ListingRow.Trail>
             </ListingRow>
           ))}
         </ListGroup>
