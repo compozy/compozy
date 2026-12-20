@@ -1450,7 +1450,7 @@ func TestLoadSessionDeriveConfig(t *testing.T) {
 func TestSessionSpawnConfig(t *testing.T) {
 	t.Run("Should default and validate the per-session child cap", func(t *testing.T) {
 		cfg := DefaultWithHome(HomePaths{}).Session.Spawn
-		if cfg.MaxChildren != DefaultSessionSpawnMaxChildren || cfg.MaxChildren != 5 {
+		if cfg.MaxChildren != 5 {
 			t.Fatalf("default Session.Spawn = %#v, want max_children 5", cfg)
 		}
 		if err := cfg.Validate(); err != nil {
