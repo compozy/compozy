@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import type { EnqueueObject } from "@xstate/store";
 
@@ -18,8 +18,7 @@ type SessionPageControlsEnqueue = EnqueueObject<
 export function enqueueBusyInput(
   execute: () => Promise<SessionPromptSendResult>,
   enqueue: SessionPageControlsEnqueue,
-  requestId: number,
-  locale: Locale = getLocale()
+  requestId: number
 ) {
   enqueue.effect(async ({ trigger }) => {
     try {
@@ -28,7 +27,7 @@ export function enqueueBusyInput(
     } catch (error) {
       trigger.busyInputFailed({
         requestId,
-        error: normalizeError(error, m.web_core_busy_input_failed({}, { locale })),
+        error: normalizeError(error, m.web_core_busy_input_failed({}, { locale: getLocale() })),
       });
     }
   });
@@ -38,8 +37,7 @@ export function enqueueStop(
   execute: () => Promise<unknown>,
   enqueue: SessionPageControlsEnqueue,
   requestId: number,
-  failureMessage: string | null,
-  locale: Locale = getLocale()
+  failureMessage: string | null
 ) {
   enqueue.effect(async ({ trigger }) => {
     try {
@@ -47,7 +45,10 @@ export function enqueueStop(
       trigger.stopSucceeded({ requestId, result });
     } catch (error) {
       trigger.stopFailed({
-        error: normalizeError(error, m.web_core_failed_to_stop_session({}, { locale })),
+        error: normalizeError(
+          error,
+          m.web_core_failed_to_stop_session({}, { locale: getLocale() })
+        ),
         failureMessage,
         requestId,
       });

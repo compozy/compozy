@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { createStoreLogic } from "@xstate/store";
 
@@ -165,7 +165,7 @@ type SessionPageControlsEmittedPayloadMap = {
   busyInputSettled: SessionBusyInputSettlement;
 };
 
-export function createSessionPageControlsLogic(locale: Locale = getLocale()) {
+export function createSessionPageControlsLogic() {
   return createStoreLogic<
     SessionPageControlsState,
     SessionPageControlsEventPayloadMap,
@@ -205,7 +205,7 @@ export function createSessionPageControlsLogic(locale: Locale = getLocale()) {
         }
         const requestId = context.nextRequestId + 1;
         enqueue.emit.busyInputAccepted({ requestId });
-        enqueueBusyInput(event.execute, enqueue, requestId, locale);
+        enqueueBusyInput(event.execute, enqueue, requestId);
         return {
           ...context,
           busyInput: {
@@ -266,7 +266,10 @@ export function createSessionPageControlsLogic(locale: Locale = getLocale()) {
           notifyUser({
             message:
               event.failureMessage ??
-              describeActionError(event.error, m.web_core_failed_to_stop_session({}, { locale })),
+              describeActionError(
+                event.error,
+                m.web_core_failed_to_stop_session({}, { locale: getLocale() })
+              ),
             tone: "error",
           })
         );
@@ -280,7 +283,7 @@ export function createSessionPageControlsLogic(locale: Locale = getLocale()) {
         // explicit retry passes this same guard as a fresh request.
         if (context.stop.phase !== "idle") return;
         const requestId = context.stop.requestId + 1;
-        enqueueStop(event.execute, enqueue, requestId, event.failureMessage, locale);
+        enqueueStop(event.execute, enqueue, requestId, event.failureMessage);
         return {
           ...context,
           stop: {

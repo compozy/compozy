@@ -34,6 +34,7 @@ export function productContextMenu(
   settingsChanged: (settings: SpellcheckSettings) => void,
   platform: NodeJS.Platform
 ): MenuItemConstructorOptions[] {
+  const locale = getLocale();
   const items: MenuItemConstructorOptions[] = [];
   const session = contents.session;
   const changed = () =>
@@ -47,12 +48,12 @@ export function productContextMenu(
     }
     if (params.dictionarySuggestions.length === 0) {
       items.push({
-        label: m.desktop_menu_no_suggestions({}, { locale: getLocale() }),
+        label: m.desktop_menu_no_suggestions({}, { locale }),
         enabled: false,
       });
     }
     items.push({
-      label: m.desktop_menu_add_word({}, { locale: getLocale() }),
+      label: m.desktop_menu_add_word({}, { locale }),
       click: () => {
         session.addWordToSpellCheckerDictionary(params.misspelledWord);
       },
@@ -63,47 +64,47 @@ export function productContextMenu(
     items.push(
       {
         role: "undo",
-        label: m.desktop_menu_undo({}, { locale: getLocale() }),
+        label: m.desktop_menu_undo({}, { locale }),
         enabled: params.editFlags.canUndo,
       },
       {
         role: "redo",
-        label: m.desktop_menu_redo({}, { locale: getLocale() }),
+        label: m.desktop_menu_redo({}, { locale }),
         enabled: params.editFlags.canRedo,
       },
       { type: "separator" },
       {
         role: "cut",
-        label: m.desktop_menu_cut({}, { locale: getLocale() }),
+        label: m.desktop_menu_cut({}, { locale }),
         enabled: params.editFlags.canCut,
       },
       {
         role: "copy",
-        label: m.desktop_menu_copy({}, { locale: getLocale() }),
+        label: m.desktop_menu_copy({}, { locale }),
         enabled: params.editFlags.canCopy,
       },
       {
         role: "paste",
-        label: m.desktop_menu_paste({}, { locale: getLocale() }),
+        label: m.desktop_menu_paste({}, { locale }),
         enabled: params.editFlags.canPaste,
       },
       {
         role: "selectAll",
-        label: m.desktop_menu_select_all({}, { locale: getLocale() }),
+        label: m.desktop_menu_select_all({}, { locale }),
         enabled: params.editFlags.canSelectAll,
       }
     );
   } else if (params.selectionText) {
     items.push({
       role: "copy",
-      label: m.desktop_menu_copy({}, { locale: getLocale() }),
+      label: m.desktop_menu_copy({}, { locale }),
       enabled: params.editFlags.canCopy,
     });
   }
   if (params.linkURL) {
     if (items.length) items.push({ type: "separator" });
     items.push({
-      label: m.desktop_menu_copy_link({}, { locale: getLocale() }),
+      label: m.desktop_menu_copy_link({}, { locale }),
       click: () => copyLink(params.linkURL),
     });
   }
@@ -114,7 +115,7 @@ export function productContextMenu(
     const selected = languages.length ? languages : ["en-US"];
     const spelling: MenuItemConstructorOptions[] = [
       {
-        label: m.desktop_menu_check_spelling({}, { locale: getLocale() }),
+        label: m.desktop_menu_check_spelling({}, { locale }),
         type: "checkbox",
         checked: enabled,
         click: item => {
@@ -125,12 +126,12 @@ export function productContextMenu(
     ];
     if (platform === "darwin") {
       spelling.push({
-        label: m.desktop_menu_mac_languages({}, { locale: getLocale() }),
+        label: m.desktop_menu_mac_languages({}, { locale }),
         enabled: false,
       });
     } else {
       spelling.push({
-        label: m.desktop_menu_languages({}, { locale: getLocale() }),
+        label: m.desktop_menu_languages({}, { locale }),
         submenu: session.availableSpellCheckerLanguages.map(language => ({
           label: language,
           type: "checkbox",
@@ -149,7 +150,7 @@ export function productContextMenu(
         })),
       });
     }
-    items.push({ label: m.desktop_menu_spelling({}, { locale: getLocale() }), submenu: spelling });
+    items.push({ label: m.desktop_menu_spelling({}, { locale }), submenu: spelling });
   }
   return items;
 }

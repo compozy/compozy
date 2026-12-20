@@ -66,11 +66,11 @@ const COST_SOURCE_LABELS = (locale: Locale): Record<CostSource, string | null> =
 
 const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
-function currencyFormatter(currency: string, digits: number): Intl.NumberFormat {
-  const key = `${getLocale()}:${currency}:${digits}`;
+function currencyFormatter(currency: string, digits: number, locale: Locale): Intl.NumberFormat {
+  const key = `${locale}:${currency}:${digits}`;
   const cached = currencyFormatters.get(key);
   if (cached) return cached;
-  const formatter = Intl.NumberFormat(getLocale(), {
+  const formatter = Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     minimumFractionDigits: digits,
@@ -86,9 +86,9 @@ function normalizedCurrencyCode(currency?: string | null): string {
 }
 
 /** Formats a finite amount; sub-$1 values keep 3 fraction digits so cents stay legible. */
-function formatAmount(amount: number, currency?: string | null): string {
+function formatAmount(amount: number, locale: Locale, currency?: string | null): string {
   const digits = Math.abs(amount) < 1 ? 3 : 2;
-  return currencyFormatter(normalizedCurrencyCode(currency), digits).format(amount);
+  return currencyFormatter(normalizedCurrencyCode(currency), digits, locale).format(amount);
 }
 
 function resolveSourceLabel(
@@ -108,7 +108,7 @@ export function describeCost(input: CostInput, locale: Locale = getLocale()): Co
   const rawStatus = input.status ?? undefined;
   const amount =
     typeof input.amount === "number" && Number.isFinite(input.amount) ? input.amount : null;
-  const formatted = amount !== null ? formatAmount(amount, input.currency) : null;
+  const formatted = amount !== null ? formatAmount(amount, locale, input.currency) : null;
   const sourceLabel = resolveSourceLabel(input.source, locale);
 
   if (rawStatus === "included") {

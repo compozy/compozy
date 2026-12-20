@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/ui";
-import { getLocale, type Locale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import type React from "react";
 import { createContext, use } from "react";
 
@@ -144,19 +145,21 @@ export interface FilterContextValue {
   allowMultiple?: boolean;
 }
 
-export const FilterContext = createContext<FilterContextValue>({
-  variant: "default",
-  size: "default",
-  radius: "default",
-  get i18n() {
-    return defaultFilterLabels(getLocale());
-  },
-  className: undefined,
-  trigger: undefined,
-  allowMultiple: true,
-});
+export const FilterContext = createContext<FilterContextValue | null>(null);
 
-export const useFilterContext = () => use(FilterContext);
+export function useFilterContext(): FilterContextValue {
+  const value = use(FilterContext);
+  const locale = useLocale();
+  return (
+    value ?? {
+      variant: "default",
+      size: "default",
+      radius: "default",
+      i18n: defaultFilterLabels(locale),
+      allowMultiple: true,
+    }
+  );
+}
 
 export function scheduleFilterDomSync(callback: () => void) {
   if (typeof window === "undefined") return;

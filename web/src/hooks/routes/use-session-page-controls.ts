@@ -70,7 +70,7 @@ export function useSessionPageControls(
   } = sessionPromptFlags(session, isRunning);
   const bindingKey = `${computerId}\u0000${workspaceId}\u0000${sessionId}`;
   const { store } = useStoreBinding(bindingKey, () =>
-    createSessionPageControlsLogic(locale).createStore()
+    createSessionPageControlsLogic().createStore()
   );
   const controlsState = useSelector(store, snapshot => snapshot.context);
   const sessionState = session.state;

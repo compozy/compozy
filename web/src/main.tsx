@@ -2,7 +2,7 @@ import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 
-import { installLocaleRuntime, subscribeLocale } from "@compozy/i18n";
+import { getLocale, installLocaleRuntime, subscribeLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/runtime_language";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
@@ -53,7 +53,7 @@ const disposeLocale = installLocaleRuntime(window.compozyShell?.locale);
 function updateDescription() {
   document
     .getElementById("app-description")
-    ?.setAttribute("content", m.runtime_language_description());
+    ?.setAttribute("content", m.runtime_language_description({}, { locale: getLocale() }));
 }
 updateDescription();
 const disposeDescription = subscribeLocale(updateDescription);

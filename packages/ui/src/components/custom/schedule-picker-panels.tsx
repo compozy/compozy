@@ -58,7 +58,7 @@ export function ScheduleCronPanel({
   disabled,
 }: ScheduleCronPanelProps) {
   const locale = useLocale();
-  const cronError = value.cronExpr.trim() ? validateCronExpression(value.cronExpr) : null;
+  const cronError = value.cronExpr.trim() ? validateCronExpression(value.cronExpr, locale) : null;
 
   const updateDays = (days: Weekday[]) => {
     onChange({ ...value, days, cronExpr: buildCronExpression(days, value.time) });

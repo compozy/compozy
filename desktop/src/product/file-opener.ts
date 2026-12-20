@@ -307,24 +307,22 @@ export class ElectronFileOpener implements FileOpener {
     path: string,
     reason: ConfirmReason
   ): Promise<boolean> {
+    const locale = getLocale();
     // A credential file inside the root is not "outside"; it gets its own question.
     const copy =
       reason === "sensitive"
         ? {
-            message: m.desktop_dialog_sensitive({}, { locale: getLocale() }),
-            detail: m.desktop_dialog_sensitive_detail({ path }, { locale: getLocale() }),
+            message: m.desktop_dialog_sensitive({}, { locale }),
+            detail: m.desktop_dialog_sensitive_detail({ path }, { locale }),
           }
         : {
-            message: m.desktop_dialog_outside({}, { locale: getLocale() }),
-            detail: m.desktop_dialog_outside_detail({ path }, { locale: getLocale() }),
+            message: m.desktop_dialog_outside({}, { locale }),
+            detail: m.desktop_dialog_outside_detail({ path }, { locale }),
           };
     const { response } = await this.#deps.showMessageBox(window, {
       type: "warning",
       ...copy,
-      buttons: [
-        m.desktop_dialog_open({}, { locale: getLocale() }),
-        m.desktop_dialog_cancel({}, { locale: getLocale() }),
-      ],
+      buttons: [m.desktop_dialog_open({}, { locale }), m.desktop_dialog_cancel({}, { locale })],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
@@ -333,20 +331,18 @@ export class ElectronFileOpener implements FileOpener {
   }
 
   async #realTarget(lexical: string, allowDirectory: boolean): Promise<string> {
+    const locale = getLocale();
     let real: string;
     try {
       real = await this.#deps.fs.realpath(lexical);
     } catch {
-      throw new OpenFailure(
-        "not_found",
-        m.desktop_dialog_missing({ path: lexical }, { locale: getLocale() })
-      );
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }, { locale }));
     }
     // A local link can resolve to a UNC or device path; never stat or open it.
     if (isNetworkOrDevicePath(real)) {
       throw new OpenFailure(
         "not_a_file",
-        m.desktop_dialog_not_local({ path: lexical }, { locale: getLocale() })
+        m.desktop_dialog_not_local({ path: lexical }, { locale })
       );
     }
     let file = false;
@@ -354,16 +350,10 @@ export class ElectronFileOpener implements FileOpener {
       const entry = await this.#deps.fs.stat(real);
       file = entry.isFile() || (allowDirectory && entry.isDirectory?.() === true);
     } catch {
-      throw new OpenFailure(
-        "not_found",
-        m.desktop_dialog_missing({ path: lexical }, { locale: getLocale() })
-      );
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }, { locale }));
     }
     if (!file)
-      throw new OpenFailure(
-        "not_a_file",
-        m.desktop_dialog_not_file({ path: lexical }, { locale: getLocale() })
-      );
+      throw new OpenFailure("not_a_file", m.desktop_dialog_not_file({ path: lexical }, { locale }));
     return real;
   }
 

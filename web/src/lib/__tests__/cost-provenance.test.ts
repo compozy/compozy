@@ -23,6 +23,19 @@ describe("describeCost — monetary presentation contract", () => {
     expect(display.hasCost).toBe(true);
   });
 
+  it("Should use the selected locale for both currency and provenance", () => {
+    const input = { status: "actual", source: "agent_reported", amount: 12.34 } as const;
+    for (const locale of ["en", "pt-BR", "en"] as const) {
+      const cost = describeCost(input, locale);
+      expect(cost.value).toBe(
+        new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(12.34)
+      );
+      expect(cost.sourceLabel).toBe(
+        locale === "en" ? "Reported by agent" : "Informado pelo agente"
+      );
+    }
+  });
+
   it("Should mark estimated cost with the ≈ glyph so it never reads as measured spend", () => {
     const display = describeCost({ status: "estimated", source: "catalog_config", amount: 0.18 });
     expect(display.isEstimated).toBe(true);
