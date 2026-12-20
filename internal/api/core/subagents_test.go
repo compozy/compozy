@@ -50,6 +50,29 @@ func (s *stubUserScopeSubagentService) Get(
 	return session.Subagent{SessionSubagent: row}, nil
 }
 
+func (s *stubUserScopeSubagentService) authorizeMutation(
+	actor session.SubagentActor,
+	workspaceID, id string,
+) (store.SessionSubagent, error) {
+	row, ok := s.findRow(id)
+	if !ok || row.WorkspaceID != workspaceID {
+		return store.SessionSubagent{}, session.ErrSubagentNotFound
+	}
+	switch actor.Kind {
+	case session.SubagentActorOperator:
+		return row, nil
+	case session.SubagentActorAgent:
+		if actor.Caller == nil ||
+			actor.Caller.WorkspaceID != workspaceID ||
+			row.ParentSessionID != actor.Caller.SessionID {
+			return store.SessionSubagent{}, session.ErrSubagentNotFound
+		}
+		return row, nil
+	default:
+		return store.SessionSubagent{}, session.ErrSubagentNotFound
+	}
+}
+
 func (s *stubUserScopeSubagentService) Cancel(
 	_ context.Context,
 	actor session.SubagentActor,
@@ -60,7 +83,19 @@ func (s *stubUserScopeSubagentService) Cancel(
 	if !ok {
 		return session.SubagentCancelOutcome{}, session.ErrSubagentNotFound
 	}
-	return session.SubagentCancelOutcome{ID: row.ID, Status: "cancel_requested"}, nil
+	switch actor.Kind {
+	case session.SubagentActorOperator:
+		return session.SubagentCancelOutcome{ID: row.ID, Status: "cancel_requested"}, nil
+	case session.SubagentActorAgent:
+		if actor.Caller == nil ||
+			row.WorkspaceID != actor.Caller.WorkspaceID ||
+			row.ParentSessionID != actor.Caller.SessionID {
+			return session.SubagentCancelOutcome{}, session.ErrSubagentNotFound
+		}
+		return session.SubagentCancelOutcome{ID: row.ID, Status: "cancel_requested"}, nil
+	default:
+		return session.SubagentCancelOutcome{}, session.ErrSubagentNotFound
+	}
 }
 
 func (s *stubUserScopeSubagentService) Delete(
@@ -70,11 +105,8 @@ func (s *stubUserScopeSubagentService) Delete(
 	_ session.SubagentDeleteOptions,
 ) error {
 	s.deleteActor = &actor
-	row, ok := s.findRow(id)
-	if !ok || row.WorkspaceID != workspaceID {
-		return session.ErrSubagentNotFound
-	}
-	return nil
+	_, err := s.authorizeMutation(actor, workspaceID, id)
+	return err
 }
 
 func (s *stubUserScopeSubagentService) SetArchived(
@@ -84,9 +116,9 @@ func (s *stubUserScopeSubagentService) SetArchived(
 	archived bool,
 ) (session.Subagent, error) {
 	s.archiveActor = &actor
-	row, ok := s.findRow(id)
-	if !ok || row.WorkspaceID != workspaceID {
-		return session.Subagent{}, session.ErrSubagentNotFound
+	row, err := s.authorizeMutation(actor, workspaceID, id)
+	if err != nil {
+		return session.Subagent{}, err
 	}
 	sub := session.Subagent{SessionSubagent: row}
 	if archived {
@@ -102,9 +134,9 @@ func (s *stubUserScopeSubagentService) Rename(
 	workspaceID, id, title string,
 ) (session.Subagent, error) {
 	s.renameActor = &actor
-	row, ok := s.findRow(id)
-	if !ok || row.WorkspaceID != workspaceID {
-		return session.Subagent{}, session.ErrSubagentNotFound
+	row, err := s.authorizeMutation(actor, workspaceID, id)
+	if err != nil {
+		return session.Subagent{}, err
 	}
 	row.Title = title
 	return session.Subagent{SessionSubagent: row}, nil
@@ -431,6 +463,26 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 			}
 			engine, subagents := newFixture(policy)
 
+			runReq := func(callerID, agent, method, path, body string, wantAllowedStatus int) {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+				if body != "" {
+					req.Header.Set("Content-Type", "application/json")
+				}
+				req.Header.Set(agentidentity.HeaderSessionID, callerID)
+				req.Header.Set(agentidentity.HeaderAgent, agent)
+				engine.ServeHTTP(rec, req)
+
+				want := http.StatusNotFound
+				if allow {
+					want = wantAllowedStatus
+				}
+				if rec.Code != want {
+					t.Fatalf("allow=%v caller=%s %s %s = %d %s, want %d", allow, callerID, method, path, rec.Code, rec.Body.String(), want)
+				}
+			}
+
+			// User-scope parent owns sub-user-1 and may read and mutate it when TargetUser policy allows.
 			for _, tc := range []struct {
 				method, path, body string
 				wantAllowedStatus  int
@@ -443,22 +495,35 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 				{http.MethodPatch, "/api/workspaces/@user/subagents/sub-user-1", `{"title":"Agent Rename"}`, http.StatusOK},
 				{http.MethodDelete, "/api/workspaces/@user/subagents/sub-user-1", "", http.StatusNoContent},
 			} {
-				rec := httptest.NewRecorder()
-				req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body))
-				if tc.body != "" {
-					req.Header.Set("Content-Type", "application/json")
-				}
-				req.Header.Set(agentidentity.HeaderSessionID, "sess-project-caller")
-				req.Header.Set(agentidentity.HeaderAgent, "caller-agent")
-				engine.ServeHTTP(rec, req)
+				runReq("sess-user-parent", "general", tc.method, tc.path, tc.body, tc.wantAllowedStatus)
+			}
 
-				want := http.StatusNotFound
-				if allow {
-					want = tc.wantAllowedStatus
+			if allow {
+				for _, actor := range []*session.SubagentActor{
+					subagents.cancelActor,
+					subagents.archiveActor,
+					subagents.renameActor,
+					subagents.deleteActor,
+				} {
+					if actor == nil || actor.Kind != session.SubagentActorAgent || actor.ID != "sess-user-parent" {
+						t.Fatalf("expected agent actor sess-user-parent, got %+v", actor)
+					}
 				}
-				if rec.Code != want {
-					t.Fatalf("allow=%v %s %s = %d %s, want %d", allow, tc.method, tc.path, rec.Code, rec.Body.String(), want)
-				}
+			}
+
+			// Unrelated project caller may read under TargetUser grant, but mutations are rejected by parent/workspace ownership.
+			for _, tc := range []struct {
+				method, path, body string
+				wantAllowedStatus  int
+			}{
+				{http.MethodGet, "/api/workspaces/@user/sessions/sess-user-parent/subagents", "", http.StatusOK},
+				{http.MethodGet, "/api/workspaces/@user/subagents/sub-user-1", "", http.StatusOK},
+				{http.MethodPost, "/api/workspaces/@user/subagents/sub-user-1/cancel", `{}`, http.StatusNotFound},
+				{http.MethodPost, "/api/workspaces/@user/subagents/sub-user-1/archive", "", http.StatusNotFound},
+				{http.MethodPatch, "/api/workspaces/@user/subagents/sub-user-1", `{"title":"Cross Workspace"}`, http.StatusNotFound},
+				{http.MethodDelete, "/api/workspaces/@user/subagents/sub-user-1", "", http.StatusNotFound},
+			} {
+				runReq("sess-project-caller", "caller-agent", tc.method, tc.path, tc.body, tc.wantAllowedStatus)
 			}
 
 			if len(seen) == 0 {
@@ -467,18 +532,6 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 			for i, req := range seen {
 				if req.Target.Kind != workspaceaccess.TargetUser {
 					t.Fatalf("allow=%v policy call %d target = %+v, want TargetUser", allow, i, req.Target)
-				}
-			}
-			if allow {
-				for _, actor := range []*session.SubagentActor{
-					subagents.cancelActor,
-					subagents.archiveActor,
-					subagents.renameActor,
-					subagents.deleteActor,
-				} {
-					if actor == nil || actor.Kind != session.SubagentActorAgent || actor.ID != "sess-project-caller" {
-						t.Fatalf("expected agent actor sess-project-caller, got %+v", actor)
-					}
 				}
 			}
 		}
