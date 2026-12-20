@@ -168,7 +168,8 @@ func (m *Manager) settleSessionAttention(
 	m.presenceMu.Lock()
 	seen := m.hasLivePresenceLocked(sessionID, at)
 	if child, ok := m.Get(sessionID); ok {
-		if info := child.Info(); info != nil && info.Lineage != nil && info.Lineage.SpawnRole == SubagentSpawnRole {
+		info := child.Info()
+		if info != nil && info.Lineage != nil && info.Lineage.SpawnRole == store.SubagentSpawnRole {
 			seen = true
 		}
 	}

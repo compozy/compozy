@@ -711,7 +711,7 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 			State:       StateActive,
 			Lineage: &store.SessionLineage{
 				ParentSessionID: "sess-parent",
-				SpawnRole:       SubagentSpawnRole,
+				SpawnRole:       store.SubagentSpawnRole,
 			},
 		}
 		h.manager.sessions["sess-child-settle"] = &Session{
