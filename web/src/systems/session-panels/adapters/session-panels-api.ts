@@ -2,6 +2,7 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import {
   apiClientFor,
+  apiErrorMessage,
   apiRequestFailed,
   computerApiPath,
   requireResponseData,
@@ -53,14 +54,15 @@ export function sessionPanelError(
   fallback: string
 ): SessionPanelApiError {
   const status = response?.status ?? 0;
-  const error: Partial<PanelErrorPayload> | undefined = isRecord(body)
-    ? isRecord(body.error)
-      ? (body.error as Partial<PanelErrorPayload>)
-      : (body as Partial<PanelErrorPayload>)
+  const envelope = isRecord(body) && isRecord(body.error) ? body : { error: body };
+  const error: Partial<PanelErrorPayload> | undefined = isRecord(envelope.error)
+    ? (envelope.error as Partial<PanelErrorPayload>)
     : undefined;
   const code = typeof error?.code === "string" && error.code !== "" ? error.code : `http_${status}`;
   const message =
-    typeof error?.message === "string" && error.message !== "" ? error.message : fallback;
+    typeof error?.message === "string" && error.message !== ""
+      ? (apiErrorMessage(envelope) ?? error.message)
+      : fallback;
   return new SessionPanelApiError(
     message,
     status,

@@ -196,6 +196,45 @@ function isDaemonMessage(catalog: DaemonCatalog, key: string): key is keyof Daem
   return Object.hasOwn(catalog, key);
 }
 
+// These validation codes each cover several distinct recovery instructions.
+const detailVariants: Partial<Record<keyof DaemonCatalog, readonly string[]>> = {
+  daemon_errors_invalid_input: [
+    "after",
+    "limit",
+    "page",
+    "read_size",
+    "result_size",
+    "host",
+    "revision",
+    "key",
+    "scope",
+    "badge",
+  ],
+  daemon_errors_invalid_request: [
+    "checkpoint_limit",
+    "rewind_preview",
+    "file_limit",
+    "rewind",
+    "fences",
+    "recovery",
+  ],
+  daemon_errors_invalid_loop_execution_query: [
+    "range",
+    "offset",
+    "bytes",
+    "reader",
+    "group",
+    "timestamp",
+    "workspace",
+    "ids",
+    "kind",
+    "status",
+    "limit",
+    "cursor",
+    "filters",
+  ],
+};
+
 function localizedDaemonMessage(
   payload: object,
   code: string | undefined,
@@ -208,8 +247,20 @@ function localizedDaemonMessage(
   const key = "daemon_errors_" + code;
   if (!isDaemonMessage(daemon, key)) return undefined;
   const summary = daemon[key]({}, { locale });
-  // The daemon detail is English, but it often tells the user what to fix, so keep it after the summary.
-  if (!detail || detail === daemon[key]({}, { locale: "en" })) return summary;
+  if (!detail || detail === code || detail === daemon[key]({}, { locale: "en" })) return summary;
+  for (const suffix of detailVariants[key] ?? []) {
+    const variant = key + "_detail_" + suffix;
+    if (isDaemonMessage(daemon, variant) && detail === daemon[variant]({}, { locale: "en" })) {
+      return daemon[variant]({}, { locale });
+    }
+  }
+  // Marketplace errors wrap a sentinel with a source name or an upstream cause.
+  if (
+    (code === "marketplace_source_not_found" || code === "source_unreachable") &&
+    detail.startsWith(code + ": ")
+  ) {
+    return `${summary} ${detail.slice(code.length + 2)}`;
+  }
   return `${summary} ${detail}`;
 }
 
@@ -223,6 +274,23 @@ export function apiErrorMessage(error: unknown): string | undefined {
     return undefined;
   }
 
+  // Profiles, session panels and skill sources use { error: { code, message, ... } }.
+  const nested = Reflect.get(error, "error");
+  if (nested !== null && typeof nested === "object") {
+    const providerError = Reflect.get(nested, "provider_error");
+    if (providerError != null && providerError !== "") return undefined;
+    const code = apiErrorCode(nested);
+    if (
+      code === "profile_invalid" ||
+      code === "workspace_scope_field_forbidden" ||
+      code === "extension_unavailable" ||
+      code === "invalid_input" ||
+      code === "panel_failed"
+    ) {
+      return localizedDaemonMessage(error, code, apiErrorStringField(nested, "message"));
+    }
+    return undefined;
+  }
   const detail = apiErrorStringField(error, "error");
   return localizedDaemonMessage(error, apiErrorCode(error), detail) ?? detail;
 }
