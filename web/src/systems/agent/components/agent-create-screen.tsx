@@ -93,7 +93,7 @@ function outcome(
       primary: creating,
       hint: (
         <WorkspaceScopeStatement
-          destination={destinationLabel(scope, workspaceName)}
+          destination={destinationLabel(scope, workspaceName, locale)}
           kind="create"
           scope={scope}
           variant="note"

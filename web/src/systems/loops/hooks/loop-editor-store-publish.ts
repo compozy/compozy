@@ -45,20 +45,13 @@ export const loopEditorPublishTransitions = {
     }
     const next = clearPublishPending(current, event.generation);
     const lint = buildLintState(event.result);
-    const publishError = m.loops_publish_rejected_errorcount_issue_value_to_resolve(
-      {
-        errorCount: lint.errorCount,
-        value: lint.errorCount === 1 ? "" : "s",
-      },
-      { locale: getLocale() }
-    );
     // The strip lists what the daemon returned, even when the draft moved on and the dock's
     // lint state is intentionally left alone.
     const publishRejectedIssues = lint.issues;
     if (current.structuralRevision !== event.revision) {
       return {
         ...next,
-        publishError,
+        publishError: null,
         publishFailureKind: "rejected" as const,
         publishRejectedIssues,
         publishRejectedDockStale: true,
@@ -68,7 +61,7 @@ export const loopEditorPublishTransitions = {
       ...next,
       lint,
       nodes: applyLintToNodes(current.nodes, lint.byNode),
-      publishError,
+      publishError: null,
       publishFailureKind: "rejected" as const,
       publishRejectedIssues,
       publishRejectedDockStale: false,
@@ -100,10 +93,7 @@ export const loopEditorPublishTransitions = {
           return;
         }
         trigger.publishFailed({
-          error:
-            error instanceof Error
-              ? error.message
-              : m.loops_failed_to_publish_loop({}, { locale: getLocale() }),
+          error: error instanceof Error ? error.message : null,
           generation,
           revision,
           scopeGeneration,

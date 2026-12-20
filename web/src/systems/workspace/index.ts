@@ -76,6 +76,7 @@ export {
 export {
   allProjectsTooltipOn,
   DESTINATION_COPY,
+  destinationCopy,
   destinationLabel,
   focusLabel,
 } from "./lib/workspace-scope-copy";

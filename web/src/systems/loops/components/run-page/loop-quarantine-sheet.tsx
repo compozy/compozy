@@ -103,7 +103,7 @@ function buildWatchFactTile(
     return {
       key: "watch",
       label: m.loops_updated_wait({}, { locale }),
-      value: plainWaitEventLabel(watchContext.amendedKind),
+      value: plainWaitEventLabel(watchContext.amendedKind, locale),
       detail: watchContext.amendedFilter ?? watchContext.amendedKind,
     };
   }
@@ -164,8 +164,8 @@ function buildQuarantineFactTiles(
     tiles.push({
       key: "waiting",
       label: m.loops_waiting_since({}, { locale }),
-      value: formatRelativeTime(waitingSince),
-      detail: formatAbsoluteTime(waitingSince),
+      value: formatRelativeTime(waitingSince, undefined, locale),
+      detail: formatAbsoluteTime(waitingSince, locale),
     });
   }
   return tiles;

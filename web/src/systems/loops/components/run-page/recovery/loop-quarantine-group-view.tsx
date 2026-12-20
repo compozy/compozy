@@ -59,7 +59,10 @@ function resolveNodeRowPresentation(
         { locale }
       )
     : node.quarantinedAt
-      ? m.loops_waiting_since_value({ value: formatRelativeTime(node.quarantinedAt) }, { locale })
+      ? m.loops_waiting_since_value(
+          { value: formatRelativeTime(node.quarantinedAt, undefined, locale) },
+          { locale }
+        )
       : m.loops_round_generation_2({ generation: node.generation }, { locale });
   return { needsAmend, statusText, statusTone, description };
 }

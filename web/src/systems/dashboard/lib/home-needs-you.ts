@@ -40,11 +40,12 @@ const ATTENTION_FLAG_SENTENCE = (locale: Locale): Record<string, string> => ({
 function projectOf(
   allProjects: boolean,
   workspaceId: string | undefined,
-  workspaceNames: ReadonlyMap<string, string>
+  workspaceNames: ReadonlyMap<string, string>,
+  locale: Locale
 ): HomeRunCardProject | undefined {
   if (!allProjects) return undefined;
   return {
-    badge: workspaceBadgeIdentity(workspaceId, workspaceNames),
+    badge: workspaceBadgeIdentity(workspaceId, workspaceNames, locale),
     binding: windowBindingValue(ownerDataScope(workspaceId)),
   };
 }
@@ -205,7 +206,12 @@ export function projectHomeNeedsYouItems(
           m.dashboard_this_safety_hook_stopped_blocking_add_a_new({}, { locale }),
         occurredAt: notification.occurred_at,
         workspaceId: notification.workspace_id || undefined,
-        project: projectOf(input.allProjects, notification.workspace_id, input.workspaceNames),
+        project: projectOf(
+          input.allProjects,
+          notification.workspace_id,
+          input.workspaceNames,
+          locale
+        ),
         actionLabel: m.dashboard_review_hook({}, { locale }),
         link: { kind: "hooks" },
         notificationId: notification.id,
@@ -229,7 +235,7 @@ export function projectHomeNeedsYouItems(
       sentence: reason,
       occurredAt: session.attention_changed_at ?? session.updated_at,
       workspaceId: session.workspace_id || undefined,
-      project: projectOf(input.allProjects, session.workspace_id, input.workspaceNames),
+      project: projectOf(input.allProjects, session.workspace_id, input.workspaceNames, locale),
       actionLabel,
       link: {
         kind: "session",
@@ -266,7 +272,7 @@ export function projectHomeNeedsYouItems(
       occurredAt: request.opened_at,
       expiresAt: request.expires_at ?? undefined,
       workspaceId: workspaceId || undefined,
-      project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
+      project: projectOf(input.allProjects, workspaceId, input.workspaceNames, locale),
       actionLabel: isReview
         ? m.dashboard_review({}, { locale })
         : m.dashboard_answer({}, { locale }),
@@ -300,7 +306,7 @@ export function projectHomeNeedsYouItems(
         sentence: quarantineSentence(nodeLabel, meta, locale),
         occurredAt: node.control?.quarantined_at ?? node.state_at,
         workspaceId: workspaceId || undefined,
-        project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
+        project: projectOf(input.allProjects, workspaceId, input.workspaceNames, locale),
         actionLabel: canRetry
           ? m.dashboard_retry({}, { locale })
           : m.dashboard_open({}, { locale }),
@@ -336,7 +342,7 @@ export function projectHomeNeedsYouItems(
       sentence: `${nodeLabel} — ${reason}`,
       occurredAt: node.state_at,
       workspaceId: workspaceId || undefined,
-      project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
+      project: projectOf(input.allProjects, workspaceId, input.workspaceNames, locale),
       actionLabel: m.dashboard_open({}, { locale }),
       link: {
         kind: "loop_run",
