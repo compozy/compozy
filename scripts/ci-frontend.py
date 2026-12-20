@@ -26,6 +26,22 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
+def proto_changed():
+    # As in the changes job, verify the full tree outside PRs and on unknown diffs.
+    if os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
+        return True
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    base = event['pull_request']['base']['sha']
+    # The web lane has a separate, shallow checkout of the PR merge commit.
+    try:
+        run('git', 'fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', base)
+        run('git', 'diff', '--quiet', '--no-renames', base, 'HEAD', '--',
+            'web/src/drafts/', 'web/flows/')
+    except subprocess.CalledProcessError:
+        return True
+    return False
+
+
 def turbo(tasks, targets, test_args=()):
     """Require a fresh receipt from every selected Turbo invocation."""
     if targets:
@@ -58,3 +74,6 @@ else:
     if 'compozy-web' in names:
         run('bun', 'scripts/bench-session-retention.mjs',
             'web/src/systems/session/lib/session-thread-repository.ts', '4000', '1', '16777216')
+        if proto_changed():
+            run('bun', 'run', 'proto', 'check', '--json')
+            run('bun', 'run', 'proto', 'flow', 'coverage', '--json')
