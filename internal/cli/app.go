@@ -29,7 +29,7 @@ func newAppCommand(deps commandDeps) *cobra.Command {
 			if len(args) == 0 {
 				return nil
 			}
-			return cliErrorf("unknown command %q for %q", args[0], cmd.CommandPath())
+			return cliErrorf(unknownCommandPattern, args[0], cmd.CommandPath())
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()

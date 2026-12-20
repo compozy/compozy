@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestExactOneNonBlankArgRejectsBlankArgument(t *testing.T) {
@@ -139,4 +142,41 @@ func TestCommandFlagValidationLanguage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCobraArgumentLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"Should translate a minimum", []string{"terminal", "exec"}, "exige pelo menos 1 argumento e recebeu 0"},
+		{"Should translate a maximum", []string{"worktree", "create", "a", "b"},
+			"aceita no máximo 1 argumento e recebeu 2"},
+		{"Should translate a range", []string{"computer", "routes"},
+			"aceita entre 1 e 3 argumentos e recebeu 0"}, //nolint:misspell // pt-BR catalog text
+		{"Should translate an exact count", []string{"profile", "rename", "active"},
+			"exige 2 argumentos e recebeu 1"}, //nolint:misspell // pt-BR catalog text
+		{"Should retain the unknown command and suggestions", []string{"sessi"}, "Você quis dizer?\n\tsession"},
+		{"Should retain the command path", []string{"account", "status", "active"},
+			`"active" desconhecido para "compozy account status"`},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			var stderr bytes.Buffer
+			code := executeContextWithDeps(t.Context(), newTestDeps(t, &stubClient{}), item.args, io.Discard, &stderr)
+			if code == 0 || !strings.Contains(stderr.String(), item.want) {
+				t.Fatalf("args = %v, error = %q, exit = %d", item.args, stderr.String(), code)
+			}
+		})
+	}
+
+	t.Run("Should leave a matching provider message alone when the arguments are valid", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := &cobra.Command{Use: "test", Args: cobra.NoArgs}
+		original := errors.New("accepts 2 arg(s), received 0")
+		if got := commandValidationError(cmd, original); !errors.Is(got, original) || errors.Unwrap(got) != nil {
+			t.Fatalf("provider message was wrapped: %v", got)
+		}
+	})
 }

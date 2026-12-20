@@ -224,7 +224,7 @@ func executeContextWithDeps(
 
 	executed, err := cmd.ExecuteContextC(ctx)
 	if err != nil {
-		return writeExecutionError(stderr, args, commandFlagValidationError(executed, err))
+		return writeExecutionError(stderr, args, commandValidationError(executed, err))
 	}
 	return 0
 }
