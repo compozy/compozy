@@ -317,10 +317,11 @@ export function resolveBoardLanesDenied(
 export function boardWorkspaceNames(
   multi: MultiComputerBoardModel,
   workspaces: readonly WorkspacePayload[],
-  allProjects: boolean
+  allProjects: boolean,
+  locale: Locale
 ): SessionsBoardView["workspaceNameOf"] {
   if (multi.hasRemoteComputers) return multi.workspaceNameOf;
   if (!allProjects) return () => null;
   const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
-  return session => workspaceBadgeIdentity(session.workspace_id, names).name;
+  return session => workspaceBadgeIdentity(session.workspace_id, names, locale).name;
 }

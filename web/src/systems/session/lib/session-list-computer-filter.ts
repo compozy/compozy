@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { computerCanOperateSessions } from "@/systems/computers/lib/computer-read";
 import type { ComputerDiagnosisPayload, ComputerPayload } from "@/systems/computers/types";
 import type { WorkspacePayload } from "@/systems/workspace/types";
@@ -66,20 +67,21 @@ export function matchesOfflineSessionQuery(session: SessionPayload, query: strin
 export function computerWorkspaceBadgeIdentity(
   workspaceId: string | null | undefined,
   names: ReadonlyMap<string, string>,
+  locale: Locale,
   options: { isRemote?: boolean; workspacePath?: string | null } = {}
 ): WorkspaceBadgeIdentity {
   const scope = ownerDataScope(workspaceId);
   if (scope.kind === "user") {
-    return workspaceBadgeIdentity(workspaceId, names);
+    return workspaceBadgeIdentity(workspaceId, names, locale);
   }
   const mapped = names.get(scope.workspaceId)?.trim();
   if (mapped) return { kind: "project", name: mapped };
   if (!options.isRemote) {
-    return workspaceBadgeIdentity(workspaceId, names);
+    return workspaceBadgeIdentity(workspaceId, names, locale);
   }
   const tail = options.workspacePath?.split("/").filter(Boolean).at(-1)?.trim();
   if (tail) return { kind: "project", name: tail };
-  return unknownProjectIdentity();
+  return unknownProjectIdentity(locale);
 }
 
 /**

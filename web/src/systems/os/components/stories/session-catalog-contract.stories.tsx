@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { fn, userEvent, within } from "storybook/test";
@@ -158,17 +160,16 @@ const ARCHIVED_LAYOUT: NonNullable<SessionListViewModel["layout"]> = {
   reorderSessions: fn(),
 };
 
-const badgeOf = (row: SessionPayload) => workspaceBadgeIdentity(row.workspace_id, WORKSPACE_NAMES);
-
 function projectGroup(
   workspaceId: string,
-  counts: Pick<SessionListGroupSpec, "total" | "working" | "needsYou">
+  counts: Pick<SessionListGroupSpec, "total" | "working" | "needsYou">,
+  locale: Locale
 ): SessionListGroupSpec {
   const scope = ownerDataScope(workspaceId);
   return {
     key: scope.kind === "user" ? "user" : `project:${workspaceId}`,
     kind: "project",
-    badge: workspaceBadgeIdentity(workspaceId, WORKSPACE_NAMES),
+    badge: workspaceBadgeIdentity(workspaceId, WORKSPACE_NAMES, locale),
     ...counts,
     instancesNeedingAttention: 0,
     scope,
@@ -192,10 +193,10 @@ function profileGroup(owner: SessionOwner, total: number): SessionListGroupSpec 
   };
 }
 
-const PROJECT_GROUPS = [
-  projectGroup("workspace-compozy", { total: 1, working: 1, needsYou: 0 }),
-  projectGroup("workspace-infra", { total: 4, working: 1, needsYou: 2 }),
-  projectGroup("", { total: 1, working: 1, needsYou: 0 }),
+const projectGroups = (locale: Locale) => [
+  projectGroup("workspace-compozy", { total: 1, working: 1, needsYou: 0 }, locale),
+  projectGroup("workspace-infra", { total: 4, working: 1, needsYou: 2 }, locale),
+  projectGroup("", { total: 1, working: 1, needsYou: 0 }, locale),
 ];
 
 /** Each group body reads its own page; `failWorkspace` makes one group unreachable. */
@@ -228,14 +229,16 @@ function catalogHandler(failWorkspace?: string, hasMore = false) {
   });
 }
 
-function storyView(state: CatalogState): SessionListViewModel {
+function storyView(state: CatalogState, locale: Locale): SessionListViewModel {
   const allProjects = state !== "sort" && state !== "empty-scoped" && state !== "manual-note";
   const view = sessionListViewFixture({
     sort: state === "manual-note" ? "manual" : "attention",
     groupByOptions: allProjects ? ["none", "project"] : ["none"],
     scopeLabel: state === "empty-scoped" ? "Marketing" : "default",
     ownerOf: ownerFromRow,
-    badgeOf: allProjects ? badgeOf : undefined,
+    badgeOf: allProjects
+      ? row => workspaceBadgeIdentity(row.workspace_id, WORKSPACE_NAMES, locale)
+      : undefined,
     catalog: sessionListCatalogFixture({ failed: state === "list-failure" }),
   });
   switch (state) {
@@ -248,7 +251,7 @@ function storyView(state: CatalogState): SessionListViewModel {
         catalog: undefined,
         storedGroupBy: "project",
         groupBy: "project",
-        groups: PROJECT_GROUPS,
+        groups: projectGroups(locale),
         collapsedGroupKeys:
           state === "grouped-projects" ? new Set(["project:workspace-infra"]) : new Set(),
       };
@@ -282,11 +285,15 @@ function storyView(state: CatalogState): SessionListViewModel {
         storedGroupBy: "project",
         groupBy: "project",
         groups: [
-          projectGroup("workspace-compozy", {
-            total: ARCHIVED_PAGE.length * 2,
-            working: 0,
-            needsYou: 0,
-          }),
+          projectGroup(
+            "workspace-compozy",
+            {
+              total: ARCHIVED_PAGE.length * 2,
+              working: 0,
+              needsYou: 0,
+            },
+            locale
+          ),
         ],
       };
     default:
@@ -320,6 +327,7 @@ function storySessions(state: CatalogState): SessionPayload[] {
 }
 
 function SessionCatalogContract({ state }: { state: CatalogState }) {
+  const locale = useLocale();
   return (
     <div className="flex h-160 w-120 overflow-hidden rounded-lg border border-line bg-canvas-soft">
       <SessionList
@@ -327,7 +335,7 @@ function SessionCatalogContract({ state }: { state: CatalogState }) {
         disconnected={false}
         collapsedThreadIds={[]}
         subagentThreadIds={[]}
-        view={storyView(state)}
+        view={storyView(state, locale)}
         onThreadBranchChange={fn()}
         onSelectSession={fn()}
         onNewSession={fn()}

@@ -5557,7 +5557,8 @@ describe("SessionList breadth and Group by", () => {
           { workspace_id: "", facets: facet(1) },
         ],
       },
-      { workspaces: WORKSPACES, lens: { profile: "default" } }
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
     );
   const grouped = (overrides: Partial<SessionListViewModel> = {}) =>
     sessionListViewFixture({
@@ -6036,7 +6037,8 @@ describe("SessionList breadth and Group by", () => {
     const empty = projectSessionGroup(
       "ws-gamma",
       { all: 0, working: 0, needs_you: 0 },
-      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } }
+      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ groups: [empty], showEmptyProjects: true }) });
 
@@ -6053,7 +6055,8 @@ describe("SessionList breadth and Group by", () => {
       projectSessionGroup(
         "ws-alpha",
         { all: total, working: 0, needs_you: 0 },
-        { workspaces: WORKSPACES, lens: { profile: "default" } }
+        { workspaces: WORKSPACES, lens: { profile: "default" } },
+        "en"
       );
     const list = renderList({ sessions: [], view: grouped({ groups: [alpha(1)] }) });
     expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
@@ -6067,7 +6070,8 @@ describe("SessionList breadth and Group by", () => {
     const empty = projectSessionGroup(
       "ws-gamma",
       { all: 0, working: 0, needs_you: 0 },
-      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } }
+      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ groups: [empty], showEmptyProjects: true }) });
 
@@ -6129,7 +6133,8 @@ describe("SessionList breadth and Group by", () => {
           { workspace_id: "ws-beta", facets: { ...facet(4, 2), working: 3 } },
         ],
       },
-      { workspaces: WORKSPACES, lens: { profile: "default" } }
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
     );
     renderList({
       sessions: [],
@@ -6242,7 +6247,8 @@ describe("SessionList breadth and Group by", () => {
   it("Should split a project group under All profiles into profile pairs", async () => {
     const groups = projectSessionGroups(
       { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(2) }] },
-      { workspaces: WORKSPACES, lens: { all_profiles: true } }
+      { workspaces: WORKSPACES, lens: { all_profiles: true } },
+      "en"
     );
     expect(groups[0]!.pair).toBeNull();
     renderList({
@@ -6319,7 +6325,8 @@ describe("SessionList breadth and Group by", () => {
     const user = userEvent.setup();
     const groups = projectSessionGroups(
       { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(2) }] },
-      { workspaces: WORKSPACES, lens: { all_profiles: true } }
+      { workspaces: WORKSPACES, lens: { all_profiles: true } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ aggregate: true, scopeLabel: null, groups }) });
 
@@ -6379,11 +6386,16 @@ describe("SessionList breadth and Group by", () => {
 
   it("Should drag a remote group row into a folder on the same computer", async () => {
     listedFolders.set("ws-alpha", [{ ...FOLDER, name: "Remote folder", profile_id: "default" }]);
-    const remote = projectSessionGroup("ws-alpha", facet(1), {
-      workspaces: WORKSPACES,
-      lens: { profile: "default" },
-      computerId: "cmp_remote",
-    });
+    const remote = projectSessionGroup(
+      "ws-alpha",
+      facet(1),
+      {
+        workspaces: WORKSPACES,
+        lens: { profile: "default" },
+        computerId: "cmp_remote",
+      },
+      "en"
+    );
     renderList({ sessions: [], view: grouped({ groups: [remote] }) });
 
     const source = await screen.findByTestId("session-sidebar-session-a1");
@@ -6408,12 +6420,16 @@ describe("SessionList breadth and Group by", () => {
   });
 
   it("Should omit controller project mutations from a synthesized empty remote project header", async () => {
-    const groups = projectGroupsForView([], {
-      showEmpty: true,
-      workspaces: WORKSPACES,
-      lens: { profile: "default" },
-      computerId: "cmp_remote",
-    });
+    const groups = projectGroupsForView(
+      [],
+      {
+        showEmpty: true,
+        workspaces: WORKSPACES,
+        lens: { profile: "default" },
+        computerId: "cmp_remote",
+      },
+      "en"
+    );
     renderList({ sessions: [], view: grouped({ groups }) });
 
     const toggle = await screen.findByTestId("session-sidebar-group-project:ws-alpha");

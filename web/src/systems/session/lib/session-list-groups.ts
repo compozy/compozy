@@ -118,7 +118,8 @@ export function projectSessionGroups(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!facets) return [];
   const order = new Map(input.workspaces.map((workspace, index) => [workspace.id, index]));
@@ -130,7 +131,7 @@ export function projectSessionGroups(
   const rank = (scope: FocusedDataScope) =>
     scope.kind === "user" ? -1 : (order.get(scope.workspaceId) ?? order.size);
   rows.sort((left, right) => rank(left.scope) - rank(right.scope));
-  return rows.map(({ row }) => projectSessionGroup(row.workspace_id, row.facets, input));
+  return rows.map(({ row }) => projectSessionGroup(row.workspace_id, row.facets, input, locale));
 }
 
 /** One project group: a workspace id (`""` for User) with its served counts. */
@@ -146,7 +147,8 @@ export function projectSessionGroup(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec {
   const names = new Map(input.workspaces.map(workspace => [workspace.id, workspace.name]));
   const scope = ownerDataScope(workspaceId);
@@ -160,8 +162,8 @@ export function projectSessionGroup(
     key,
     kind: "project",
     badge: remote
-      ? computerWorkspaceBadgeIdentity(workspaceId, names, { isRemote: true })
-      : workspaceBadgeIdentity(workspaceId, names),
+      ? computerWorkspaceBadgeIdentity(workspaceId, names, locale, { isRemote: true })
+      : workspaceBadgeIdentity(workspaceId, names, locale),
     ...counts(facets),
     scope,
     lens: input.lens,
@@ -180,13 +182,17 @@ const EMPTY_GROUP_FACETS: GroupFacets = { all: 0, working: 0, needs_you: 0 };
 export function withInstanceProjectGroups(
   groups: SessionListGroupSpec[],
   workspaceIds: readonly string[],
-  input: Parameters<typeof projectSessionGroup>[2] & { ready: boolean }
+  input: Parameters<typeof projectSessionGroup>[2] & { ready: boolean },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!input.ready) return groups;
   const listed = new Set(groups.map(group => group.key));
   const merged = [...groups];
   for (const id of new Set(workspaceIds)) {
-    const group = { ...projectSessionGroup(id, EMPTY_GROUP_FACETS, input), hasResident: true };
+    const group = {
+      ...projectSessionGroup(id, EMPTY_GROUP_FACETS, input, locale),
+      hasResident: true,
+    };
     if (!listed.has(group.key)) {
       if (group.scope.kind === "user") merged.unshift(group);
       else merged.push(group);

@@ -444,12 +444,13 @@ export function aggregatePinnedEntries(
 }
 
 export function pinnedBadgeResolver(
-  namesByComputer: ReadonlyMap<ComputerId, ReadonlyMap<string, string>>
+  namesByComputer: ReadonlyMap<ComputerId, ReadonlyMap<string, string>>,
+  locale: Locale
 ) {
   return (session: SessionPayload) => {
     const computerId = sessionComputerOf(session);
     const names = namesByComputer.get(computerId) ?? new Map<string, string>();
-    return computerWorkspaceBadgeIdentity(session.workspace_id, names, {
+    return computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, {
       isRemote: isRemoteComputerId(computerId),
     });
   };

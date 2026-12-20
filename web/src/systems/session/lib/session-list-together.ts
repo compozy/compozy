@@ -81,7 +81,8 @@ interface TogetherFlatPage {
  */
 export function buildTogetherProjectGroups(
   sources: readonly ComputerSessionsSource[],
-  localLens: ProfileScopeParams
+  localLens: ProfileScopeParams,
+  locale: Locale
 ): SessionListGroupSpec[] {
   const groups: Array<{ group: SessionListGroupSpec; sourceIndex: number }> = [];
   for (let index = 0; index < sources.length; index++) {
@@ -98,9 +99,10 @@ export function buildTogetherProjectGroups(
       qualifyKey: true,
     };
     const perComputer = withInstanceProjectGroups(
-      projectSessionGroups(source.facets, input),
+      projectSessionGroups(source.facets, input, locale),
       source.residentWorkspaceIds ?? [],
-      { ...input, ready: source.facets !== undefined }
+      { ...input, ready: source.facets !== undefined },
+      locale
     );
     for (const group of perComputer) {
       groups.push({ group, sourceIndex: index });

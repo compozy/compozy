@@ -79,7 +79,7 @@ export function TerminalLauncher({
   const shownRunning = running.filter(terminal =>
     terminalLauncherMatches(query, [
       terminalDisplayTitle(terminal, locale),
-      workspaceBadgeIdentity(terminal.workspace_id, projectNames).name,
+      workspaceBadgeIdentity(terminal.workspace_id, projectNames, locale).name,
       ...(readOnly ? [terminal.profile_name] : []),
     ])
   );
@@ -122,7 +122,7 @@ export function TerminalLauncher({
         {shownRunning.length > 0 ? (
           <CommandGroup heading={m.shell_running_2({}, { locale })}>
             {shownRunning.map(terminal => {
-              const project = workspaceBadgeIdentity(terminal.workspace_id, projectNames);
+              const project = workspaceBadgeIdentity(terminal.workspace_id, projectNames, locale);
               return (
                 <CommandItem
                   data-testid={`terminal-launcher-running-${terminal.id}`}

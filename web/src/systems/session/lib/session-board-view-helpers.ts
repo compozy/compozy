@@ -323,7 +323,7 @@ export function assembleSessionsBoardView(
     groupByOptions: availableSessionListGroupBys(breadth),
     archive: resolveBoardShelf(multi.multiArchive, archive, emptyRemoteMatch, singleGate),
     later: resolveBoardShelf(multi.multiLater, later, emptyRemoteMatch, singleGate),
-    workspaceNameOf: boardWorkspaceNames(multi, targetWorkspaces, breadth.allProjects),
+    workspaceNameOf: boardWorkspaceNames(multi, targetWorkspaces, breadth.allProjects, locale),
     selectionKey: JSON.stringify([
       multi.effectiveScope,
       orderComputers,

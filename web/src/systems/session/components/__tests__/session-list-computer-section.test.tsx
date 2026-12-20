@@ -390,7 +390,8 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
           workspaces: [{ id: "ws-shared", name: "Shared" }],
           lens: { profile: "default" },
           computerId,
-        }
+        },
+        "en"
       ),
       key: "profile:default",
       kind: "profile" as const,
