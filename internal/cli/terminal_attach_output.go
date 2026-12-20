@@ -41,7 +41,7 @@ func writeTerminalOpenAttachBanner(output io.Writer, terminal contract.TerminalI
 		filepath.Base(terminal.Shell),
 	)
 	if err != nil {
-		return fmt.Errorf("cli: write terminal open banner: %w", err)
+		return wrapCLIError("cli: write terminal open banner", err)
 	}
 	return nil
 }
@@ -52,7 +52,7 @@ func writeTerminalAttachBanner(output io.Writer, terminal contract.TerminalInfoP
 		terminal.ID,
 	)
 	if _, err := io.WriteString(output, message); err != nil {
-		return fmt.Errorf("cli: write terminal attach banner: %w", err)
+		return wrapCLIError("cli: write terminal attach banner", err)
 	}
 	return nil
 }
@@ -65,13 +65,13 @@ func writeTerminalDetachNotice(
 ) error {
 	terminal, err := client.GetTerminal(ctx, workspaceID, terminalID)
 	if err != nil {
-		return fmt.Errorf("cli: read terminal state after attach: %w", err)
+		return wrapCLIError("cli: read terminal state after attach", err)
 	}
 	if terminal.State != terminalStateRunning {
 		return nil
 	}
 	if _, err := io.WriteString(output, humanLabel("\n[detached — terminal keeps running]\n")); err != nil {
-		return fmt.Errorf("cli: write terminal detach notice: %w", err)
+		return wrapCLIError("cli: write terminal detach notice", err)
 	}
 	return nil
 }

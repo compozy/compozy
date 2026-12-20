@@ -872,3 +872,43 @@ func TestTerminalCLIStructuredFailureExitCodes(t *testing.T) {
 		})
 	}
 }
+
+func TestTerminalStreamLanguage(t *testing.T) {
+	t.Run("Should count hidden characters without changing the sequence", func(t *testing.T) {
+		for _, item := range []struct {
+			language string
+			count    int
+			want     string
+		}{
+			{"", 1, "hidden input · 1 characters"},
+			{cliPortuguese, 1, "entrada oculta · 1 caractere"},
+			{cliPortuguese, 1234, "entrada oculta · 1.234 caracteres"},
+		} {
+			t.Setenv("COMPOZY_LANG", item.language)
+			var output bytes.Buffer
+			var after uint64
+			payload := fmt.Appendf(nil, "{\"seq\":\"40\",\"characters\":%d}", item.count)
+			err := consumeTerminalRedactedInput(&output, payload, &after)
+			if err != nil || after != 41 || output.String() != item.want {
+				t.Fatalf("hidden input = %q, sequence %d, error %v", output.String(), after, err)
+			}
+		}
+	})
+
+	t.Run("Should leave preamble bytes intact and stop retries after a bad sequence", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var output bytes.Buffer
+		var after, attached uint64
+		frame := []byte("{\"seq\":\"1234\",\"preamble\":\"active\"}")
+		if err := consumeTerminalAttached(&output, frame, &after, &attached); err != nil ||
+			output.String() != "active" || attached != 1234 {
+			t.Fatalf("attached = %d, output %q, error %v", attached, output.String(), err)
+		}
+		err := consumeTerminalGap([]byte("{\"to_seq\":\"active\"}"), &after)
+		assertErrorContains(t, err, "decode GAP to_seq")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao decodificar GAP to_seq") || terminalReconnectableError(err) {
+			t.Fatalf("human gap error = %q", got)
+		}
+	})
+}
