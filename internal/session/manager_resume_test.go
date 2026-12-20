@@ -92,7 +92,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 				h.resolver.byRef[h.workspaceID] = workspace
 				h.resolver.mu.Unlock()
 			}
-			var filter CheckpointResumeFilter
+			filter := NewCheckpointResumeFilter()
 			if tc.blocked {
 				filter.blockCheckout(filepath.Join(main.CWD, "nested"), main.ID)
 			}
@@ -100,9 +100,12 @@ func TestResumeInterruptedSession(t *testing.T) {
 				filter.blockCheckout(t.TempDir(), main.ID)
 			}
 			for range 2 {
-				if err := h.manager.ResumeInterruptedSessions(t.Context(), filter); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), *filter); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if filter.ResumePending(main.ID) != (tc.blocked || tc.disabled) || filter.ResumePending("other") {
+				t.Fatalf("Unexpected recovery state for %s", main.ID)
 			}
 			_, live := h.manager.Get(main.ID)
 			if live != tc.wantLive || len(managerPromptCalls(h)) != 1 {

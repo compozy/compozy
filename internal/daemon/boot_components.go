@@ -142,7 +142,7 @@ func (d *Daemon) servingBootSteps(
 					}
 					// The deferred queue continues after a failed step. Only a successful resume enables wakes.
 					if state.browser != nil {
-						state.browser.sessionsRecovered.Store(true)
+						state.browser.sessionRecovery.Store(blocked)
 					}
 					return nil
 				})

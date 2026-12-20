@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -28,10 +29,10 @@ const browserSystemActorID = "daemon"
 
 type browserRuntime struct {
 	*browser.Manager
-	settings          browserSettings
-	cancel            context.CancelFunc
-	stopped           chan struct{}
-	sessionsRecovered atomic.Bool
+	settings        browserSettings
+	cancel          context.CancelFunc
+	stopped         chan struct{}
+	sessionRecovery atomic.Pointer[session.CheckpointResumeFilter]
 }
 
 func (s *bootState) browserService() core.BrowserService {
@@ -97,7 +98,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	s.configureLogin(&options)
 	// A session can look stopped until recovery runs, including after deferred sign-in.
 	options.Login.WakeReady = func() bool {
-		return b.sessionsRecovered.Load() && d.admission.State() == admission.StateActive
+		return b.sessionRecovery.Load() != nil && d.admission.State() == admission.StateActive
 	}
 	mgr := browser.NewService(options)
 	worker, cancel := context.WithCancel(context.WithoutCancel(ctx))

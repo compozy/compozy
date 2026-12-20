@@ -111,6 +111,12 @@ func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string
 	defer func() {
 		if errors.Is(err, session.ErrSessionNotActive) || errors.Is(err, session.ErrSessionNotFound) ||
 			errors.Is(err, store.ErrSessionNotFound) {
+			if runtime := b.state.browser; runtime != nil {
+				if recovery := runtime.sessionRecovery.Load(); recovery == nil || recovery.ResumePending(sid) {
+					err = browser.ErrLoginSessionPending
+					return
+				}
+			}
 			err = errors.Join(browser.ErrLoginSessionEnded, err)
 		}
 	}()

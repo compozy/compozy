@@ -33,9 +33,17 @@ type loginScope struct{ profile, workspace string }
 func (m *Manager) initLogin() {
 	cfg := &m.cfg.Login
 	cfg.state = &loginState{
-		handoff: LoginHandoff{Store: loginRepository{m}, Tabs: m, Attention: m, Waker: m, deferWake: m.deferLoginWake},
-		pending: make(map[string]chan struct{}), scopes: make(map[loginScope]bool),
-		profiles: make(map[ProcessKey]*VaultFill), tabs: make(map[string]*liveTab),
+		handoff: LoginHandoff{
+			Store:     loginRepository{m},
+			Tabs:      m,
+			Attention: m,
+			Waker:     m,
+			retryWake: m.scheduleLoginSweep,
+		},
+		pending:  make(map[string]chan struct{}),
+		scopes:   make(map[loginScope]bool),
+		profiles: make(map[ProcessKey]*VaultFill),
+		tabs:     make(map[string]*liveTab),
 	}
 }
 
@@ -167,6 +175,9 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 }
 
 func (m *Manager) WakeSession(ctx context.Context, sid, id, msg string) error {
+	if ready := m.cfg.Login.WakeReady; ready != nil && !ready() {
+		return ErrLoginSessionPending
+	}
 	if m.cfg.Login.Waker == nil {
 		return denied()
 	}
@@ -178,14 +189,6 @@ func (m *Manager) scheduleLoginSweep(a Actor) {
 	st.mu.Lock()
 	st.scopes[loginScope{a.ProfileID, a.WorkspaceID}] = true
 	st.mu.Unlock()
-}
-
-func (m *Manager) deferLoginWake(a Actor) bool {
-	if ready := m.cfg.Login.WakeReady; ready == nil || ready() {
-		return false
-	}
-	m.scheduleLoginSweep(a)
-	return true
 }
 
 func (m *Manager) recoverLogin(ctx context.Context, a Actor) error {

@@ -44,12 +44,16 @@ type loginRecoverySessions struct {
 	loginTestSessions
 	restartSessionManager
 	skip      bool
+	partial   bool
 	resumeErr error
 }
 
 func (s *loginRecoverySessions) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
 	if s.skip {
 		return nil, errors.New("checkpoint journal unavailable")
+	}
+	if s.partial {
+		return session.NewCheckpointResumeFilter("sess-login"), errors.New("one checkout requires recovery")
 	}
 	return session.NewCheckpointResumeFilter(), nil
 }
@@ -82,14 +86,35 @@ func pendingLoginDB(t *testing.T, a browser.Actor) *workspacedb.DB {
 	return db
 }
 
+func runDeferredLoginRecovery(t *testing.T, state *bootState) error {
+	t.Helper()
+	ctx := t.Context()
+	d := &Daemon{checkpointBootAttempts: 1}
+	for _, step := range d.servingBootSteps(ctx, state, &bootCleanup{}, time.Now()) {
+		switch step.name {
+		case "recoverCheckpointRewinds", "resumeBootInterruptedSessions":
+			if err := step.run(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var resumeErr error
+	for _, work := range state.signInDeferred {
+		resumeErr = errors.Join(resumeErr, work(ctx))
+	}
+	return resumeErr
+}
+
 func TestBrowserLoginBridge(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		skip      bool
+		partial   bool
 		resumeErr error
 		want      string
 	}{
+		{name: "Should deliver only the recovered session wake after a partial resume", partial: true, want: "pending"},
 		{name: "Should retain a login receipt after a skipped deferred resume", skip: true, want: "pending"},
 		{name: "Should retain a login receipt after a failed deferred resume", resumeErr: context.DeadlineExceeded, want: "pending"},
 		{name: "Should acknowledge a stopped session only after a successful deferred resume", want: "acknowledged"},
@@ -104,8 +129,23 @@ func TestBrowserLoginBridge(t *testing.T) {
 				WorkspaceID: "ws-login",
 			}
 			db := pendingLoginDB(t, a)
-			sessions := &loginRecoverySessions{skip: tc.skip, resumeErr: tc.resumeErr}
+			sessions := &loginRecoverySessions{skip: tc.skip, partial: tc.partial, resumeErr: tc.resumeErr}
 			sessions.wake.status = &session.Info{ID: a.ID, State: session.StateStopped}
+			if tc.partial {
+				if err := db.InsertBrowserLoginRequest(ctx, workspacedb.BrowserLoginRequest{
+					ID: "blr_other", ProfileID: a.ProfileID, TabID: "brw_other", SessionID: "sess-other",
+					RequesterActorKind: string(a.Kind), RequesterActorID: "sess-other", Reason: "Complete login",
+					DeliveryMode: "inline", CreatedAt: 1, DeadlineAt: 1000,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				sessions.wake.statusFn = func(_ context.Context, id string) (*session.Info, error) {
+					if id == a.ID {
+						return sessions.wake.status, nil
+					}
+					return &session.Info{ID: id, State: session.StateActive}, nil
+				}
+			}
 			state := &bootState{
 				browser: &browserRuntime{}, sessions: sessions, logger: slog.New(slog.DiscardHandler),
 				signInDeferred: []func(context.Context) error{func(context.Context) error { return nil }},
@@ -114,7 +154,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 				Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
 				Login: browser.LoginConfig{
 					Waker:     browserLoginBridge{state},
-					WakeReady: state.browser.sessionsRecovered.Load,
+					WakeReady: func() bool { return state.browser.sessionRecovery.Load() != nil },
 				},
 			})
 			defer func() {
@@ -130,19 +170,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			d := &Daemon{checkpointBootAttempts: 1}
-			for _, step := range d.servingBootSteps(ctx, state, &bootCleanup{}, time.Now()) {
-				switch step.name {
-				case "recoverCheckpointRewinds", "resumeBootInterruptedSessions", "enableBrowserLoginWakes":
-					if err := step.run(); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			var resumeErr error
-			for _, work := range state.signInDeferred {
-				resumeErr = errors.Join(resumeErr, work(ctx))
-			}
+			resumeErr := runDeferredLoginRecovery(t, state)
 			if !errors.Is(resumeErr, tc.resumeErr) {
 				t.Fatalf("Deferred recovery error = %v", resumeErr)
 			}
@@ -155,6 +183,23 @@ func TestBrowserLoginBridge(t *testing.T) {
 			}
 			if row.Status != "interrupted" || row.DeliveryState != tc.want {
 				t.Fatalf("Login status = %s, delivery = %s, want %s", row.Status, row.DeliveryState, tc.want)
+			}
+			if tc.partial {
+				if sessions.wake.calls != 1 || sessions.wake.id != "sess-other" {
+					t.Fatalf("Unrelated wake calls = %d, destination = %q", sessions.wake.calls, sessions.wake.id)
+				}
+				sessions.wake.status.State = session.StateActive
+				if err := m.Sweep(ctx, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				retried, err := db.GetBrowserLoginRequest(ctx, a.ProfileID, "blr_pending")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if retried.DeliveryState != "delivered" || sessions.wake.calls != 2 ||
+					sessions.wake.id != a.ID || sessions.wake.opts.MessageID != "browser-login-blr_pending" {
+					t.Fatal("The recovered session did not receive its original login wake.")
+				}
 			}
 		})
 	}

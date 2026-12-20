@@ -5,24 +5,44 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
 // CheckpointResumeFilter applies to one boot. A zero value permits all sessions.
 type CheckpointResumeFilter struct {
-	roots    map[string]bool
-	sessions map[string]bool
-	lookup   func(context.Context, string) (string, error)
+	roots       map[string]bool
+	sessions    map[string]bool
+	lookup      func(context.Context, string) (string, error)
+	unrecovered *sync.Map // Session IDs shared by the resume workers and the boot owner.
 }
 
 // NewCheckpointResumeFilter blocks the specified sessions while their recovery is pending.
 func NewCheckpointResumeFilter(ids ...string) *CheckpointResumeFilter {
-	f := &CheckpointResumeFilter{sessions: make(map[string]bool, len(ids))}
+	f := &CheckpointResumeFilter{sessions: make(map[string]bool, len(ids)), unrecovered: new(sync.Map)}
 	for _, id := range ids {
 		f.sessions[id] = true
 	}
 	return f
+}
+
+// ResumePending distinguishes a stopped session that missed recovery from a terminal destination.
+func (f CheckpointResumeFilter) ResumePending(id string) bool {
+	if f.sessions[id] {
+		return true
+	}
+	if f.unrecovered == nil {
+		return false
+	}
+	_, pending := f.unrecovered.Load(id)
+	return pending
+}
+
+func (f CheckpointResumeFilter) markUnrecovered(id string) {
+	if f.unrecovered != nil {
+		f.unrecovered.Store(id, true)
+	}
 }
 
 // WithContext applies the same boot admission decision to delegated recovery and parent wakes.
