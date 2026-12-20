@@ -1,7 +1,23 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { BrowserApiError } from "../adapters/browser-http";
 import { browserApi as api } from "../adapters/browser-api";
-import type { BrowserScope, BrowserJournalFilters, BrowserLogFilters } from "../types";
+import type {
+  BrowserScope,
+  BrowserFacetFilters,
+  BrowserJournalFilters,
+  BrowserLogFilters,
+  BrowserThumbnailWidth,
+} from "../types";
 import { browserKeys as keys } from "./query-keys";
+
+const recoveryInterval = 30_000;
+export function browserFeatureUnavailable(error: unknown) {
+  return error instanceof BrowserApiError && error.status === 501;
+}
+
+function journalRecovery(query: { state: { error: unknown } }) {
+  return browserFeatureUnavailable(query.state.error) ? false : recoveryInterval;
+}
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
 export const browserQueries = {
@@ -11,6 +27,37 @@ export const browserQueries = {
       queryFn: ({ signal }) => api.pdf(scope, tab, doc, signal),
       enabled: active(scope) && Boolean(tab && doc),
       gcTime: 0,
+      staleTime: Infinity,
+      retry: false,
+    }),
+  facets: (scope: BrowserScope, filters: BrowserFacetFilters = {}) =>
+    queryOptions({
+      queryKey: keys.facets(scope, filters),
+      queryFn: ({ signal }) => api.facets(scope, filters, signal),
+      refetchInterval: journalRecovery,
+      retry: false,
+      enabled: active(scope),
+    }),
+  recentVisits: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.recentVisits(scope),
+      queryFn: ({ signal }) => api.recentVisits(scope, signal),
+      refetchInterval: journalRecovery,
+      retry: false,
+      enabled: active(scope),
+    }),
+  downloads: (scope: BrowserScope, tab: string) =>
+    queryOptions({
+      queryKey: keys.downloads(scope, tab),
+      queryFn: ({ signal }) => api.downloads(scope, tab, signal),
+      enabled: active(scope) && Boolean(tab),
+    }),
+  thumbnail: (scope: BrowserScope, id: string, width: BrowserThumbnailWidth) =>
+    queryOptions({
+      queryKey: keys.thumbnail(scope, id, width),
+      queryFn: ({ signal }) => api.thumbnail(scope, id, width, signal),
+      enabled: active(scope) && Boolean(id),
+      gcTime: 5 * 60_000,
       staleTime: Infinity,
       retry: false,
     }),
@@ -37,15 +84,24 @@ export const browserQueries = {
         api.list(scope, { cursor: pageParam, limit: 100 }, signal),
       initialPageParam: "",
       getNextPageParam: page => page.next_cursor || undefined,
-      refetchInterval: 5000,
+      refetchInterval: recoveryInterval,
       enabled: active(scope),
     }),
   tab: (scope: BrowserScope, id: string) =>
     queryOptions({
       queryKey: keys.tab(scope, id),
       queryFn: ({ signal }) => api.get(scope, id, signal),
-      refetchInterval: 3000,
+      refetchInterval: recoveryInterval,
       enabled: active(scope) && Boolean(id),
+      retry: false,
+    }),
+  clearPreview: (scope: BrowserScope, id: string) =>
+    queryOptions({
+      queryKey: keys.clearPreview(scope, id),
+      queryFn: ({ signal }) => api.previewProfileClear(scope, id, signal),
+      enabled: active(scope) && Boolean(id),
+      refetchOnMount: "always",
+      gcTime: 0,
       retry: false,
     }),
   profiles: (scope: BrowserScope) =>
@@ -79,7 +135,7 @@ export const browserQueries = {
       queryKey: keys.login(scope, tab, id),
       queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
       enabled: active(scope) && Boolean(tab && id),
-      refetchInterval: q => (q.state.data?.status === "pending" ? 2000 : false),
+      refetchInterval: q => (q.state.data?.status === "pending" ? recoveryInterval : false),
     }),
   journal: (scope: BrowserScope, filters: BrowserJournalFilters = {}) =>
     infiniteQueryOptions({
@@ -88,6 +144,7 @@ export const browserQueries = {
         api.journal(scope, { ...filters, cursor: pageParam }, signal),
       initialPageParam: "",
       getNextPageParam: page => page.next_cursor || undefined,
+      refetchInterval: journalRecovery,
       enabled: active(scope),
     }),
   logs: (scope: BrowserScope, tab: string, filters: BrowserLogFilters = {}) =>
@@ -95,6 +152,6 @@ export const browserQueries = {
       queryKey: keys.logs(scope, tab, filters),
       queryFn: ({ signal }) => api.logs(scope, tab, filters, signal),
       enabled: active(scope) && Boolean(tab),
-      refetchInterval: 2500,
+      refetchInterval: 10_000,
     }),
 };

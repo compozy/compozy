@@ -5,10 +5,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/jpeg"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/wire"
@@ -22,6 +26,19 @@ func (*viewerBuffer) Probe() error                        { return nil }
 func (*viewerBuffer) Ack(time.Time)                       {}
 func (*viewerBuffer) Offer([]byte, bool, time.Time) error { return nil }
 func (*viewerBuffer) CheckBuffer(int) error               { return nil }
+
+type heldReleaseWindow struct {
+	*wire.FrameWindow
+	entered, resume chan struct{}
+}
+
+func (w *heldReleaseWindow) Control(data []byte) error {
+	if bytes.Contains(data, []byte(`"owner":"unclaimed"`)) {
+		close(w.entered)
+		<-w.resume
+	}
+	return w.FrameWindow.Control(data)
+}
 
 func TestStreamHub(t *testing.T) {
 	t.Parallel()
@@ -55,6 +72,30 @@ func TestStreamHub(t *testing.T) {
 		app.AppAllowed = true
 		_, err = r.Mint(app, b)
 		requireCode(t, err, ErrorCodePermissionDenied)
+	})
+	t.Run("Should revoke only the retired hub's tickets when the new hub reuses the tab ID", func(t *testing.T) {
+		t.Parallel()
+		tickets := NewAttachTickets()
+		old := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
+		next := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
+		before, err := old.mintTicket(actor, b)
+		requireOK(t, err)
+		old.retire()
+		_, err = next.Attach(before.Token, b.Mode, &viewerBuffer{})
+		requireCode(t, err, ErrorCodePermissionDenied)
+		stale, err := old.mintTicket(actor, b)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		if stale.Token != "" {
+			t.Fatal("The retired hub issued a ticket.")
+		}
+		fresh, err := next.mintTicket(actor, b)
+		requireOK(t, err)
+		_, err = old.Attach(fresh.Token, b.Mode, &viewerBuffer{})
+		requireCode(t, err, ErrorCodeTabNotFound)
+		requireOK(t, old.Close(t.Context()))
+		_, err = next.Attach(fresh.Token, b.Mode, &viewerBuffer{})
+		requireOK(t, err)
+		requireOK(t, next.Close(t.Context()))
 	})
 	t.Run("Should gate every mutation and release held keys on owner disconnect", func(t *testing.T) {
 		t.Parallel()
@@ -124,6 +165,87 @@ func TestStreamHub(t *testing.T) {
 			t.Fatal("retained viewers")
 		}
 	})
+	t.Run("Should notify attached viewers when the agent turn or session ends", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		for _, mode := range []string{AttachRead, AttachOperate} {
+			owner, err := m.SetControl(ctx, agent, tab.TabID, ControlTake)
+			requireOK(t, err)
+			binding := AttachBinding{agent.ProfileID, agent.WorkspaceID, tab.TabID, mode}
+			ticket, err := m.MintAttachTicket(ctx, operator, binding)
+			requireOK(t, err)
+			window := wire.NewFrameWindow(nil)
+			stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, window)
+			requireOK(t, err)
+			_, err = window.Flush(time.Now())
+			requireOK(t, err)
+			if mode == AttachRead {
+				requireOK(t, m.TurnSettled(ctx, agent))
+			} else {
+				requireOK(t, m.SessionStopped(ctx, agent.ID))
+			}
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			var event struct {
+				Type string
+				ControlState
+			}
+			if len(messages) != 1 {
+				t.Fatalf("The %s viewer received %d messages after release.", mode, len(messages))
+			}
+			requireOK(t, json.Unmarshal(messages[0].Data, &event))
+			if event.Type != opControl || event.Owner != Unclaimed || event.Epoch != owner.Epoch+1 || event.Draining {
+				t.Fatalf("The %s viewer received the wrong control state: %+v", mode, event)
+			}
+			requireOK(t, stream.Close(ctx))
+		}
+	})
+	t.Run("Should deliver a same-epoch claim after a delayed idle release to every viewer", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			stream, next := newAgentFillStream(t)
+			hub := stream.tab.hub
+			reader := &heldReleaseWindow{wire.NewFrameWindow(nil), make(chan struct{}), make(chan struct{})}
+			binding := AttachBinding{hub.profileID, hub.workspaceID, hub.tabID, AttachRead}
+			ticket, err := hub.mintTicket(stream.viewer.actor, binding)
+			requireOK(t, err)
+			_, err = hub.Attach(ticket.Token, AttachRead, reader)
+			requireOK(t, err)
+			_, err = stream.window.Flush(time.Now())
+			requireOK(t, err)
+
+			// Let the idle timer snapshot the release, but hold its enqueue.
+			<-reader.entered
+			epoch := hub.control.Observe().Epoch
+			next.ID = "next"
+			claimed, published := make(chan error, 1), make(chan error, 1)
+			go func() {
+				claimed <- hub.control.Take(ctx, next)
+				published <- hub.BroadcastControl()
+			}()
+			err = <-claimed
+			close(reader.resume)
+			requireOK(t, err)
+			requireOK(t, <-published)
+			synctest.Wait()
+			for _, window := range []*wire.FrameWindow{stream.window, reader.FrameWindow} {
+				messages, err := window.Flush(time.Now())
+				requireOK(t, err)
+				if len(messages) != 1 {
+					t.Fatalf("Expected one control message, got %d", len(messages))
+				}
+				var state ControlState
+				requireOK(t, json.Unmarshal(messages[0].Data, &state))
+				if state.Owner != next.OwnerKey() || state.Epoch != epoch || state.Draining {
+					t.Fatalf("A delayed release replaced the new owner: %+v", state)
+				}
+			}
+		})
+	})
 	t.Run("Should cancel blocked input when the viewer disconnects", func(t *testing.T) {
 		t.Parallel()
 		tickets := NewAttachTickets()
@@ -173,6 +295,523 @@ func testInputStream(t *testing.T, mode string, page PageDriver) *Stream {
 
 func TestStreamInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bind credentials to the current challenge and document", func(t *testing.T) {
+		t.Parallel()
+		calls := 0
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			calls++
+			args, ok := params.(map[string]any)
+			if !ok || method != "Fetch.continueWithAuth" || args[fieldRequestID] != "challenge" {
+				t.Fatalf("unexpected auth request %s", method)
+			}
+			reply, ok := args["authChallengeResponse"].(map[string]string)
+			if !ok || reply[fieldResponse] != "ProvideCredentials" || reply["username"] != "user" ||
+				reply["password"] != "pass" {
+				t.Fatal("Expected credentials for the current challenge.")
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		ctx := t.Context()
+		s.viewer.actor.IsOperator = true
+		requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+		s.tab.values = &RedactedValues{}
+		current := &Dialog{Type: "http_auth", DialogID: "current", DocumentGen: 2}
+		s.tab.info.PendingDialog = current
+		s.tab.media.authRequest = "challenge"
+		observer := wire.NewFrameWindow(nil)
+		s.tab.hub.viewers[&Viewer{mode: AttachRead, window: observer}] = struct{}{}
+		reject := func(input []byte) {
+			t.Helper()
+			requireOK(t, s.Handle(ctx, input))
+			messages, err := s.window.Flush(time.Time{})
+			requireOK(t, err)
+			if len(messages) != 1 || messages[0].Binary {
+				t.Fatalf("Expected one error control message, got %d messages.", len(messages))
+			}
+			var notice struct {
+				Type, Message string
+				Code          ErrorCode
+			}
+			requireOK(t, json.Unmarshal(messages[0].Data, &notice))
+			if notice.Type != eventError || notice.Code != ErrorCodeStaleRef || notice.Message == "" {
+				t.Fatal("Expected a stale dialog error for the sender.")
+			}
+		}
+		const credentials = `"accept":true,"username":"user","password":"pass"}`
+		for _, identity := range []string{
+			``,
+			`"dialog_id":"current",`,
+			`"document_gen":2,`,
+			`"dialog_id":"previous","document_gen":2,`,
+			`"dialog_id":"current","document_gen":1,`,
+		} {
+			reject([]byte(`{"type":"dialog",` + identity + credentials))
+		}
+		reject([]byte(`{"type":"dialog","accept":false}`))
+		messages, err := observer.Flush(time.Time{})
+		requireOK(t, err)
+		if len(messages) != 0 {
+			t.Fatal("Another viewer received a dialog error.")
+		}
+		if calls != 0 || s.tab.info.PendingDialog != current {
+			t.Fatal("A stale answer reached the current challenge.")
+		}
+		input := []byte(`{"type":"dialog","dialog_id":"current","document_gen":2,` + credentials)
+		requireOK(t, s.Handle(ctx, input))
+		if calls != 1 || s.tab.info.PendingDialog != nil {
+			t.Fatal("Expected one answer to close the current challenge.")
+		}
+	})
+	t.Run("Should release held input across a resize without reclaiming control", func(t *testing.T) {
+		t.Parallel()
+		var actions []string
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == "Emulation.setDeviceMetricsOverride" {
+				return nil
+			}
+			args, ok := params.(map[string]any)
+			action, valid := args[fieldType].(string)
+			if !ok || !valid || method != cdpDispatchMouseEvent && method != cdpDispatchKeyEvent {
+				t.Fatalf("unexpected input %s %+v", method, params)
+			}
+			actions = append(actions, action)
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		ctx := t.Context()
+		control := s.tab.control
+		requireOK(t, control.Take(ctx, s.viewer.actor))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1}`)
+		release := []byte(`{"type":"mouse","action":"mouseReleased","button":"left","revision":1}`)
+		requireOK(t, s.Handle(ctx, press))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Shift","revision":1}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
+		requireCode(t, s.Handle(ctx, press), ErrorCodePermissionDenied)
+		otherDoc := []byte(`{"type":"mouse","action":"mouseReleased","button":"left","revision":1,"generation":1}`)
+		requireCode(t, s.Handle(ctx, otherDoc), ErrorCodePermissionDenied)
+		requireOK(t, s.Handle(ctx, release))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Shift","revision":1}`)))
+		requireOK(t, control.Release(ctx, s.viewer.actor))
+		agent := Actor{
+			Kind:          ActorAgent,
+			ID:            "agent",
+			RunID:         "run",
+			RunGeneration: 1,
+			ProfileID:     "profile",
+			WorkspaceID:   "ws",
+		}
+		requireOK(t, control.Take(ctx, agent))
+		requireCode(t, s.Handle(ctx, release), ErrorCodePermissionDenied)
+		requireOK(t, control.Release(ctx, agent))
+		want := []string{cdpMousePressed, cdpRawKeyDown, cdpMouseReleased, cdpKeyUp}
+		if !slices.Equal(actions, want) {
+			t.Fatalf("actions = %v, want %v", actions, want)
+		}
+	})
+	t.Run("Should capture the new static page without waiting for input or a screencast event", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		frame := testStreamJPEG(t)
+		encoded := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(frame) + `"}`)
+		captures := 0
+		s := testInputStream(t, AttachOperate, mockPage{
+			PageDriver: &servicePage{},
+			call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+				if method == "Page.captureScreenshot" {
+					captures++
+					return json.Unmarshal(encoded, out)
+				}
+				return nil
+			},
+		})
+		s.tab.media.life = ctx
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.SetCaptureLimits(0, 92, 30)
+		defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+		now := time.Now()
+		sendFrame := func() {
+			t.Helper()
+			delay, active, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active || delay > 200*time.Millisecond {
+				t.Fatalf("The static page has no prompt capture: active=%t, delay=%v", active, delay)
+			}
+			messages, err := s.Next(ctx, now)
+			requireOK(t, err)
+			if len(messages) == 0 || !bytes.Equal(messages[len(messages)-1].Data, frame) {
+				t.Fatal("The static page did not receive a sharp frame.")
+			}
+			for _, message := range messages {
+				if message.Binary {
+					s.window.Ack(now)
+				}
+			}
+			_, active, err = s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if active {
+				t.Fatal("Capture continued after the static frame.")
+			}
+		}
+		sendFrame()
+		s.tab.info.URL = "https://example.test/form"
+		s.tab.notifyNavigation()
+		now = now.Add(100 * time.Millisecond)
+		sendFrame()
+		if captures != 2 {
+			t.Fatalf("Expected one capture per document, got %d.", captures)
+		}
+	})
+	checkPendingScreenshot := func(t *testing.T, cancelViewer bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		capture, stop := context.WithCancel(ctx)
+		defer stop()
+		started := make(chan struct{})
+		display := make(chan struct{})
+		restored := make(chan struct{})
+		frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(testStreamJPEG(t)) + `"}`)
+		page := mockPage{call: func(ctx context.Context, _ string, _ uint64, method string, _, result any) error {
+			switch method {
+			case "Page.captureScreenshot":
+				close(started)
+				defer close(restored)
+				select {
+				case <-ctx.Done():
+					t.Error("The viewer canceled Chromium's pending screenshot.")
+					return ctx.Err()
+				case <-display:
+					if ctx.Err() != nil {
+						t.Error("The screenshot lost its reply before the display changed.")
+					}
+					return json.Unmarshal(frame, result)
+				}
+			case "Emulation.setEmulatedMedia":
+				// The theme and metrics arrive in the same display request.
+				close(display)
+			case "Emulation.setDeviceMetricsOverride":
+				select {
+				case <-restored:
+				default:
+					t.Error("The screenshot can overwrite the new device metrics.")
+				}
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.tab.info.Viewport.Mode = viewportFill
+		s.tab.info.Scale = 1
+		s.tab.info.ColorScheme = systemColorScheme
+		s.SetCaptureLimits(0, 92, 30)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.Next(capture, time.Now())
+			done <- err
+		}()
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if cancelViewer {
+			stop()
+		}
+		requireOK(
+			t,
+			s.Handle(ctx, []byte(`{"type":"display","dpr":2,"css_width":1379,"css_height":728,"theme":"dark"}`)),
+		)
+		if err := <-done; !cancelViewer {
+			requireOK(t, err)
+		} else if !errors.Is(err, context.Canceled) {
+			t.Fatalf("The viewer received a canceled screenshot: %v", err)
+		}
+		if s.tab.snapshot().Scale != 2 || !s.window.NeedsFrame() {
+			t.Fatal("The stream did not request a new frame at 2×.")
+		}
+	}
+	t.Run("Should apply new metrics after a pending screenshot restores the old display", func(t *testing.T) {
+		t.Parallel()
+		checkPendingScreenshot(t, false)
+	})
+	t.Run("Should wait for Chromium to restore metrics after a viewer cancels a screenshot", func(t *testing.T) {
+		t.Parallel()
+		checkPendingScreenshot(t, true)
+	})
+	t.Run("Should use the published DPR for an agent screenshot during a density change", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			ack := make(chan struct{})
+			page := mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
+					switch method {
+					case "Emulation.setDeviceMetricsOverride":
+						<-ack
+					case "Page.captureScreenshot":
+						args, ok := params.(map[string]any)
+						if !ok {
+							t.Errorf("Unexpected screenshot parameters: %v", params)
+						}
+						clip, ok := args["clip"].(map[string]any)
+						if !ok || clip[fieldScale] != 0.5 || clip[fieldWidth] != 900 || clip[fieldHeight] != 600 {
+							t.Errorf("The agent requested the wrong CSS clip: %v", clip)
+						}
+						return json.Unmarshal([]byte(`{"data":"AQID"}`), result)
+					}
+					return nil
+				},
+			}
+			s := testInputStream(t, AttachOperate, page)
+			s.tab.hub.viewers[s.viewer] = struct{}{}
+			s.tab.info.Viewport.Mode = viewportFill
+			s.tab.info.Scale = 1
+			display := make(chan error, 1)
+			go func() { display <- s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2}) }()
+			synctest.Wait()
+			captured := make(chan error, 1)
+			go func() {
+				_, err := s.tab.capture(ctx, 1)
+				captured <- err
+			}()
+			synctest.Wait()
+			close(ack)
+			requireOK(t, <-display)
+			requireOK(t, <-captured)
+		})
+	})
+	t.Run("Should reject new metrics after Chromium fails to acknowledge a screenshot", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
+					if method != "Page.captureScreenshot" {
+						t.Fatalf("The failed target received %s.", method)
+					}
+					<-ctx.Done()
+					return ctx.Err()
+				},
+			})
+			_, err := s.tab.capture(t.Context(), 1)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("The screenshot did not expire: %v", err)
+			}
+			err = s.tab.resizeMedia(t.Context(), 1, Viewport{Mode: viewportFill, Width: 900, Height: 600})
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("The failed target accepted a resize: %v", err)
+			}
+		})
+	})
+	t.Run("Should keep the last display and accept a later update after a driver failure", func(t *testing.T) {
+		t.Parallel()
+		var theme string
+		reject := true
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			switch method {
+			case "Emulation.setEmulatedMedia":
+				args, ok := params.(map[string]any)
+				if !ok {
+					t.Fatal(params)
+				}
+				features, ok := args["features"].([]map[string]string)
+				if !ok || len(features) != 1 {
+					t.Fatal(params)
+				}
+				theme = features[0][fieldValue]
+			case "Emulation.setDeviceMetricsOverride":
+				if reject {
+					return errors.New("private driver detail")
+				}
+			default:
+				t.Fatalf("unexpected display method %s", method)
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.tab.info.Viewport.Mode = viewportFill
+		s.tab.info.Scale = 1
+		s.tab.info.ColorScheme = systemColorScheme
+		ctx := t.Context()
+		first := []byte(`{"type":"display","css_width":1280,"css_height":800,"dpr":1,"theme":"dark"}`)
+		next := []byte(`{"type":"display","css_width":640,"css_height":480,"dpr":2,"theme":"light"}`)
+		// Both displays request the same raster width. The cap stays unchanged.
+		capMessage := []byte(`{"type":"frame_cap","max_width":1280}`)
+		frame := testStreamJPEG(t)
+		sendStaticFrame := func() {
+			t.Helper()
+			now := time.Unix(1, 0)
+			if !s.window.NeedsFrame() {
+				t.Fatal("The display request did not schedule a fresh frame.")
+			}
+			requireOK(t, s.window.Offer(frame, false, now))
+			messages, err := s.window.Next(now)
+			requireOK(t, err)
+			if len(messages) == 0 || !bytes.Equal(messages[len(messages)-1].Data, frame) {
+				t.Fatal("The viewer did not receive the static frame.")
+			}
+			for _, message := range messages {
+				if message.Binary {
+					s.window.Ack(now)
+				}
+			}
+		}
+		requireOK(t, s.Handle(ctx, first))
+		requireOK(t, s.Handle(ctx, capMessage))
+		sendStaticFrame()
+		previous := s.viewer.display
+		requireOK(t, s.Handle(ctx, next))
+		requireOK(t, s.Handle(ctx, capMessage))
+		if s.viewer.display != previous || s.tab.info.Scale != 1 || s.tab.info.Viewport.Width != 1280 ||
+			theme != "dark" {
+			t.Fatalf("display = %+v, viewport = %+v, theme = %s", s.viewer.display, s.tab.info.Viewport, theme)
+		}
+		messages, err := s.window.Flush(time.Time{})
+		requireOK(t, err)
+		if len(messages) != 1 || strings.Contains(string(messages[0].Data), "private driver detail") {
+			t.Fatalf("display messages = %+v", messages)
+		}
+		var failure struct{ Type, Code, Message string }
+		requireOK(t, json.Unmarshal(messages[0].Data, &failure))
+		if failure.Type != eventError || failure.Code != "browser_display_failed" || failure.Message == "" {
+			t.Fatalf("display error = %+v", failure)
+		}
+		sendStaticFrame()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"display","css_width":1280,"css_height":0,"dpr":1}`)))
+		if s.viewer.display != previous {
+			t.Fatalf("invalid height changed the display to %+v", s.viewer.display)
+		}
+		sendStaticFrame()
+		reject = false
+		requireOK(t, s.Handle(ctx, next))
+		if s.tab.info.Scale != 2 || s.tab.info.Viewport.Width != 640 || theme != "light" {
+			t.Fatalf("retry display = %+v, viewport = %+v, theme = %s", s.viewer.display, s.tab.info.Viewport, theme)
+		}
+	})
+	t.Run("Should claim a free viewport on the first wheel and retain CSS coordinates", func(t *testing.T) {
+		t.Parallel()
+		var events []map[string]any
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			event, ok := params.(map[string]any)
+			if !ok || method != cdpDispatchMouseEvent {
+				t.Fatalf("unexpected input %s %+v", method, params)
+			}
+			events = append(events, event)
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		s.tab.info.Scale = 2
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		ctx := t.Context()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mouseMoved","x":5,"y":10}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Shift"}`)))
+		if len(events) != 0 || s.tab.control.Observe().Owner != Unclaimed {
+			t.Fatal("Passive input claimed the viewport.")
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"wheel","x":5,"y":10,"deltaX":-3,"deltaY":12}`)))
+		if len(events) != 1 || events[0][fieldType] != "mouseWheel" || events[0]["x"] != 5.0 ||
+			events[0]["y"] != 10.0 || events[0]["deltaX"] != -3.0 || events[0]["deltaY"] != 12.0 {
+			t.Fatalf("wheel events = %+v", events)
+		}
+		messages, err := s.window.Flush(time.Time{})
+		requireOK(t, err)
+		if len(messages) != 1 {
+			t.Fatalf("control messages = %+v", messages)
+		}
+		var state ControlState
+		requireOK(t, json.Unmarshal(messages[0].Data, &state))
+		if state.Owner != s.viewer.actor.OwnerKey() {
+			t.Fatalf("owner after scroll = %s", state.Owner)
+		}
+	})
+	t.Run("Should sample the latest viewport cursor without delaying a press", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var mu sync.Mutex
+			var lookups []string
+			var lookupErr error
+			observed := func() ([]string, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return slices.Clone(lookups), lookupErr
+			}
+			var pressed bool
+			release := make(chan struct{}, 1)
+			page := mockPage{
+				call: func(ctx context.Context, _ string, _ uint64, method string, params, result any) error {
+					args, ok := params.(map[string]any)
+					if !ok {
+						return invalidAction()
+					}
+					if method == cdpDispatchMouseEvent {
+						pressed = pressed || args[fieldType] == cdpMousePressed
+						return nil
+					}
+					expr, ok := args[fieldExpression].(string)
+					if !ok || method != cdpEvaluate {
+						return invalidAction()
+					}
+					mu.Lock()
+					lookups = append(lookups, expr)
+					mu.Unlock()
+					select {
+					case <-ctx.Done():
+						mu.Lock()
+						lookupErr = ctx.Err()
+						mu.Unlock()
+						return ctx.Err()
+					case <-release:
+						return json.Unmarshal([]byte(`{"result":{"value":"pointer"}}`), result)
+					}
+				},
+			}
+			s := testInputStream(t, AttachOperate, page)
+			ctx := t.Context()
+			requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+			s.startCursor(ctx)
+			defer s.stopCursor()
+			send := func(raw string) {
+				t.Helper()
+				requireOK(t, s.Handle(ctx, []byte(raw)))
+				synctest.Wait()
+			}
+			send(`{"type":"mouse","action":"mouseMoved","x":1,"y":2}`)
+			send(`{"type":"mouse","action":"mouseMoved","x":3,"y":4}`)
+			send(`{"type":"mouse","action":"mouseMoved","x":5,"y":6}`)
+			send(`{"type":"mouse","action":"mousePressed","x":5,"y":6,"button":"left"}`)
+			if queries, stopped := observed(); !pressed || len(queries) != 1 || stopped != nil {
+				t.Fatalf("press = %v, queries = %d, error = %v", pressed, len(queries), stopped)
+			}
+			release <- struct{}{}
+			time.Sleep(99 * time.Millisecond)
+			synctest.Wait()
+			messages, err := s.window.Flush(time.Time{})
+			requireOK(t, err)
+			if queries, _ := observed(); len(queries) != 1 || len(messages) != 1 {
+				t.Fatalf("queries = %d, cursor messages = %+v", len(queries), messages)
+			}
+			var cursor struct{ Type, CSS string }
+			requireOK(t, json.Unmarshal(messages[0].Data, &cursor))
+			if cursor.Type != "cursor" || cursor.CSS != "pointer" {
+				t.Fatalf("cursor message = %+v", cursor)
+			}
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+			queries, _ := observed()
+			if len(queries) != 2 || !strings.Contains(queries[1], "elementFromPoint(5.000000,6.000000)") {
+				t.Fatalf("cursor queries = %v", queries)
+			}
+			send(`{"type":"mouse","action":"mouseMoved","x":7,"y":8}`)
+			time.Sleep(100 * time.Millisecond)
+			synctest.Wait()
+			requireOK(t, s.Close(ctx))
+			if queries, stopped := observed(); len(queries) != 2 || !errors.Is(stopped, context.Canceled) {
+				t.Fatalf("queries = %d, lookup error on close = %v", len(queries), stopped)
+			}
+		})
+	})
 	t.Run("Should restrict menu selection to the active human and pass the current epoch", func(t *testing.T) {
 		t.Parallel()
 		var epochs []uint64
@@ -225,12 +864,17 @@ func TestStreamInput(t *testing.T) {
 	t.Run("Should cap each viewer at the negotiated capture limits", testStreamFrameCap)
 }
 
+func testStreamJPEG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	requireOK(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil))
+	return buf.Bytes()
+}
+
 func testStreamFrameCap(t *testing.T) {
 	t.Helper()
 	t.Parallel()
-	var buf bytes.Buffer
-	requireOK(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil))
-	frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)
+	frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(testStreamJPEG(t)) + `"}`)
 	var shots int
 	page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
 		shots++

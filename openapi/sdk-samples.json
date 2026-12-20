@@ -337,9 +337,30 @@
             "resource": "workspaces",
             "app_access": "allowed"
         },
+        "browserDownloadDismiss": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserDownloadDismiss({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\", \"download_id\": \"download_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserDownloadDismiss(ctx, client.BrowserDownloadDismissParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\", DownloadID: \"download_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
+        "browserDownloads": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserDownloads({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserDownloads(ctx, client.BrowserDownloadsParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "browserEvaluate": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserEvaluate({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserEvaluate(ctx, client.BrowserEvaluateParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"}, client.EvaluateRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
+        "browserFind": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserFind({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserFind(ctx, client.BrowserFindParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"}, client.FindRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "denied"
@@ -371,6 +392,13 @@
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
+        },
+        "browserJournalFacets": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserJournalFacets({ path: { \"workspace_id\": \"workspace_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserJournalFacets(ctx, client.BrowserJournalFacetsParams{WorkspaceID: \"workspace_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
         },
         "browserJournalList": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserJournalList({ path: { \"workspace_id\": \"workspace_id\" } });",
@@ -449,6 +477,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "browserProfileClearPreview": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserProfileClearPreview({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserProfileClearPreview(ctx, client.BrowserProfileClearPreviewParams{WorkspaceID: \"workspace_id\", ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "browserProfileCreate": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserProfileCreate({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserProfileCreate(ctx, client.BrowserProfileCreateParams{WorkspaceID: \"workspace_id\"}, client.CreateProfileRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -476,6 +511,13 @@
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
+        },
+        "browserRecentVisits": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserRecentVisits({ path: { \"workspace_id\": \"workspace_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserRecentVisits(ctx, client.BrowserRecentVisitsParams{WorkspaceID: \"workspace_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
         },
         "browserRelayTicket": {
             "typescript": "",

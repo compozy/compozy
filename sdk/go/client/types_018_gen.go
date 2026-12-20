@@ -7,6 +7,60 @@ import (
 	"time"
 )
 
+// OpenAIModelListResponse is a daemon API value.
+type OpenAIModelListResponse struct {
+	Object string               `json:"object"`
+	Data   []OpenAIModelPayload `json:"data"`
+}
+
+// OpenAIModelPayload is a daemon API value.
+type OpenAIModelPayload struct {
+	ID      string                    `json:"id"`
+	Object  string                    `json:"object"`
+	Created int64                     `json:"created"`
+	OwnedBy string                    `json:"owned_by"`
+	Compozy OpenAIModelCompozyPayload `json:"compozy"`
+}
+
+// OpenAppEffect is a daemon API value.
+type OpenAppEffect struct {
+	App string `json:"app"`
+}
+
+// OpenRequest is a daemon API value.
+type OpenRequest struct {
+	URL            string      `json:"url"`
+	BrowserProfile string      `json:"browser_profile"`
+	Ephemeral      bool        `json:"ephemeral"`
+	Reveal         bool        `json:"reveal"`
+	ReuseExisting  bool        `json:"reuse_existing"`
+	Runtime        RuntimeKind `json:"runtime"`
+	Viewport       Viewport    `json:"viewport"`
+}
+
+// OpenSessionComponentLiveResponse is a daemon API value.
+type OpenSessionComponentLiveResponse struct {
+	ViewSession string                    `json:"view_session"`
+	StreamToken string                    `json:"stream_token"`
+	LiveToken   string                    `json:"live_token"`
+	FirstFrame  SessionComponentLiveFrame `json:"first_frame"`
+}
+
+// OpenSessionSideRequest is a daemon API value.
+type OpenSessionSideRequest struct {
+	Message        string                    `json:"message,omitempty"`
+	AgentName      string                    `json:"agent_name,omitempty"`
+	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
+	Attachments    []string                  `json:"attachments,omitempty"`
+	Name           string                    `json:"name,omitempty"`
+	IdempotencyKey string                    `json:"idempotency_key"`
+}
+
+// OpenURLEffect is a daemon API value.
+type OpenURLEffect struct {
+	URL string `json:"url"`
+}
+
 // OperatorNotificationEventPayload is a daemon API value.
 type OperatorNotificationEventPayload struct {
 	Kind           string    `json:"kind,omitempty"`
@@ -391,59 +445,4 @@ type PanelDescriptor struct {
 	DefaultSize string      `json:"default_size,omitempty"`
 	Healthy     bool        `json:"healthy"`
 	Badge       *PanelBadge `json:"badge,omitempty"`
-}
-
-// PanelEdge is a daemon API value.
-type PanelEdge struct {
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Weight   float64 `json:"weight"`
-	Critical bool    `json:"critical,omitzero"`
-}
-
-// PanelField is a daemon API value.
-type PanelField struct {
-	ID       string          `json:"id"`
-	Type     string          `json:"type"`
-	Label    string          `json:"label"`
-	Required bool            `json:"required,omitzero"`
-	Options  []string        `json:"options,omitempty"`
-	Default  json.RawMessage `json:"default,omitempty"`
-}
-
-// PanelFileEdit is a daemon API value.
-type PanelFileEdit struct {
-	ColumnID string     `json:"column_id"`
-	Lines    PanelRange `json:"lines"`
-	Summary  string     `json:"summary,omitempty"`
-}
-
-// PanelFileEdits is a daemon API value.
-type PanelFileEdits struct {
-	Path       string          `json:"path"`
-	Edits      []PanelFileEdit `json:"edits"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
-	Recorded   bool            `json:"recorded,omitzero"`
-}
-
-// PanelFilter is a daemon API value.
-type PanelFilter struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-// PanelFinding is a daemon API value.
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
 }

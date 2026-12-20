@@ -72,7 +72,7 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserControl,
 		toolspkg.RiskMutating,
 		"Browser Control",
-		"Take or release control of a tab, or switch its profile runtime.",
+		"Take or release control, or change the runtime. If another user has control, wait for release.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"action":{"type":"string","enum":["take",` +
 			`"release","switch_runtime"]},"runtime":{"type":"string","enum":["desktop","headless"]},` +
 			`"scope":{"type":"string","enum":["profile"]}},"additionalProperties":false,"required":["tab_id","action"]}`,
@@ -100,7 +100,11 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserAct,
 		toolspkg.RiskOpenWorld,
 		"Browser Act",
-		"Interact with a tab. Use a reference from a current snapshot or a selector.",
+		"Act on a tab. For a stale reference, get a new snapshot. " +
+			"If human_action_required is true, ask the operator to resolve the popup or dialog. " +
+			"On error, read phase and retryable in error.details. " +
+			"If retryable is false or effect_may_have_committed is true, do not repeat the action. " +
+			"If the outcome is applied_unrecorded, the action succeeded. Do not repeat it.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"action":{"type":"string","enum":["click",` +
 			`"double_click","type","fill","hover","select","drag","press","scroll","resize","set_appearance","dialog",` +
 			`"upload"]},"paths":{"type":"array","items":{"type":"string"}},"chooser_id":{"type":"string"},` +
@@ -109,9 +113,14 @@ var browserSpecs = []struct {
 			`"items":{"type":"string"}},"source_ref":{"type":"string"},"target_ref":{"type":"string"},` +
 			`"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}},` +
 			`"delta_x":{"type":"number"},"delta_y":{"type":"number"},"viewport":{"type":"object"},` +
-			`"zoom":{"type":"number","minimum":0.25,"maximum":5},"color_scheme":{"type":"string"},"dialog":{"type":"object"},"timeout_ms":{"type":"integer"}},` +
+			`"zoom":{"type":"number","minimum":0.25,"maximum":5},"color_scheme":{"type":"string"},` +
+			`"dialog":{"type":"object","properties":{"dialog_id":{"type":"string"},"document_gen":{"type":"integer"},` +
+			`"accept":{"type":"boolean"},"prompt_text":{"type":"string"}}},"timeout_ms":{"type":"integer"}},` +
 			`"additionalProperties":false,"required":["tab_id","action"]}`,
-		`{"type":"object","properties":{"tab_id":{},"action":{},"ok":{},"dialog_pending":{},"url":{},"title":{},"epoch":{}}}`,
+		`{"type":"object","properties":{"tab_id":{},"action":{},"ok":{},"dialog_pending":{},` +
+			`"outcome":{"type":"string"},"error_code":{"type":"string"},"human_action_required":{"type":"boolean"},` +
+			`"journal_warning":{"type":"object","properties":{"code":{},"message":{},"retryable":{"type":"boolean"}}},` +
+			`"url":{},"title":{},"epoch":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserWait,
@@ -128,11 +137,11 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserLogs,
 		toolspkg.RiskRead,
 		"Browser Logs",
-		"Read console and network events after the specified sequence number.",
+		"Read console and network events. If has_more is true, pass next_after_seq as after_seq.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"kind":{"type":"string"},` +
 			`"level":{"type":"string"},"failed_only":{"type":"boolean"},"after_seq":{"type":"integer"},` +
 			`"limit":{"type":"integer"}},"additionalProperties":false,"required":["tab_id"]}`,
-		`{"type":"object","properties":{"tab_id":{},"entries":{},"next_after_seq":{},"dropped_before_seq":{}}}`,
+		`{"type":"object","properties":{"tab_id":{},"entries":{},"has_more":{"type":"boolean"},"next_after_seq":{},"dropped_before_seq":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserEvaluate,
@@ -148,7 +157,7 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserRequestLogin,
 		toolspkg.RiskMutating,
 		"Browser Request Login",
-		"Request operator login for a tab.",
+		"Ask the operator to sign in. Wait for the result before you continue.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"reason":{"type":"string"},` +
 			`"expected_url_pattern":{"type":"string"},"timeout_seconds":{"type":"integer"}},"required":["tab_id",` +
 			`"reason"],"additionalProperties":false}`,
@@ -166,8 +175,11 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserJournal,
 		toolspkg.RiskRead,
 		"Browser Journal",
-		"List or export browser journal entries in this workspace.",
+		"List or export browser journal entries. Use outcome=failed for current and older errors. " +
+			"Keep the same filters for each page.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"session_id":{"type":"string"},` +
+			`"q":{"type":"string"},"actor_kind":{"type":"string","enum":["human","agent","extension","app","system"]},` +
+			`"outcome":{"type":"string","enum":["ok","failed","interrupted","applied_unrecorded"]},` +
 			`"kind":{"type":"string"},"since":{"type":"string"},"until":{"type":"string"},"cursor":{"type":"string"},` +
 			`"limit":{"type":"integer"},"action":{"type":"string","enum":["list","export"]},"format":{"type":"string",` +
 			`"enum":["markdown-zip","json-zip"]}},"required":["action"],"additionalProperties":false}`,

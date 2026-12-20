@@ -1,6 +1,16 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { leaseDesktopGuest, retryDesktopGuest } from "../lib/desktop-guest-layer";
+import { useContext, useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
-import { subscribeToBrowser, type BrowserDesktopBridge } from "../lib/browser-desktop";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { browserKeys } from "../lib/query-keys";
+import { BrowserPageContext } from "./use-browser-page-events";
+import { useBrowserTabStream } from "./use-browser-tab-stream";
+import {
+  acceptsDesktopInput,
+  subscribeToBrowser,
+  type BrowserDesktopBridge,
+} from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
 import type { BrowserPoint } from "../lib/browser-wire-client";
 
@@ -21,19 +31,70 @@ export function useDesktopPickCancellation(
   }, [bridge, tabId, sessionId]);
 }
 
+function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostProps["tab"]) {
+  const host = useRef<HTMLDivElement>(null);
+  const id = tab.tab_id;
+  const preview = tab.viewport.mode === "fill" ? undefined : tab.viewport;
+  const width = preview?.width;
+  const height = preview?.height;
+  const [failure, setFailure] = useState("");
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (element)
+      return leaseDesktopGuest(bridge, id, {
+        element,
+        failure: setFailure,
+        ready: !tab.control.draining,
+        preview: width && height ? { width, height } : undefined,
+        zoom: tab.zoom ?? 1,
+      });
+  }, [bridge, id, tab.control.draining, width, height, tab.zoom]);
+  return { host, failure, retry: () => retryDesktopGuest(id) };
+}
+
 export function useDesktopPage({
   bridge,
+  scope,
+  visible = true,
   tab,
+  interactive,
   annotationSessionId,
   onPick,
   onDevTools,
   onPopup,
 }: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
-  const host = useRef<HTMLDivElement>(null);
+  const guest = useDesktopGuest(bridge, tab);
+  const locked = !acceptsDesktopInput(tab, interactive, annotationSessionId);
   const id = tab.tab_id;
+  const client = useQueryClient();
+  const page = useContext(BrowserPageContext);
+  const documentVisible = useDocumentVisible();
+  const refresh = () =>
+    void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id), exact: true });
+  // The guest paints the page. The read viewer only signals changes to the operator's tab.
+  useBrowserTabStream({
+    scope,
+    tabId: id,
+    enabled: visible && documentVisible && !tab.control.draining,
+    readOnly: true,
+    paused: true,
+    onFrame: () => {},
+    onTabMissing: refresh,
+    onEvent(event) {
+      switch (event.type) {
+        case "control":
+        case "navigation":
+        case "dialog":
+        case "file_chooser":
+          refresh();
+          break;
+        case "annotation_ended":
+          page?.annotationEnded?.(event.annotation_session_id, event.document_seq);
+          break;
+      }
+    },
+  });
   const [cursor, setCursor] = useState<BrowserPoint>();
-  const [failure, setFailure] = useState("");
-  const [generation, retry] = useState(0);
   const [turn, setTurn] = useState(false);
   const popup = useEffectEvent(onPopup);
   const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
@@ -41,34 +102,11 @@ export function useDesktopPage({
   });
   const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
   useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    let active = true;
-    const guest = document.createElement("webview");
-    let crashed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const restart = () => {
-      if (!active) return;
-      active = false;
-      clearTimeout(timer);
-      setFailure("");
-      retry(value => value + 1);
-    };
-    const scheduleRestart = (delay: number) => {
-      clearTimeout(timer);
-      timer = setTimeout(restart, delay);
-    };
-    const guestGone = () => {
-      // Let a crash notification for this guest apply its retry delay or limit.
-      if (!active || crashed || timer !== undefined) return;
-      scheduleRestart(0);
-    };
     const listen = (
       name: Parameters<BrowserDesktopBridge["on"]>[0],
       callback: (data: Record<string, unknown>) => void
     ) => subscribeToBrowser(bridge, id, name, callback);
     const unsubscribe = [
-      listen("open_tab", restart),
       listen("popup", data => {
         if (typeof data.url === "string") popup(data.url);
       }),
@@ -84,38 +122,11 @@ export function useDesktopPage({
         const p = data.params as Partial<BrowserPoint> | undefined;
         if (typeof p?.x === "number" && typeof p.y === "number") setCursor({ x: p.x, y: p.y });
       }),
-      listen("crash", data => {
-        if (!active) return;
-        crashed = true;
-        setFailure(data.exhausted ? "The tab stopped responding." : "Reconnecting…");
-        if (data.exhausted) clearTimeout(timer);
-        else scheduleRestart(Math.max(0, Number(data.delay)));
-      }),
     ];
-    guest.addEventListener("destroyed", guestGone);
-    guest.addEventListener("close", guestGone);
-    if (active)
-      void bridge
-        .authorize(id)
-        .then(({ src, partition }) => {
-          if (!active) return;
-          guest.className = "flex size-full";
-          guest.setAttribute("partition", partition);
-          guest.setAttribute("src", src);
-          el.replaceChildren(guest);
-        })
-        .catch(() => {
-          if (active) setFailure("Could not attach the desktop tab.");
-        });
     return () => {
-      active = false;
-      clearTimeout(timer);
       for (const off of unsubscribe) off();
-      guest.removeEventListener("destroyed", guestGone);
-      guest.removeEventListener("close", guestGone);
-      el.replaceChildren();
     };
-  }, [bridge, id, generation]);
+  }, [bridge, id]);
   useEffect(() => {
     if (!annotationSessionId) return;
     void bridge
@@ -124,6 +135,6 @@ export function useDesktopPage({
     return () => {
       void bridge.pick(id, null).catch(() => undefined);
     };
-  }, [bridge, id, annotationSessionId, generation]);
-  return { host, cursor, turn, failure, setFailure, retry };
+  }, [bridge, id, annotationSessionId]);
+  return { ...guest, locked, cursor: turn ? cursor : undefined };
 }

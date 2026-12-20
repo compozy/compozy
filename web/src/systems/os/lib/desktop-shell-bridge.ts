@@ -52,15 +52,20 @@ export interface DesktopShellEventMap {
 
 interface DesktopBrowserBridge {
   authorize(tabId: string): Promise<{ src: string; partition: string }>;
+  setDisplay(tabId: string, fill: boolean, zoom: number): Promise<void>;
+  showDownload(id: string): Promise<void>;
   pick(tabId: string, annotationId: string | null): Promise<void>;
   on(
     event:
       | "open_tab"
+      | "release"
+      | "disconnected"
       | "popup"
       | "crash"
+      | "shortcut"
+      | "download"
       | "turn"
       | "pointer"
-      | "viewer_size"
       | "pick"
       | "pick_cancelled"
       | "devtools",

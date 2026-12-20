@@ -68,6 +68,16 @@ func (m *Manager) Upload(
 	id, chooser string,
 	next func() (UploadFile, error),
 ) (ActResult, error) {
+	return m.UploadForDocument(ctx, a, id, chooser, 0, next)
+}
+
+func (m *Manager) UploadForDocument(
+	ctx context.Context,
+	a Actor,
+	id, chooser string,
+	generation uint64,
+	next func() (UploadFile, error),
+) (ActResult, error) {
 	var result ActResult
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
@@ -79,6 +89,9 @@ func (m *Manager) Upload(
 		t.mu.Lock()
 		c := t.media.chooser
 		t.mu.Unlock()
+		if generation != 0 && (c == nil || c.info.DocumentGen != generation || c.info.ChooserID != chooser) {
+			return staleRef()
+		}
 		if c == nil || chooser == "" || c.info.ChooserID != chooser {
 			return noMediaChooser()
 		}
@@ -86,7 +99,15 @@ func (m *Manager) Upload(
 			return err
 		}
 		info := t.snapshot()
-		result = ActResult{TabID: id, Epoch: epoch, Action: actionUpload, OK: true, URL: info.URL, Title: info.Title}
+		result = ActResult{
+			TabID:   id,
+			Epoch:   epoch,
+			Action:  actionUpload,
+			Outcome: journalOK,
+			OK:      true,
+			URL:     info.URL,
+			Title:   info.Title,
+		}
 		return nil
 	})
 	return result, driverError(err)
@@ -109,6 +130,10 @@ const finishUploadFile = `function(name,type){
 const commitUpload = `function(){
  const input=this.input;
  if (!input.isConnected || input.type !== "file" || (!input.multiple && this.transfer.files.length>1)) throw Error();
+ if (!this.transfer.files.length) {
+   input.dispatchEvent(new Event("cancel",{bubbles:true}));
+   return;
+ }
  input.files=this.transfer.files;
  for (const type of ["input","change"]) input.dispatchEvent(new Event(type,{bubbles:true}));
 }`
@@ -195,9 +220,7 @@ func streamUploadFiles(
 		}
 		file, err := next()
 		if err == io.EOF {
-			if count == 0 {
-				return invalidAction()
-			}
+			// The chooser sends no files on Cancel. Commit it under the same control fence.
 			return nil
 		}
 		if err != nil {

@@ -24,6 +24,73 @@ func TestSessionControl(t *testing.T) {
 	t.Parallel()
 	agent := Actor{Kind: ActorAgent, ID: "a", RunID: "r", RunGeneration: 1}
 	human := Actor{Kind: ActorHuman, ID: "h"}
+	t.Run("Should derive driving rights for each viewer without claiming control at open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		if tab.Control.Owner != Unclaimed || tab.Viewer == nil || tab.Viewer.Driving || !tab.Viewer.CanDrive ||
+			!tab.Viewer.CanClose {
+			t.Fatalf("Opening viewer = %+v", tab)
+		}
+		_, err = m.Act(ctx, agent, tab.TabID, ActRequest{Action: actionPress, Key: "Enter"})
+		requireOK(t, err)
+		agentView, err := m.Get(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		humanView, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if !agentView.Viewer.Driving || humanView.Viewer.Driving || !humanView.Viewer.CanDrive {
+			t.Fatal("The viewer inherited another actor's control.")
+		}
+		live, err := m.lookup(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		requireCode(t, live.control.takeInput(ctx, operator), ErrorCodePermissionDenied)
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
+		requireOK(t, err)
+		second := operator
+		second.ID = "other"
+		view, err := m.Get(ctx, second, tab.TabID)
+		requireOK(t, err)
+		if view.Viewer.CanDrive || view.Viewer.Driving {
+			t.Fatal("Direct input can displace another operator.")
+		}
+		requireCode(t, live.control.takeInput(ctx, second), ErrorCodePermissionDenied)
+	})
+	t.Run("Should keep agent control until the operator explicitly takes the page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		calls := 0
+		stream := testInputStream(t, AttachOperate, mockPage{
+			call: func(context.Context, string, uint64, string, any, any) error {
+				calls++
+				return nil
+			},
+		})
+		control := stream.tab.control
+		t.Cleanup(control.Close)
+		driver := agent
+		driver.ProfileID = stream.viewer.actor.ProfileID
+		driver.WorkspaceID = stream.viewer.actor.WorkspaceID
+		requireOK(t, control.Take(ctx, driver))
+		before := control.Observe()
+		requireCode(t, stream.Handle(ctx, []byte(`{"type":"mouse","action":"mouseMoved"}`)), ErrorCodePermissionDenied)
+		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left"}`)
+		for _, input := range [][]byte{
+			press, []byte(`{"type":"wheel","deltaY":1}`),
+			[]byte(`{"type":"key","action":"keyDown","key":"a"}`), []byte(`{"type":"text","text":"a"}`),
+		} {
+			requireCode(t, stream.Handle(ctx, input), ErrorCodePermissionDenied)
+		}
+		if after := control.Observe(); after.Owner != before.Owner || after.Epoch != before.Epoch || calls != 0 {
+			t.Fatalf("Operator input changed agent control = %+v, calls = %d", after, calls)
+		}
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(t, stream.Handle(ctx, press))
+		if calls != 1 || control.Observe().Owner != stream.viewer.actor.OwnerKey() {
+			t.Fatal("The explicit takeover did not admit the operator press.")
+		}
+	})
 	t.Run("Should release a finished prompt across tabs without releasing another run or a human", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

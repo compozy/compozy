@@ -23,7 +23,33 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 3. With `browsers:operate`, open an interactive stream and type into a test field.
 4. Reduce the remote stream limits. Check that the local viewer retains its quality.
 5. Interrupt the connection while holding a modifier. Reconnect with fresh tickets and verify normal typing.
-6. Revoke the remote session. Confirm immediate disconnection and no further input.
-7. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
+6. Disconnect the network. Restore it during retry. Confirm that the viewer requests one new ticket immediately.
+7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
+8. Check that the first frame is sharp. Scroll, stop and confirm one sharp frame within 200 ms with available credit.
+9. Delay the acknowledgment past 200 ms. Confirm that the viewer receives the sharp frame when credit returns.
+10. Revoke the remote session. Confirm immediate disconnection and no further input.
+11. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
+12. Attach a 1× viewer and a 2× viewer. Check each canvas against its CSS size times its display density.
+13. Hide both panes. Confirm capture stops. Reveal one pane and check that the first frame is sharp.
+14. Change displays during a retry. Check the new display dimensions and frame cap after reconnect.
+15. Disconnect the operator. Confirm the other viewer sees the updated owner and cannot send input until its first current frame.
+16. Send a display update with a density of zero. Check that only the sender receives an error.
+17. Confirm the previous display stays active. Send a valid update on the same connection.
+18. Open a static page. Keep the frame width limit unchanged.
+19. Send a display update with a height of zero. Confirm that the viewer receives an error.
+20. Check that the viewer receives a fresh frame at the previous settings on the same connection.
+21. Click a field. Type a short word. Check that the word appears without a reconnect.
+22. Disconnect the operator. Let an agent take control and focus a text field. Reconnect the operator.
+23. Move the pointer, scroll, click and type. Confirm the page receives no operator input and the agent retains control.
+24. Select **Take control**. Type into the field. Check that only the new text appears.
+25. Open an HTTP authentication prompt. Delay the operator's answer until the fixture replaces the prompt.
+26. Release the delayed answer. Check that only the operator receives one error. The replacement prompt must remain open.
+27. Cancel the new prompt. Confirm the socket stays open and the viewer requests no new ticket.
+28. Close the tab on the linked computer. Confirm the viewer shows the close reason and stops requesting tickets.
+29. Open a streamed page at `/mobile`. Select Freeform at 800 × 600. Select Fill.
+30. Enter `/form?ann=1` in the address bar. Do not move the pointer or scroll.
+31. Check that the canvas shows the form within 200 ms of the last page change.
+32. Check that the heading matches the tab title. Confirm that the old page never replaces the form.
+33. Navigate back and forward without page input. Check that each destination receives a sharp frame.
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

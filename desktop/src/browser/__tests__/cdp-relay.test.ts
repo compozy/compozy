@@ -68,6 +68,19 @@ it.each([
   await expect(f.authorize(overrides)).rejects.toThrow("Browser attach denied");
 });
 
+it("retires a restored guest even when authorization precedes open_tab", async () => {
+  const f = fixture();
+  const approved = await f.authorize();
+  expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
+  expect(await f.next()).toMatchObject({ type: "attached" });
+  f.receive({ ...identity, type: "release" });
+  expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:release", {
+    tab_id: grant.tab_id,
+  });
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(await f.next()).toMatchObject({ type: "detached", reason: "closed" });
+});
+
 it("revokes an unconsumed grant only when the released generation matches", async () => {
   const f = fixture();
   f.receive(open);
@@ -98,6 +111,49 @@ it("consumes the exact grant once and restricts the guest to its host window and
   expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBeUndefined();
 });
 
+it("resumes commands and accepts another press when a close checkpoint rejects input", async () => {
+  const f = await attached();
+  const press = () =>
+    f.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, { type: "mouseDown" });
+  const claim = { ...identity, type: "human_input", epoch: 2, desktop_input_seq: 1 };
+  const rejection = { ...identity, type: "human_input_rejected", desktop_input_seq: 1 };
+  const call = {
+    ...identity,
+    type: "cdp_call",
+    method: "Runtime.evaluate",
+    expected_epoch: 1,
+    request_id: "pending",
+  };
+  press();
+  expect(await f.next()).toEqual(claim);
+  f.receive({ ...rejection, driver_gen: grant.driver_gen + 1 });
+  f.receive(call);
+  expect(await f.next()).toEqual({
+    ...identity,
+    type: "cdp_reply",
+    request_id: "pending",
+    error: "Browser command failed.",
+  });
+  expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+  f.receive(rejection);
+  f.receive({ ...call, request_id: "retry" });
+  expect(await f.next()).toEqual({
+    ...identity,
+    type: "cdp_reply",
+    request_id: "retry",
+    result: {},
+  });
+  press();
+  expect(await f.next()).toEqual({ ...claim, desktop_input_seq: 2 });
+  f.receive(rejection);
+  expect(f.guest.sendInputEvent).not.toHaveBeenCalled();
+  f.receive({ ...identity, type: "fence_drain", epoch: 2, active: false, human: true });
+  expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 2 });
+  expect(f.guest.sendInputEvent).toHaveBeenCalledExactlyOnceWith({ type: "mouseDown" });
+  press();
+  expect(f.frames).toHaveLength(0);
+});
+
 it("routes only current-generation commands and closes the previous guest on migration", async () => {
   const f = await attached();
   f.product.send.mockClear();
@@ -118,11 +174,15 @@ it("routes only current-generation commands and closes the previous guest on mig
     undefined,
     "frame"
   );
-  f.receive({ ...identity, type: "fence_drain", epoch: 5 });
+  f.receive({ ...identity, type: "fence_drain", epoch: 5, active: true });
   expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 5 });
+  const event = { preventDefault: vi.fn() };
+  f.guest.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(f.frames).toHaveLength(0);
   f.receive({ ...identity, type: "reload_tainted_guest" });
   expect(f.guest.reloadIgnoringCache).toHaveBeenCalledOnce();
-  for (const type of ["pointer", "viewer_size", "turn"]) {
+  for (const type of ["pointer", "turn"]) {
     f.receive({ ...identity, type, params: { x: 17 }, active: true });
     expect(f.product.send).toHaveBeenLastCalledWith("browser:" + type, {
       tab_id: grant.tab_id,
@@ -139,7 +199,7 @@ it("routes only current-generation commands and closes the previous guest on mig
   f.receive(open);
   expect(f.guest.close).not.toHaveBeenCalled();
   f.receive({ ...open, driver_gen: 4 });
-  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(await f.next()).toEqual({ ...identity, type: "detached", reason: "closed" });
   expect(f.product.send).toHaveBeenLastCalledWith("browser:open_tab", {
     tab_id: grant.tab_id,
     product_wc_id: 7,
@@ -194,7 +254,11 @@ it("forwards permitted popups and denies a permission dialog if its window close
   expect(await f.request("media")).toBe(false);
   expect(answer).toHaveBeenLastCalledWith(
     f.browserWindow,
-    expect.objectContaining({ defaultId: 0, cancelId: 0 })
+    expect.objectContaining({
+      message: `Allow ${site} to use your camera and microphone?`,
+      defaultId: 0,
+      cancelId: 0,
+    })
   );
   answer.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
   expect(await f.request("media")).toBe(true);
@@ -214,7 +278,11 @@ it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async r
   if (reason === "release") f.receive({ ...identity, type: "release" });
   if (reason === "destroyed") f.guest.close();
   if (reason === "crash") f.guest.emit("render-process-gone");
-  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(await f.next()).toEqual({
+    ...identity,
+    type: "detached",
+    reason: reason === "release" ? "closed" : "crashed",
+  });
   expect(f.guest.close).toHaveBeenCalledOnce();
   expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBeUndefined();
   if (reason === "crash") {
@@ -222,6 +290,10 @@ it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async r
       tab_id: grant.tab_id,
       exhausted: false,
       delay: 250,
+    });
+  } else if (reason === "release") {
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:release", {
+      tab_id: grant.tab_id,
     });
   } else {
     expect(f.product.send).not.toHaveBeenCalled();
@@ -231,7 +303,7 @@ it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async r
 it("closes live guests before acknowledging a partition purge", async () => {
   const f = await attached();
   f.receive(purge);
-  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(await f.next()).toEqual({ ...identity, type: "detached", reason: "closed" });
   expect(await f.next()).toEqual({ type: "purge_ack", purge_id: "clear", ok: true });
   expect(f.guest.close).toHaveBeenCalledOnce();
   expect(f.partition.closeAllConnections).toHaveBeenCalledOnce();
@@ -340,3 +412,39 @@ it("keeps a different partition's guest active during a purge", async () => {
   expect(f.partition.clearStorageData).not.toHaveBeenCalled();
   expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBe(f.contents);
 });
+
+it("reports transport loss once and never requests a runtime change", async () => {
+  const f = await attached();
+  f.product.send.mockClear();
+  f.stream.emit("end");
+  f.stream.emit("close");
+  expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:disconnected", {
+    tab_id: grant.tab_id,
+  });
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(f.frames).toEqual([]);
+});
+
+it.each(["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"])(
+  "forwards the focused guest shortcut %s once without taking control",
+  async key => {
+    const f = await attached();
+    f.product.send.mockClear();
+    const event = { preventDefault: vi.fn() };
+    const input = { key, type: "keyDown", meta: true, shift: key === "+" };
+    f.guest.emit("before-input-event", event, { ...input, key: "Meta" });
+    f.guest.emit("before-input-event", event, input);
+    f.guest.emit("before-input-event", event, { ...input, type: "keyUp" });
+    expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:shortcut", {
+      tab_id: grant.tab_id,
+      key,
+      meta: true,
+    });
+    f.guest.isFocused.mockReturnValue(false);
+    f.guest.emit("before-input-event", event, input);
+    expect(f.product.send).toHaveBeenCalledOnce();
+    f.receive({ ...identity, type: "release" });
+    expect(await f.next()).toMatchObject({ type: "detached", reason: "closed" });
+  }
+);

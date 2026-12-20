@@ -142,3 +142,23 @@ func (h *BaseHandlers) browserHumanActor(c *gin.Context, a browser.Actor) (brows
 	a.IsOperator = true
 	return a, nil
 }
+
+// A read-only transport cannot grant control, even if the same device owns the tab.
+func browserViewerResult(ctx context.Context, value any) any {
+	principal, remote := remotehost.PrincipalFromContext(ctx)
+	if !remote || principal.Scopes[remoteproto.ScopeBrowserW] {
+		return value
+	}
+	switch result := value.(type) {
+	case browser.TabSnapshot:
+		result.Viewer = &browser.TabViewer{}
+		return result
+	case browser.TabPage:
+		for i := range result.Tabs {
+			result.Tabs[i].Viewer = &browser.TabViewer{}
+		}
+		return result
+	default:
+		return value
+	}
+}

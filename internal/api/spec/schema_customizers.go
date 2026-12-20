@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/extensioninput"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -18,6 +19,20 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[browser.NavigateRequest](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["direction"].Value, []string{"", "back", "forward", "stop"})
+	},
+	reflect.TypeFor[browser.TabLoadError](): func(schema *openapi3.Schema) {
+		code := schema.Properties["code"].Value
+		setStringEnum(code, browser.NavigationErrorCodes())
+		code.Description = "Both browser runtimes report the same network codes. Other failures use load_failed."
+	},
+	reflect.TypeFor[browser.TabSnapshot](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["runtime_reason"].Value, browserRuntimeReasons)
+	},
+	reflect.TypeFor[browser.DownloadInfo](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, browserDownloadStates)
+	},
 	reflect.TypeFor[contract.AgentInstanceCheckRequest](): func(schema *openapi3.Schema) {
 		customizeClosedObjectSchema(schema)
 		setStringEnum(schema.Properties["mode"].Value, []string{"run", "dry_run", "read_preview"})

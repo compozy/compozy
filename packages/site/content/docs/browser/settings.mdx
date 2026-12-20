@@ -3,14 +3,56 @@ title: Browser settings
 description: Choose browser defaults, limit resources and control remote access in config.toml.
 ---
 
-Use [config.toml](/docs/configuration/config-toml) to set browser preferences.
-This example opens terminal links in CompozyOS and limits each remote viewer to ten frames per second.
+Open **Settings → Browser** on the computer that runs your tabs. Only operators can change these settings.
+Select a workspace or **User** before you manage browser profiles and site access.
+
+## Set defaults for new tabs
+
+1. In **General**, choose a **Search engine** for the address field.
+2. For **Custom**, enter an HTTP or HTTPS **Search URL** with `%s` for the query. Omit credentials.
+3. In **New tabs**, choose **Auto** or **Streamed** under **Runtime**.
+4. Set **Viewport** to **Fill**, a preset or **Custom**. For **Custom**, enter the width and height in pixels.
+5. Select **Page zoom**, then **Save changes**. Open a new tab to use the defaults.
+
+**Auto** uses the profile's active runtime when available. **Streamed** requests Chromium on the computer that runs the workspace.
+For a different page color scheme, set `default_appearance` in [config.toml](/docs/configuration/config-toml).
+
+In **General**, **Open links in** stores your preference for **Browser** or **System browser**.
+Enable **Open terminal links in Browser** to set `BROWSER` in new integrated terminal sessions.
+Programs that use this environment variable can open links in CompozyOS.
+
+## Manage sign-ins and site access
+
+In **Profiles and sign-ins**, select **Create profile** to keep accounts separate.
+You can create up to 24 named browser profiles. Each persistent profile keeps its own cookies and site data.
+
+- Select **Clear cookies and cache** to remove data for one profile. You must sign in again.
+- Select the trash icon beside a named profile. Confirm with **Delete profile** to remove the profile and its site data.
+- In the Browser start view, select **Incognito** for a temporary tab. It does not save Journal entries.
+
+To let a site receive a [Vault secret](/docs/browser/automation#login-handoff-and-vault), open **Site access**.
+Choose the secret and enter an exact origin, such as `https://staging.example.com:8443`.
+Include the scheme, host and optional port. Omit paths and wildcards. Select **Approve origin**.
+
+## Set Journal retention
+
+In **Journal**, enter a positive number of days in **Keep journal entries**. Select **Save changes**.
+The default is 30 days. [Export the entries](/docs/browser#review-the-workspace-journal) before they expire if you need a longer record.
+
+## Prepare Chromium
+
+In **Engine**, check the Chromium status and executable path.
+Select **Install** to download Chromium or **Verify installation** to check an existing installation.
+If Browser shows a setup command, run it on the computer that runs CompozyOS. Then check the status again.
+
+## Configure Browser in config.toml
+
+This example sets `BROWSER` for new terminals and limits each remote viewer to ten frames per second.
 Apply it at daemon scope because it includes remote settings.
 
 ```toml
 [browser]
 terminal_open = true
-link_target = "app"
 
 [browser.remote]
 max_fps = 10
@@ -20,21 +62,21 @@ max_fps = 10
 
 Profile and workspace configuration can override these `[browser]` keys. Changes apply without a daemon restart.
 
-| Key                      | Default        | Behavior                                                                                    |
-| ------------------------ | -------------- | ------------------------------------------------------------------------------------------- |
-| `enabled`                | `true`         | Enable the integrated browser.                                                              |
-| `default_runtime`        | `"auto"`       | Join the active runtime or choose one for the caller. Use `"headless"` to request Chromium. |
-| `max_tabs_per_workspace` | `16`           | Accept 1–32 tabs, up to the daemon limit.                                                   |
-| `idle_tab_timeout`       | `"30m"`        | Close idle autonomous tabs without viewers, monitors or pending login requests.             |
-| `idle_browser_timeout`   | `"5m"`         | Stop Chromium after the last tab closes.                                                    |
-| `default_viewport`       | `"fill"`       | Use `fill`, `preset:<id>` or dimensions such as `1280x800`.                                 |
-| `default_zoom`           | `1.0`          | Set a zoom factor from 0.25 to 5.0.                                                         |
-| `default_appearance`     | `"system"`     | Use `system`, `light` or `dark`.                                                            |
-| `search_engine`          | `"duckduckgo"` | Choose `duckduckgo`, `google`, `bing`, `brave`, `kagi` or `custom`.                         |
-| `custom_search_url`      | `""`           | Include `%s` for the search text when you select `custom`.                                  |
-| `terminal_open`          | `false`        | Set `BROWSER` in integrated terminals to the CompozyOS wrapper.                             |
-| `link_target`            | `"app"`        | Choose `app` or `system` for links.                                                         |
-| `journal_retention_days` | `30`           | Remove old journal entries and unreferenced browser artifacts after this period.            |
+| Key                      | Default        | Behavior                                                                                                                   |
+| ------------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                | `true`         | Enable the integrated browser.                                                                                             |
+| `default_runtime`        | `"auto"`       | Join the active runtime or choose one for the caller. Use `"headless"` to request Chromium.                                |
+| `max_tabs_per_workspace` | `16`           | Accept 1–32 tabs, up to the daemon limit.                                                                                  |
+| `idle_tab_timeout`       | `"30m"`        | Close idle autonomous tabs without viewers, monitors or pending login requests.                                            |
+| `idle_browser_timeout`   | `"5m"`         | Stop Chromium after the last tab closes.                                                                                   |
+| `default_viewport`       | `"fill"`       | Use `fill`, a preset such as `preset:iphone-se`, or dimensions such as `1280x800`. Each dimension accepts 100–4096 pixels. |
+| `default_zoom`           | `1.0`          | Set a zoom factor from 0.25 to 5.0.                                                                                        |
+| `default_appearance`     | `"system"`     | Use `system`, `light` or `dark`.                                                                                           |
+| `search_engine`          | `"duckduckgo"` | Choose `duckduckgo`, `google`, `bing`, `brave`, `kagi` or `custom`.                                                        |
+| `custom_search_url`      | `""`           | For `custom`, use an HTTP or HTTPS URL with `%s` for the search text.                                                      |
+| `terminal_open`          | `false`        | Set `BROWSER` in new integrated terminals to the CompozyOS wrapper.                                                        |
+| `link_target`            | `"app"`        | Store the preferred link target, `app` or `system`.                                                                        |
+| `journal_retention_days` | `30`           | Remove old Journal entries and unreferenced browser artifacts after this period.                                           |
 
 ## Daemon settings
 
@@ -53,13 +95,18 @@ Profile overrides, workspace overrides and agent writes cannot change them.
 Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
 An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
 
+**Enable cookie import** in **Profiles and sign-ins** applies to the entire computer.
 Cookie import is off by default. Disabled hosts return `browser_cookie_import_disabled` (HTTP 403).
 The bundled host can list source metadata but cannot import cookies.
 If you enable import without an adapter, the host returns `browser_import_unavailable` (HTTP 503) before consent.
 
 ## Remote Computers
 
-All `[browser.remote]` settings require daemon scope. Each remote viewer has separate limits.
+In **Remote computers**, use **Stream remote tabs** to control streaming.
+Set **Frame rate**, **JPEG quality** and **Maximum width**, then select **Save changes**.
+These limits apply to every workspace on this computer.
+
+All `[browser.remote]` settings require daemon scope. Browser applies the limits separately to each remote viewer.
 A slow remote connection does not reduce the quality of a local viewer's stream.
 
 | Key           | Default | Behavior                                    |

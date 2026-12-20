@@ -93,7 +93,7 @@ func (d *Daemon) timeConcurrentShutdownStep(ctx context.Context, step string, ru
 	started := time.Now()
 	run()
 	d.runtimeLogger().InfoContext(ctx, "daemon: lifecycle step",
-		"phase", string(contract.DaemonReadinessStopping),
+		logKeyPhase, string(contract.DaemonReadinessStopping),
 		"step", step,
 		"duration_ms", time.Since(started).Milliseconds(),
 	)
@@ -113,7 +113,7 @@ func (d *Daemon) armShutdownWatchdog(budget time.Duration) (disarm func()) {
 		current := d.readiness.snapshot()
 		attrs := []any{
 			"budget_ms", budget.Milliseconds(),
-			"phase", string(current.phase),
+			logKeyPhase, string(current.phase),
 			"step", current.step,
 			"exit_code", shutdownWatchdogExitCode,
 		}

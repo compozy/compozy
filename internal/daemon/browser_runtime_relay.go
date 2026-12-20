@@ -10,7 +10,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -36,13 +35,16 @@ type browserRelaySession struct {
 	mu         sync.Mutex
 	tabs       map[string]*browserRelayBinding
 	generation uint64
-	notices    chan desktoprelay.Envelope
+	notices    chan struct{}
+	queued     []desktoprelay.Envelope
 }
 
 type browserRelayBinding struct {
 	tab        browser.DesktopTab
 	generation uint64
 	attached   chan struct{}
+	writerMu   sync.Mutex
+	writer     browser.ActorKind
 }
 
 type browserRelaySocket struct {
@@ -90,7 +92,7 @@ func (d *browserDesktop) Connected(profile, client string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := d.sessions[profile]
-	if d.closed || s == nil || client != "" && s.cfg.ClientID != client {
+	if d.closed || s == nil || client != "" && s.cfg.ClientID != client && s.cfg.OperatorID != client {
 		return false
 	}
 	select {
@@ -250,7 +252,7 @@ func (d *browserDesktop) Serve(
 		cfg:     cfg,
 		socket:  socket,
 		tabs:    make(map[string]*browserRelayBinding),
-		notices: make(chan desktoprelay.Envelope, 128),
+		notices: make(chan struct{}, 1),
 	}
 	if err := d.connect(ctx, s); err != nil {
 		return err
@@ -258,6 +260,9 @@ func (d *browserDesktop) Serve(
 	worker, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { s.handleNotices(worker) })
+	if cfg.Restore != nil {
+		workers.Go(func() { cfg.Restore(worker) })
+	}
 	defer func() {
 		cancel()
 		err = errors.Join(err, s.relay.Close())
@@ -322,30 +327,8 @@ func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 		if b := s.binding(e.TabID, e.DriverGen); b != nil {
 			close(b.attached)
 		}
-	case "human_input", "devtools", "detached":
-		select {
-		case s.notices <- e:
-		default:
-			s.socket.stop()
-		}
-	}
-}
-
-func (s *browserRelaySession) handleNotices(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case e := <-s.notices:
-			b := s.binding(e.TabID, e.DriverGen)
-			if b == nil {
-				continue
-			}
-			open := e.Open != nil && *e.Open
-			if err := b.tab.Notify(ctx, e.Type, open, e.Epoch, s.cfg.ClientID); err != nil {
-				slog.WarnContext(ctx, "Cannot apply a desktop browser event.", "tab_id", e.TabID, "event", e.Type)
-			}
-		}
+	case "human_input", "devtools", "detached", "viewer_size", "load_failed", "fence_drained":
+		s.queueNotice(e)
 	}
 }
 
@@ -356,7 +339,7 @@ func (s *browserRelaySession) detach(parent context.Context) {
 	tabs := slices.Collect(maps.Values(s.tabs))
 	s.mu.Unlock()
 	for _, b := range tabs {
-		if err := b.tab.Notify(ctx, "disconnected", false, 0, s.cfg.ClientID); err != nil {
+		if err := b.tab.Notify(ctx, "disconnected", false, 0, s.cfg.OperatorID); err != nil {
 			slog.WarnContext(ctx, "Cannot restore the desktop tab.", "tab_id", b.tab.ID)
 		}
 	}
@@ -445,39 +428,4 @@ func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding
 	case <-b.attached:
 		return s.relay.Driver(b.tab.ID)
 	}
-}
-
-type browserDesktopPage struct {
-	*desktoprelay.Driver
-	session *browserRelaySession
-	binding *browserRelayBinding
-	epoch   atomic.Uint64
-}
-
-var _ browser.PageDriver = (*browserDesktopPage)(nil)
-
-func (p *browserDesktopPage) Close(ctx context.Context) error {
-	p.session.forget(p.binding)
-	return errors.Join(p.Driver.Close(ctx), p.session.refreshPolicy(ctx))
-}
-
-func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) error {
-	if err := p.Driver.FenceTakeover(ctx, epoch); err != nil {
-		return err
-	}
-	p.epoch.Store(epoch)
-	return nil
-}
-
-func (p *browserDesktopPage) Call(
-	ctx context.Context,
-	sid string,
-	epoch uint64,
-	method string,
-	params, result any,
-) error {
-	if epoch == 0 && method == "Runtime.evaluate" {
-		epoch = p.epoch.Load()
-	}
-	return p.Driver.Call(ctx, sid, epoch, method, params, result)
 }

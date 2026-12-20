@@ -145,6 +145,32 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept browser monitor conditions and report browser monitors", func(t *testing.T) {
+		t.Parallel()
+		create := descriptors[toolspkg.ToolIDMonitorCreate]
+		schema := compileNativeSchema(t, create, create.InputSchema, "input")
+		for _, condition := range []string{
+			`"until":"http_error","status_min":500`,
+			`"until":"console_error"`,
+			`"until":"url_match","pattern":"checkout"`,
+			`"until":"text_match","pattern":"Success"`,
+		} {
+			input := `{"kind":"browser","description":"Watch checkout","tab_id":"brw_123",` + condition + `}`
+			value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schema.Validate(value); err != nil {
+				t.Fatalf("Rejected browser condition %s: %v", condition, err)
+			}
+		}
+		const item = `{"monitor_id":"mon-0123456789ab","session_id":"sess-1","kind":"browser",` +
+			`"description":"Watch checkout","tab_id":"brw_123","until":"http_error","status_min":500,` +
+			`"status":"active","created_at":"2026-01-01T00:00:00Z","deadline_at":"2026-01-01T00:30:00Z"}`
+		assertNativeOutputSchemaAccepts(t, create, `{"monitor":`+item+`}`)
+		assertNativeOutputSchemaAccepts(t, descriptors[toolspkg.ToolIDMonitorList], `{"monitors":[`+item+`]}`)
+	})
+
 	t.Run("Should enforce the session list facet input contract", func(t *testing.T) {
 		t.Parallel()
 		descriptor := descriptors[toolspkg.ToolIDSessionList]

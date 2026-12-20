@@ -221,8 +221,10 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"browserJournalFacets", "browserRecentVisits", "browserDownloads", "browserDownloadDismiss",
 			"browserInstall", "browserControl", "browserEvaluate", "browserRelayTicket", "browserDesktopRelay",
-			"browserRuntime", "browserProfileCreate", "browserProfileClear", "browserProfileDelete",
+			"browserFind", "browserRuntime", "browserProfileCreate", "browserProfileClear",
+			"browserProfileClearPreview", "browserProfileDelete",
 			"browserImportSources", "browserProfileImport", "browserCookieBatch",
 			"browserAnnotationStart", "browserPick", "browserStylePreview",
 			"browserAnnotationCommit", "browserAnnotationCancel",

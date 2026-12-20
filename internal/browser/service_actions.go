@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-
 	"encoding/json"
 	"errors"
 	"math"
@@ -10,45 +9,6 @@ import (
 	"strings"
 	"time"
 )
-
-func (t *liveTab) capture(ctx context.Context, width int) ([]byte, error) {
-	info := t.snapshot()
-
-	params := map[string]any{"format": "png", "fromSurface": true}
-	if width > 0 && info.Viewport.Width > width {
-		params["clip"] = map[string]any{
-			"x":         0,
-			"y":         0,
-			fieldWidth:  info.Viewport.Width,
-			fieldHeight: info.Viewport.Height,
-			"scale":     float64(width) / float64(info.Viewport.Width),
-		}
-	}
-	var image struct{ Data string }
-	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &image); err != nil {
-		return nil, err
-	}
-	if image.Data == "" {
-		return nil, errors.New("no image returned by Chromium")
-	}
-	return t.loginCapture(image.Data)
-}
-
-func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRequest) (SnapshotResult, error) {
-	t, err := m.lookup(ctx, a, id)
-	if err != nil {
-		return SnapshotResult{}, err
-	}
-	t.mu.Lock()
-	frames := make([]FrameSession, 0, len(t.frames))
-	for session, frame := range t.frames {
-		frames = append(frames, FrameSession{session, frame})
-	}
-	t.mu.Unlock()
-	slices.SortFunc(frames, func(a, b FrameSession) int { return strings.Compare(a.SessionID, b.SessionID) })
-	source := &DriverSnapshotSource{Driver: t.driver, Frames: frames, State: t.metadata, Capture: t.capture}
-	return t.control.Refs().Snapshot(ctx, a, source, r, t.values)
-}
 
 func (m *Manager) Logs(ctx context.Context, a Actor, id string, r LogsRequest) (LogsResult, error) {
 	t, err := m.lookup(ctx, a, id)
@@ -256,6 +216,7 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
 	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+		before := t.pendingPopup()
 		actionErr := t.act(ctx, a, epoch, r)
 		paused := errors.Is(actionErr, errInputOpenedDialog)
 		if actionErr != nil && !paused {
@@ -264,7 +225,13 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 		info := t.snapshot()
 		out = ActResult{
 			TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch,
-			OK: !paused, DialogPending: paused,
+			OK: !paused, DialogPending: paused, HumanActionRequired: paused,
+		}
+		if popup := t.pendingPopup(); popup != before {
+			out.HumanActionRequired = true
+			if !paused && info.Runtime == RuntimeHeadless {
+				out.PopupTabID = actionPopupID(ctx, popup)
+			}
 		}
 		if r.Action == actionResize || r.Action == actionSetAppearance {
 			return m.persist(ctx, t, false)
@@ -294,6 +261,7 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	if err != nil {
 		return err
 	}
+	t.captureJournalTarget(ctx, n)
 	target := actionTarget{node: n, call: func(method string, p any) error {
 		err := t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {

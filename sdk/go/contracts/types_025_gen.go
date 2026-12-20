@@ -4,6 +4,22 @@ package contracts
 
 import "time"
 
+type SkillSummary struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description,omitempty"`
+	Source      string                 `json:"source"`
+	Origin      string                 `json:"origin"`
+	Enabled     bool                   `json:"enabled"`
+	Activation  SkillActivationPayload `json:"activation"`
+}
+
+type SkillsListParams struct {
+	Workspace string `json:"workspace,omitempty"`
+	ForAgent  string `json:"for_agent,omitempty"`
+}
+
+type SourceKind string
+
 type SourceRef struct {
 	Kind            SourceKind `json:"kind"`
 	Owner           string     `json:"owner"`
@@ -287,32 +303,4 @@ type SubagentSettledPayload struct {
 	ResultTruncated bool                     `json:"result_truncated"`
 	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
 	Labels          map[string]string        `json:"labels,omitempty"`
-}
-
-type SubagentSpawnPayload struct {
-	Isolation  string `json:"isolation"`
-	WorktreeID string `json:"worktree_id,omitempty"`
-	Title      string `json:"title"`
-	Role       string `json:"role"`
-	TaskChars  int    `json:"task_chars"`
-}
-
-type SubagentUsagePayload struct {
-	TotalTokens *int64 `json:"total_tokens,omitempty"`
-	ToolUses    *int64 `json:"tool_uses,omitempty"`
-}
-
-type SubagentWorktreePayload struct {
-	ID                string                      `json:"id"`
-	Name              string                      `json:"name"`
-	Branch            string                      `json:"branch"`
-	BaseRef           string                      `json:"base_ref"`
-	BaseSHA           string                      `json:"base_sha,omitempty"`
-	Path              string                      `json:"path"`
-	HeadSHA           string                      `json:"head_sha,omitempty"`
-	CommitsAhead      *int                        `json:"commits_ahead,omitempty"`
-	DirtyFiles        *int                        `json:"dirty_files,omitempty"`
-	ObservedAt        *time.Time                  `json:"observed_at,omitempty"`
-	PullRequestStatus string                      `json:"pull_request_status,omitempty"`
-	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
 }

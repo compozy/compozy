@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -32,11 +33,92 @@ func (n *daemonNativeTools) browserToolBindings() map[toolspkg.ToolID]nativeTool
 	}
 }
 
+// Preserve the original error code. An uncertain write must never invite a retry.
+func browserToolFailure(err error, phase string, mutating bool) *browser.Error {
+	failure := browser.Error{Code: "browser_failed", Message: "The browser operation failed.", Err: err}
+	if original, ok := errors.AsType[*browser.Error](err); ok {
+		failure = *original
+	}
+	committed := phase != "validate" && mutating
+	retry := false
+	switch failure.Code {
+	case browser.ErrorCodeStaleRef, browser.ErrorCodeEngineInstalling:
+		committed = false
+		retry = true
+	case browser.ErrorCodeDisabled, browser.ErrorCodeInvalidRequest, browser.ErrorCodePermissionDenied,
+		browser.ErrorCodeControlAgentConflict, browser.ErrorCodeControlHuman, browser.ErrorCodeLoginRequestPending,
+		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound,
+		browser.ErrorCodeTabLimitReached, browser.ErrorCodeNoFileChooser,
+		browser.ErrorCodeProfileRuntimeConflict, browser.ErrorCodeSecretOriginMismatch:
+		committed = false
+	case browser.ErrorCodeTimeout:
+		retry = !committed
+	}
+	if failure.EffectMayHaveCommitted != nil {
+		committed = *failure.EffectMayHaveCommitted
+	}
+	if failure.Retryable != nil {
+		retry = *failure.Retryable
+	}
+	retry = retry && !committed
+	if failure.Phase == "" {
+		failure.Phase = phase
+	}
+	failure.Retryable = &retry
+	failure.EffectMayHaveCommitted = &committed
+	return &failure
+}
+
+func browserToolMutates(id toolspkg.ToolID) bool {
+	switch id {
+	case toolspkg.ToolIDBrowserStatus,
+		toolspkg.ToolIDBrowserProfiles,
+		toolspkg.ToolIDBrowserJournal,
+		toolspkg.ToolIDBrowserList,
+		toolspkg.ToolIDBrowserGet,
+		toolspkg.ToolIDBrowserSnapshot,
+		toolspkg.ToolIDBrowserLogs,
+		toolspkg.ToolIDBrowserWait:
+		return false
+	default:
+		return true
+	}
+}
+
+// Native tools preserve domain errors through ToolError. Keep false flags in
+// the structured result, including on clients that omit zero-valued fields.
+func browserNativeError(id toolspkg.ToolID, phase string, err error) error {
+	failure := browserToolFailure(err, phase, browserToolMutates(id))
+	refusal := toolspkg.NewToolError(toolspkg.ErrorCode(failure.Code), id, failure.Message, failure)
+	refusal.HTTPStatus = browser.HTTPStatus(failure.Code)
+	refusal.PublicMessage = failure.Message
+	refusal.Retryable = *failure.Retryable
+	details := map[string]any{
+		logKeyPhase:                 failure.Phase,
+		"retryable":                 refusal.Retryable,
+		"effect_may_have_committed": *failure.EffectMayHaveCommitted,
+	}
+	partial, encodeErr := structuredResult(details, string(failure.Code))
+	if encodeErr != nil {
+		return errors.Join(refusal, encodeErr)
+	}
+	if err := json.Unmarshal(partial.Structured, &refusal.RemoteDetails); err != nil {
+		return errors.Join(refusal, err)
+	}
+	return refusal.WithPartialResult(partial)
+}
+
 func (n *daemonNativeTools) browserCall(
 	ctx context.Context,
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
-) (toolspkg.ToolResult, error) {
+) (result toolspkg.ToolResult, err error) {
+	phase := "validate"
+	defer func() {
+		if err != nil {
+			err = browserNativeError(req.ToolID, phase, err)
+		}
+	}()
 	var empty toolspkg.ToolResult
 	if n.deps.Browser == nil || n.deps.Browser() == nil {
 		return empty, &browser.Error{Code: browser.ErrorCodeDisabled, Message: "The browser service is disabled."}
@@ -56,10 +138,12 @@ func (n *daemonNativeTools) browserCall(
 	if err != nil {
 		return empty, err
 	}
+	phase = "execute"
 	value, err := n.deps.Browser().Execute(ctx, a, op, id, raw)
 	if err != nil {
 		return empty, err
 	}
+	phase = "result"
 	var image json.RawMessage
 	if snap, ok := value.(browser.SnapshotResult); ok && len(snap.Image) > 0 {
 		image, err = json.Marshal(snap.Image)
@@ -69,7 +153,7 @@ func (n *daemonNativeTools) browserCall(
 		snap.Image = nil
 		value = snap
 	}
-	result, err := structuredResult(value, "Browser "+op)
+	result, err = structuredResult(value, "Browser "+op)
 	result.Trust = toolspkg.ResultTrustUntrustedModel
 	if image != nil {
 		result.Content = append(result.Content, toolspkg.ToolContent{Type: "image", Data: image, MIMEType: "image/png"})

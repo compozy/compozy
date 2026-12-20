@@ -1,210 +1,440 @@
-import { useState } from "react";
+import { useProfileActionScope } from "../hooks/use-browser-window-actions";
+import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
+import {
+  useBrowserPagePrompt,
+  type BrowserPagePromptOptions,
+} from "../hooks/use-browser-page-prompt";
 import {
   Button,
+  ConfirmDialog,
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Input,
-  NativeSelect,
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
   toast,
+  useMeasure,
 } from "@compozy/ui";
-import type { BrowserTab, BrowserScope } from "../types";
-import type { BrowserWireEvent, BrowserWireInput } from "../lib/browser-wire-client";
-import { browserApi } from "../adapters/browser-api";
+import type { BrowserTab } from "../types";
+import { browserLocation } from "../lib/browser-address";
+import { browserFrameRect } from "../lib/browser-input";
+import type { BrowserWireEvent } from "../lib/browser-wire-client";
 
 type SelectMenu = Extract<BrowserWireEvent, { type: "select_menu" }>;
-type Send = (input: BrowserWireInput) => boolean;
-interface PagePromptsProps {
-  tab: BrowserTab;
-  scope: BrowserScope;
+interface PagePromptsProps extends BrowserPagePromptOptions {
   menu?: SelectMenu;
-  send: Send;
-  onRefresh: () => void;
-  onDismissMenu: () => void;
+  onDismissMenu?: () => void;
 }
-export function BrowserPagePrompts({
-  tab,
-  scope,
-  menu,
-  onDismissMenu,
-  onRefresh,
-  send,
-}: PagePromptsProps) {
+export function BrowserPagePrompts(props: PagePromptsProps) {
+  const { tab, menu, send, onDismissMenu } = props;
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
-  const [busy, setBusy] = useState(false);
+  if (dialog || chooser) {
+    const key = dialog
+      ? [
+          "dialog",
+          dialog.dialog_id,
+          dialog.document_gen,
+          dialog.type,
+          dialog.message,
+          dialog.default_prompt,
+        ]
+      : ["chooser", chooser?.chooser_id, chooser?.document_gen];
+    return <PendingPrompt key={JSON.stringify([tab.tab_id, tab.url, ...key])} {...props} />;
+  }
+  if (!menu?.options.length || !send || !onDismissMenu) return null;
+  return (
+    <BrowserPageOptions
+      menu={menu}
+      viewport={tab.viewport}
+      onDismiss={onDismissMenu}
+      onSelect={index => {
+        const entry = menu.options[index];
+        if (!entry || entry.disabled) return;
+        const sent = send({
+          type: "select_menu",
+          index,
+          value: entry.value,
+          selector: menu.selector,
+        });
+        if (!sent) toast.error("The page disconnected. Try again.");
+      }}
+    />
+  );
+}
+
+function PendingPrompt(props: PagePromptsProps) {
+  const { tab, onRefresh, send } = props;
+  const { auth, busy, error, answer, onOpenStreamed, upload } = useBrowserPagePrompt(props);
+  const dialog = tab.pending_dialog;
+  const chooser = tab.pending_file_choosers?.[0];
+  const view = { host: browserLocation(tab.url).host, busy, error, onRefresh };
   if (dialog) {
-    const auth = ["basic", "digest", "http_auth"].includes(dialog.type);
-    const answer = (form?: FormData) => {
-      const value = (key: string) => String(form?.get(key) ?? "");
-      if (
-        send({
-          type: "dialog",
-          accept: Boolean(form),
-          prompt_text: value("prompt"),
-          username: value("username"),
-          password: value("password"),
-        })
-      )
-        onRefresh();
-    };
     return (
-      <Dialog
-        open
-        onOpenChange={open => {
-          if (!open) answer();
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{auth ? "Sign in to the site" : "Page message"}</DialogTitle>
-          </DialogHeader>
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={event => {
-              event.preventDefault();
-              answer(new FormData(event.currentTarget));
-            }}
-          >
-            <span className="truncate text-meta text-muted-foreground">{tab.url}</span>
-            <p className="max-h-48 overflow-auto break-words">{dialog.message}</p>
-            {auth && (
-              <>
-                <Input
-                  autoComplete="off"
-                  name="username"
-                  aria-label="Username"
-                  placeholder="Username"
-                />
-                <Input
-                  type="password"
-                  autoComplete="off"
-                  name="password"
-                  aria-label="Password"
-                  placeholder="Password"
-                />
-              </>
-            )}
-            {dialog.type === "prompt" && (
-              <Input name="prompt" aria-label="Response" defaultValue={dialog.default_prompt} />
-            )}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={() => answer()}>
-                Cancel
-              </Button>
-              <Button type="submit">{auth ? "Sign in" : "OK"}</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <BrowserPageDialog
+        {...view}
+        dialog={dialog}
+        auth={auth}
+        credentialsAvailable={Boolean(send)}
+        answer={answer}
+        onOpenStreamed={onOpenStreamed}
+      />
     );
   }
-  if (chooser) {
-    const upload = async (files: File[]) => {
-      setBusy(true);
-      try {
-        await browserApi.uploads(scope, tab.tab_id, chooser.chooser_id, files);
-        onRefresh();
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Upload failed.");
-      } finally {
-        setBusy(false);
-      }
-    };
-    return (
-      <Dialog
-        open
-        onOpenChange={open => {
-          if (!open && !busy) void upload([]);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Choose files for this page</DialogTitle>
-          </DialogHeader>
-          <span className="truncate text-meta">{tab.url}</span>
+  return chooser ? <BrowserFileChooser {...view} chooser={chooser} upload={upload} /> : null;
+}
+
+interface PromptView {
+  host: string;
+  busy: boolean;
+  error?: string;
+  onRefresh: () => void;
+}
+
+function PromptError({ error, onRefresh }: Pick<PromptView, "error" | "onRefresh">) {
+  if (!error) return null;
+  return (
+    <div role="alert" className="flex items-center gap-2 text-small-body text-destructive">
+      <span className="flex-1">{error}</span>
+      <Button type="button" variant="secondary" size="sm" onClick={onRefresh}>
+        Refresh
+      </Button>
+    </div>
+  );
+}
+
+function promptCopy(
+  dialog: NonNullable<BrowserTab["pending_dialog"]>,
+  host: string,
+  auth: boolean,
+  credentialsAvailable: boolean,
+  canOpenStreamed: boolean
+) {
+  if (auth) {
+    const challenge = browserLocation(dialog.message).host;
+    const title = challenge ? "Sign in to " + challenge : "Sign in";
+    if (credentialsAvailable) return { title, description: "Enter your username and password." };
+    const description = canOpenStreamed
+      ? "Open a streamed Incognito tab to sign in. It does not share cookies with “This computer”."
+      : "The sign-in address is unavailable. Cancel and reload the page.";
+    return { title, description };
+  }
+  if (dialog.type === "beforeunload") {
+    return { title: "Leave this page?", description: "You may lose unsaved changes." };
+  }
+  return {
+    title: host ? host + " says" : "Page message",
+    description: dialog.message || "This page needs your response.",
+  };
+}
+
+export function BrowserPageDialog({
+  host,
+  dialog,
+  auth,
+  credentialsAvailable,
+  busy,
+  error,
+  onRefresh,
+  answer,
+  onOpenStreamed,
+}: PromptView & {
+  dialog: NonNullable<BrowserTab["pending_dialog"]>;
+  auth: boolean;
+  credentialsAvailable: boolean;
+  answer: (form?: FormData) => void;
+  onOpenStreamed?: () => void;
+}) {
+  const unavailable = auth && !credentialsAvailable;
+  const leaving = dialog.type === "beforeunload";
+  const alertOnly = dialog.type === "alert";
+  const { title, description } = promptCopy(
+    dialog,
+    host,
+    auth,
+    credentialsAvailable,
+    Boolean(onOpenStreamed)
+  );
+  return (
+    <Dialog
+      open
+      onOpenChange={open => {
+        if (!open && !busy) answer(alertOnly ? new FormData() : undefined);
+      }}
+    >
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
+          <DialogDescription className="max-h-48 overflow-auto wrap-anywhere whitespace-pre-wrap">
+            {description}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={event => {
+            event.preventDefault();
+            if (!busy && !unavailable) answer(new FormData(event.currentTarget));
+          }}
+        >
+          {auth && !unavailable && (
+            <>
+              <Input
+                disabled={busy}
+                autoComplete="off"
+                name="username"
+                aria-label="Username"
+                placeholder="Username"
+              />
+              <Input
+                disabled={busy}
+                type="password"
+                autoComplete="off"
+                name="password"
+                aria-label="Password"
+                placeholder="Password"
+              />
+            </>
+          )}
+          {dialog.type === "prompt" && (
+            <Input
+              disabled={busy}
+              name="prompt"
+              aria-label="Response"
+              defaultValue={dialog.default_prompt}
+            />
+          )}
+          <PromptError error={error} onRefresh={onRefresh} />
+          <DialogFooter>
+            {!alertOnly && (
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => answer()}>
+                {leaving ? "Stay" : "Cancel"}
+              </Button>
+            )}
+            {unavailable ? (
+              onOpenStreamed && (
+                <Button type="button" disabled={busy} onClick={onOpenStreamed}>
+                  Open streamed
+                </Button>
+              )
+            ) : (
+              <Button type="submit" disabled={busy}>
+                {auth ? "Sign in" : leaving ? "Leave" : "OK"}
+              </Button>
+            )}
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function BrowserFileChooser({
+  host,
+  chooser,
+  busy,
+  error,
+  onRefresh,
+  upload,
+}: PromptView & {
+  chooser: BrowserTab["pending_file_choosers"][number];
+  upload: (files: File[]) => void;
+}) {
+  const label = chooser.multiple ? "Choose files" : "Choose a file";
+  return (
+    <Dialog
+      open
+      onOpenChange={open => {
+        if (!open && !busy) upload([]);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere">
+            {host ? "Share files with " + host + "?" : "Share files with this page?"}
+          </DialogTitle>
+          <DialogDescription className="wrap-anywhere">
+            Only select files you want to share.
+          </DialogDescription>
+        </DialogHeader>
+        <label
+          className="flex flex-col gap-3 rounded-lg border border-dashed border-line-strong bg-sunken p-4 text-small-body"
+          onDragOver={event => event.preventDefault()}
+          onDrop={event => {
+            event.preventDefault();
+            const files = Array.from(event.dataTransfer.files);
+            if (!busy && files.length) upload(files);
+          }}
+        >
+          {chooser.multiple ? "Drop files here" : "Drop a file here"}
           <Input
             disabled={busy}
-            aria-label="Choose files"
+            aria-label={label}
             type="file"
             multiple={chooser.multiple}
             accept={chooser.accept?.join(",")}
-            onChange={e => {
-              if (e.target.files?.length) void upload(Array.from(e.target.files));
+            onChange={event => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              if (files.length) upload(files);
             }}
           />
-          <Button disabled={busy} variant="ghost" onClick={() => void upload([])}>
+        </label>
+        <PromptError error={error} onRefresh={onRefresh} />
+        <DialogFooter>
+          <Button variant="ghost" disabled={busy} onClick={() => upload([])}>
             Cancel
           </Button>
-        </DialogContent>
-      </Dialog>
-    );
-  }
-  if (!menu?.options?.length) return null;
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function BrowserPageOptions({
+  menu,
+  viewport,
+  onSelect,
+  onDismiss,
+}: {
+  menu: SelectMenu;
+  viewport: BrowserTab["viewport"];
+  onSelect: (index: number) => void;
+  onDismiss: () => void;
+}) {
+  const [measure, box] = useMeasure<HTMLDivElement>();
+  const frame = browserFrameRect(box, viewport, 1);
+  const selected = menu.options.findIndex(entry => entry.selected);
   return (
-    <Popover
+    <Select
       open
+      value={selected < 0 ? null : String(selected)}
       onOpenChange={open => {
-        if (!open) onDismissMenu();
+        if (!open) onDismiss();
+      }}
+      onValueChange={index => {
+        if (index !== null) onSelect(Number(index));
       }}
     >
-      <PopoverTrigger
-        render={
-          <Button
-            className="absolute"
-            size="sm"
-            variant="secondary"
-            style={{
-              left: (100 * (menu.x ?? 0)) / Math.max(tab.viewport.width, 1) + "%",
-              top: (100 * (menu.y ?? 0)) / Math.max(tab.viewport.height, 1) + "%",
-            }}
-          />
-        }
-      >
-        Page options
-      </PopoverTrigger>
-      <PopoverContent>
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={event => {
-            event.preventDefault();
-            const choice = new FormData(event.currentTarget).get("selection");
-            if (typeof choice !== "string") return;
-            const index = Number(choice);
-            const option = menu.options[index];
-            if (!option || option.disabled) return;
-            if (send({ type: "select_menu", index, value: option.value, selector: menu.selector }))
-              onDismissMenu();
+      <div ref={measure} className="pointer-events-none absolute inset-0">
+        <SelectTrigger
+          aria-label="Page options"
+          className="absolute size-px min-w-0 border-0 p-0 opacity-0 data-[size=default]:h-px"
+          style={{
+            left: frame.left + ((menu.x ?? 0) * frame.width) / Math.max(1, viewport.width),
+            top: frame.top + ((menu.y ?? 0) * frame.height) / Math.max(1, viewport.height),
           }}
-        >
-          <NativeSelect
-            name="selection"
-            aria-label="Page options"
-            defaultValue={String(
-              Math.max(
-                0,
-                menu.options.findIndex(entry => entry.selected)
-              )
-            )}
+        />
+      </div>
+      <SelectContent align="start" alignItemWithTrigger={false} className="min-w-40">
+        {menu.options.map((entry, index) => (
+          <SelectItem
+            key={index + "-" + entry.label}
+            value={String(index)}
+            disabled={entry.disabled}
           >
-            {menu.options.map((entry, i) => (
-              <option key={i + "-" + entry.label} value={i} disabled={entry.disabled}>
-                {entry.label}
-              </option>
-            ))}
-          </NativeSelect>
-          <Button size="sm" variant="ghost" type="button" onClick={onDismissMenu}>
-            Cancel
-          </Button>
-          <Button size="sm" type="submit">
-            Select
-          </Button>
-        </form>
-      </PopoverContent>
-    </Popover>
+            {entry.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function ProfileActionDialog({
+  app,
+  tab,
+  view,
+}: {
+  app: BrowserWindowOptions;
+  tab: BrowserTab;
+  view: BrowserWindowState;
+}) {
+  const clear = view.confirm === "clear";
+  const preview = useProfileActionScope(app, tab.browser_profile, clear);
+  const profile = tab.browser_profile === "default" ? "Default" : view.chrome.profile;
+  const action = view.profileAction;
+  const disabled =
+    !preview.count || !profile || Boolean(preview.error) || view.locked || action.isPending;
+  const error = action.error
+    ? action.error.message + " Some tabs may have changed. Check Browser before you retry."
+    : preview.error;
+  return (
+    <BrowserProfileConfirm
+      profile={profile}
+      count={preview.count}
+      clear={clear}
+      desktop={view.desktop}
+      disabled={disabled}
+      pending={action.isPending}
+      error={error}
+      onClose={() => view.setConfirm(undefined)}
+      onConfirm={() => {
+        if (view.confirm && !disabled) action.mutate(view.confirm);
+      }}
+    />
+  );
+}
+
+export function BrowserProfileConfirm({
+  profile,
+  count,
+  clear,
+  desktop,
+  disabled,
+  pending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  profile?: string;
+  count: number;
+  clear: boolean;
+  desktop?: boolean;
+  disabled: boolean;
+  pending: boolean;
+  error?: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const affected = count + " " + (count === 1 ? "tab" : "tabs");
+  const description = clear
+    ? "This closes " +
+      affected +
+      " in " +
+      profile +
+      " and removes cookies, site storage and cache. You will need to sign in again."
+    : "This reloads " +
+      affected +
+      " in " +
+      profile +
+      ". Cookies move with the profile. Local storage and IndexedDB remain separate.";
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={open => {
+        if (!open && !pending) onClose();
+      }}
+      title={clear ? "Clear browser data?" : "Switch all tabs in this browser profile?"}
+      description={
+        count && profile ? description : error ? undefined : "Checking which tabs use this profile…"
+      }
+      note="Save changes on each page before you continue."
+      noteTone="warning"
+      tone={clear ? "destructive" : "warning"}
+      cancelLabel="Cancel"
+      confirmLabel={
+        clear ? "Clear data" : "Move " + affected + (desktop ? " to streamed" : " to this computer")
+      }
+      isPending={pending}
+      confirmButtonProps={{ disabled }}
+      error={error}
+      onConfirm={onConfirm}
+    />
   );
 }

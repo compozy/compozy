@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-integrated-browser
 expected: The rotated page accepts an authorized upload and displays its PDF without exposing other files.
 entry_points: Browser → Device Toolbar; file chooser
-qa_status: pass
+qa_status: skipped
 bug_ids: BUG-20261219-browser-dialog;BUG-20261219-browser-pdf
 fix_status: fixed
 retest_status: pass
@@ -31,6 +31,35 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 11. Send key up before the answer. Check for one release after the answer.
 12. Trigger a confirmation on the first click of a double-click. Verify that the second click does not run.
 13. Release Enter, the mouse button and Shift during a dialog. Check the release order after the answer.
-14. Switch to Settings before you select Open on the PDF notification. Confirm the receipt appears in the original tab.
+
+14. Switch to Settings after the PDF arrives. Check that no notice covers Settings.
+15. Return to the original tab. Select **Open** and verify the receipt.
+16. Navigate before opening another PDF. Check that the old action disappears.
+17. Download two files. Check the toolbar count, file names and sizes. Save one and clear the other.
+18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.
+19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
+20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
+21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
+22. Request two streamed popups. Start the first at `about:blank`.
+    - Select **Allow**. Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
+    - Change only the opener's URL fragment. Select **Block** for the second popup. Verify only the second child closes.
+    - On **This computer**, block a popup and allow another. Verify the opener stays open and one tab opens.
+23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
+24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.
+25. Open the file chooser on **This computer**. Verify one dialog and one file input.
+26. Trigger a prompt while an agent drives. Select **Take control**. Verify **OK** appears only after the transfer.
+27. Repeat with **Cancel** and Escape on both runtimes. Verify one response per prompt and no visible session ID.
+28. Trigger an alert. Check for **OK** only. Trigger a navigation warning. Test **Stay** and **Leave** separately.
+29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.
+30. On **This computer**, select **Open streamed**. Verify a new Incognito tab at the challenge URL with separate cookies.
+31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
+32. Select a file. Open the same chooser again and select **Cancel**. Verify that the previous file remains selected.
+33. Verify that cancellation sends one `cancel` event and no `input` or `change` events to the page.
+34. Accept a streamed answer. Delay the dialog event by 200 ms. Verify that no refusal appears before the dialog closes.
+35. Change only the next prompt's default response. Verify the new value and no refusal.
+36. Omit the dialog ID or document generation. Verify that Browser blocks answers until **Refresh** retrieves an identified request.
+37. Replace a streamed sign-in request while its answer is in transit. Verify that the replacement receives no credentials.
+38. On **This computer**, trigger a file chooser and a prompt separately. Verify both appear without a manual refresh.
+39. Hide the window. Trigger another prompt and reopen the window. Verify that the prompt appears and control stays unchanged.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.

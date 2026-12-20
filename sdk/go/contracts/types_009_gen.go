@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+type ExtensionComponentListItem struct {
+	Extension   string                   `json:"extension"`
+	ID          string                   `json:"id"`
+	OpenUIName  string                   `json:"openui_name"`
+	Live        bool                     `json:"live"`
+	Status      ExtensionComponentStatus `json:"status"`
+	Title       string                   `json:"title"`
+	Description string                   `json:"description"`
+	Tools       []string                 `json:"tools"`
+	Args        []string                 `json:"args"`
+}
+
+type ExtensionComponentStatus string
+
 type ExtensionManifestSummary struct {
 	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
 	Name                 string                       `json:"name"`
@@ -93,9 +107,10 @@ type FailureHealth struct {
 type FailureKind string
 
 type FileChooser struct {
-	ChooserID string   `json:"chooser_id"`
-	Accept    []string `json:"accept"`
-	Multiple  bool     `json:"multiple"`
+	DocumentGen uint64   `json:"document_gen,omitempty"`
+	ChooserID   string   `json:"chooser_id"`
+	Accept      []string `json:"accept"`
+	Multiple    bool     `json:"multiple"`
 }
 
 type FireLimitConfig struct {
@@ -175,18 +190,4 @@ type ForgePRSearchRequest struct {
 type ForgePRSearchResponse struct {
 	Items   []ForgePRCandidate `json:"items"`
 	HasMore bool               `json:"has_more"`
-}
-
-type ForgeReview struct {
-	ID          string     `json:"id"`
-	Author      string     `json:"author,omitempty"`
-	IsBot       bool       `json:"is_bot,omitempty"`
-	State       string     `json:"state"`
-	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
-	Commit      string     `json:"commit,omitempty"`
-}
-
-type ForgeReviewThread struct {
-	ID     string `json:"id"`
-	Commit string `json:"commit,omitempty"`
 }

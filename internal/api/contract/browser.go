@@ -29,9 +29,14 @@ type BrowserLogsResult = browser.LogsResult
 type BrowserEvaluateRequest = browser.EvaluateRequest
 type BrowserEvaluateResult = browser.EvaluateResult
 type BrowserError struct {
-	Code               browser.ErrorCode `json:"code"`
-	Message            string            `json:"message"`
-	RemediationCommand string            `json:"remediation_command,omitempty"`
+	ClearResult            *BrowserClearedProfile `json:"clear_result,omitempty"`
+	Reason                 browser.CloseReason    `json:"reason,omitempty"`
+	Retryable              *bool                  `json:"retryable,omitempty"`
+	Phase                  string                 `json:"phase,omitempty"`
+	EffectMayHaveCommitted *bool                  `json:"effect_may_have_committed,omitempty"`
+	Code                   browser.ErrorCode      `json:"code"`
+	Message                string                 `json:"message"`
+	RemediationCommand     string                 `json:"remediation_command,omitempty"`
 }
 type BrowserInstallingResponse struct {
 	Code   browser.ErrorCode   `json:"code"`
@@ -45,6 +50,9 @@ type BrowserVaultDeleted struct {
 	Ref     string `json:"ref"`
 	Deleted bool   `json:"deleted"`
 }
+type BrowserJournalFacets = browser.JournalFacets
+type BrowserRecentVisits = browser.RecentVisits
+type BrowserDownloadList = browser.DownloadList
 type BrowserJournalPage = browser.JournalPage
 type BrowserJournalExport = browser.JournalExport
 type BrowserSwitchRuntimeRequest = browser.SwitchRuntimeRequest
@@ -53,11 +61,18 @@ type BrowserSwitchRuntimeResult struct {
 	Control browser.ControlState `json:"control"`
 	browser.SwitchRuntimeResult
 }
+type BrowserProfileClearPreview = browser.ProfileClearResult
 type BrowserClearedProfile struct {
-	ID      string `json:"id"`
-	Deleted bool   `json:"deleted"`
-	Cleared bool   `json:"cleared"`
+	ID           string   `json:"id"`
+	Deleted      bool     `json:"deleted"`
+	Cleared      bool     `json:"cleared"`
+	AffectedTabs *int     `json:"affected_tabs,omitempty"`
+	ClosedTabs   *int     `json:"closed_tabs,omitempty"`
+	Blockers     []string `json:"blockers,omitempty"`
+	Partial      *bool    `json:"partial,omitempty"`
 }
+type BrowserFindRequest = browser.FindRequest
+type BrowserFindResult = browser.FindResult
 type BrowserCreateProfileRequest = browser.CreateProfileRequest
 
 // BrowserProfileSummary keeps the public schema name when generators inspect the Go type.

@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// ComputerMoveRequestPayload is a daemon API value.
+type ComputerMoveRequestPayload struct {
+	RequestID          string                              `json:"request_id"`
+	Computer           *ComputerMoveRequestComputerPayload `json:"computer,omitempty"`
+	Reason             string                              `json:"reason"`
+	ContinuationPrompt string                              `json:"continuation_prompt"`
+	Status             string                              `json:"status"`
+	MoveID             string                              `json:"move_id,omitempty"`
+	CreatedAt          time.Time                           `json:"created_at"`
+}
+
 // ComputerMoveRuntime is a daemon API value.
 type ComputerMoveRuntime struct {
 	Provider string `json:"provider"`
@@ -421,26 +432,4 @@ type CreateProfileRequest struct {
 // CreateSessionFolderRequest is a daemon API value.
 type CreateSessionFolderRequest struct {
 	Name string `json:"name"`
-}
-
-// CreateSessionRequest is a daemon API value.
-type CreateSessionRequest struct {
-	Computer          string                     `json:"computer,omitempty"`
-	ProjectComputerID ComputerID                 `json:"project_computer_id,omitempty"`
-	Scope             string                     `json:"scope,omitempty"`
-	AgentName         string                     `json:"agent_name,omitempty"`
-	Name              string                     `json:"name,omitempty"`
-	Workspace         string                     `json:"workspace,omitempty"`
-	WorkspacePath     string                     `json:"workspace_path,omitempty"`
-	Worktree          string                     `json:"worktree,omitempty"`
-	NewWorktree       *NewSessionWorktreeRequest `json:"new_worktree,omitzero"`
-	ParentSessionID   string                     `json:"parent_session_id,omitempty"`
-	LineageKind       string                     `json:"lineage_kind,omitempty"`
-	FolderID          string                     `json:"folder_id,omitempty"`
-}
-
-// CreateSupportBundleRequest is a daemon API value.
-type CreateSupportBundleRequest struct {
-	Yes           bool  `json:"yes"`
-	IncludeStatus *bool `json:"include_status,omitzero"`
 }

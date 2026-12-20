@@ -1,326 +1,118 @@
-import { useState } from "react";
-import {
-  Button,
-  Empty,
-  Input,
-  NativeSelect,
-  SearchInput,
-  Spinner,
-  Timeline,
-  TimelineEvent,
-  VirtualList,
-  useVirtualList,
-  useTopbarSlot,
-  toast,
-} from "@compozy/ui";
-import { Download, History, SearchX } from "@compozy/ui/icons";
-import type {
-  BrowserJournalFilters,
-  BrowserJournalEntry,
-  BrowserScope,
-  BrowserSessionTarget,
-} from "../types";
-import { useBrowserJournal } from "../hooks/use-browser-journal";
+import { useTopbarSlot } from "@compozy/ui";
+import { History } from "@compozy/ui/icons";
+import type { BrowserScope, BrowserSessionTarget, BrowserJournalEntry } from "../types";
+import { useJournalFilters } from "../hooks/use-journal-filters";
 import { useBrowserTabs } from "../hooks/use-browser-tabs";
-import { saveBrowserFile } from "../lib/browser-download";
-import { BrowserJournalArtifact } from "./browser-journal-artifact";
+import { BrowserJournalArtifact, BrowserJournalThumbnail } from "./browser-journal-artifact";
+import { BrowserJournalPage } from "./browser-journal-page";
+import { journalDay, journalTitle, tabLabel, type JournalItem } from "./browser-journal-rows";
 
 export interface BrowserWorkspaceJournalProps extends BrowserScope {
   readOnly?: boolean;
   sessions?: readonly BrowserSessionTarget[];
   tabId?: string;
+  journalKind?: string;
   onOpenTab?: (id: string) => void;
-}
-function JournalKind({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <NativeSelect
-      size="sm"
-      aria-label="Event kind"
-      value={value}
-      onChange={event => onChange(event.target.value)}
-    >
-      <option value="">All events</option>
-      <option value="navigate">Navigation</option>
-      <option value="act">Action</option>
-      <option value="control">Control change</option>
-      <option value="save_screenshot">Screenshot</option>
-      <option value="request-login">Login request</option>
-      <option value="error">Errors</option>
-    </NativeSelect>
-  );
-}
-function JournalTabFilter({
-  scope,
-  value,
-  onChange,
-}: {
-  scope: BrowserScope;
-  value: string;
-  onChange: (next: string) => void;
-}) {
-  const tabs = useBrowserTabs(scope);
-  const journal = useBrowserJournal(scope, { limit: 200 });
-  const choices = new Map<string, string>();
-  for (const tab of tabs.tabs)
-    choices.set(tab.tab_id, (tab.title || tab.url || tab.tab_id) + " · Live");
-  for (const row of journal.entries) {
-    if (!row.tab_id || choices.has(row.tab_id)) continue;
-    const suffix = tabs.isSuccess && !tabs.hasNextPage ? " · Closed" : "";
-    choices.set(row.tab_id, (row.url || row.tab_id) + suffix);
-  }
-  if (value && !choices.has(value)) choices.set(value, value);
-  return (
-    <NativeSelect
-      size="sm"
-      className="max-w-52"
-      aria-label="Tab"
-      value={value}
-      onChange={e => onChange(e.target.value)}
-    >
-      <option value="">All tabs</option>
-      {Array.from(choices, ([id, label]) => (
-        <option key={id} value={id}>
-          {label}
-        </option>
-      ))}
-    </NativeSelect>
-  );
-}
-function iso(raw: string) {
-  const date = new Date(raw);
-  return Number.isFinite(date.valueOf()) ? date.toISOString() : undefined;
+  onOpenStart?: () => void;
+  onOpenSession?: (id: string) => void;
 }
 export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
-  const [filter, setFilter] = useState({
-    tab_id: props.tabId ?? "",
-    session_id: "",
-    kind: "",
-    since: "",
-    until: "",
-  });
-  const update = (field: keyof typeof filter, value: string) =>
-    setFilter(prev => ({ ...prev, [field]: value }));
-  const invalid = Boolean(filter.since && filter.until && filter.since > filter.until);
+  const start = props.onOpenStart;
   useTopbarSlot({
     glyph: <History />,
-    crumb: "Browser Journal",
-    toolbar: (
-      <div className="flex w-full items-center gap-2 overflow-x-auto">
-        <JournalTabFilter
-          scope={props}
-          value={filter.tab_id}
-          onChange={next => update("tab_id", next)}
-        />
-        <NativeSelect
-          aria-label="Session"
-          size="sm"
-          value={filter.session_id}
-          onChange={e => update("session_id", e.target.value)}
-        >
-          <option value="">All sessions</option>
-          {props.sessions?.map(session => (
-            <option key={session.id} value={session.id}>
-              {session.title}
-            </option>
-          ))}
-        </NativeSelect>
-        <JournalKind value={filter.kind} onChange={value => update("kind", value)} />
-        <Input
-          aria-label="Since"
-          type="datetime-local"
-          className="w-48"
-          value={filter.since}
-          onChange={e => update("since", e.target.value)}
-        />
-        <Input
-          aria-label="Until"
-          type="datetime-local"
-          className="w-48"
-          value={filter.until}
-          onChange={e => update("until", e.target.value)}
-        />
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => setFilter({ tab_id: "", session_id: "", kind: "", since: "", until: "" })}
-        >
-          Reset
-        </Button>
-      </div>
-    ),
+    crumb: "Journal",
+    crumbs: start ? [{ id: "browser", label: "Browser", onSelect: start }] : undefined,
+    onBack: start,
   });
-  if (invalid)
-    return (
-      <p className="p-4 text-small-body text-destructive" role="alert">
-        The end must follow the start.
-      </p>
-    );
-  return (
-    <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-4 p-5">
-      <BrowserJournalResults
-        scope={props}
-        readOnly={props.readOnly}
-        onFilterTab={tab => update("tab_id", tab)}
-        filters={{ ...filter, since: iso(filter.since), until: iso(filter.until) }}
-      />
-    </div>
-  );
+  return <JournalController key={JSON.stringify([props.tabId, props.journalKind])} {...props} />;
 }
 
-export function BrowserJournalResults({
-  scope,
-  filters,
-  readOnly,
-  onFilterTab,
-}: {
-  scope: BrowserScope;
-  filters: BrowserJournalFilters;
-  readOnly?: boolean;
-  onFilterTab?: (id: string) => void;
-}) {
-  const journal = useBrowserJournal(scope, filters);
-  const [search, setSearch] = useState("");
-  const [format, setFormat] = useState<"markdown-zip" | "json-zip">("markdown-zip");
-  const query = search.trim().toLowerCase();
-  const entries = query
-    ? journal.entries.filter(entry =>
-        [entry.summary, entry.url, entry.tab_id, entry.kind].some(text =>
-          text?.toLowerCase().includes(query)
+function actorName(entry: BrowserJournalEntry) {
+  if (entry.actor_kind === "human") return "You";
+  const name = entry.actor_label?.trim();
+  if (name && name !== entry.session_id && !/^(agent:|sess-|brw_)/.test(name)) return name;
+  switch (entry.actor_kind) {
+    case "agent":
+      return "Agent";
+    case "app":
+      return "App";
+    case "extension":
+      return "Extension";
+    case "system":
+      return "System";
+    default:
+      return "";
+  }
+}
+
+function JournalController(props: BrowserWorkspaceJournalProps) {
+  const { journal, catalog, controls } = useJournalFilters(props, {
+    tab_id: props.tabId,
+    kind: props.journalKind,
+  });
+  const tabs = useBrowserTabs(props);
+  const live = new Map(tabs.tabs.map(t => [t.tab_id, t]));
+  const tabsKnown = tabs.isSuccess && !tabs.hasNextPage;
+  const names = new Map(props.sessions?.map(s => [s.id, s.title]));
+  const sessions = (catalog?.sessions ?? []).map(f => ({
+    ...f,
+    label: names.get(f.value) || (f.label !== f.value && f.label) || "Previous session",
+  }));
+  const sessionNames = new Map(sessions.map(s => [s.value, s.label]));
+  const choices = (catalog?.tabs ?? []).map(f => {
+    const tab = live.get(f.value);
+    return {
+      ...f,
+      label: tab
+        ? tabLabel(tab.url, tab.title)
+        : (f.label !== f.value && f.label) || "Previous tab",
+      icon: tab?.favicon_url,
+      detail: tab ? "Open" : tabsKnown ? "Closed" : undefined,
+    };
+  });
+  const now = new Date(journal.dataUpdatedAt);
+  const items = journal.entries.map((entry): JournalItem => {
+    const tab = live.get(entry.tab_id);
+    const sessionId = entry.session_id;
+    return {
+      entry,
+      day: journalDay(entry.created_at, now),
+      actor: actorName(entry),
+      sessionId,
+      session: sessionId
+        ? names.get(sessionId) || sessionNames.get(sessionId) || "Previous session"
+        : undefined,
+      title: journalTitle(entry),
+      tab: tabLabel(entry.url, entry.tab_title || tab?.title),
+      icon: tab?.favicon_url,
+      open: tab ? true : tabsKnown ? false : undefined,
+      duration: entry.duration_ms,
+      outcome: entry.outcome ?? (entry.kind === "error" ? "failed" : undefined),
+      errorCode: entry.error_code,
+      errorMessage: entry.error_code && entry.summary !== entry.kind ? entry.summary : undefined,
+    };
+  });
+  const total = catalog?.kinds?.reduce((sum, group) => sum + group.count, 0);
+  return (
+    <BrowserJournalPage
+      {...controls}
+      items={items}
+      tabs={choices}
+      sessions={sessions}
+      actors={catalog?.actors ?? []}
+      kinds={catalog?.kinds ?? []}
+      outcomes={catalog?.outcomes}
+      total={journal.hasNextPage && total && total > items.length ? total : undefined}
+      onStart={props.onOpenStart}
+      onOpenTab={props.onOpenTab}
+      onOpenSession={props.onOpenSession}
+      artifact={(id, full) =>
+        full ? (
+          <BrowserJournalArtifact scope={props} id={id} />
+        ) : (
+          <BrowserJournalThumbnail scope={props} id={id} />
         )
-      )
-    : journal.entries;
-  const download = () =>
-    journal.exportJournal.mutate(format, {
-      onSuccess: blob => saveBrowserFile(blob, "browser-journal.zip"),
-      onError: error => toast.error(error.message),
-    });
-  return (
-    <>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <SearchInput
-          aria-label="Search loaded entries"
-          placeholder="Search loaded entries"
-          value={search}
-          onChange={setSearch}
-        />
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => void journal.refetch()}
-          disabled={journal.isFetching}
-        >
-          Refresh
-        </Button>
-        {!readOnly && (
-          <>
-            <NativeSelect
-              size="sm"
-              aria-label="Export format"
-              value={format}
-              onChange={event =>
-                setFormat(event.target.value === "json-zip" ? "json-zip" : "markdown-zip")
-              }
-            >
-              <option value="markdown-zip">Markdown ZIP</option>
-              <option value="json-zip">JSON ZIP</option>
-            </NativeSelect>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={
-                !journal.entries.length || journal.exportJournal.isPending || Boolean(query)
-              }
-              onClick={download}
-            >
-              <Download />
-              Export ZIP
-            </Button>
-          </>
-        )}
-      </div>
-      {query && (
-        <p className="text-meta text-muted-foreground">
-          Search covers loaded entries. Clear the search to export all filtered entries.
-        </p>
-      )}
-      {journal.error && (
-        <p role="alert" className="text-small-body text-destructive">
-          {journal.error.message}
-        </p>
-      )}
-      {journal.isPending ? (
-        <Spinner />
-      ) : (
-        <JournalTimeline entries={entries} scope={scope} onFilterTab={onFilterTab} />
-      )}
-      {journal.hasNextPage && (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={journal.isFetching}
-          onClick={() => void journal.fetchNextPage()}
-        >
-          Load older entries
-        </Button>
-      )}
-    </>
-  );
-}
-
-function JournalTimeline({
-  entries,
-  scope,
-  onFilterTab,
-}: {
-  entries: BrowserJournalEntry[];
-  scope: BrowserScope;
-  onFilterTab?: (id: string) => void;
-}) {
-  const list = useVirtualList({
-    items: entries,
-    getKey: entry => entry.id,
-    estimateSize: () => 102,
-  });
-  if (!entries.length)
-    return (
-      <Empty
-        icon={SearchX}
-        title="No matching entries"
-        description="Change a filter or choose another tab."
-      />
-    );
-  const render = (entry: BrowserJournalEntry) => (
-    <TimelineEvent
-      key={entry.id}
-      tone={entry.kind === "error" ? "destructive" : "neutral"}
-      title={entry.summary || entry.kind}
-      time={new Date(entry.created_at).toLocaleString()}
-      description={
-        <span className="block truncate text-meta">
-          {entry.kind} · {entry.url}
-        </span>
       }
-      className="pb-2"
-    >
-      {onFilterTab && entry.tab_id && (
-        <Button variant="ghost" size="sm" onClick={() => onFilterTab(entry.tab_id)}>
-          Filter by tab
-        </Button>
-      )}
-      {entry.artifact_id && <BrowserJournalArtifact scope={scope} id={entry.artifact_id} />}
-    </TimelineEvent>
-  );
-  if (entries.length > 60)
-    return (
-      <VirtualList
-        className="min-h-0 flex-1"
-        list={list}
-        renderItem={entry => <Timeline>{render(entry)}</Timeline>}
-      />
-    );
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <Timeline>{entries.map(render)}</Timeline>
-    </div>
+    />
   );
 }

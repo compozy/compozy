@@ -2,7 +2,7 @@ package wire
 
 import (
 	"bytes"
-	"image"
+	"encoding/json"
 	"image/jpeg"
 	"slices"
 	"sync"
@@ -32,29 +32,52 @@ type FrameWindow struct {
 	controls                      []control
 	controlBytes                  int
 	sent                          []transmission
-	probeReady                    chan struct{}
+	writerReady                   chan struct{}
 	probes, motionQuality         int
 	latency                       time.Duration
 	sampled, fast, paused, closed bool
 	contrary                      int
 	lastAck, stillAt              time.Time
-	crisp                         []byte
+	crisp, last                   []byte
+	meta                          FrameMeta
+	version                       uint64
 	destroy                       func()
 }
 
 func NewFrameWindow(destroy func()) *FrameWindow {
-	return &FrameWindow{destroy: destroy, probeReady: make(chan struct{}, 1), motionQuality: jpeg.DefaultQuality}
+	return &FrameWindow{destroy: destroy, writerReady: make(chan struct{}, 1), motionQuality: jpeg.DefaultQuality}
 }
 
 // Discard images encoded before a viewer changed its limits.
 func (w *FrameWindow) ResetCapture(quality int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.pending, w.crisp = nil, nil
+	w.clearFrames()
 	w.motionQuality = min(quality, jpeg.DefaultQuality)
 }
 
-func (w *FrameWindow) ProbeReady() <-chan struct{} { return w.probeReady }
+func (w *FrameWindow) clearFrames() {
+	w.pending, w.crisp, w.last = nil, nil, nil
+	w.version++
+	w.wakeWriter()
+}
+
+func (w *FrameWindow) wakeWriter() {
+	select {
+	case w.writerReady <- struct{}{}:
+	default:
+	}
+}
+
+func (w *FrameWindow) Wake() { w.wakeWriter() }
+
+func (w *FrameWindow) NeedsFrame() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last == nil
+}
+
+func (w *FrameWindow) WriterReady() <-chan struct{} { return w.writerReady }
 
 func (w *FrameWindow) Probe() error {
 	w.mu.Lock()
@@ -64,10 +87,7 @@ func (w *FrameWindow) Probe() error {
 	}
 	if w.probes+len(w.sent) < 2*spec.Limits.Fast {
 		w.probes++
-		select {
-		case w.probeReady <- struct{}{}:
-		default:
-		}
+		w.wakeWriter()
 	}
 	return nil
 }
@@ -85,8 +105,7 @@ func (w *FrameWindow) CheckBuffer(buffered int) error {
 	}
 	w.closed = true
 	w.controls = nil
-	w.pending = nil
-	w.crisp = nil
+	w.clearFrames()
 	w.mu.Unlock()
 	if w.destroy != nil {
 		w.destroy()
@@ -104,8 +123,13 @@ func (w *FrameWindow) Control(data []byte) error {
 		w.mu.Unlock()
 		return ErrBackpressure
 	}
+	// A static document may never send a screencast event. Its first
+	// screenshot must not compete with a still from the previous page.
+	if kind == "viewport" || kind == "navigation" {
+		w.clearFrames()
+	}
 	switch kind {
-	case "viewport", "control", "pointer", "dialog", "select_menu", "login_request":
+	case "viewport", "cursor", "control", "pointer", "dialog", "select_menu", "login_request":
 		for i, c := range w.controls {
 			if c.kind == kind {
 				w.controlBytes -= len(c.data)
@@ -116,6 +140,7 @@ func (w *FrameWindow) Control(data []byte) error {
 	}
 	w.controls = append(w.controls, control{kind, bytes.Clone(data)})
 	w.controlBytes += len(data)
+	w.wakeWriter()
 	w.mu.Unlock()
 	return w.CheckBuffer(0)
 }
@@ -129,16 +154,30 @@ func (w *FrameWindow) Paused() bool {
 func (w *FrameWindow) Pause(paused bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.paused = paused
-	if paused {
-		w.pending = nil
-		w.crisp = nil
+	if w.paused == paused {
+		return
 	}
+	w.paused = paused
+	w.wakeWriter()
+	if paused {
+		w.clearFrames()
+	}
+}
+
+// CaptureVersion identifies the window state before a capture starts.
+func (w *FrameWindow) CaptureVersion() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.version
 }
 
 // Offer retains only the newest full-resolution frame. Motion frames are
 // reduced on send, so discarded frames do not consume encoder time.
-func (w *FrameWindow) Offer(data []byte, motion bool, now time.Time) error {
+func (w *FrameWindow) Offer(data []byte, allowMotion bool, now time.Time) error {
+	return w.OfferFrame(data, allowMotion, now, FrameMeta{}, w.CaptureVersion())
+}
+
+func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, meta FrameMeta, version uint64) error {
 	if len(data) < 4 || len(data) > spec.Limits.MaxBuffered || data[0] != 0xff || data[1] != 0xd8 {
 		return ErrInvalidFrame
 	}
@@ -147,10 +186,14 @@ func (w *FrameWindow) Offer(data []byte, motion bool, now time.Time) error {
 	if w.closed {
 		return ErrBackpressure
 	}
-	if w.paused {
+	if w.paused || version != w.version || meta == w.meta && bytes.Equal(data, w.last) {
 		return nil
 	}
-	w.pending = bytes.Clone(data)
+	motion := allowMotion && w.last != nil && w.meta == meta
+	w.version++
+	w.meta = meta
+	w.last = bytes.Clone(data)
+	w.pending = w.last
 	w.crisp = nil
 	if motion {
 		w.stillAt = now.Add(time.Duration(spec.Limits.StillMS) * time.Millisecond)
@@ -193,6 +236,7 @@ func (w *FrameWindow) Ack(now time.Time) {
 		w.sampled = true
 		return
 	}
+	w.wakeWriter()
 	if !w.sampled {
 		return
 	}
@@ -209,11 +253,28 @@ func (w *FrameWindow) Ack(now time.Time) {
 	}
 }
 
+func (w *FrameWindow) inFlight() int {
+	count := 0
+	for _, tx := range w.sent {
+		if !tx.probe {
+			count++
+		}
+	}
+	return count
+}
+
+func (w *FrameWindow) CanCapture(now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.closed && !w.paused && w.inFlight() < w.limit(now)
+}
+
 // StillAt gives the writer its next wake deadline when motion stops.
 func (w *FrameWindow) StillAt() (time.Time, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.stillAt, w.crisp != nil
+	// An ACK wakes the writer if the deadline expires without credit.
+	return w.stillAt, w.crisp != nil && w.inFlight() < w.limit(time.Now())
 }
 
 // Next returns pending text messages followed by an optional empty binary
@@ -243,13 +304,7 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 		out = w.appendProbe(out, now)
 	}
 	w.probes = 0
-	count := 0
-	for _, tx := range w.sent {
-		if !tx.probe {
-			count++
-		}
-	}
-	if !frames || w.paused || count >= w.limit(now) {
+	if !frames || w.paused || w.inFlight() >= w.limit(now) {
 		return out, nil
 	}
 	if w.crisp != nil && !now.Before(w.stillAt) {
@@ -262,7 +317,13 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	}
 	w.pending = nil
 	if w.crisp != nil {
-		scaled, err := motionJPEG(data, w.motionQuality)
+		version, quality, width := w.version, w.motionQuality, w.meta.MotionWidth
+		w.mu.Unlock()
+		scaled, err := motionJPEG(data, quality, width)
+		w.mu.Lock()
+		if version != w.version || w.closed {
+			return out, nil
+		}
 		if err != nil {
 			w.crisp = nil
 			return out, err
@@ -271,6 +332,13 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	}
 	if len(w.sent) == 0 {
 		out = w.appendProbe(out, now)
+	}
+	if w.meta.Type != "" {
+		meta, err := json.Marshal(w.meta)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, Message{Data: meta})
 	}
 	w.sent = append(w.sent, transmission{sent: now})
 	return append(out, Message{Binary: true, Data: data}), nil
@@ -281,26 +349,16 @@ func (w *FrameWindow) appendProbe(out []Message, now time.Time) []Message {
 	return append(out, Message{Binary: true, Data: []byte{}})
 }
 
-func motionJPEG(data []byte, quality int) ([]byte, error) {
+func motionJPEG(data []byte, quality, width int) ([]byte, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
-	if err != nil || int64(cfg.Width)*int64(cfg.Height) > 32<<20 {
-		return nil, ErrInvalidFrame
-	}
-	src, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, ErrInvalidFrame
 	}
-	width := max(1, int(float64(cfg.Width)*spec.Limits.Scale))
-	height := max(1, int(float64(cfg.Height)*spec.Limits.Scale))
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	for y := range height {
-		for x := range width {
-			dst.Set(x, y, src.At(x*cfg.Width/width, y*cfg.Height/height))
-		}
+	if width == 0 {
+		width = max(1, int(float64(cfg.Width)*spec.Limits.Scale))
 	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
-		return nil, err
+	if width >= cfg.Width {
+		return data, nil
 	}
-	return out.Bytes(), nil
+	return FitJPEG(data, width, max(1, cfg.Height*width/cfg.Width), quality, false)
 }

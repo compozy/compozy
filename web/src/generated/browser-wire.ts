@@ -5,10 +5,14 @@ export const BROWSER_WIRE = {
   binary: { server: "jpeg", empty: "rtt_probe" },
   server: [
     "viewport",
+    "frame_meta",
+    "cursor",
     "control",
     "pointer",
     "dialog",
     "file_chooser",
+    "annotation_ended",
+    "navigation",
     "select_menu",
     "download",
     "clipboard",
@@ -16,13 +20,13 @@ export const BROWSER_WIRE = {
     "login_request",
     "host_setup",
     "error",
-    "gone",
   ],
   client: [
     "ack",
     "pause",
     "resume",
     "frame_cap",
+    "display",
     "take_control",
     "release_control",
     "mouse",
@@ -35,7 +39,7 @@ export const BROWSER_WIRE = {
     "select_menu",
     "probe",
   ],
-  read: ["ack", "pause", "resume", "frame_cap", "probe"],
+  read: ["ack", "pause", "resume", "frame_cap", "display", "probe"],
   limits: { max_buffered_bytes: 8388608, max_in_flight: 6, still_delay_ms: 200, motion_scale: 0.5 },
 } as const;
 

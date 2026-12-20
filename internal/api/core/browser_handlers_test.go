@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,8 +34,79 @@ func (s *browserHandlerStub) Execute(_ context.Context, a browser.Actor, _, id s
 	return browser.TabSnapshot{TabID: id}, nil
 }
 
+type clearProfileStub struct {
+	BrowserService
+	calls int
+}
+
+func (s *clearProfileStub) ProfileClear(
+	_ context.Context,
+	_ browser.Actor,
+	id string,
+	preview bool,
+) (browser.ProfileClearResult, error) {
+	s.calls++
+	return browser.ProfileClearResult{ID: id, AffectedTabs: 2, Cleared: !preview}, nil
+}
+
 func TestBrowserHandlers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview profile data on GET and clear it only on POST", func(t *testing.T) {
+		t.Parallel()
+		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})
+		stub := new(clearProfileStub)
+		h.Browser = stub
+		router := gin.New()
+		const path = "/workspaces/:workspace_id/browser-profiles/:id/clear"
+		router.GET(path+"-preview", h.BrowserOperation("profile-clear"))
+		router.POST(path, h.BrowserOperation("profile-clear"))
+		const target = "/workspaces/ws/browser-profiles/work/clear"
+		for i, tc := range []struct {
+			method, path string
+			cleared      bool
+		}{
+			{http.MethodGet, target + "-preview", false},
+			{http.MethodPost, target, true},
+		} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
+			var result browser.ProfileClearResult
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK ||
+				result.ID != "work" || result.Cleared != tc.cleared || result.AffectedTabs != 2 || stub.calls != i+1 {
+				t.Fatalf("%s %s returned %d, body %s, error %v", tc.method, tc.path, rec.Code, rec.Body, err)
+			}
+		}
+	})
+	t.Run("Should preserve the journal filters when the handler decodes the query", func(t *testing.T) {
+		t.Parallel()
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/browser-journal?actor_kind=extension&outcome=failed&q=A%2BB+%26+C", nil)
+		raw, err := browserInput(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req browser.JournalListRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.ActorKind != browser.ActorExtension || req.Outcome != "failed" || req.Q != "A+B & C" {
+			t.Fatalf("Journal filters = %+v", req)
+		}
+	})
+	t.Run("Should use the download ID from the path when the body names another file", func(t *testing.T) {
+		t.Parallel()
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Params = gin.Params{{Key: "download_id", Value: "selected"}}
+		raw, err := browserPathInput(c, []byte(`{"download_id":"other"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req browser.DownloadInfo
+		if err := json.Unmarshal(raw, &req); err != nil || req.DownloadID != "selected" {
+			t.Fatalf("Download selection = %s, error = %v", raw, err)
+		}
+	})
 	t.Run("Should enforce app access with and without an Origin header", func(t *testing.T) {
 		t.Parallel()
 		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})
@@ -42,8 +114,9 @@ func TestBrowserHandlers(t *testing.T) {
 		h.Browser = stub
 		router := gin.New()
 		operations := []string{
-			"get", "control", "evaluate", "install", "vault-put", "login-resolve",
+			"get", "find", "control", "evaluate", "install", "vault-put", "login-resolve",
 			"profile-import", "runtime", "annotation-start", "relay-ticket",
+			"journal-facets", "recent-visits", "downloads", "download-dismiss",
 		}
 		for _, op := range operations {
 			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))
@@ -108,15 +181,86 @@ func TestBrowserStream(t *testing.T) {
 			t.Fatalf("settings failure returned %+v, %v", got, err)
 		}
 	})
+	t.Run("Should wake the writer for a sharp still before the next one FPS capture", func(t *testing.T) {
+		t.Parallel()
+		page := &probePage{
+			frame: probeJPEG(t, 8), events: make(chan browser.CDPEvent, 1), stopped: make(chan struct{}, 2),
+		}
+		conn := openProbeSocket(t, page)
+		if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		send := func(message string) {
+			t.Helper()
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func(width int) {
+			t.Helper()
+			for {
+				kind, data, err := conn.ReadMessage()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if kind != websocket.BinaryMessage {
+					continue
+				}
+				send(`{"type":"ack"}`)
+				if len(data) == 0 {
+					continue
+				}
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+				if err != nil || cfg.Width != width {
+					t.Fatalf("width = %d, want %d, %v", cfg.Width, width, err)
+				}
+				return
+			}
+		}
+		read(8)
+		send(`{"type":"frame_cap","max_fps":1}`)
+		read(8)
+		page.events <- browser.CDPEvent{Method: "Page.screencastFrame", Params: probeJPEG(t, 24)}
+		read(12)
+		if err := conn.SetReadDeadline(time.Now().Add(800 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		read(24)
+		if page.shots.Load() != 2 || page.acks.Load() != 1 {
+			t.Fatal("the still needs no new capture and one screencast ACK")
+		}
+		send(`{"type":"pause"}`)
+		select {
+		case <-page.stopped:
+		case <-time.After(3 * time.Second):
+			t.Fatal("the last hidden pane did not stop the screencast")
+		}
+		if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		send(`{"type":"resume"}`)
+		read(8)
+		if page.starts.Load() != 2 || page.shots.Load() != 3 {
+			t.Fatal("resume did not start one fresh capture")
+		}
+	})
 	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
 		t.Parallel()
-		conn := openProbeSocket(t)
+		page := &probePage{frame: probeJPEG(t, 8)}
+		conn := openProbeSocket(t, page)
 		deadline := time.Now().Add(5 * time.Second)
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
 		if err := conn.SetWriteDeadline(deadline); err != nil {
 			t.Fatal(err)
+		}
+		for _, want := range []string{"control", "viewport"} {
+			kind, data, err := conn.ReadMessage()
+			var msg struct{ Type string }
+			if err != nil || kind != websocket.TextMessage || json.Unmarshal(data, &msg) != nil || msg.Type != want {
+				t.Fatalf("expected %s before any frame, got %s, %v", want, msg.Type, err)
+			}
 		}
 		// Leave the initial probe and JPEG unacknowledged to exhaust the frame credit.
 		for {
@@ -133,6 +277,16 @@ func TestBrowserStream(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		invalid := []byte(`{"type":"display","css_width":640,"css_height":480,"dpr":0}`)
+		if err := conn.WriteMessage(websocket.TextMessage, invalid); err != nil {
+			t.Fatal(err)
+		}
+		kind, data, err := conn.ReadMessage()
+		var reply struct{ Type, Code string }
+		if err != nil || kind != websocket.TextMessage || json.Unmarshal(data, &reply) != nil ||
+			reply.Type != "error" || reply.Code != "invalid_request" {
+			t.Fatalf("display reply = %s, error = %v", data, err)
+		}
 		for range 2 {
 			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"probe"}`)); err != nil {
 				t.Fatal(err)
@@ -142,31 +296,58 @@ func TestBrowserStream(t *testing.T) {
 				t.Fatalf("probe type = %d, bytes = %d, error = %v", kind, len(data), err)
 			}
 		}
+		if got := page.shots.Load(); got != 1 {
+			t.Fatalf("captures while paused or out of credit: %d", got)
+		}
 	})
 }
 
 type probePage struct {
+	shots, starts, acks atomic.Int32
+	stopped             chan struct{}
 	browser.PageDriver
-	frame []byte
+	frame         []byte
+	events        chan browser.CDPEvent
+	subscriptions int
 }
 
-func (*probePage) DriverGeneration() uint64                                         { return 1 }
-func (*probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) { return nil, nil }
-func (*probePage) Close(context.Context) error                                      { return nil }
+func (*probePage) DriverGeneration() uint64 { return 1 }
+func (p *probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
+	p.subscriptions++
+	if p.subscriptions == 1 {
+		return nil, nil
+	}
+	return p.events, nil
+}
+func (*probePage) Close(context.Context) error { return nil }
 func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, _ any, result any) error {
-	if method == "Page.captureScreenshot" {
+	switch method {
+	case "Page.startScreencast":
+		p.starts.Add(1)
+	case "Page.screencastFrameAck":
+		p.acks.Add(1)
+	case "Page.stopScreencast":
+		if p.stopped != nil {
+			p.stopped <- struct{}{}
+		}
+	case "Page.captureScreenshot":
+		p.shots.Add(1)
 		return json.Unmarshal(p.frame, result)
 	}
 	return nil
 }
 
-func openProbeSocket(t *testing.T) *websocket.Conn {
+func probeJPEG(t *testing.T, width int) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, 8)), nil); err != nil {
 		t.Fatal(err)
 	}
-	page := &probePage{frame: []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)}
+	return []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)
+}
+
+func openProbeSocket(t *testing.T, page *probePage) *websocket.Conn {
+	t.Helper()
 	m := browser.NewService(browser.ServiceConfig{
 		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
 	})

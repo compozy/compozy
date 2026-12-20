@@ -4,6 +4,10 @@ package contracts
 
 import "time"
 
+type HookSkillSource uint8
+
+type HookSource uint8
+
 type Image struct {
 	URL   string `json:"url,omitempty"`
 	Token string `json:"token,omitempty"`
@@ -191,45 +195,26 @@ type JobTaskOwnership struct {
 	Ref  string `json:"ref,omitempty"`
 }
 
+type JournalDetail struct {
+	Action     string `json:"action,omitempty"`
+	TargetRole string `json:"target_role,omitempty"`
+	TargetName string `json:"target_name,omitempty"`
+}
+
 type JournalEntry struct {
-	ID         string    `json:"id"`
-	TabID      string    `json:"tab_id"`
-	Kind       string    `json:"kind"`
-	Summary    string    `json:"summary"`
-	URL        string    `json:"url"`
-	ArtifactID string    `json:"artifact_id"`
-	CreatedAt  time.Time `json:"created_at"`
-}
-
-type LineageKind string
-
-type ListLogsParams struct {
-	WorkspaceID   string    `json:"workspace_id"`
-	SessionID     string    `json:"session_id,omitempty"`
-	AgentName     string    `json:"agent_name,omitempty"`
-	Type          string    `json:"type,omitempty"`
-	RunID         string    `json:"run,omitempty"`
-	ActorKind     string    `json:"actor_kind,omitempty"`
-	ActorID       string    `json:"actor_id,omitempty"`
-	Provider      string    `json:"provider,omitempty"`
-	Outcome       string    `json:"outcome,omitempty"`
-	Component     string    `json:"component,omitempty"`
-	ErrorOnly     bool      `json:"error_only,omitempty"`
-	AfterSequence int64     `json:"after_seq,omitempty"`
-	Since         time.Time `json:"since,omitzero"`
-	Limit         int       `json:"limit,omitempty"`
-}
-
-type LogEntry struct {
-	Seq        uint64    `json:"seq"`
-	Timestamp  time.Time `json:"timestamp"`
-	Kind       string    `json:"kind"`
-	Level      string    `json:"level,omitempty"`
-	Text       string    `json:"text,omitempty"`
-	Method     string    `json:"method,omitempty"`
-	URL        string    `json:"url,omitempty"`
-	Status     int       `json:"status,omitempty"`
-	Failed     bool      `json:"failed,omitempty"`
-	ErrorText  string    `json:"error_text,omitempty"`
-	DurationMS int64     `json:"duration_ms,omitempty"`
+	ActorKind  ActorKind      `json:"actor_kind,omitempty"`
+	ActorLabel string         `json:"actor_label,omitempty"`
+	SessionID  string         `json:"session_id,omitempty"`
+	TabTitle   string         `json:"tab_title,omitempty"`
+	DurationMS int64          `json:"duration_ms,omitempty"`
+	Detail     *JournalDetail `json:"detail,omitempty"`
+	Outcome    ActionOutcome  `json:"outcome,omitempty"`
+	ErrorCode  ErrorCode      `json:"error_code,omitempty"`
+	ID         string         `json:"id"`
+	TabID      string         `json:"tab_id"`
+	Kind       string         `json:"kind"`
+	Summary    string         `json:"summary"`
+	URL        string         `json:"url"`
+	ArtifactID string         `json:"artifact_id"`
+	CreatedAt  time.Time      `json:"created_at"`
 }

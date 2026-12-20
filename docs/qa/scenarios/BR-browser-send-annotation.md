@@ -24,5 +24,14 @@ Integrated Browser · S6 · US-012 · E2E-008
 4. Choose the sibling session and attach the selection. Inspect the chip and cropped PNG before sending.
 5. Send the prompt. Repeat with a queued steer during a turn.
 6. Reopen the transcript. Verify the target received each annotation once and the other session received none.
+7. Start with no eligible session. Create one from the annotation panel, then attach the selection.
+8. Check for one draft chip. **Attach to session** must not submit the prompt.
+9. Reject a prompt. Check that its draft still contains one chip.
+10. Navigate during a style preview. Check that stale marks disappear and the page accepts input.
+11. Repeat with a private tab. Confirm that attachment requires consent.
+12. Pick an element just before the initial timeout. Verify the renewed annotation remains active after the original deadline.
+13. Let the renewed session expire. Verify styles return to their original values and the unsent comment remains available.
+14. Start another annotation. Verify a delayed end event for the previous session cannot dismiss the new panel.
+15. Open two tabs. Verify only the visible annotation panel requests session destinations. Close it and check that pagination stops.
 
 2026-12-19 · Local scope. The operator opened and canceled annotation mode. No prompt or queued steer reached a live provider.

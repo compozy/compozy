@@ -27,4 +27,44 @@ Integrated Browser · S10 · US-017 · IT-017
 7. After each denial, navigate the original tab to a permitted page. Check for HTTP 200.
 8. Confirm each observer receives the correct workspace, tab and timestamp. Exclude query values and console text.
 
+9. Open a permitted login popup. Confirm one child tab and one request. Send a message to the opener.
+10. Close the opener. Confirm its child closes. Repeat at the tab limit and verify no hidden child remains.
+11. Follow a link with a delayed title. Check the URL, title and history before the periodic refresh.
+12. Restart without resizing. Check the main URL and title. Verify Back and Forward at each history boundary.
+13. Stop a slow load. Start another load. Repeat the old Stop request and confirm the new load continues.
+14. Open an unreachable address with a query and fragment. Retry locally. Confirm both survive and success removes the error.
+15. Select text. Find a phrase across bold and plain text. Confirm the original selection stays intact.
+16. Find repeated text in both directions. Close Find. Confirm control and the journal did not change.
+17. Open a popup with an agent click. Confirm `popup_tab_id` identifies the child and `human_action_required` is true.
+18. Let the popup close itself. Read the child. Expect HTTP 404 with `closed_by_page` and no operator notification.
+19. Stop a completed load. Expect HTTP 200. Repeat after a new navigation. Expect HTTP 409 with `browser_stale_ref`.
+20. Compare failures on both runtimes. Confirm that the same refused connection gives `net::ERR_CONNECTION_REFUSED` on each runtime.
+21. Open a page without an icon link. Confirm the browser requests `/favicon.ico` without cookies.
+22. Use an icon on a public CDN. Deny its URL with the guard. Confirm the CDN receives no request.
+23. Open a 249-option country list in headless mode. Select the last country and confirm the value.
+24. Copy selected text from an input, a text area and an editable paragraph. Check the clipboard each time.
+25. Repeat with a password, a Vault-filled tab and a sign-in request. Confirm the clipboard stays unchanged.
+26. Allow the CDN. Serve an ICO with distinct PNG colors. Confirm the tab shows the largest PNG.
+27. Serve a bitmap-only ICO. Reload and check transparency. Repeat with SVG and confirm no icon appears.
+
+28. Change history in an iframe. Confirm that the main page retains its URL, title and history.
+29. Check Stop during a short load. Confirm it disappears after completion without a resize or refresh.
+30. Inspect the remote and agent snapshots after a failed load. Confirm neither includes the local retry address.
+31. Open an unreachable `/report?id=42#details` locally. Confirm the address bar retains the query and fragment.
+32. Make the page available. Restore the window. Confirm the browser opens the full address.
+33. Repeat the failure before each runtime switch or desktop reconnection. Make the page available and verify the full address.
+34. Open an unreachable `/report?id=42`. Open it again with `reuse_existing`. Confirm both calls return the same tab ID.
+35. Open `/report` with `reuse_existing`. Confirm the browser returns a different tab ID.
+36. As an agent, open an unreachable `/report?id=42#details` in a persistent background tab. Restart the daemon without a window.
+37. List tabs as another agent and as a remote operator. Confirm both see only `/report` for the dormant tab.
+38. List tabs as the local operator. Confirm the full address appears. Make the page available and restore it.
+39. Confirm the request includes `id=42` and the address bar retains `#details`. Restart again and verify the full URL.
+40. Open two tabs with `compozy browser open <url> --runtime headless --workspace <workspace>`. Record both IDs.
+41. Leave one tab without a window. View the other tab once. Keep its window in the saved layout.
+42. Restart the daemon before the idle timeout. List the tabs before you connect a viewer.
+43. Confirm both IDs have state `dormant` and `origin.background` is false. Neither journal should contain a close entry.
+44. Check another workspace and another profile. Neither list should include these IDs.
+45. Close the windowless tab from the list. Check for one `close` entry and the `closed_by_user` reason.
+46. Reopen the saved window. Verify its original tab ID, URL and title.
+
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

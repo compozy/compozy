@@ -1,9 +1,10 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   BrowserWireClient,
   type BrowserWireOptions,
   type BrowserWireInput,
   type BrowserStreamState,
+  type StreamDisplay,
 } from "../lib/browser-wire-client";
 
 export function useBrowserTabStream({
@@ -12,15 +13,22 @@ export function useBrowserTabStream({
   readOnly,
   onFrame,
   onEvent,
+  onTabMissing,
+  display,
   paused = false,
   enabled = true,
-}: Omit<BrowserWireOptions, "onStatus"> & { paused?: boolean; enabled?: boolean }) {
+}: Omit<BrowserWireOptions, "onStatus" | "wake"> & {
+  paused?: boolean;
+  enabled?: boolean;
+  display?: StreamDisplay;
+}) {
   const [status, setStatus] = useState<{ state: BrowserStreamState; reason?: string }>({
     state: "connecting",
   });
   const client = useRef<BrowserWireClient | null>(null);
   const frame = useEffectEvent(onFrame);
   const event = useEffectEvent(onEvent);
+  const tabMissing = useEffectEvent(() => onTabMissing?.());
   const isPaused = useEffectEvent(() => paused);
   useEffect(() => {
     if (!enabled) return;
@@ -29,7 +37,8 @@ export function useBrowserTabStream({
       tabId,
       readOnly,
       onEvent: message => event(message),
-      onFrame: (jpeg, signal) => frame(jpeg, signal),
+      onTabMissing: () => tabMissing(),
+      onFrame: (jpeg, signal, viewport) => frame(jpeg, signal, viewport),
       onStatus: (state, reason) =>
         setStatus(previous =>
           previous.state === state && previous.reason === reason ? previous : { state, reason }
@@ -49,9 +58,13 @@ export function useBrowserTabStream({
   useEffect(() => {
     client.current?.pause(document.hidden || paused);
   }, [paused]);
+  useEffect(() => {
+    if (display) client.current?.setDisplay(display);
+  }, [display, workspaceId, computerId, profile, tabId, readOnly, enabled]);
+  const send = useCallback((input: BrowserWireInput) => client.current?.send(input) ?? false, []);
   return {
     ...status,
-    send: (input: BrowserWireInput) => client.current?.send(input) ?? false,
+    send,
     retry: () => client.current?.start(),
     setFrameCap: (fps: number) => client.current?.setFrameCap(fps),
   };

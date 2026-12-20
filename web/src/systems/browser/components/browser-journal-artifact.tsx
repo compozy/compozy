@@ -42,11 +42,64 @@ function Screenshot({ image, name }: { image: Blob; name: string }) {
         <Button
           variant="ghost"
           aria-label="Inspect screenshot"
-          className="h-auto! w-40 rounded-md p-0"
+          className="h-auto! w-full rounded-md p-0"
         >
-          <img ref={ref} alt="" className="max-h-28 w-full rounded-md object-contain" />
+          <img ref={ref} alt="" className="h-auto w-full rounded-md object-contain" />
         </Button>
       }
+    />
+  );
+}
+
+export function BrowserJournalThumbnail({ scope, id }: { scope: BrowserScope; id: string }) {
+  const small = useQuery(browserQueries.thumbnail(scope, id, 320));
+  const large = useQuery(browserQueries.thumbnail(scope, id, 480));
+  if (small.isPending || large.isPending) return <Spinner aria-label="Loading screenshot" />;
+  if (!small.data || !large.data)
+    return (
+      <Button
+        className="relative"
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          if (!small.data) void small.refetch();
+          if (!large.data) void large.refetch();
+        }}
+      >
+        Retry preview
+      </Button>
+    );
+  return <ThumbnailImage small={small.data} large={large.data} />;
+}
+
+function ThumbnailImage({ small, large }: { small: Blob; large: Blob }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const image = ref.current;
+    if (!image) return;
+    const twice = URL.createObjectURL(small);
+    let triple: string;
+    try {
+      triple = URL.createObjectURL(large);
+    } catch (error) {
+      URL.revokeObjectURL(twice);
+      throw error;
+    }
+    image.srcset = twice + " 320w, " + triple + " 480w";
+    return () => {
+      image.removeAttribute("srcset");
+      URL.revokeObjectURL(twice);
+      URL.revokeObjectURL(triple);
+    };
+  }, [small, large]);
+  return (
+    <img
+      ref={ref}
+      alt="Screenshot preview"
+      width={160}
+      sizes="160px"
+      loading="lazy"
+      className="size-full object-contain"
     />
   );
 }

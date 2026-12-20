@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,8 +17,9 @@ import (
 )
 
 const (
-	errorCodeKey = "code"
-	limitKey     = "limit"
+	errorCodeKey  = "code"
+	limitKey      = "limit"
+	downloadIDKey = "download_id"
 )
 
 type BrowserService interface {
@@ -64,7 +66,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	fields := map[string]any{}
 	for _, key := range []string{
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
-		"tab_id", "session_id", "since", "until", "format",
+		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
 	} {
 		value, ok := c.GetQuery(key)
 		if !ok {
@@ -84,6 +86,41 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		}
 	}
 	return json.Marshal(fields)
+}
+
+func (h *BaseHandlers) browserArtifact(c *gin.Context, actor browser.Actor) {
+	src, err := h.Browser.GetArtifact(c.Request.Context(), actor, c.Param("id"))
+	if err != nil {
+		browserError(c, err)
+		return
+	}
+	defer func() { recordBrowserCloseError(c, src.Body.Close()) }()
+	artifact := src
+	c.Header(contentTypeOptionsHeader, contentTypeNoSniff)
+	c.Header(cacheControlHeader, cacheControlNoStore)
+	if width, ok := c.GetQuery("w"); ok {
+		tag := browserThumbnailTag(c.Param("id"), src.Digest, width)
+		unchanged := tag != "" && thumbnailMatches(c.GetHeader("If-None-Match"), tag)
+		if unchanged {
+			_, err = thumbnailWidth(src, width)
+		} else {
+			artifact, err = BrowserThumbnail(src, width)
+		}
+		if err != nil {
+			browserError(c, err)
+			return
+		}
+		if tag != "" {
+			c.Header(cacheControlHeader, "private, no-cache")
+			c.Header("ETag", tag)
+		}
+		if unchanged {
+			c.Status(http.StatusNotModified)
+			return
+		}
+		defer func() { recordBrowserCloseError(c, artifact.Body.Close()) }()
+	}
+	c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, nil)
 }
 
 func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
@@ -106,19 +143,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			id = c.Query("ref")
 		}
 		if op == "artifact" {
-			artifact, err := h.Browser.GetArtifact(ctx, actor, c.Param("id"))
-			if err != nil {
-				browserError(c, err)
-				return
-			}
-			defer func() {
-				recordBrowserCloseError(c, artifact.Body.Close())
-			}()
-			headers := map[string]string{
-				cacheControlHeader:       cacheControlNoStore,
-				contentTypeOptionsHeader: contentTypeNoSniff,
-			}
-			c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, headers)
+			h.browserArtifact(c, actor)
 			return
 		}
 		raw, err := browserInput(c)
@@ -143,7 +168,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 				return
 			}
 		}
-		value, err := h.Browser.Execute(ctx, actor, op, id, raw)
+		value, err := h.browserRequest(c, actor, op, id, raw)
 		if err != nil {
 			if e, ok := errors.AsType[*browser.Error](err); ok && e.Code == browser.ErrorCodeEngineInstalling {
 				status, statusErr := h.Browser.Execute(ctx, actor, statusKey, "", nil)
@@ -161,11 +186,14 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			c.Data(http.StatusOK, "application/zip", archive.Content)
 			return
 		}
-		c.JSON(http.StatusOK, value)
+		c.JSON(http.StatusOK, browserViewerResult(ctx, value))
 	}
 }
+
 func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
-	for param, key := range map[string]string{"sid": "annotation_session_id", "req_id": "request_id"} {
+	for param, key := range map[string]string{
+		"sid": "annotation_session_id", "req_id": "request_id", downloadIDKey: downloadIDKey,
+	} {
 		id := c.Param(param)
 		if id == "" {
 			continue
@@ -184,4 +212,41 @@ func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
 		return json.Marshal(fields)
 	}
 	return raw, nil
+}
+
+// Find and profile preview are interactive requests. They never enter the tool or action journal.
+func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
+	ctx := c.Request.Context()
+	switch op {
+	case "find":
+		service, ok := h.Browser.(interface {
+			Find(context.Context, browser.Actor, string, browser.FindRequest) (browser.FindResult, error)
+		})
+		if !ok {
+			return nil, browserDenied(browser.ErrorCodeDisabled)
+		}
+		var req browser.FindRequest
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, browserDenied(browser.ErrorCodeInvalidRequest)
+		}
+		c.Header(cacheControlHeader, cacheControlNoStore)
+		return service.Find(ctx, a, id, req)
+	case "profile-clear":
+		service, ok := h.Browser.(interface {
+			ProfileClear(context.Context, browser.Actor, string, bool) (browser.ProfileClearResult, error)
+		})
+		if !ok {
+			return nil, browserDenied(browser.ErrorCodeDisabled)
+		}
+		var fields map[string]json.RawMessage
+		if len(raw) != 0 && (json.Unmarshal(raw, &fields) != nil || len(fields) > 0) {
+			return nil, browserDenied(browser.ErrorCodeInvalidRequest)
+		}
+		c.Header(cacheControlHeader, cacheControlNoStore)
+		return service.ProfileClear(ctx, a, id, c.Request.Method == http.MethodGet)
+	default:
+		return h.Browser.Execute(ctx, a, op, id, raw)
+	}
 }

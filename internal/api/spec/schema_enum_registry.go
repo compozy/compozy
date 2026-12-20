@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/browser"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -33,8 +34,27 @@ const (
 	specUnknownKey = "unknown"
 )
 
+var browserRuntimeReasons = []string{
+	"requested", "remote", "unattended", "visible_desktop",
+	"desktop_unavailable", "attach_failed", "profile_lease", "runtime_switch",
+}
+
+var browserDownloadStates = []string{"ready"}
+
 var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 	withGoalSchemaEnumValues(map[reflect.Type][]string{
+		reflect.TypeFor[browser.ActorKind](): {
+			string(browser.ActorAgent), string(browser.ActorHuman), string(browser.ActorExtension),
+			string(browser.ActorApp), string(browser.ActorSystem),
+		},
+		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing", "dormant"},
+		reflect.TypeFor[browser.ActionOutcome](): {"ok", specFailedKey, "interrupted", "applied_unrecorded"},
+		reflect.TypeFor[browser.CloseReason](): {
+			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseByPage),
+			string(browser.CloseBlocked), string(browser.CloseIdle),
+			string(browser.CloseLoopCanceled), string(browser.CloseProfileCleared),
+			string(browser.CloseRuntimeSwitch), string(browser.CloseCrashed),
+		},
 		reflect.TypeFor[agentinstance.ProposalDispositionState](): {"dismissed", "snoozed"},
 		reflect.TypeFor[contract.AutoAcceptStatus](): {
 			"picked",

@@ -33,6 +33,7 @@ const webDomTsTests = [
   "src/systems/automation/lib/__tests__/automation-sentence.test.ts",
   "src/systems/automation/lib/__tests__/query-keys.test.ts",
   "src/systems/automation/lib/__tests__/query-options.test.ts",
+  "src/systems/browser/lib/__tests__/desktop-guest-layer.test.ts",
   "src/systems/dashboard/__tests__/home-scope.test.ts",
   "src/systems/extensions/hooks/__tests__/use-extension-detail-state.test.ts",
   "src/systems/loops/adapters/__tests__/loops-api.test.ts",

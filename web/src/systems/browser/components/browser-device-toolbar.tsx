@@ -1,5 +1,5 @@
 import { useDimensions } from "../hooks/use-browser-dimensions";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Input,
@@ -9,92 +9,108 @@ import {
   useMeasure,
   cn,
 } from "@compozy/ui";
-import { GripVertical, Lock, RotateCw, X } from "@compozy/ui/icons";
+import { GripVertical, Link2, Unlink, RotateCw, X } from "@compozy/ui/icons";
 import type { BrowserViewport } from "../types";
 import { browserDevices, resizeBrowserViewport } from "../lib/browser-devices";
 
 export interface BrowserDeviceToolbarProps {
   viewport: BrowserViewport;
-  onResize: (viewport: BrowserViewport) => void;
+  onResize: (viewport: BrowserViewport, options?: { onError: () => void }) => void;
   onClose: () => void;
   readOnly?: boolean;
   open?: boolean;
   children?: ReactNode;
   zoom?: number;
-  autoFill?: boolean;
+  driving?: boolean;
 }
 type Dimensions = ReturnType<typeof useDimensions>;
 
 export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
   const { readOnly, open = true, children, onClose, viewport, zoom = 100 } = props;
-  const dimensions = useDimensions(props);
-  const { size, invalid } = dimensions;
   const [measure, box] = useMeasure<HTMLDivElement>();
+  const nextWidth = Math.min(4096, Math.round(box.width));
+  const nextHeight = Math.min(4096, Math.round(box.height));
+  const dimensions = useDimensions(props, { mode: "fill", width: nextWidth, height: nextHeight });
+  const { size, invalid } = dimensions;
   const { width, height } = invalid ? viewport : size;
-  const { autoFill, onResize } = props;
+  const { driving, onResize } = props;
+  const [attempt, setAttempt] = useState(0);
   const lastFill = useRef<string | undefined>(undefined);
   useEffect(() => {
+    // The stream handles Fill on a free page. A resize action would claim it.
     if (
-      !autoFill ||
+      !driving ||
       readOnly ||
       open ||
       viewport.mode !== "fill" ||
-      box.width < 100 ||
-      box.height < 100
+      nextWidth < 100 ||
+      nextHeight < 100
     )
       return;
-    const nextWidth = Math.min(4096, Math.round(box.width));
-    const nextHeight = Math.min(4096, Math.round(box.height));
     const sizeId = nextWidth + "x" + nextHeight;
-    if (nextWidth === viewport.width && nextHeight === viewport.height) {
+    const css = (n: number) => Math.min(4096, Math.max(100, Math.round((n * 100) / zoom)));
+    if (css(nextWidth) === viewport.width && css(nextHeight) === viewport.height) {
       lastFill.current = undefined;
       return;
     }
     if (lastFill.current === sizeId) return;
 
-    const timer = setTimeout(() => {
-      lastFill.current = sizeId;
-      onResize({ mode: "fill", width: nextWidth, height: nextHeight });
-    }, 180);
+    const timer = setTimeout(
+      () => {
+        lastFill.current = sizeId;
+        onResize(
+          { mode: "fill", width: nextWidth, height: nextHeight },
+          {
+            onError: () => {
+              if (lastFill.current !== sizeId) return;
+              lastFill.current = undefined;
+              setAttempt(value => value + 1);
+            },
+          }
+        );
+      },
+      Math.min(4000, 150 * 2 ** Math.min(5, attempt))
+    );
     return () => clearTimeout(timer);
   }, [
-    autoFill,
+    attempt,
+    zoom,
+    driving,
     readOnly,
     open,
     viewport.mode,
     viewport.width,
     viewport.height,
-    box.width,
-    box.height,
+    nextWidth,
+    nextHeight,
     onResize,
   ]);
-  const scale = viewportScale(box, width, height, zoom);
-  const fill = viewport.mode === "fill" && !open && zoom === 100;
+  const scale = viewportScale(box, width, height);
+  // The previous canvas can be wider than the new pane. Keep it out of grid track sizing.
+  const preview =
+    size.mode === "fill"
+      ? { width: box.width || "100%", height: box.height || "100%" }
+      : { width: width * scale, height: height * scale };
   return (
     <>
       {open && <DeviceControls dimensions={dimensions} readOnly={readOnly} onClose={onClose} />}
       <div
         ref={measure}
         className={cn(
-          "grid min-h-0 min-w-0 flex-1 place-items-center overflow-auto bg-sunken",
-          open && "p-8"
+          "grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-1 place-items-center bg-sunken",
+          open ? "overflow-auto p-8" : "overflow-hidden"
         )}
       >
         <div
-          className={cn("relative bg-canvas", fill && "size-full", open && "shadow-card")}
-          style={fill ? undefined : { width: width * scale, height: height * scale }}
+          className={cn("relative min-h-0 min-w-0 bg-canvas", open && "shadow-card")}
+          style={preview}
         >
-          <div
-            className="relative size-full origin-top-left overflow-hidden"
-            style={fill ? undefined : { width, height, transform: "scale(" + scale + ")" }}
-          >
-            {children}
-          </div>
+          <div className="relative size-full origin-top-left overflow-hidden">{children}</div>
           {open && (
             <>
               <ResizeHandles dimensions={dimensions} scale={scale} readOnly={readOnly} />
               <Pill className="absolute right-0 bottom-full mb-1 tabular-nums">
-                {width} × {height}
+                {width} × {height} · {Math.round(scale * 100)}%
               </Pill>
             </>
           )}
@@ -104,15 +120,10 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
   );
 }
 
-function viewportScale(
-  box: { width: number; height: number },
-  width: number,
-  height: number,
-  zoom: number
-) {
+function viewportScale(box: { width: number; height: number }, width: number, height: number) {
   const fit =
     width && height ? Math.min((box.width || width) / width, (box.height || height) / height) : 1;
-  return (Math.min(1, fit) * zoom) / 100;
+  return Math.min(1, fit);
 }
 
 type DeviceControlProps = {
@@ -136,15 +147,17 @@ function DeviceControls({
           disabled={readOnly}
           onChange={event => preset(event.target.value)}
         >
-          <option value="fill">Fill</option>
+          <option value="fill" disabled={!dimensions.canFill}>
+            Fill
+          </option>
           <option value="freeform">Responsive</option>
           {["Phone", "Tablet", "Desktop"].map(group => (
             <NativeSelectOptGroup key={group} label={group}>
               {browserDevices.map(
-                ([name, id, label]) =>
+                ([name, id, label, , , traits]) =>
                   group === name && (
                     <option key={id} value={id}>
-                      {label}
+                      {label} · {traits.touch ? `${traits.dpr}× · Touch` : "Size only"}
                     </option>
                   )
               )}
@@ -176,10 +189,7 @@ function DeviceControls({
           aria-pressed={locked}
           onClick={() => setLocked(!locked)}
         >
-          <Lock />
-        </Button>
-        <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => preset("fill")}>
-          Fill
+          {locked ? <Link2 /> : <Unlink />}
         </Button>
         <Button
           size="icon-sm"
@@ -206,7 +216,7 @@ function ViewportSizeInputs({ dimensions, readOnly }: DeviceControlProps) {
   const { size, change, commit, reset } = dimensions;
   return (["width", "height"] as const).map(axis => (
     <label key={axis} className="flex items-center gap-2 text-meta">
-      {axis === "width" ? "W" : "×"}
+      {axis === "width" ? "Width" : "Height"}
       <Input
         type="number"
         className="w-20 tabular-nums"

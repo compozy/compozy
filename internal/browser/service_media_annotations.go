@@ -3,19 +3,23 @@ package browser
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
+	"time"
 )
 
 // Only targets that the daemon picked in this document may receive preview writes.
 type mediaAnnotation struct {
-	mu      sync.Mutex
-	doc     uint64
-	refsSeq uint64
-	engine  *AnnotationEngine
-	actor   Actor
-	id      string
-	epoch   uint64
-	picked  map[string]MediaElement
+	mu          sync.Mutex
+	doc         uint64
+	refsSeq     uint64
+	engine      *AnnotationEngine
+	actor       Actor
+	id          string
+	epoch       uint64
+	picked      map[string]MediaElement
+	removed     map[string]bool
+	lastRemoval time.Time
 }
 
 type AnnotationIdentity struct {
@@ -139,6 +143,10 @@ func (t *liveTab) invalidateAnnotation() error {
 	s := &t.media.annotation
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.invalidate()
+}
+
+func (s *mediaAnnotation) invalidate() error {
 	s.doc++
 	if s.engine == nil {
 		return nil
@@ -146,12 +154,20 @@ func (t *liveTab) invalidateAnnotation() error {
 	err := s.engine.Navigated(s.doc)
 	s.engine = nil
 	s.picked = nil
+	clear(s.removed)
 	return err
 }
 
 func (t *liveTab) disconnectMedia(v *Viewer) error {
 	if v.mode != AttachOperate {
 		return nil
+	}
+	if t.hub != nil {
+		for _, viewer := range t.hub.Viewers() {
+			if viewer != v && viewer.mode == AttachOperate && viewer.actor == v.actor {
+				return nil
+			}
+		}
 	}
 	return t.releaseMedia(v.actor)
 }
@@ -176,6 +192,7 @@ func (s *mediaAnnotation) cancel(a Actor, id string) error {
 	err := s.engine.Cancel(a, id)
 	s.engine = nil
 	s.picked = nil
+	clear(s.removed)
 	return err
 }
 
@@ -204,6 +221,15 @@ func (m *Manager) StartAnnotation(ctx context.Context, a Actor, id string) (Anno
 		return AnnotationSession{}, controlLost()
 	}
 	engine := NewAnnotationEngine(t.control, CDPAnnotationStyles{Driver: t.driver, Epoch: state.Epoch})
+	engine.ended = func(session AnnotationSession) {
+		t.broadcastMedia(
+			map[string]any{
+				fieldType:               "annotation_ended",
+				"annotation_session_id": session.ID,
+				"document_seq":          session.DocumentGen,
+			},
+		)
+	}
 	session, err := engine.Start(t.media.life, a, id, s.doc)
 	if err != nil {
 		return AnnotationSession{}, err
@@ -301,4 +327,111 @@ func (m *Manager) CommitAnnotation(
 	}
 	result, err := m.commitMedia(ctx, t, a, request)
 	return result.record, err
+}
+
+// CDP invalidates the reference registry for every frame. Only a selected frame
+// or the top document can invalidate the annotation itself.
+func (t *liveTab) annotationEvent(ctx context.Context, e CDPEvent, p pageEvent, main bool) error {
+	s := &t.media.annotation
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if main {
+		return s.invalidate()
+	}
+	if s.engine == nil {
+		return nil
+	}
+	for id, element := range s.picked {
+		target := element.target
+		switch e.Method {
+		case cdpPageFrameNavigated, cdpFrameDetached:
+			frame := p.Frame.ID
+			if frame == "" {
+				frame = p.FrameID
+			}
+			if frame != "" && frame == target.Binding.FrameID {
+				return s.invalidate()
+			}
+		case cdpTargetDetachedFromTarget:
+			if p.SessionID != "" && p.SessionID == target.SessionID {
+				return s.invalidate()
+			}
+		case cdpDocumentUpdated:
+			if e.SessionID == target.SessionID {
+				return s.invalidate()
+			}
+		case cdpChildRemoved:
+			if e.SessionID == target.SessionID {
+				if s.removed == nil {
+					s.removed = make(map[string]bool)
+					t.workers.Go(func() { s.checkRemovals(ctx) })
+				}
+				s.removed[id] = true
+				s.lastRemoval = time.Now()
+			}
+		}
+	}
+	s.refsSeq = t.control.Refs().annotationSequence()
+	return nil
+}
+
+// Check each affected pick once after a quiet interval. Continuous DOM churn
+// cannot postpone a check indefinitely. Never hold the event lock during CDP I/O.
+func (s *mediaAnnotation) checkRemovals(ctx context.Context) {
+	const quiet = 100 * time.Millisecond
+	start := time.Now()
+	timer := time.NewTimer(quiet)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.removed = nil
+			s.mu.Unlock()
+			return
+		case <-timer.C:
+		}
+		s.mu.Lock()
+		if delay := quiet - time.Since(s.lastRemoval); delay > 0 && time.Since(start) < 5*quiet {
+			s.mu.Unlock()
+			timer.Reset(delay)
+			continue
+		}
+		engine, doc := s.engine, s.doc
+		targets := make([]PickedTarget, 0, len(s.removed))
+		for id := range s.removed {
+			if element, ok := s.picked[id]; ok {
+				targets = append(targets, element.target)
+			}
+		}
+		clear(s.removed)
+		s.mu.Unlock()
+
+		detached := engine != nil && hasDetachedTarget(ctx, engine, doc, targets)
+		s.mu.Lock()
+		if detached && s.engine == engine && s.doc == doc {
+			if err := s.invalidate(); err != nil {
+				slog.WarnContext(ctx, "Cannot restore styles after an annotation target detached")
+			}
+		}
+		if len(s.removed) == 0 {
+			s.removed = nil
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+		start = time.Now()
+		timer.Reset(quiet)
+	}
+}
+
+func hasDetachedTarget(ctx context.Context, engine *AnnotationEngine, doc uint64, targets []PickedTarget) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	for _, target := range targets {
+		if _, err := engine.styles.Read(ctx, doc, target, "color"); err != nil {
+			return ctx.Err() == nil
+		}
+	}
+	return false
 }

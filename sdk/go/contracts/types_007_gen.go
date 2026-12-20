@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+type ComponentRenderResponse struct {
+	Block TranscriptBlock `json:"block"`
+}
+
+type Confirmation struct {
+	Title   string `json:"title"`
+	Body    string `json:"body,omitempty"`
+	Confirm string `json:"confirm"`
+}
+
 type ConsentArea struct {
 	Area   string `json:"area"`
 	Access string `json:"access"`
@@ -245,14 +255,4 @@ type DescribeProfile struct {
 type DescribeProfileCredential struct {
 	Provider string `json:"provider"`
 	Slot     string `json:"slot"`
-}
-
-type DescribeProfileDefaults struct {
-	Agent    string `json:"agent,omitempty"`
-	Provider string `json:"provider,omitempty"`
-}
-
-type DescribeResourcePath struct {
-	Path    string `json:"path"`
-	Profile string `json:"profile,omitempty"`
 }

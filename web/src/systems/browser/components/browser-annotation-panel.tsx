@@ -1,5 +1,20 @@
 import { useState } from "react";
-import { Button, Checkbox, Eyebrow, Input, NativeSelect, Pill, Textarea } from "@compozy/ui";
+import {
+  Button,
+  Checkbox,
+  Eyebrow,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Pill,
+  Textarea,
+} from "@compozy/ui";
 import { Eraser, MousePointerClick, Pencil, Square, SlidersHorizontal, X } from "@compozy/ui/icons";
 import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-button-view";
 import { VoiceModelDialog } from "@/components/assistant-ui/session-voice-model-dialog";
@@ -72,16 +87,23 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             {label}
           </Button>
         ))}
-        <Button
-          size="icon-sm"
-          variant="quiet"
-          className="ml-auto"
-          aria-label="Cancel annotation"
-          disabled={busy}
-          onClick={editor.cancel}
-        >
-          <X />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="quiet"
+                className="ml-auto"
+                aria-label="Cancel annotation"
+                disabled={busy}
+                onClick={editor.cancel}
+              >
+                <X />
+              </Button>
+            }
+          />
+          <TooltipContent>Cancel annotation</TooltipContent>
+        </Tooltip>
       </div>
       <div className="flex min-h-0 flex-col rounded-lg border border-line bg-popover shadow-overlay">
         <div className="min-h-0 space-y-3 overflow-y-auto p-4">
@@ -97,22 +119,32 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
               key={element.target_id}
               className="flex items-center justify-between gap-2 text-small-body"
             >
-              <span className="truncate" title={element.selector}>
-                {element.component_name || element.summary || element.selector}
-              </span>
-              <Button
-                size="icon-xs"
-                variant="quiet"
-                disabled={busy}
-                aria-label={"Remove " + element.selector}
-                onClick={() =>
-                  editor.setTargets(items =>
-                    items.filter(t => t.element.target_id !== element.target_id)
-                  )
-                }
-              >
-                <X />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger render={<span className="truncate" />}>
+                  {element.component_name || element.summary || element.selector}
+                </TooltipTrigger>
+                <TooltipContent>{element.selector}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-xs"
+                      variant="quiet"
+                      disabled={busy}
+                      aria-label={"Remove " + element.selector}
+                      onClick={() =>
+                        editor.setTargets(items =>
+                          items.filter(t => t.element.target_id !== element.target_id)
+                        )
+                      }
+                    >
+                      <X />
+                    </Button>
+                  }
+                />
+                <TooltipContent>Remove selection</TooltipContent>
+              </Tooltip>
             </div>
           ))}
           <Textarea
@@ -124,20 +156,31 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             onChange={e => setComment(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect
-              size="sm"
-              aria-label="Target session"
-              value={target}
-              disabled={busy}
-              onChange={event => setTarget(event.target.value)}
-            >
-              <option value="">Choose session</option>
-              {sessions.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </NativeSelect>
+            {!sessions.length && editor.createSession ? (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={editor.createSession}>
+                Start session
+              </Button>
+            ) : (
+              <Select
+                items={sessions.map(item => ({ value: item.id, label: item.title }))}
+                value={target || null}
+                disabled={busy || !sessions.length}
+                onValueChange={value => {
+                  if (value) setTarget(value);
+                }}
+              >
+                <SelectTrigger size="sm" aria-label="Target session">
+                  <SelectValue placeholder="Choose session" />
+                </SelectTrigger>
+                <SelectContent>
+                  {sessions.map(item => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Button
               variant="ghost"
               size="sm"

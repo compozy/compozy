@@ -9,17 +9,18 @@ import (
 )
 
 type BrowserArtifact struct {
-	ID        string         `json:"id"`
-	TabID     sql.NullString `json:"tab_id"`
-	ProfileID string         `json:"profile_id"`
-	Kind      string         `json:"kind"`
-	Filename  string         `json:"filename"`
-	MimeType  string         `json:"mime_type"`
-	Digest    string         `json:"digest"`
-	Path      string         `json:"path"`
-	Bytes     int64          `json:"bytes"`
-	CreatedAt int64          `json:"created_at"`
-	ExpiresAt int64          `json:"expires_at"`
+	ID          string         `json:"id"`
+	TabID       sql.NullString `json:"tab_id"`
+	ProfileID   string         `json:"profile_id"`
+	Kind        string         `json:"kind"`
+	Filename    string         `json:"filename"`
+	MimeType    string         `json:"mime_type"`
+	Digest      string         `json:"digest"`
+	Path        string         `json:"path"`
+	Bytes       int64          `json:"bytes"`
+	CreatedAt   int64          `json:"created_at"`
+	ExpiresAt   int64          `json:"expires_at"`
+	DismissedAt sql.NullInt64  `json:"dismissed_at"`
 }
 
 type BrowserJournalEntry struct {
@@ -37,6 +38,10 @@ type BrowserJournalEntry struct {
 	ArtifactID sql.NullString `json:"artifact_id"`
 	DurationMs int64          `json:"duration_ms"`
 	CreatedAt  int64          `json:"created_at"`
+	TabTitle   sql.NullString `json:"tab_title"`
+	ActorLabel sql.NullString `json:"actor_label"`
+	Outcome    sql.NullString `json:"outcome"`
+	ErrorCode  sql.NullString `json:"error_code"`
 }
 
 type BrowserLoginRequest struct {
@@ -98,6 +103,8 @@ type BrowserTab struct {
 	ClosedAt              sql.NullInt64  `json:"closed_at"`
 	CreatedAt             int64          `json:"created_at"`
 	UpdatedAt             int64          `json:"updated_at"`
+	Background            sql.NullInt64  `json:"background"`
+	LastUrlFailed         sql.NullInt64  `json:"last_url_failed"`
 }
 
 type LegacyImport struct {

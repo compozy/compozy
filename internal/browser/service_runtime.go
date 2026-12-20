@@ -14,7 +14,17 @@ import (
 
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
 
+// DesktopNavigationError identifies the failed Chromium loader without exposing page content.
+type DesktopNavigationError struct {
+	LoaderID string
+	Code     string
+}
+
+func (*DesktopNavigationError) Error() string { return "Chromium could not load the page." }
+
 type DesktopConnection struct {
+	OperatorID          string
+	Restore             func(context.Context)
 	Policy              DesktopPolicy
 	ProfileID, ClientID string
 	ProductWCID         int64
@@ -25,6 +35,10 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	Writer                                func() ActorKind
+	ViewerSize                            func(context.Context, int, int) error
+	LoadFailed                            func(string, int)
+	CapturedDocument                      func(string) bool
 	ProfileID, WorkspaceID, ID, Partition string
 	Guard                                 func(context.Context, string, string, bool) error
 	Notify                                func(context.Context, string, bool, uint64, string) error
@@ -150,6 +164,7 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 	if source := m.tabs[t.id]; source != nil && !source.ready {
 		source.attaching = &TabSnapshot{
 			TabID: t.id, BrowserProfile: t.profile.BrowserProfile, Runtime: RuntimeDesktop,
+			State: "attaching", RuntimeReason: t.info.RuntimeReason,
 			URL: blankURL, Viewport: t.info.Viewport, Zoom: t.info.Zoom, ColorScheme: t.info.ColorScheme,
 			Control: ControlState{Owner: Unclaimed, Draining: true}, PendingFileChoosers: []FileChooser{},
 		}

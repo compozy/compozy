@@ -10,7 +10,8 @@ import (
 type BrowserJournalEntry struct {
 	ID, ProfileID, TabID, ActorID, ActorKind             string
 	SessionID, LoopRunID, Kind, URL, Summary, ArtifactID string
-	CreatedAt                                            int64
+	CreatedAt, DurationMS                                int64
+	TabTitle, ActorLabel, Outcome, ErrorCode, DetailJSON string
 }
 
 func (d *DB) InsertBrowserJournalEntry(ctx context.Context, e BrowserJournalEntry) error {
@@ -27,6 +28,12 @@ func (d *DB) InsertBrowserJournalEntry(ctx context.Context, e BrowserJournalEntr
 		Summary:    e.Summary,
 		ArtifactID: browserOptionalString(e.ArtifactID),
 		CreatedAt:  e.CreatedAt,
+		TabTitle:   browserOptionalString(e.TabTitle),
+		ActorLabel: browserOptionalString(e.ActorLabel),
+		Outcome:    browserOptionalString(e.Outcome),
+		ErrorCode:  browserOptionalString(e.ErrorCode),
+		DetailJson: browserOptionalString(e.DetailJSON),
+		DurationMs: e.DurationMS,
 	})
 	if err == nil && n != 1 {
 		return sql.ErrNoRows
@@ -59,4 +66,21 @@ func PruneClosedBrowserTabs(ctx context.Context, tx *sql.Tx, profile string, cut
 		ProfileID: profile, Cutoff: cutoff,
 	})
 	return err
+}
+
+type BrowserVisit struct {
+	URL, Title string
+	VisitedAt  int64
+}
+
+func (d *DB) ListCommittedBrowserVisits(ctx context.Context, profile string) ([]BrowserVisit, error) {
+	rows, err := sqlcgen.New(d.db).ListCommittedBrowserVisits(ctx, profile)
+	if err != nil {
+		return nil, err
+	}
+	visits := make([]BrowserVisit, 0, len(rows))
+	for _, row := range rows {
+		visits = append(visits, BrowserVisit{URL: row.Url, Title: row.Title, VisitedAt: row.VisitedAt})
+	}
+	return visits, nil
 }
