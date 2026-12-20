@@ -63,7 +63,7 @@ function reasoningLabelFor(
   if (selectableEfforts.length === 0) return null;
   return reasoning === ""
     ? m.onboarding_default_effort({}, { locale })
-    : reasoningEffortLabel(reasoning);
+    : reasoningEffortLabel(reasoning, locale);
 }
 
 /** Display names and effort label for the draft's provider/model pick. */
