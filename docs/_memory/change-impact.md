@@ -18,6 +18,7 @@
   A tab close during a runtime switch returns 409 `browser_profile_runtime_conflict`, not 404. Other scopes still get 404.
   An upload `files` list is optional, and an empty list cancels the chooser. Artifact thumbnails return an ETag and 304.
   `compozy__browser_journal` accepts the same filters. Error responses keep `phase`, `retryable` and `effect_may_have_committed`.
+  `compozy__monitor_create` accepts `kind=browser` with `tab_id`, `until` and an optional `status_min` for `http_error` in the caller's workspace and profile.
 - **Extensions, hooks and configuration.** The Host API journal methods accept `q`, `outcome` and `actor_kind`.
   Hook names, hook payloads and config keys are unchanged.
 - **Web and desktop (Regime 3).** The streamed page renders at the viewer's device pixel ratio. A display move keeps the page sharp and input live.

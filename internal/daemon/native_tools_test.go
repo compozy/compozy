@@ -36,6 +36,8 @@ import (
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -1333,6 +1335,15 @@ func nativeTestSessionManager(workspaceID string, profileIDs ...string) *apitest
 	}
 }
 
+type monitorTestPage struct{ browser.PageDriver }
+
+func (monitorTestPage) DriverGeneration() uint64                                     { return 1 }
+func (monitorTestPage) Call(context.Context, string, uint64, string, any, any) error { return nil }
+func (monitorTestPage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
+	return nil, nil
+}
+func (monitorTestPage) Close(context.Context) error { return nil }
+
 // TestDaemonNativeTools exercises native tool dispatch, authorization, and resource ownership through the daemon registry.
 func TestDaemonNativeTools(t *testing.T) {
 	t.Parallel()
@@ -1516,6 +1527,84 @@ func TestDaemonNativeTools(t *testing.T) {
 		detail, ok := errors.AsType[*toolspkg.ToolError](err)
 		if !ok || detail.Operator == nil || !strings.Contains(detail.Operator.Cause, "branch") {
 			t.Fatalf("monitor correction = %#v", detail)
+		}
+	})
+
+	t.Run("Should create a browser monitor only for a tab in the caller workspace", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		pages := browser.NewService(browser.ServiceConfig{
+			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
+				return monitorTestPage{}, nil
+			},
+		})
+		defer func() {
+			if err := pages.Shutdown(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		openTab := func(workspace string) string {
+			t.Helper()
+			owner := browser.Actor{
+				Kind:        browser.ActorHuman,
+				ID:          "operator",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: workspace,
+			}
+			tab, err := pages.Open(ctx, owner, browser.OpenRequest{Ephemeral: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tab.TabID
+		}
+		local, foreign := openTab("ws-1"), openTab("ws-2")
+		service, err := monitorpkg.NewService(ctx, nil, &monitorSessionWaker{}, monitorpkg.WithBrowserSource(pages))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := service.Shutdown(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Sessions:   nativeTestSessionManager("ws-1"),
+			Workspaces: nativeTestWorkspaceServiceWithRoot(t, t.TempDir()),
+			Monitors:   func() *monitorpkg.Service { return service },
+		}, nativeApproveAllPolicyInputs())
+		scope := toolspkg.Scope{SessionID: "sess-1", WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}
+		create := func(input string) (toolspkg.ToolResult, error) {
+			return registry.Call(ctx, scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDMonitorCreate, Input: json.RawMessage(input),
+			})
+		}
+		const watch = `{"kind":"browser","description":"Watch checkout","tab_id":%q,"until":"http_error","status_min":500}`
+		_, err = create(fmt.Sprintf(watch, foreign))
+		requireToolCode(t, err, toolspkg.ErrorCode(browser.ErrorCodeTabNotFound))
+		_, err = create(
+			fmt.Sprintf(
+				`{"kind":"terminal","description":"Watch build","terminal_id":"term-0123456789ab","tab_id":%q}`,
+				local,
+			),
+		)
+		requireToolCode(t, err, toolspkg.ErrorCodeInvalidInput)
+		if len(service.List(scope.SessionID)) != 0 {
+			t.Fatal("A rejected request created a monitor.")
+		}
+		result, err := create(fmt.Sprintf(watch, local))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var response struct {
+			Monitor monitorpkg.Monitor `json:"monitor"`
+		}
+		if err := json.Unmarshal(result.Structured, &response); err != nil {
+			t.Fatal(err)
+		}
+		got := response.Monitor
+		if got.Kind != monitorpkg.KindBrowser || got.BrowserTabID != local || got.Until != monitorpkg.UntilHTTPError ||
+			got.StatusMin != 500 || got.Status != monitorpkg.StatusActive || got.SessionID != scope.SessionID {
+			t.Fatalf("Unexpected browser monitor = %+v", got)
 		}
 	})
 

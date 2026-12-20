@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -19,6 +20,8 @@ type nativeMonitorCreateInput struct {
 	Kind           string `json:"kind"`
 	Description    string `json:"description"`
 	TerminalID     string `json:"terminal_id"`
+	BrowserTabID   string `json:"tab_id"`
+	StatusMin      int    `json:"status_min"`
 	Until          string `json:"until"`
 	Pattern        string `json:"pattern"`
 	Branch         string `json:"branch"`
@@ -74,6 +77,7 @@ func (n *daemonNativeTools) monitorCreate(
 	created, err := service.Create(ctx, monitorpkg.Spec{
 		WorkspaceID: workspaceID, ProfileID: strings.TrimSpace(scope.ProfileID), SessionID: sessionID,
 		Kind: kind, Description: input.Description,
+		BrowserTabID: input.BrowserTabID, StatusMin: input.StatusMin,
 		TerminalID: input.TerminalID, Until: input.Until, Pattern: input.Pattern, Branch: input.Branch,
 		Timeout: time.Duration(input.TimeoutSeconds) * time.Second,
 		Delay:   time.Duration(input.DelaySeconds) * time.Second,
@@ -237,6 +241,9 @@ func monitorToolError(id toolspkg.ToolID, err error) error {
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeUnavailable, id, err.Error(), err, toolspkg.ReasonBackendUnhealthy,
 		)
+	}
+	if _, ok := errors.AsType[*browser.Error](err); ok {
+		return browserNativeError(id, "validate", err)
 	}
 	if _, ok := errors.AsType[*terminalpkg.Error](err); ok {
 		return terminalToolError(id, err)
