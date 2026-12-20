@@ -137,13 +137,10 @@ describe("provider usage hooks", () => {
   it("Should translate a cached unavailable response without treating HTTP 503 as a network failure", async () => {
     const { wrapper } = setup();
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
-      jsonResponse(
-        { code: "provider_usage_unavailable", error: "provider usage is unavailable" },
-        503
-      )
+      jsonResponse({ code: "provider_usage_unavailable", error: "Internal service detail" }, 503)
     );
     const { result } = renderHook(() => useProviderUsage("default"), { wrapper });
-    await waitFor(() => expect(result.current.errorMessage).toBe("Provider usage is unavailable."));
+    await waitFor(() => expect(result.current.errorMessage).toBe("provider usage is unavailable"));
     const previous = getLocalePreference();
     try {
       act(() => {

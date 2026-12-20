@@ -77,11 +77,14 @@ export function WindowManagerConfigEditor({ editor }: { editor: WindowManagerCon
               mono
               value="[window_manager]"
             />
-            <SettingsTile label={m.settings_layout_scope({}, { locale })} value="Everywhere" />
+            <SettingsTile
+              label={m.settings_layout_scope({}, { locale })}
+              value={m.settings_layout_scope_everywhere({}, { locale })}
+            />
             <SettingsTile
               detail={m.settings_layout_no_restart_needed({}, { locale })}
               label={m.settings_layout_lifecycle({}, { locale })}
-              value="Live"
+              value={m.settings_layout_lifecycle_live({}, { locale })}
             />
           </SettingsTiles>
         </SettingsGroup>

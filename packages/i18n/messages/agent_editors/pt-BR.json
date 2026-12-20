@@ -723,5 +723,11 @@
     "agent_editors_own_tone": "à sua maneira",
     "agent_editors_tone_direct": "direto",
     "agent_editors_tone_formal": "formal",
-    "agent_editors_tone_friendly": "amigável"
+    "agent_editors_tone_friendly": "amigável",
+    "agent_editors_your_version": "Sua versão",
+    "agent_editors_file_valid": "válido",
+    "agent_editors_file_invalid": "inválido",
+    "agent_editors_file_enabled": "ativado",
+    "agent_editors_file_disabled": "desativado",
+    "agent_editors_file_revision": "revisão"
 }

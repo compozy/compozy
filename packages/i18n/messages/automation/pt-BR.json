@@ -691,5 +691,6 @@
     "automation_view_cards": "cartões",
     "automation_view_rows": "linhas",
     "automation_event_placeholder": "<evento>",
-    "automation_name_placeholder": "<nome>"
+    "automation_name_placeholder": "<nome>",
+    "automation_in_project_name": "No projeto {name}"
 }

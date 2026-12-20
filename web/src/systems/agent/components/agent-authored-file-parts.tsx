@@ -138,17 +138,26 @@ export function AuthoredFileMeta({
   status,
   payload,
 }: Pick<AuthoredFileEditorModel, "status" | "payload">) {
+  const locale = useLocale();
+  const statusLabel =
+    status === "valid"
+      ? m.agent_editors_file_valid({}, { locale })
+      : status === "invalid"
+        ? m.agent_editors_file_invalid({}, { locale })
+        : status;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-2.5">
       {/* Lifecycle states, not tags: dot + word, no plate. */}
       <Pill form="plain" tone={authoredFileStatusTone(status)}>
         <Pill.Dot />
-        {status}
+        {statusLabel}
       </Pill>
       {payload && "enabled" in payload ? (
         <Pill form="plain" tone={payload.enabled ? "success" : "neutral"}>
           <Pill.Dot />
-          {payload.enabled ? "enabled" : "disabled"}
+          {payload.enabled
+            ? m.agent_editors_file_enabled({}, { locale })
+            : m.agent_editors_file_disabled({}, { locale })}
         </Pill>
       ) : null}
       {payload?.source_path ? (
@@ -271,7 +280,7 @@ function AuthoredFileRevisionRow({
       data-testid={`agent-${kind}-revision-${id}`}
     >
       <span className="font-mono text-badge tracking-mono text-muted-foreground">
-        {id || "revision"} {created ? `· ${created}` : ""}
+        {id || m.agent_editors_file_revision({}, { locale })} {created ? `· ${created}` : ""}
       </span>
       <Button
         type="button"
