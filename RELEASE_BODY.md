@@ -1,16 +1,13 @@
-## 0.8.12 - 2026-12-19
+## 0.8.13 - 2026-12-20
 
 ### Bug Fixes
 
-- Keep sandboxed same-user processes from blocking rewind file restore
-- Reread pending clarifications after a session rewind
-- Format the opaque process attribution test
-- Format the Needs you thread container change
-- Let a background MCP summary refresh pass the idle rewind fence
-- Keep rewind preview pages stable across background MCP summaries
-- Restore Browser tabs and keep desktop pages attached (#2358)
+- Keep composer tools beside the runtime selector (#2369)
+- Overhaul the integrated browser UX, sharpness, control and restore (#2366)
+- Close the remaining integrated browser defects after the overhaul (#2372)
+- Keep subagents read-only and send write work to child sessions
+- Close integrated browser popups once when their opener tab closes (#2376)
 
 ### Features
 
-- Deliver side chat v2 with multiple chats, full composer, delete and promote (#2354)
-- Ship the CompozyOS integrated browser across daemon, desktop, and web (#2356)
+- Localize CompozyOS in English and Brazilian Portuguese (#2359)
