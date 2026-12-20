@@ -26,7 +26,7 @@ type Driver struct {
 	input                   sync.RWMutex
 	mu                      sync.Mutex
 	sessions                map[string]string
-	subscribers             map[chan cdp.Event]struct{}
+	subscribers             map[chan cdp.Event]string
 	documents               map[string]document
 	closed                  bool
 	droppedTelemetry        uint64
@@ -46,7 +46,7 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	d := &Driver{
 		control: p.client.NewSession(), proc: p, cancel: cancel, eventsDone: make(chan struct{}),
-		subscribers: make(map[chan cdp.Event]struct{}), documents: make(map[string]document),
+		subscribers: make(map[chan cdp.Event]string), documents: make(map[string]document),
 	}
 	defer func() {
 		if err != nil {
@@ -202,7 +202,14 @@ func (d *Driver) route(e cdp.Event) bool {
 		}
 		d.record(msg.Frame)
 	}
-	for ch := range d.subscribers {
+	return d.publishLocked(e)
+}
+
+func (d *Driver) publishLocked(e cdp.Event) bool {
+	for ch, method := range d.subscribers {
+		if method != "" && (e.SessionID != "" || e.Method != method) {
+			continue
+		}
 		if driver.DiscardTelemetry(e.Method, len(ch), cap(ch)) {
 			d.droppedTelemetry++
 			driver.LogTelemetryDrop("headless", d.droppedTelemetry)
@@ -218,6 +225,15 @@ func (d *Driver) route(e cdp.Event) bool {
 }
 
 func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan cdp.Event, error) {
+	return d.subscribe(ctx, "")
+}
+
+// SubscribeScreencast keeps unrelated events out of the queue while Chromium acknowledges a frame.
+func (d *Driver) SubscribeScreencast(ctx context.Context) (<-chan cdp.Event, error) {
+	return d.subscribe(ctx, ScreencastFrameEvent)
+}
+
+func (d *Driver) subscribe(ctx context.Context, method string) (<-chan cdp.Event, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -227,7 +243,7 @@ func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan cdp.Event, error) 
 		return nil, err
 	}
 	ch := make(chan cdp.Event, 256)
-	d.subscribers[ch] = struct{}{}
+	d.subscribers[ch] = method
 	context.AfterFunc(ctx, func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()

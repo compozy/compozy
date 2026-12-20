@@ -19,7 +19,18 @@ var _ PageDriver = (*headlessPage)(nil)
 func (p *headlessPage) Runtime() RuntimeKind { return RuntimeHeadless }
 
 func (p *headlessPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error) {
-	source, err := p.Driver.SubscribeEvents(ctx)
+	return bridgePageEvents(ctx, p.Driver.SubscribeEvents)
+}
+
+func (p *headlessPage) SubscribeScreencast(ctx context.Context) (<-chan CDPEvent, error) {
+	return bridgePageEvents(ctx, p.Driver.SubscribeScreencast)
+}
+
+func bridgePageEvents(
+	ctx context.Context,
+	subscribe func(context.Context) (<-chan cdp.Event, error),
+) (<-chan CDPEvent, error) {
+	source, err := subscribe(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
 const popupTimeout = 10 * time.Second
@@ -22,7 +24,7 @@ type popupPage struct {
 	sid, target string
 	mu          sync.Mutex
 	closed      bool
-	subs        map[chan CDPEvent]struct{}
+	subs        map[chan CDPEvent]string
 	epoch       uint64
 }
 
@@ -76,13 +78,21 @@ func (p *popupPage) SetAgentTurnActive(ctx context.Context, active bool) error {
 }
 
 func (p *popupPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error) {
+	return p.subscribe(ctx, "")
+}
+
+func (p *popupPage) SubscribeScreencast(ctx context.Context) (<-chan CDPEvent, error) {
+	return p.subscribe(ctx, headless.ScreencastFrameEvent)
+}
+
+func (p *popupPage) subscribe(ctx context.Context, method string) (<-chan CDPEvent, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
 		return nil, os.ErrClosed
 	}
 	ch := make(chan CDPEvent, 256)
-	p.subs[ch] = struct{}{}
+	p.subs[ch] = method
 	context.AfterFunc(ctx, func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -100,7 +110,10 @@ func (p *popupPage) send(e CDPEvent) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for ch := range p.subs {
+	for ch, method := range p.subs {
+		if method != "" && (e.SessionID != "" || e.Method != method) {
+			continue
+		}
 		select {
 		case ch <- e:
 		default:
@@ -232,7 +245,7 @@ func actionPopupID(ctx context.Context, result <-chan string) string {
 func (t *liveTab) attachPopup(ctx context.Context, event pageEvent) error {
 	p := &popupPage{
 		PageDriver: t.driver, opener: t, sid: event.SessionID, target: event.TargetInfo.TargetID,
-		subs: make(map[chan CDPEvent]struct{}),
+		subs: make(map[chan CDPEvent]string),
 	}
 	if t.popups == nil {
 		t.popups = make(map[string]*popupPage)

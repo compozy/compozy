@@ -127,6 +127,18 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if msg.Action == "" {
 		msg.Action = msg.Event
 	}
+	if err := s.validateFrame(kind, msg); err != nil {
+		return err
+	}
+	err = s.handleInput(ctx, kind, msg)
+	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
+		// A replacement dialog can arrive while the previous answer is in transit.
+		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
+	}
+	return err
+}
+
+func (s *Stream) validateFrame(kind string, msg streamInput) error {
 	if msg.Revision != 0 {
 		_, revision := s.tab.media.viewport.Current()
 		// A resize invalidates coordinates, but the previous frame can still own a held input.
@@ -136,12 +148,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			return denied()
 		}
 	}
-	err = s.handleInput(ctx, kind, msg)
-	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
-		// A replacement dialog can arrive while the previous answer is in transit.
-		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
-	}
-	return err
+	return nil
 }
 
 func (msg streamInput) isRelease(kind string) bool {
@@ -177,6 +184,10 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 		}
 	}
 	err := s.viewer.handle(ctx, kind, time.Now(), passive, func(ctx context.Context, epoch uint64) error {
+		// Fill can publish a newer revision while this input waits for admission.
+		if err := s.validateFrame(kind, msg); err != nil {
+			return err
+		}
 		return s.dispatch(ctx, epoch, kind, msg)
 	})
 	if err == nil && kind == inputFrameCap {
