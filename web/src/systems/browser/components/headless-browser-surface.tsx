@@ -103,7 +103,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
         Reconnecting…
       </Pill>
     );
-  const stopped = stream.state === "error";
+  const stopped = stream.state === "error" || stream.state === "elsewhere";
   const connecting = stream.state === "connecting" || stream.state === "reconnecting";
   return (
     <>
@@ -115,7 +115,8 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
       {(redacted || stopped || connecting) && (
         <div
           role="status"
-          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body data-[state=elsewhere]:bg-canvas"
+          data-state={stream.state}
         >
           {redacted ? (
             "Vault protected · Page hidden"
@@ -130,11 +131,12 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
 
 function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped: boolean }) {
   if (stopped) {
+    const elsewhere = stream.state === "elsewhere";
     return (
       <>
-        {stream.reason ?? "This tab is closed."}
-        <Button variant="secondary" size="sm" onClick={stream.retry}>
-          Reconnect
+        {elsewhere ? "Shown in another window" : (stream.reason ?? "This tab is closed.")}
+        <Button variant="secondary" size="sm" onClick={elsewhere ? stream.showHere : stream.retry}>
+          {elsewhere ? "Show here" : "Reconnect"}
         </Button>
       </>
     );

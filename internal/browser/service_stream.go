@@ -81,12 +81,21 @@ func (s *Stream) SetRemote(remote bool) { s.remote = remote }
 
 func (s *Stream) Done() <-chan struct{} { return s.tab.media.life.Done() }
 
+// Replaced closes only when another window takes this viewer's place.
+func (s *Stream) Replaced() <-chan struct{} { return s.viewer.replaced }
+
 func (s *Stream) Mode() string { return s.viewer.mode }
 func (s *Stream) Close(ctx context.Context) error {
 	if s.stopCursor != nil {
 		s.stopCursor()
 	}
-	err := errors.Join(s.setCasting(ctx, false), s.tab.disconnectMedia(s.viewer), s.viewer.Disconnect(ctx))
+	err := s.setCasting(ctx, false)
+	select {
+	case <-s.Replaced():
+		return err
+	default:
+	}
+	err = errors.Join(err, s.tab.disconnectMedia(s.viewer), s.viewer.Disconnect(ctx))
 	return errors.Join(err, s.setDisplay(ctx, displayRequest{}), s.tab.hub.BroadcastControl())
 }
 
@@ -113,6 +122,11 @@ func (s *Stream) resetCapture() {
 }
 
 func (s *Stream) Handle(ctx context.Context, raw []byte) error {
+	select {
+	case <-s.Replaced():
+		return shownElsewhere()
+	default:
+	}
 	kind, _, err := wire.DecodeClient(raw)
 	if err != nil {
 		return err

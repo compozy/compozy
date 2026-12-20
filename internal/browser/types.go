@@ -431,5 +431,6 @@ type AttachTicket struct {
 	Binding   AttachBinding
 	Actor     Actor
 	ExpiresAt time.Time
+	takeover  bool
 }
 type RemovalHandle struct{ ID, WorkspaceID string }

@@ -310,6 +310,12 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 // A density change affects rasterization only. Keep the CSS revision and the document.
 func (s *Stream) applyDisplay(work context.Context, next displayRequest) error {
 	t := s.tab
+	// The new window submits its own display. Ignore late input and cleanup from the old socket.
+	select {
+	case <-s.Replaced():
+		return nil
+	default:
+	}
 	previous := s.viewer.display
 	if previous == next {
 		return nil

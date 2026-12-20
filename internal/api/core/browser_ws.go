@@ -99,6 +99,15 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	}()
 	defer func() {
 		cancel()
+		select {
+		case <-stream.Replaced():
+			reason := websocket.FormatCloseMessage(
+				websocket.CloseNormalClosure,
+				string(browser.ErrorCodeTabShownElsewhere),
+			)
+			recordBrowserCloseError(c, conn.WriteControl(websocket.CloseMessage, reason, time.Now().Add(time.Second)))
+		default:
+		}
 		recordBrowserCloseError(c, conn.Close())
 		<-done
 	}()
@@ -147,6 +156,8 @@ func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *brows
 		case <-ctx.Done():
 			return
 		case <-stream.Done():
+			return
+		case <-stream.Replaced():
 			return
 		case <-window.WriterReady():
 			messages, err = window.Next(time.Now())
