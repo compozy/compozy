@@ -61,8 +61,15 @@ function SessionMessageErrorNotice() {
 export function AssistantMessage() {
   const locale = useLocale();
 
-  const { traceCount, renders, hasRenderableContent, joinsPrevious, joinsNext, isTail } =
-    useAssistantMessagePlacement();
+  const {
+    traceCount,
+    renders,
+    hasRenderableContent,
+    isSteerReceiptOnly,
+    joinsPrevious,
+    joinsNext,
+    isTail,
+  } = useAssistantMessagePlacement();
   const activeTurnId = use(SessionActiveTurnContext);
   const threadRunning = use(SessionThreadRunningContext);
   const hasContent = useAuiState(state => assistantMessageHasContent(state.message.content));
@@ -72,7 +79,10 @@ export function AssistantMessage() {
   });
   // Read-only transcript projections omit `status.type = "running"`, so detect
   // an active tail directly above the live status row via thread/turn state too.
-  const isActiveTail = isRunning || (isTail && (threadRunning || activeTurnId !== undefined));
+  // Completed steer-receipt-only messages keep turn-level separation even when
+  // they are the visible tail of a running thread.
+  const isActiveTail =
+    isRunning || (isTail && !isSteerReceiptOnly && (threadRunning || activeTurnId !== undefined));
 
   if (!renders) {
     return null;

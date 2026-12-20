@@ -25,6 +25,7 @@ import {
   interactionExpiredByRestart,
   permissionOccurrenceKey,
 } from "@/systems/session/lib/session-pending-interactions";
+import { reportPartData } from "@/systems/session/lib/session-report";
 import { assistantMessageHasRenderableContent } from "@/systems/session/lib/session-thinking-state";
 import {
   PROMPT_ACCEPTED_MARKER,
@@ -141,14 +142,15 @@ function nonOwnerSessionSendToolCallIds(
 /**
  * The message's content without parts that draw nothing of their own in the
  * transcript: bound/superseded steer markers, dock-only pending clarifications
- * and generic pending permissions, and duplicate session-message sends owned by
- * a later message.
+ * and generic pending permissions, folded away-digest reports, and duplicate
+ * session-message sends owned by a later message.
  */
 export function visibleAssistantContent(
   content: unknown,
   provenance: SteerProvenanceIndex,
   expiredInteractions?: ExpiredInteractionsMap,
-  nonOwnerSendIds?: ReadonlySet<string> | null
+  nonOwnerSendIds?: ReadonlySet<string> | null,
+  hiddenReportIds?: ReadonlySet<string>
 ): unknown {
   if (!Array.isArray(content)) return content;
   const visible = content.filter(part => {
@@ -163,6 +165,10 @@ export function visibleAssistantContent(
     }
     if (isCompozyPermissionPart(part)) {
       return permissionPartRenders(part.data, expiredInteractions);
+    }
+    if (hiddenReportIds && hiddenReportIds.size > 0) {
+      const report = reportPartData(part);
+      if (report !== null && hiddenReportIds.has(report.report_id)) return false;
     }
     if (nonOwnerSendIds && nonOwnerSendIds.size > 0) {
       if (part.type === "tool-call") {
@@ -224,6 +230,8 @@ export interface AssistantMessagePlacement {
   traceCount: number | null;
   renders: boolean;
   hasRenderableContent: boolean;
+  /** True when the message only renders steer receipt bubble(s) — a turn boundary. */
+  isSteerReceiptOnly: boolean;
   /** A drawn assistant message sits directly above in the same agent run. */
   joinsPrevious: boolean;
   /** A drawn assistant message sits directly below in the same agent run. */
@@ -232,12 +240,14 @@ export interface AssistantMessagePlacement {
   isTail: boolean;
 }
 
-// One index per loaded thread version, provenance, and expired-interactions map:
-// every mounted message reads its neighbours' facts from it instead of
-// re-deriving them, and gets a stable placement object back while unchanged.
+// One index per loaded thread version, provenance, expired-interactions map,
+// and hidden-reports set: every mounted message reads its neighbours' facts
+// from it instead of re-deriving them, and gets a stable placement object back
+// while unchanged.
 interface ThreadPlacementIndex {
   provenance: SteerProvenanceIndex;
   expiredInteractions: ExpiredInteractionsMap | undefined;
+  hiddenReportIds: ReadonlySet<string> | undefined;
   positions: Map<string, number>;
   facts: Map<number, AssistantMessageFacts>;
   placements: Map<string, AssistantMessagePlacement>;
@@ -248,15 +258,21 @@ const placementIndexes = new WeakMap<readonly AssistantThreadMessage[], ThreadPl
 function placementIndex(
   messages: readonly AssistantThreadMessage[],
   provenance: SteerProvenanceIndex,
-  expiredInteractions?: ExpiredInteractionsMap
+  expiredInteractions?: ExpiredInteractionsMap,
+  hiddenReportIds?: ReadonlySet<string>
 ): ThreadPlacementIndex {
   const cached = placementIndexes.get(messages);
-  if (cached?.provenance === provenance && cached.expiredInteractions === expiredInteractions) {
+  if (
+    cached?.provenance === provenance &&
+    cached.expiredInteractions === expiredInteractions &&
+    cached.hiddenReportIds === hiddenReportIds
+  ) {
     return cached;
   }
   const index: ThreadPlacementIndex = {
     provenance,
     expiredInteractions,
+    hiddenReportIds,
     positions: new Map(messages.map((message, position) => [message.id, position])),
     facts: new Map(),
     placements: new Map(),
@@ -279,7 +295,8 @@ function messageFacts(
     message.content,
     index.provenance,
     index.expiredInteractions,
-    nonOwnerSendIds
+    nonOwnerSendIds,
+    index.hiddenReportIds
   );
   const hasRenderableContent = assistantMessageHasRenderableContent(visible);
   const failed = messageFailed(message);
@@ -335,6 +352,7 @@ const UNPLACED: AssistantMessagePlacement = {
   traceCount: null,
   renders: false,
   hasRenderableContent: false,
+  isSteerReceiptOnly: false,
   joinsPrevious: false,
   joinsNext: false,
   isTail: false,
@@ -349,9 +367,10 @@ export function assistantMessagePlacement(
   messages: readonly AssistantThreadMessage[],
   id: string,
   provenance: SteerProvenanceIndex,
-  expiredInteractions?: ExpiredInteractionsMap
+  expiredInteractions?: ExpiredInteractionsMap,
+  hiddenReportIds?: ReadonlySet<string>
 ): AssistantMessagePlacement {
-  const index = placementIndex(messages, provenance, expiredInteractions);
+  const index = placementIndex(messages, provenance, expiredInteractions, hiddenReportIds);
   const cached = index.placements.get(id);
   if (cached) return cached;
   const position = index.positions.get(id);
@@ -362,6 +381,7 @@ export function assistantMessagePlacement(
     traceCount: facts.traceCount,
     renders: facts.renders,
     hasRenderableContent: facts.hasRenderableContent,
+    isSteerReceiptOnly: facts.isSteerReceiptOnly,
     joinsPrevious: canJoin && joinsNeighbour(messages, index, position, -1),
     joinsNext: canJoin && joinsNeighbour(messages, index, position, 1),
     isTail: facts.renders && isTrailingMessage(messages, index, position),

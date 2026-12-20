@@ -396,7 +396,7 @@ interface ReportPartLike {
   data?: unknown;
 }
 
-function reportPartData(part: unknown): SessionReportData | null {
+export function reportPartData(part: unknown): SessionReportData | null {
   const candidate = part as ReportPartLike | null;
   if (!candidate || typeof candidate !== "object") return null;
   const named =

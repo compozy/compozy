@@ -45,6 +45,7 @@ import {
   SessionReplyMessage,
 } from "./session-agent-message";
 import { SessionInboundGroupSlot, SessionInboundGroupsProvider } from "./session-inbound-group";
+import { SessionHiddenReportsProvider } from "@/systems/session/lib/session-hidden-reports-context";
 import {
   type SessionFailurePayload,
   type SessionState,
@@ -391,18 +392,20 @@ export function ThreadMessages({
 
   return (
     <ReadonlyThreadProvider messages={transcriptMessages}>
-      <SessionInboundGroupsProvider onJump={onJumpToMessage}>
-        <ThreadMessageRows
-          messageIds={transcriptMessages.map(message => message.id)}
-          measureVirtualElement={measureVirtualElement}
-          virtualItems={virtualItems}
-          virtualTotalSize={virtualTotalSize}
-          leadingItemCount={leadingItemCount}
-          isFetchingOlder={isFetchingOlder}
-          loadOlder={loadOlder}
-          inherited={inherited}
-        />
-      </SessionInboundGroupsProvider>
+      <SessionHiddenReportsProvider>
+        <SessionInboundGroupsProvider onJump={onJumpToMessage}>
+          <ThreadMessageRows
+            messageIds={transcriptMessages.map(message => message.id)}
+            measureVirtualElement={measureVirtualElement}
+            virtualItems={virtualItems}
+            virtualTotalSize={virtualTotalSize}
+            leadingItemCount={leadingItemCount}
+            isFetchingOlder={isFetchingOlder}
+            loadOlder={loadOlder}
+            inherited={inherited}
+          />
+        </SessionInboundGroupsProvider>
+      </SessionHiddenReportsProvider>
     </ReadonlyThreadProvider>
   );
 }

@@ -25,8 +25,16 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { UIProvider } from "@compozy/ui";
-import { agentKeys } from "@/systems/agent";
+import {
+  agentInstanceAwayOptions,
+  agentInstanceIndeterminateReportsOptions,
+  agentKeys,
+  type AgentInstanceAway,
+} from "@/systems/agent";
+import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
+import { profilesListOptions } from "@/systems/profiles";
+import { defaultProfileFixture } from "@/systems/profiles/mocks";
 import { SessionMentionChip } from "../session-composer-mention-chip";
 import {
   requestSessionComposerFocus,
@@ -2406,6 +2414,166 @@ describe("SessionThread transcript states", () => {
       expect(piece).toHaveClass("pt-1");
       expect(piece).toHaveClass("pb-transcript-turn-gap");
     }
+  });
+
+  // Invariant: a completed steer-receipt-only message keeps turn-gap spacing
+  // even when it is the visible tail of a running thread.
+  it("Should keep turn-gap spacing after a completed steer-receipt-only tail while running", async () => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-1-a",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [{ type: "text", text: "Working on it.", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "steer-receipt-tail",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            timestamp: "2026-07-07T12:00:11Z",
+            data: {
+              type: "transcript_marker.created",
+              marker: {
+                kind: "transcript_marker.prompt_steered",
+                summary: "Waiting.",
+                occurred_at: "2026-07-07T12:00:11Z",
+                evidence: {
+                  steer_delivery: "pending_injection",
+                  message_id: "msg_tail",
+                  authored_text: "Use the channel",
+                },
+              },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(transcript),
+      isSessionRunning: true,
+      statusSession: {
+        ...runningStatusSession("2026-07-07T12:00:00Z"),
+        activity: {
+          ...runningStatusSession("2026-07-07T12:00:00Z").activity!,
+          turn_id: "turn-1",
+        },
+      },
+    });
+
+    await screen.findByTestId("user-message-receipt");
+    const pieces = screen.getAllByTestId("assistant-message");
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0]).toHaveClass("pb-transcript-turn-gap");
+    expect(pieces[1]).toHaveClass("pt-1");
+    expect(pieces[1]).toHaveClass("pb-transcript-turn-gap");
+    expect(pieces[1]).not.toHaveClass("pb-transcript-message-y");
+  });
+
+  // Invariant: non-leading session reports folded into an away digest mount no
+  // empty assistant shell, so surrounding agent messages keep uniform spacing.
+  it("Should omit empty assistant shells for away-digest folded reports", async () => {
+    const instance = agentInstanceFixture({
+      id: "ainst-fold",
+      profile_name: defaultProfileFixture.name,
+    });
+    const away: AgentInstanceAway = {
+      last_seen_at: "2026-10-31T23:00:00Z",
+      quiet_check_ins: 33,
+      reports: [
+        { id: "f1", kind: "failure", state: "pending", created_at: "2026-11-01T01:30:00Z" },
+        {
+          id: "e1",
+          kind: "approval_expired",
+          state: "pending",
+          created_at: "2026-11-01T03:40:00Z",
+        },
+      ],
+    };
+
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(profilesListOptions().queryKey, [defaultProfileFixture]);
+    queryClient.setQueryData(agentInstanceAwayOptions(instance).queryKey, away);
+    queryClient.setQueryData(agentInstanceIndeterminateReportsOptions(instance).queryKey, []);
+
+    const baseFetch = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname === "/api/profiles") {
+          return jsonResponse({ profiles: [defaultProfileFixture] });
+        }
+        if (pathname === "/api/agent-instances") {
+          return jsonResponse({ instances: [instance], capacity: {} });
+        }
+        if (pathname === `/api/agent-instances/${instance.id}/away`) {
+          return jsonResponse(away);
+        }
+        if (pathname === `/api/agent-instances/${instance.id}/reports`) {
+          return jsonResponse({ reports: [] });
+        }
+        return baseFetch(input, init);
+      })
+    );
+
+    const transcript: SessionMessage[] = [
+      {
+        id: "report-lead",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-report",
+            data: {
+              report_id: "f1",
+              instance_id: instance.id,
+              kind: "failure",
+              created_at: "2026-11-01T01:30:00Z",
+              payload: { detail: "First failure" },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "report-folded",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-report",
+            data: {
+              report_id: "e1",
+              instance_id: instance.id,
+              kind: "approval_expired",
+              created_at: "2026-11-01T03:40:00Z",
+              payload: { tool: "Bash" },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "after-reports",
+        role: "assistant",
+        parts: [{ type: "text", text: "Ready to continue.", state: "done" }],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages(transcript) },
+      queryClient
+    );
+
+    await screen.findByText("Ready to continue.");
+    await waitFor(() => {
+      const pieces = screen.getAllByTestId("assistant-message");
+      // Leading report renders the away digest; the non-leading folded report mounts no shell.
+      expect(pieces).toHaveLength(2);
+      for (const piece of pieces) expect(piece).not.toBeEmptyDOMElement();
+      expect(pieces[0]).toHaveClass("pb-transcript-inline-gap");
+      expect(pieces[1]).not.toHaveClass("pt-1");
+    });
   });
 
   it("Should hide the pending receipt once the real message is loaded and carry the newer marker's truth", async () => {
