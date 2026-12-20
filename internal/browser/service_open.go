@@ -26,14 +26,7 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 		return nil, denied()
 	}
 	if existing := m.tabs[t.id]; existing != nil {
-		if !restore || !existing.same(t.owner) {
-			return nil, denied()
-		}
-		if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
-			(existing.restore.viewer || t.restore.viewer) {
-			return existing, nil
-		}
-		return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
+		return reserveExisting(existing, t, restore)
 	}
 	if restore && !m.canRestoreLocked(t) {
 		return nil, missingTab()
@@ -54,6 +47,18 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 	}
 	m.tabs[t.id] = t
 	return nil, nil
+}
+
+// A restore can join an existing tab with the same owner. The caller holds Manager.mu.
+func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
+	if !restore || !existing.same(t.owner) {
+		return nil, denied()
+	}
+	if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
+		(existing.restore.viewer || t.restore.viewer) {
+		return existing, nil
+	}
+	return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
 }
 
 func (m *Manager) canRestoreLocked(t *liveTab) bool {
