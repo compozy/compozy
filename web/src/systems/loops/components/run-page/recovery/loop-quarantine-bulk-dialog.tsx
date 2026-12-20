@@ -302,15 +302,18 @@ function LoopQuarantineAmendDialog({
         draft.useCustomFilter
       )
     : draft.customFilter.trim();
-  const validation = validateWatchAmendDraft({
-    reason: setup.reason,
-    kind: draft.eventKind,
-    filter: resolvedFilter,
-    savedKind: setup.watchContext.savedKind,
-    savedFilter: setup.watchContext.savedFilter,
-    literal: draft.filterLiteral,
-    useCustomFilter: draft.useCustomFilter,
-  });
+  const validation = validateWatchAmendDraft(
+    {
+      reason: setup.reason,
+      kind: draft.eventKind,
+      filter: resolvedFilter,
+      savedKind: setup.watchContext.savedKind,
+      savedFilter: setup.watchContext.savedFilter,
+      literal: draft.filterLiteral,
+      useCustomFilter: draft.useCustomFilter,
+    },
+    locale
+  );
 
   return (
     <ConfirmDialog

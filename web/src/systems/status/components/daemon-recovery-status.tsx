@@ -116,6 +116,7 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
 }
 
 function DaemonRecoverySteps({ current }: { current: number }) {
+  const locale = useLocale();
   return (
     <ol className="flex flex-col gap-1.5" data-slot="daemon-recovery-steps">
       {DAEMON_RECOVERY_STEPS.map((step, index) => {
@@ -135,7 +136,7 @@ function DaemonRecoverySteps({ current }: { current: number }) {
             key={step.id}
           >
             <StateGlyph size="sm" state={state} />
-            {step.label}
+            {step.label(locale)}
           </li>
         );
       })}

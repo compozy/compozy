@@ -137,7 +137,9 @@ export function useWorktreeDetailContext({
         : undefined;
   const forgeFetchedAt = status.data?.forge?.fetched_at;
   const staleLabel =
-    ladder?.cleanup.stale && forgeFetchedAt ? formatRelativeTime(forgeFetchedAt) : undefined;
+    ladder?.cleanup.stale && forgeFetchedAt
+      ? formatRelativeTime(forgeFetchedAt, undefined, locale)
+      : undefined;
   const prepareError = onPrepareError ? null : prepare.error;
   const detailError = worktrees.error ?? status.error ?? exit.error ?? prepareError;
   const detailLoading = worktrees.isPending || status.isPending || exit.isLoading;

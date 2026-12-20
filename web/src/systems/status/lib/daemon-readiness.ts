@@ -14,7 +14,7 @@ export interface DaemonReadiness {
 /** A recovery step the runtime runs in its serving phase, in plain words. */
 export interface DaemonRecoveryStep {
   id: string;
-  label: string;
+  label: (locale: Locale) => string;
 }
 
 /** What the shell says while the runtime serves reads and still resumes sessions. */
@@ -32,33 +32,23 @@ export interface DaemonRecovery {
 export const DAEMON_RECOVERY_STEPS: readonly DaemonRecoveryStep[] = [
   {
     id: "reconcileBootInstances",
-    get label() {
-      return m.web_core_restoring_your_agents();
-    },
+    label: (locale: Locale) => m.web_core_restoring_your_agents({}, { locale }),
   },
   {
     id: "recoverBootDelegatedSessions",
-    get label() {
-      return m.web_core_reconnecting_subagents();
-    },
+    label: (locale: Locale) => m.web_core_reconnecting_subagents({}, { locale }),
   },
   {
     id: "resumeBootInterruptedSessions",
-    get label() {
-      return m.web_core_resuming_interrupted_sessions();
-    },
+    label: (locale: Locale) => m.web_core_resuming_interrupted_sessions({}, { locale }),
   },
   {
     id: "recoverBootMonitors",
-    get label() {
-      return m.web_core_restoring_monitors();
-    },
+    label: (locale: Locale) => m.web_core_restoring_monitors({}, { locale }),
   },
   {
     id: "bootFinalize",
-    get label() {
-      return m.web_core_checking_the_session_list();
-    },
+    label: (locale: Locale) => m.web_core_checking_the_session_list({}, { locale }),
   },
 ];
 
@@ -92,7 +82,7 @@ export function daemonRecovery(
   const index = DAEMON_RECOVERY_STEPS.findIndex(step => step.id === readiness.step);
   if (index < 0)
     return { label: m.web_core_resuming_your_sessions({}, { locale }), stepIndex: null };
-  return { label: DAEMON_RECOVERY_STEPS[index]!.label, stepIndex: index };
+  return { label: DAEMON_RECOVERY_STEPS[index]!.label(locale), stepIndex: index };
 }
 
 /**

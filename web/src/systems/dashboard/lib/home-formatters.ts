@@ -1,15 +1,18 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 /** Compact token counts for KPI and chart figures: 1.4M, 2M, 320K, 950. */
-export function formatHomeTokens(total: number): string {
+export function formatHomeTokens(total: number, locale: Locale): string {
   if (total >= 1_000_000) {
     const millions = total / 1_000_000;
-    return m.dashboard_value_m({
-      value: millions.toLocaleString(getLocale(), { maximumFractionDigits: 1, useGrouping: false }),
-    });
+    return m.dashboard_value_m(
+      {
+        value: millions.toLocaleString(locale, { maximumFractionDigits: 1, useGrouping: false }),
+      },
+      { locale }
+    );
   }
   if (total >= 1_000) {
-    return m.dashboard_value_k({ value: String(Math.round(total / 1_000)) });
+    return m.dashboard_value_k({ value: String(Math.round(total / 1_000)) }, { locale });
   }
   return String(total);
 }

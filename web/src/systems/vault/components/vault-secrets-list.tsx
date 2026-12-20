@@ -38,16 +38,26 @@ export function VaultSecretsList({
   onSelect,
   onDelete,
   namespace,
-  emptyTitle = namespace === "browser" ? m.vault_no_browser_secrets() : m.vault_no_secrets_yet(),
-  emptyDescription = namespace === "browser"
-    ? m.vault_this_namespace_has_no_saved_secrets()
-    : namespace
-      ? m.vault_add_an_api_key_or_token_so_agents()
-      : m.vault_secrets_you_save_show_up_here(),
+  emptyTitle: emptyTitleProp,
+  emptyDescription: emptyDescriptionProp,
   emptyAction,
   "data-testid": testId = "vault-secrets-list",
 }: VaultSecretsListProps) {
   const locale = useLocale();
+  const emptyDescription =
+    emptyDescriptionProp === undefined
+      ? namespace === "browser"
+        ? m.vault_this_namespace_has_no_saved_secrets({}, { locale })
+        : namespace
+          ? m.vault_add_an_api_key_or_token_so_agents({}, { locale })
+          : m.vault_secrets_you_save_show_up_here({}, { locale })
+      : emptyDescriptionProp;
+  const emptyTitle =
+    emptyTitleProp === undefined
+      ? namespace === "browser"
+        ? m.vault_no_browser_secrets({}, { locale })
+        : m.vault_no_secrets_yet({}, { locale })
+      : emptyTitleProp;
 
   return (
     <DataSurface

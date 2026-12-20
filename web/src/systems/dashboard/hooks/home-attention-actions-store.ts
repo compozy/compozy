@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { createStoreLogic, type EnqueueObject, type TriggerObject } from "@xstate/store";
 
@@ -40,7 +40,7 @@ type HomeAttentionActionsEnqueue = EnqueueObject<
 
 type HomeAttentionActionsTrigger = TriggerObject<HomeAttentionActionsEventPayloadMap>;
 
-export function createHomeAttentionActionsLogic(locale: Locale = getLocale()) {
+export function createHomeAttentionActionsLogic() {
   return createStoreLogic<HomeAttentionActionsContext, HomeAttentionActionsEventPayloadMap>({
     context: { nextRequestId: 0, operations: {} },
     on: {
@@ -57,7 +57,7 @@ export function createHomeAttentionActionsLogic(locale: Locale = getLocale()) {
       rowResolved: (context, event, enqueue) => {
         const operation = matchingOperation(context, event);
         if (!operation) return;
-        enqueueRefresh(enqueue, event.refresh, locale);
+        enqueueRefresh(enqueue, event.refresh);
         return {
           ...context,
           operations: {
@@ -121,17 +121,16 @@ async function executeOperation(
   }
 }
 
-function enqueueRefresh(
-  enqueue: HomeAttentionActionsEnqueue,
-  refresh: () => Promise<unknown>,
-  locale: Locale = getLocale()
-) {
+function enqueueRefresh(enqueue: HomeAttentionActionsEnqueue, refresh: () => Promise<unknown>) {
   enqueue.effect(async ({ trigger }) => {
     try {
       await refresh();
     } catch (error) {
       trigger.refreshFailed({
-        message: errorMessage(error, m.dashboard_failed_to_refresh_dashboard({}, { locale })),
+        message: errorMessage(
+          error,
+          m.dashboard_failed_to_refresh_dashboard({}, { locale: getLocale() })
+        ),
       });
     }
   });

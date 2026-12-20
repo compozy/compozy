@@ -38,10 +38,12 @@ function cellBackground(events: number, max: number): string | undefined {
  */
 export function HomePulseHeatmap({
   pulse,
-  label = m.dashboard_when_agents_were_busy(),
+  label: labelProp,
   renderAgent = name => name,
 }: HomePulseHeatmapProps) {
   const locale = useLocale();
+  const label =
+    labelProp === undefined ? m.dashboard_when_agents_were_busy({}, { locale }) : labelProp;
 
   const byCell = new Map<string, HomePulseBucket>();
   let max = 0;

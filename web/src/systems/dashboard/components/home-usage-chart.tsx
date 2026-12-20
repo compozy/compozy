@@ -99,7 +99,7 @@ export function HomeUsageChart({
       <Panel bodyClassName="flex flex-1 flex-col gap-3" className="flex-1">
         <div className={HOME_USAGE_HEADLINE_CLASS}>
           <span className="text-kpi-value font-semibold text-fg-strong tabular-nums">
-            {formatHomeTokens(usage.total_tokens)}
+            {formatHomeTokens(usage.total_tokens, locale)}
           </span>
           <span className="text-small-body text-subtle">{usageFigure(usage, locale)}</span>
         </div>
@@ -109,17 +109,17 @@ export function HomeUsageChart({
               { window_days: usage.window_days },
               { locale }
             )}
-            axisFormat={formatHomeTokens}
+            axisFormat={value => formatHomeTokens(value, locale)}
             className="min-h-[100px] flex-1"
             format={value =>
               costPerToken === null
                 ? m.dashboard_format_home_tokens_tokens(
-                    { format_home_tokens: String(formatHomeTokens(value)) },
+                    { format_home_tokens: String(formatHomeTokens(value, locale)) },
                     { locale }
                   )
                 : m.dashboard_format_home_tokens_tokens_value(
                     {
-                      format_home_tokens: String(formatHomeTokens(value)),
+                      format_home_tokens: String(formatHomeTokens(value, locale)),
                       value: (value * costPerToken).toLocaleString(locale, {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2,
@@ -207,7 +207,7 @@ function HomeAgentShare({ share }: { share: HomeOverview["usage"]["agent_share"]
             />
             {humanizeAgentSlug(entry.agent_name)}{" "}
             <span className="text-eyebrow tabular-nums text-subtle">
-              {Math.round(entry.fraction * 100)}% · {formatHomeTokens(entry.tokens)}
+              {Math.round(entry.fraction * 100)}% · {formatHomeTokens(entry.tokens, locale)}
             </span>
           </span>
         ))}

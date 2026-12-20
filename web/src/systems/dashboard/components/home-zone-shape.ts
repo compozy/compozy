@@ -15,15 +15,9 @@ export const HOME_ZONE_PAIR_CLASS = "grid grid-cols-1 items-stretch gap-5 @5xl/h
 
 /** The KPI tile labels. */
 export const HOME_KPI_LABELS = {
-  get workingNow() {
-    return m.dashboard_working_now();
-  },
-  get needsYou() {
-    return m.dashboard_needs_you();
-  },
-  get finishedToday() {
-    return m.dashboard_finished_today();
-  },
+  workingNow: m.dashboard_working_now,
+  needsYou: m.dashboard_needs_you,
+  finishedToday: m.dashboard_finished_today,
 } as const;
 
 /** The usage tile's sparkline height; the live chart can wrap below long totals. */

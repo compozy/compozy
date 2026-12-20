@@ -44,7 +44,7 @@ export function LoopWatchEventField({
   const isKnownOption = WAIT_EVENT_OPTIONS.some(option => option.value === value);
   const selectValue = isKnownOption ? value : CUSTOM_SENTINEL;
   const selectLabel = isKnownOption
-    ? plainWaitEventLabel(value)
+    ? plainWaitEventLabel(value, locale)
     : value.trim() !== ""
       ? value
       : m.loops_choose_an_event({}, { locale });

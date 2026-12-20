@@ -50,7 +50,7 @@ export function OnlyIfSection({ conditions, form }: OnlyIfSectionProps) {
         <datalist id={datalistId}>
           {fieldOptions.map(option => (
             <option key={option} value={option}>
-              {conditionFieldLabel(option)}
+              {conditionFieldLabel(option, locale)}
             </option>
           ))}
         </datalist>

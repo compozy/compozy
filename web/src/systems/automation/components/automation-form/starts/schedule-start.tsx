@@ -224,7 +224,7 @@ export function ScheduleStart({ draft, form }: ScheduleStartProps) {
             id="automation-once-at"
             onValueChange={date => form.onAtTime(date ? toRfc3339(date) : "")}
             placeholder={m.automation_pick_a_date_and_time_2({}, { locale })}
-            presets={createDefaultOncePresets(() => new Date(form.now))}
+            presets={createDefaultOncePresets(() => new Date(form.now), locale)}
             value={atDate}
           />
         </div>

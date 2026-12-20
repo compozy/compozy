@@ -44,18 +44,20 @@ export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWi
 
   return (
     <MetricGrid aria-hidden="true" columns={4}>
-      {[HOME_KPI_LABELS.workingNow, HOME_KPI_LABELS.needsYou, HOME_KPI_LABELS.finishedToday].map(
-        label => (
-          <div className="min-w-0 rounded-lg" key={label}>
-            <Metric
-              className="animate-skeleton-reveal h-full"
-              label={label}
-              subtext={<SkeletonText className="w-28" />}
-              value={<SkeletonText className="w-12" />}
-            />
-          </div>
-        )
-      )}
+      {[
+        HOME_KPI_LABELS.workingNow({}, { locale }),
+        HOME_KPI_LABELS.needsYou({}, { locale }),
+        HOME_KPI_LABELS.finishedToday({}, { locale }),
+      ].map(label => (
+        <div className="min-w-0 rounded-lg" key={label}>
+          <Metric
+            className="animate-skeleton-reveal h-full"
+            label={label}
+            subtext={<SkeletonText className="w-28" />}
+            value={<SkeletonText className="w-12" />}
+          />
+        </div>
+      ))}
       <div className="min-w-0 rounded-lg">
         <Metric
           className="animate-skeleton-reveal h-full"

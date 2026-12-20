@@ -118,7 +118,7 @@ export function BrowserSignInGate({
   platform,
   iconKind = "desktop",
   browserFingerprint,
-  deviceName = m.computers_this_browser(),
+  deviceName: deviceNameProp,
   trustedAdminDeviceName = "MacBook Pro",
   signedInEmail,
   graceDaysLeft,
@@ -129,6 +129,8 @@ export function BrowserSignInGate({
   className,
 }: BrowserSignInGateProps) {
   const locale = useLocale();
+  const deviceName =
+    deviceNameProp === undefined ? m.computers_this_browser({}, { locale }) : deviceNameProp;
 
   const iconVisual = renderGateIcon(kind);
 
