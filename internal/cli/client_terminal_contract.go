@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,7 +29,7 @@ func terminalExecRequestContract(request TerminalExecRequest) contract.TerminalE
 
 func terminalExecResultFromContract(response contract.TerminalExecResponse) (terminalpkg.ExecResult, error) {
 	if strings.TrimSpace(response.CommandID) == "" {
-		return terminalpkg.ExecResult{}, fmt.Errorf("terminal exec response is missing command_id")
+		return terminalpkg.ExecResult{}, cliErrorf("terminal exec response is missing command_id")
 	}
 	signal, err := terminalSignalFromContract(response.Signal)
 	if err != nil {
@@ -43,7 +42,7 @@ func terminalExecResultFromContract(response contract.TerminalExecResponse) (ter
 			return terminalpkg.ExecResult{}, err
 		}
 	} else if response.StillRunning {
-		return terminalpkg.ExecResult{}, errors.New("terminal response is missing terminal_id for a running command")
+		return terminalpkg.ExecResult{}, cliErrorf("terminal response is missing terminal_id for a running command")
 	}
 	spill, err := terminalSpillFromContractStrict(response.Spill)
 	if err != nil {
@@ -62,18 +61,18 @@ func terminalSignalFromContract(signal *contract.TerminalSignal) (*string, error
 		return nil, nil
 	}
 	if !slices.Contains(contract.TerminalSignalValues(), string(*signal)) {
-		return nil, fmt.Errorf("terminal response contains unsupported signal %q", *signal)
+		return nil, cliErrorf("terminal response contains unsupported signal %q", *signal)
 	}
 	return new(string(*signal)), nil
 }
 
 func terminalIDFromContract(id *contract.TerminalID) (*terminalpkg.ID, error) {
 	if id == nil {
-		return nil, fmt.Errorf("terminal response is missing terminal_id")
+		return nil, cliErrorf("terminal response is missing terminal_id")
 	}
 	value := strings.TrimSpace(string(*id))
 	if value == "" {
-		return nil, fmt.Errorf("terminal response contains an empty terminal_id")
+		return nil, cliErrorf("terminal response contains an empty terminal_id")
 	}
 	return new(terminalpkg.ID(value)), nil
 }
@@ -83,17 +82,17 @@ func terminalSpillFromContractStrict(spill *contract.TerminalSpillPayload) (*ter
 		return nil, nil
 	}
 	if strings.TrimSpace(spill.ArtifactID) == "" {
-		return nil, fmt.Errorf("terminal response contains an empty spill artifact_id")
+		return nil, cliErrorf("terminal response contains an empty spill artifact_id")
 	}
 	if spill.Bytes < 0 {
-		return nil, fmt.Errorf("terminal response contains a negative spill byte count")
+		return nil, cliErrorf("terminal response contains a negative spill byte count")
 	}
 	return &terminalpkg.SpillRef{ArtifactID: spill.ArtifactID, Bytes: spill.Bytes}, nil
 }
 
 func terminalInputRequestsFromContract(response contract.TerminalInputRequestsResponse) (TerminalInputRequests, error) {
 	if response.Pending == nil || response.Resolved == nil {
-		return TerminalInputRequests{}, fmt.Errorf("terminal input response is missing pending or resolved")
+		return TerminalInputRequests{}, cliErrorf("terminal input response is missing pending or resolved")
 	}
 	pending := make([]terminalpkg.PendingInputRequest, 0, len(response.Pending))
 	for _, item := range response.Pending {
@@ -102,9 +101,7 @@ func terminalInputRequestsFromContract(response contract.TerminalInputRequestsRe
 			return TerminalInputRequests{}, err
 		}
 		if !terminalInputIdentityComplete(item.ID, item.TerminalID, item.ProfileID) {
-			return TerminalInputRequests{}, fmt.Errorf(
-				"terminal pending input response contains an incomplete identity",
-			)
+			return TerminalInputRequests{}, cliErrorf("terminal pending input response contains an incomplete identity")
 		}
 		pending = append(pending, terminalpkg.PendingInputRequest{
 			ID: terminalpkg.InputRequestID(item.ID), TerminalID: terminalpkg.ID(item.TerminalID),
@@ -125,10 +122,10 @@ func terminalInputRequestsFromContract(response contract.TerminalInputRequestsRe
 		}
 		outcome, err := terminalpkg.ParseInputResolutionOutcome(string(item.Outcome))
 		if err != nil {
-			return TerminalInputRequests{}, fmt.Errorf("decode terminal resolved input outcome: %w", err)
+			return TerminalInputRequests{}, terminalResolutionError(string(item.Outcome), err)
 		}
 		if !terminalInputIdentityComplete(item.ID, item.TerminalID, item.ProfileID) {
-			return TerminalInputRequests{}, fmt.Errorf(
+			return TerminalInputRequests{}, cliErrorf(
 				"terminal resolved input response contains an incomplete identity",
 			)
 		}
@@ -143,6 +140,17 @@ func terminalInputRequestsFromContract(response contract.TerminalInputRequestsRe
 	return TerminalInputRequests{Pending: pending, Resolved: resolved}, nil
 }
 
+func terminalResolutionError(value string, cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		const unknown = "terminal: unknown input resolution outcome %q"
+		detail := cause.Error()
+		if format == OutputHuman && detail == fmt.Sprintf(unknown, value) {
+			detail = fmt.Sprintf(format.label(unknown), value)
+		}
+		return format.label("decode terminal resolved input outcome") + ": " + detail
+	}}
+}
+
 func terminalInputIdentityComplete(id string, terminalID contract.TerminalID, profileID string) bool {
 	return strings.TrimSpace(id) != "" && strings.TrimSpace(string(terminalID)) != "" &&
 		strings.TrimSpace(profileID) != ""
@@ -152,20 +160,20 @@ func terminalInputActorFromContract(
 	actor contract.TerminalInputActorPayload,
 ) (terminalpkg.InputActorProjection, error) {
 	if !slices.Contains(contract.TerminalActorKindValues(), string(actor.Kind)) {
-		return terminalpkg.InputActorProjection{}, fmt.Errorf(
+		return terminalpkg.InputActorProjection{}, cliErrorf(
 			"terminal input response contains unsupported actor kind %q",
 			actor.Kind,
 		)
 	}
 	if strings.TrimSpace(actor.ID) == "" {
-		return terminalpkg.InputActorProjection{}, fmt.Errorf("terminal input response contains an empty actor id")
+		return terminalpkg.InputActorProjection{}, cliErrorf("terminal input response contains an empty actor id")
 	}
 	return terminalpkg.InputActorProjection{Kind: terminalpkg.ActorKind(actor.Kind), ID: actor.ID}, nil
 }
 
 func terminalRecordingRequest(action string) (contract.TerminalRecordingRequest, error) {
 	if !slices.Contains(contract.TerminalRecordingActionValues(), action) {
-		return contract.TerminalRecordingRequest{}, fmt.Errorf("unsupported terminal recording action %q", action)
+		return contract.TerminalRecordingRequest{}, cliErrorf("unsupported terminal recording action %q", action)
 	}
 	return contract.TerminalRecordingRequest{Action: contract.TerminalRecordingAction(action)}, nil
 }
@@ -173,16 +181,15 @@ func terminalRecordingRequest(action string) (contract.TerminalRecordingRequest,
 func terminalRecordingFromContract(payload contract.TerminalRecordingPayload) (terminalpkg.RecordingRef, error) {
 	if strings.TrimSpace(payload.ID) == "" || strings.TrimSpace(string(payload.TerminalID)) == "" ||
 		strings.TrimSpace(payload.ProfileID) == "" {
-		return terminalpkg.RecordingRef{}, fmt.Errorf("terminal recording response contains an incomplete identity")
+		return terminalpkg.RecordingRef{}, cliErrorf("terminal recording response contains an incomplete identity")
 	}
 	if !slices.Contains(contract.TerminalRecordingStateValues(), string(payload.State)) {
-		return terminalpkg.RecordingRef{}, fmt.Errorf(
-			"terminal recording response contains unsupported state %q",
+		return terminalpkg.RecordingRef{}, cliErrorf("terminal recording response contains unsupported state %q",
 			payload.State,
 		)
 	}
 	if payload.Bytes < 0 {
-		return terminalpkg.RecordingRef{}, fmt.Errorf("terminal recording response contains a negative byte count")
+		return terminalpkg.RecordingRef{}, cliErrorf("terminal recording response contains a negative byte count")
 	}
 	return terminalpkg.RecordingRef{
 		ID: payload.ID, State: string(payload.State), TerminalID: terminalpkg.ID(payload.TerminalID),

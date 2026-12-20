@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -83,7 +82,7 @@ func (c *daemonClient) ExecTerminal(
 	}
 	result, err := terminalExecResultFromContract(response)
 	if err != nil {
-		return terminalpkg.ExecResult{}, fmt.Errorf("cli: decode terminal exec response: %w", err)
+		return terminalpkg.ExecResult{}, wrapCLIError("cli: decode terminal exec response", err)
 	}
 	return result, nil
 }
@@ -110,11 +109,11 @@ func (c *daemonClient) ReadTerminal(
 	}
 	sequence, err := response.Seq.Uint64()
 	if err != nil {
-		return terminalpkg.ReadResult{}, fmt.Errorf("cli: decode terminal read sequence: %w", err)
+		return terminalpkg.ReadResult{}, wrapCLIError("cli: decode terminal read sequence", err)
 	}
 	spill, err := terminalSpillFromContractStrict(response.Spill)
 	if err != nil {
-		return terminalpkg.ReadResult{}, fmt.Errorf("cli: decode terminal read spill: %w", err)
+		return terminalpkg.ReadResult{}, wrapCLIError("cli: decode terminal read spill", err)
 	}
 	return terminalpkg.ReadResult{
 		Content: response.Content, Seq: sequence, Truncated: response.Truncated,
@@ -125,7 +124,7 @@ func (c *daemonClient) ReadTerminal(
 func (c *daemonClient) SignalTerminal(ctx context.Context, workspace, id, signal string) error {
 	path := terminalClientPath(workspace) + "/" + url.PathEscape(strings.TrimSpace(id)) + "/signal"
 	if !slices.Contains(contract.TerminalSignalValues(), signal) {
-		return fmt.Errorf("unsupported terminal signal %q", signal)
+		return cliErrorf("unsupported terminal signal %q", signal)
 	}
 	return c.doJSON(ctx, http.MethodPost, path, nil, contract.TerminalSignalRequest{
 		Signal: contract.TerminalSignal(signal),
@@ -154,7 +153,7 @@ func (c *daemonClient) ListTerminalInputRequests(
 	}
 	requests, err := terminalInputRequestsFromContract(response)
 	if err != nil {
-		return TerminalInputRequests{}, fmt.Errorf("cli: decode terminal input response: %w", err)
+		return TerminalInputRequests{}, wrapCLIError("cli: decode terminal input response", err)
 	}
 	return requests, nil
 }
@@ -238,7 +237,7 @@ func (c *daemonClient) ControlTerminalRecording(
 	}
 	recording, err := terminalRecordingFromContract(response.Recording)
 	if err != nil {
-		return terminalpkg.RecordingRef{}, fmt.Errorf("cli: decode terminal recording response: %w", err)
+		return terminalpkg.RecordingRef{}, wrapCLIError("cli: decode terminal recording response", err)
 	}
 	return recording, nil
 }

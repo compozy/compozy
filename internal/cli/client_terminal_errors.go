@@ -3,15 +3,13 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
-var errInvalidTerminalErrorEnvelope = errors.New("terminal error envelope is invalid")
+var errInvalidTerminalErrorEnvelope = cliErrorf("terminal error envelope is invalid")
 
 type terminalAPIError struct {
 	statusCode int
@@ -58,9 +56,7 @@ func terminalStreamFrameError(payload []byte, operation string) error {
 	if matched {
 		return terminalPermanentError(err)
 	}
-	return terminalPermanentError(fmt.Errorf(
-		"cli: decode terminal %s ERROR frame: %w",
-		operation,
-		errInvalidTerminalErrorEnvelope,
+	return terminalPermanentError(wrapCLIError(
+		"cli: decode terminal %s ERROR frame", errInvalidTerminalErrorEnvelope, operation,
 	))
 }

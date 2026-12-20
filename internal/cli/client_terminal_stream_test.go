@@ -912,3 +912,36 @@ func TestTerminalStreamLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestTerminalResponseLanguage(t *testing.T) {
+	t.Run("Should keep signal values and response field names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := terminalExecResultFromContract(contract.TerminalExecResponse{
+			CommandID: "cmd-1", Signal: new(contract.TerminalSignal("active")),
+		})
+		assertErrorContains(t, err, "unsupported signal \"active\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "sinal incompatível: \"active\"") {
+			t.Fatalf("signal error = %q", got)
+		}
+		_, err = terminalExecResultFromContract(contract.TerminalExecResponse{CommandID: "cmd-1", StillRunning: true})
+		got, ok = renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não contém terminal_id") {
+			t.Fatalf("running command error = %q", got)
+		}
+	})
+
+	t.Run("Should retain invalid envelope identity and the frame type", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := terminalStreamFrameError([]byte("{}"), "stream")
+		assertErrorContains(t, err, "decode terminal stream ERROR frame: terminal error envelope is invalid")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, errInvalidTerminalErrorEnvelope) || terminalReconnectableError(err) ||
+			!strings.Contains(
+				got,
+				"frame ERROR do terminal (stream): o formato da resposta de erro do terminal é inválido",
+			) {
+			t.Fatalf("frame error = %q", got)
+		}
+	})
+}
