@@ -56,7 +56,7 @@ function SettingsRenameForm({
   description,
   label,
   initialName,
-  emptyMessage = m.settings_forms_enter_a_name(),
+  emptyMessage: providedEmptyMessage,
   maxBytes,
   requestError,
   pending,
@@ -66,6 +66,10 @@ function SettingsRenameForm({
   onSubmit,
 }: SettingsRenameFormProps) {
   const locale = useLocale();
+  const emptyMessage =
+    providedEmptyMessage === undefined
+      ? m.settings_forms_enter_a_name({}, { locale })
+      : providedEmptyMessage;
 
   const [name, setName] = useState(initialName);
   const [touched, setTouched] = useState(false);

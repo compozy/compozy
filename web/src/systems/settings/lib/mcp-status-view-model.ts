@@ -237,10 +237,7 @@ export function probeToolLabel(
     const count = typeof toolCount === "number" ? toolCount : 0;
     return count === 1
       ? m.settings_mcp_tool_one({ count }, { locale })
-      : m.settings_mcp_tool_count_tools(
-          { tool_count: count.toLocaleString(getLocale()) },
-          { locale }
-        );
+      : m.settings_mcp_tool_count_tools({ tool_count: count.toLocaleString(locale) }, { locale });
   }
   if (probe === "skipped") return m.settings_mcp_no_probe_attempted({}, { locale });
   if (probe === "failed") return m.settings_mcp_probe_attempted({}, { locale });

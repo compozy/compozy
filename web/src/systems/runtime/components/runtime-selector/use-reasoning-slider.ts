@@ -148,7 +148,7 @@ export function useReasoningSlider({
   const valueText =
     markedIndex < 0
       ? m.web_core_provider_default({}, { locale })
-      : `${reasoningEffortLabel(stops[valueNow])}${value === "" ? m.web_core_model_default({}, { locale }) : ""}`;
+      : `${reasoningEffortLabel(stops[valueNow], locale)}${value === "" ? m.web_core_model_default({}, { locale }) : ""}`;
 
   return {
     stops,

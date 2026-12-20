@@ -25,12 +25,20 @@ export function SettingsTaglistField({
   value,
   onChange,
   label,
-  placeholder = m.settings_forms_add_entry(),
-  emptyLabel = m.settings_forms_nothing_allowed_yet(),
+  placeholder: providedPlaceholder,
+  emptyLabel: providedEmptyLabel,
   disabled = false,
   "data-testid": testId,
 }: SettingsTaglistFieldProps) {
   const locale = useLocale();
+  const placeholder =
+    providedPlaceholder === undefined
+      ? m.settings_forms_add_entry({}, { locale })
+      : providedPlaceholder;
+  const emptyLabel =
+    providedEmptyLabel === undefined
+      ? m.settings_forms_nothing_allowed_yet({}, { locale })
+      : providedEmptyLabel;
 
   const [draft, setDraft] = useState("");
 

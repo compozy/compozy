@@ -111,8 +111,8 @@ function buildRoleViewModel(
   };
   return {
     role,
-    label: ROLE_LABELS[role],
-    description: ROLE_DESCRIPTIONS[role],
+    label: ROLE_LABELS(locale)[role],
+    description: ROLE_DESCRIPTIONS(locale)[role],
     enabled: Boolean(roleConfig.enabled),
     agent: String(roleConfig.agent ?? ""),
     runtime,

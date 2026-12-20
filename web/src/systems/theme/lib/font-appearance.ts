@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/theme";
 /**
  * Appearance fonts (#984). The operator's Interface and Code font live in the
@@ -39,23 +40,19 @@ export interface FontCatalogEntry {
  * previews in its own face. The System entries resolve the platform UI and
  * monospace faces without any download.
  */
-export const FONT_CATALOG: readonly FontCatalogEntry[] = [
+export const fontCatalog = (locale: Locale): readonly FontCatalogEntry[] => [
   { family: "Geist Variable", label: "Geist", roles: ["sans"] },
   { family: "Inter Variable", label: "Inter", roles: ["sans"] },
   { family: "Instrument Sans Variable", label: "Instrument Sans", roles: ["sans"] },
   { family: "JetBrains Mono Variable", label: "JetBrains Mono", roles: ["sans", "mono"] },
   {
     family: "system-ui",
-    get label() {
-      return m.theme_system();
-    },
+    label: m.theme_system({}, { locale }),
     roles: ["sans"],
   },
   {
     family: "ui-monospace",
-    get label() {
-      return m.theme_system();
-    },
+    label: m.theme_system({}, { locale }),
     roles: ["mono"],
   },
 ];
@@ -105,9 +102,11 @@ export function isStorableFontFamily(family: string): boolean {
   return [...family].length <= MAX_FAMILY_LENGTH && STORABLE_FAMILY.test(family);
 }
 
-export function fontLabel(family: string, role: FontRole): string {
+export function fontLabel(family: string, role: FontRole, locale: Locale): string {
   if (family === "") return DEFAULT_FONT_LABEL[role];
-  const entry = FONT_CATALOG.find(item => item.family === family && item.roles.includes(role));
+  const entry = fontCatalog(locale).find(
+    item => item.family === family && item.roles.includes(role)
+  );
   return entry?.label ?? family;
 }
 

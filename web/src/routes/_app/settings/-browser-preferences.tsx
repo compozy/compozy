@@ -177,7 +177,7 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
         {limits.map(({ name, key, min, max, unit }) => (
           <SettingRow
             key={key}
-            label={name}
+            label={name({}, { locale })}
             description={min + "–" + max + " " + unit}
             error={
               !inRange(remote[key], min, max)

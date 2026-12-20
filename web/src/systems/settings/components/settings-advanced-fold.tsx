@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useId, type ReactNode } from "react";
 
@@ -15,7 +16,7 @@ export function SettingsAdvancedFold({
   onOpenChange,
   padded = false,
   bare = false,
-  label = m.settings_forms_advanced(),
+  label: providedLabel,
   "data-testid": testId,
 }: {
   children: ReactNode;
@@ -34,6 +35,9 @@ export function SettingsAdvancedFold({
   label?: ReactNode;
   "data-testid"?: string;
 }) {
+  const locale = useLocale();
+  const label =
+    providedLabel === undefined ? m.settings_forms_advanced({}, { locale }) : providedLabel;
   const bodyId = `settings-advanced-${useId().replace(/:/g, "")}`;
 
   return (
