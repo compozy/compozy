@@ -223,21 +223,8 @@ func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEve
 		WithPermissionAttribution(decoded.ProviderToolCallID, decoded.OriginalDenialActor).
 		WithDelivery(decoded.Delivery).
 		WithDailyBudgetUsageEvidence(decoded.CanonicalUsageProjection, decoded.ProviderUsageMissing)
-	if decoded.ToolVisibility != "" || decoded.ToolIdentityStrength != 0 || decoded.ToolPresentation != nil ||
-		decoded.ToolOutcome != "" {
-		event = event.WithToolIdentity(toolmeta.ToolIdentity{
-			CanonicalToolID: decoded.CanonicalToolID,
-			Category:        toolmeta.ToolCategory(decoded.ToolCategory),
-			ToolKind:        decoded.ToolKind,
-			MCPServer:       decoded.MCPServer,
-			MCPTool:         decoded.MCPTool,
-			Target:          decoded.ToolTarget,
-			Visibility: toolmeta.ToolVisibility(
-				decoded.ToolVisibility,
-			),
-			Outcome:  toolmeta.ToolOutcome(decoded.ToolOutcome),
-			Strength: decoded.ToolIdentityStrength,
-		}, decoded.ToolPresentation)
+	if id, presentation, ok := toolIdentityFromCanonicalPayload(decoded); ok {
+		event = event.WithToolIdentity(id, presentation)
 	}
 	if decoded.ProviderToolAsync {
 		event = event.WithProviderToolAsync()
@@ -276,6 +263,26 @@ func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEve
 		event = event.WithAvailableCommands(decoded.AvailableCommands)
 	}
 	return RedactAgentEvent(event)
+}
+
+func toolIdentityFromCanonicalPayload(
+	decoded *canonicalEventPayload,
+) (toolmeta.ToolIdentity, *toolmeta.ToolPresentationSnapshot, bool) {
+	if decoded.ToolVisibility == "" && decoded.ToolIdentityStrength == 0 &&
+		decoded.ToolPresentation == nil && decoded.ToolOutcome == "" {
+		return toolmeta.ToolIdentity{}, nil, false
+	}
+	return toolmeta.ToolIdentity{
+		CanonicalToolID: decoded.CanonicalToolID,
+		Category:        toolmeta.ToolCategory(decoded.ToolCategory),
+		ToolKind:        decoded.ToolKind,
+		MCPServer:       decoded.MCPServer,
+		MCPTool:         decoded.MCPTool,
+		Target:          decoded.ToolTarget,
+		Visibility:      toolmeta.ToolVisibility(decoded.ToolVisibility),
+		Outcome:         toolmeta.ToolOutcome(decoded.ToolOutcome),
+		Strength:        decoded.ToolIdentityStrength,
+	}, decoded.ToolPresentation, true
 }
 
 func decodeAgentEventPayload(raw []byte) (canonicalEventPayload, error) {

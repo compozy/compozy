@@ -299,7 +299,10 @@ func builtinIdentity(in IdentityInput, args map[string]any) ToolIdentity {
 	id.Target = builtinTarget(id.Category, args, cmp.Or(in.WorktreeRoot, in.WorkspaceRoot))
 	switch {
 	case named && (in.ProviderToolName != "" || in.ToolName != "") &&
-		(id.Target != "" || len(args) > 0 && (id.Category == CategoryTask || id.Category == CategorySubagent || id.Category == CategoryThink)):
+		(id.Target != "" ||
+			len(args) > 0 && (id.Category == CategoryTask ||
+				id.Category == CategorySubagent ||
+				id.Category == CategoryThink)):
 		id.Strength = 4
 	case in.ToolKind != "" && id.Target != "":
 		id.Strength = 3

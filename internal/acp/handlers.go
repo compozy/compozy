@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -274,7 +273,9 @@ func (p *AgentProcess) resolvePermissionRequest(
 	// Provider requests cannot assert a daemon-owned link.
 	providerID := ""
 	if cancellationActor == permissionActorSystem {
-		providerID, _ = request.Meta[PermissionProviderToolCallIDMetaKey].(string)
+		if value, ok := request.Meta[PermissionProviderToolCallIDMetaKey].(string); ok {
+			providerID = value
+		}
 	}
 	if response, err := p.interceptPermissionResponse(
 		ctx,
@@ -318,69 +319,16 @@ func (p *AgentProcess) resolvePermissionRequest(
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	}
 
-	digest := permissionRequestDigest(request)
-	denialEpoch := p.permissionDenials.Epoch()
-	if denialActor, denied := p.permissionDenials.lookup(digest); denied {
-		slog.InfoContext(ctx, "permission.repeat_denied", "session_id", sessionID, "request_id", requestID)
-		outcome, appliedDecision := selectPermissionOutcome(request.Options, decisionRejectOnce)
-		raw := buildPermissionEventRaw(requestID, appliedDecision, request)
-		p.emitPermissionEvent(sessionID, turnID, requestID, title, toolCallID, resource,
-			appliedDecision, "repeat_denied", permissionReceipt(raw, providerID, denialActor))
-		if cancellationActor == permissionActorSystem && denialActor == permissionActorTimeout {
-			return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
-		}
-		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
-	}
-	requestID, pending, err := p.registerPendingPermission(turnID, request)
-	if err != nil {
-		return acpsdk.RequestPermissionResponse{}, err
-	}
-	defer p.clearPendingPermission(requestID)
-	raw := buildPermissionEventRaw(requestID, decisionPending, request)
-	expiresAt := pending.expiresAt
-	p.emitPermissionEvent(
-		sessionID,
-		turnID,
-		requestID,
-		title,
-		toolCallID,
-		resource,
-		"",
-		"",
-		permissionReceipt(raw, providerID, ""),
-		expiresAt,
-	)
-	wait := max(time.Until(expiresAt), 0)
-
-	waitSpan := startPermissionWaitSpan(ctx, turnSpan)
-	decision, actor := p.awaitPendingPermission(ctx, pending, wait, cancellationActor)
-	outcome, appliedDecision := selectPermissionOutcome(request.Options, decision)
-	if appliedDecision == "" {
-		appliedDecision = decisionCanceled
-	}
-	endPermissionWaitSpan(waitSpan, appliedDecision)
-	if p.permissionExpiryCountsAsDenial(actor, decision) {
-		p.permissionDenials.record(digest, denialEpoch, actor)
-	}
-	if cancellationActor == permissionActorProvider {
-		p.rememberHostedApproval(request, appliedDecision)
-	}
-	raw = buildPermissionEventRaw(requestID, appliedDecision, request)
-	p.emitPermissionEvent(
-		sessionID,
-		turnID,
-		requestID,
-		title,
-		toolCallID,
-		resource,
-		appliedDecision,
-		actor,
-		permissionReceipt(raw, providerID, ""),
-	)
-	if cancellationActor == permissionActorSystem && actor == permissionActorTimeout {
-		return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
-	}
-	return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+	return p.resolveInteractivePermission(ctx, request, permissionResolutionInput{
+		turnID:            turnID,
+		turnSpan:          turnSpan,
+		requestID:         requestID,
+		title:             title,
+		toolCallID:        toolCallID,
+		resource:          resource,
+		providerID:        providerID,
+		cancellationActor: cancellationActor,
+	})
 }
 
 // awaitPendingPermission waits for an answer to one registered permission

@@ -49,6 +49,26 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 			}
 		}
 	}
+	encodedInput, keepProviderShape, err := agyEncodedToolInput(event, name, input)
+	if err != nil {
+		return AgentEvent{}, err
+	}
+	if keepProviderShape {
+		return event, nil
+	}
+	event = event.WithTool(name, encodedInput, failed).WithToolKind(kind)
+	status := event.ToolStatus()
+	if failed && status == string(acpsdk.ToolCallStatusCompleted) {
+		status = string(acpsdk.ToolCallStatusFailed)
+	}
+	return event.WithProviderToolMetadata(event.ParentToolCallID(), name, status), nil
+}
+
+func agyEncodedToolInput(
+	event AgentEvent,
+	name string,
+	input map[string]any,
+) (json.RawMessage, bool, error) {
 	encodedInput := event.ToolInput()
 	_, hasServer := input["ServerName"].(string)
 	_, hasTool := input["ToolName"].(string)
@@ -58,22 +78,18 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 			Input json.RawMessage `json:"rawInput"`
 		}
 		if err := json.Unmarshal(event.Raw, &wire); err != nil {
-			return event, nil
+			return nil, true, nil
 		}
-		encodedInput = wire.Input
-	} else if input != nil {
+		return wire.Input, false, nil
+	}
+	if input != nil {
 		encoded, err := json.Marshal(input)
 		if err != nil {
-			return AgentEvent{}, fmt.Errorf("acp: encode agy tool input: %w", err)
+			return nil, false, fmt.Errorf("acp: encode agy tool input: %w", err)
 		}
-		encodedInput = encoded
+		return encoded, false, nil
 	}
-	event = event.WithTool(name, encodedInput, failed).WithToolKind(kind)
-	status := event.ToolStatus()
-	if failed && status == string(acpsdk.ToolCallStatusCompleted) {
-		status = string(acpsdk.ToolCallStatusFailed)
-	}
-	return event.WithProviderToolMetadata(event.ParentToolCallID(), name, status), nil
+	return encodedInput, false, nil
 }
 
 func agyToolObject(value any) map[string]any {

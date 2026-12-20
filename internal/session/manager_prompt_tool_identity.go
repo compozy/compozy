@@ -60,7 +60,7 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 	}
 	// Reject malformed historical hints before Render can select its automatic fallback.
 	if toolmeta.ValidateDescriptorMetadata(descriptor.FriendlyVerb, descriptor.Preview) != nil {
-		descriptor = toolmeta.DescriptorMetadata{Preview: "none"}
+		descriptor = toolmeta.DescriptorMetadata{Preview: toolmeta.PreviewHintNone}
 	}
 	rendered := toolmeta.Render(registryID, args, toolmeta.RenderOptions{Descriptor: descriptor, PreviewLimit: 160})
 	// An empty rendered preview is authoritative, including for nested arguments.

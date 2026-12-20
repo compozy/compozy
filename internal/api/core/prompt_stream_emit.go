@@ -312,7 +312,9 @@ func (e *PromptStreamEncoder) mergeTool(callID string, event acp.AgentEvent) {
 		input := event.ToolInput()
 		if len(input) == 0 {
 			if value, ok := promptNormalizedToolInput(event); ok {
-				input, _ = json.Marshal(value)
+				if encoded, err := json.Marshal(value); err == nil {
+					input = encoded
+				}
 			}
 		}
 		facts := toolmeta.IdentityInput{

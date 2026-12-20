@@ -105,7 +105,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__config_list":           nativeEntry("Reading", " ", false, "⚙️", "auto"),
 	"compozy__config_path":           nativeEntry("Reading", " ", false, "⚙️", "auto"),
 	"compozy__config_set":            nativeEntry("Updating", " ", false, "⚙️", "auto"),
-	"compozy__config_show":           nativeEntry("Reading", " ", true, "⚙️", previewHintNone),
+	"compozy__config_show":           nativeEntry("Reading", " ", true, "⚙️", PreviewHintNone),
 	"compozy__config_unset":          nativeEntry("Removing", " ", false, "⚙️", "auto"),
 	"compozy__desktop_clients":       nativeEntry("Reading", " ", false, "🪟", "auto"),
 	"compozy__desktop_create":        nativeEntry("Creating", " ", false, "🪟", "auto"),
@@ -197,7 +197,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__mcp_allow":               nativeEntry("Updating", " ", false, "🔌", "auto"),
 	"compozy__mcp_import":              nativeEntry("Copying", " ", false, "🔌", "auto"),
 	"compozy__session_mcp_list":        nativeEntry("Reading", " ", true, "🔌", "none"),
-	"compozy__mcp_auth_status":         nativeEntry("Reading", " ", true, "🔌", previewHintNone),
+	"compozy__mcp_auth_status":         nativeEntry("Reading", " ", true, "🔌", PreviewHintNone),
 	"compozy__mcp_status":              nativeEntry("Reading", " ", false, "🔌", "auto"),
 
 	"compozy__monitor_cancel":                         nativeEntry("Canceling", " ", false, "⏰", "auto"),

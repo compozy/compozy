@@ -142,8 +142,8 @@ func TestPromptToolIdentitySnapshot(t *testing.T) {
 		if tc.label != "" {
 			want = &toolmeta.ToolPresentationSnapshot{Source: "descriptor", Label: tc.label, Preview: "scheduled"}
 		}
-		if copy := delivered.ToolPresentation(); copy != nil {
-			copy.Label = "changed"
+		if cloned := delivered.ToolPresentation(); cloned != nil {
+			cloned.Label = "changed"
 		}
 		for _, got := range []acp.AgentEvent{delivered, observed[0], stored} {
 			if !got.ToolIdentityEnriched() || got.ToolIdentity() != prepared.ToolIdentity() ||

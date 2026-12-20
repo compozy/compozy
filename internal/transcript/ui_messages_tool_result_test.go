@@ -351,7 +351,7 @@ func TestToolIdentityProjection(t *testing.T) {
 			t.Helper()
 			event := mustUIAgentSessionEvent(t, call.ToolCallID, seq, time.Now(), call.WithToolIdentity(id, &snapshot))
 			changes, err := fold.AppendPartChanges([]store.SessionEvent{event})
-			if err != nil || len(changes) != 1 {
+			if err != nil || len(changes) != 2 || changes[1].Part.Type != uiPartDataEvent {
 				t.Fatalf("changes = %#v, %v", changes, err)
 			}
 			return changes[0]
@@ -398,7 +398,7 @@ func TestToolIdentityProjection(t *testing.T) {
 			t.Fatalf("projected agent = %#v, %v", messages, err)
 		}
 		part := findUIToolPart(messages[0].Parts, "tool-Agent", "toolu_agent")
-		if part == nil || part.Title != "Review the diff (high effort)" ||
+		if part == nil || part.Title != "Agent" ||
 			part.CanonicalToolID != "Agent" || part.ToolIdentityStrength != 4 ||
 			part.ToolOutcome != "completed" || part.State != uiToolStateOutput {
 			t.Fatalf("agent part = %#v (all=%#v)", part, messages[0].Parts)

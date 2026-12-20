@@ -3706,10 +3706,11 @@ func (r cliIntegrationMCPAuthority) EffectiveMCPAuthority(
 }
 
 func TestSessionToolPageIntegration(t *testing.T) {
-	t.Parallel()
+	// Run sequentially so this harness does not stack another concurrent daemon onto -race peak memory.
 	h := newIntegrationHarness(t)
 	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
-	created := createIntegrationSession(t, h, "tool-page", h.workspace)
+	mustExecuteRoot(t, h.deps, "workspace", "add", h.workspace, "--name", "alpha", "-o", "json")
+	created := createIntegrationSession(t, h, "tool-page", "alpha")
 	for _, msg := range []string{"__tool_call__", "__tool_result__"} {
 		mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, msg, "-o", "json")
 	}
