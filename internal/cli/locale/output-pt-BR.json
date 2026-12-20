@@ -5114,5 +5114,22 @@
     "cli: reserve desktop runtime backup path": "cli: falha ao reservar o caminho de backup do runtime do desktop",
     "cli: reserve desktop runtime backup path: %q is not a directory": "cli: não foi possível reservar o caminho de backup do runtime do desktop. %q não é uma pasta",
     "cli: inspect runtime after replacement failure": "cli: falha ao inspecionar o runtime após o erro de substituição",
-    "cli: remove desktop runtime bootstrap backup": "cli: falha ao remover o backup de inicialização do runtime do desktop"
+    "cli: remove desktop runtime bootstrap backup": "cli: falha ao remover o backup de inicialização do runtime do desktop",
+    "cli: bootstrap command is required": "cli: informe o comando de inicialização",
+    "cli: daemon reported non-loopback HTTP host %q": "cli: o daemon informou o host HTTP %q fora da interface de loopback",
+    "cli: daemon reported invalid HTTP port %d": "cli: o daemon informou a porta HTTP inválida %d",
+    "cli: remove stale daemon record": "cli: falha ao remover o registro desatualizado do daemon",
+    "cli: resolve bundled runtime": "cli: falha ao localizar o runtime incluído no app",
+    "cli: daemon is listening but unhealthy": "cli: o daemon aceita conexões, mas apresenta falhas",
+    "cli: the recorded daemon stopped before it answered": "cli: o daemon registrado parou antes de responder",
+    "cli: probe the recorded daemon": "cli: falha ao consultar o daemon registrado",
+    "cli: runtime %s does not satisfy %s; repair or update the runtime before attaching": "cli: o runtime %s não atende ao requisito %s. Repare ou atualize o runtime antes de conectar.",
+    "cli: resolve bootstrap bundle override %q": "cli: falha ao localizar o pacote de inicialização alternativo %q",
+    "cli: resolve bootstrap executable bundle path %q": "cli: falha ao localizar o executável de inicialização em %q",
+    "cli: minimum runtime constraint %q is invalid": "cli: requisito de versão mínima do runtime inválido: %q",
+    "cli: daemon bootstrap attempt already in flight": "cli: já há uma tentativa de inicialização do daemon em andamento",
+    "cli: runtime version %q is invalid; repair the runtime installation": "cli: a versão %q do runtime é inválida. Repare a instalação do runtime",
+    "update: runtime %s requires CompozyOS app %s or newer; installed app is %s": "atualização: o runtime %s exige o app CompozyOS %s ou mais recente. A versão instalada é %s",
+    "update: compare installed app against runtime requirement: ": "atualização: falha ao comparar a versão instalada do app com a exigida pelo runtime: ",
+    "cli: %s; update or repair the desktop app before attaching": "cli: %s. Atualize ou repare o app para desktop antes de conectar."
 }

@@ -133,7 +133,7 @@ func newDaemonBootstrapCommand(deps commandDeps) *cobra.Command {
 
 func runDaemonBootstrap(cmd *cobra.Command, deps commandDeps, options bootstrapOptions) error {
 	if cmd == nil {
-		return errors.New("cli: bootstrap command is required")
+		return cliErrorf("cli: bootstrap command is required")
 	}
 	finishAttempt, err := daemonBootstrapAttemptGate.Begin()
 	if err != nil {
@@ -334,10 +334,10 @@ func bootstrapDaemonFromStatus(status DaemonStatus, owned bool) (*bootstrapDaemo
 	host := strings.TrimSpace(status.HTTPHost)
 	ip := net.ParseIP(host)
 	if (ip == nil || !ip.IsLoopback()) && !strings.EqualFold(host, "localhost") {
-		return nil, fmt.Errorf("cli: daemon reported non-loopback HTTP host %q", host)
+		return nil, cliErrorf("cli: daemon reported non-loopback HTTP host %q", host)
 	}
 	if status.HTTPPort < 1 || status.HTTPPort > 65535 {
-		return nil, fmt.Errorf("cli: daemon reported invalid HTTP port %d", status.HTTPPort)
+		return nil, cliErrorf("cli: daemon reported invalid HTTP port %d", status.HTTPPort)
 	}
 	return &bootstrapDaemon{
 		DaemonStatus: status,
@@ -355,7 +355,7 @@ func cleanupStaleBootstrapDaemonRecord(homePaths compozyconfig.HomePaths, deps c
 		return nil
 	}
 	if err := deps.removeFile(homePaths.DaemonInfo); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("cli: remove stale daemon record: %w", err)
+		return wrapCLIError("cli: remove stale daemon record", err)
 	}
 	return nil
 }
@@ -364,17 +364,17 @@ func resolveBootstrapBundlePath(deps commandDeps, override string) (string, erro
 	if value := strings.TrimSpace(override); value != "" {
 		resolved, err := filepath.Abs(value)
 		if err != nil {
-			return "", fmt.Errorf("cli: resolve bootstrap bundle override %q: %w", value, err)
+			return "", wrapCLIError("cli: resolve bootstrap bundle override %q", err, value)
 		}
 		return resolved, nil
 	}
 	path, err := deps.executable()
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve bundled runtime: %w", err)
+		return "", wrapCLIError("cli: resolve bundled runtime", err)
 	}
 	resolved, err := filepath.Abs(path)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve bootstrap executable bundle path %q: %w", path, err)
+		return "", wrapCLIError("cli: resolve bootstrap executable bundle path %q", err, path)
 	}
 	return resolved, nil
 }
@@ -415,19 +415,19 @@ func runBootstrapDaemonDetached(
 			return DaemonStatus{}, probeErr
 		}
 		if _, ok := errors.AsType[*bootstrapStatusFailure](probeErr); ok {
-			return DaemonStatus{}, errors.Join(errors.New("cli: daemon is listening but unhealthy"), probeErr)
+			return DaemonStatus{}, errors.Join(cliErrorf("cli: daemon is listening but unhealthy"), probeErr)
 		}
 		if probeErr == nil {
-			return DaemonStatus{}, errors.New("cli: the recorded daemon stopped before it answered")
+			return DaemonStatus{}, cliErrorf("cli: the recorded daemon stopped before it answered")
 		}
-		return DaemonStatus{}, fmt.Errorf("cli: probe the recorded daemon: %w", probeErr)
+		return DaemonStatus{}, wrapCLIError("cli: probe the recorded daemon", probeErr)
 	}
 	child, err := deps.spawnBootstrapRuntime(ctx, homePaths, binaryPath)
 	if err != nil {
 		return DaemonStatus{}, classifyBootstrapSpawnFailure(err)
 	}
 	if child == nil {
-		return DaemonStatus{}, errors.New("cli: detached daemon process is required")
+		return DaemonStatus{}, cliErrorf("cli: detached daemon process is required")
 	}
 	status, err = waitForBootstrapDaemonStart(ctx, deps, child, observe)
 	if err != nil && ctx.Err() == nil {
@@ -439,19 +439,14 @@ func runBootstrapDaemonDetached(
 func validateBootstrapCompatibility(status DaemonStatus, minimumRuntime string, appVersion string) error {
 	runtimeVersion, err := semver.NewVersion(strings.TrimPrefix(strings.TrimSpace(status.Version), "v"))
 	if err != nil {
-		return fmt.Errorf(
-			"cli: runtime version %q is invalid; repair the runtime installation: %w",
-			status.Version,
-			err,
-		)
+		return wrapCLIError("cli: runtime version %q is invalid; repair the runtime installation", err, status.Version)
 	}
 	constraint, err := semver.NewConstraint(strings.TrimSpace(minimumRuntime))
 	if err != nil {
-		return fmt.Errorf("cli: minimum runtime constraint %q is invalid: %w", minimumRuntime, err)
+		return wrapCLIError("cli: minimum runtime constraint %q is invalid", err, minimumRuntime)
 	}
 	if !constraint.Check(runtimeVersion) {
-		cause := fmt.Errorf(
-			"cli: runtime %s does not satisfy %s; repair or update the runtime before attaching",
+		cause := cliErrorf("cli: runtime %s does not satisfy %s; repair or update the runtime before attaching",
 			status.Version,
 			minimumRuntime,
 		)
@@ -466,7 +461,7 @@ func validateBootstrapCompatibility(status DaemonStatus, minimumRuntime string, 
 	if err := compozyupdate.CheckRuntimeCompatibility(compozyupdate.Compatibility{
 		RuntimeVersion: status.Version, MinAppVersion: status.MinAppVersion,
 	}, compozyupdate.InstalledApp{Present: true, Version: appVersion}); err != nil {
-		cause := fmt.Errorf("cli: %w; update or repair the desktop app before attaching", err)
+		cause := bootstrapAppVersionError(err, status.Version, status.MinAppVersion, appVersion)
 		return &bootstrapCompatibilityFailure{
 			Reason: "app_below_minimum", Runtime: status.Version, Needed: status.MinAppVersion,
 			cause: cause,

@@ -2361,3 +2361,31 @@ func TestBootstrapProvisionLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestBootstrapCompatibilityLanguage(t *testing.T) {
+	t.Run("Should keep the required version and structured compatibility reason", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateBootstrapCompatibility(DaemonStatus{Version: "1.0.0"}, ">=2.0.0", "")
+		failure, ok := errors.AsType[*bootstrapCompatibilityFailure](err)
+		if !ok || failure.Reason != "runtime_below_minimum" || failure.Needed != ">=2.0.0" {
+			t.Fatalf("compatibility error = %v", err)
+		}
+		assertErrorContains(t, err, "runtime 1.0.0 does not satisfy >=2.0.0")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o runtime 1.0.0 não atende ao requisito >=2.0.0") {
+			t.Fatalf("human requirement = %q", got)
+		}
+	})
+
+	t.Run("Should retain the installed and minimum desktop versions", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := DaemonStatus{Version: "2.2.0", MinAppVersion: "2.1.0"}
+		err := validateBootstrapCompatibility(status, ">=1.0.0", "1.9.0")
+		assertErrorContains(t, err, "installed app is 1.9.0")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o runtime 2.2.0 exige o app CompozyOS 2.1.0") ||
+			!strings.Contains(got, "A versão instalada é 1.9.0") {
+			t.Fatalf("human version error = %q", got)
+		}
+	})
+}
