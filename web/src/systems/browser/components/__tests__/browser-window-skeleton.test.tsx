@@ -235,9 +235,10 @@ it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async a
   const client = new QueryClient();
   const saved: BrowserTab = { ...tab, state: "dormant" };
   vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  const resume = createDeferred<BrowserTab>();
   const get = vi
     .spyOn(browserApi, "get")
-    .mockRejectedValueOnce(new Error("Offline"))
+    .mockReturnValueOnce(resume.promise)
     .mockResolvedValue({ ...tab, state: "ready" });
   const view = (focused: boolean) => (
     <QueryClientProvider client={client}>
@@ -245,6 +246,16 @@ it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async a
     </QueryClientProvider>
   );
   const { rerender } = render(view(true));
+  await waitFor(() => expect(get).toHaveBeenCalledOnce());
+  // The sibling window's list omits this tab until the daemon finishes restoring it.
+  act(() => {
+    client.setQueryData(browserKeys.tabs(app), {
+      pages: [{ tabs: [], next_cursor: "" }],
+      pageParams: [""],
+    });
+  });
+  rerender(view(true));
+  resume.reject(new Error("Offline"));
   const retry = await screen.findByRole("button", { name: "Retry" });
   expect(screen.getByText("Offline")).toBeInTheDocument();
   rerender(view(true));
