@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/spf13/cobra"
@@ -145,6 +146,10 @@ func (e *cliContextError) Unwrap() error { return e.cause }
 
 func renderCLIContextError(err error) (string, bool) {
 	if err == nil || !usePortuguese() {
+		return "", false
+	}
+	// A client wrapper must not hide the diagnostic's recovery command.
+	if _, ok := errors.AsType[*diagnosticspkg.StructuredError](err); ok {
 		return "", false
 	}
 	message := humanCLIErrorText(err)

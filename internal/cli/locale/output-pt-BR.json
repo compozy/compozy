@@ -5290,5 +5290,10 @@
     "cli: %s must be positive, got %q": "cli: %s deve ter um valor positivo. Valor recebido: %q",
     "%s must be between %s and %s, got %s": "%s deve ficar entre %s e %s. Valor recebido: %s",
     "validate config: ": "falha ao validar a configuração: ",
-    "load config: ": "falha ao carregar a configuração: "
+    "load config: ": "falha ao carregar a configuração: ",
+    "cli: list agents": "cli: falha ao listar os agentes",
+    "cli: get agent": "cli: falha ao consultar o agente",
+    "cli: list roles": "cli: falha ao listar as funções",
+    "cli: get role": "cli: falha ao consultar a função",
+    "unknown agent memory operation": "operação de memória do agente desconhecida"
 }

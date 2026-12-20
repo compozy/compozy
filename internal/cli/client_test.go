@@ -5628,3 +5628,41 @@ func TestDaemonTransportLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestAgentClientLanguage(t *testing.T) {
+	t.Run("Should retain the recovery command when the agent list cannot reach the daemon", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/active.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return nil, os.ErrNotExist
+			})},
+		}
+		_, err := client.ListAgents(t.Context(), AgentQuery{})
+		assertErrorContains(t, err, "cli: list agents: Daemon unavailable")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Daemon indisponível") || !strings.Contains(got, "compozy daemon start") ||
+			!strings.Contains(got, "GET /api/agents") {
+			t.Fatalf("agent list = %q", got)
+		}
+	})
+
+	t.Run("Should keep the role name and original parser cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{"))}, nil
+			})},
+		}
+		_, err := client.GetRole(t.Context(), "active", RoleQuery{})
+		assertErrorContains(t, err, "cli: get role: cli: decode GET /api/roles/active response")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, io.ErrUnexpectedEOF) ||
+			!strings.Contains(
+				got,
+				"falha ao consultar a função: cli: falha ao decodificar a resposta de GET /api/roles/active",
+			) {
+			t.Fatalf("role error = %q", got)
+		}
+	})
+}
