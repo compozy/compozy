@@ -383,6 +383,8 @@ func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done 
 			if e.SessionID != "" || e.Method != headless.ScreencastFrameEvent {
 				continue
 			}
+			// A navigation can commit while Chromium processes the ACK.
+			generation := t.control.Refs().annotationSequence()
 			data, err := headless.AcceptScreencastFrame(ctx, t.driver, e.Params)
 			if err != nil {
 				t.hub.failCast(ctx)
@@ -395,7 +397,7 @@ func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done 
 			frame := &castFrame{
 				data:       data,
 				revision:   rev,
-				generation: t.control.Refs().annotationSequence(),
+				generation: generation,
 				scale:      t.snapshot().Scale,
 			}
 			t.hub.cast.publish(frame)

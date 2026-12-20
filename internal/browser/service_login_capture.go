@@ -144,6 +144,7 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 }
 
 func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
+	version := s.window.CaptureVersion()
 	t := s.tab
 	v := t.vault
 	var raw, masked []byte
@@ -206,7 +207,8 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return nil
 		}
 		// Only changed, unmasked captures can enter motion mode.
-		return s.window.OfferFrame(data, len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth), now, meta)
+		motion := len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth)
+		return s.window.OfferFrame(data, motion, now, meta, version)
 	})
 }
 

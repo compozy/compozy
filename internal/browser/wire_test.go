@@ -316,6 +316,59 @@ func TestStreamInput(t *testing.T) {
 			t.Fatalf("actions = %v, want %v", actions, want)
 		}
 	})
+	t.Run("Should capture the new static page without waiting for input or a screencast event", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		frame := testStreamJPEG(t)
+		encoded := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(frame) + `"}`)
+		captures := 0
+		s := testInputStream(t, AttachOperate, mockPage{
+			PageDriver: &servicePage{},
+			call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+				if method == "Page.captureScreenshot" {
+					captures++
+					return json.Unmarshal(encoded, out)
+				}
+				return nil
+			},
+		})
+		s.tab.media.life = ctx
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.SetCaptureLimits(0, 92, 30)
+		defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+		now := time.Now()
+		sendFrame := func() {
+			t.Helper()
+			delay, active, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active || delay > 200*time.Millisecond {
+				t.Fatalf("The static page has no prompt capture: active=%t, delay=%v", active, delay)
+			}
+			messages, err := s.Next(ctx, now)
+			requireOK(t, err)
+			if len(messages) == 0 || !bytes.Equal(messages[len(messages)-1].Data, frame) {
+				t.Fatal("The static page did not receive a sharp frame.")
+			}
+			for _, message := range messages {
+				if message.Binary {
+					s.window.Ack(now)
+				}
+			}
+			_, active, err = s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if active {
+				t.Fatal("Capture continued after the static frame.")
+			}
+		}
+		sendFrame()
+		s.tab.info.URL = "https://example.test/form"
+		s.tab.notifyNavigation()
+		now = now.Add(100 * time.Millisecond)
+		sendFrame()
+		if captures != 2 {
+			t.Fatalf("Expected one capture per document, got %d.", captures)
+		}
+	})
 	checkPendingScreenshot := func(t *testing.T, cancelViewer bool) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

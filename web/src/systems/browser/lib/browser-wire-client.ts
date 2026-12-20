@@ -368,6 +368,7 @@ export class BrowserWireClient {
             if (!this.paused) this.send({ type: "resume" });
           }
         }
+        if (event.type === "navigation") this.invalidatePaint();
         if (event.type === "viewport") {
           if (event.revision !== undefined && event.revision < this.revision) return;
           // The preview keeps its configured size. Input follows the page in CSS pixels.

@@ -25,7 +25,7 @@ func TestFrameWindow(t *testing.T) {
 		now := time.Now()
 		meta := FrameMeta{Type: "frame_meta", Revision: 2, Generation: 3, Scale: 2, MotionWidth: 12}
 		frame := sampleJPEG(t, 24)
-		if err := w.OfferFrame(frame, true, now, meta); err != nil {
+		if err := w.OfferFrame(frame, true, now, meta, w.CaptureVersion()); err != nil {
 			t.Fatal(err)
 		}
 		for _, msg := range []string{`{"type":"cursor","css":"text"}`, `{"type":"cursor","css":"pointer"}`} {
@@ -44,7 +44,7 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatal("probe ACK granted frame credit")
 		}
 		w.Ack(now)
-		if err := w.OfferFrame(sampleJPEG(t, 26), true, now, meta); err != nil {
+		if err := w.OfferFrame(sampleJPEG(t, 26), true, now, meta, w.CaptureVersion()); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.Control([]byte(`{"type":"viewport","revision":3}`)); err != nil {
@@ -55,7 +55,7 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatal("stale frame after resize")
 		}
 		w.Pause(true)
-		if err := w.OfferFrame(frame, true, now, meta); err != nil {
+		if err := w.OfferFrame(frame, true, now, meta, w.CaptureVersion()); err != nil {
 			t.Fatal(err)
 		}
 		if _, armed := w.StillAt(); armed || w.CanCapture(now) {
@@ -64,6 +64,49 @@ func TestFrameWindow(t *testing.T) {
 		w.Pause(false)
 		if !w.CanCapture(now) || !w.NeedsFrame() {
 			t.Fatal("resume needs a new sharp frame")
+		}
+	})
+	t.Run("Should discard late captures and pending stills on navigation without granting credit", func(t *testing.T) {
+		t.Parallel()
+		w := NewFrameWindow(nil)
+		now := time.Now()
+		first, pending := sampleJPEG(t, 20), sampleJPEG(t, 24)
+		if err := w.Offer(first, true, now); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := w.Next(now); err != nil || len(out) != 2 {
+			t.Fatalf("First frame: %d messages, %v", len(out), err)
+		}
+		if err := w.Offer(pending, true, now); err != nil {
+			t.Fatal(err)
+		}
+		version := w.CaptureVersion()
+		if err := w.Control([]byte(`{"type":"navigation"}`)); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-w.WriterReady():
+		default:
+			t.Fatal("Navigation did not wake the writer.")
+		}
+		if err := w.OfferFrame(first, true, now, FrameMeta{}, version); err != nil {
+			t.Fatal(err)
+		}
+		if !w.NeedsFrame() || w.CanCapture(now) {
+			t.Fatal("A stale frame survived navigation or the writer received extra credit.")
+		}
+		w.Ack(now)
+		w.Ack(now)
+		out, err := w.Next(now.Add(time.Second))
+		if err != nil || len(out) != 1 || out[0].Binary || !w.CanCapture(now) {
+			t.Fatal("The previous page replaced the navigation notice.")
+		}
+		if err := w.Offer(pending, true, now); err != nil {
+			t.Fatal(err)
+		}
+		out, err = w.Next(now)
+		if err != nil || len(out) != 2 || !bytes.Equal(out[1].Data, pending) {
+			t.Fatal("The new page did not receive its first full-resolution frame.")
 		}
 	})
 	t.Run("Should measure transfer time and bound outstanding frames", func(t *testing.T) {
