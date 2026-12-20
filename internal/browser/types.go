@@ -96,6 +96,7 @@ type Viewport struct {
 }
 type OpenRequest struct {
 	// Only restoration supplies previous display settings.
+	forViewer      bool
 	origin         TabOrigin
 	zoom           float64
 	colorScheme    string

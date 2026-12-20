@@ -1404,9 +1404,23 @@ func TestBrowserService(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
+		page, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID || page.Tabs[0].State != "dormant" {
+			t.Fatalf("The restore hid the saved tab = %+v", page)
+		}
+		binding := AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachRead}
+		wait, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer stop()
+		if _, err := m.MintAttachTicket(wait, a, binding); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Ticket during page launch = %v", err)
+		}
+		ticketDone := make(chan error, 1)
+		go func() { _, err := m.MintAttachTicket(ctx, a, binding); ticketDone <- err }()
 		_, err = m.Get(ctx, a, tab.TabID)
 		close(release)
 		requireOK(t, <-done)
+		requireOK(t, <-ticketDone)
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		restored, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)

@@ -103,6 +103,7 @@ func (m *Manager) ReconcileWorkspace(
 	windowIDs func() (map[string]bool, error),
 	liveRun func(string) (bool, error),
 ) error {
+	defer m.beginIndex(a)()
 	q, _, err := m.storage(ctx, a)
 	if err != nil {
 		return err

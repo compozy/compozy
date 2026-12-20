@@ -21,7 +21,8 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 		if !restore || !existing.same(t.owner) {
 			return nil, denied()
 		}
-		if existing.ready {
+		if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
+			(existing.restore.viewer || t.restore.viewer) {
 			return existing, nil
 		}
 		return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
@@ -82,15 +83,15 @@ func (m *Manager) open(
 		return TabSnapshot{}, err
 	}
 	t := m.newLiveTab(a, id, r)
+	if restore {
+		t.restore = &tabRestore{done: make(chan struct{}), viewer: r.forViewer}
+	}
 	existing, err := m.reserve(t, r.ReuseExisting, restore)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
 	if existing != nil {
-		m.mu.Lock()
-		view := existing.viewLocked(ctx, a)
-		m.mu.Unlock()
-		return view, nil
+		return m.existingView(ctx, a, existing)
 	}
 	defer func() {
 		if err != nil && t.opening {
@@ -103,6 +104,10 @@ func (m *Manager) open(
 				return ok && p.opener == t
 			}, CloseCrashed)
 			err = errors.Join(driverError(err), childErr, t.stop(ctx))
+		}
+		if t.restore != nil {
+			t.restore.err = err
+			close(t.restore.done)
 		}
 	}()
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
@@ -131,6 +136,7 @@ func (m *Manager) open(
 		return TabSnapshot{}, errors.Join(closed, m.closeTabLocked(clean, t, t.loopClose))
 	}
 	t.ready = true
+	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
 	return view, nil

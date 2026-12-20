@@ -1,0 +1,125 @@
+package browser
+
+import (
+	"context"
+	"time"
+)
+
+type tabScope struct{ profile, workspace string }
+
+type tabIndex struct {
+	active int
+	done   chan struct{}
+}
+
+// Do not expose a partial workspace index while the saved layout is loading.
+func (m *Manager) beginIndex(a Actor) func() {
+	key := tabScope{a.ProfileID, a.WorkspaceID}
+	m.mu.Lock()
+	index := m.indexing[key]
+	if index == nil {
+		index = &tabIndex{done: make(chan struct{})}
+		m.indexing[key] = index
+	}
+	index.active++
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		index.active--
+		if index.active == 0 {
+			delete(m.indexing, key)
+			close(index.done)
+		}
+	}
+}
+
+// lockIndexed returns with Manager.mu held on success. The layout reader needs
+// that lock in RestorableTabs, so release it before waiting for the index.
+func (m *Manager) lockIndexed(ctx context.Context, a Actor) error {
+	for {
+		m.mu.Lock()
+		index := m.indexing[tabScope{a.ProfileID, a.WorkspaceID}]
+		if index == nil {
+			return nil
+		}
+		m.mu.Unlock()
+		select {
+		case <-index.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+type tabRestore struct {
+	viewer bool
+	done   chan struct{}
+	err    error
+}
+
+func (r *tabRestore) wait(ctx context.Context) error {
+	select {
+	case <-r.done:
+		return r.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (m *Manager) existingView(ctx context.Context, a Actor, t *liveTab) (TabSnapshot, error) {
+	if t.restore != nil {
+		if err := t.restore.wait(ctx); err != nil {
+			return TabSnapshot{}, err
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tabs[t.id] != t || !t.ready {
+		return TabSnapshot{}, m.missingLocked(a, t.id)
+	}
+	return t.viewLocked(ctx, a), nil
+}
+
+// A saved window can reconnect before its detail GET starts or while it opens the page.
+func (m *Manager) restoreForViewer(ctx context.Context, a Actor, b AttachBinding) error {
+	if err := m.lockIndexed(ctx, a); err != nil {
+		return err
+	}
+	t := m.tabs[b.TabID]
+	d, saved := m.dormant[b.TabID]
+	m.mu.Unlock()
+	if t != nil {
+		if t.same(a) && t.restore != nil {
+			return t.restore.wait(ctx)
+		}
+		return nil
+	}
+	if !saved || !d.listed(a) || !d.request.Reveal || !m.isLocalOperator(ctx, a) ||
+		b.ProfileID != a.ProfileID || b.WorkspaceID != a.WorkspaceID || b.Mode != AttachOperate && b.Mode != AttachRead {
+		return nil
+	}
+	a.LoopRunID = d.loopRunID
+	d.request.forViewer = true
+	_, err := m.open(ctx, a, b.TabID, d.request, true)
+	return err
+}
+
+// The hub lock covers the transition from an unclaimed ticket to an attached viewer.
+func (h *StreamHub) hasViewerOrTicket(now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.viewers) != 0 {
+		return true
+	}
+	h.tickets.mu.Lock()
+	defer h.tickets.mu.Unlock()
+	for _, ticket := range h.tickets.tickets {
+		b := ticket.Binding
+		if b.TabID == h.tabID && b.ProfileID == h.profileID && b.WorkspaceID == h.workspaceID &&
+			now.Before(ticket.ExpiresAt) {
+			return true
+		}
+	}
+	return false
+}

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -70,6 +71,52 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should hold window requests until the workspace index is complete", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachOperate}
+		requireOK(t, m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) {
+			other := operator
+			other.ProfileID = "another-profile"
+			page, err := m.List(ctx, other, ListRequest{})
+			requireOK(t, err)
+			if len(page.Tabs) != 0 {
+				t.Fatalf("Another profile saw the saved tab = %+v", page)
+			}
+			listCtx, cancelList := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancelList()
+			if _, err := m.List(listCtx, operator, ListRequest{}); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("List during reconciliation = %v", err)
+			}
+			ticketCtx, cancelTicket := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancelTicket()
+			if _, err := m.MintAttachTicket(ticketCtx, operator, binding); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Ticket during reconciliation = %v", err)
+			}
+			return map[string]bool{tab.TabID: true}, nil
+		}, nil))
+		m.cfg.IdleTimeout = time.Second
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		requireOK(t, m.Sweep(ctx, time.Now().Add(2*time.Second)))
+		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		later := time.Now().Add(time.Hour)
+		requireOK(t, m.Sweep(ctx, later))
+		view, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if view.State != "ready" || view.Control.Owner != Unclaimed {
+			t.Fatalf("Restored viewer changed the tab = %+v", view)
+		}
+		requireOK(t, stream.Close(ctx))
+		requireOK(t, m.Sweep(ctx, later))
+		_, err = m.Get(ctx, operator, tab.TabID)
+		requireCloseReason(t, err, CloseIdle)
+	})
 	t.Run("Should restore the requested headless runtime and keep legacy tabs automatic", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

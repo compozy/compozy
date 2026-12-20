@@ -73,5 +73,8 @@ Integrated Browser · S10 · US-017 · IT-017
 45. Close the windowless tab from the list. Check for one `close` entry and the `closed_by_user` reason.
 46. Reopen the saved window. Verify its original tab ID, URL and title.
 47. Check the list and the restored tab. Both must show `headless` without `runtime_reason` or a desktop fallback banner.
+48. Restart again with the window visible. Request an attach ticket while the page loads. Check for HTTP 200.
+49. List tabs during the restore. Confirm the saved tab appears once. Leave its viewer connected beyond the idle timeout.
+50. Confirm the page still responds. Hide the window and disconnect all viewers. Verify the idle timeout closes the tab.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

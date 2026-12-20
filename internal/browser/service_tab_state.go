@@ -85,7 +85,9 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		return TabSnapshot{}, err
 	}
 	remote := m.cfg.Runtime.Remote != nil && m.cfg.Runtime.Remote(ctx)
-	m.mu.Lock()
+	if err := m.lockIndexed(ctx, a); err != nil {
+		return TabSnapshot{}, err
+	}
 	if m.closed || m.removing[a.WorkspaceID] != "" {
 		m.mu.Unlock()
 		return TabSnapshot{}, missingTab()
@@ -259,7 +261,13 @@ func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool,
 	var err error
 	for _, t := range tabs {
 		// Closing an opener also retires its children from this batch.
-		if closeErr := m.closeTab(ctx, t, reason); !errors.Is(closeErr, missingTab()) {
+		// A viewer can attach while an earlier tab closes.
+		m.mu.Lock()
+		if m.tabs[t.id] != t || !t.ready || reason == CloseIdle && !match(t) {
+			m.mu.Unlock()
+			continue
+		}
+		if closeErr := m.closeTabLocked(ctx, t, reason); !errors.Is(closeErr, missingTab()) {
 			err = errors.Join(err, closeErr)
 		}
 	}
