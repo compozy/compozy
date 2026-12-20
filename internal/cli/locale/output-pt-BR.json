@@ -5183,5 +5183,9 @@
     "cli: read all-workspaces flag": "cli: falha ao ler a opção --all-workspaces",
     "cli: read profile workspace": "cli: falha ao ler o workspace do perfil",
     "cli: read completion description flag": "cli: falha ao ler a opção de descrições de preenchimento automático",
-    "cli: unsupported completion shell %q": "cli: o preenchimento automático não está disponível para o shell %q"
+    "cli: unsupported completion shell %q": "cli: o preenchimento automático não está disponível para o shell %q",
+    "cli: pull request refresh is unavailable": "cli: a atualização do pull request está indisponível",
+    "session_pr.session_branch_unavailable: session has no branch (default branch, detached HEAD, or no git repository)": "session_branch_unavailable: a sessão não tem uma branch vinculada (branch padrão, HEAD desanexado ou sem repositório Git)",
+    "session_pr.session has no branch (default branch, detached HEAD, or no git repository)": "a sessão não tem uma branch vinculada (branch padrão, HEAD desanexado ou sem repositório Git)",
+    "session_pr.pull request refresh failed": "falha ao atualizar o pull request"
 }

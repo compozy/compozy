@@ -38,6 +38,12 @@ func renderSessionExecutionError(err error) (string, bool) {
 		return humanLabel(humanErrorPrefix) + code + ": " + humanLabel(api.payload.Error), true
 	}
 	switch code {
+	case "session_branch_unavailable", "forge_unavailable":
+		message := OutputHuman.domainLabel("session_pr.", api.payload.Error)
+		if message == api.payload.Error {
+			return "", false
+		}
+		return humanLabel(humanErrorPrefix) + message, true
 	case "session_not_side", "session_side_family_changed", "checkpoint_cursor_stale", "session_archived",
 		"session_moved", "session_not_found", "invalid_cursor", "remote_scope_required":
 	default:

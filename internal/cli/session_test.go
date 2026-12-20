@@ -7813,3 +7813,41 @@ func TestSessionLabelRemotePages(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionPullRequestErrorLanguage(t *testing.T) {
+	t.Run("Should explain a missing branch while keeping the cached error code and JSON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &stubClient{getSessionFn: func(_ context.Context, id string) (SessionRecord, error) {
+			return SessionRecord{ID: id}, nil
+		}}
+		withWorkspaceResolution(client)
+		args := []string{"session", "pr", "sess-1", "-o", "json"}
+		_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+		assertErrorContains(t, err, "session_branch_unavailable: session has no branch")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "session_branch_unavailable: a sessão não tem uma branch vinculada") {
+			t.Fatalf("human missing branch = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError(args, err)
+		var payload contract.ErrorPayload
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.Code != "session_branch_unavailable" ||
+			payload.Error != err.Error() {
+			t.Fatalf("missing branch JSON = %s", data)
+		}
+	})
+
+	t.Run("Should translate only the known refresh failure", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &daemonAPIError{
+			payload: contract.ErrorPayload{Code: "forge_unavailable", Error: "pull request refresh failed"},
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao atualizar o pull request") {
+			t.Fatalf("human refresh failure = %q", got)
+		}
+		err.payload.Error = "active"
+		if got, ok := renderSessionExecutionError(err); ok {
+			t.Fatalf("unexpected translation for forge text = %q", got)
+		}
+	})
+}

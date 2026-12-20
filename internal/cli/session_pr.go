@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -52,7 +51,7 @@ func newSessionPRCommand(deps commandDeps) *cobra.Command {
 			if refresh {
 				refresher, ok := client.(sessionPullRequestClient)
 				if !ok {
-					return errors.New("cli: pull request refresh is unavailable")
+					return cliErrorf("cli: pull request refresh is unavailable")
 				}
 				result, err = refresher.RefreshSessionPullRequest(cmd.Context(), args[0])
 			} else {
