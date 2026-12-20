@@ -5706,3 +5706,35 @@ func TestSubagentLookupLanguage(t *testing.T) {
 		})
 	}
 }
+
+func TestSupportDownloadLanguage(t *testing.T) {
+	t.Run("Should explain a missing destination before sending the request", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{}
+		err := client.DownloadSupportBundle(t.Context(), "active", nil)
+		assertErrorContains(t, err, "support bundle download writer is required")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe o destino para salvar o pacote de suporte") {
+			t.Fatalf("missing destination = %q", got)
+		}
+	})
+
+	t.Run("Should preserve both body errors and close the response once", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		body := &responseBodyProbe{reader: iotest.ErrReader(io.ErrUnexpectedEOF), closeErr: io.ErrClosedPipe}
+		client := &daemonClient{httpClient: &http.Client{
+			Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+			}),
+		}}
+		err := client.DownloadSupportBundle(t.Context(), "active", io.Discard)
+		if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, io.ErrClosedPipe) || body.closeCalls.Load() != 1 {
+			t.Fatalf("download error = %v, closes = %d", err, body.closeCalls.Load())
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao baixar o pacote de suporte") ||
+			!strings.Contains(got, "falha ao fechar a resposta do download do pacote de suporte") {
+			t.Fatalf("human download error = %q", got)
+		}
+	})
+}

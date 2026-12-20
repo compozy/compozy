@@ -5297,5 +5297,8 @@
     "cli: get role": "cli: falha ao consultar a função",
     "unknown agent memory operation": "operação de memória do agente desconhecida",
     "session_not_found: Session %s not found.": "session_not_found: sessão %s não encontrada.",
-    "subagent_not_found: subagent %s not found": "subagent_not_found: subagente %s não encontrado"
+    "subagent_not_found: subagent %s not found": "subagent_not_found: subagente %s não encontrado",
+    "cli: support bundle download writer is required": "cli: informe o destino para salvar o pacote de suporte",
+    "cli: close support bundle download response": "cli: falha ao fechar a resposta do download do pacote de suporte",
+    "cli: download support bundle": "cli: falha ao baixar o pacote de suporte"
 }
