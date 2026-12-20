@@ -2417,3 +2417,36 @@ func TestBootstrapServiceLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestBootstrapReadinessLanguage(t *testing.T) {
+	t.Run("Should keep the accepted readiness values in the localized error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseBootstrapReadyPhase("active")
+		assertErrorContains(t, err, `--ready-phase "active" is invalid; use "ready" or "serving"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `valor inválido para --ready-phase: "active". Use "ready" ou "serving"`) {
+			t.Fatalf("human phase = %q", got)
+		}
+	})
+
+	t.Run("Should preserve the runtime path and cause for a single attempt", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := enrichBootstrapStartFailure(mustTestHomePaths(t), "active", 1, context.DeadlineExceeded)
+		assertErrorContains(t, err, `runtime "active" did not become ready after 1 attempts: context deadline exceeded`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(got, `o runtime "active" não ficou pronto após 1 tentativa: tempo limite excedido`) {
+			t.Fatalf("human attempts = %q", got)
+		}
+	})
+
+	t.Run("Should format fractional seconds only for human timeouts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := bootstrapMutationTimeout(1500*time.Millisecond, errors.New("active"))
+		assertErrorContains(t, err, "did not finish within 1.5s; inspect the runtime log before retrying: active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não terminou em 1,5s.") || !strings.HasSuffix(got, ": active") {
+			t.Fatalf("human timeout = %q", got)
+		}
+	})
+}

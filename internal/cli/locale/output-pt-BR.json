@@ -5145,5 +5145,17 @@
     "cli: CompozyOS daemon pid=%d owns the runtime lock: %v": "cli: o daemon do CompozyOS pid=%d mantém o bloqueio do runtime: %v",
     "cli: CompozyOS configuration could not be loaded: ": "cli: falha ao carregar a configuração do CompozyOS: ",
     "cli: the CompozyOS runtime cannot be launched: ": "cli: não foi possível iniciar o runtime do CompozyOS: ",
-    "cli: CompozyOS database upgrade failed: ": "cli: falha na atualização do banco de dados do CompozyOS: "
+    "cli: CompozyOS database upgrade failed: ": "cli: falha na atualização do banco de dados do CompozyOS: ",
+    "cli: --ready-phase %q is invalid; use %q or %q": "cli: valor inválido para --ready-phase: %q. Use %q ou %q",
+    "cli: replace outdated desktop runtime": "cli: falha ao substituir o runtime desatualizado do app para desktop",
+    "%s: output did not contain a valid semantic version": "%s: a saída não contém uma versão semântica válida",
+    "cli: report runtime readiness: %v\n": "cli: falha ao informar se o runtime está pronto: %v\n",
+    "cli: stopped waiting for the runtime mutation": "cli: a espera pela alteração do runtime foi interrompida",
+    "cli: another CompozyOS update or restart did not finish within %s; inspect the runtime log before retrying": "cli: outra atualização ou reinicialização do CompozyOS não terminou em %s. Consulte o log do runtime antes de tentar novamente",
+    "cli: report runtime data upgrade progress: %v\n": "cli: falha ao informar o progresso da atualização dos dados do runtime: %v\n",
+    "cli: inspect unowned runtime at %q before launch (existing binary preserved)": "cli: falha ao inspecionar o runtime externo em %q antes de iniciá-lo (binário existente preservado)",
+    "cli: probe runtime version for %q failed": "cli: falha ao identificar a versão do runtime em %q",
+    "cli: runtime %q did not become ready after %s": "cli: o runtime %q não ficou pronto após %s",
+    "1 attempt": "1 tentativa",
+    "%s attempts": "%s tentativas"
 }
