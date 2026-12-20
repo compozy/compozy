@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
@@ -503,4 +504,59 @@ func TestOpenCommandLanguage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAccountGateLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	for _, item := range []struct {
+		name string
+		mode OutputFormat
+		want string
+	}{
+		{"Should localize the local deadline", OutputHuman, "sem entrar até 03/04 às 12:00. Para entrar, use "},
+		{"Should preserve the machine mode notice", OutputJSON, "without sign-in until Apr 3, 12:00. Sign in: "},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			until := time.Date(2026, time.April, 3, 12, 0, 0, 0, time.Local)
+			payload, err := json.Marshal(contract.AccountStatusResponse{
+				Gate: "grace", Grace: &contract.AccountGrace{Until: until},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, _ := newRenameDaemonClient(t, map[string]string{"GET " + contract.AccountPath: string(payload)})
+			deps := newTestDeps(t, client)
+			var stderr bytes.Buffer
+			root := &cobra.Command{Use: rootCompozyKey}
+			configureRootFlags(root)
+			cmd := &cobra.Command{Use: "list"}
+			root.AddCommand(cmd)
+			cmd.SetContext(t.Context())
+			cmd.SetErr(&stderr)
+			if err := cmd.ParseFlags([]string{"-o", string(item.mode)}); err != nil {
+				t.Fatal(err)
+			}
+			err = checkAccountGate(cmd, deps)
+			if err != nil || !strings.Contains(stderr.String(), item.want+"compozy account login\n") {
+				t.Fatalf("gate notice = %q, error = %v", stderr.String(), err)
+			}
+		})
+	}
+	t.Run("Should explain the local token restriction without changing its code", func(t *testing.T) {
+		client, _ := newRenameDaemonClient(t, map[string]string{
+			"GET " + contract.AccountPath: `{"gate":"enforced","signed_in":true,"source":"token"}`,
+		})
+		root := &cobra.Command{Use: rootCompozyKey}
+		cmd := &cobra.Command{Use: computerFlagName}
+		root.AddCommand(cmd)
+		cmd.SetContext(t.Context())
+		err := checkAccountGate(cmd, newTestDeps(t, client))
+		failure, ok := errors.AsType[*daemonAPIError](err)
+		if !ok || failure.payload.Code != "account_token_local_only" {
+			t.Fatalf("token gate error = %v", err)
+		}
+		if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, "só permitem o uso local") {
+			t.Fatalf("token notice = %q", text)
+		}
+	})
 }

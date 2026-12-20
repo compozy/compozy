@@ -46,7 +46,7 @@ func accountClientFromDeps(deps commandDeps) (accountCommandClient, error) {
 	}
 	local, ok := client.(accountCommandClient)
 	if !ok {
-		return nil, errors.New("daemon client does not support account commands")
+		return nil, cliErrorf("daemon client does not support account commands")
 	}
 	return local, nil
 }

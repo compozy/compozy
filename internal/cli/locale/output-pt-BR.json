@@ -5322,5 +5322,14 @@
     "accepts between %s and %s arg(s), received %s": "o comando aceita entre %s e %s argumentos e recebeu %s",
     "requires at least 1 arg(s), only received %s": "o comando exige pelo menos 1 argumento e recebeu %s",
     "open: daemon is not running": "open: o daemon não está em execução",
-    "open: daemon did not report a valid HTTP address": "open: o daemon não informou um endereço HTTP válido"
+    "open: daemon did not report a valid HTTP address": "open: o daemon não informou um endereço HTTP válido",
+    "daemon client does not support account commands": "o cliente do daemon não aceita comandos de conta",
+    "CompozyOS keeps working without sign-in until %s. Sign in: compozy account login\n": "Você pode usar o CompozyOS sem entrar até %s. Para entrar, use compozy account login\n",
+    "Account tokens unlock local use only. Sign in with Google or GitHub for this.": "Os tokens de conta só permitem o uso local. Para continuar, entre com o Google ou o GitHub.",
+    "Signing out also unlinks this computer from remote access.": "Ao sair, você também desvincula este computador do acesso remoto.",
+    "Can't read or save account credentials. Check the system keyring and try again.": "Não foi possível ler ou salvar as credenciais da conta. Verifique o chaveiro do sistema e tente novamente.",
+    "Account service unavailable.": "Serviço de contas indisponível.",
+    "Choose Google or GitHub.": "Escolha o Google ou o GitHub.",
+    "Choose a monthly or annual checkout.": "Escolha o pagamento mensal ou anual.",
+    "Check the email preference and try again.": "Verifique a preferência de e-mail e tente novamente."
 }
