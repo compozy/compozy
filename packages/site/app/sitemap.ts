@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { siteLocales, sitePath } from "@/lib/site-locale";
 import type { MetadataRoute } from "next";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
@@ -12,10 +13,10 @@ export const revalidate = 300;
 
 const LLM_DISCOVERY_PATHS = ["/llms.txt", "/llms-full.txt"] as const;
 
-function pageEntry(path: string): MetadataRoute.Sitemap[number] {
+function pageEntry(path: string, locale: Locale): MetadataRoute.Sitemap[number] {
   const isFile = LLM_DISCOVERY_PATHS.includes(path as (typeof LLM_DISCOVERY_PATHS)[number]);
   return {
-    url: isFile ? absoluteUrl(path) : absoluteUrl(canonicalPath(path)),
+    url: absoluteUrl(sitePath(isFile ? path : canonicalPath(path), locale)),
     changeFrequency: "weekly",
     priority: path === "/" ? 1 : isFile ? 0.5 : 0.7,
   };
@@ -63,7 +64,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return siteLocales.flatMap(locale =>
     paths.map(path => ({
-      ...pageEntry(sitePath(path, locale)),
+      ...pageEntry(path, locale),
       alternates: {
         languages: {
           en: absoluteUrl(canonicalPath(path)),

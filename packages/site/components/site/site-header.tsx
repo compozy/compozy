@@ -116,7 +116,10 @@ export function SiteHeader() {
         >
           <Logo variant="logo" decorative className="h-[22px]" />
         </Link>
-        <nav aria-label="Site" className="hidden gap-4 self-stretch lg:flex">
+        <nav
+          aria-label={messages.site_navigation({}, { locale })}
+          className="hidden gap-4 self-stretch lg:flex"
+        >
           {marketingNav(locale).map(link => (
             <NavLink
               key={link.href}

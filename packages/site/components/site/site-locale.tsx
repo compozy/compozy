@@ -20,7 +20,8 @@ export function SiteLanguageSwitch() {
   function choose(value: unknown) {
     if (!isLocale(value) || locale === value) return;
     const { pathname, search, hash } = window.location;
-    window.location.assign(sitePath(pathname + search + hash, value));
+    const target = sitePath(pathname, value);
+    window.location.assign(target === pathname ? sitePath("/", value) : target + search + hash);
   }
   return (
     <DropdownMenu>

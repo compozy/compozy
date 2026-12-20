@@ -148,7 +148,16 @@ describe("public route metadata", () => {
       expect(parsed.pathname).toBe(canonicalPath(parsed.pathname));
     }
 
-    expect(urls).toContain(absoluteUrl("/"));
+    for (const prefix of ["", "/pt-BR"]) {
+      expect(entries).toContainEqual(
+        expect.objectContaining({ url: absoluteUrl(`${prefix}/`), priority: 1 })
+      );
+      for (const file of ["llms.txt", "llms-full.txt"]) {
+        expect(entries).toContainEqual(
+          expect.objectContaining({ url: absoluteUrl(`${prefix}/${file}`), priority: 0.5 })
+        );
+      }
+    }
     expect(urls).toContain(absoluteUrl("/pricing/"));
     expect(urls).toContain(absoluteUrl("/legal/terms/"));
     expect(urls).toContain(absoluteUrl("/legal/privacy/"));

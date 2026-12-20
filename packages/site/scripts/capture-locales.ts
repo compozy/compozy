@@ -92,18 +92,25 @@ async function capture(page: Page, locale: Locale, width: number) {
   await page.locator(`html[lang="${locale}"] main h1`).waitFor();
   await page.getByText("404", { exact: true }).waitFor();
   await save("missing");
+  const target = locales.find(option => option !== locale);
+  if (!target) throw new Error("The language menu requires two locales.");
+  const switcher = page.getByRole("button", {
+    name: locale === "en" ? "Change language" : "Mudar idioma",
+  });
+  const targetOption = page.getByRole("menuitemradio", { name: localeNames[target] });
+  await switcher.click();
+  await targetOption.click();
+  await page.waitForURL(baseURL + sitePath("/", target));
+  await page.locator(`html[lang="${target}"] main`).waitFor();
+
   await visit(page, "/pricing/?view=all#plans", locale);
-  await page
-    .getByRole("button", { name: locale === "en" ? "Change language" : "Mudar idioma" })
-    .click();
+  await switcher.click();
   const selected = page.getByRole("menuitemradio", { name: localeNames[locale] });
   await selected.waitFor();
   if ((await selected.getAttribute("aria-checked")) !== "true")
     throw new Error("The menu selection does not match the page language.");
   await save("menu");
-  const target = locales.find(option => option !== locale);
-  if (!target) throw new Error("The language menu requires two locales.");
-  await page.getByRole("menuitemradio", { name: localeNames[target] }).click();
+  await targetOption.click();
   await page.waitForURL(baseURL + sitePath("/pricing/?view=all#plans", target));
   await page.locator(`html[lang="${target}"] main`).waitFor();
 }

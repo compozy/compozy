@@ -142,6 +142,7 @@ const config = {
   },
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
+    "/*/og/**": ["./lib/og/fonts/*"],
     "/api/search": [
       "../../extensions/spec-cycle/extension.json",
       "../../extensions/spec-cycle/agents/*/AGENT.md",

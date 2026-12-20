@@ -1,5 +1,7 @@
 {
     "site_landing_category": "An operating system for AI agents",
+    "site_landing_og_category": "OPERATING SYSTEM FOR AI AGENTS",
+    "site_landing_og_tagline": "KEEP EVERY AGENT RUNNING",
     "site_landing_headline": "The autonomous control plane for your agents.",
     "site_landing_subhead": "See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you.",
     "site_landing_sessions": "Sessions",
