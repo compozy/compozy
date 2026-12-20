@@ -381,7 +381,7 @@ func TestToolIdentityProjection(t *testing.T) {
 			Raw: json.RawMessage(
 				`{"rawInput":{"description":"Review the diff (high effort)","prompt":"Review the diff"}}`,
 			),
-		}.WithProviderToolName("Agent").WithToolKind("think")
+		}.WithProviderToolMetadata("", "Agent", "pending").WithToolKind("think")
 		result := acp.AgentEvent{
 			Type:       acp.EventTypeToolResult,
 			SessionID:  "session",
@@ -389,7 +389,7 @@ func TestToolIdentityProjection(t *testing.T) {
 			Timestamp:  at.Add(time.Second),
 			ToolCallID: "toolu_agent",
 			Raw:        json.RawMessage(`{"status":"completed","rawOutput":"No issues found."}`),
-		}.WithProviderToolName("Agent").WithTool("Agent", nil, false)
+		}.WithProviderToolMetadata("", "Agent", "completed").WithTool("Agent", nil, false)
 		messages, err := ToUIMessages([]store.SessionEvent{
 			mustUIAgentSessionEvent(t, "call", 1, at, call),
 			mustUIAgentSessionEvent(t, "result", 2, at.Add(time.Second), result),
