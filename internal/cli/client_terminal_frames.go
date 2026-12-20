@@ -46,7 +46,7 @@ func handleTerminalServerFrame(
 	case terminalwire.ServerOpExit:
 		return true, nil
 	case terminalwire.ServerOpError:
-		return false, terminalStreamFrameError(frame.Payload, "stream")
+		return false, terminalStreamFrameError(frame.Payload)
 	}
 	return false, nil
 }

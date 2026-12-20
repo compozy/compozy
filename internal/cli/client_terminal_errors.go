@@ -51,12 +51,12 @@ func parseTerminalAPIError(statusCode int, status string, body []byte) (bool, er
 	return true, &terminalAPIError{statusCode: statusCode, status: status, payload: payload}
 }
 
-func terminalStreamFrameError(payload []byte, operation string) error {
+func terminalStreamFrameError(payload []byte) error {
 	matched, err := parseTerminalAPIError(0, "", payload)
 	if matched {
 		return terminalPermanentError(err)
 	}
 	return terminalPermanentError(wrapCLIError(
-		"cli: decode terminal %s ERROR frame", errInvalidTerminalErrorEnvelope, operation,
+		"cli: decode terminal stream ERROR frame", errInvalidTerminalErrorEnvelope,
 	))
 }

@@ -168,7 +168,7 @@ func TestTerminalErrorEnvelopeShouldPreserveCodeAcrossHTTPStreamAndStructuredOut
 
 	t.Run("Should parse the WebSocket ERROR frame", func(t *testing.T) {
 		t.Parallel()
-		err := terminalStreamFrameError(body, "stream")
+		err := terminalStreamFrameError(body)
 		terminalErr, ok := errors.AsType[*terminalAPIError](err)
 		if !ok || terminalErr.payload.Error.Code != "terminal_limit" {
 			t.Fatalf("terminalStreamFrameError() = %#v, want terminal_limit", err)
@@ -199,7 +199,7 @@ func TestTerminalErrorEnvelopeShouldPreserveCodeAcrossHTTPStreamAndStructuredOut
 		{
 			name: "Should preserve an unknown WebSocket transport code",
 			parse: func() error {
-				return terminalStreamFrameError(unknownBody, "stream")
+				return terminalStreamFrameError(unknownBody)
 			},
 		},
 	} {
@@ -933,7 +933,7 @@ func TestTerminalResponseLanguage(t *testing.T) {
 
 	t.Run("Should retain invalid envelope identity and the frame type", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		err := terminalStreamFrameError([]byte("{}"), "stream")
+		err := terminalStreamFrameError([]byte("{}"))
 		assertErrorContains(t, err, "decode terminal stream ERROR frame: terminal error envelope is invalid")
 		got, ok := renderHumanExecutionError(err)
 		if !ok || !errors.Is(err, errInvalidTerminalErrorEnvelope) || terminalReconnectableError(err) ||

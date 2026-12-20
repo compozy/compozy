@@ -5258,7 +5258,7 @@
     "terminal recording response contains an incomplete identity": "os dados de identificação da gravação do terminal estão incompletos",
     "terminal recording response contains unsupported state %q": "a resposta de gravação do terminal contém um estado incompatível: %q",
     "terminal recording response contains a negative byte count": "a quantidade de bytes na resposta de gravação do terminal é negativa",
-    "cli: decode terminal %s ERROR frame": "cli: falha ao decodificar o frame ERROR do terminal (%s)",
+    "cli: decode terminal stream ERROR frame": "cli: falha ao decodificar o frame ERROR do terminal (stream)",
     "terminal: unknown input resolution outcome %q": "terminal: resultado desconhecido da solicitação de entrada: %q",
     "decode terminal resolved input outcome": "falha ao decodificar o resultado da solicitação de entrada do terminal",
     "cli: read terminal response": "cli: falha ao ler a resposta do terminal",
