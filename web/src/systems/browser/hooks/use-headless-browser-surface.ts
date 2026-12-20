@@ -159,6 +159,7 @@ export function useHeadlessBrowserSurface({
   const stream = useBrowserTabStream({
     scope,
     tabId,
+    enabled: paused || !!display,
     readOnly,
     onEvent,
     onTabMissing: refresh,

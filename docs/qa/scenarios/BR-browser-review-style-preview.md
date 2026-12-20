@@ -41,5 +41,18 @@ Integrated Browser · S7 · US-013 · E2E-013
 21. On a 2× display, open a native page at 100% zoom. Set Freeform to 800 × 600.
 22. Request an agent snapshot with an image. Save a screenshot of the same page.
 23. Check that the snapshot measures 800 × 600 pixels and the saved screenshot measures 1600 × 1200 pixels.
+24. On a 2× display, open two streamed tabs in the same profile. Use Fill at 100% zoom.
+25. Before you interact with either page, compare each page's `innerWidth` and `innerHeight` with its reported viewport.
+26. Check that both pages report `devicePixelRatio === 2`. Check that the first frame in each tab shows sharp text.
+27. Resize a free tab in Fill mode. Check that the viewport follows the panel and the tab stays free.
+28. Give an agent control. Record the CSS viewport size. Resize the panel twice.
+29. Check that the page keeps its CSS size and 2× density. Check that the frame stays sharp and centered.
+30. Request an agent snapshot. Check that its dimensions match the recorded CSS size.
+31. End the agent turn. Check that Fill applies the last panel size once and the tab stays free.
+32. Repeat steps 28 to 31 with an explicit release, then with a session stop.
+33. Take control during another agent turn. Resize the panel. Release control. Check that Fill follows the panel at 2×.
+34. Save an operator screenshot. Check that its dimensions are twice the viewport width and height.
+35. Open a separate agent tab without a viewer. Check that its page density is 1×.
+36. Attach only a read-only viewer on a 2× display. Check that the page density and CSS size stay unchanged.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.

@@ -94,7 +94,7 @@ function BrowserTabContent({ app, tab, view, page }: ContentProps) {
           readOnly={view.locked || view.resize.isPending}
           viewport={tab.viewport}
           onResize={view.resize.mutate}
-          autoFill={view.driving}
+          driving={view.driving}
           onClose={() => view.setDevice(false)}
         >
           <BrowserPageSurface app={app} tab={tab} view={view} page={page} />

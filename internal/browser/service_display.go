@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -146,6 +147,9 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 			return err
 		}
 	}
+	state := &t.media.viewport
+	state.metricsMu.Lock()
+	defer state.metricsMu.Unlock()
 	if info.Runtime == RuntimeDesktop {
 		if v.Mode == viewportFill {
 			return t.driver.Call(ctx, "", epoch, "Emulation.clearDeviceMetricsOverride", nil, nil)
@@ -277,7 +281,8 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 			}
 		}
 		if info.Runtime != RuntimeDesktop {
-			if err := t.fitDisplay(work, info, previous, next); err != nil {
+			resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
+			if err := t.fitDisplay(work, info, s.viewer, resized); err != nil {
 				s.viewer.display = previous
 				if updateTheme {
 					rollback, stop := context.WithTimeout(ctx, time.Second)
@@ -286,21 +291,51 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 				}
 				return err
 			}
+			if resized && next.DPR > 0 {
+				state.lastViewer = s.viewer.actor.OwnerKey()
+			}
 		}
 	}
 	return nil
 }
 
-// The caller holds the viewport lock. A free page can fit the first operator
-// without changing the owner. A density change alone never changes layout.
-func (t *liveTab) fitDisplay(ctx context.Context, info TabSnapshot, previous, next displayRequest) error {
+// A viewer can report a new box during an agent turn. Apply it once the
+// agent releases control, even if the viewer sends no further display event.
+func (t *liveTab) resumeFill(epoch uint64) {
+	state := &t.media.viewport
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	info := t.snapshot()
+	if info.Control.Epoch != epoch || info.Runtime == RuntimeDesktop || info.Viewport.Mode != viewportFill {
+		return
+	}
+	owner := info.Control.Owner
+	if owner == Unclaimed {
+		owner = state.lastViewer
+	}
+	for _, viewer := range t.hub.Viewers() {
+		if viewer.mode != AttachOperate || viewer.actor.OwnerKey() != owner || viewer.display.DPR == 0 {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(t.media.life, 5*time.Second)
+		defer cancel()
+		if err := t.fitDisplay(ctx, info, viewer, true); err != nil && t.media.life.Err() == nil {
+			slog.Warn("Cannot resize the browser page after a control change.", fieldTabID, t.id, "error", err)
+		}
+		return
+	}
+}
+
+// The caller holds the viewport lock. Density follows the viewers, but an
+// agent's CSS coordinates must stay stable between its snapshot and action.
+func (t *liveTab) fitDisplay(ctx context.Context, info TabSnapshot, viewer *Viewer, resized bool) error {
 	state := &t.media.viewport
 	current := info.pageViewport()
 	v, box := current, state.box
-	free := info.Control.Owner == Unclaimed && !info.Control.Annotating && !info.Control.DevTools &&
-		!info.Control.Draining
-	resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
-	if free && v.Mode == viewportFill && resized && next.CSSWidth >= 100 && next.CSSHeight >= 100 {
+	next := viewer.display
+	canFit := info.Control.Owner == Unclaimed || info.Control.Owner == viewer.actor.OwnerKey()
+	frozen := info.Control.Annotating || info.Control.DevTools || info.Control.Draining
+	if canFit && !frozen && v.Mode == viewportFill && resized && next.CSSWidth >= 100 && next.CSSHeight >= 100 {
 		box = Viewport{
 			Mode:   viewportFill,
 			Width:  min(4096, int(math.Round(next.CSSWidth))),

@@ -21,7 +21,7 @@ export interface BrowserDeviceToolbarProps {
   open?: boolean;
   children?: ReactNode;
   zoom?: number;
-  autoFill?: boolean;
+  driving?: boolean;
 }
 type Dimensions = ReturnType<typeof useDimensions>;
 
@@ -31,12 +31,13 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
   const { size, invalid } = dimensions;
   const [measure, box] = useMeasure<HTMLDivElement>();
   const { width, height } = invalid ? viewport : size;
-  const { autoFill, onResize } = props;
+  const { driving, onResize } = props;
   const [attempt, setAttempt] = useState(0);
   const lastFill = useRef<string | undefined>(undefined);
   useEffect(() => {
+    // The stream handles Fill on a free page. A resize action would claim it.
     if (
-      !autoFill ||
+      !driving ||
       readOnly ||
       open ||
       viewport.mode !== "fill" ||
@@ -74,7 +75,7 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
   }, [
     attempt,
     zoom,
-    autoFill,
+    driving,
     readOnly,
     open,
     viewport.mode,

@@ -127,11 +127,29 @@ describe("BrowserWireClient", () => {
     wake.events.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(0);
     const resumed = TestSocket.sockets[1];
+    expect(resumed?.url).toContain("&paused=true");
     resumed?.onopen?.();
+    expect(resumed?.messages).toEqual([cap]);
     resumed?.receive(features);
-    expect(resumed?.messages).toEqual([cap, request]);
+    resumed?.receive(features);
+    expect(resumed?.messages).toEqual([cap, request, { type: "resume" }]);
     client.setDisplay({ ...display, theme: "light" });
     expect(resumed?.messages.at(-2)).toEqual({ ...request, theme: "light" });
+  });
+  it("keeps a measured pane paused until the first control, even after a visibility change", async () => {
+    const wake = wakeSources();
+    const { socket } = await connect({ wake });
+    client.setDisplay({ cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 });
+    socket?.close();
+    wake.events.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    const next = TestSocket.sockets[1];
+    next?.onopen?.();
+    client.pause(true);
+    client.pause(false);
+    expect(next?.messages).toEqual([{ type: "frame_cap", max_width: 640 }, { type: "pause" }]);
+    next?.receive(JSON.stringify({ type: "control" }));
+    expect(next?.messages.at(-1)).toEqual({ type: "resume" });
   });
   it("restores input on the same socket after a rejected height-only display change", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();

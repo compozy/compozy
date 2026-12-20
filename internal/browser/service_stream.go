@@ -61,6 +61,9 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 		return nil, errors.Join(err, viewer.Disconnect(ctx))
 	}
 	if viewer.mode == AttachOperate {
+		t.control.mu.Lock()
+		t.control.onTransfer = t.resumeFill
+		t.control.mu.Unlock()
 		s.startCursor(ctx)
 	}
 	return s, nil

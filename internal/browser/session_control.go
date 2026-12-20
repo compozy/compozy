@@ -31,6 +31,7 @@ type SessionControl struct {
 	idle       *time.Timer
 	invalid    bool
 	generation uint64
+	onTransfer func(uint64)
 }
 
 type mutation struct {
@@ -232,8 +233,8 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	defer cancel()
 	err := driver.FenceTakeover(drain, epoch)
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.state.Epoch != epoch {
+		c.mu.Unlock()
 		return controlLost()
 	}
 	if err == nil {
@@ -241,9 +242,15 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	}
 	if err != nil {
 		c.invalid = true
+		c.mu.Unlock()
 		return &Error{Code: ErrorCodeControlLost, Message: "The browser driver failed to release control.", Err: err}
 	}
 	c.state.Draining = false
+	notify := c.onTransfer
+	c.mu.Unlock()
+	if notify != nil {
+		notify(epoch)
+	}
 	return nil
 }
 
