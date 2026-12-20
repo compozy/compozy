@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
@@ -38,7 +38,7 @@ import {
 } from "./sessions-board-frame";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 
-function laneName(lane: SessionsBoardLane, locale: Locale = getLocale()): string {
+function laneName(lane: SessionsBoardLane, locale: Locale): string {
   return lane.group.badge?.name ?? lane.group.owner?.name ?? m.session_board_group({}, { locale });
 }
 
@@ -65,19 +65,24 @@ function swimlaneReadConfig(lane: SessionsBoardLane, open: boolean) {
   };
 }
 
-function resolveSwimlaneColumns({
-  labelRead,
-  labelGateAllowsRead,
-  multiLaneColumns,
-  singleColumns,
-}: {
-  labelRead: SessionsBoardLane["labelRead"];
-  labelGateAllowsRead: boolean;
-  multiLaneColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
-  singleColumns: ReturnType<typeof useSessionsBoardColumns>;
-}) {
+function resolveSwimlaneColumns(
+  {
+    labelRead,
+    labelGateAllowsRead,
+    multiLaneColumns,
+    singleColumns,
+  }: {
+    labelRead: SessionsBoardLane["labelRead"];
+    labelGateAllowsRead: boolean;
+    multiLaneColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
+    singleColumns: ReturnType<typeof useSessionsBoardColumns>;
+  },
+  locale: Locale
+) {
   if (!labelRead) return singleColumns;
-  return labelGateAllowsRead ? (multiLaneColumns ?? []) : gatedBoardColumns(labelRead.gate, []);
+  return labelGateAllowsRead
+    ? (multiLaneColumns ?? [])
+    : gatedBoardColumns(labelRead.gate, [], locale);
 }
 
 function computeSwimlaneShownIds({
@@ -130,12 +135,15 @@ export function SessionsBoardSwimlane({
     config.singleOffline
   );
   const multiLane = useTogetherBoardColumns(config.togetherArgs);
-  const columns = resolveSwimlaneColumns({
-    labelRead: config.labelRead,
-    labelGateAllowsRead: config.labelGateAllowsRead,
-    multiLaneColumns: multiLane.columns,
-    singleColumns,
-  });
+  const columns = resolveSwimlaneColumns(
+    {
+      labelRead: config.labelRead,
+      labelGateAllowsRead: config.labelGateAllowsRead,
+      multiLaneColumns: multiLane.columns,
+      singleColumns,
+    },
+    locale
+  );
   const name = laneName(lane, locale);
   const testId = `sessions-board-lane-${lane.group.key}`;
   // The lane's select-all covers the cards its columns show; a folded column shows none.

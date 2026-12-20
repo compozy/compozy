@@ -185,7 +185,7 @@ export function sessionChildrenChoice(
   };
 }
 
-export function childSessionCountLabel(count: number, locale: Locale = getLocale()): string {
+export function childSessionCountLabel(count: number, locale: Locale): string {
   return m.session_list_count_child_unit(
     {
       count,
@@ -210,11 +210,7 @@ export function sessionBatchCoverage(
 }
 
 /** COPY.md: the include-children confirmation when nothing else needs an answer. */
-export function sessionArchiveChildrenCopy(
-  sessions: number,
-  children: number,
-  locale: Locale = getLocale()
-) {
+export function sessionArchiveChildrenCopy(sessions: number, children: number, locale: Locale) {
   const label = childSessionCountLabel(children, locale);
   return sessions === 1
     ? {

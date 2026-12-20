@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 
@@ -6,7 +6,7 @@ import { subagentDisplay } from "./subagent-format";
 import type { SubagentView } from "./types";
 
 /** Ranked from the rows' own display, so a resumed child reads as working in both. */
-function barSegment(subagent: SubagentView, locale: Locale = getLocale()) {
+function barSegment(subagent: SubagentView, locale: Locale) {
   const { glyph, settled, tone } = subagentDisplay(subagent, undefined, locale);
   if (tone === "destructive") return { rank: 2, tone: "bg-destructive" };
   if (glyph === "stopped") return { rank: 1, tone: "bg-fg/30" };

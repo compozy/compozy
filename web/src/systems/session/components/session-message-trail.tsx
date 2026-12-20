@@ -166,7 +166,7 @@ function SessionTrailTick({
 
   const at = Date.parse(entry.at);
   const source = trailMessageSource(entry, locale);
-  const time = Number.isFinite(at) ? formatMessageTimestamp(at) : "";
+  const time = Number.isFinite(at) ? formatMessageTimestamp(at, locale) : "";
   const resolvedWidth = state === "anchor" ? Math.max(width, TRAIL_TICK_WIDTH_ANCHOR_PX) : width;
   return (
     <Tooltip>

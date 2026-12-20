@@ -340,10 +340,7 @@ export function toThreadMessageLikes(
   });
 }
 
-function toReadonlyThreadMessage(
-  message: SessionMessage,
-  locale: Locale = getLocale()
-): ThreadMessage {
+function toReadonlyThreadMessage(message: SessionMessage, locale: Locale): ThreadMessage {
   const cached = threadMessageBySource.get(message);
   if (cached) return cached;
 

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useRef } from "react";
@@ -39,7 +39,7 @@ function admissionKey(command: AgentCommandMessage): string {
   return `${command.name}\u0000${command.args}`;
 }
 
-function mismatchMessage(addressed: string, actual: string, locale: Locale = getLocale()): string {
+function mismatchMessage(addressed: string, actual: string, locale: Locale): string {
   return m.session_actions_command_agent_mismatch_addressed_is_not_this_sessions(
     {
       addressed,
@@ -49,17 +49,17 @@ function mismatchMessage(addressed: string, actual: string, locale: Locale = get
   );
 }
 
-function receiptMessage(advertised: boolean, locale: Locale = getLocale()): string {
+function receiptMessage(advertised: boolean, locale: Locale): string {
   return advertised
     ? m.session_actions_command_accepted({}, { locale })
     : m.session_actions_sent_not_advertised({}, { locale });
 }
 
-function attachmentsRefusedMessage(locale: Locale = getLocale()): string {
+function attachmentsRefusedMessage(locale: Locale): string {
   return m.session_actions_agent_commands_cant_include_files_send_the_command({}, { locale });
 }
 
-function describeFailure(error: unknown, locale: Locale = getLocale()): string {
+function describeFailure(error: unknown, locale: Locale): string {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
   return m.session_actions_the_agent_command_was_refused({}, { locale });
 }

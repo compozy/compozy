@@ -8,7 +8,7 @@
 // errors) never fold. This is a pure view over the `SessionRow` list produced by
 // the base derivation.
 
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { formatDuration } from "@compozy/ui";
 
@@ -38,7 +38,7 @@ export function foldSettledTurns(
   rows: readonly SessionRow[],
   options: DeriveSessionRowsOptions,
   recordedTimes: ReadonlyMap<string, readonly number[]> = new Map(),
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionRow[] {
   const folded: SessionRow[] = [];
   // A live child can sit beyond a row from another turn. Its spawning turn's
@@ -112,7 +112,7 @@ function foldTurnGroup(
   group: SessionRow[],
   options: DeriveSessionRowsOptions,
   recordedTimes: readonly number[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionRow[] {
   if (group.length === 0) {
     return group;
@@ -151,7 +151,7 @@ function foldTurnGroup(
     group,
     endedAtMs == null ? recordedTimes : [...recordedTimes, endedAtMs]
   );
-  const counts = summarizeToolGroup(collectTurnToolParts(rowsInsideFold))?.label ?? null;
+  const counts = summarizeToolGroup(collectTurnToolParts(rowsInsideFold), locale)?.label ?? null;
   const foldRow: SessionTurnFoldRow = {
     kind: "turn-fold",
     id: `turn-fold:${turnId}`,
@@ -237,7 +237,7 @@ function foldLabel(
   cause: SessionTurnFoldCause,
   durationMs: number | null,
   counts: string | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const duration = durationMs != null ? formatDuration(Math.max(1_000, durationMs)) : null;
   switch (cause) {

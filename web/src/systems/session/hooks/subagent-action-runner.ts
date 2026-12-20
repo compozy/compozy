@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -119,7 +119,7 @@ export function runSubagentBatch(
     /** A delete's confirmed process answer. */
     processes?: SessionProcessPolicy;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): Promise<SessionBatchResult[]> {
   const byKey = new Map(entries.map(entry => [entry.key, entry]));
   return runSessionBatch({
@@ -166,18 +166,18 @@ function past(verb: SubagentVerb, count: number) {
   };
   return labels[verb]();
 }
-export const subagentCount = (count: number, locale: Locale = getLocale()) =>
+export const subagentCount = (count: number, locale: Locale) =>
   `${count} ${count === 1 ? m.session_actions_subagent({}, { locale }) : m.session_actions_subagents({}, { locale })}`;
 
 /** "2 skipped: 1 still running, 1 not archived." */
 export function subagentSkipNote(
   skipped: ReadonlyMap<string, number>,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | undefined {
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => `${count} ${reason}`).join(", ");
-  const next = skipped.has(getSubagentParentArchivedSkip())
+  const next = skipped.has(getSubagentParentArchivedSkip({}, { locale }))
     ? m.session_actions_unarchive_the_parent_session_first({}, { locale })
     : "";
   return m.session_actions_total_skipped_reasons_next({ total, reasons, next }, { locale });
@@ -189,7 +189,7 @@ export function reportSubagentBatch(
   results: readonly SessionBatchResult[],
   entries: readonly SubagentSelectionEntry[],
   skipped: ReadonlyMap<string, number> = new Map(),
-  locale: Locale = getLocale()
+  locale: Locale
 ): void {
   const done = results.filter(result => result.status === "done").length;
   const failures = results.filter(result => result.status === "failed");

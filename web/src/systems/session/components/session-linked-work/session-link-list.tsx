@@ -13,7 +13,7 @@ import {
 } from "@compozy/ui";
 
 import {
-  LINK_GROUP_LABEL,
+  linkGroupLabels,
   LIST_FOLD_DONE_MIN,
   LIST_GROUPS_MIN,
   groupLinks,
@@ -73,7 +73,7 @@ function DoneGroup({ group, list }: { group: LinkGroup; list: SessionLinkListPro
           </CollapsibleTrigger>
         }
         count={group.items.length}
-        label={LINK_GROUP_LABEL.done}
+        label={linkGroupLabels(locale).done}
       />
       <CollapsibleContent>
         <ListGroup.Items className="gap-0.5">
@@ -122,7 +122,7 @@ export function SessionLinkList(list: SessionLinkListProps) {
         headerProps={GROUP_HEADER}
         itemsProps={{ className: "gap-0.5" }}
         key={group.id}
-        label={LINK_GROUP_LABEL[group.id]}
+        label={linkGroupLabels(locale)[group.id]}
       >
         <GroupRows group={group} list={list} />
       </ListGroup>

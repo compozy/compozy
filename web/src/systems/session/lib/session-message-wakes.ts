@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import {
   sessionMessageMetadata,
@@ -14,11 +14,7 @@ export interface SessionChildWake {
   outcome: string;
 }
 
-function childOutcome(
-  kind: string,
-  reason: string | undefined,
-  locale: Locale = getLocale()
-): string | null {
+function childOutcome(kind: string, reason: string | undefined, locale: Locale): string | null {
   if (kind === "session_ended_early") return m.transcript_status_stopped_early({}, { locale });
   // Explicit notify_creator wakes predate the kind discriminator.
   if (kind !== "" && kind !== "session_child" && kind !== "session_child_settled") return null;
@@ -37,7 +33,7 @@ function childOutcome(
 }
 
 /** One visibility decision for thread routing, empty state and consecutive sender grouping. */
-export function sessionMessageWake(metadata: unknown, locale: Locale = getLocale()) {
+export function sessionMessageWake(metadata: unknown, locale: Locale) {
   const synthetic = sessionMessageMetadata(metadata)?.synthetic;
   if (!isRecord(synthetic)) return null;
   const reply = sessionReplyMeta(metadata);

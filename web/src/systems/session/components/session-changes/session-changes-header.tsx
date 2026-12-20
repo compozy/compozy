@@ -103,8 +103,10 @@ function ChangeTotals({ totals }: { totals: SessionChangesSummary["totals"] }) {
       className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums"
       data-testid="changes-totals"
     >
-      <span className="text-success">+{formatChangeCount(totals.additions, partial)}</span>
-      <span className="text-destructive">−{formatChangeCount(totals.deletions, partial)}</span>
+      <span className="text-success">+{formatChangeCount(totals.additions, partial, locale)}</span>
+      <span className="text-destructive">
+        −{formatChangeCount(totals.deletions, partial, locale)}
+      </span>
     </span>
   );
   if (!partial) return counts;

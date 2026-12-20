@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
@@ -31,7 +31,7 @@ export type SessionReleaseCheckoutDialogState =
  * `409 move_checkout_in_use`: another session works in the worktree. The refusal does not name
  * that session, so the dialog says "Another session".
  */
-function inUseBy(error: unknown, locale: Locale = getLocale()): string | null {
+function inUseBy(error: unknown, locale: Locale): string | null {
   return error instanceof SessionMoveApiError && error.code === "move_checkout_in_use"
     ? m.session_actions_another_session_2({}, { locale })
     : null;
@@ -80,7 +80,7 @@ export function useSessionReleaseCheckout(input: {
   return {
     state,
     preview: shown,
-    sizeLabel: shown ? sessionMoveSizeLabel(shown.bytes) : "",
+    sizeLabel: shown ? sessionMoveSizeLabel(shown.bytes, locale) : "",
     inUseBy: user,
     error: error instanceof Error ? error.message : null,
     pending: release.isPending,

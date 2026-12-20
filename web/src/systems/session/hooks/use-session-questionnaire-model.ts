@@ -141,7 +141,7 @@ export function useSessionQuestionnaireModel({
     submitting,
     submittingKind,
     errorMessage,
-    deadlineHint: formatClarifyDeadline(questionnaire.deadline),
+    deadlineHint: formatClarifyDeadline(questionnaire.deadline, locale),
     confirming: draft.confirming,
     canOpenPanel: onOpenPanel !== null,
     goTo,

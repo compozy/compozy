@@ -47,7 +47,7 @@ export function GraphTable({
                   aria-description={m.panels_to_value_count_detail1(
                     {
                       value: panelGraphNodeTitle(nodes, link.to),
-                      detail1: formatGraphWeight(link.weight),
+                      detail1: formatGraphWeight(link.weight, locale),
                     },
                     { locale }
                   )}
@@ -65,7 +65,7 @@ export function GraphTable({
                 </span>
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {formatGraphWeight(link.weight)}
+                {formatGraphWeight(link.weight, locale)}
                 <span aria-hidden="true" className="mt-1 block h-0.5 rounded-pill bg-surface-2">
                   <span
                     className="ml-auto block h-full rounded-pill bg-brand-strong/85"

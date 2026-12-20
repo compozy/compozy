@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 import type { ToolCallStatus } from "@compozy/ui";
 
@@ -186,7 +186,7 @@ export interface SessionTerminalOutcome {
 export function sessionTerminalOutcome(
   run: { stillRunning: boolean; exit: TerminalExit | null },
   toolFailed = false,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionTerminalOutcome {
   const exit = run.exit;
   if (!exit) return { status: "running", mark: null };

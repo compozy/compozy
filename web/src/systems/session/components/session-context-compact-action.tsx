@@ -83,7 +83,7 @@ function SessionContextCompactControl({
   return (
     <SessionContextCompactView
       disabled={!canCompactNow(session)}
-      error={error ? describeCompactionFailure(error) : null}
+      error={error ? describeCompactionFailure(error, locale) : null}
       label={m.session_inspector_compact_now({}, { locale })}
       onCompact={() => mutate()}
       pending={isPending}

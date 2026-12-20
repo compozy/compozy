@@ -58,7 +58,7 @@ function SessionLabelPickerBody({
   targets,
   skippedCount = 0,
   computerId = LOCAL_COMPUTER_ID,
-  computerName = m.session_labels_this_computer(),
+  computerName: providedComputerName,
   profileName,
   anchorElement,
   fallbackAnchorElement,
@@ -69,6 +69,7 @@ function SessionLabelPickerBody({
   onApplied,
 }: SessionLabelPickerProps) {
   const locale = useLocale();
+  const computerName = providedComputerName ?? m.session_labels_this_computer({}, { locale });
 
   const picker = useSessionLabelPicker({
     targets,
@@ -115,7 +116,7 @@ function SessionLabelPickerBody({
             <strong className="truncate font-medium">
               {picker.bulk
                 ? m.session_labels_length_top_level_sessions({ length: targets.length }, { locale })
-                : getSessionDisplayTitle(picker.first)}
+                : getSessionDisplayTitle(picker.first, undefined, locale)}
             </strong>
             {picker.bulk ? (
               <HelpTip

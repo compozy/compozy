@@ -136,15 +136,17 @@ export function SessionMessageChip({
 
 /** Keep the whole timestamp at the inline end of its row. */
 export function SessionMessageTime({ timestampMs }: { timestampMs: number | null }) {
+  const locale = useLocale();
+
   if (timestampMs === null) return null;
   return (
     <time
       dateTime={new Date(timestampMs).toISOString()}
-      title={formatMessageTimestampFull(timestampMs)}
+      title={formatMessageTimestampFull(timestampMs, locale)}
       className="ms-auto shrink-0 ps-2 font-mono text-transcript-caption whitespace-nowrap text-subtle tabular-nums"
       data-testid="session-message-time"
     >
-      <bdi>{formatMessageTimestamp(timestampMs)}</bdi>
+      <bdi>{formatMessageTimestamp(timestampMs, locale)}</bdi>
     </time>
   );
 }

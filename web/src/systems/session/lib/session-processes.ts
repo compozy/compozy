@@ -31,12 +31,12 @@ export function sessionsRunningProcesses(sessions: readonly SessionProcessSummar
   return sessions.reduce((total, session) => total + sessionRunningProcesses(session), 0);
 }
 
-export function processCountLabel(count: number, locale: Locale = getLocale()): string {
+export function processCountLabel(count: number, locale: Locale): string {
   return `${count} ${count === 1 ? m.session_management_process({}, { locale }) : m.session_management_processes({}, { locale })}`;
 }
 
 /** Composer trigger aria: "Processes, {N} running". */
-export function processControlLabel(count: number, locale: Locale = getLocale()): string {
+export function processControlLabel(count: number, locale: Locale): string {
   return m.session_management_processes_count_running({ count }, { locale });
 }
 
@@ -52,7 +52,7 @@ const KIND_LABELS = (locale: Locale): Record<SessionProcessKind, string> => ({
   },
 });
 
-export function processKindLabel(kind: SessionProcessKind, locale: Locale = getLocale()): string {
+export function processKindLabel(kind: SessionProcessKind, locale: Locale): string {
   return KIND_LABELS(locale)[kind] ?? kind;
 }
 
@@ -195,7 +195,7 @@ export function buildProcessTrees(
   );
 }
 
-export function processHelperCountLabel(count: number, locale: Locale = getLocale()): string {
+export function processHelperCountLabel(count: number, locale: Locale): string {
   return `+${count} ${count === 1 ? m.session_management_helper({}, { locale }) : m.session_management_helpers({}, { locale })}`;
 }
 
@@ -208,7 +208,7 @@ function processProgramName(process: Pick<SessionProcessPayload, "argv0" | "comm
 /** A tree's helpers folded by program: eight Chrome helpers read as three lines. */
 export function processHelperGroups(
   helpers: readonly SessionProcessPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): { program: string; count: number; title: string }[] {
   const groups = new Map<string, { program: string; count: number; title: string }>();
   for (const helper of helpers) {
@@ -247,20 +247,22 @@ export interface ProcessStopReport {
   description?: string;
 }
 
-const OUTCOME_COPY: Record<Exclude<SessionProcessResult["outcome"], "terminated">, string> = {
+const OUTCOME_COPY = (
+  locale: Locale
+): Record<Exclude<SessionProcessResult["outcome"], "terminated">, string> => ({
   get already_exited() {
-    return m.session_management_it_had_already_exited();
+    return m.session_management_it_had_already_exited({}, { locale });
   },
   get identity_mismatch() {
-    return m.session_management_it_changed_since_the_list_was_read_refresh();
+    return m.session_management_it_changed_since_the_list_was_read_refresh({}, { locale });
   },
   get unproven() {
-    return m.session_management_stop_was_sent_but_its_exit_couldnt_be();
+    return m.session_management_stop_was_sent_but_its_exit_couldnt_be({}, { locale });
   },
   get failed() {
-    return m.session_management_couldnt_stop_it();
+    return m.session_management_couldnt_stop_it({}, { locale });
   },
-};
+});
 
 /**
  * One toast for a stop: "2 processes stopped", or the partial outcome with each
@@ -300,7 +302,7 @@ export function processStopReport(
       const reason =
         result.outcome === "failed" && result.error
           ? result.error
-          : OUTCOME_COPY[result.outcome as keyof typeof OUTCOME_COPY];
+          : OUTCOME_COPY(locale)[result.outcome as keyof ReturnType<typeof OUTCOME_COPY>];
       return `${commandFor(result)}: ${reason}`;
     })
     .join(" · ");

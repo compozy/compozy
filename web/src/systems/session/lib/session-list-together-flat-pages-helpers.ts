@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { UseQueryResult } from "@tanstack/react-query";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
@@ -171,7 +171,7 @@ export function evaluateTogetherFlatActiveFailed(
     offlineDeniedSpecs: ReadonlySet<string>;
     unlabeledDenialStore: UnlabeledCatalogDenialStore | null;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): Record<string, TogetherLabelSpecFailure> {
   const {
     scope,
@@ -281,7 +281,7 @@ export function mergeTogetherFlatSelection(
     querySpecs: readonly TogetherFlatSourceSpec[];
     sort: SessionListSort;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const {
     hasLabelConstraints,

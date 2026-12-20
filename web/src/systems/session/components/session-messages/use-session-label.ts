@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -84,7 +84,8 @@ export function useSessionLabel({
     { data: detail.data, error: labelRead.error, isError: labelRead.isError },
     sessionId,
     titleAtSend || null,
-    agentLabelOf
+    agentLabelOf,
+    locale
   );
   return {
     sessionId,
@@ -142,11 +143,12 @@ function sessionLabelTitle(
   detail: SessionDetailRead,
   sessionId: string,
   recorded: string | null,
-  agentLabelOf: SessionAgentLabelOf
+  agentLabelOf: SessionAgentLabelOf,
+  locale: Locale
 ): { title: string | null; pending: boolean } {
   if (detail.error instanceof SessionNotFoundError) return { title: null, pending: false };
   if (detail.data)
-    return { title: getSessionDisplayTitle(detail.data, agentLabelOf), pending: false };
+    return { title: getSessionDisplayTitle(detail.data, agentLabelOf, locale), pending: false };
   if (detail.isError) return { title: recorded ?? sessionId, pending: false };
   return { title: recorded, pending: recorded === null };
 }
@@ -161,7 +163,7 @@ function sessionLabelWorkspaceName(
   crossWorkspace: boolean,
   user: boolean,
   name: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (!crossWorkspace) return null;
   return user ? m.transcript_messages_user({}, { locale }) : (name ?? null);

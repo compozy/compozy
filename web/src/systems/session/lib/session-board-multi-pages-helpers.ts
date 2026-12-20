@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -76,7 +76,7 @@ export function assembleMultiBoardShelfResult(
     labelView?: SessionLabelViewState;
     labelSources?: LabelSourcesLookup;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionsBoardShelf {
   const {
     sources,
@@ -302,7 +302,7 @@ export function retryTogetherBoardLabelSpec(
     query: MultiQuerySlotResult;
     setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { gateStore, bucketKey, computerId, filters, capturedResetKey, query, setPagingState } =
     input;

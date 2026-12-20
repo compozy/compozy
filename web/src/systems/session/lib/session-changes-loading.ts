@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionChangePatch, SessionChangeTarget } from "../adapters/session-changes-api";
 import { flattenTranscriptEntries, type SessionTranscriptData } from "./session-transcript-query";
@@ -48,7 +48,7 @@ interface PendingPatch {
  */
 export function createPatchBatcher(
   fetchBatch: (targets: SessionChangeTarget[]) => Promise<readonly SessionChangePatch[]>,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   let pending: PendingPatch[] = [];
   let scheduled = false;

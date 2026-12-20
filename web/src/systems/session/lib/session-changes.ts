@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { DiffViewerChangeType, DiffViewerItem, FileTreeDecorations } from "@compozy/ui";
 
@@ -170,11 +170,7 @@ export function changesHeadLabel(head: SessionChangesSummary["head"]): string {
 }
 
 /** The "No changes" sentence for the active scope (US-007.EC-1). */
-export function noChangesText(
-  scope: SessionChangesScope,
-  base: string,
-  locale: Locale = getLocale()
-): string {
+export function noChangesText(scope: SessionChangesScope, base: string, locale: Locale): string {
   return scope === "uncommitted" || !base
     ? m.session_status_no_uncommitted_changes({}, { locale })
     : m.session_status_no_changes_against_base({ base }, { locale });
@@ -186,6 +182,6 @@ const NUMBER = {
 };
 
 /** `+1,204` — a lower bound adds a trailing `+` (US-009.EC-1). */
-export function formatChangeCount(value: number, partial = false): string {
-  return `${NUMBER[getLocale()].format(value)}${partial ? "+" : ""}`;
+export function formatChangeCount(value: number, partial = false, locale: Locale): string {
+  return `${NUMBER[locale].format(value)}${partial ? "+" : ""}`;
 }

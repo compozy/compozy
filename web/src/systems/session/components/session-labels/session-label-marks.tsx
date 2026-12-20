@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_labels";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -42,7 +42,7 @@ export interface SessionLabelMarksProps {
 function formatAssignedLabelNames(
   ordered: readonly SessionLabelPayload[],
   groups: readonly SessionLabelGroupPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const groupNames = new Map(groups.map(group => [group.id, group.name]));
   return ordered.map(label =>

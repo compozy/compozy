@@ -225,11 +225,7 @@ export function getToolLabel(
  * The settled label of a call: its past tense, or its family's "Tried to …"
  * when the call failed and the family names the attempt.
  */
-export function getToolSettledLabel(
-  toolName: string,
-  failed: boolean,
-  locale: Locale = getLocale()
-): string {
+export function getToolSettledLabel(toolName: string, failed: boolean, locale: Locale): string {
   const tried = failed ? TOOL_LABELS[toolName]?.tried?.() : undefined;
   return tried ?? getToolLabel(toolName, "past", locale);
 }
@@ -240,7 +236,7 @@ const RAW_TOOL_ID = /^[\w.:-]+$/u;
  * The verb phrase for an approval ask ("Allow the agent to {phrase}?"), or null
  * when the runtime already sent a readable title that should lead as is.
  */
-export function toolAskPhrase(toolName: string, locale: Locale = getLocale()): string | null {
+export function toolAskPhrase(toolName: string, locale: Locale): string | null {
   const resolved = resolveRegisteredToolName(toolName);
   const labels = TOOL_LABELS[resolved];
   if (labels) return labels.failure();

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
@@ -58,7 +58,7 @@ function deriveLabelSectionMetrics(
     deniedProfiles: readonly MultiProfileLabelSourceIssue[];
     unavailableSpecKeys?: ReadonlySet<string>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const hasMultiIssues = partialTotal || (unavailableSpecKeys?.size ?? 0) > 0;
   const singleProfileDenied = Boolean(catalog.denied) && deniedProfiles.length === 0;

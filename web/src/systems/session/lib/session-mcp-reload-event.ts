@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { z } from "zod";
 
@@ -46,7 +46,7 @@ export function parseMCPReloadEvent(data: AgentEventPayload): SessionMCPReloadVi
 }
 
 /** The detail after "MCP servers updated ·": what changed, or how the conversation continued. */
-export function mcpReloadDetail(view: SessionMCPReloadView, locale: Locale = getLocale()): string {
+export function mcpReloadDetail(view: SessionMCPReloadView, locale: Locale): string {
   if (view.outcome === "replayed")
     return m.session_status_conversation_continued_from_history({}, { locale });
   const parts = [

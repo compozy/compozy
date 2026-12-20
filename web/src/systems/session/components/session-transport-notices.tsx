@@ -19,7 +19,8 @@ export function SessionTransportFailureNotice() {
 
   const transport = useSessionTransportState();
   if (transport.phase !== "failed" || transport.failure === null) return null;
-  const lostAt = transport.lastLiveAt === null ? "" : formatMessageTimestamp(transport.lastLiveAt);
+  const lostAt =
+    transport.lastLiveAt === null ? "" : formatMessageTimestamp(transport.lastLiveAt, locale);
   return (
     <Marker
       role="alert"

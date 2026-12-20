@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
@@ -46,7 +46,7 @@ export function useSessionRowRuntimeLabel(session: SessionPayload): SessionRunti
 function withSpeed<T extends Omit<SessionRuntimeLabel, "next">>(
   label: T,
   speed: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): T {
   if (speed !== "fast") return label;
   return {

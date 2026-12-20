@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { CircleStop } from "@compozy/ui/icons";
@@ -104,7 +104,7 @@ function ProcessHelpers({ tree, defaultOpen }: { tree: SessionProcessTree; defau
   );
 }
 
-function stopLabel(tree: SessionProcessTree, command: string, locale: Locale = getLocale()) {
+function stopLabel(tree: SessionProcessTree, command: string, locale: Locale) {
   const others = tree.wrappers.length + tree.helpers.length;
   if (others === 0) return m.transcript_stop_process_command({ command }, { locale });
   return m.transcript_stop_process_command_and_others_more_in_its({ command, others }, { locale });
@@ -221,11 +221,12 @@ export function SessionProcessList({
   onStop,
   stopping = null,
   placeholderCount = 1,
-  emptyLabel = m.transcript_no_processes_are_running(),
+  emptyLabel: providedEmptyLabel,
   defaultExpanded = [],
   stopAllExcludesTools = false,
 }: SessionProcessListProps) {
   const locale = useLocale();
+  const emptyLabel = providedEmptyLabel ?? m.transcript_no_processes_are_running({}, { locale });
 
   // A gone session outranks rows cached from an earlier read.
   if (missing)

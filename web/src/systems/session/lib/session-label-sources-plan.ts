@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfilePayload, ProfileReadScope } from "@/systems/profiles";
@@ -125,7 +125,7 @@ export function buildLabelCatalogSourcePlans(
   profileScope: ProfileReadScope,
   localProfiles: readonly ProfilePayload[],
   localProfilesState: LocalProfilesDiscoveryState,
-  locale: Locale = getLocale()
+  locale: Locale
 ): LabelCatalogSourcePlan[] {
   const activeLocal = localProfiles.filter(profile => !profile.archived_at);
 
@@ -334,7 +334,7 @@ export function resolveLabelSourceCatalog(
   activeQuery: ActiveCatalogQuerySnapshot | undefined,
   archivedQuery: ArchivedCatalogQuerySnapshot | undefined,
   expectsArchiveCheck: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionLabelSourceCatalog {
   const base = {
     computerId: plan.computerId,

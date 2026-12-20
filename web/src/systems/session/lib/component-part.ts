@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Transcript components (`_uiux.md` S1, S2): the one wire → view mapping for the
 // `data-compozy-component` part. The daemon projects one part per rendered
@@ -118,7 +118,7 @@ export function componentNoticeCode(part: SessionComponentPart): ComponentBlockE
 export function extensionTitleOf(
   block: TranscriptBlock | null,
   extension: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const footer = block?.footer?.trim() ?? "";
   if (

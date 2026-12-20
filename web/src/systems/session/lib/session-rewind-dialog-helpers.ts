@@ -122,7 +122,7 @@ export async function copyDiscardedPrompt(draftText: string): Promise<void> {
 export function showRewindReceiptToast(
   result: SessionRewindResult,
   preview: SessionRewindPreviewResponse,
-  locale: Locale = getLocale()
+  locale: Locale
 ): void {
   const turns = result.rewind.discarded_turns ?? preview.discarded_turns;
   const turnWord =

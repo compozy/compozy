@@ -71,7 +71,7 @@ function promptRequestMessageId(body: BodyInit | null | undefined): string | nul
   }
 }
 
-function promptRuntimeClosedError(locale: Locale = getLocale()): DOMException {
+function promptRuntimeClosedError(locale: Locale): DOMException {
   return new DOMException(
     m.session_actions_the_session_runtime_closed_before_the_daemon_answered({}, { locale }),
     "AbortError"

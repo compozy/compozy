@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { SessionPayload } from "../types";
@@ -392,7 +392,7 @@ export { orderAssignedLabels } from "./session-label-ui";
 export function formatSharedGroupTitle(
   facet: SharedLabelFacet,
   allFacets: readonly SharedLabelFacet[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   if (!facet.group) return m.session_list_ungrouped({}, { locale });
   const sameName = allFacets.some(
@@ -420,7 +420,7 @@ export function namedLabelGroupFacets(facets: readonly SharedLabelFacet[]): Shar
 export function formatSharedChoiceTitle(
   choice: SharedLabelChoice,
   multiSource: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const first = [...choice.bySource.values()][0];
   const parts = [choice.label.name];

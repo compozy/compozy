@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -66,7 +66,7 @@ function proposalChoice(
   index: number,
   picks: readonly ReportPick[],
   dispositions: readonly AgentInstanceProposalDisposition[],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const auto =
     picks.some(pick => pick.index === index && pick.actor === "auto_accept") ||
@@ -114,12 +114,12 @@ function ProposalSource({
   return source ? <ReportEventSourceLine source={source} /> : null;
 }
 
-function ask(count: number, allDone: boolean, locale: Locale = getLocale()) {
+function ask(count: number, allDone: boolean, locale: Locale) {
   if (allDone) {
     return count > 1
       ? m.session_background_i_found_value_things_worth_doing_and_started(
           {
-            value: countWord(count).toLowerCase(),
+            value: countWord(count, locale).toLowerCase(),
           },
           { locale }
         )
@@ -128,7 +128,7 @@ function ask(count: number, allDone: boolean, locale: Locale = getLocale()) {
   return count > 1
     ? m.session_background_i_found_value_things_worth_doing_which_one(
         {
-          value: countWord(count).toLowerCase(),
+          value: countWord(count, locale).toLowerCase(),
         },
         { locale }
       )
@@ -153,7 +153,7 @@ function reportPickState(
   computerId: ComputerId,
   reportId: string,
   proposals: readonly ReportProposal[],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const variables = pick.variables;
   if (variables?.computerId !== computerId || variables.reportId !== reportId) {
@@ -171,7 +171,7 @@ function reportDispositionState(
   dispositions: ProposalDispositions,
   computerId: ComputerId,
   reportId: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   for (const mutation of [dispositions.dismiss, dispositions.snooze, dispositions.unsnooze]) {
     const vars = mutation.variables;
@@ -184,12 +184,7 @@ function reportDispositionState(
   return { disposing: undefined, failure: null };
 }
 
-function proposalFootnote(
-  unsure: boolean,
-  allDone: boolean,
-  label: string,
-  locale: Locale = getLocale()
-) {
+function proposalFootnote(unsure: boolean, allDone: boolean, label: string, locale: Locale) {
   if (unsure) return MAYBE_NOT_PICKED(label);
   if (allDone)
     return m.session_background_auto_accepted_actions_run_in_the_agents_main({}, { locale });
@@ -321,7 +316,7 @@ export function ProposalReport({
   );
 }
 
-function activityTitle(done: number, locale: Locale = getLocale()) {
+function activityTitle(done: number, locale: Locale) {
   if (done === 0)
     return m.session_background_the_check_in_may_have_changed_something({}, { locale });
   return m.session_background_check_changes(

@@ -54,7 +54,7 @@ export function validateLabelName(
   return "";
 }
 
-export function validateLabelColor(color: string, locale: Locale = getLocale()): string {
+export function validateLabelColor(color: string, locale: Locale): string {
   return /^#[0-9a-fA-F]{6}$/.test(color.trim())
     ? ""
     : m.session_list_enter_a_six_digit_hex_color({}, { locale });
@@ -63,7 +63,7 @@ export function validateLabelColor(color: string, locale: Locale = getLocale()):
 export function validateLabelDraft(
   draft: { id?: string; name: string; color: string },
   activeLabels: readonly SessionLabelPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const nameError = validateLabelName(draft.name, activeLabels, draft.id, locale);
   if (nameError) return nameError;
@@ -83,7 +83,7 @@ export function validateLabelDraft(
 export function validateGroupDraft(
   draft: { id?: string; name: string },
   groups: readonly SessionLabelGroupPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const nameError = validateLabelName(draft.name, groups, draft.id, locale);
   if (nameError) return nameError;

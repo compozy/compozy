@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -242,12 +242,9 @@ export function useSessionDeriveAbort() {
 export const sessionDeriveTimedOut = m.session_actions_starting_the_new_session_took_too_long_try;
 
 /** The words a failed submit shows; `null` when the operator left and nothing is shown. */
-export function sessionDeriveFailureText(
-  error: Error,
-  locale: Locale = getLocale()
-): string | null {
+export function sessionDeriveFailureText(error: Error, locale: Locale): string | null {
   if (isSessionDeriveAbort(error)) return null;
-  if (isSessionDeriveTimeout(error)) return sessionDeriveTimedOut();
+  if (isSessionDeriveTimeout(error)) return sessionDeriveTimedOut({}, { locale });
   if (!(error instanceof SessionApiError) || error.code !== "derive_source_busy")
     return error.message;
   switch (error.work) {

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { applyJSONPatch } from "@/lib/json-patch";
 
 import type {
@@ -165,11 +165,7 @@ export function applyPanelCollection(tree: PanelTree, collection: PanelViewColle
   return next;
 }
 
-function patchedTree(
-  tree: PanelTree,
-  frame: PanelViewFrame,
-  locale: Locale = getLocale()
-): PanelTree {
+function patchedTree(tree: PanelTree, frame: PanelViewFrame, locale: Locale): PanelTree {
   const document = applyJSONPatch(tree, frame.patch?.ops ?? [], locale);
   if (!isRecord(document)) throw new Error("The panel patch did not produce a tree.");
   return document as PanelTree;
@@ -183,7 +179,7 @@ function patchedTree(
 export function applyPanelFrame(
   current: PanelSnapshot | null,
   frame: PanelViewFrame,
-  locale: Locale = getLocale()
+  locale: Locale
 ): PanelFrameOutcome {
   const full = frame.payload?.panel;
   if (full) return { kind: "applied", snapshot: { tree: full, revision: frame.revision } };

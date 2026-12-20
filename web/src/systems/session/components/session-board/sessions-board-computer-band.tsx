@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
@@ -16,7 +17,7 @@ import { useSessionsBoardColumns } from "../../hooks/use-sessions-board";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
 import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
 import { useDeniedComputerSource } from "../../hooks/use-unlabeled-catalog-denial";
-import { SESSION_BOARD_COLUMNS, type SessionBoardColumnId } from "../../lib/session-board-contract";
+import { sessionBoardColumns, type SessionBoardColumnId } from "../../lib/session-board-contract";
 import { gatedBoardColumns } from "../../lib/session-board-label-status";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionListComputerStateNotice } from "../session-list/session-list-computer-note";
@@ -54,7 +55,7 @@ function FoldedBoardBandCounts({
           tone="attn"
         />
       ) : null}
-      {SESSION_BOARD_COLUMNS.map(column => (
+      {sessionBoardColumns(locale).map(column => (
         <span className="flex items-center gap-1.5 whitespace-nowrap" key={column.id}>
           <SessionsBoardColumnGlyph id={column.id} />
           {column.label}
@@ -88,22 +89,25 @@ function bandColumnsConfig(band: SessionsBoardComputerBand) {
   };
 }
 
-function resolveBandColumns({
-  band,
-  labelGateAllowsRead,
-  multiBandColumns,
-  singleColumns,
-}: {
-  band: SessionsBoardComputerBand;
-  labelGateAllowsRead: boolean;
-  multiBandColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
-  singleColumns: ReturnType<typeof useSessionsBoardColumns>;
-}) {
+function resolveBandColumns(
+  {
+    band,
+    labelGateAllowsRead,
+    multiBandColumns,
+    singleColumns,
+  }: {
+    band: SessionsBoardComputerBand;
+    labelGateAllowsRead: boolean;
+    multiBandColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
+    singleColumns: ReturnType<typeof useSessionsBoardColumns>;
+  },
+  locale: Locale
+) {
   if (!band.labelRead) return singleColumns;
-  if (band.emptyRemoteMatch) return gatedBoardColumns({ kind: "impossible" }, []);
+  if (band.emptyRemoteMatch) return gatedBoardColumns({ kind: "impossible" }, [], locale);
   return labelGateAllowsRead
     ? (multiBandColumns ?? [])
-    : gatedBoardColumns(band.labelRead.gate, []);
+    : gatedBoardColumns(band.labelRead.gate, [], locale);
 }
 
 /** Mounted only for an open ungrouped band so folded bands never read column pages (`C7`, `K3`). */
@@ -116,6 +120,8 @@ function BandColumnsRow({
   row: SessionsBoardRow;
   rank: number;
 }) {
+  const locale = useLocale();
+
   const config = bandColumnsConfig(band);
   const singleColumns = useSessionsBoardColumns(
     band.baseFilters,
@@ -124,12 +130,15 @@ function BandColumnsRow({
     config.singleOffline
   );
   const multiBand = useTogetherBoardColumns(config.togetherArgs);
-  const columns = resolveBandColumns({
-    band,
-    labelGateAllowsRead: config.labelGateAllowsRead,
-    multiBandColumns: multiBand.columns,
-    singleColumns,
-  });
+  const columns = resolveBandColumns(
+    {
+      band,
+      labelGateAllowsRead: config.labelGateAllowsRead,
+      multiBandColumns: multiBand.columns,
+      singleColumns,
+    },
+    locale
+  );
   return (
     <SessionCatalogMetadataProvider sessions={columns.flatMap(column => column.sessions)}>
       <SessionsBoardColumnsRow

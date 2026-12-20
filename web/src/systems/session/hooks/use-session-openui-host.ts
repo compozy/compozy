@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { OpenUIFenceHost, OpenUIResolveRequest } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
 import { use, useCallback, useMemo } from "react";
@@ -52,6 +53,7 @@ function useOpenUIProfileState(
  * an `openui` fence, or text outside a session transcript, gets no host and reads nothing.
  */
 export function useSessionOpenUIHost(partId: string, text: string): OpenUIFenceHost | undefined {
+  const locale = useLocale();
   const message = use(SessionOpenUIMessageContext);
   const render = useSessionRuntimeRenderContext();
   const computerId = useCurrentComputerId();
@@ -105,12 +107,14 @@ export function useSessionOpenUIHost(partId: string, text: string): OpenUIFenceH
       fenceIndexOffset,
       messageFences,
       ...(durable ? { resolveExtensionNode } : {}),
-      provenance: fenceComponentProvenance,
+      provenance: (componentId: string, block: Parameters<typeof fenceComponentProvenance>[1]) =>
+        fenceComponentProvenance(componentId, block, locale),
     };
   }, [
     active,
     durable,
     fenceIndexOffset,
+    locale,
     messageFences,
     resolveExtensionNode,
     resolvedLibrary,

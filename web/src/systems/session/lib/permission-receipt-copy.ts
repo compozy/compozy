@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * One-line decision copy for a permission receipt.
@@ -73,7 +73,7 @@ function isAlwaysDecision(decision: PermissionDecision): boolean {
 function decisionLead(
   decision: PermissionDecision,
   actor: PermissionDecisionActor,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   if (isAllowDecision(decision)) {
     switch (actor) {
@@ -115,7 +115,7 @@ export function permissionReceiptCopy(
   permission: PermissionRequest,
   decision: PermissionDecision,
   actor: PermissionDecisionActor = "unknown",
-  locale: Locale = getLocale()
+  locale: Locale
 ): PermissionReceiptCopy {
   switch (decision) {
     case "allow-once":
@@ -141,7 +141,7 @@ export function permissionReceiptCopy(
 type ReceiptSentence = Omit<PermissionReceiptCopy, "tone">;
 
 /** Allowed: `<lead> <cmd> once` — a bare "Allowed" keeps the board's shape without a separator. */
-function allowedPrefix(lead: string, locale: Locale = getLocale()): string {
+function allowedPrefix(lead: string, locale: Locale): string {
   return lead === m.transcript_status_allowed({}, { locale })
     ? m.transcript_status_allowed_2({}, { locale })
     : `${lead} · `;
@@ -151,7 +151,7 @@ function execReceipt(
   command: string,
   decision: PermissionDecision,
   lead: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ReceiptSentence {
   if (isAllowDecision(decision)) {
     return {
@@ -159,7 +159,7 @@ function execReceipt(
       join: "",
       subject: command,
       suffix: isAlwaysDecision(decision)
-        ? getAlwaysScope()
+        ? getAlwaysScope({}, { locale })
         : m.transcript_status_once({}, { locale }),
     };
   }
@@ -168,7 +168,7 @@ function execReceipt(
     join: "",
     subject: command,
     suffix: isAlwaysDecision(decision)
-      ? getAlwaysScope()
+      ? getAlwaysScope({}, { locale })
       : m.transcript_status_did_not_run({}, { locale }),
   };
 }
@@ -177,7 +177,7 @@ function openReceipt(
   title: string | null,
   decision: PermissionDecision,
   lead: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ReceiptSentence {
   if (isAllowDecision(decision)) {
     return {
@@ -185,7 +185,7 @@ function openReceipt(
       join: "",
       subject: title,
       suffix: isAlwaysDecision(decision)
-        ? getAlwaysScope()
+        ? getAlwaysScope({}, { locale })
         : m.transcript_status_once({}, { locale }),
     };
   }
@@ -194,7 +194,7 @@ function openReceipt(
     join: "",
     subject: title,
     suffix: isAlwaysDecision(decision)
-      ? getAlwaysScope()
+      ? getAlwaysScope({}, { locale })
       : title
         ? m.transcript_status_did_not_open({}, { locale })
         : m.transcript_status_the_terminal_did_not_open({}, { locale }),
@@ -205,11 +205,11 @@ function genericReceipt(
   permission: PermissionRequest,
   decision: PermissionDecision,
   lead: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ReceiptSentence {
   const subject = primaryPermissionSubject(permission);
   const join = subject ? " — " : "";
-  const scope = isAlwaysDecision(decision) ? getAlwaysScope() : "";
+  const scope = isAlwaysDecision(decision) ? getAlwaysScope({}, { locale }) : "";
   if (isAllowDecision(decision)) {
     return {
       prefix: `${allowedPrefix(lead, locale)}${permission.toolName}${scope || m.transcript_status_once({}, { locale })}`,
@@ -268,7 +268,7 @@ const EXPIRED_LEAD = (locale: Locale): Record<PermissionExpiredCause, string> =>
 export function permissionExpiredReceiptCopy(
   permission: PermissionRequest,
   cause: PermissionExpiredCause,
-  locale: Locale = getLocale()
+  locale: Locale
 ): PermissionExpiredReceiptCopy {
   const lead = EXPIRED_LEAD(locale)[cause];
   const terminal = terminalPermissionDescriptor(permission);

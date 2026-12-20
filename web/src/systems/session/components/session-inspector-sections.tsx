@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { Coins } from "@compozy/ui/icons";
@@ -17,9 +17,9 @@ import { SessionInspectorUsageSkeleton } from "./session-inspector-skeleton";
 import type { InspectorUsage } from "./session-inspector-types";
 import { SESSION_INSPECTOR_TILE } from "./session-inspector-tile";
 
-function formatNumber(value?: number): string {
+function formatNumber(value: number | undefined, locale: Locale): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return value.toLocaleString(getLocale());
+  return value.toLocaleString(locale);
 }
 
 type UsageCost = ReturnType<typeof describeCost>;
@@ -44,21 +44,21 @@ function UsageBreakdown({ usage }: { usage: InspectorUsage }) {
             className={SESSION_INSPECTOR_TILE}
             data-testid="session-inspector-usage-tokens-in"
             label={m.session_inspector_tokens_in({}, { locale })}
-            value={formatNumber(usage.tokensIn)}
+            value={formatNumber(usage.tokensIn, locale)}
           />
           <Metric
             size="compact"
             className={SESSION_INSPECTOR_TILE}
             data-testid="session-inspector-usage-tokens-out"
             label={m.session_inspector_tokens_out({}, { locale })}
-            value={formatNumber(usage.tokensOut)}
+            value={formatNumber(usage.tokensOut, locale)}
           />
           {usage.cacheReadTokens != null ? (
             <Metric
               size="compact"
               className={SESSION_INSPECTOR_TILE}
               label={m.session_inspector_cache_read({}, { locale })}
-              value={formatNumber(usage.cacheReadTokens)}
+              value={formatNumber(usage.cacheReadTokens, locale)}
             />
           ) : null}
           {usage.cacheWriteTokens != null ? (
@@ -66,7 +66,7 @@ function UsageBreakdown({ usage }: { usage: InspectorUsage }) {
               size="compact"
               className={SESSION_INSPECTOR_TILE}
               label={m.session_inspector_cache_write({}, { locale })}
-              value={formatNumber(usage.cacheWriteTokens)}
+              value={formatNumber(usage.cacheWriteTokens, locale)}
             />
           ) : null}
         </MetricGrid>
@@ -106,7 +106,7 @@ function ReportedUsage({ usage, cost }: { usage: InspectorUsage; cost: UsageCost
           className={SESSION_INSPECTOR_TILE}
           data-testid="session-inspector-usage-total-tokens"
           label={m.session_inspector_total_tokens({}, { locale })}
-          value={formatNumber(usage.totalTokens)}
+          value={formatNumber(usage.totalTokens, locale)}
         />
       </MetricGrid>
       <UsageBreakdown usage={usage} />

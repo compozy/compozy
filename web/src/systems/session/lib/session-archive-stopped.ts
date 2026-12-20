@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type {
   ArchiveStoppedScope,
@@ -38,14 +38,14 @@ export function archiveStoppedScopeKey(scope: ArchiveStoppedScope): string {
   return scope.kind === "all" ? "all" : `project:${scope.workspaceId}`;
 }
 
-export function threadCount(count: number, locale: Locale = getLocale()): string {
+export function threadCount(count: number, locale: Locale): string {
   return `${count} ${count === 1 ? m.session_list_thread({}, { locale }) : m.session_list_threads({}, { locale })}`;
 }
 
 /** "3 skipped: 2 waiting on you, 1 running"; `undefined` when nothing was skipped. */
 export function archiveStoppedSkipSummary(
   skipCounts: Readonly<Record<string, number>>,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | undefined {
   // Largest count first, then by reason, as the CLI prints it.
   const reasons = Object.entries(skipCounts)
@@ -63,7 +63,7 @@ export function archiveStoppedSkipSummary(
 export function listedTitles(
   titles: readonly string[],
   total = titles.length,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const shown = titles.slice(0, LISTED_FAILURES).join(", ");
   const rest = Math.max(total, titles.length) - Math.min(titles.length, LISTED_FAILURES);
@@ -78,7 +78,7 @@ export type ArchiveStoppedOutcome =
 /** The toast a finished run shows: archived, nothing eligible, or failures. */
 export function archiveStoppedOutcome(
   report: SessionArchiveStoppedResponse,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ArchiveStoppedOutcome {
   const skipped = archiveStoppedSkipSummary(report.skip_counts, locale);
   const archived = report.archived.length;
@@ -138,7 +138,7 @@ export function archiveStoppedUndoPlan(report: SessionArchiveStoppedResponse): {
 export function archiveStoppedUndoOutcome(
   report: SessionArchiveStoppedResponse,
   results: readonly SessionBatchResult[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): { ok: boolean; title: string; description?: string } {
   const failedIds = new Set<string>();
   for (const result of results) if (result.status === "failed") failedIds.add(result.id);

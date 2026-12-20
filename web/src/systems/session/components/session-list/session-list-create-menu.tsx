@@ -56,14 +56,16 @@ export function SessionListCreateMenu({
   newFolderUnavailable,
   onAddAlwaysOn,
   overlay,
-  folderLabel = m.session_sidebar_new_folder(),
-  label = DEFAULT_LABEL,
+  folderLabel: providedFolderLabel,
+  label: providedLabel,
   variant = "secondary",
   size = "icon-sm",
   className,
   testId,
 }: SessionListCreateMenuProps) {
   const locale = useLocale();
+  const folderLabel = providedFolderLabel ?? m.session_sidebar_new_folder({}, { locale });
+  const label = providedLabel ?? DEFAULT_LABEL(locale);
 
   if (!onNewFolder && !newFolderUnavailable && !onAddAlwaysOn) {
     return (

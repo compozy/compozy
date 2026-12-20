@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -38,11 +38,7 @@ function initialValue(field: PanelField): unknown {
 }
 
 /** The first problem of one field, or null. The daemon checks the same rules again. */
-function panelFieldError(
-  field: PanelField,
-  value: unknown,
-  locale: Locale = getLocale()
-): string | null {
+function panelFieldError(field: PanelField, value: unknown, locale: Locale): string | null {
   const empty = value === "" || value === null || value === undefined;
   if (field.required && empty)
     return m.panels_label_is_required({ label: field.label }, { locale });

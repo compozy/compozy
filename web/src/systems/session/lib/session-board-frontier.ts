@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -84,7 +84,7 @@ export function reconcileBoardCursorChains(
     previousCursors: Readonly<Record<string, string[]>>;
     activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   cursors: Record<string, string[]>;
   validCountByKey: Map<string, number>;
@@ -155,7 +155,7 @@ export function reconcileBoardPagingAndChains(
     gateStore: LabeledCatalogGateStore | null;
     unlabeledDenialStore?: UnlabeledCatalogDenialStore | null;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { slotEntries, queries, previousFailed, previousCursors, gateStore, unlabeledDenialStore } =
     options;

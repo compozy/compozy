@@ -55,8 +55,8 @@ export function isImageMediaType(mediaType: string): boolean {
   return isImageAttachmentMime(mediaType);
 }
 
-export function formatAttachmentBytes(bytes: number): string {
-  return formatAttachmentSize(bytes);
+export function formatAttachmentBytes(bytes: number, locale: Locale): string {
+  return formatAttachmentSize(bytes, locale);
 }
 
 export { attachmentExtensionMark };
@@ -194,7 +194,9 @@ export function userMessageAttachmentItems(
       href,
       filename: fields.filename,
       extension: attachmentExtensionMark(fields.filename, fields.mediaType, locale),
-      ...(meta?.bytes !== undefined ? { sizeLabel: formatAttachmentBytes(meta.bytes) } : {}),
+      ...(meta?.bytes !== undefined
+        ? { sizeLabel: formatAttachmentBytes(meta.bytes, locale) }
+        : {}),
     });
   }
   return items;

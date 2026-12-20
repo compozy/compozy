@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 /** One screen to link work by hand: paste a link or search, tick what belongs, done. */
@@ -53,10 +53,7 @@ const CANDIDATE_STATE_LABEL = (locale: Locale): Record<string, string> => ({
   },
 });
 
-function candidateStateLabel(
-  candidate: SessionWorkCandidate,
-  locale: Locale = getLocale()
-): string {
+function candidateStateLabel(candidate: SessionWorkCandidate, locale: Locale): string {
   if (!candidate.pr_number) return m.session_work_no_pull_request_yet({}, { locale });
   return (
     CANDIDATE_STATE_LABEL(locale)[candidate.state ?? ""] ?? m.session_work_open({}, { locale })

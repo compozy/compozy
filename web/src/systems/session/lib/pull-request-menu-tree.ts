@@ -159,7 +159,7 @@ export function pullRequestMenuTree(
         : m.session_status_refreshing({}, { locale });
     const hint =
       item.id === "refresh" && !busy && input.observedAt
-        ? formatRelativeTime(input.observedAt)
+        ? formatRelativeTime(input.observedAt, undefined, locale)
         : undefined;
     return [
       {

@@ -62,7 +62,7 @@ export function workspaceSessionActivityFromResults(
             returnTarget: {
               sessionId: latest.id,
               agentName: latest.agent_name,
-              title: getSessionDisplayTitle(latest),
+              title: getSessionDisplayTitle(latest, undefined, locale),
             },
           }
         : {}),

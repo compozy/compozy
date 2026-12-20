@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ReportAgent } from "../../lib/session-report-identity";
 
@@ -108,10 +108,10 @@ const PENDING_PHRASE = (locale: Locale): Record<SessionPartyVerb, string> => ({
 export function sessionPartyPhrase(
   verb: SessionPartyVerb,
   party: SessionMessageParty,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   if (party.pending) return PENDING_PHRASE(locale)[verb];
-  return `${sessionPartyVerb(verb)} ${party.title ?? getDeletedSessionLabel()}`;
+  return `${sessionPartyVerb(verb)} ${party.title ?? getDeletedSessionLabel({}, { locale })}`;
 }
 
 /** The left-aligned card frame of agent-authored turns: the subagent card's grammar. */

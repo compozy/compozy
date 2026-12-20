@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { browserToolTab } from "../lib/browser-tool-tab";
@@ -93,11 +93,7 @@ function formatToolPayload(message: UIMessage): string {
 // The verb keeps its tense on failure — "Ran", never "Failed to run"; the ×
 // glyph plus the error-first-line preview carry the failure. Only a family whose copy
 // names the attempt ("Tried to …", subagent tools) differs.
-function rowDisplay(
-  message: UIMessage,
-  status: ToolCallStatus,
-  locale: Locale = getLocale()
-): ToolDisplay {
+function rowDisplay(message: UIMessage, status: ToolCallStatus, locale: Locale): ToolDisplay {
   const live = status === "pending" || status === "running";
   const display = resolveToolDisplay(
     {
@@ -126,11 +122,7 @@ function firstLine(text: string): string | undefined {
 
 // A failed row's object is the error itself: the × glyph plus the error's
 // first line carry the failure (ADR-009); Bash stderr keeps only its lead line.
-function failurePreview(
-  message: UIMessage,
-  registryTool: string,
-  locale: Locale = getLocale()
-): string {
+function failurePreview(message: UIMessage, registryTool: string, locale: Locale): string {
   const error = message.toolResult?.error;
   if (typeof error === "string" && error.trim().length > 0) {
     return compactSessionSummary(firstLine(error) ?? error);
@@ -142,7 +134,7 @@ function failurePreview(
   return m.transcript_cards_tool_call_failed({}, { locale });
 }
 
-function failureText(message: UIMessage, locale: Locale = getLocale()): string {
+function failureText(message: UIMessage, locale: Locale): string {
   const error = message.toolResult?.error;
   if (typeof error === "string" && error.trim().length > 0) return error;
   const stderr = message.toolResult?.stderr;
@@ -150,7 +142,7 @@ function failureText(message: UIMessage, locale: Locale = getLocale()): string {
   return m.transcript_cards_tool_call_failed({}, { locale });
 }
 
-function diffStatLabel(additions: number, deletions: number, locale: Locale = getLocale()): string {
+function diffStatLabel(additions: number, deletions: number, locale: Locale): string {
   return `${additions} ${additions === 1 ? m.transcript_cards_addition({}, { locale }) : m.transcript_cards_additions({}, { locale })}, ${deletions} ${deletions === 1 ? m.transcript_cards_deletion({}, { locale }) : m.transcript_cards_deletions({}, { locale })}`;
 }
 
@@ -274,7 +266,7 @@ type ToolCallDiffStat = ToolFileDiffStat | null;
 function toolCallStatLabel(
   stateWord: string | null,
   diffStat: ToolCallDiffStat,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | undefined {
   if (stateWord) return stateWord;
   return diffStat ? diffStatLabel(diffStat.additions, diffStat.deletions, locale) : undefined;

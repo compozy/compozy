@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronUp, SquareTerminal } from "@compozy/ui/icons";
@@ -134,7 +134,7 @@ function PermissionDockHead({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Dock.Title data-testid="permission-dock-title" title={permission.toolId ?? undefined}>
           {terminalDetail
-            ? terminalAskTitle(terminalDetail, agentName, catalogTitle)
+            ? terminalAskTitle(terminalDetail, agentName, catalogTitle, locale)
             : genericAskTitle(permission.toolName, agentName, locale)}
         </Dock.Title>
         {origin}
@@ -149,11 +149,7 @@ function PermissionDockHead({
 }
 
 /** "Allow Claude to edit file?" for known or raw tool ids; a readable runtime title leads as is. */
-function genericAskTitle(
-  toolName: string,
-  agentName: string,
-  locale: Locale = getLocale()
-): string {
+function genericAskTitle(toolName: string, agentName: string, locale: Locale): string {
   const phrase = toolAskPhrase(toolName, locale);
   if (phrase === null) return toolName;
   const subject =
@@ -283,7 +279,7 @@ function PermissionAllowAlwaysAction({
       data-testid="permission-allow-always"
     >
       {terminalDetail
-        ? terminalAlwaysAllowLabel(terminalDetail)
+        ? terminalAlwaysAllowLabel(terminalDetail, locale)
         : m.transcript_cards_always_allow({}, { locale })}
     </Button>
   );
@@ -325,7 +321,7 @@ function PermissionRejectActions({
         kbd="3"
         data-testid="permission-reject-once"
       >
-        {terminalRejectOnceLabel()}
+        {terminalRejectOnceLabel(locale)}
       </Button>
       {offersRejectAlways ? (
         <DropdownMenu>

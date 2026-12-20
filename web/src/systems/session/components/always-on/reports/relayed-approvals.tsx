@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -25,7 +25,7 @@ import type { SessionPendingInteraction } from "../../../types";
 import { PermissionDockView } from "../../permission-dock-view";
 import { reportAgent } from "../../../lib/session-report-identity";
 
-function waitsMore(expiresAt: string | undefined, now: number, locale: Locale = getLocale()) {
+function waitsMore(expiresAt: string | undefined, now: number, locale: Locale) {
   const left = expiresAt ? Date.parse(expiresAt) - now : Number.NaN;
   if (!Number.isFinite(left) || left <= 0) return null;
   const minutes = Math.ceil(left / 60_000);
@@ -184,7 +184,7 @@ export function RelayedWaitingMarker({
   return (
     <Marker icon={<ShieldQuestion aria-hidden="true" className="size-3" />}>
       <b>
-        {countWord(asks.length)}{" "}
+        {countWord(asks.length, locale)}{" "}
         {many
           ? m.session_background_requests({}, { locale })
           : m.session_background_request({}, { locale })}

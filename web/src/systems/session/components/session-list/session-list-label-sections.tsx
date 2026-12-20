@@ -313,7 +313,7 @@ function SingleProfileLabelSectionsBody({
   }
   const groupTitle = facet
     ? formatSharedGroupTitle(facet, labelSources.facets, locale)
-    : missingGroupDisplayName(facet, groupRef);
+    : missingGroupDisplayName(facet, groupRef, locale);
 
   if (plan.isOffline) {
     return (

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useQuery } from "@tanstack/react-query";
@@ -64,7 +64,7 @@ export function useForeignProfileSession(
   return { status: "missing" };
 }
 
-function asError(error: unknown, locale: Locale = getLocale()): Error {
+function asError(error: unknown, locale: Locale): Error {
   return error instanceof Error
     ? error
     : new Error(m.session_actions_could_not_resolve_the_session_owner({}, { locale }));

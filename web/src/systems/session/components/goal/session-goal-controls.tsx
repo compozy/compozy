@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
@@ -30,7 +30,7 @@ export interface SessionGoalControlsProps {
 /** Selects the permitted Goal control, retaining Pause while external work is live. */
 function primaryAction(
   { snapshot, onPause, onResume, onApprove, onClear }: SessionGoalControlsProps,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (!snapshot) return null;
   if (!snapshot.live) {

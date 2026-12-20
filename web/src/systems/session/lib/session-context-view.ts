@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionUsageTurnsResponse } from "../types";
 import { formatContextPercent, formatContextTokens } from "./context-format";
@@ -45,7 +45,7 @@ export interface SessionContextChipView {
 /** Meter chip: loading · unavailable (hollow) · stale · estimated size; a plain report has none. */
 export function describeSessionContextChip(
   context: SessionContextView,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionContextChipView | undefined {
   if (context.loading && context.used == null)
     return { label: m.transcript_status_loading({}, { locale }), tone: "neutral", form: "tint" };
@@ -72,10 +72,10 @@ export const getContextNeverReportedSentence =
 export const getContextCompactedSentence =
   m.transcript_status_context_compacted_waiting_for_the_agents_next_usage;
 
-function unknownReadingSentence(context: SessionContextView): string {
+function unknownReadingSentence(context: SessionContextView, locale: Locale): string {
   return contextClearedBy(context)
-    ? getContextCompactedSentence()
-    : getContextNeverReportedSentence();
+    ? getContextCompactedSentence({}, { locale })
+    : getContextNeverReportedSentence({}, { locale });
 }
 
 export type SessionContextTooltipRow =
@@ -96,17 +96,17 @@ function controlLabel(
   context: SessionContextView,
   state: SessionContextRingState,
   unavailable: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   if (state === "loading") return m.transcript_status_context_usage_loading({}, { locale });
   if (context.ratio != null)
     return m.transcript_status_context_value_used(
-      { value: formatContextPercent(context.ratio) },
+      { value: formatContextPercent(context.ratio, locale) },
       { locale }
     );
   if (context.used != null)
     return m.transcript_status_context_value_used(
-      { value: formatContextTokens(context.used) },
+      { value: formatContextTokens(context.used, locale) },
       { locale }
     );
   return unavailable
@@ -114,19 +114,15 @@ function controlLabel(
     : m.transcript_status_context_usage_unknown({}, { locale });
 }
 
-function amountLabel(
-  used: number,
-  size: number | null | undefined,
-  locale: Locale = getLocale()
-): string {
-  return `${formatContextTokens(used)}${size != null ? ` / ${formatContextTokens(size)}` : m.transcript_status_used({}, { locale })}`;
+function amountLabel(used: number, size: number | null | undefined, locale: Locale): string {
+  return `${formatContextTokens(used, locale)}${size != null ? ` / ${formatContextTokens(size, locale)}` : m.transcript_status_used({}, { locale })}`;
 }
 
 function tooltipRows(
   context: SessionContextView,
   state: SessionContextRingState,
   unavailable: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionContextTooltipRow[] {
   const rows: SessionContextTooltipRow[] = [];
   const { used, ratio } = context;
@@ -139,13 +135,13 @@ function tooltipRows(
           : m.transcript_status_context_usage_unknown({}, { locale });
     rows.push({ kind: "headline", text });
     if (state === "unknown" && !unavailable) {
-      rows.push({ kind: "sentence", text: unknownReadingSentence(context) });
+      rows.push({ kind: "sentence", text: unknownReadingSentence(context, locale) });
     }
     return rows;
   }
   rows.push({
     kind: "numbers",
-    percent: ratio != null ? formatContextPercent(ratio) : undefined,
+    percent: ratio != null ? formatContextPercent(ratio, locale) : undefined,
     amount: amountLabel(used, context.size, locale),
   });
   if (!unavailable && context.stale) rows.push({ kind: "stale" });
@@ -162,7 +158,7 @@ function tooltipRows(
 
 export function describeSessionContextControl(
   context: SessionContextView,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionContextControlView {
   const state = sessionContextRingState(context);
   const unavailable = context.state === "unavailable";
@@ -200,7 +196,7 @@ export type SessionContextMeterView =
 function meterEmpty(
   context: SessionContextView,
   unavailable: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionContextMeterView {
   if (context.loading) return { kind: "loading" };
   if (unavailable)
@@ -208,7 +204,7 @@ function meterEmpty(
   // Rows without a report, or a compaction that cleared the reading: the agent
   // has not said how full its window is.
   if (contextClearedBy(context) || (context.injected?.rows.length ?? 0) > 0) {
-    return { kind: "unknown", sentence: unknownReadingSentence(context) };
+    return { kind: "unknown", sentence: unknownReadingSentence(context, locale) };
   }
   return {
     kind: "empty",
@@ -237,15 +233,15 @@ function meterTiers(
 
 export function describeSessionContextMeter(
   context: SessionContextView,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionContextMeterView {
   const unavailable = context.state === "unavailable";
   const { used, size, ratio } = context;
   if (used == null) return meterEmpty(context, unavailable, locale);
   return {
     kind: "reported",
-    value: ratio != null ? formatContextPercent(ratio) : formatContextTokens(used),
-    amount: `${ratio != null ? formatContextTokens(used) : m.transcript_status_used_2({}, { locale })}${size != null ? ` / ${formatContextTokens(size)}` : ""}`,
+    value: ratio != null ? formatContextPercent(ratio, locale) : formatContextTokens(used, locale),
+    amount: `${ratio != null ? formatContextTokens(used, locale) : m.transcript_status_used_2({}, { locale })}${size != null ? ` / ${formatContextTokens(size, locale)}` : ""}`,
     chip: describeSessionContextChip(context, locale),
     tiers: meterTiers(context, used),
   };
@@ -273,7 +269,7 @@ export interface SessionCompactionMarkerView {
 /** One row per observed agent compaction, in ledger order. */
 export function describeSessionCompactionMarkers(
   data: SessionUsageTurnsResponse | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionCompactionMarkerView[] {
   const markers = [...(data?.compactions ?? [])].sort((a, b) => a.sequence - b.sequence);
   return markers.map(marker => ({

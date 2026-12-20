@@ -39,7 +39,7 @@ function duration(ms: number) {
 }
 
 function entryText(entry: ReplayEntry, locale: Locale) {
-  const time = replayClock(entry.at);
+  const time = replayClock(entry.at, locale);
   if (entry.end === undefined) return `${entry.label}, ${time}`;
   return `${entry.label}, ${LABEL[entry.tone]({}, { locale })}, ${time}, ${duration(entry.end - entry.at)}`;
 }
@@ -132,9 +132,9 @@ function TimelineDetail({
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="wrap-anywhere text-fg">{entry.label}</span>
         <span className="font-mono text-micro text-muted-foreground tabular-nums">
-          {replayClock(entry.at)}
+          {replayClock(entry.at, locale)}
           {entry.end !== undefined
-            ? ` → ${replayClock(entry.end)} · ${duration(entry.end - entry.at)}`
+            ? ` → ${replayClock(entry.end, locale)} · ${duration(entry.end - entry.at)}`
             : null}
         </span>
       </div>
@@ -151,7 +151,7 @@ function TimelineDetail({
               className="max-w-full"
               key={mark.key}
               aria-label={m.panels_inspect_label_at_detail1(
-                { label: mark.label, detail1: replayClock(mark.at) },
+                { label: mark.label, detail1: replayClock(mark.at, locale) },
                 { locale }
               )}
               onClick={() => onInspectMark(mark.key)}
@@ -199,7 +199,9 @@ function TimelineAxis({ turns, range }: { turns: number; range: PanelTimelineRan
             )}
             style={{ left: `${tick * 100}%` }}
           >
-            {span < 1000 ? `${Math.round(span * tick)}ms` : replayClock(range.from + span * tick)}
+            {span < 1000
+              ? `${Math.round(span * tick)}ms`
+              : replayClock(range.from + span * tick, locale)}
           </span>
         ))}
       </div>

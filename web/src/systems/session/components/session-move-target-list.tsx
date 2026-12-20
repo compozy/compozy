@@ -126,10 +126,11 @@ export function SessionMoveTargetList({
   onSelect,
   disabled = false,
   defaultUnavailableOpen = false,
-  "aria-label": ariaLabel = m.session_moves_computer(),
+  "aria-label": providedAriaLabel,
   className,
 }: SessionMoveTargetListProps) {
   const locale = useLocale();
+  const ariaLabel = providedAriaLabel ?? m.session_moves_computer({}, { locale });
 
   const [query, setQuery] = useState("");
   const [unavailableOpen, setUnavailableOpen] = useState(defaultUnavailableOpen);

@@ -249,10 +249,7 @@ export function childSessionSummary(
  * Active child work: a child that needs you, failed or stalled, or is in
  * flight — the states a folded branch signals on its toggle.
  */
-export function isActiveChildSession(
-  session: SessionPayload,
-  locale: Locale = getLocale()
-): boolean {
+export function isActiveChildSession(session: SessionPayload, locale: Locale): boolean {
   const { state } = sessionBadgeSignal(session.badge, undefined, locale);
   return state === "attention" || state === "failed" || state === "running";
 }
@@ -264,7 +261,7 @@ export function isActiveChildSession(
  */
 export function activeChildSessionsFirst(
   children: readonly SessionPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionPayload[] {
   const active: SessionPayload[] = [];
   const rest: SessionPayload[] = [];

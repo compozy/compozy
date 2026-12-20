@@ -40,9 +40,10 @@ export function SessionDerivePreviewLine({
   nativeClone = false,
   refusal = null,
   onRetry,
-  turnInProgressText = getTurnInProgress(),
+  turnInProgressText: providedTurnInProgressText,
 }: SessionDerivePreviewLineProps) {
   const locale = useLocale();
+  const turnInProgressText = providedTurnInProgressText ?? getTurnInProgress({}, { locale });
 
   if (refusal !== null) {
     return (

@@ -115,7 +115,8 @@ function WorkingStatusLine({
 }) {
   const locale = useLocale();
 
-  const asOf = !liveDataEnabled && pausedAtMs !== null ? formatMessageTimestamp(pausedAtMs) : null;
+  const asOf =
+    !liveDataEnabled && pausedAtMs !== null ? formatMessageTimestamp(pausedAtMs, locale) : null;
   return (
     <div
       role="status"

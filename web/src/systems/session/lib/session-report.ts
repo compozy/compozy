@@ -7,8 +7,10 @@ import type {
   ReadEvidence,
   UnsatisfiedRead,
 } from "@/systems/agent";
-
 import type { SessionReportData } from "../types";
+import { type ThreadMessageLike } from "./session-report-picks";
+
+export { pickedProposal } from "./session-report-picks";
 
 export interface ReportProposal {
   title: string;
@@ -181,7 +183,7 @@ function dispositionsOf(value: unknown): AgentInstanceProposalDisposition[] {
   });
 }
 
-function summaryOf(value: unknown, locale: Locale = getLocale()): CheckSummary | undefined {
+function summaryOf(value: unknown, locale: Locale): CheckSummary | undefined {
   const raw = record(value);
   if (!raw) return undefined;
   const title = text(raw.title);
@@ -293,10 +295,7 @@ function itemSources(raw: Record<string, unknown>, proposals: readonly unknown[]
 }
 
 /** The bounded per-kind payload, read defensively: a malformed field reads as absent. */
-export function reportPayload(
-  data: SessionReportData,
-  locale: Locale = getLocale()
-): ReportPayload {
+export function reportPayload(data: SessionReportData, locale: Locale): ReportPayload {
   const raw = (
     typeof data.payload === "object" && data.payload !== null ? data.payload : {}
   ) as Record<string, unknown>;
@@ -391,41 +390,6 @@ export function withProjection(data: SessionReportData, projected: unknown): Ses
   return { ...data, payload };
 }
 
-interface ThreadMessageLike {
-  role?: string;
-  createdAt?: Date;
-  content?: unknown;
-}
-
-function messageText(message: ThreadMessageLike) {
-  if (!Array.isArray(message.content)) return "";
-  return message.content
-    .map(part =>
-      (part as { type?: string; text?: string }).type === "text"
-        ? (part as { text?: string }).text
-        : ""
-    )
-    .join("")
-    .trim();
-}
-
-/** A choice sends its title as an ordinary prompt, so that prompt is the record of the pick. */
-export function pickedProposal(
-  messages: readonly ThreadMessageLike[],
-  proposals: readonly { title: string }[],
-  reportedAt: string
-): string | undefined {
-  const since = Date.parse(reportedAt);
-  const titles = new Set(proposals.map(proposal => proposal.title));
-  for (const message of messages) {
-    if (message.role !== "user") continue;
-    if (message.createdAt && message.createdAt.getTime() < since) continue;
-    const said = messageText(message);
-    if (titles.has(said)) return said;
-  }
-  return undefined;
-}
-
 interface ReportPartLike {
   type?: string;
   name?: string;
@@ -443,7 +407,7 @@ function reportPartData(part: unknown): SessionReportData | null {
 }
 
 /** A brake pause: the `failure` report with reason `unattended`. */
-export function isUnattendedPause(data: SessionReportData, locale: Locale = getLocale()) {
+export function isUnattendedPause(data: SessionReportData, locale: Locale) {
   return data.kind === "failure" && reportPayload(data, locale).reason === "unattended";
 }
 
@@ -455,10 +419,7 @@ const pausesByMessage = new WeakMap<object, readonly SessionReportData[]>();
 // Per messages array: every pause report on the thread shares one index.
 const indexByThread = new WeakMap<readonly unknown[], PauseIndex>();
 
-function messagePauses(
-  message: ThreadMessageLike,
-  locale: Locale = getLocale()
-): readonly SessionReportData[] {
+function messagePauses(message: ThreadMessageLike, locale: Locale): readonly SessionReportData[] {
   const cached = pausesByMessage.get(message);
   if (cached) return cached;
   const pauses = Array.isArray(message.content)
@@ -500,7 +461,7 @@ export function newestUnattendedPauses(
 export function newestUnattendedReportId(
   messages: readonly ThreadMessageLike[] | undefined,
   instanceId: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | undefined {
   return newestUnattendedPauses(messages, locale).get(instanceId)?.report_id;
 }

@@ -140,7 +140,7 @@ function AlwaysOnRowTargetButton({
   const locale = useLocale();
 
   const emphasized = !view.archived && (view.avatarState === "needs-you" || current);
-  const tooltip = [path, host, formatAbsoluteTime(session.updated_at), view.line2Text]
+  const tooltip = [path, host, formatAbsoluteTime(session.updated_at, locale), view.line2Text]
     .filter(Boolean)
     .join("\n");
 

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { hashKey } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -59,7 +59,7 @@ export interface SingleProfileHeadEvaluationInput {
 
 export function evaluateSingleProfileHeadState(
   input: SingleProfileHeadEvaluationInput,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const {
     view,

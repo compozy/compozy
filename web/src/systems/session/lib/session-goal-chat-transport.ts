@@ -132,7 +132,7 @@ const GOAL_COMMAND_FAILURE_GUIDANCE = (locale: Locale) =>
 
 function isGoalCommandFailureReason(
   value: unknown,
-  locale: Locale = getLocale()
+  locale: Locale
 ): value is GoalCommandFailureReason {
   return typeof value === "string" && Object.hasOwn(GOAL_COMMAND_FAILURE_GUIDANCE(locale), value);
 }
@@ -218,10 +218,7 @@ function completionBody(messageId: string): string {
   ].join("");
 }
 
-export function describeGoalCommandFailure(
-  reasonCode: unknown,
-  locale: Locale = getLocale()
-): string | null {
+export function describeGoalCommandFailure(reasonCode: unknown, locale: Locale): string | null {
   if (isGoalCommandFailureReason(reasonCode, locale)) {
     return GOAL_COMMAND_FAILURE_GUIDANCE(locale)[reasonCode];
   }
@@ -238,10 +235,7 @@ export class GoalCommandFailure extends Error {
   }
 }
 
-export function goalCommandFailureMessage(
-  reasonCode: unknown,
-  locale: Locale = getLocale()
-): string {
+export function goalCommandFailureMessage(reasonCode: unknown, locale: Locale): string {
   return (
     describeGoalCommandFailure(reasonCode, locale) ??
     m.transcript_status_goal_command_failed_refresh_goal_status_then_retry({}, { locale })

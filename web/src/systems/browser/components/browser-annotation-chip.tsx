@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -86,7 +86,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
   );
 }
 
-function annotationTitle(annotation: PendingBrowserAnnotation["annotation"], locale = getLocale()) {
+function annotationTitle(annotation: PendingBrowserAnnotation["annotation"], locale: Locale) {
   if (annotation.target_summary) return annotation.target_summary;
   const count = annotation.elements?.length ?? 0;
   if (!count) return m.browser_marked_region({}, { locale });

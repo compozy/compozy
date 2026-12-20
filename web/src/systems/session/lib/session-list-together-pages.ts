@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { DataScope } from "@/systems/workspace";
@@ -59,7 +59,7 @@ export function buildTogetherFlatPages(
     discoveryPending: boolean;
     failedSpecs: Readonly<Record<string, TogetherLabelSpecFailure>>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   entries: TogetherFlatPageEntry[];
   loadingMore: boolean;

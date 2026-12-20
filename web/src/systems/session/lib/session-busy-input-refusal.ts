@@ -109,7 +109,7 @@ export function sessionBusyInputRefusalFromError(
 export function describeQueuedPromptRefusal(
   error: unknown,
   action: "edit" | "steer" | "remove",
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (!(error instanceof SessionApiError)) return null;
   if (error.status === 404)

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,7 +68,7 @@ function resolveEffectivePreview(
   occurrenceData: AgentInstanceOccurrence | undefined,
   occurrenceError: unknown,
   isOccurrenceError: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): CompanionReadPreviewState {
   if (previewState.phase !== "running" || !pollingOccurrenceId) return previewState;
   if (occurrenceData?.state === "finished") {
@@ -90,7 +90,7 @@ function resolveEffectivePreview(
 function activeProposalError(
   pick: ReturnType<typeof useProposalPick>,
   dispositions: ReturnType<typeof useProposalDispositions>,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (pick.isError) return proposalPickFailure(pick.error, locale).words;
   if (dispositions.dismiss.isError) {
@@ -140,7 +140,7 @@ function buildProposalHandlers(
   computerId: ComputerId,
   pick: ReturnType<typeof useProposalPick>,
   dispositions: ReturnType<typeof useProposalDispositions>,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (!instance) return undefined;
   return {

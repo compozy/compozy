@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Pause, Play } from "@compozy/ui/icons";
@@ -147,7 +147,7 @@ function NextWake({ instance }: { instance: AgentInstancePayload }) {
   );
 }
 
-function doingLine(instance: AgentInstancePayload, locale: Locale = getLocale()) {
+function doingLine(instance: AgentInstancePayload, locale: Locale) {
   return agentPauseCopy(instance, locale) || instance.now.trim() || null;
 }
 

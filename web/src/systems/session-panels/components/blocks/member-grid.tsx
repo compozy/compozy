@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -175,11 +175,7 @@ interface MemberCellControls {
 }
 
 /** The grid label, tooltip and controls share the same disclosure rules. */
-function memberCellDisplay(
-  cell: PanelMemberCell,
-  bound: PanelBoundSession,
-  locale: Locale = getLocale()
-) {
+function memberCellDisplay(cell: PanelMemberCell, bound: PanelBoundSession, locale: Locale) {
   if (cell.row.session_id && bound.kind === "unavailable") {
     return {
       name: m.panels_session_unavailable({}, { locale }),

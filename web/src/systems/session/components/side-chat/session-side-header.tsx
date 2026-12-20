@@ -121,6 +121,8 @@ function DraftActions({ model }: { model: SessionSideHeaderModel }) {
  * discard, New side chat, Closed side chats, and Hide. Pure: the drawer host binds the model.
  */
 export function SessionSideHeader({ model }: { model: SessionSideHeaderModel }) {
+  const locale = useLocale();
+
   const side = model.current?.kind === "side" ? model.current.side : null;
   const renaming = Boolean(side && model.renaming && !model.readOnly);
   return (
@@ -128,7 +130,7 @@ export function SessionSideHeader({ model }: { model: SessionSideHeaderModel }) 
       <div className="mr-2 flex min-w-0 flex-1 items-center">
         {side && renaming ? (
           <SessionSideRenameInput
-            initialValue={sideChatTitle(side)}
+            initialValue={sideChatTitle(side, locale)}
             key={side.id}
             onCancel={model.onRenameCancel}
             onCommit={title => model.onRenameCommit(side.id, title)}

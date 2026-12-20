@@ -60,7 +60,7 @@ export function sessionMoveInitialTarget(
   return targets.find(isSessionMoveTargetSelectable)?.computerId ?? null;
 }
 
-function primaryLabelOf(target: SessionMoveTargetRow | null, locale: Locale = getLocale()): string {
+function primaryLabelOf(target: SessionMoveTargetRow | null, locale: Locale): string {
   if (!target) return m.session_management_move({}, { locale });
   if (target.releaseHold) return m.session_management_release_and_move({}, { locale });
   if (target.clone) return m.session_management_add_project_and_move({}, { locale });

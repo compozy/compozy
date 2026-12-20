@@ -52,8 +52,8 @@ const WORDS = [
   m.transcript_status_twelve,
 ];
 
-export function countWord(count: number) {
-  return WORDS[count]?.() ?? count.toLocaleString(getLocale());
+export function countWord(count: number, locale: Locale) {
+  return WORDS[count]?.({}, { locale }) ?? count.toLocaleString(locale);
 }
 
 export function reportClock(iso: string) {
@@ -75,11 +75,7 @@ function beatOf(report: AgentInstanceReport): AwayBeat {
 }
 
 /** A check-in that changed things with its tools (or sent a scheduled briefing). */
-function activityEvent(
-  report: AgentInstanceReport,
-  time: string,
-  locale: Locale = getLocale()
-): AwayEvent {
+function activityEvent(report: AgentInstanceReport, time: string, locale: Locale): AwayEvent {
   if (
     report.kind === "scheduled_briefing" ||
     report.reason === "scheduled_briefing" ||
@@ -131,7 +127,7 @@ function activityEvent(
   };
 }
 
-function eventOf(report: AgentInstanceReport, locale: Locale = getLocale()): AwayEvent {
+function eventOf(report: AgentInstanceReport, locale: Locale): AwayEvent {
   const time = reportClock(report.created_at);
   if (report.kind === "activity" || report.kind === "scheduled_briefing") {
     return activityEvent(report, time, locale);
@@ -203,10 +199,7 @@ function eventOf(report: AgentInstanceReport, locale: Locale = getLocale()): Awa
   };
 }
 
-function expiredLine(
-  { tool, action, resource }: AgentInstanceReport,
-  locale: Locale = getLocale()
-) {
+function expiredLine({ tool, action, resource }: AgentInstanceReport, locale: Locale) {
   const named = [tool && tool !== "provider" ? tool : "", action].filter(Boolean).join(" ");
   if (named && resource)
     return m.transcript_status_named_for_resource_wasnt_allowed({ named, resource }, { locale });
@@ -266,7 +259,7 @@ export function deriveAwayDigest(
       ? m.transcript_status_nothing_for_you_to_decide({}, { locale })
       : m.transcript_status_value_detail1_for_you(
           {
-            value: countWord(needing.length).toLowerCase(),
+            value: countWord(needing.length, locale).toLowerCase(),
             detail1:
               needing.length === 1
                 ? m.transcript_status_decision({}, { locale })
@@ -289,13 +282,13 @@ export function deriveAwayDigest(
           value:
             hours === 0
               ? m.transcript_status_under_an_hour({}, { locale })
-              : `${countWord(hours)} ${span}`,
+              : `${countWord(hours, locale)} ${span}`,
         },
         { locale }
       )
     : hours === 0
       ? m.transcript_status_under_an_hour_decisions({ decisions }, { locale })
-      : `${countWord(hours)} ${lead}${span}, ${decisions}`;
+      : `${countWord(hours, locale)} ${lead}${span}, ${decisions}`;
   const checkedIn = mostlyQuiet
     ? m.transcript_status_agent_label_checked_in_total_times_most_had(
         {

@@ -45,12 +45,13 @@ export function componentProvenance(
 /** Provenance of an extension node in an agent `openui` fence. */
 export function fenceComponentProvenance(
   componentId: string,
-  block: TranscriptBlock | null
+  block: TranscriptBlock | null,
+  locale: Locale
 ): ComponentProvenance {
   const extension = componentExtensionName(componentId);
   const mark = extensionMark(extension);
   return {
-    extensionTitle: extensionTitleOf(block, extension) || componentId,
+    extensionTitle: extensionTitleOf(block, extension, locale) || componentId,
     componentId,
     ...(mark ? { mark } : {}),
   };

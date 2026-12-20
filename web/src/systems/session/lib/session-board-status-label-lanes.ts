@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import {
   isRemoteComputerId,
@@ -122,7 +122,7 @@ export function buildBoardStatusLabelLanes(
     offlineBuckets?: readonly OfflineGroupedLabelBucket[];
     allOffline?: boolean;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): BoardStatusLabelLane[] {
   const {
     groupRef,
@@ -410,7 +410,7 @@ export function formatBoardStatusLaneAriaLabel(
   lane: BoardStatusLabelLane,
   displayCount: number | undefined,
   partial: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const parts = [lane.name];
   if (lane.archived) parts.push(m.session_list_archived({}, { locale }));

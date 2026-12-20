@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Ban, CircleDashed, FoldVertical } from "@compozy/ui/icons";
@@ -25,7 +25,7 @@ interface CompactionView {
 // the three terminal words have a sentence of their own. Anything else is a
 // vendor status (for example `…_paused`) passed through verbatim — not finished,
 // so it never borrows a terminal sentence or tone.
-function compactionView(status: string, locale: Locale = getLocale()): CompactionView {
+function compactionView(status: string, locale: Locale): CompactionView {
   switch (status) {
     case "in_progress":
       return {

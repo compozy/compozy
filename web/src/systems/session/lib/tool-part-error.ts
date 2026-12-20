@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -9,10 +9,7 @@ function nonEmptyString(value: unknown): string | undefined {
 }
 
 /** Preserve the provider's most useful failure text across transcript adapters. */
-export function toolPartErrorText(
-  part: Record<string, unknown>,
-  locale: Locale = getLocale()
-): string {
+export function toolPartErrorText(part: Record<string, unknown>, locale: Locale): string {
   const direct = nonEmptyString(part.errorText) ?? nonEmptyString(part.error);
   if (direct) return direct;
 
@@ -36,7 +33,7 @@ export function toolPartErrorText(
 export function toolPartResult(
   part: Record<string, unknown>,
   isError: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): unknown {
   const output = part.output;
   if (!isError) return output;

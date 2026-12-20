@@ -84,7 +84,7 @@ export function DetailPayload({
             <span aria-hidden="true" className="px-1.5 text-faint">
               ·
             </span>
-            {formatPayloadSize(model.bytes)}
+            {formatPayloadSize(model.bytes, locale)}
           </span>
 
           <Button

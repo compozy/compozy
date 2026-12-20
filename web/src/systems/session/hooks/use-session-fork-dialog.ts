@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
@@ -29,7 +29,7 @@ type ForkRefusal =
   | { kind: "fence_conflict" }
   | { kind: "message"; text: string };
 
-function refusalText(refusal: ForkRefusal | null, locale: Locale = getLocale()): string | null {
+function refusalText(refusal: ForkRefusal | null, locale: Locale): string | null {
   if (refusal?.kind === "fence_conflict")
     return m.session_actions_transcript_changed_reopen_to_fork_from_the_current({}, { locale });
   if (refusal?.kind === "message") return refusal.text;
@@ -37,7 +37,7 @@ function refusalText(refusal: ForkRefusal | null, locale: Locale = getLocale()):
 }
 
 /** `null` when the operator left: nothing is drawn. */
-function forkRefusal(error: Error, locale: Locale = getLocale()): ForkRefusal | null {
+function forkRefusal(error: Error, locale: Locale): ForkRefusal | null {
   if (error instanceof SessionApiError) {
     if (error.code === "session_turn_in_progress") return { kind: "turn_unsettled" };
     if (error.code === "session_fence_conflict") return { kind: "fence_conflict" };

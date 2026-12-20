@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRightLeft, GitFork } from "@compozy/ui/icons";
@@ -18,13 +18,13 @@ export interface SessionOriginPillProps {
   compact?: boolean;
 }
 
-function originOpenAction(origin: SessionOriginView, locale: Locale = getLocale()): string {
+function originOpenAction(origin: SessionOriginView, locale: Locale): string {
   return origin.replacement
     ? m.transcript_open_earlier_conversation({}, { locale })
     : m.transcript_open_the_source_session({}, { locale });
 }
 
-function compactOriginLabel(origin: SessionOriginView, locale: Locale = getLocale()): string {
+function compactOriginLabel(origin: SessionOriginView, locale: Locale): string {
   if (origin.replacement) return m.transcript_switched({}, { locale });
   return origin.kind === "fork"
     ? m.transcript_forked({}, { locale })

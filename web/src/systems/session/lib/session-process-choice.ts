@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 import { processCountLabel } from "./session-processes";
 
@@ -16,11 +16,7 @@ export interface SessionProcessChoiceCopy {
 const getKeepLabel = m.session_management_keep_processes_running;
 const getKeepNote = m.session_management_kept_processes_stay_listed_on_the_sessions_composer;
 
-function titleFor(
-  action: SessionProcessChoiceAction,
-  sessions: number,
-  locale: Locale = getLocale()
-): string {
+function titleFor(action: SessionProcessChoiceAction, sessions: number, locale: Locale): string {
   const verb =
     action === "stop"
       ? m.session_management_stop({}, { locale })
@@ -36,7 +32,7 @@ function confirmFor(
   action: SessionProcessChoiceAction,
   sessions: number,
   processes: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (action === "stop") {
     return sessions === 1
@@ -64,7 +60,7 @@ export function sessionProcessChoiceCopy(
   action: SessionProcessChoiceAction,
   sessions: number,
   processes: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionProcessChoiceCopy {
   const count = processCountLabel(processes, locale);
   const running =
@@ -84,22 +80,19 @@ export function sessionProcessChoiceCopy(
             { locale }
           ),
     confirmLabel: confirmFor(action, sessions, count, locale),
-    keepLabel: getKeepLabel(),
+    keepLabel: getKeepLabel({}, { locale }),
     note:
       action === "delete"
         ? m.session_management_kept_processes_stay_listed_under_processes_left_running(
             {},
             { locale }
           )
-        : getKeepNote(),
+        : getKeepNote({}, { locale }),
   };
 }
 
 /** "Listening on localhost:5173 and localhost:3000"; empty when nothing listens. */
-export function processPortsSentence(
-  ports: readonly number[],
-  locale: Locale = getLocale()
-): string {
+export function processPortsSentence(ports: readonly number[], locale: Locale): string {
   const unique = [...new Set(ports)];
   if (unique.length === 0) return "";
   const names = unique.map(port => `localhost:${port}`);

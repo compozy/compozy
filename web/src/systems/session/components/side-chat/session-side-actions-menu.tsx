@@ -34,7 +34,10 @@ export function SessionSideActionsMenu({
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label={m.session_side_actions_for_name({ name: sideChatTitle(side) }, { locale })}
+            aria-label={m.session_side_actions_for_name(
+              { name: sideChatTitle(side, locale) },
+              { locale }
+            )}
             className="data-[popup-open]:bg-selected"
             data-testid="side-chat-actions"
             size="icon-sm"

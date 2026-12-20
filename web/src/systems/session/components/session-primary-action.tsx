@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -30,7 +30,7 @@ interface SessionPrimaryActionProps {
   processPorts?: readonly number[];
 }
 
-function primaryAction(props: SessionPrimaryActionProps, locale: Locale = getLocale()) {
+function primaryAction(props: SessionPrimaryActionProps, locale: Locale) {
   if (props.showUnarchiveAction)
     return {
       onClick: props.onUnarchive,

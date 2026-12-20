@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import {
   useIsMutating,
@@ -53,10 +53,7 @@ import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import { deleteSessionTarget, subagentParentOf } from "./session-delete-request";
 
 /** A captured session without a project belongs to User, unlike an absent UI selection. */
-function sessionOwnerWorkspace(
-  workspaceId: string | null | undefined,
-  locale: Locale = getLocale()
-): string {
+function sessionOwnerWorkspace(workspaceId: string | null | undefined, locale: Locale): string {
   return requireWorkspace(workspaceId ?? "", locale);
 }
 

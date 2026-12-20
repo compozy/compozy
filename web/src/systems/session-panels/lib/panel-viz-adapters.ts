@@ -63,10 +63,10 @@ export function panelIsoAt(ms: number | null | undefined): string | null {
 }
 
 /** A wall-clock label (`13:08`) for Unix milliseconds. */
-export function panelClockLabel(ms: number | null | undefined): string | undefined {
+export function panelClockLabel(ms: number | null | undefined, locale: Locale): string | undefined {
   const value = finite(ms);
   if (value === undefined) return undefined;
-  return new Date(value).toLocaleTimeString(getLocale(), {
+  return new Date(value).toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -80,11 +80,15 @@ const usdBR = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD
 const MONEY_UNITS = new Set(["usd", "$", "dollars"]);
 
 /** A meter value in its unit: `$13.80` for money, `1.14M` or `840k` for counts. */
-export function formatBudgetValue(value: number, unit: string | undefined): string {
+export function formatBudgetValue(
+  value: number,
+  unit: string | undefined,
+  locale: Locale = getLocale()
+): string {
   const amount = Number.isFinite(value) ? value : 0;
   if (MONEY_UNITS.has((unit ?? "").trim().toLowerCase()))
-    return getLocale() === "pt-BR" ? usdBR.format(amount) : `$${amount.toFixed(2)}`;
-  return compactByLocale[getLocale()].format(amount).replace("K", "k");
+    return locale === "pt-BR" ? usdBR.format(amount) : `$${amount.toFixed(2)}`;
+  return compactByLocale[locale].format(amount).replace("K", "k");
 }
 
 /**
@@ -193,7 +197,7 @@ function withBudgetRemainder(
   segments: TickMeterSegment[],
   total: number | undefined,
   unit: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): TickMeterSegment[] {
   if (total === undefined || total <= 0) return segments;
   const parts = segments.reduce((sum, segment) => sum + segment.value, 0);
@@ -205,7 +209,7 @@ function withBudgetRemainder(
       id: unusedSegmentId(segments, BUDGET_OTHER_SEGMENT_ID),
       label: m.panels_other({}, { locale }),
       value: remainder,
-      formatted: formatBudgetValue(remainder, unit),
+      formatted: formatBudgetValue(remainder, unit, locale),
       tone: "soft",
     },
   ];
@@ -223,24 +227,26 @@ export function budgetMeterModel(
       id: segment.id ?? `${segment.label}-${index}`,
       label: segment.label,
       value: Math.max(0, finite(segment.value) ?? 0),
-      formatted: segment.formatted || formatBudgetValue(segment.value, unit),
+      formatted: segment.formatted || formatBudgetValue(segment.value, unit, locale),
       secondary: segment.secondary,
       tone: tickTone(segment.tone),
     })
   );
   return defined<BudgetMeterModel>({
     segments: complete ? withBudgetRemainder(parts, finite(block.total), unit, locale) : parts,
-    totalLabel: block.formatted_total || formatBudgetValue(block.total ?? 0, unit),
+    totalLabel: block.formatted_total || formatBudgetValue(block.total ?? 0, unit, locale),
     limit,
     limitLabel:
-      limit === undefined ? undefined : block.formatted_limit || formatBudgetValue(limit, unit),
+      limit === undefined
+        ? undefined
+        : block.formatted_limit || formatBudgetValue(limit, unit, locale),
     complete,
     missingSources: block.missing_sources?.length ? block.missing_sources : undefined,
     live: block.live === true,
   });
 }
 
-export function activityLogModel(block: PanelBlock): ActivityLogEntry[] {
+export function activityLogModel(block: PanelBlock, locale: Locale): ActivityLogEntry[] {
   return (block.entries ?? []).map(entry =>
     defined<ActivityLogEntry>({
       id: entry.id,
@@ -249,7 +255,7 @@ export function activityLogModel(block: PanelBlock): ActivityLogEntry[] {
       subject: entry.subject,
       after: entry.after,
       quote: entry.quote,
-      timeLabel: entry.time_label || panelClockLabel(entry.at),
+      timeLabel: entry.time_label || panelClockLabel(entry.at, locale),
       status: activityStatus(entry.status),
       thread: entry.thread,
       merges: entry.merges?.length ? entry.merges : undefined,
@@ -304,7 +310,10 @@ export function shortCommitSha(sha: string | undefined): string | undefined {
   return /^[0-9a-f]{8,64}$/i.test(sha) ? sha.slice(0, 7) : sha;
 }
 
-export function branchGraphModel(block: PanelBlock): {
+export function branchGraphModel(
+  block: PanelBlock,
+  locale: Locale = getLocale()
+): {
   branch: string;
   headSha?: string;
   commits: BranchGraphCommit[];
@@ -322,7 +331,7 @@ export function branchGraphModel(block: PanelBlock): {
       title: commit.title,
       author: commit.author,
       status: commitStatus(commit.status),
-      timeLabel: commit.time_label || panelClockLabel(commit.at),
+      timeLabel: commit.time_label || panelClockLabel(commit.at, locale),
       files: finite(commit.files),
       added: finite(commit.added),
       removed: finite(commit.removed),

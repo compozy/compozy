@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, TriangleAlert } from "@compozy/ui/icons";
@@ -38,15 +38,14 @@ export interface SessionStatusMove {
   onAction?: () => void;
 }
 
-const MOVE_WORDS: Record<SessionStatusMove["phase"], (target: string) => string> = {
-  "after-turn": target =>
-    m.transcript_moves_to_target_after_this_turn({ target }, { locale: getLocale() }),
-  review: target =>
-    m.transcript_move_to_target_needs_your_review({ target }, { locale: getLocale() }),
-  moving: target => m.transcript_moving_to_target({ target }, { locale: getLocale() }),
-  waiting: target =>
-    m.transcript_waiting_for_target_to_start_the_session({ target }, { locale: getLocale() }),
-};
+const MOVE_WORDS = (
+  locale: Locale
+): Record<SessionStatusMove["phase"], (target: string) => string> => ({
+  "after-turn": target => m.transcript_moves_to_target_after_this_turn({ target }, { locale }),
+  review: target => m.transcript_move_to_target_needs_your_review({ target }, { locale }),
+  moving: target => m.transcript_moving_to_target({ target }, { locale }),
+  waiting: target => m.transcript_waiting_for_target_to_start_the_session({ target }, { locale }),
+});
 
 const MOVE_ACTION = (locale: Locale): Partial<Record<SessionStatusMove["phase"], string>> => ({
   get "after-turn"() {
@@ -83,7 +82,7 @@ function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
           isReview ? SESSION_TONE_WORD_CLASS.attn : "text-fg-2"
         )}
       >
-        {MOVE_WORDS[move.phase](move.targetName)}
+        {MOVE_WORDS(locale)[move.phase](move.targetName)}
       </span>
       {hasAction ? (
         <Button

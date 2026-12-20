@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript";
 import { Pause, WifiOff } from "@compozy/ui/icons";
@@ -26,9 +26,10 @@ function pausedSince(sinceMs: number | null, nowMs: number): string | null {
 function chipTooltip(
   model: SessionTransportChipModel,
   snapshot: SessionTransportSnapshot,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
-  const lostAt = snapshot.lastLiveAt === null ? "" : formatMessageTimestamp(snapshot.lastLiveAt);
+  const lostAt =
+    snapshot.lastLiveAt === null ? "" : formatMessageTimestamp(snapshot.lastLiveAt, locale);
   const cadence = m.transcript_retrying_every_value_s(
     {
       value: Math.round(RECONNECT_MAX_DELAY_MS / 1000),

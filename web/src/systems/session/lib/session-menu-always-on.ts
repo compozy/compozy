@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import {
   Archive,
@@ -42,7 +42,7 @@ const sep = (id: string): MenuTreeNode => ({ kind: "separator", id });
 export function sessionMenuFolderNodes(
   input: Pick<SessionMenuInput, "session" | "testIdPrefix">,
   layout: SessionRowLayoutMenu,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MenuTreeNode[] {
   const { id } = input.session;
   const prefix = input.testIdPrefix;
@@ -85,7 +85,7 @@ export function sessionMenuFolderNodes(
 export function sessionMenuOrderNodes(
   input: Pick<SessionMenuInput, "session" | "testIdPrefix">,
   layout: SessionRowLayoutMenu,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MenuTreeNode[] {
   const { onMoveUp, onMoveDown } = layout;
   if (onMoveUp === undefined && onMoveDown === undefined) return [];
@@ -129,7 +129,7 @@ export interface AlwaysOnMenuSharedNodes {
 export function alwaysOnSessionMenuTree(
   input: SessionMenuInput,
   shared: AlwaysOnMenuSharedNodes,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MenuTreeNode[] {
   const { session, actions, layout, alwaysOn } = input;
   const busy = actions.pendingAction !== null;

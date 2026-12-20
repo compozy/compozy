@@ -50,10 +50,10 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
       <time
         data-testid={`${testId}-timestamp`}
         dateTime={new Date(timestampMs).toISOString()}
-        title={formatMessageTimestampFull(timestampMs)}
+        title={formatMessageTimestampFull(timestampMs, locale)}
         className="text-subtle tabular-nums"
       >
-        {formatMessageTimestamp(timestampMs)}
+        {formatMessageTimestamp(timestampMs, locale)}
       </time>
     ) : null;
 

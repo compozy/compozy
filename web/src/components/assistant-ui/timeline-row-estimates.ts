@@ -103,7 +103,7 @@ function computeMessageEstimate(
     id?: string;
     content?: unknown;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): number {
   if (message.role === "user") {
     if (!userMessageHasAttachments(message.content)) {

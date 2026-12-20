@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Eye, FileText, GitBranch, TerminalSquare } from "@compozy/ui/icons";
@@ -48,7 +48,7 @@ export interface TerminalHeaderProps {
 function terminalCapCount(
   terminalCount: number | undefined,
   limit: number | undefined,
-  locale = getLocale()
+  locale: Locale
 ) {
   if (terminalCount === undefined || limit === undefined || terminalCount < limit || limit <= 0) {
     return null;

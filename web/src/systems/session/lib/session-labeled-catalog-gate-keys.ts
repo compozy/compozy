@@ -204,7 +204,7 @@ export function resolveInvalidLabeledPageGate(
   existing: LabeledCatalogGateEntry | undefined,
   selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined,
   isHead: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): { err: Error; nextEntry: LabeledCatalogGateEntry } {
   const nextKind: LabeledCatalogGateEntry["kind"] =
     isHead && (existing?.kind === "denied" || selectorDenied !== undefined)
@@ -229,7 +229,7 @@ export function resolveLabeledCatalogErrorTransition(
     selectorDenied: { error: Error } | undefined;
     existingError: Error | undefined;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   shouldGate: boolean;
   deniedNow: boolean;
@@ -270,7 +270,7 @@ export function resolveLabeledCatalogErrorTransition(
   return { shouldGate, deniedNow, staleContinuation, nextKind, fromHead, err };
 }
 
-export function defaultLabeledCatalogGateError(locale: Locale = getLocale()): Error {
+export function defaultLabeledCatalogGateError(locale: Locale): Error {
   return DEFAULT_GATED_ERROR(locale);
 }
 

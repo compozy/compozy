@@ -74,7 +74,7 @@ function listedSessionOrder(
   view: SessionListOrderSource,
   input: Parameters<typeof sessionListVisibleOrder>[1],
   grouped: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionPayload[] {
   return visibleSessionOrder(
     view.catalog?.sessions ?? input.sessions,

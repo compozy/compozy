@@ -37,7 +37,7 @@ export interface SessionMoveComputerMark {
 export type SessionMoveComputerMarkLookup = (computerId: string) => SessionMoveComputerMark;
 
 /** "4.2 MB", "312 MB", "96 B": one decimal above a kilobyte, dropped when it is zero. */
-export function sessionMoveSizeLabel(bytes: number): string {
+export function sessionMoveSizeLabel(bytes: number, locale: Locale): string {
   if (!Number.isFinite(bytes) || bytes < 1_024) return `${Math.max(0, Math.round(bytes || 0))} B`;
   const units = ["KB", "MB", "GB"] as const;
   let value = bytes;
@@ -48,7 +48,7 @@ export function sessionMoveSizeLabel(bytes: number): string {
     if (value < 1_024) break;
   }
   const rounded = Math.round(value * 10) / 10;
-  return `${rounded.toLocaleString(getLocale(), { maximumFractionDigits: 1, useGrouping: false })} ${unit}`;
+  return `${rounded.toLocaleString(locale, { maximumFractionDigits: 1, useGrouping: false })} ${unit}`;
 }
 
 const KNOWN_STATUSES: ReadonlySet<string> = new Set([
@@ -104,7 +104,7 @@ function targetRow(
   target: SessionMovePreflightTarget,
   mark: SessionMoveComputerMarkLookup,
   sessionModel: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionMoveTargetRow {
   const clone = preflightAddProject(target);
   const release = preflightReleasePreview(target);
@@ -172,26 +172,28 @@ export function sessionMoveTargetRows(
 
 /** What moves, from the preflight capture. The preflight counts files, not lines. */
 export function sessionMoveCaptureView(
-  capture: SessionMovePreflightResponse["capture"]
+  capture: SessionMovePreflightResponse["capture"],
+  locale: Locale
 ): SessionMoveCapture | null {
   if (!capture) return null;
   return {
     branch: capture.branch,
     unpushedCommits: capture.unpushed_commits,
     changedFiles: capture.staged_files + capture.unstaged_files,
-    sizeLabel: sessionMoveSizeLabel(capture.estimated_bytes),
+    sizeLabel: sessionMoveSizeLabel(capture.estimated_bytes, locale),
   };
 }
 
 /** The ignored-files facts for the Q19 warning (UT-066). */
 export function sessionMoveIgnoredFacts(
-  capture: SessionMovePreflightResponse["capture"]
+  capture: SessionMovePreflightResponse["capture"],
+  locale: Locale
 ): SessionMoveIgnoredFacts | null {
   if (!capture) return null;
   return {
     runsInWorkspaceRoot: capture.runs_in_workspace_root,
     entries: capture.ignored_entries,
-    sizeLabel: sessionMoveSizeLabel(capture.ignored_bytes),
+    sizeLabel: sessionMoveSizeLabel(capture.ignored_bytes, locale),
     partial: capture.ignored_bytes_partial,
     regenerablePresent: capture.ignored_regenerable_present,
   };
@@ -220,7 +222,7 @@ export function sessionMoveMonitorsCancelled(response: SessionMovePreflightRespo
 /** A pull request watch the target recreates, as the note names it. */
 export function sessionMovePullRequestLabel(
   response: SessionMovePreflightResponse,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   return response.monitors.some(
     monitor => monitor.kind === "pull_request" && monitor.recreate_on_target
@@ -271,7 +273,7 @@ export function sessionMoveRequestFeedback(
     error: string | null;
   },
   onAccess: Record<SessionMoveAccessReason, () => void>,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { accessReason, sessionRefusal, preflightError, retryPreflight, error } = feedback;
   let status = live;

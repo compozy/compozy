@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
@@ -156,7 +156,7 @@ export function TerminalJournalDetail({
   );
 }
 
-function formatDuration(durationMs: number, locale = getLocale()): string {
+function formatDuration(durationMs: number, locale: Locale): string {
   if (durationMs < 1000) return `${durationMs}ms`;
   const seconds = durationMs / 1000;
   if (seconds < 60)

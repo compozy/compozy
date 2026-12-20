@@ -48,7 +48,7 @@ export interface TogetherDeniedFailure {
 export function isFailedTogetherLabelSlot(
   filters: SessionListFilters,
   query: Pick<TogetherLabelQueryResultState, "data" | "isError"> | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): boolean {
   if (!query) return false;
   if (query.isError) return true;
@@ -170,7 +170,7 @@ export function buildTogetherFlatAvailability<
       headFilters: SessionListFilters | undefined
     ) => void;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   failed: TogetherRetryableFailure[];
   denied: TogetherDeniedFailure[];

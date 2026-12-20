@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { Scissors } from "@compozy/ui/icons";
@@ -60,14 +60,10 @@ export interface SessionReplyCardProps {
 
 type ReplyBody = { kind: "fixed"; text: string } | { kind: "answer"; text: string };
 
-function replyBody(
-  outcome: SessionReplyOutcome,
-  text: string,
-  locale: Locale = getLocale()
-): ReplyBody {
+function replyBody(outcome: SessionReplyOutcome, text: string, locale: Locale): ReplyBody {
   const fixed = FIXED_BODY(locale)[outcome];
   if (fixed) return { kind: "fixed", text: outcome === "unknown" ? text.trim() || fixed : fixed };
-  if (text.trim() === "") return { kind: "fixed", text: getNoReplyText() };
+  if (text.trim() === "") return { kind: "fixed", text: getNoReplyText({}, { locale }) };
   return { kind: "answer", text };
 }
 
@@ -91,7 +87,7 @@ export function SessionReplyCard({
 }: SessionReplyCardProps) {
   const locale = useLocale();
 
-  const word = SESSION_REPLY_OUTCOME_WORD[outcome];
+  const word = SESSION_REPLY_OUTCOME_WORD(locale)[outcome];
   const body = replyBody(outcome, text, locale);
   const name = `${sessionPartyPhrase("Reply from", target, locale)}, ${word.toLowerCase()}`;
   return (

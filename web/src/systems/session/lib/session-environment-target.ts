@@ -1,4 +1,4 @@
-import type { Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as work from "@compozy/i18n/messages/session_work";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { WorktreePayload } from "@/systems/workspace";
@@ -64,10 +64,12 @@ export function findWorktree(
  */
 export function environmentTargetLabel(
   target: SessionEnvironmentTarget,
-  worktrees: readonly WorktreePayload[] | undefined
+  worktrees: readonly WorktreePayload[] | undefined,
+  locale: Locale = getLocale()
 ): string | undefined {
-  if (target.kind === "root") return getWorkspaceRootLabel();
-  if (target.kind === "new") return target.name.trim() === "" ? getNewWorktreeLabel() : target.name;
+  if (target.kind === "root") return getWorkspaceRootLabel({}, { locale });
+  if (target.kind === "new")
+    return target.name.trim() === "" ? getNewWorktreeLabel({}, { locale }) : target.name;
   return findWorktree(worktrees, target.worktreeId)?.name;
 }
 

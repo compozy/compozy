@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -11,14 +11,14 @@ import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import { useBrowserAnnotationKeys } from "../hooks/use-browser-annotation-keys";
 import { useBrowserDictation } from "../hooks/use-browser-dictation";
 
-const toolsForLocale = (locale = getLocale()) =>
+const toolsForLocale = (locale: Locale) =>
   [
     ["select", m.browser_select({}, { locale }), MousePointerClick],
     ["marquee", m.browser_marquee({}, { locale }), Square],
     ["draw", m.browser_draw({}, { locale }), Pencil],
     ["erase", m.browser_erase({}, { locale }), Eraser],
   ] as const;
-const propertiesForLocale = (locale = getLocale()) => ({
+const propertiesForLocale = (locale: Locale) => ({
   "font-family": m.browser_font({}, { locale }),
   "font-size": m.browser_size({}, { locale }),
   "font-weight": m.browser_weight({}, { locale }),

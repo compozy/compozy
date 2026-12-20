@@ -137,7 +137,7 @@ function cursorConfigurationError(
   effort: RuntimeSelectorValue["reasoning_effort"],
   speed: RuntimeSpeed,
   selections: readonly RuntimeACPOptionSelection[] | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   // The daemon matches an omitted effort against the model default; the wire keeps it omitted.
   const resolvedEffort = effort || model.default_effort || "";
@@ -167,7 +167,7 @@ function runtimeCompatibilityError(
   speed: RuntimeSpeed,
   provider: string,
   selections: readonly RuntimeACPOptionSelection[] | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (!model) return null;
   if (model.efforts.length > 0 && effort !== "" && !modelSupportsReasoningEffort(model, effort)) {
@@ -191,7 +191,7 @@ function advancedOptionsError(
   inherited: RuntimeSelectorValue,
   options: readonly RuntimeACPOption[] | undefined,
   unknownDefaults: readonly RuntimeACPOption[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (!options) return null;
   const stale = requested.acp_options?.find(

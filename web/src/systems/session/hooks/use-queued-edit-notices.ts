@@ -32,7 +32,7 @@ function offerCopy(
   sessionKey: string,
   isCurrent: () => boolean,
   notices: VisibleNotices,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const edit = { reason, annotation };
   const copy = async () => {

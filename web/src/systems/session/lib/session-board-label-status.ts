@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope, WorkspacePayload } from "@/systems/workspace";
@@ -5,7 +6,7 @@ import type { DataScope, WorkspacePayload } from "@/systems/workspace";
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { SessionsBoardColumnView, SessionsBoardShelf } from "../hooks/use-sessions-board";
-import { SESSION_BOARD_COLUMNS } from "./session-board-contract";
+import { sessionBoardColumns } from "./session-board-contract";
 import { sourceCatalogKey } from "./session-labels-model";
 import { compileLabelReadForSource, stripLabelQueryParams } from "./session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session-labels-types";
@@ -83,7 +84,8 @@ export function deniedBoardShelf(): SessionsBoardShelf {
 
 export function gatedBoardColumns(
   gate: BoardLabelStatusGate,
-  resolved: SessionsBoardColumnView[]
+  resolved: SessionsBoardColumnView[],
+  locale: Locale = getLocale()
 ): SessionsBoardColumnView[] {
   if (gate.kind === "unconstrained" || gate.kind === "ready") return resolved;
   const template =
@@ -94,7 +96,7 @@ export function gatedBoardColumns(
         : gate.kind === "blocked"
           ? blockedBoardShelf(gate.retry)
           : emptyBoardShelf();
-  return SESSION_BOARD_COLUMNS.map(({ id, label }) => ({ ...template, id, label }));
+  return sessionBoardColumns(locale).map(({ id, label }) => ({ ...template, id, label }));
 }
 
 export function gatedBoardShelf(

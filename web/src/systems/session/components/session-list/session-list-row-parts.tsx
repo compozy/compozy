@@ -86,7 +86,7 @@ export function SessionRowTarget({
       data-slot="session-row-target"
       data-sidebar-stop="session"
       data-session-id={session.id}
-      title={[path, host, formatAbsoluteTime(session.updated_at), meta.reason?.detail]
+      title={[path, host, formatAbsoluteTime(session.updated_at, locale), meta.reason?.detail]
         .filter(Boolean)
         .join("\n")}
       data-status={session.badge}

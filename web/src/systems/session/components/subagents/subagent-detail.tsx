@@ -50,7 +50,7 @@ function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boole
         {subagent.usage.tool_uses}
       </DetailFact>,
       <DetailFact key="tokens" label={m.session_subagents_tokens({}, { locale })}>
-        {subagentTokenLabel(subagent.usage.total_tokens)}
+        {subagentTokenLabel(subagent.usage.total_tokens, locale)}
       </DetailFact>
     );
   }

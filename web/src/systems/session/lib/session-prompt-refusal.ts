@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { sessionStore } from "../stores/session-store";
 import { toast } from "@compozy/ui";
@@ -17,7 +17,7 @@ export const SESSION_REBIND_TIMEOUT_CODE = "session_rebind_timeout";
 export function parseSessionPromptRefusal(
   status: number,
   body: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): { reason: string | null; rebindTimeout: boolean } {
   const trimmed = body.trim();
   if (trimmed.length === 0) return { reason: null, rebindTimeout: false };
@@ -47,7 +47,7 @@ export function parseSessionPromptRefusal(
 export function notifySessionPromptNotSent(
   reason: string | null,
   sessionId: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): void {
   const sentence =
     reason && !/[\p{Sentence_Terminal}…]\p{Quotation_Mark}*$/u.test(reason) ? `${reason}.` : reason;
@@ -82,7 +82,7 @@ function codedRefusalReason(reason: string, code: string): string {
 }
 
 /** Converts missing attachment diagnostics into recovery guidance for a retained draft. */
-function readableReason(reason: string, locale: Locale = getLocale()): string {
+function readableReason(reason: string, locale: Locale): string {
   if (reason.includes("open prompt attachment") && reason.includes("attachment not found")) {
     return m.transcript_status_an_attachment_is_no_longer_available_send_again({}, { locale });
   }
