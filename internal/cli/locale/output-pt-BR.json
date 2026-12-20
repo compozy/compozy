@@ -3063,6 +3063,7 @@
     "cli: write partial extension install notice": "cli: falha ao exibir o aviso de instalação parcial da extensão",
     "cli: update accepts either an extension name or --all, not both": "cli: em update, informe apenas o nome da extensão ou --all",
     "cli: update requires an extension name unless --all is set": "cli: informe o nome da extensão em update ou use --all",
+    "Installed %s %s and turned it on.\n": "A extensão %s %s foi instalada e ativada.\n",
     "Installed dependencies first: %s.\n": "Dependências instaladas primeiro: %s.\n",
     "cli: extension install --enable requires a running daemon": "cli: inicie o daemon para usar extension install --enable",
     "cli: scoped extension installation requires a running daemon": "cli: inicie o daemon para instalar uma extensão em um escopo específico",

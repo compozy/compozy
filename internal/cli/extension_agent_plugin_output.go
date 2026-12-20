@@ -265,14 +265,16 @@ func extensionInstallResultBundle(
 		baseHuman := bundle.human
 		bundle.human = func() (string, error) {
 			text, err := baseHuman()
-			return fmt.Sprintf("Installed %s %s and turned it on.\n%s", item.Name, item.Version, text), err
+			notice := fmt.Sprintf(humanLabel("Installed %s %s and turned it on.\n"), item.Name, item.Version)
+			return notice + text, err
 		}
 	}
 	if len(installed) > 0 {
 		baseHuman := bundle.human
 		bundle.human = func() (string, error) {
 			text, err := baseHuman()
-			return fmt.Sprintf("Installed dependencies first: %s.\n%s", strings.Join(installed, ", "), text), err
+			notice := fmt.Sprintf(humanLabel("Installed dependencies first: %s.\n"), strings.Join(installed, ", "))
+			return notice + text, err
 		}
 	}
 	return bundle

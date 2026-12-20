@@ -24,6 +24,39 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func TestExtensionInstallResultLanguage(t *testing.T) {
+	item := &ExtensionRecord{
+		Name: "active", Version: "1.2.3", Enabled: true, Format: string(extensionpkg.FormatAgentPlugin),
+		InstallDependenciesInstalled: []string{"config", "running"},
+	}
+	for _, mode := range []OutputFormat{OutputHuman, OutputJSON, OutputJSONL, OutputToon} {
+		t.Run("Should retain plugin data in "+string(mode)+" output", func(t *testing.T) {
+			run := func(locale string) string {
+				t.Helper()
+				t.Setenv("COMPOZY_LANG", locale)
+				got, err := renderExtensionOutput(t, extensionInstallResultBundle(item, nil, true), mode)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			english, portuguese := run(""), run(cliPortuguese)
+			if mode != OutputHuman {
+				if english != portuguese {
+					t.Fatalf("%s changed from %q to %q", mode, english, portuguese)
+				}
+				return
+			}
+			const original = "Installed dependencies first: config, running.\nInstalled active 1.2.3 and turned it on.\n"
+			const translated = "Dependências instaladas primeiro: config, running.\n" +
+				"A extensão active 1.2.3 foi instalada e ativada.\n"
+			if !strings.HasPrefix(english, original) || !strings.HasPrefix(portuguese, translated) {
+				t.Fatalf("install confirmation = %q / %q", english, portuguese)
+			}
+		})
+	}
+}
+
 func TestExtensionOutputLanguage(t *testing.T) {
 	t.Run("Should localize the wait in both the detail and summary without changing TOON", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
