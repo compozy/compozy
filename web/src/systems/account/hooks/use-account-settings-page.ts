@@ -1,3 +1,4 @@
+import { accountAccessError, type AccountAccessError } from "../lib/account-access-error";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/account";
 import { useLocale } from "@compozy/i18n/react";
@@ -148,11 +149,11 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
   });
 
   const [loginAttempt, setLoginAttempt] = useState<AccountLoginResponse | null>(null);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginError, setLoginError] = useState<AccountAccessError | null>(null);
   const [linkMismatchNotice, setLinkMismatchNotice] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [signOutRequiresUnlink, setSignOutRequiresUnlink] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signOutError, setSignOutError] = useState<AccountAccessError | null>(null);
 
   useEffect(
     () =>
@@ -208,16 +209,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
             setLinkMismatchNotice(true);
             return;
           }
-          setLoginError(
-            progress.code === "account_login_expired"
-              ? m.account_sign_in_timed_out_try_again({}, { locale: getLocale() })
-              : progress.code
-                ? m.account_sign_in_did_not_complete_code(
-                    { code: progress.code },
-                    { locale: getLocale() }
-                  )
-                : m.account_sign_in_did_not_complete({}, { locale: getLocale() })
-          );
+          setLoginError({ kind: "progress", code: progress.code ?? undefined });
         } else if (progress.state === "cancelled" || progress.state === "canceled") {
           setLoginAttempt(null);
         }
@@ -317,14 +309,10 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     onError: err => {
       if (err instanceof AccountApiError && err.code === "logout_requires_unlink") {
         setSignOutRequiresUnlink(true);
-        setSignOutError(
-          m.account_signing_out_also_unlinks_this_computer_from_remote({}, { locale })
-        );
+        setSignOutError({ kind: "unlink" });
         return;
       }
-      setSignOutError(
-        err instanceof Error ? err.message : m.account_failed_to_sign_out_9({}, { locale })
-      );
+      setSignOutError({ kind: "signOut", cause: err });
     },
   });
 
@@ -347,9 +335,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
         setLinkMismatchNotice(true);
         return;
       }
-      setLoginError(
-        err instanceof Error ? err.message : m.account_failed_to_start_sign_in_9({}, { locale })
-      );
+      setLoginError({ kind: "start", cause: err });
     },
   });
 
@@ -439,7 +425,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     isLoading: statusQuery.isLoading,
     error: hardError,
     loginAttempt,
-    loginError,
+    loginError: accountAccessError(loginError, locale),
     linkMismatchNotice,
     isStartingLogin: startSignInMutation.isPending,
     revokeTarget: deviceMutations.revokeTarget,
@@ -451,7 +437,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     isRenaming: deviceMutations.isRenaming,
     signOutOpen,
     signOutRequiresUnlink: Boolean(account?.installationLinked || signOutRequiresUnlink),
-    signOutError,
+    signOutError: accountAccessError(signOutError, locale),
     isSigningOut: signOutMutation.isPending,
     isOpeningBillingPortal,
     isUpdatingEmail: lifecycle.isUpdatingEmail,
