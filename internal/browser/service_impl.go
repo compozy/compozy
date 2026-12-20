@@ -63,6 +63,7 @@ type liveTab struct {
 	owner            Actor
 	id               string
 	profile          headless.Profile
+	requestedRuntime RuntimeKind
 	driver           PageDriver
 	control          *SessionControl
 	hub              *StreamHub

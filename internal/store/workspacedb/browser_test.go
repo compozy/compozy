@@ -44,7 +44,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 8 || status.AppliedCount != 8 {
+		if err != nil || status.Version != 9 || status.AppliedCount != 9 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
@@ -59,7 +59,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
-	t.Run("Should preserve version six and seven rows and leave new browser fields null", func(t *testing.T) {
+	t.Run("Should preserve earlier rows and leave new browser fields null", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		const address = "https://shop.test/report?id=42#details"
@@ -94,9 +94,17 @@ func TestBrowserStorage(t *testing.T) {
 			if _, err := stepper.UpTo(ctx, 7); err != nil {
 				return err
 			}
-			_, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
+			if _, err := db.ExecContext(ctx, `INSERT INTO browser_tabs
 				(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,background,last_url)
-				VALUES ('report','owner','default','agent','session','{}',1,1,1,?)`, address)
+				VALUES ('report','owner','default','agent','session','{}',1,1,1,?)`, address); err != nil {
+				return err
+			}
+			if _, err := stepper.UpTo(ctx, 8); err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
+				(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,last_url_failed)
+				VALUES ('retry','owner','default','human','operator','{}',1,1,1)`)
 			return err
 		})
 		if err != nil {
@@ -107,10 +115,14 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 8 || status.AppliedCount != 8 {
+		if err != nil || status.Version != 9 || status.AppliedCount != 9 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
+		retry, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "retry"})
+		if err != nil || retry.RequestedRuntime.Valid || !browserTab(retry).LastURLFailed {
+			t.Fatalf("version eight tab after upgrade = %+v, error = %v", retry, err)
+		}
 		report, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "report"})
 		if err != nil || report.LastUrlFailed.Valid || report.LastUrl != address {
 			t.Fatalf("version seven tab after upgrade = %+v, error = %v", report, err)

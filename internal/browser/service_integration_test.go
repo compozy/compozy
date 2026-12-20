@@ -70,6 +70,48 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should restore the requested headless runtime and keep legacy tabs automatic", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		opened, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless, Reveal: true})
+		requireOK(t, err)
+		db, _, err := m.storage(ctx, operator)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, operator.ProfileID, opened.TabID)
+		requireOK(t, err)
+		if row.RequestedRuntime != string(RuntimeHeadless) {
+			t.Fatalf("Saved runtime = %q", row.RequestedRuntime)
+		}
+		row.ID, row.RequestedRuntime = "brw_legacy", ""
+		requireOK(t, db.SaveBrowserTab(ctx, row, true))
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) {
+			return map[string]bool{opened.TabID: true, row.ID: true}, nil
+		}, nil))
+		page, err := m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		want := map[string]RuntimeKind{opened.TabID: RuntimeHeadless, row.ID: RuntimeAuto}
+		for _, tab := range page.Tabs {
+			if tab.State != "dormant" || tab.Runtime != want[tab.TabID] || tab.RuntimeReason != "" {
+				t.Fatalf("Dormant tab = %+v", tab)
+			}
+			delete(want, tab.TabID)
+		}
+		if len(want) != 0 {
+			t.Fatalf("Missing dormant tabs = %v", want)
+		}
+		restored, err := m.Get(ctx, operator, opened.TabID)
+		requireOK(t, err)
+		if restored.Runtime != RuntimeHeadless || restored.RuntimeReason != "" {
+			t.Fatalf("Restored tab = %+v", restored)
+		}
+		legacy, err := m.Get(ctx, operator, row.ID)
+		requireOK(t, err)
+		if legacy.Runtime != RuntimeHeadless || legacy.RuntimeReason != runtimeLeased {
+			t.Fatalf("Legacy tab did not join the active lease = %+v", legacy)
+		}
+	})
 	t.Run("Should stop a pending resource without stopping a later load", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)

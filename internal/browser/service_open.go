@@ -173,6 +173,9 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	if err := m.openRuntime(ctx, t, r); err != nil {
 		return err
 	}
+	if restore && t.info.RuntimeReason == runtimeRequested {
+		t.info.RuntimeReason = ""
+	}
 	t.control = NewSessionControl(t.driver)
 
 	t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
@@ -201,13 +204,14 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 		origin = TabOrigin{CreatorKind: a.Kind, Background: a.Kind == ActorAgent}
 	}
 	return &liveTab{
-		opening:  true,
-		manager:  m,
-		id:       id,
-		owner:    a,
-		activity: time.Now(),
-		frames:   map[string]string{"": ""},
-		requests: make(map[string]LogEntry),
+		requestedRuntime: cmp.Or(r.Runtime, RuntimeAuto),
+		opening:          true,
+		manager:          m,
+		id:               id,
+		owner:            a,
+		activity:         time.Now(),
+		frames:           map[string]string{"": ""},
+		requests:         make(map[string]LogEntry),
 		profile: headless.Profile{
 			ProfileID:      a.ProfileID,
 			WorkspaceID:    a.WorkspaceID,

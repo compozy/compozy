@@ -66,5 +66,6 @@ Integrated Browser · S10 · US-017 · IT-017
 44. Check another workspace and another profile. Neither list should include these IDs.
 45. Close the windowless tab from the list. Check for one `close` entry and the `closed_by_user` reason.
 46. Reopen the saved window. Verify its original tab ID, URL and title.
+47. Check the list and the restored tab. Both must show `headless` without `runtime_reason` or a desktop fallback banner.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

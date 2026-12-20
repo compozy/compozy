@@ -14,6 +14,7 @@ type BrowserTab struct {
 	UpdatedAt                                              int64
 	Background                                             bool
 	LastURLFailed                                          bool
+	RequestedRuntime                                       string
 	Zoom                                                   float64
 	ColorScheme                                            string
 	ID, ProfileID, BrowserProfile                          string
@@ -43,6 +44,7 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 		TaintedSecretRefsJSON: row.TaintedSecretRefsJson,
 		LastURL:               row.LastUrl,
 		LastURLFailed:         row.LastUrlFailed.Valid && row.LastUrlFailed.Int64 != 0,
+		RequestedRuntime:      row.RequestedRuntime.String,
 		Title:                 row.Title,
 		ViewportJSON:          row.ViewportJson,
 		Zoom:                  row.Zoom,
@@ -77,6 +79,7 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				TaintedSecretRefsJson: tab.TaintedSecretRefsJSON,
 				LastUrl:               tab.LastURL,
 				LastUrlFailed:         failed,
+				RequestedRuntime:      sql.NullString{String: tab.RequestedRuntime, Valid: tab.RequestedRuntime != ""},
 				Title:                 tab.Title,
 				ViewportJson:          tab.ViewportJSON,
 				Zoom:                  tab.Zoom,

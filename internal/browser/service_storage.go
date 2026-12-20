@@ -2,6 +2,7 @@ package browser
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -52,6 +53,7 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		TaintedSecretRefsJSON: "[]",
 		LastURL:               info.URL,
 		LastURLFailed:         failed,
+		RequestedRuntime:      string(t.requestedRuntime),
 		Title:                 info.Title,
 		ViewportJSON:          string(raw),
 		Zoom:                  info.Zoom,
@@ -164,7 +166,8 @@ func (m *Manager) reconcileTab(
 		profile:      a.ProfileID,
 		workspace:    a.WorkspaceID,
 		request: OpenRequest{
-			Reveal: visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
+			Runtime: cmp.Or(RuntimeKind(r.RequestedRuntime), RuntimeAuto),
+			Reveal:  visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
 			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
 			zoom: r.Zoom, colorScheme: r.ColorScheme,
 		},
@@ -328,7 +331,7 @@ func (d dormantTab) snapshot(id string, localOperator bool) TabSnapshot {
 	return TabSnapshot{
 		TabID: id, State: "dormant", Origin: &r.origin, BrowserProfile: r.BrowserProfile,
 		URL: address, Title: d.title, Viewport: r.Viewport, Zoom: r.zoom, ColorScheme: r.colorScheme,
-		Runtime: RuntimeAuto, LastActivityAt: d.activity, VaultTainted: d.tainted,
+		Runtime: cmp.Or(r.Runtime, RuntimeAuto), LastActivityAt: d.activity, VaultTainted: d.tainted,
 		Control: ControlState{Owner: Unclaimed}, Viewer: &TabViewer{CanClose: true},
 		PendingFileChoosers: []FileChooser{},
 	}

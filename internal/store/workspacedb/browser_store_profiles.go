@@ -64,12 +64,22 @@ func (d *DB) SaveBrowserCheckpoint(
 	profile, id string,
 	expected, generation int64,
 	ciphertext []byte,
+	runtime string,
+	tabIDs []string,
 ) error {
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		row, err := q.GetBrowserProfile(ctx, sqlcgen.GetBrowserProfileParams{ProfileID: profile, ID: id})
 		if err != nil {
 			return err
+		}
+		for _, tabID := range tabIDs {
+			if err := requireBrowserProfileRow(q.SetBrowserTabRuntime(ctx, sqlcgen.SetBrowserTabRuntimeParams{
+				ProfileID: profile, BrowserProfile: id, ID: tabID,
+				RequestedRuntime: sql.NullString{String: runtime, Valid: true},
+			})); err != nil {
+				return err
+			}
 		}
 		now := time.Now().UnixMilli()
 		return requireBrowserProfileRow(q.UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{

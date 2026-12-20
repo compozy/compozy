@@ -496,9 +496,11 @@ func TestServiceRuntime(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, a, desktop, _ := runtimeService(t)
-		first, err := m.Open(ctx, a, OpenRequest{})
+		db, _, err := m.storage(ctx, a)
 		requireOK(t, err)
-		second, err := m.Open(ctx, a, OpenRequest{})
+		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
@@ -530,6 +532,11 @@ func TestServiceRuntime(t *testing.T) {
 			if tab.State != "ready" || tab.Runtime != RuntimeHeadless || tab.Control.Draining {
 				t.Fatal("The source tab did not resume.")
 			}
+			saved, err := db.GetBrowserTab(ctx, a.ProfileID, id)
+			requireOK(t, err)
+			if saved.RequestedRuntime != string(RuntimeHeadless) {
+				t.Fatalf("Runtime after rollback = %q", saved.RequestedRuntime)
+			}
 		}
 		desktop.reject = false
 		result, err := m.SwitchRuntime(ctx, a, first.TabID, req)
@@ -544,6 +551,11 @@ func TestServiceRuntime(t *testing.T) {
 			if switched.RuntimeReason != runtimeSwitched || switched.State != "ready" ||
 				!switched.Viewer.CanDrive || !switched.Viewer.CanClose {
 				t.Fatalf("Tab after the runtime switch = %+v", switched)
+			}
+			saved, err := db.GetBrowserTab(ctx, a.ProfileID, id)
+			requireOK(t, err)
+			if saved.RequestedRuntime != string(RuntimeDesktop) {
+				t.Fatalf("Runtime after switch = %q", saved.RequestedRuntime)
 			}
 		}
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
