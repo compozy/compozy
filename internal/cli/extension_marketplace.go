@@ -96,7 +96,9 @@ func searchExtensionsPage(
 	cursor string,
 ) (ExtensionSearchRecord, error) {
 	if limit <= 0 {
-		return ExtensionSearchRecord{}, fmt.Errorf("cli: search limit must be positive: %d", limit)
+		return ExtensionSearchRecord{}, &cliContextError{render: func(format OutputFormat) string {
+			return fmt.Sprintf(format.label("cli: search limit must be positive: %s"), format.count(limit))
+		}}
 	}
 	client, err := requireExtensionDaemonClient(ctx, deps)
 	if err != nil {

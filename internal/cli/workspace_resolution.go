@@ -23,6 +23,7 @@ const (
 	workspaceResolutionCWD             = "cwd"
 	workspaceEnvName                   = "COMPOZY_WORKSPACE"
 	workspaceFlagName                  = "workspace"
+	workspaceFlagRequiresScope         = "cli: --workspace requires --scope workspace"
 )
 
 var errWorkspaceReferenceRequired = cliErrorf("cli: workspace reference is required")

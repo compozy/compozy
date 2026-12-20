@@ -1286,3 +1286,15 @@ func TestExtensionRemoveDependencyGuard(t *testing.T) {
 		})
 	}
 }
+
+func TestExtensionSearchLimitLanguage(t *testing.T) {
+	t.Run("Should format the limit only in the human error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := searchExtensionsPage(t.Context(), commandDeps{}, "active", nil, -1234, "")
+		assertErrorContains(t, err, "search limit must be positive: -1234")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o limite de resultados da busca deve ser positivo: -1.234") {
+			t.Fatalf("search limit = %q", got)
+		}
+	})
+}

@@ -5264,5 +5264,10 @@
     "cli: read terminal response": "cli: falha ao ler a resposta do terminal",
     "invalid --env %q; expected K=V": "valor inválido para --env: %q. Use K=V",
     "terminal %s has multiple pending input requests; select one with --request": "o terminal %s tem várias solicitações de entrada pendentes. Selecione uma com --request",
-    "expected one pending request on %s, found 0": "não há solicitações de entrada pendentes no terminal %s"
+    "expected one pending request on %s, found 0": "não há solicitações de entrada pendentes no terminal %s",
+    "cli: marketplace entry ID is required": "cli: informe o ID do item do marketplace",
+    "cli: --profile requires --scope profile": "cli: --profile exige --scope profile",
+    "cli: marketplace read scope must be user, profile, or workspace": "cli: use user, profile ou workspace como escopo de leitura do marketplace",
+    "cli: marketplace source index is unavailable": "cli: o índice de fontes do marketplace está indisponível",
+    "cli: search limit must be positive: %s": "cli: o limite de resultados da busca deve ser positivo: %s"
 }

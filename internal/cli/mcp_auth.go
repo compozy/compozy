@@ -272,7 +272,7 @@ func (o mcpAuthCommandOptions) validateScope() error {
 	switch contract.SettingsLayeredScopeKind(strings.TrimSpace(o.scope)) {
 	case contract.SettingsLayeredScopeUser:
 		if strings.TrimSpace(o.workspaceID) != "" || strings.TrimSpace(o.profile) != "" {
-			return cliErrorf("cli: --workspace requires --scope workspace")
+			return cliErrorf(workspaceFlagRequiresScope)
 		}
 	case contract.SettingsLayeredScopeProfile:
 		if strings.TrimSpace(o.profile) == "" || (strings.TrimSpace(o.profile) == configDefaultKey &&

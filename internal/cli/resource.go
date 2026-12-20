@@ -242,7 +242,7 @@ func resolveResourcePutWorkspace(
 	scope := resources.ResourceScopeKind(strings.TrimSpace(input.scopeKind))
 	if scope != resources.ResourceScopeKindWorkspace {
 		if strings.TrimSpace(input.workspaceRef) != "" {
-			return "", cliErrorf("cli: --workspace requires --scope workspace")
+			return "", cliErrorf(workspaceFlagRequiresScope)
 		}
 		return "", nil
 	}
