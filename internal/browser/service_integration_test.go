@@ -195,7 +195,7 @@ func TestBrowserPersistence(t *testing.T) {
 			t.Fatalf("Retry = %+v", got)
 		}
 	})
-	t.Run("Should isolate tabs and restore only live window owners", func(t *testing.T) { // IT-001
+	t.Run("Should restore visible tabs and keep windowless tabs dormant", func(t *testing.T) { // IT-001
 		t.Parallel()
 		m, a, db := chromiumService(t)
 		ctx := t.Context()
@@ -268,6 +268,21 @@ func TestBrowserPersistence(t *testing.T) {
 		if string(media.Value) != "true" {
 			t.Fatalf("restored dark media query = %s", media.Value)
 		}
+		list, err = m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		states := make(map[string]TabState)
+		for _, tab := range list.Tabs {
+			states[tab.TabID] = tab.State
+		}
+		if len(list.Tabs) != 2 || states[first.TabID] != "ready" || states[second.TabID] != "dormant" {
+			t.Fatalf("Restored tabs = %+v", list)
+		}
+		saved, err := db.GetBrowserTab(ctx, operator.ProfileID, second.TabID)
+		requireOK(t, err)
+		if saved.Closed || saved.Background || saved.CreatorID != operator.ID {
+			t.Fatalf("Saved operator tab = %+v", saved)
+		}
+		requireOK(t, m.Close(ctx, operator, second.TabID))
 		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
 		requireOK(t, err)
 		if len(rows) != 1 || rows[0].ID != first.TabID || rows[0].OwnerSessionID != a.ID {

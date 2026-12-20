@@ -88,8 +88,9 @@ type serviceJournal struct {
 	err        error
 }
 
-func (*serviceJournal) Watch(Actor)            {}
-func (*serviceJournal) ForgetWorkspace(string) {}
+func (*serviceJournal) Watch(Actor)                            {}
+func (*serviceJournal) ForgetWorkspace(string)                 {}
+func (*serviceJournal) Prune(context.Context, time.Time) error { return nil }
 
 func (j *serviceJournal) Record(
 	ctx context.Context,
@@ -108,6 +109,18 @@ func (j *serviceJournal) Record(
 	}
 	j.operations = append(j.operations, entry)
 	return j.err
+}
+
+func (j *serviceJournal) requireClose(t *testing.T, id string, actor ActorKind, reason CloseReason) {
+	t.Helper()
+	if len(j.operations) != 1 {
+		t.Fatalf("Expected one close entry, got %+v", j.operations)
+	}
+	entry := j.operations[0]
+	if entry.TabID != id || entry.Kind != opClose || entry.ActorKind != actor || entry.Outcome != journalOK ||
+		entry.Detail == nil || entry.Detail.Action != string(reason) || entry.TabTitle != "" || entry.URL != "" {
+		t.Fatalf("Dormant close = %+v, expected %s for %s", entry, reason, id)
+	}
 }
 
 func TestBrowserService(t *testing.T) {
@@ -747,18 +760,28 @@ func TestBrowserService(t *testing.T) {
 		personal, err := m.Open(ctx, operator, OpenRequest{})
 		requireOK(t, err)
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		j := &serviceJournal{}
+		m.cfg.Journal = j
 		requireOK(
 			t,
 			m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) { return map[string]bool{}, nil }, nil),
 		)
-		_, err = m.Get(ctx, operator, personal.TabID)
-		requireCode(t, err, ErrorCodeTabNotFound)
 		page, err := m.List(ctx, operator, ListRequest{})
 		requireOK(t, err)
-		if len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID || page.Tabs[0].State != "dormant" ||
-			page.Tabs[0].Origin == nil || !page.Tabs[0].Origin.Background || !page.Tabs[0].Viewer.CanClose {
-			t.Fatalf("Background tabs after restart = %+v", page)
+		if len(page.Tabs) != 2 || len(j.operations) != 0 {
+			t.Fatalf("Tabs after restart = %+v, journal = %+v", page, j.operations)
 		}
+		for _, saved := range page.Tabs {
+			if saved.State != "dormant" || saved.Origin == nil || saved.Viewer == nil || !saved.Viewer.CanClose ||
+				saved.Origin.Background != (saved.TabID == tab.TabID) {
+				t.Fatalf("Saved tab = %+v", saved)
+			}
+		}
+		_, err = m.Execute(ctx, operator, opClose, personal.TabID, nil)
+		requireOK(t, err)
+		_, err = m.Get(ctx, operator, personal.TabID)
+		requireCloseReason(t, err, CloseByUser)
+		j.requireClose(t, personal.TabID, ActorHuman, CloseByUser)
 		restored, err := m.Get(ctx, operator, tab.TabID)
 		requireOK(t, err)
 		if restored.Origin == nil || restored.Origin.CreatorKind != ActorAgent || !restored.Origin.Background {
@@ -795,8 +818,9 @@ func TestBrowserService(t *testing.T) {
 		}, nil))
 		page, err := m.List(ctx, operator, ListRequest{})
 		requireOK(t, err)
-		if len(page.Tabs) != 0 {
-			t.Fatal("A dormant foreground page appeared in the list.")
+		if len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID || page.Tabs[0].State != "dormant" ||
+			page.Tabs[0].Origin == nil || page.Tabs[0].Origin.Background {
+			t.Fatalf("Saved foreground window = %+v", page)
 		}
 		preview, err = m.ProfileClear(ctx, operator, profileDefault, true)
 		requireOK(t, err)
@@ -846,6 +870,32 @@ func TestBrowserService(t *testing.T) {
 		if len(ids) != 0 {
 			t.Fatalf("Retired rows = %v", ids)
 		}
+	})
+	t.Run("Should retire only stopped Loop tabs during restart and record each close once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		agent.LoopRunID = "stopped"
+		stopped, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		agent.LoopRunID = "running"
+		running, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		j := &serviceJournal{}
+		m.cfg.Journal = j
+		live := map[string]bool{agent.LoopRunID: true}
+		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, live))
+		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, live))
+		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
+		page, err := m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.Tabs[0].TabID != running.TabID || page.Tabs[0].State != "dormant" {
+			t.Fatalf("Saved Loop tabs = %+v", page)
+		}
+		_, err = m.Get(ctx, operator, stopped.TabID)
+		requireCloseReason(t, err, CloseLoopCanceled)
+		j.requireClose(t, stopped.TabID, ActorSystem, CloseLoopCanceled)
 	})
 	t.Run("Should keep a visible desktop tab without claiming control or capturing frames", func(t *testing.T) {
 		t.Parallel()
@@ -1159,13 +1209,15 @@ func TestBrowserService(t *testing.T) {
 	})
 	t.Run("Should recover project tabs without closing unknown tabs when the global desktop fails", func(t *testing.T) {
 		t.Parallel()
-		m, a, _, _ := loginService(t)
+		m, _, a, _ := loginService(t)
 		ctx := t.Context()
 		local, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
 		global, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		j := &serviceJournal{}
+		m.cfg.Journal = j
 		unavailable := errors.New("global desktop unavailable")
 		err = m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
 			return map[string]bool{local.TabID: true}, unavailable
@@ -1173,11 +1225,22 @@ func TestBrowserService(t *testing.T) {
 		if !errors.Is(err, unavailable) {
 			t.Fatalf("global desktop error = %v", err)
 		}
+		later := time.Now().Add(time.Hour)
+		requireOK(t, m.Sweep(ctx, later))
 		ids, err := m.RestorableTabs(ctx, a, nil)
 		requireOK(t, err)
-		if !ids[global.TabID] {
-			t.Fatal("A partial snapshot closed a tab on the global desktop.")
+		page, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if !ids[global.TabID] || len(page.Tabs) != 2 || len(j.operations) != 0 {
+			t.Fatalf("Partial layout = %+v, journal = %+v", page, j.operations)
 		}
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{local.TabID: true}, nil
+		}, nil))
+		requireOK(t, m.Sweep(ctx, later))
+		_, err = m.Get(ctx, a, global.TabID)
+		requireCloseReason(t, err, CloseIdle)
+		j.requireClose(t, global.TabID, ActorSystem, CloseIdle)
 		_, err = m.Get(ctx, a, local.TabID)
 		requireOK(t, err)
 	})

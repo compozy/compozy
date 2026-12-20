@@ -136,7 +136,7 @@ func (m *Manager) Close(ctx context.Context, a Actor, id string) error {
 		d.closing = true
 		m.dormant[id] = d
 		m.mu.Unlock()
-		return m.closeDormant(ctx, id, d, reason)
+		return m.closeDormant(ctx, a, id, d, reason)
 	}
 	if t == nil || !t.same(a) || t.opening || t.closing {
 		err := m.missingLocked(a, id)
