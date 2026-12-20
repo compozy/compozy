@@ -207,6 +207,59 @@ it("keeps a protected dormant tab private and inactive in a read-only window", a
   expect(get).not.toHaveBeenCalled();
 });
 
+it("resumes the focused foreground tab once on a cold restore", async () => {
+  const client = new QueryClient();
+  const saved: BrowserTab = {
+    ...tab,
+    state: "dormant",
+    origin: { creator_kind: "human", background: false },
+  };
+  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
+  const open = vi.spyOn(browserApi, "open");
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused visible />
+    </QueryClientProvider>
+  );
+  await screen.findByLabelText("Page");
+  expect(get).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    saved.tab_id,
+    expect.any(AbortSignal)
+  );
+  expect(open).not.toHaveBeenCalled();
+});
+
+it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async action => {
+  const client = new QueryClient();
+  const saved: BrowserTab = { ...tab, state: "dormant" };
+  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  const get = vi
+    .spyOn(browserApi, "get")
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValue({ ...tab, state: "ready" });
+  const view = (focused: boolean) => (
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused={focused} visible />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(true));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByText("Offline")).toBeInTheDocument();
+  rerender(view(true));
+  await act(() => client.invalidateQueries({ queryKey: browserKeys.tab(app, tab.tab_id) }));
+  expect(get).toHaveBeenCalledOnce();
+  if (action === "Retry") await userEvent.click(retry);
+  else {
+    rerender(view(false));
+    expect(get).toHaveBeenCalledOnce();
+    rerender(view(true));
+  }
+  await screen.findByLabelText("Page");
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
 it.each(["Reopen", "tab selection"])(
   "restores a dormant background page with the same ID only after %s",
   async action => {
@@ -229,11 +282,11 @@ it.each(["Reopen", "tab selection"])(
       <QueryClientProvider client={client}>
         <TopbarSlotProvider>
           <WindowTabLabel />
-          <BrowserWindowApp {...app} focused={focused} visible={focused} />
+          <BrowserWindowApp {...app} focused={focused} visible />
         </TopbarSlotProvider>
       </QueryClientProvider>
     );
-    const { rerender } = render(view(action === "Reopen"));
+    const { rerender } = render(view(false));
     const reopen = await screen.findByRole("button", { name: "Reopen" });
     expect(screen.getByRole("status")).toHaveTextContent("Dormant");
     expect(screen.getByText("Dormant · Shop")).toBeInTheDocument();
