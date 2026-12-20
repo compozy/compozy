@@ -428,7 +428,7 @@ func (m *Manager) spawnLineage(
 			AutoStopOnParent: true, NotifyCreator: false, PermissionPolicy: opts.PermissionPolicy,
 		}), nil
 	}
-	budget := store.EffectiveSessionSpawnBudget(parentLineage.SpawnBudget)
+	budget := m.effectiveSpawnBudget(parentLineage.SpawnBudget)
 	governance, err := m.spawnGovernanceForParent(ctx, parent)
 	if err != nil {
 		return nil, err

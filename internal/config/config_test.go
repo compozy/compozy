@@ -1445,6 +1445,77 @@ func TestLoadSessionDeriveConfig(t *testing.T) {
 	})
 }
 
+// Invariant: session.spawn.max_children defaults to 5, rejects caps below 1, and loads from
+// the global config. Owner: config loader; canonical config suite.
+func TestSessionSpawnConfig(t *testing.T) {
+	t.Run("Should default and validate the per-session child cap", func(t *testing.T) {
+		cfg := DefaultWithHome(HomePaths{}).Session.Spawn
+		if cfg.MaxChildren != DefaultSessionSpawnMaxChildren || cfg.MaxChildren != 5 {
+			t.Fatalf("default Session.Spawn = %#v, want max_children 5", cfg)
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("default Session.Spawn.Validate() error = %v", err)
+		}
+		if err := (SessionSpawnConfig{MaxChildren: 1}).Validate(); err != nil {
+			t.Fatalf("Validate(max_children 1) error = %v, want nil", err)
+		}
+		err := SessionSpawnConfig{MaxChildren: 0}.Validate()
+		if err == nil || err.Error() != "session.spawn.max_children must be at least 1" {
+			t.Fatalf("Validate(max_children 0) error = %v, want the minimum rule", err)
+		}
+	})
+
+	load := func(t *testing.T, globalTOML string) (Config, error) {
+		t.Helper()
+		t.Setenv("COMPOZY_HOME", filepath.Join(t.TempDir(), "home"))
+		homePaths, err := ResolveHomePaths()
+		if err != nil {
+			t.Fatalf("ResolveHomePaths() error = %v", err)
+		}
+		if err := EnsureHomeLayout(homePaths); err != nil {
+			t.Fatalf("EnsureHomeLayout() error = %v", err)
+		}
+		writeFile(t, homePaths.ConfigFile, globalTOML)
+		return Load()
+	}
+
+	t.Run("Should load the configured cap from the global config", func(t *testing.T) {
+		cfg, err := load(t, "[session.spawn]\nmax_children = 10\n")
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.Session.Spawn.MaxChildren != 10 {
+			t.Fatalf("Load() Session.Spawn = %#v, want max_children 10", cfg.Session.Spawn)
+		}
+	})
+
+	t.Run("Should reject a cap below the minimum at load", func(t *testing.T) {
+		_, err := load(t, "[session.spawn]\nmax_children = 0\n")
+		if err == nil || !strings.Contains(err.Error(), "session.spawn.max_children must be at least 1") {
+			t.Fatalf("Load() error = %v, want max_children validation", err)
+		}
+	})
+
+	t.Run("Should keep the cap global-only", func(t *testing.T) {
+		_, err := loadWorkspaceConfigOverlayBytes([]byte("[session.spawn]\nmax_children = 10\n"), "workspace.toml")
+		if err == nil || !strings.Contains(err.Error(), "session.spawn settings are global-only") {
+			t.Fatalf("workspace overlay error = %v, want global-only rejection", err)
+		}
+		path := []string{"session", "spawn", "max_children"}
+		if err := ValidateConfigWriteScope(WriteScopeUser, path); err != nil {
+			t.Fatalf("ValidateConfigWriteScope(user) error = %v, want nil", err)
+		}
+		if err := ValidateConfigWriteScope(WriteScopeWorkspace, path); err == nil ||
+			!strings.Contains(err.Error(), "global-only") {
+			t.Fatalf("ValidateConfigWriteScope(workspace) error = %v, want global-only denial", err)
+		}
+		policy, err := ClassifyToolConfigPath(path)
+		if err != nil || policy.Denial != ConfigPathAllowed || policy.Kind != ConfigValueInt {
+			t.Fatalf("ClassifyToolConfigPath() = %#v, %v; want a writable int key", policy, err)
+		}
+	})
+}
+
 // Invariant: released config files retain their content while restart defaults are added in memory;
 // explicit false and zero overrides survive decoding. Owner: config loader; canonical config suite.
 func TestLoadSessionRestartConfig(t *testing.T) {

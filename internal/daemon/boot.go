@@ -479,5 +479,6 @@ func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
 			}
 			return resolver
 		},
+		SpawnMaxChildren: state.cfg.Session.Spawn.MaxChildren,
 	})
 }

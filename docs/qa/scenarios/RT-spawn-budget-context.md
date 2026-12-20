@@ -28,6 +28,12 @@ Ask one spawned child to spawn a governed child of its own. Confirm its `limits`
 and that a forced spawn fails with cause `max_depth 1 reached` and the subagent recovery, not the
 "stop a live child" recovery.
 
+Set `[session.spawn] max_children = 2` in the global `config.toml` and restart the daemon. Confirm a
+user session reports `limits.max_children: 2` and `lineage.spawn_budget.max_children: 2` in its
+situation context, that a third live governed child fails with `max_children 2 reached` and a
+recovery naming `session.spawn.max_children`, and that each spawned child stores `max_children: 2`.
+Confirm a workspace `config.toml` with `[session.spawn]` fails to load as global-only.
+
 Call `compozy__session_spawn` with `model` but no `provider`. Confirm the refusal reads
 `provider is required when model is set` instead of the generic `invalid tool request`.
 

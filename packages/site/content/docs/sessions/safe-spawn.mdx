@@ -19,7 +19,7 @@ Spawned children remain governed by their own lineage.
 | Valid parent identity | The caller must be a CompozyOS-managed session resolved from daemon-issued identity.                      |
 | TTL                   | `--ttl-seconds` is required and must be positive. Spawned sessions cannot be unbounded.                   |
 | Depth cap             | The max spawn depth is `1`: a spawned child cannot spawn governed children of its own.                    |
-| Child cap             | The default max children per parent is `5`. Only live children count; subagents never do.                 |
+| Child cap             | The default max children per parent is `session.spawn.max_children` (`5`). Only live children count.      |
 | Workspace target      | Children inherit the parent workspace. `--workspace` may target another workspace when the policy allows. |
 | Permission subset     | Child tools, skills, MCP servers, and workspace paths must be a subset of the parent set.                 |
 | Unknown atoms         | Unknown child permission atoms count as widening and reject the spawn.                                    |
@@ -46,7 +46,16 @@ a continuation keeps `lineage.spawn_depth` for display, but it sits at governed 
 spawn children. `lineage.spawn_budget` reports the same effective budget; an unset stored cap is
 shown as its default rather than `0`.
 
-The `max_children` default of `5` is fixed for ordinary sessions.
+The `max_children` default comes from `session.spawn.max_children` in the global `config.toml`
+(default `5`, at least `1`). It applies to every session without a stored cap, such as user
+sessions and sessions created with `--parent`. A spawned child stores the cap of its parent when it
+is created, so a changed value does not change existing children. Restart the daemon to apply a
+change:
+
+```toml
+[session.spawn]
+max_children = 10
+```
 
 A refused spawn fails with reason `spawn_budget_exhausted`, and its cause names the cap that refused
 it:

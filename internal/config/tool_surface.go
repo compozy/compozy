@@ -53,6 +53,9 @@ var mcpStatusProbeTimeoutSegments = []string{"mcp", "status_probe_timeout"}
 
 var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
 
+// sessionSpawnSegments prefixes the boot-scoped default spawn budget keys.
+var sessionSpawnSegments = []string{sessionConfigKey, "spawn"}
+
 var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()
 
@@ -144,6 +147,7 @@ var (
 		"session.messaging.rate_limit_window":                      ConfigValueDuration,
 		"session.messaging.reply_watch_ttl":                        ConfigValueDuration,
 		"session.messaging.queue_promote_after":                    ConfigValueDuration,
+		"session.spawn.max_children":                               ConfigValueInt,
 		toolSurfaceDaemonSubprocessHealthEscalationThresholdPath:   ConfigValueInt,
 		daemonLoadAgentNicenessPath:                                ConfigValueInt,
 		daemonLoadAdmissionThreshold:                               ConfigValueFloat,

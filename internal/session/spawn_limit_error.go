@@ -14,14 +14,15 @@ const (
 )
 
 // Coordinator config keys own the coordinator session's spawn budget; every other
-// session uses the store defaults.
+// session without a stored cap uses session.spawn.max_children.
 const (
 	coordinatorMaxChildrenConfigKey = "roles.coordinator.max_children"
 	coordinatorMaxActiveConfigKey   = "roles.coordinator.max_active_sessions_per_workspace"
+	sessionSpawnMaxChildrenKey      = "session.spawn.max_children"
 
 	spawnSubagentRecovery           = "use compozy__subagent_delegate for answers your current turn waits on."
-	spawnDefaultMaxChildrenRecovery = "This session uses the default per-session cap; " +
-		"roles.coordinator.max_children applies only to coordinator sessions."
+	spawnDefaultMaxChildrenRecovery = "This session uses the default per-session cap set by " +
+		sessionSpawnMaxChildrenKey + "; a changed value applies after a daemon restart."
 )
 
 // SpawnLimitError reports a spawn refused by a live-child cap. It matches ErrSpawnLimitExceeded.

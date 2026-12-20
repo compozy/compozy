@@ -207,7 +207,11 @@ func (s *Service) limits(
 	info *session.Info,
 	workspaceSnapshot *workspacepkg.ResolvedWorkspace,
 ) (contract.AgentLimitsPayload, error) {
-	allowance := session.ChildSpawnAllowanceFor(info.Type, session.LineageSpawnBudget(info.Lineage))
+	allowance := session.ChildSpawnAllowanceFor(
+		info.Type,
+		session.LineageSpawnBudget(info.Lineage),
+		s.spawnMaxChildren,
+	)
 	if resolver := s.spawnAllowanceValue(); resolver != nil {
 		resolved, err := resolver.ChildSpawnAllowance(ctx, info)
 		switch {

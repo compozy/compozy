@@ -53,6 +53,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[session.auth_recovery]`                                    | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                                                  | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
 | `[session.derive]`                                           | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
+| `[session.spawn]`                                            | Default live governed-child cap of a session without a stored cap. Global-only.        | `max_children = 5`                                                                                    |
 | `[session.checkpoints]`                                      | Working tree capture and retention for session rewind.                                 | Enabled, 5 seconds, 2 MiB per untracked file, 100 checkpoints per session, 14 days                    |
 | `[session.move]`                                             | Limits and time-outs for moving a session to another computer.                         | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
 | `[subagents]`                                                | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
@@ -365,6 +366,12 @@ max_delay = "1m"
 max_replay_bytes = 131072
 # Per-message cap on replayed message bodies; longer bodies end with " [content truncated]".
 max_message_bytes = 16384
+
+[session.spawn]
+# Global-only. Live governed children a session may hold when its stored budget has no cap
+# (user sessions and sessions created with --parent). At least 1. Spawned children store the
+# cap of their parent at creation. Restart the daemon to apply a change.
+max_children = 5
 
 [session.checkpoints]
 # Global only. These limits apply live to file snapshots.
