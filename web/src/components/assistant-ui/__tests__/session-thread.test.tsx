@@ -25,8 +25,16 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { UIProvider } from "@compozy/ui";
-import { agentKeys } from "@/systems/agent";
+import {
+  agentInstanceAwayOptions,
+  agentInstanceIndeterminateReportsOptions,
+  agentKeys,
+  type AgentInstanceAway,
+} from "@/systems/agent";
+import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
+import { profilesListOptions } from "@/systems/profiles";
+import { defaultProfileFixture } from "@/systems/profiles/mocks";
 import { SessionMentionChip } from "../session-composer-mention-chip";
 import {
   requestSessionComposerFocus,
@@ -2213,6 +2221,456 @@ describe("SessionThread transcript states", () => {
     expect(pieces.at(-2)).toHaveClass("pb-transcript-inline-gap");
     expect(pieces.at(-1)).not.toHaveClass("pt-1");
     expect(pieces.at(-1)).toHaveClass("pb-transcript-turn-gap");
+  });
+
+  // Invariant: dock-only pending clarify and generic permission events render no
+  // empty assistant shell, consecutive agent-side messages across differing turn
+  // ids (such as `clarify:req-...` receipts) join into one inline rhythm, and an
+  // active running tail keeps inline spacing directly above the live status row.
+  it("Should omit dock-only pending interaction shells and keep uniform spacing across split agent messages", async () => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-1-a",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "call-1",
+            state: "output-available",
+            input: { file_path: "a.ts" },
+            output: { content: "ok" },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "clarify-pending",
+        role: "assistant",
+        metadata: { turn_id: "clarify:req-pending" },
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "clarify",
+              session_id: primarySessionFixture.id,
+              turn_id: "clarify:req-pending",
+              raw: {
+                status: "pending",
+                request: {
+                  request_id: "req-pending",
+                  question: "Which option?",
+                },
+              },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "perm-pending-generic",
+        role: "assistant",
+        metadata: { turn_id: "perm:req-perm" },
+        parts: [
+          {
+            type: "data-compozy-permission",
+            data: {
+              type: "permission",
+              request_id: "req-perm",
+              tool_name: "Write",
+              turn_id: "perm:req-perm",
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "turn-1-b",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [
+          {
+            type: "tool-TodoWrite",
+            toolCallId: "call-2",
+            state: "output-available",
+            input: { todos: [] },
+            output: { ok: true },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "clarify-resolved",
+        role: "assistant",
+        metadata: { turn_id: "clarify:req-resolved" },
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "clarify",
+              session_id: primarySessionFixture.id,
+              turn_id: "clarify:req-resolved",
+              raw: {
+                status: "resolved",
+                request: {
+                  request_id: "req-resolved",
+                  question: "Confirm?",
+                },
+                answer: { choice: null, text: "Yes", fallback: false },
+              },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "turn-1-c",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "call-3",
+            state: "output-available",
+            input: { file_path: "b.ts" },
+            output: { content: "ok" },
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(transcript),
+      isSessionRunning: true,
+      statusSession: {
+        ...runningStatusSession("2026-07-07T12:00:00Z"),
+        activity: {
+          ...runningStatusSession("2026-07-07T12:00:00Z").activity!,
+          turn_id: "turn-1",
+        },
+      },
+    });
+
+    await screen.findByTestId("clarification-receipt");
+    const pieces = screen.getAllByTestId("assistant-message");
+    // The two dock-only pending interaction messages mount no empty shells.
+    expect(pieces).toHaveLength(4);
+    for (const piece of pieces) expect(piece).not.toBeEmptyDOMElement();
+    // Consecutive agent pieces (including the clarify receipt with its own turn_id)
+    // keep the inline rhythm without re-adding top padding.
+    for (const piece of pieces.slice(0, -1)) {
+      expect(piece).toHaveClass("pb-transcript-inline-gap");
+    }
+    for (const piece of pieces.slice(1)) {
+      expect(piece).not.toHaveClass("pt-1");
+    }
+    // The active tail directly above the live status row uses inline spacing, not turn gap.
+    expect(pieces.at(-1)).toHaveClass("pb-transcript-message-y");
+    expect(pieces.at(-1)).not.toHaveClass("pb-transcript-turn-gap");
+    const workingRow = screen.getByTestId("session-working-row");
+    expect(workingRow.closest('[data-testid="thread-content-rail"]')).not.toHaveClass("pt-2");
+  });
+
+  it("Should keep turn gaps at operator and monitor wake boundaries", async () => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "a-1",
+        role: "assistant",
+        parts: [{ type: "text", text: "First answer.", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "u-1",
+        role: "user",
+        metadata: { operator_prompt: true },
+        parts: [{ type: "text", text: "Follow-up", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "a-2",
+        role: "assistant",
+        parts: [{ type: "text", text: "Second answer.", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "wake-1",
+        role: "assistant",
+        metadata: {
+          synthetic: {
+            kind: "monitor",
+            wake_event_id: "mon-1",
+            reason: "monitor_exit",
+            summary: "build",
+          },
+        },
+        parts: [{ type: "text", text: "monitor fired", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "a-3",
+        role: "assistant",
+        parts: [{ type: "text", text: "Third answer.", state: "done" }],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    await screen.findByText("Third answer.");
+    const pieces = screen.getAllByTestId("assistant-message");
+    expect(pieces).toHaveLength(3);
+    for (const piece of pieces) {
+      expect(piece).toHaveClass("pt-1");
+      expect(piece).toHaveClass("pb-transcript-turn-gap");
+    }
+  });
+
+  // Invariant: a completed steer-receipt-only message keeps turn-gap spacing
+  // even when it is the visible tail of a running thread.
+  it("Should keep turn-gap spacing after a completed steer-receipt-only tail while running", async () => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-1-a",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [{ type: "text", text: "Working on it.", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "steer-receipt-tail",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            timestamp: "2026-07-07T12:00:11Z",
+            data: {
+              type: "transcript_marker.created",
+              marker: {
+                kind: "transcript_marker.prompt_steered",
+                summary: "Waiting.",
+                occurred_at: "2026-07-07T12:00:11Z",
+                evidence: {
+                  steer_delivery: "pending_injection",
+                  message_id: "msg_tail",
+                  authored_text: "Use the channel",
+                },
+              },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(transcript),
+      isSessionRunning: true,
+      statusSession: {
+        ...runningStatusSession("2026-07-07T12:00:00Z"),
+        activity: {
+          ...runningStatusSession("2026-07-07T12:00:00Z").activity!,
+          turn_id: "turn-1",
+        },
+      },
+    });
+
+    await screen.findByTestId("user-message-receipt");
+    const pieces = screen.getAllByTestId("assistant-message");
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0]).toHaveClass("pb-transcript-turn-gap");
+    expect(pieces[1]).toHaveClass("pt-1");
+    expect(pieces[1]).toHaveClass("pb-transcript-turn-gap");
+    expect(pieces[1]).not.toHaveClass("pb-transcript-message-y");
+  });
+
+  // Invariant: non-leading session reports folded into an away digest mount no
+  // empty assistant shell, so surrounding agent messages keep uniform spacing.
+  it("Should omit empty assistant shells for away-digest folded reports", async () => {
+    const instance = agentInstanceFixture({
+      id: "ainst-fold",
+      profile_name: defaultProfileFixture.name,
+    });
+    const away: AgentInstanceAway = {
+      last_seen_at: "2026-10-31T23:00:00Z",
+      quiet_check_ins: 33,
+      reports: [
+        { id: "f1", kind: "failure", state: "pending", created_at: "2026-11-01T01:30:00Z" },
+        {
+          id: "e1",
+          kind: "approval_expired",
+          state: "pending",
+          created_at: "2026-11-01T03:40:00Z",
+        },
+      ],
+    };
+
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(profilesListOptions().queryKey, [defaultProfileFixture]);
+    queryClient.setQueryData(agentInstanceAwayOptions(instance).queryKey, away);
+    queryClient.setQueryData(agentInstanceIndeterminateReportsOptions(instance).queryKey, []);
+
+    const baseFetch = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname === "/api/profiles") {
+          return jsonResponse({ profiles: [defaultProfileFixture] });
+        }
+        if (pathname === "/api/agent-instances") {
+          return jsonResponse({ instances: [instance], capacity: {} });
+        }
+        if (pathname === `/api/agent-instances/${instance.id}/away`) {
+          return jsonResponse(away);
+        }
+        if (pathname === `/api/agent-instances/${instance.id}/reports`) {
+          return jsonResponse({ reports: [] });
+        }
+        return baseFetch(input, init);
+      })
+    );
+
+    const transcript: SessionMessage[] = [
+      {
+        id: "report-lead",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-report",
+            data: {
+              report_id: "f1",
+              instance_id: instance.id,
+              kind: "failure",
+              created_at: "2026-11-01T01:30:00Z",
+              payload: { detail: "First failure" },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "report-folded",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-report",
+            data: {
+              report_id: "e1",
+              instance_id: instance.id,
+              kind: "approval_expired",
+              created_at: "2026-11-01T03:40:00Z",
+              payload: { tool: "Bash" },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "after-reports",
+        role: "assistant",
+        parts: [{ type: "text", text: "Ready to continue.", state: "done" }],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages(transcript) },
+      queryClient
+    );
+
+    await screen.findByText("Ready to continue.");
+    await waitFor(() => {
+      const pieces = screen.getAllByTestId("assistant-message");
+      // Leading report renders the away digest; the non-leading folded report mounts no shell.
+      expect(pieces).toHaveLength(2);
+      for (const piece of pieces) expect(piece).not.toBeEmptyDOMElement();
+      expect(pieces[0]).toHaveClass("pb-transcript-inline-gap");
+      expect(pieces[1]).not.toHaveClass("pt-1");
+    });
+  });
+
+  // Invariant: enabling report resolution when the first report arrives keeps
+  // the transcript mounted so expanded groups and focus do not reset, and
+  // threads without reports issue no instance queries.
+  it("Should keep expanded transcript groups mounted when the first report arrives", async () => {
+    const user = userEvent.setup();
+    const queryClient = createQueryClient();
+    let agentInstanceFetches = 0;
+    const baseFetch = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname === "/api/agent-instances") {
+          agentInstanceFetches += 1;
+          return jsonResponse({ instances: [], capacity: {} });
+        }
+        return baseFetch(input, init);
+      })
+    );
+
+    const initialTranscript: SessionMessage[] = [
+      {
+        id: "assistant-fold",
+        role: "assistant",
+        parts: [
+          {
+            type: "reasoning",
+            text: "Need to inspect the launch file.",
+            state: "done",
+            turn_id: "turn-fold",
+            timestamp: "2026-07-07T12:00:00Z",
+          },
+          {
+            type: "tool-Read",
+            toolCallId: "tool-read-fold",
+            state: "output-available",
+            turn_id: "turn-fold",
+            timestamp: "2026-07-07T12:00:03Z",
+            input: { file_path: "/tmp/launch.md" },
+            output: {
+              type: "tool_result",
+              title: "Read",
+              raw: { content: "Launch notes" },
+            },
+          },
+          {
+            type: "text",
+            text: "Launch notes are ready.",
+            state: "done",
+            turn_id: "turn-fold",
+            timestamp: "2026-07-07T12:00:05Z",
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    const { rerenderWith } = renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages(initialTranscript) },
+      queryClient
+    );
+
+    expect(await screen.findByText("Launch notes are ready.")).toBeInTheDocument();
+    expect(agentInstanceFetches).toBe(0);
+    const fold = screen.getByRole("button", { name: "Worked for 5s" });
+    await user.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText(/\/tmp\/launch\.md/)).toBeInTheDocument();
+
+    const withReport: SessionMessage[] = [
+      ...initialTranscript,
+      {
+        id: "first-report",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-report",
+            data: {
+              report_id: "r-first",
+              instance_id: "ainst-first",
+              kind: "failure",
+              created_at: "2026-11-01T01:30:00Z",
+              payload: { detail: "Watchdog tripped" },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    rerenderWith({ messages: toReadonlyThreadMessages(withReport) });
+
+    // Same button instance remains mounted and expanded — no subtree remount.
+    expect(screen.getByRole("button", { name: "Worked for 5s" })).toBe(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/\/tmp\/launch\.md/)).toBeInTheDocument();
+    await waitFor(() => expect(agentInstanceFetches).toBeGreaterThan(0));
   });
 
   it("Should hide the pending receipt once the real message is loaded and carry the newer marker's truth", async () => {

@@ -1,9 +1,31 @@
 // Whether an assistant message draws anything, and whether it continues the
-// turn of its drawn neighbours. The daemon splits one turn into several
-// messages around transcript markers (a steer delivered mid-turn lands between
-// the turn's chunk and its `-2` continuation); presentation joins them back into
-// one turn's rhythm. Each durable message keeps its identity and position.
+// agent's run of messages. The daemon splits one agent response into several
+// messages around transcript markers, clarifications, permissions, compactions,
+// and continuations; presentation joins consecutive drawn assistant messages
+// back into one inline rhythm. Each durable message keeps its identity and
+// position.
 
+import { getLocale } from "@compozy/i18n";
+
+import { CLARIFY_EVENT_TYPE, parseClarifyEvent } from "@/systems/session/lib/clarify-event";
+import {
+  isAgentEventPayload,
+  normalizePermissionDecision,
+  permissionCancellationStatus,
+  toPermissionRequest,
+} from "@/systems/session/lib/message-parts";
+import { terminalWaitingLead } from "@/systems/session/lib/permission-receipt-copy";
+import {
+  sessionSendKey,
+  sessionSentCardOwners,
+  sessionSentMessagePart,
+} from "@/systems/session/lib/session-message-payload";
+import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
+import {
+  interactionExpiredByRestart,
+  permissionOccurrenceKey,
+} from "@/systems/session/lib/session-pending-interactions";
+import { reportPartData } from "@/systems/session/lib/session-report";
 import { assistantMessageHasRenderableContent } from "@/systems/session/lib/session-thinking-state";
 import {
   PROMPT_ACCEPTED_MARKER,
@@ -11,16 +33,25 @@ import {
   PROMPT_SUPERSEDED_MARKER,
 } from "@/systems/session/lib/steer-marker";
 import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
-import { isRecord, toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+import {
+  isRecord,
+  stringField,
+  toTimelineParts,
+} from "@/systems/session/lib/timeline-message-parts";
+import type { SessionInteractionRecord } from "@/systems/session/types";
 
 import { queueClearTraceCount } from "./session-queue-trace.logic";
+import { isCompozyPermissionData } from "./session-timeline-permissions";
 
 export interface AssistantThreadMessage {
   id: string;
   role: string;
   content?: unknown;
   status?: unknown;
+  metadata?: unknown;
 }
+
+export type ExpiredInteractionsMap = ReadonlyMap<string, SessionInteractionRecord>;
 
 const STEER_MARKER_KINDS = new Set([
   PROMPT_STEERED_MARKER,
@@ -28,32 +59,151 @@ const STEER_MARKER_KINDS = new Set([
   PROMPT_ACCEPTED_MARKER,
 ]);
 
+function isCompozyEventPart(part: Record<string, unknown>): boolean {
+  return (
+    part.type === "data-compozy-event" || (part.type === "data" && part.name === "compozy-event")
+  );
+}
+
+function isCompozyPermissionPart(part: Record<string, unknown>): boolean {
+  return (
+    part.type === "data-compozy-permission" ||
+    (part.type === "data" && part.name === "compozy-permission")
+  );
+}
+
 function steerMarkerData(part: unknown): Record<string, unknown> | null {
-  if (!isRecord(part)) return null;
-  const isEvent =
-    part.type === "data-compozy-event" || (part.type === "data" && part.name === "compozy-event");
-  if (!isEvent || !isRecord(part.data) || !isRecord(part.data.marker)) return null;
+  if (!isRecord(part) || !isCompozyEventPart(part)) return null;
+  if (!isRecord(part.data) || !isRecord(part.data.marker)) return null;
   return STEER_MARKER_KINDS.has(String(part.data.marker.kind)) ? part.data : null;
 }
 
+// Mirrors ClarificationDataPart: a pending question lives on the composer dock
+// and draws nothing in the transcript unless the daemon expired it at restart.
+function clarifyPartRenders(
+  data: Record<string, unknown>,
+  expiredInteractions?: ExpiredInteractionsMap
+): boolean {
+  if (!isAgentEventPayload(data) || data.type !== CLARIFY_EVENT_TYPE) return true;
+  const view = parseClarifyEvent(data);
+  if (!view) return false;
+  if (view.status !== "pending") return true;
+  const expired = expiredInteractions?.get(view.requestId);
+  return Boolean(expired && interactionExpiredByRestart(expired));
+}
+
+// Mirrors PermissionDataPart + PermissionWaitingLine: generic pending asks stay
+// dock-only and draw nothing in the transcript until decided, canceled, expired,
+// or recognized as a terminal waiting line.
+function permissionPartRenders(
+  data: unknown,
+  expiredInteractions?: ExpiredInteractionsMap
+): boolean {
+  if (!isCompozyPermissionData(data)) return false;
+  if (normalizePermissionDecision(data.decision) !== null) return true;
+  if (permissionCancellationStatus(data) !== null) return true;
+  const permission = toPermissionRequest(data);
+  if (expiredInteractions?.has(permissionOccurrenceKey(permission))) return true;
+  return terminalWaitingLead(permission) !== null;
+}
+
+function partTurnId(part: Record<string, unknown>, fallback: string): string {
+  const own = stringField(part, "turnId") ?? stringField(part, "turn_id");
+  if (own) return own;
+  if (isRecord(part.data)) {
+    const nested = stringField(part.data, "turn_id") ?? stringField(part.data, "turnId");
+    if (nested) return nested;
+  }
+  return fallback;
+}
+
+function nonOwnerSessionSendToolCallIds(
+  messages: readonly AssistantThreadMessage[],
+  message: AssistantThreadMessage
+): ReadonlySet<string> | null {
+  if (!Array.isArray(message.content)) return null;
+  let owners: ReturnType<typeof sessionSentCardOwners> | null = null;
+  let skipped: Set<string> | null = null;
+  for (const part of message.content) {
+    if (!isRecord(part) || typeof part.type !== "string") continue;
+    const name = part.type === "data" ? `data-${stringField(part, "name") ?? ""}` : part.type;
+    const sent = sessionSentMessagePart(name, part.data);
+    if (!sent || sent.toolCallId === "") continue;
+    owners ??= sessionSentCardOwners(messages);
+    const owner = owners.get(sessionSendKey(partTurnId(part, message.id), sent.toolCallId));
+    if (owner !== undefined && owner.messageId !== message.id) {
+      skipped ??= new Set();
+      skipped.add(sent.toolCallId);
+    }
+  }
+  return skipped;
+}
+
 /**
- * The message's content without the steer markers whose row draws nothing of
- * its own: an identity bound to its loaded message (the bubble's meta line owns
- * the fact) or an older marker of an identity whose latest marker renders
- * elsewhere. A marker row that resolves to a receipt or the legacy line stays.
+ * The message's content without parts that draw nothing of their own in the
+ * transcript: bound/superseded steer markers, dock-only pending clarifications
+ * and generic pending permissions, folded away-digest reports, and duplicate
+ * session-message sends owned by a later message.
  */
 export function visibleAssistantContent(
   content: unknown,
-  provenance: SteerProvenanceIndex
+  provenance: SteerProvenanceIndex,
+  expiredInteractions?: ExpiredInteractionsMap,
+  nonOwnerSendIds?: ReadonlySet<string> | null,
+  hiddenReportIds?: ReadonlySet<string>
 ): unknown {
   if (!Array.isArray(content)) return content;
   const visible = content.filter(part => {
-    const data = steerMarkerData(part);
-    if (data === null) return true;
-    const render = provenance.renderFor(data);
-    return render === null || render.kind === "legacy" || render.kind === "receipt";
+    if (!isRecord(part)) return true;
+    const steer = steerMarkerData(part);
+    if (steer !== null) {
+      const render = provenance.renderFor(steer);
+      return render === null || render.kind === "legacy" || render.kind === "receipt";
+    }
+    if (isCompozyEventPart(part) && isRecord(part.data) && part.data.type === CLARIFY_EVENT_TYPE) {
+      return clarifyPartRenders(part.data, expiredInteractions);
+    }
+    if (isCompozyPermissionPart(part)) {
+      return permissionPartRenders(part.data, expiredInteractions);
+    }
+    if (hiddenReportIds && hiddenReportIds.size > 0) {
+      const report = reportPartData(part);
+      if (report !== null && hiddenReportIds.has(report.report_id)) return false;
+    }
+    if (nonOwnerSendIds && nonOwnerSendIds.size > 0) {
+      if (part.type === "tool-call") {
+        const callId = stringField(part, "toolCallId");
+        if (callId && nonOwnerSendIds.has(callId)) return false;
+      }
+      const name =
+        part.type === "data" ? `data-${stringField(part, "name") ?? ""}` : String(part.type);
+      const sent = sessionSentMessagePart(name, part.data);
+      if (sent && nonOwnerSendIds.has(sent.toolCallId)) return false;
+    }
+    return true;
   });
   return visible.length === content.length ? content : visible;
+}
+
+// A steer receipt renders a right-aligned user bubble (or incoming card), not
+// an inline agent work row, so it keeps turn-level separation from neighbouring
+// assistant messages just like a real UserMessage does.
+function isSteerReceiptOnlyContent(
+  visibleContent: unknown,
+  provenance: SteerProvenanceIndex
+): boolean {
+  if (!Array.isArray(visibleContent) || visibleContent.length === 0) return false;
+  let hasReceipt = false;
+  const nonReceiptParts: unknown[] = [];
+  for (const part of visibleContent) {
+    const steer = steerMarkerData(part);
+    if (steer !== null && provenance.renderFor(steer)?.kind === "receipt") {
+      hasReceipt = true;
+      continue;
+    }
+    nonReceiptParts.push(part);
+  }
+  return hasReceipt && !assistantMessageHasRenderableContent(nonReceiptParts);
 }
 
 function messageFailed(message: AssistantThreadMessage): boolean {
@@ -61,11 +211,18 @@ function messageFailed(message: AssistantThreadMessage): boolean {
   return isRecord(status) && status.type === "incomplete" && status.reason === "error";
 }
 
+function isAssistantTranscriptMessage(message: AssistantThreadMessage): boolean {
+  if (message.role !== "assistant") return false;
+  return sessionMessageWake(message.metadata, getLocale()) === null;
+}
+
 interface AssistantMessageFacts {
   traceCount: number | null;
   hasRenderableContent: boolean;
   /** Whether `AssistantMessage` mounts a row (no shell without content). */
   renders: boolean;
+  /** True when the message only renders steer receipt bubble(s) — a turn boundary. */
+  isSteerReceiptOnly: boolean;
   turnId: string | undefined;
 }
 
@@ -73,17 +230,24 @@ export interface AssistantMessagePlacement {
   traceCount: number | null;
   renders: boolean;
   hasRenderableContent: boolean;
-  /** A drawn assistant message of the same turn sits directly above. */
+  /** True when the message only renders steer receipt bubble(s) — a turn boundary. */
+  isSteerReceiptOnly: boolean;
+  /** A drawn assistant message sits directly above in the same agent run. */
   joinsPrevious: boolean;
-  /** A drawn assistant message of the same turn sits directly below. */
+  /** A drawn assistant message sits directly below in the same agent run. */
   joinsNext: boolean;
+  /** No drawn message sits below this one in the thread. */
+  isTail: boolean;
 }
 
-// One index per loaded thread version and provenance: every mounted message
-// reads its neighbours' facts from it instead of re-deriving them, and gets a
-// stable placement object back while the thread is unchanged.
+// One index per loaded thread version, provenance, expired-interactions map,
+// and hidden-reports set: every mounted message reads its neighbours' facts
+// from it instead of re-deriving them, and gets a stable placement object back
+// while unchanged.
 interface ThreadPlacementIndex {
   provenance: SteerProvenanceIndex;
+  expiredInteractions: ExpiredInteractionsMap | undefined;
+  hiddenReportIds: ReadonlySet<string> | undefined;
   positions: Map<string, number>;
   facts: Map<number, AssistantMessageFacts>;
   placements: Map<string, AssistantMessagePlacement>;
@@ -93,12 +257,22 @@ const placementIndexes = new WeakMap<readonly AssistantThreadMessage[], ThreadPl
 
 function placementIndex(
   messages: readonly AssistantThreadMessage[],
-  provenance: SteerProvenanceIndex
+  provenance: SteerProvenanceIndex,
+  expiredInteractions?: ExpiredInteractionsMap,
+  hiddenReportIds?: ReadonlySet<string>
 ): ThreadPlacementIndex {
   const cached = placementIndexes.get(messages);
-  if (cached?.provenance === provenance) return cached;
+  if (
+    cached?.provenance === provenance &&
+    cached.expiredInteractions === expiredInteractions &&
+    cached.hiddenReportIds === hiddenReportIds
+  ) {
+    return cached;
+  }
   const index: ThreadPlacementIndex = {
     provenance,
+    expiredInteractions,
+    hiddenReportIds,
     positions: new Map(messages.map((message, position) => [message.id, position])),
     facts: new Map(),
     placements: new Map(),
@@ -116,69 +290,101 @@ function messageFacts(
   if (cached) return cached;
   const message = messages[position]!;
   const traceCount = queueClearTraceCount(messages, message.id);
-  const hasRenderableContent = assistantMessageHasRenderableContent(
-    visibleAssistantContent(message.content, index.provenance)
+  const nonOwnerSendIds = nonOwnerSessionSendToolCallIds(messages, message);
+  const visible = visibleAssistantContent(
+    message.content,
+    index.provenance,
+    index.expiredInteractions,
+    nonOwnerSendIds,
+    index.hiddenReportIds
   );
+  const hasRenderableContent = assistantMessageHasRenderableContent(visible);
+  const failed = messageFailed(message);
   const facts: AssistantMessageFacts = {
     traceCount,
     hasRenderableContent,
-    renders: traceCount !== 0 && (hasRenderableContent || messageFailed(message)),
+    renders: traceCount !== 0 && (hasRenderableContent || failed),
+    isSteerReceiptOnly: !failed && isSteerReceiptOnlyContent(visible, index.provenance),
     turnId: toTimelineParts(message).find(part => part.turnId)?.turnId,
   };
   index.facts.set(position, facts);
   return facts;
 }
 
-// The nearest drawn neighbour in one direction continues this turn when it is an
-// assistant message of the same turn. Anything else between them — an operator
-// bubble, another session's card, a wake — ends the run.
+// The nearest drawn neighbour in one direction continues this agent run when it
+// is another drawn assistant message (excluding steer receipt bubbles). Any
+// non-assistant message — an operator bubble, another session's card, an
+// automated input, or a wake divider — ends the run; non-rendering assistant
+// shells (pending dock-only interactions, hidden markers, progress ticks) are
+// stepped over so they never break the rhythm.
 function joinsNeighbour(
   messages: readonly AssistantThreadMessage[],
   index: ThreadPlacementIndex,
   position: number,
-  step: 1 | -1,
-  turnId: string
+  step: 1 | -1
 ): boolean {
   for (let at = position + step; at >= 0 && at < messages.length; at += step) {
-    if (messages[at]!.role !== "assistant") return false;
+    const candidate = messages[at]!;
+    if (!isAssistantTranscriptMessage(candidate)) return false;
     const neighbour = messageFacts(messages, index, at);
     if (!neighbour.renders) continue;
-    return neighbour.turnId === turnId;
+    return !neighbour.isSteerReceiptOnly;
   }
   return false;
+}
+
+// True when no visible message renders after `position` (stepping over trailing
+// non-rendering assistant shells such as progress ticks or pending dock asks).
+function isTrailingMessage(
+  messages: readonly AssistantThreadMessage[],
+  index: ThreadPlacementIndex,
+  position: number
+): boolean {
+  for (let at = position + 1; at < messages.length; at += 1) {
+    const candidate = messages[at]!;
+    if (!isAssistantTranscriptMessage(candidate)) return false;
+    if (messageFacts(messages, index, at).renders) return false;
+  }
+  return true;
 }
 
 const UNPLACED: AssistantMessagePlacement = {
   traceCount: null,
   renders: false,
   hasRenderableContent: false,
+  isSteerReceiptOnly: false,
   joinsPrevious: false,
   joinsNext: false,
+  isTail: false,
 };
 
 /**
  * Whether an assistant message draws, what it draws, and how it sits inside
- * its turn's run of assistant messages. Referentially stable for an unchanged
- * thread, so a selector can return it directly.
+ * the agent's run of messages. Referentially stable for an unchanged thread,
+ * so a selector can return it directly.
  */
 export function assistantMessagePlacement(
   messages: readonly AssistantThreadMessage[],
   id: string,
-  provenance: SteerProvenanceIndex
+  provenance: SteerProvenanceIndex,
+  expiredInteractions?: ExpiredInteractionsMap,
+  hiddenReportIds?: ReadonlySet<string>
 ): AssistantMessagePlacement {
-  const index = placementIndex(messages, provenance);
+  const index = placementIndex(messages, provenance, expiredInteractions, hiddenReportIds);
   const cached = index.placements.get(id);
   if (cached) return cached;
   const position = index.positions.get(id);
   if (position === undefined) return UNPLACED;
   const facts = messageFacts(messages, index, position);
-  const turnId = facts.renders ? facts.turnId : undefined;
+  const canJoin = facts.renders && !facts.isSteerReceiptOnly;
   const placement: AssistantMessagePlacement = {
     traceCount: facts.traceCount,
     renders: facts.renders,
     hasRenderableContent: facts.hasRenderableContent,
-    joinsPrevious: turnId !== undefined && joinsNeighbour(messages, index, position, -1, turnId),
-    joinsNext: turnId !== undefined && joinsNeighbour(messages, index, position, 1, turnId),
+    isSteerReceiptOnly: facts.isSteerReceiptOnly,
+    joinsPrevious: canJoin && joinsNeighbour(messages, index, position, -1),
+    joinsNext: canJoin && joinsNeighbour(messages, index, position, 1),
+    isTail: facts.renders && isTrailingMessage(messages, index, position),
   };
   index.placements.set(id, placement);
   return placement;

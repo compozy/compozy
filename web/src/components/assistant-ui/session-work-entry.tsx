@@ -41,7 +41,7 @@ function SessionWorkComponent({ part }: { part: SessionTimelineDataPart }) {
   const notice = component.status !== "pending" && component.block === null;
   return (
     <div
-      className={cn("min-w-0 pl-transcript-detail-indent", notice ? "mt-1" : "mt-2")}
+      className={cn("min-w-0 pl-transcript-detail-indent", notice ? null : "mt-0.5")}
       data-part-index={part.partIndex}
       data-slot="transcript-attached-block"
     >

@@ -1,6 +1,9 @@
 import { useAuiState } from "@assistant-ui/react";
+import { use } from "react";
 
+import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
+import { SessionHiddenReportsContext } from "@/systems/session/lib/session-hidden-reports-context-value";
 
 import {
   assistantMessagePlacement,
@@ -8,13 +11,22 @@ import {
 } from "../session-assistant-message.logic";
 
 /**
- * Whether the message draws, what it draws, and how it sits in its turn: a
- * steer marker whose row draws nothing mounts no shell, and one turn split
- * across messages (a steer delivered mid-turn) joins back into one run.
+ * Whether the message draws, what it draws, and how it sits in the agent's run:
+ * dock-only pending interactions, hidden steer markers, and folded away-digest
+ * reports mount no empty shell, and consecutive drawn assistant messages join
+ * into one inline rhythm.
  */
 export function useAssistantMessagePlacement(): AssistantMessagePlacement {
   const provenance = useSteerProvenance();
+  const expiredInteractions = useSessionRuntimeRenderContext()?.expiredInteractions;
+  const hiddenReportIds = use(SessionHiddenReportsContext);
   return useAuiState(state =>
-    assistantMessagePlacement(state.thread.messages, state.message.id, provenance)
+    assistantMessagePlacement(
+      state.thread.messages,
+      state.message.id,
+      provenance,
+      expiredInteractions,
+      hiddenReportIds
+    )
   );
 }

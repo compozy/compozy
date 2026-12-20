@@ -4,6 +4,7 @@ import { useSessionTranscriptThreadState } from "../hooks/use-session-transcript
 import { deriveTurnOutcomes, type SessionTurnOutcomes } from "./session-turn-outcomes";
 import {
   SessionActiveTurnContext,
+  SessionThreadRunningContext,
   SessionTurnOutcomesContext,
 } from "./session-turn-outcomes-context-value";
 
@@ -22,16 +23,20 @@ function outcomesFor(messages: readonly object[]): SessionTurnOutcomes {
 export function SessionTurnOutcomesProvider({
   children,
   activeTurnId,
+  running = false,
 }: {
   children: ReactNode;
   activeTurnId?: string;
+  running?: boolean;
 }) {
   const { messages } = useSessionTranscriptThreadState();
   return (
-    <SessionActiveTurnContext value={activeTurnId}>
-      <SessionTurnOutcomesContext value={outcomesFor(messages)}>
-        {children}
-      </SessionTurnOutcomesContext>
-    </SessionActiveTurnContext>
+    <SessionThreadRunningContext value={running}>
+      <SessionActiveTurnContext value={activeTurnId}>
+        <SessionTurnOutcomesContext value={outcomesFor(messages)}>
+          {children}
+        </SessionTurnOutcomesContext>
+      </SessionActiveTurnContext>
+    </SessionThreadRunningContext>
   );
 }
