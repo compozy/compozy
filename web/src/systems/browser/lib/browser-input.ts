@@ -1,7 +1,7 @@
 import type { BrowserViewport } from "../types";
 import type { BrowserWireInput } from "./browser-wire-client";
 
-type BrowserBox = { width: number; height: number };
+type BrowserBox = { width: number; height: number; zoom?: number };
 
 // Fill already reports page dimensions. Fixed previews keep their configured size.
 export function browserPageViewport(viewport: BrowserViewport, zoom = 1): BrowserViewport {
@@ -11,9 +11,9 @@ export function browserPageViewport(viewport: BrowserViewport, zoom = 1): Browse
 }
 
 // All offsets and dimensions are local CSS pixels. Only the backing store uses DPR.
-export function browserFrameRect(box: BrowserBox, viewport: BrowserBox, maxScale = Infinity) {
+export function browserFrameRect(box: BrowserBox, viewport: BrowserBox, fallbackScale = Infinity) {
   const scale = Math.min(
-    maxScale,
+    viewport.zoom ?? fallbackScale,
     box.width / Math.max(1, viewport.width),
     box.height / Math.max(1, viewport.height)
   );
@@ -22,9 +22,9 @@ export function browserFrameRect(box: BrowserBox, viewport: BrowserBox, maxScale
   return { left: (box.width - width) / 2, top: (box.height - height) / 2, width, height };
 }
 
-export function browserCanvasSize(box: BrowserBox, viewport: BrowserBox, dpr: number, zoom = 1) {
+export function browserCanvasSize(box: BrowserBox, viewport: BrowserBox, dpr: number) {
   // Only page zoom can enlarge a streamed page. Leave excess pane space empty.
-  const frame = browserFrameRect(box, viewport, zoom);
+  const frame = browserFrameRect(box, viewport, 1);
   return {
     frame,
     width: Math.round(frame.width * dpr),

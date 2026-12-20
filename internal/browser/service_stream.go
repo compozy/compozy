@@ -49,10 +49,7 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
 	t.control.setOnTransfer(t.controlTransferred)
-	control, err := t.hub.controlMessage()
-	if err == nil {
-		err = window.Control(control)
-	}
+	err = t.hub.sendControl(viewer)
 	if err == nil {
 		err = s.sendViewport()
 	}

@@ -35,6 +35,28 @@ func newAgentFillStream(t *testing.T) (*Stream, Actor) {
 	return s, agent
 }
 
+type viewportMessage struct {
+	Type          string
+	Viewport      Viewport
+	Width, Height int
+	Revision      uint64
+	Zoom, Scale   float64
+}
+
+func requireViewportEvent(t *testing.T, s *Stream, want viewportMessage) {
+	t.Helper()
+	messages, err := s.window.Flush(time.Time{})
+	requireOK(t, err)
+	if len(messages) != 1 {
+		t.Fatalf("Expected one viewport event for %+v, got %d", want.Viewport, len(messages))
+	}
+	var got viewportMessage
+	requireOK(t, json.Unmarshal(messages[0].Data, &got))
+	if got != want {
+		t.Fatalf("Viewport event = %+v, want %+v", got, want)
+	}
+}
+
 func TestViewport(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the device catalog and boundary dimensions", func(t *testing.T) {
@@ -357,33 +379,34 @@ func TestViewport(t *testing.T) {
 			if info.Viewport != tc.box || info.Zoom != tc.zoom || info.Scale != tc.scale {
 				t.Fatalf("saved preview = %+v, zoom %v, scale %v", info.Viewport, info.Zoom, info.Scale)
 			}
-			checkViewport := func() {
-				t.Helper()
-				messages, err := s.window.Flush(time.Time{})
-				requireOK(t, err)
-				if len(messages) != 1 {
-					t.Fatalf("expected one viewport event for %+v, got %d", tc.box, len(messages))
-				}
-				var event struct {
-					Viewport      Viewport
-					Width, Height int
-					Revision      uint64
-				}
-				requireOK(t, json.Unmarshal(messages[0].Data, &event))
-				if event.Viewport != tc.box || event.Width != tc.width || event.Height != tc.height ||
-					event.Revision != before+1 {
-					t.Fatalf("viewport event = %+v", event)
-				}
+			want := viewportMessage{
+				Type: fieldViewport, Viewport: tc.box, Width: tc.width, Height: tc.height,
+				Revision: before + 1, Zoom: tc.zoom, Scale: tc.scale,
 			}
-			checkViewport()
+			requireViewportEvent(t, s, want)
 			requireOK(t, s.sendViewport())
-			checkViewport()
+			requireViewportEvent(t, s, want)
 			reset := 1.0
 			requireOK(t, s.tab.setAppearance(ctx, 1, "", &reset))
 			if metrics[fieldWidth] != tc.box.Width || metrics[fieldHeight] != tc.box.Height {
 				t.Fatalf("metrics after zoom reset = %+v", metrics)
 			}
 		}
+	})
+	t.Run("Should publish the native Fill size with its page zoom and scale", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, mockPage{})
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.tab.info.Runtime = RuntimeDesktop
+		s.tab.info.Zoom, s.tab.info.Scale = 2, 1
+		s.tab.info.Viewport.Mode = viewportFill
+		s.tab.media.viewport.current = s.tab.info.Viewport
+		box := Viewport{Mode: viewportFill, Width: 900, Height: 600}
+		requireOK(t, s.tab.nativeViewerSize(t.Context(), box.Width, box.Height))
+		requireViewportEvent(t, s, viewportMessage{
+			Type: fieldViewport, Viewport: box, Width: box.Width, Height: box.Height,
+			Revision: 1, Zoom: 2, Scale: 1,
+		})
 	})
 	t.Run("Should follow viewer density only for size-only presets", func(t *testing.T) {
 		t.Parallel()

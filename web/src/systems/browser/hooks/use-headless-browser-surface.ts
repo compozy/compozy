@@ -8,10 +8,11 @@ import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/br
 import { browserKeys } from "../lib/query-keys";
 import {
   browserStreamError,
+  type BrowserFrameViewport,
   type BrowserWireEvent,
   type BrowserPoint,
 } from "../lib/browser-wire-client";
-import type { BrowserScope, BrowserTab, BrowserViewport } from "../types";
+import type { BrowserScope, BrowserTab } from "../types";
 export interface BrowserSurfaceProps {
   scope: BrowserScope;
   tab: BrowserTab;
@@ -27,9 +28,9 @@ export async function renderFrame(
   canvas: HTMLCanvasElement,
   jpeg: ArrayBuffer,
   signal: AbortSignal,
-  viewport: BrowserViewport,
+  viewport: BrowserFrameViewport,
   display?: BrowserDisplay,
-  zoom = 1
+  tabZoom = 1
 ) {
   const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
   try {
@@ -37,7 +38,9 @@ export async function renderFrame(
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error("Canvas unavailable.");
     const box = display ? { width: display.cssWidth, height: display.cssHeight } : viewport;
-    const { width, height, frame } = browserCanvasSize(box, viewport, display?.dpr ?? 1, zoom);
+    // Older daemons omit zoom. Keep the chosen value with this raster until the next paint.
+    const page = viewport.zoom ? viewport : { ...viewport, zoom: tabZoom };
+    const { width, height, frame } = browserCanvasSize(box, page, display?.dpr ?? 1);
     if (!width || !height) throw new Error("The browser viewport has no size.");
     // Commit CSS bounds and backing pixels in the same paint, after decode.
     if (canvas.width !== width) canvas.width = width;
@@ -45,7 +48,7 @@ export async function renderFrame(
     canvas.style.width = frame.width + "px";
     canvas.style.height = frame.height + "px";
     context.drawImage(bitmap, 0, 0, width, height);
-    return viewport;
+    return page;
   } finally {
     bitmap.close();
   }
@@ -79,7 +82,7 @@ export function useHeadlessBrowserSurface({
   const keyboard = useRef<HTMLTextAreaElement>(null);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const [intersecting, setIntersecting] = useState(true);
-  const [painted, setPainted] = useState<{ viewport: BrowserViewport; signal: AbortSignal }>();
+  const [painted, setPainted] = useState<{ viewport: BrowserFrameViewport; signal: AbortSignal }>();
   const [pageCursor, setPageCursor] = useState("default");
   const display = useDisplayScale(surface);
   useEffect(() => {
@@ -125,7 +128,13 @@ export function useHeadlessBrowserSurface({
         if (event.viewport?.width && event.viewport.height)
           client.setQueryData<BrowserTab>(
             queryKey,
-            old => old && { ...old, viewport: event.viewport, scale: event.scale ?? old.scale }
+            old =>
+              old && {
+                ...old,
+                viewport: event.viewport,
+                scale: event.scale ?? old.scale,
+                zoom: event.zoom ?? old.zoom,
+              }
           );
         break;
       case "cursor":

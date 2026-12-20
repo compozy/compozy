@@ -1,22 +1,19 @@
 import { browserFrameRect } from "../lib/browser-input";
 import { Pill, useMeasure } from "@compozy/ui";
 import { MousePointerClick } from "@compozy/ui/icons";
-import type { BrowserPoint } from "../lib/browser-wire-client";
-import type { BrowserViewport } from "../types";
+import type { BrowserFrameViewport, BrowserPoint } from "../lib/browser-wire-client";
 
 export function AgentBrowserCursor({
   point,
   viewport,
-  maxScale,
   label,
 }: {
   point: BrowserPoint;
-  viewport: BrowserViewport;
-  maxScale?: number;
+  viewport: BrowserFrameViewport;
   label: string;
 }) {
   const [measure, box] = useMeasure<HTMLDivElement>();
-  const frame = browserFrameRect(box, viewport, maxScale);
+  const frame = browserFrameRect(box, viewport);
   return (
     <div ref={measure} className="pointer-events-none absolute inset-0">
       <div

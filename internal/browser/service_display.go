@@ -187,6 +187,7 @@ func (info TabSnapshot) viewportEvent(revision uint64) map[string]any {
 		fieldType:     fieldViewport,
 		fieldViewport: info.Viewport,
 		"revision":    revision,
+		"zoom":        info.Zoom,
 		fieldScale:    info.Scale,
 		fieldWidth:    page.Width,
 		fieldHeight:   page.Height,

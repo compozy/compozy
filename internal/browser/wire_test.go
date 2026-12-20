@@ -27,6 +27,19 @@ func (*viewerBuffer) Ack(time.Time)                       {}
 func (*viewerBuffer) Offer([]byte, bool, time.Time) error { return nil }
 func (*viewerBuffer) CheckBuffer(int) error               { return nil }
 
+type heldReleaseWindow struct {
+	*wire.FrameWindow
+	entered, resume chan struct{}
+}
+
+func (w *heldReleaseWindow) Control(data []byte) error {
+	if bytes.Contains(data, []byte(`"owner":"unclaimed"`)) {
+		close(w.entered)
+		<-w.resume
+	}
+	return w.FrameWindow.Control(data)
+}
+
 func TestStreamHub(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "a", ProfileID: "p", WorkspaceID: "ws"}
@@ -189,6 +202,49 @@ func TestStreamHub(t *testing.T) {
 			}
 			requireOK(t, stream.Close(ctx))
 		}
+	})
+	t.Run("Should deliver a same-epoch claim after a delayed idle release to every viewer", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			stream, next := newAgentFillStream(t)
+			hub := stream.tab.hub
+			reader := &heldReleaseWindow{wire.NewFrameWindow(nil), make(chan struct{}), make(chan struct{})}
+			binding := AttachBinding{hub.profileID, hub.workspaceID, hub.tabID, AttachRead}
+			ticket, err := hub.mintTicket(stream.viewer.actor, binding)
+			requireOK(t, err)
+			_, err = hub.Attach(ticket.Token, AttachRead, reader)
+			requireOK(t, err)
+			_, err = stream.window.Flush(time.Now())
+			requireOK(t, err)
+
+			// Let the idle timer snapshot the release, but hold its enqueue.
+			<-reader.entered
+			epoch := hub.control.Observe().Epoch
+			next.ID = "next"
+			claimed, published := make(chan error, 1), make(chan error, 1)
+			go func() {
+				claimed <- hub.control.Take(ctx, next)
+				published <- hub.BroadcastControl()
+			}()
+			err = <-claimed
+			close(reader.resume)
+			requireOK(t, err)
+			requireOK(t, <-published)
+			synctest.Wait()
+			for _, window := range []*wire.FrameWindow{stream.window, reader.FrameWindow} {
+				messages, err := window.Flush(time.Now())
+				requireOK(t, err)
+				if len(messages) != 1 {
+					t.Fatalf("Expected one control message, got %d", len(messages))
+				}
+				var state ControlState
+				requireOK(t, json.Unmarshal(messages[0].Data, &state))
+				if state.Owner != next.OwnerKey() || state.Epoch != epoch || state.Draining {
+					t.Fatalf("A delayed release replaced the new owner: %+v", state)
+				}
+			}
+		})
 	})
 	t.Run("Should cancel blocked input when the viewer disconnects", func(t *testing.T) {
 		t.Parallel()

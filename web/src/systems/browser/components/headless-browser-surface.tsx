@@ -57,12 +57,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
         />
       )}
       {cursor && !redacted && tab.control.owner.startsWith("agent:") && (
-        <AgentBrowserCursor
-          point={cursor}
-          viewport={viewport}
-          maxScale={tab.zoom || 1}
-          label={agentName}
-        />
+        <AgentBrowserCursor point={cursor} viewport={viewport} label={agentName} />
       )}
       <StreamStatus stream={stream} redacted={redacted} />
       {pdf && !redacted && (
