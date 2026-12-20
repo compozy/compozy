@@ -212,11 +212,11 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
     >
       <RowMark row={row} />
       <span className="flex min-w-0 flex-col gap-px">
-        <span className="wrap-anywhere text-small-body font-medium text-fg-strong">
+        <span className="line-clamp-2 wrap-anywhere text-small-body font-medium text-fg-strong">
           {row.title}
         </span>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-eyebrow text-muted-foreground">
-          <span className="min-w-0 wrap-anywhere">{rowReason(row, locale)}</span>
+          <span className="line-clamp-2 min-w-0 wrap-anywhere">{rowReason(row, locale)}</span>
           {workspace ? (
             <span className="min-w-0 wrap-anywhere font-mono text-eyebrow text-subtle">
               {workspace}

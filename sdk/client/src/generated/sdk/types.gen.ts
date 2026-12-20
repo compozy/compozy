@@ -927,6 +927,7 @@ export type AgentMemoryWriteRequest = {
 
 export type AgentNotifyRequest = {
   body?: string;
+  target_session_id?: string;
   title: string;
 };
 

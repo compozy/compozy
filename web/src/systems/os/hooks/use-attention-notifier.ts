@@ -1,14 +1,13 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { toast } from "@compozy/ui";
 
 import { useDocumentActive } from "@/hooks/use-document-active";
 import { notifyUser } from "@/lib/user-feedback";
-import { cachedSessionOpenPullRequestNumber, isNeedsYouBadge } from "@/systems/session";
+import { isNeedsYouBadge } from "@/systems/session";
 import { mcpAuthNoticeLocation, type MCPAuthNoticeTarget } from "@/systems/settings";
 
 import {
@@ -42,32 +41,6 @@ import { useLayoutUpgradeToast } from "./use-layout-upgrade-toast";
 import { useOsShell } from "./use-os-shell";
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
 
-export const MAX_VISIBLE_NEEDS_YOU_TOASTS = 4;
-
-export interface AttentionToastPlan {
-  deliveries: AttentionDelivery[];
-  overflowNeedsYou: number;
-}
-
-/**
- * Keeps the four newest needs-you actions visible. Older actions remain in the
- * authoritative bell and collapse into one count ledge instead of filling the
- * screen with glass.
- */
-export function planAttentionToasts(batch: AttentionDelivery[]): AttentionToastPlan {
-  const needsYou = batch.filter(delivery => delivery.kind === "needs-you");
-  const overflowNeedsYou = Math.max(0, needsYou.length - MAX_VISIBLE_NEEDS_YOU_TOASTS);
-  if (overflowNeedsYou === 0) return { deliveries: batch, overflowNeedsYou };
-
-  const visibleNeedsYou = new Set(needsYou.slice(-MAX_VISIBLE_NEEDS_YOU_TOASTS));
-  return {
-    deliveries: batch.filter(
-      delivery => delivery.kind !== "needs-you" || visibleNeedsYou.has(delivery)
-    ),
-    overflowNeedsYou,
-  };
-}
-
 function targetsFromSections(sections: OsAttentionSections): Map<string, AttentionDeliveryTarget> {
   const targets = new Map<string, AttentionDeliveryTarget>();
   for (const row of [...sections.needsYou, ...sections.finished]) {
@@ -92,20 +65,12 @@ export function attentionJumpTargetFor(delivery: AttentionDelivery): AttentionJu
       reuseSessionWindow: true,
     };
   }
-  const target =
-    delivery.kind === "needs-you"
-      ? delivery.target
-      : delivery.targets.length === 1
-        ? (delivery.targets[0] ?? null)
-        : null;
-  return target
-    ? {
-        sessionId: target.id,
-        agentName: target.agentName,
-        workspaceId: target.workspaceId,
-        reuseSessionWindow: true,
-      }
-    : null;
+  return {
+    sessionId: delivery.target.id,
+    agentName: delivery.target.agentName,
+    workspaceId: delivery.target.workspaceId,
+    reuseSessionWindow: true,
+  };
 }
 
 function activate(
@@ -121,8 +86,6 @@ function activate(
     return;
   }
   const target = attentionJumpTargetFor(delivery);
-  // A grouped completion lands on the list, not on a session — there is no
-  // single session it could honestly claim to be about.
   if (target === null) {
     openBell();
     return;
@@ -171,7 +134,6 @@ export function useAttentionNotifier({
 }: UseAttentionNotifierOptions): void {
   const locale = useLocale();
   const policy = useAttentionPolicy();
-  const queryClient = useQueryClient();
   const appActive = useDocumentActive();
   const jump = useAttentionJump();
   const { coordinator } = useOsShell();
@@ -192,7 +154,7 @@ export function useAttentionNotifier({
   // fresh one would silently drop in-flight deliveries. A lazy `useState`
   // initializer gives one instance for the life of the mount without writing a
   // ref during render.
-  const [sound] = useState(createAttentionSoundPlayer);
+  const [sound] = useState(() => createAttentionSoundPlayer());
   // Latest-value refs, committed in effects rather than during render: a render
   // that React discards must not leave the engine reading state that never
   // reached the screen.
@@ -211,25 +173,34 @@ export function useAttentionNotifier({
     mutedWorkspaceIds: policy.mutedWorkspaceIds,
     focusedSessionId,
     appActive,
-    resolve: sessionId => {
-      const target = targets.get(sessionId);
-      if (target === undefined) return null;
-      const openPullRequestNumber = cachedSessionOpenPullRequestNumber(queryClient, sessionId);
-      return openPullRequestNumber === null ? target : { ...target, openPullRequestNumber };
-    },
+    resolve: sessionId => targets.get(sessionId) ?? null,
   };
 
   // The bell is the review surface; overlapping ephemeral notices must not block it.
   useEffect(() => {
     if (!bellOpen) return;
     for (const id of toast.activeIds()) {
-      if (
-        /^(needs-you|finished|agent|mcp-auth|attention-overflow|layout-upgrade):/.test(String(id))
-      ) {
+      if (/^(needs-you|agent|mcp-auth|layout-upgrade):/.test(String(id))) {
         toast.dismiss(id);
       }
     }
   }, [bellOpen]);
+
+  // Dismiss stale needs-you toasts as soon as their session resolves.
+  useEffect(() => {
+    const activeNeedsYouIds = new Set<string>();
+    for (const row of sections.needsYou) {
+      if (row.kind === "session") activeNeedsYouIds.add(row.id);
+    }
+    for (const id of toast.activeIds()) {
+      const key = String(id);
+      if (!key.startsWith("needs-you:")) continue;
+      const sessionId = key.slice("needs-you:".length);
+      if (!activeNeedsYouIds.has(sessionId)) {
+        toast.dismiss(id);
+      }
+    }
+  }, [sections.needsYou]);
 
   useLayoutUpgradeToast({
     sections,
@@ -243,16 +214,7 @@ export function useAttentionNotifier({
   const render = (batch: AttentionDelivery[]) => {
     if (batch.length === 0) return;
     if (policy.toasts && !bellOpen) {
-      const plan = planAttentionToasts(batch);
-      if (plan.overflowNeedsYou > 0) {
-        presentToast({
-          kind: "overflow",
-          id: `attention-overflow:${batch.map(delivery => delivery.key).join(",")}`,
-          count: plan.overflowNeedsYou,
-          onActivate: onOpenBell,
-        });
-      }
-      for (const delivery of plan.deliveries) {
+      for (const delivery of batch) {
         presentToast({
           kind: "delivery",
           delivery,
@@ -272,7 +234,7 @@ export function useAttentionNotifier({
         });
       }
     }
-    // One chime for the whole batch, never one per toast.
+    // One chime for the whole batch, throttled by the player's cooldown.
     if (policy.sound) sound.play();
   };
 

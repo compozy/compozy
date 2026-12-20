@@ -5,7 +5,11 @@
 // Owning layer: unit (systems/os/lib) — the audio I/O boundary.
 import { describe, expect, it, vi } from "vitest";
 
-import { ATTENTION_SOUND_URL, createAttentionSoundPlayer } from "../attention-sound";
+import {
+  ATTENTION_SOUND_URL,
+  SOUND_COOLDOWN_MS,
+  createAttentionSoundPlayer,
+} from "../attention-sound";
 
 function fakeAudio(play: () => Promise<void>) {
   const element = { currentTime: 3, play: vi.fn(play) };
@@ -13,12 +17,19 @@ function fakeAudio(play: () => Promise<void>) {
 }
 
 describe("attention sound (UT-069)", () => {
-  it("Should play the one bundled asset and rewind before each play", () => {
+  it("Should throttle chimes inside the cooldown window and rewind once it elapses", () => {
+    let clock = 1_000;
     const element = fakeAudio(() => Promise.resolve());
     const createAudio = vi.fn(() => element);
-    const player = createAttentionSoundPlayer(createAudio);
+    const player = createAttentionSoundPlayer(createAudio, () => clock);
 
     player.play();
+    clock += SOUND_COOLDOWN_MS - 1;
+    player.play();
+    expect(element.play).toHaveBeenCalledTimes(1);
+
+    clock += 1;
+    element.currentTime = 3;
     player.play();
 
     expect(createAudio).toHaveBeenCalledExactlyOnceWith(ATTENTION_SOUND_URL);

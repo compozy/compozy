@@ -36,14 +36,15 @@ const NotifyKindHeartbeatSourceUnapproved = "heartbeat_source_unapproved"
 const NotifyKindHeartbeatAuthorityUnapproved = "heartbeat_authority_unapproved"
 
 type NotifyRequest struct {
-	Kind        string
-	Action      string
-	Resource    string
-	SessionID   string
-	ProfileID   string
-	WorkspaceID string
-	Title       string
-	Body        string
+	Kind               string
+	Action             string
+	Resource           string
+	SessionID          string
+	RateLimitSessionID string
+	ProfileID          string
+	WorkspaceID        string
+	Title              string
+	Body               string
 }
 
 type NotifyResult struct {
@@ -102,9 +103,13 @@ func (m *Manager) publishOperatorNotification(
 	if err != nil {
 		return NotifyResult{}, fmt.Errorf("session: read attention workspace mute: %w", err)
 	}
+	rateLimitSessionID := strings.TrimSpace(req.RateLimitSessionID)
+	if rateLimitSessionID == "" {
+		rateLimitSessionID = notification.SessionID
+	}
 	m.notifyMu.Lock()
 	if retryAfter := m.notificationRetryAfterLocked(
-		notification.SessionID,
+		rateLimitSessionID,
 		notification.At,
 	); rateLimit &&
 		retryAfter > 0 {
@@ -116,7 +121,7 @@ func (m *Manager) publishOperatorNotification(
 		return result, nil
 	}
 	if rateLimit {
-		m.notifyLastBySession[notification.SessionID] = notification.At
+		m.notifyLastBySession[rateLimitSessionID] = notification.At
 	}
 	m.notifyMu.Unlock()
 	if muted {
@@ -136,7 +141,7 @@ func (m *Manager) publishOperatorNotification(
 		if m.operatorNoticeOutbox != nil {
 			if err := m.operatorNoticeOutbox.EnqueueOperatorNotice(ctx, notification); err != nil {
 				if rateLimit {
-					m.releaseNotificationRateSlot(notification.SessionID, notification.At)
+					m.releaseNotificationRateSlot(rateLimitSessionID, notification.At)
 				}
 				return NotifyResult{}, fmt.Errorf("session: queue operator notification: %w", err)
 			}

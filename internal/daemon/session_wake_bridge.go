@@ -244,13 +244,13 @@ func sessionWakeAction(event session.SpawnWakeEvent) string {
 	}
 	switch event.Badge {
 	case session.BadgeWaitingForInput:
-		return "Use compozy__session_clarify_answer or compozy__session_events to act."
+		return "Use compozy__session_clarify_answer or compozy__session_events to act, or compozy__notify to escalate."
 	case session.BadgeWaitingForAuth:
-		return "Use compozy__session_approve or compozy__session_events to act."
+		return "Use compozy__session_approve or compozy__session_events to act, or compozy__notify to escalate."
 	case session.BadgeDone:
 		return "Read its answer with compozy__session_history limit 1; notify_on_complete returns answers inline."
 	default:
-		return "Use compozy__session_events to inspect the child."
+		return "Use compozy__session_events to inspect the child, or compozy__notify to escalate."
 	}
 }
 

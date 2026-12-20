@@ -182,8 +182,11 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 	defer b.mu.Unlock()
 	b.nextSequence++
 	event.Sequence = b.nextSequence
-	// The committed grant rejection feeds the durable bell. The desktop signal is live-only.
-	if event.Name != CatalogEventNameMCPAuthGrantRejected {
+	// Attention edges, operator notices, and grant rejections are live-only;
+	// durable state lives in the bell and catalog.
+	if event.Name != CatalogEventNameMCPAuthGrantRejected &&
+		event.Name != CatalogEventNameAttention &&
+		event.Name != CatalogEventNameOperatorNotification {
 		b.replay = append(b.replay, event)
 		if len(b.replay) > sessionCatalogReplayLimit {
 			b.replay = append([]CatalogEvent(nil), b.replay[len(b.replay)-sessionCatalogReplayLimit:]...)

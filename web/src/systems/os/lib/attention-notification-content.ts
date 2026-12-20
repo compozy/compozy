@@ -55,26 +55,6 @@ export function systemNotificationContent(
       tag: delivery.key,
     };
   }
-  if (delivery.kind === "finished") {
-    const single = delivery.targets.length === 1 ? delivery.targets[0] : undefined;
-    if (single) {
-      return {
-        title: single.title,
-        body: m.shell_commands_finished_while_you_were_away_3(
-          {
-            agentLabel: agentLabel(single.agentName),
-          },
-          { locale }
-        ),
-        tag: delivery.key,
-      };
-    }
-    return {
-      title: m.shell_commands_sessions_finished({ count: delivery.targets.length }, { locale }),
-      body: [...new Set(delivery.targets.map(target => target.workspaceLabel))].join(" · "),
-      tag: delivery.key,
-    };
-  }
   if (delivery.kind === "mcp-auth") {
     const { title, body } = mcpAuthNoticeContent(delivery, locale);
     return { title, body, tag: delivery.key };

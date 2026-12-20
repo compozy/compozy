@@ -416,21 +416,24 @@ func TestManagerAttentionHookRunsAfterCanonicalCommitAndFailsOpen(t *testing.T) 
 				t.Fatal("committed permission lost its wake")
 			}
 			h.manager.stopAttentionReconciliation()
-			count := 0
+			upserts := 0
+			attentionEvents := 0
 			for len(events) > 0 {
-				if event := <-events; event.Attention != nil {
-					count++
-					if event.Attention.From != BadgeIdle || event.Attention.To != BadgeWaitingForAuth {
-						t.Fatalf("retry catalog edge: %+v", event)
-					}
+				event := <-events
+				if event.Name == CatalogEventNameChanged && event.SessionID == "retry-child" {
+					upserts++
+				}
+				if event.Attention != nil {
+					attentionEvents++
 				}
 			}
 			canonical, err := db.GetSessionAttention(t.Context(), "retry-child")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if count != 1 || canonical.PendingPermissionCount != 1 {
-				t.Fatalf("retry final state: count=%d canonical=%+v", count, canonical)
+			if upserts == 0 || attentionEvents != 0 || canonical.PendingPermissionCount != 1 {
+				t.Fatalf("retry final state: upserts=%d attentionEvents=%d canonical=%+v",
+					upserts, attentionEvents, canonical)
 			}
 			select {
 			case event := <-hooks:

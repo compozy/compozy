@@ -4,8 +4,8 @@ area: RT
 title: Receive useful attention alerts without notification fatigue
 persona: Cora
 journey: J-respond-to-agent-attention
-expected: Unfocused needs-you events deliver distinct clickable toasts, same-session flaps deduplicate for five seconds, completions coalesce for five seconds, focused and muted sessions stay silent, one sound plays per batch, and bursts show four newest needs-you toasts plus a bell ledge for the remainder.
-entry_points: in-app attention toast; built-in attention sound; attention overflow ledge
+expected: Actionable root needs-you events, explicit agent notifications (including parent escalations targeting a child session), and ended MCP sign-ins deliver clickable stacked toasts (3 visible, expanding on hover, 5.5 s duration, 2-line body clamp) with 15 s per-session dedup, 350 ms micro-batching, reactive dismiss on resolution, and a 10 s sound cooldown. Finished sessions stay silent in the bell without toasts; child/subagent sessions never pop up toasts directly; reconnects never replay stale attention edges or operator notifications; focused and muted sessions stay silent.
+entry_points: in-app stacked attention toast; built-in attention sound; attention bell; compozy__notify escalation
 qa_status: blocked-verify
 bug_ids:
 fix_status:
@@ -40,3 +40,10 @@ session must remain waiting while the monitor is delivering, even after its orig
 deadline; no finished transition is justified by that expired deadline. Cancel or finish the
 delivery and verify the signal disappears. Backend coverage: `TestSessionWorkSourcesMonitors`
 exercises the real monitor service with deterministic time and a refusing wake boundary.
+
+QA impact 2026-12-20 (notification storm & stacked toasts):
+- Finished (`done`) transitions stay silent in the bell and session list without pop-up toasts or chimes.
+- Child sessions and subagents settle as `seen` and never publish live `session_attention_changed` toasts; their needs-you state stays in the bell and parent dock, and parents decide whether to escalate blockers via `compozy__notify` (optionally passing `target_session_id` to jump straight to the child).
+- Non-public sessions (`SessionTypeTriage`, internal spawn roles, verification, side chats) never publish `session_attention_changed`.
+- Catalog stream replay excludes `session_attention_changed` and `operator_notification` so WebSocket reconnects never replay stale toast bursts.
+- `<ThemeToaster>` renders stacked (`expand={false}`, `visibleToasts={3}`, 5.5 s duration, hover-to-expand, no overflow ledge), long toast bodies and bell reasons clamp to 2 lines (`line-clamp-2`), the delivery engine micro-batches (350 ms), validates `isNeedsYouBadge` before emitting, deduplicates (15 s) with stable per-session toast keys, throttles chimes (10 s cooldown), and auto-dismisses `needs-you` toasts when sessions resolve. Automated: `attention-delivery.test.ts`, `attention-sound.test.ts`, `attention-toast-presenter.test.tsx`, `sonner.test.tsx`, `attention.spec.ts`, `session_stream_broadcast_test.go`, `agent_notify_test.go`, `native_tools_test.go`.

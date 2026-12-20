@@ -13,7 +13,7 @@ import {
   takeUntoldLayoutUpgrades,
   TOLD_LAYOUT_UPGRADES_CAP,
 } from "../../lib/layout-upgrade-toasts";
-import { attentionJumpTargetFor, planAttentionToasts } from "../use-attention-notifier";
+import { attentionJumpTargetFor } from "../use-attention-notifier";
 import { useLayoutUpgradeToast, type LayoutUpgradeToastOptions } from "../use-layout-upgrade-toast";
 
 function needsYouDelivery(id: string) {
@@ -60,20 +60,6 @@ describe("attentionJumpTargetFor", () => {
       workspaceId: "ws-alpha",
       reuseSessionWindow: true,
     });
-  });
-
-  it("Should keep the four newest needs-you toasts and fold older ones into a ledge", () => {
-    const plan = planAttentionToasts(
-      ["one", "two", "three", "four", "five", "six"].map(needsYouDelivery)
-    );
-
-    expect(plan.deliveries.map(delivery => delivery.key)).toEqual([
-      "needs-you:three",
-      "needs-you:four",
-      "needs-you:five",
-      "needs-you:six",
-    ]);
-    expect(plan.overflowNeedsYou).toBe(2);
   });
 });
 

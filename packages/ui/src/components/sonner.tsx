@@ -46,7 +46,14 @@ function Toaster({
         ...toastOptions,
         classNames: {
           ...toastOptions?.classNames,
-          toast: cn(toastOptions?.classNames?.toast, "pointer-events-none"),
+          toast: cn(
+            toastOptions?.classNames?.toast,
+            "data-[visible=true]:pointer-events-auto data-[visible=false]:pointer-events-none",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&>*]:h-full",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&>*]:overflow-hidden",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&>*>*]:opacity-0",
+            "[&>*>*]:transition-opacity [&>*>*]:duration-200"
+          ),
           actionButton: cn(toastOptions?.classNames?.actionButton, "pointer-events-auto"),
           cancelButton: cn(toastOptions?.classNames?.cancelButton, "pointer-events-auto"),
           closeButton: cn(toastOptions?.classNames?.closeButton, "pointer-events-auto"),

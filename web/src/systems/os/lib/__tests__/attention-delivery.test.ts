@@ -1,19 +1,20 @@
 // Suite: attention delivery engine
-// Invariant: needs-you transitions deliver immediately and per session with a
-// 5s dedup, completions coalesce into one grouped delivery whose window never
-// self-extends, the focused session and muted workspaces deliver nothing while
-// their counts remain, decisions read the state at delivery time, and one batch
-// is one delivery call (so one sound). An ended MCP sign-in delivers once per occurrence id and
-// names only the server, the HTTP status and the OAuth code (#2141).
+// Invariant: actionable needs-you transitions and explicit agent notifications
+// micro-batch into one delivery call (so one chime) with per-session dedup,
+// finished sessions stay silent on pop-up alerts (bell only), stale needs-you
+// edges whose session already resolved are dropped, the focused session and
+// muted workspaces deliver nothing while their counts remain, and decisions
+// read the state at delivery time. An ended MCP sign-in delivers once per
+// occurrence id and names only the server, the HTTP status and the OAuth code (#2141).
 // Owning layer: unit (systems/os/lib) — pure policy with injected clock/timers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionAttentionEventPayload } from "@/systems/session";
 
 import {
-  COMPLETION_COALESCE_MS,
+  AGENT_NOTIFICATION_DEDUP_MS,
   createAttentionDeliveryEngine,
-  finishedDeliveryBody,
+  DELIVERY_BATCH_MS,
   NEEDS_YOU_DEDUP_MS,
   RESOLVE_GRACE_MS,
   takeMCPAuthDelivery,
@@ -94,24 +95,28 @@ afterEach(() => {
 });
 
 describe("needs-you delivery (UT-055)", () => {
-  it("Should deliver five simultaneous transitions as five toasts in one batch", () => {
-    // Five distinct blockers need five distinct actions, so none may be grouped
-    // away — but one batch means one sound, not a chorus.
+  it("Should micro-batch near-simultaneous transitions into one delivery call", () => {
     const targets = ["a", "b", "c", "d", "e"].map(id => target({ id: `sess-${id}` }));
     const world = harness(targets);
-    for (const entry of targets) world.engine.ingestEdge(edge({ session_id: entry.id }));
+    for (const entry of targets) {
+      world.engine.ingestEdge(edge({ session_id: entry.id }));
+      vi.advanceTimersByTime(50);
+    }
 
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS);
 
     expect(world.batches).toHaveLength(1);
     expect(world.batches[0]).toHaveLength(5);
     expect(world.batches[0]?.every(delivery => delivery.kind === "needs-you")).toBe(true);
+    expect(world.batches[0]?.map(delivery => delivery.key)).toEqual(
+      ["e", "d", "c", "b", "a"].map(id => `needs-you:sess-${id}`)
+    );
   });
 
   it("Should absorb the same session flapping inside the dedup window", () => {
     const world = harness();
     world.engine.ingestEdge(edge());
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
     world.setTargets([target({ badge: "waiting-for-auth", reason: "Permission required" })]);
     world.engine.ingestEdge(
       edge({
@@ -119,25 +124,36 @@ describe("needs-you delivery (UT-055)", () => {
         to: "waiting-for-auth",
       })
     );
-    vi.advanceTimersByTime(NEEDS_YOU_DEDUP_MS - 100);
+    vi.advanceTimersByTime(NEEDS_YOU_DEDUP_MS - DELIVERY_BATCH_MS - 100);
 
     expect(world.batches).toHaveLength(1);
   });
 
-  it("Should notify again once the dedup window has passed", () => {
+  it("Should notify again under the same session key once the dedup window has passed", () => {
     const world = harness();
     world.engine.ingestEdge(edge());
     vi.advanceTimersByTime(NEEDS_YOU_DEDUP_MS + 1);
-    world.engine.ingestEdge(edge());
-    vi.advanceTimersByTime(1);
+    world.setTargets([target({ badge: "waiting-for-auth", reason: "Permission required" })]);
+    world.engine.ingestEdge(edge({ to: "waiting-for-auth" }));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
 
     expect(world.batches).toHaveLength(2);
+    expect(world.batches[0]?.[0]?.key).toBe("needs-you:sess-1");
+    expect(world.batches[1]?.[0]?.key).toBe("needs-you:sess-1");
+  });
+
+  it("Should drop stale needs-you edges whose session already resolved", () => {
+    const world = harness([target({ id: "sess-1", badge: "done" })]);
+    world.engine.ingestEdge(edge({ session_id: "sess-1" }));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+
+    expect(world.batches).toHaveLength(0);
   });
 
   it("Should wait for the refetch that names the session, then drop what never arrives", () => {
     const world = harness([]);
     world.engine.ingestEdge(edge());
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
     expect(world.batches).toHaveLength(0);
 
     // The catalog wake lands and the session becomes describable.
@@ -160,7 +176,7 @@ describe("focus suppression (UT-057)", () => {
     world.setContext({ focusedSessionId: "sess-1", appActive: true });
 
     world.engine.ingestEdge(edge());
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
 
     expect(world.batches).toHaveLength(0);
   });
@@ -171,7 +187,7 @@ describe("focus suppression (UT-057)", () => {
     world.setContext({ focusedSessionId: "sess-1", appActive: false });
 
     world.engine.ingestEdge(edge());
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
 
     expect(world.batches).toHaveLength(1);
   });
@@ -183,133 +199,55 @@ describe("workspace mute (UT-071)", () => {
     world.setContext({ mutedWorkspaceIds: new Set(["ws-compozy"]) });
 
     world.engine.ingestEdge(edge());
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
 
     expect(world.batches).toHaveLength(0);
   });
 
-  it("Should drop a workspace muted mid-window from the pending group", () => {
+  it("Should drop a workspace muted mid-batch before delivery fires", () => {
+    const world = harness([
+      target({ id: "sess-a" }),
+      target({ id: "sess-b", workspaceId: "ws-infra", workspaceLabel: "infra" }),
+    ]);
+    world.engine.ingestEdge(edge({ session_id: "sess-a" }));
+    world.engine.ingestEdge(edge({ session_id: "sess-b", workspace_id: "ws-infra" }));
+
+    // Muting after the batch window opened must change what the batch delivers.
+    world.setContext({ mutedWorkspaceIds: new Set(["ws-infra"]) });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+
+    expect(world.batches).toHaveLength(1);
+    expect(
+      world.batches[0]?.map(delivery => (delivery.kind === "needs-you" ? delivery.target.id : ""))
+    ).toEqual(["sess-a"]);
+  });
+});
+
+describe("silent completions", () => {
+  it("Should ignore finished transitions so completions stay in the bell without toasts", () => {
     const world = harness([
       target({ id: "sess-a", badge: "done" }),
-      target({ id: "sess-b", badge: "done", workspaceId: "ws-infra", workspaceLabel: "infra" }),
+      target({ id: "sess-b", badge: "done" }),
     ]);
     world.engine.ingestEdge(edge({ session_id: "sess-a", to: "done", class: "finished" }));
-    world.engine.ingestEdge(
-      edge({ session_id: "sess-b", workspace_id: "ws-infra", to: "done", class: "finished" })
-    );
-
-    // Muting after the window opened must change what the window delivers.
-    world.setContext({ mutedWorkspaceIds: new Set(["ws-infra"]) });
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
-
-    const delivery = world.batches[0]?.[0];
-    expect(delivery?.kind).toBe("finished");
-    expect(delivery?.kind === "finished" ? delivery.targets.map(entry => entry.id) : []).toEqual([
-      "sess-a",
-    ]);
-  });
-});
-
-describe("completion coalescing (UT-056)", () => {
-  function finishedEdge(id: string): SessionAttentionEventPayload {
-    return edge({ session_id: id, to: "done", class: "finished" });
-  }
-
-  it("Should group completions inside one window into a single delivery", () => {
-    const done = ["a", "b", "c"].map(id => target({ id: `sess-${id}`, badge: "done" }));
-    const world = harness(done);
-    world.engine.ingestEdge(finishedEdge("sess-a"));
-    vi.advanceTimersByTime(1_000);
-    world.engine.ingestEdge(finishedEdge("sess-b"));
-    vi.advanceTimersByTime(1_000);
-    world.engine.ingestEdge(finishedEdge("sess-c"));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS);
-
-    expect(world.batches).toHaveLength(1);
-    const delivery = world.batches[0]?.[0];
-    expect(delivery?.kind === "finished" ? delivery.targets : []).toHaveLength(3);
-  });
-
-  it("Should never extend the window — later completions start a new one", () => {
-    // Trickling completions must not starve the signal by pushing the close out.
-    const done = [target({ id: "sess-a", badge: "done" }), target({ id: "sess-b", badge: "done" })];
-    const world = harness(done);
-    world.engine.ingestEdge(finishedEdge("sess-a"));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
-    world.engine.ingestEdge(finishedEdge("sess-b"));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
-
-    expect(world.batches).toHaveLength(2);
-  });
-
-  it("Should collapse a group of one to the single form", () => {
-    const world = harness([target({ id: "sess-a", badge: "done" })]);
-    world.engine.ingestEdge(finishedEdge("sess-a"));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
-
-    const delivery = world.batches[0]?.[0];
-    expect(delivery?.kind === "finished" ? delivery.targets : []).toHaveLength(1);
-  });
-
-  it("Should fire nothing when everything was seen before the window closed", () => {
-    // Each session cleared its own marker: the badge is no longer `done`, so
-    // there is nothing left to announce.
-    const world = harness([target({ id: "sess-a", badge: "idle" })]);
-    world.engine.ingestEdge(finishedEdge("sess-a"));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
-
-    expect(world.batches).toHaveLength(0);
-  });
-});
-
-describe("waiting and the finished toast (UT-065, UT-066)", () => {
-  it("UT-065: an idle → waiting transition delivers nothing", () => {
-    // `waiting` carries attention class none, so the daemon never publishes a
-    // finished edge for it; even a stray one cannot announce a waiting session.
-    const world = harness([target({ id: "sess-a", badge: "waiting" })]);
-    world.engine.ingestEdge(
-      edge({ session_id: "sess-a", from: "idle", to: "waiting", class: "none" })
-    );
-    world.engine.ingestEdge(
-      edge({ session_id: "sess-a", from: "idle", to: "waiting", class: "finished" })
-    );
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + RESOLVE_GRACE_MS);
+    world.engine.ingestEdge(edge({ session_id: "sess-b", to: "done", class: "finished" }));
+    vi.advanceTimersByTime(NEEDS_YOU_DEDUP_MS + 1);
 
     expect(world.batches).toHaveLength(0);
   });
 
-  it("UT-066: a finished session with an open PR reads ready for review", () => {
-    const world = harness([target({ id: "sess-a", badge: "done", openPullRequestNumber: 123 })]);
-    world.engine.ingestEdge(edge({ session_id: "sess-a", to: "done", class: "finished" }));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
-
-    const delivery = world.batches[0]?.[0];
-    const single = delivery?.kind === "finished" ? delivery.targets[0] : undefined;
-    expect(single && finishedDeliveryBody(single)).toBe("#123 ready for review");
-    expect(finishedDeliveryBody(target({ badge: "done" }))).toBe("Finished while you were away");
-  });
-});
-
-describe("mixed traffic (UT-058)", () => {
-  it("Should deliver needs-you individually while completions coalesce separately", () => {
+  it("Should deliver needs-you while ignoring simultaneous finished edges", () => {
     const world = harness([
       target({ id: "sess-blocked" }),
-      target({ id: "sess-done-a", badge: "done" }),
-      target({ id: "sess-done-b", badge: "done" }),
+      target({ id: "sess-done", badge: "done" }),
     ]);
     world.engine.ingestEdge(edge({ session_id: "sess-blocked" }));
-    world.engine.ingestEdge(edge({ session_id: "sess-done-a", to: "done", class: "finished" }));
-    world.engine.ingestEdge(edge({ session_id: "sess-done-b", to: "done", class: "finished" }));
+    world.engine.ingestEdge(edge({ session_id: "sess-done", to: "done", class: "finished" }));
 
-    vi.advanceTimersByTime(1);
-    // The urgent signal is never held back waiting on a coalescing window.
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
     expect(world.batches).toHaveLength(1);
+    expect(world.batches[0]).toHaveLength(1);
     expect(world.batches[0]?.[0]?.kind).toBe("needs-you");
-
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
-    expect(world.batches).toHaveLength(2);
-    const grouped = world.batches[1]?.[0];
-    expect(grouped?.kind === "finished" ? grouped.targets : []).toHaveLength(2);
   });
 });
 
@@ -320,7 +258,7 @@ describe("stream lifecycle (UT-067)", () => {
 
     world.engine.ingestEdge(edge());
     world.engine.ingestEdge(edge({ session_id: "sess-2", to: "done", class: "finished" }));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
+    vi.advanceTimersByTime(NEEDS_YOU_DEDUP_MS + 1);
 
     expect(world.batches).toHaveLength(0);
   });
@@ -328,7 +266,7 @@ describe("stream lifecycle (UT-067)", () => {
   it("Should ignore transitions that leave the attention classes entirely", () => {
     const world = harness();
     world.engine.ingestEdge(edge({ from: "waiting-for-input", to: "idle", class: "none" }));
-    vi.advanceTimersByTime(COMPLETION_COALESCE_MS + 1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
 
     expect(world.batches).toHaveLength(0);
   });
@@ -349,26 +287,45 @@ describe("agent notifications (UT-083)", () => {
   it("Should deliver an agent notification with its sending session resolved", () => {
     const world = harness();
     world.engine.ingestNotification(notification);
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
 
     const delivery = world.batches[0]?.[0];
     expect(delivery?.kind).toBe("agent");
     expect(delivery?.kind === "agent" ? delivery.target?.id : null).toBe("sess-1");
   });
 
+  it("Should deduplicate repeated notification ids and identical copies within the cooldown", () => {
+    const world = harness();
+    world.engine.ingestNotification(notification);
+    world.engine.ingestNotification(notification);
+    world.engine.ingestNotification({ ...notification, notification_id: "ntf-duplicate-copy" });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    expect(world.batches).toHaveLength(1);
+    expect(world.batches[0]).toHaveLength(1);
+
+    // Same notification_id stays suppressed even after cooldown; a fresh id after cooldown delivers.
+    vi.advanceTimersByTime(AGENT_NOTIFICATION_DEDUP_MS + 1);
+    world.engine.ingestNotification(notification);
+    world.engine.ingestNotification({ ...notification, notification_id: "ntf-after-cooldown" });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    expect(world.batches).toHaveLength(2);
+    expect(world.batches[1]).toHaveLength(1);
+  });
+
   it("Should apply the same focus and mute rules as any other delivery", () => {
     const world = harness();
     world.setContext({ focusedSessionId: "sess-1" });
     world.engine.ingestNotification(notification);
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
     expect(world.batches).toHaveLength(0);
 
     world.setContext({ focusedSessionId: null, mutedWorkspaceIds: new Set(["ws-compozy"]) });
     world.engine.ingestNotification({
       ...notification,
       notification_id: "ntf-2",
+      title: "Different title",
     });
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
     expect(world.batches).toHaveLength(0);
   });
 });

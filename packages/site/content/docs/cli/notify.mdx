@@ -17,6 +17,9 @@ compozy notify <title> [flags]
   # Notify the operator from the current managed agent session
   compozy notify "Deps audit done" --body "3 findings, 1 high severity"
 
+  # Escalate a child session blocker directly to the operator
+  compozy notify "Child needs approval" --body "Approve deploy step" --target-session sess-child-1
+
   # Inspect the daemon-provable delivery outcome
   compozy notify "Deps audit done" -o json
 ```
@@ -24,8 +27,9 @@ compozy notify <title> [flags]
 ### Options
 
 ```
-      --body string   Optional notification body
-  -h, --help          help for notify
+      --body string             Optional notification body
+  -h, --help                    help for notify
+      --target-session string   Optional descendant session ID to open when the operator clicks the notification
 ```
 
 ### Options inherited from parent commands

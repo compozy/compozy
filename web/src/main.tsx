@@ -76,9 +76,8 @@ if (rootElement && !rootElement.innerHTML) {
           {/* Top-right, clear of the menubar: the shell's floating-chrome
               region, and the one corner the dock never occupies. */}
           <ThemeToaster
-            expand
             position="top-right"
-            visibleToasts={5}
+            visibleToasts={3}
             offset={{ top: "3rem", right: "0.75rem" }}
           />
         </TooltipProvider>

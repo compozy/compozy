@@ -55,4 +55,15 @@ describe("Toaster", () => {
     fireEvent.click(within(notice).getByRole("button", { name: "Close toast" }));
     expect(onDismiss).toHaveBeenCalledOnce();
   });
+
+  it("Should keep visible stacked toasts pointer-interactive while hidden overflow stays non-interactive", async () => {
+    render(<Toaster position="top-right" visibleToasts={3} />);
+    act(() => {
+      toast.info("Stacked toast notice", { duration: Infinity });
+    });
+    const body = await screen.findByText("Stacked toast notice");
+    const notice = body.closest<HTMLElement>("[data-sonner-toast]");
+    expect(notice?.className).toContain("data-[visible=true]:pointer-events-auto");
+    expect(notice?.className).toContain("data-[visible=false]:pointer-events-none");
+  });
 });

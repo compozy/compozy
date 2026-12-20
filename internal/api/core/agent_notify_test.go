@@ -109,6 +109,70 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 			t.Fatalf("status/body = %d/%s, want 401", response.Code, response.Body.String())
 		}
 	})
+
+	t.Run("Should allow escalating a descendant child session and reject unrelated targets", func(t *testing.T) {
+		t.Parallel()
+		var got session.NotifyRequest
+		manager := &notifyStubSessionManager{}
+		sessions := map[string]*session.Info{
+			"sess-parent": agentSpawnCallerInfo(),
+			"sess-child": {
+				ID:          "sess-child",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-1",
+				Lineage: &store.SessionLineage{
+					ParentSessionID: "sess-parent",
+					Kind:            store.LineageKindSpawn,
+				},
+			},
+			"sess-other": {
+				ID:          "sess-other",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-1",
+			},
+			"sess-continued": {
+				ID:          "sess-continued",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-1",
+				Lineage: &store.SessionLineage{
+					ParentSessionID: "sess-parent",
+					Kind:            store.LineageKindContinue,
+				},
+			},
+		}
+		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			info, ok := sessions[id]
+			if !ok {
+				return nil, session.ErrSessionNotFound
+			}
+			return info, nil
+		}
+		manager.publish = func(_ context.Context, req session.NotifyRequest) (session.NotifyResult, error) {
+			got = req
+			return session.NotifyResult{Outcome: session.NotifyOutcomeDelivered}, nil
+		}
+
+		okResp := performAgentNotify(
+			t, manager,
+			[]byte(`{"title":"Child blocked","body":"Approve deploy","target_session_id":"sess-child"}`),
+			true,
+		)
+		assertAgentNotifyOutcome(t, okResp, session.NotifyOutcomeDelivered)
+		if got.SessionID != "sess-child" || got.RateLimitSessionID != "sess-parent" {
+			t.Fatalf("escalated request = %#v, want child target + parent rate limit", got)
+		}
+
+		for _, rejected := range []string{"sess-other", "sess-continued", "sess-missing"} {
+			resp := performAgentNotify(
+				t, manager,
+				[]byte(`{"title":"Nope","target_session_id":"`+rejected+`"}`),
+				true,
+			)
+			if resp.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("target %s status/body = %d/%s, want 422", rejected, resp.Code, resp.Body.String())
+			}
+		}
+	})
 }
 
 type notifyStubSessionManager struct {

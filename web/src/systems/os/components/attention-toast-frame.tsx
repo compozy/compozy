@@ -47,7 +47,7 @@ export function ToastFrame({
         ) : (
           <span className="line-clamp-2 text-small-body font-medium text-fg-strong">{title}</span>
         )}
-        {body ? <span className="text-small-body text-fg">{body}</span> : null}
+        {body ? <span className="line-clamp-2 text-small-body text-fg">{body}</span> : null}
         {meta ? (
           <span className="mt-0.5 font-mono text-eyebrow text-muted-foreground">{meta}</span>
         ) : null}

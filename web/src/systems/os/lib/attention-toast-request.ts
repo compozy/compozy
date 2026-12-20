@@ -7,8 +7,6 @@ import type { AttentionDelivery } from "./attention-delivery";
  */
 export type AttentionToastRequest =
   | { kind: "delivery"; delivery: AttentionDelivery; onActivate: () => void }
-  /** The ledge folding a needs-you burst's older actions; `id` names the whole batch. */
-  | { kind: "overflow"; id: string; count: number; onActivate: () => void }
   | {
       kind: "layout-upgrade";
       id: string;

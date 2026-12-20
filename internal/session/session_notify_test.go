@@ -57,6 +57,40 @@ func TestPublishOperatorNotification(t *testing.T) {
 		}
 	})
 
+	t.Run("Should rate-limit parent escalations by caller session across child targets", func(t *testing.T) {
+		t.Parallel()
+		manager, _ := newNotifyTestManager()
+		_, cancel, err := manager.SubscribeSessionCatalogEvents(
+			testutil.Context(t),
+			CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true},
+		)
+		if err != nil {
+			t.Fatalf("SubscribeSessionCatalogEvents() error = %v", err)
+		}
+		defer cancel()
+
+		first, err := manager.PublishOperatorNotification(testutil.Context(t), NotifyRequest{
+			ProfileID:          store.DefaultProfileID,
+			SessionID:          "sess-child-1",
+			RateLimitSessionID: "sess-parent",
+			WorkspaceID:        "ws-notify",
+			Title:              "Child 1 needs approval",
+		})
+		if err != nil || first.Outcome != NotifyOutcomeDelivered {
+			t.Fatalf("first escalation = %#v, %v; want delivered", first, err)
+		}
+		second, err := manager.PublishOperatorNotification(testutil.Context(t), NotifyRequest{
+			ProfileID:          store.DefaultProfileID,
+			SessionID:          "sess-child-2",
+			RateLimitSessionID: "sess-parent",
+			WorkspaceID:        "ws-notify",
+			Title:              "Child 2 needs approval",
+		})
+		if err != nil || second.Outcome != NotifyOutcomeRateLimited || second.RetryAfterMS <= 0 {
+			t.Fatalf("second escalation = %#v, %v; want rate-limited on caller", second, err)
+		}
+	})
+
 	t.Run("Should keep offline notices across restart with an internal watcher", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
