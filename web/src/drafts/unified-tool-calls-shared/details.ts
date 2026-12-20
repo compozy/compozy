@@ -14,7 +14,12 @@ export function matchesCall(permission: PermissionFixture, id: string) {
 export function hasDetails(call: ToolFixture, permissions: readonly PermissionFixture[]) {
   if (call.output || call.error || call.diff || permissions.length || call.exitCode !== undefined)
     return true;
-  if (call.command) return call.command !== call.target;
   const values = Object.values(call.input ?? {});
+  if (call.command)
+    return call.command !== call.target || values.some(value => value !== call.command);
+  if (call.category === "move" && values.length === 2 && call.input) {
+    const { source, destination } = call.input;
+    if (source && destination && call.target === `${source} → ${destination}`) return false;
+  }
   return values.length > 1 || (values.length === 1 && values[0] !== call.target);
 }

@@ -47,7 +47,8 @@ function verbFor(call: ToolFixture, t: ReturnType<typeof useTranscriptCopy>) {
   const kind = call.intent ?? call.category;
   const name = call.toolName.split("__").at(-1)?.replaceAll("_", " ") ?? "";
   if (kind === "mcp") return name.charAt(0).toUpperCase() + name.slice(1);
-  const verb = t.verbs[kind][call.outcome === "running" ? 0 : 1];
+  const unexecuted = call.outcome === "timed_out" || call.outcome === "declined";
+  const verb = t.verbs[kind][call.outcome === "running" ? 0 : unexecuted ? 2 : 1];
   return kind === "other" ? verb + " " + name : verb;
 }
 

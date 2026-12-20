@@ -5,8 +5,11 @@ const server = "pedronauck_app";
 const command = "git status --short";
 const python = `python3 -c "
 import sys
-print('fala.txt: missing duration', file=sys.stderr)
-sys.exit(1)"`;
+from pathlib import Path
+script = Path('content/lab/fala.txt').read_text()
+if 'duration=' not in script:
+    print('fala.txt: missing duration', file=sys.stderr)
+    sys.exit(1)"`;
 const nativeSearch = {
   id: "agy-search",
   toolName: "compozy__tool_search",
