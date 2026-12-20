@@ -84,13 +84,11 @@ export function UnifiedToolRow({
   );
   const { diff, outcome, server, exitCode, origin } = call;
   const exit = outcome === "failed" && exitCode !== undefined ? t.exit + " " + exitCode : undefined;
-  const chip = outcome === "completed" || outcome === "running" || exit ? undefined : t[outcome];
-  const tone =
-    outcome === "failed" && !call.absorbed
-      ? "destructive"
-      : outcome === "timed_out"
-        ? "warning"
-        : "neutral";
+  const chip =
+    outcome === "completed" || outcome === "running" || outcome === "failed"
+      ? undefined
+      : t[outcome];
+  const tone = outcome === "timed_out" ? "warning" : "neutral";
   const diffLabel = diff ? t.diff(diff.added, diff.removed) : undefined;
   const statLabel = [server, origin, diffLabel, exit ?? chip].filter(Boolean).join(" · ");
   const target =
@@ -99,7 +97,6 @@ export function UnifiedToolRow({
       : call.target;
   const line = (
     <ToolCallRow
-      className="[&_[data-slot=tool-call-row-preview]]:line-clamp-none [&_[data-slot=tool-call-row-preview]]:wrap-anywhere [&_[data-slot=tool-call-row-preview]]:whitespace-normal"
       data-outcome={outcome}
       data-call-id={call.id}
       icon={onRail ? null : icons[call.intent ?? call.category]}
