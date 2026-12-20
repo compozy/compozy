@@ -368,4 +368,40 @@ func TestToolIdentityProjection(t *testing.T) {
 			t.Fatalf("initial = %#v, update = %#v", initial, update)
 		}
 	})
+	t.Run("Should refine prose call part type to canonical provider tool name on result", func(t *testing.T) {
+		t.Parallel()
+		at := time.Date(2026, 9, 6, 10, 0, 0, 0, time.UTC)
+		call := acp.AgentEvent{
+			Type:       acp.EventTypeToolCall,
+			SessionID:  "session",
+			TurnID:     "turn",
+			Timestamp:  at,
+			Title:      "Review the diff (high effort)",
+			ToolCallID: "toolu_agent",
+			Raw: json.RawMessage(
+				`{"rawInput":{"description":"Review the diff (high effort)","prompt":"Review the diff"}}`,
+			),
+		}.WithProviderToolName("Agent").WithToolKind("think")
+		result := acp.AgentEvent{
+			Type:       acp.EventTypeToolResult,
+			SessionID:  "session",
+			TurnID:     "turn",
+			Timestamp:  at.Add(time.Second),
+			ToolCallID: "toolu_agent",
+			Raw:        json.RawMessage(`{"status":"completed","rawOutput":"No issues found."}`),
+		}.WithProviderToolName("Agent").WithTool("Agent", nil, false)
+		messages, err := ToUIMessages([]store.SessionEvent{
+			mustUIAgentSessionEvent(t, "call", 1, at, call),
+			mustUIAgentSessionEvent(t, "result", 2, at.Add(time.Second), result),
+		})
+		if err != nil || len(messages) != 1 {
+			t.Fatalf("projected agent = %#v, %v", messages, err)
+		}
+		part := findUIToolPart(messages[0].Parts, "tool-Agent", "toolu_agent")
+		if part == nil || part.Title != "Review the diff (high effort)" ||
+			part.CanonicalToolID != "Agent" || part.ToolIdentityStrength != 4 ||
+			part.ToolOutcome != "completed" || part.State != uiToolStateOutput {
+			t.Fatalf("agent part = %#v (all=%#v)", part, messages[0].Parts)
+		}
+	})
 }

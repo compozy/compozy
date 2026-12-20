@@ -2307,7 +2307,11 @@ func createIntegrationSessionPayloadFromRequest(
 	if created.Session.ID == "" {
 		t.Fatal("expected created session id")
 	}
-	if created.Session.WorkspaceID == "" {
+	if scope, _ := request["scope"].(string); scope == "user" {
+		if created.Session.WorkspaceID != "" {
+			t.Fatalf("expected empty workspace id for user-scoped session, got %q", created.Session.WorkspaceID)
+		}
+	} else if created.Session.WorkspaceID == "" {
 		t.Fatal("expected created session workspace id")
 	}
 	waitForIntegrationSessionActive(t, runtime.manager, created.Session.ID)

@@ -95,7 +95,8 @@ func (payload *agentEventPayload) hasStructuredFacts() bool {
 }
 
 func (payload *agentEventPayload) hasProviderToolFacts() bool {
-	return payload.toolIdentityEnriched || payload.providerMCPServer != "" || payload.providerToolCallID != "" || payload.originalDenialActor != "" ||
+	return payload.toolIdentityEnriched || payload.providerMCPServer != "" ||
+		payload.providerToolCallID != "" || payload.originalDenialActor != "" ||
 		payload.parentToolCallID != "" ||
 		payload.providerToolName != "" ||
 		payload.toolStatus != "" ||

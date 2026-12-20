@@ -219,11 +219,23 @@ func (part *UIMessagePart) mergeStoredTool(decoded *decodedStoredEvent) {
 	if decoded.parsed.Type == acp.EventTypeToolResult && id.Outcome == "" {
 		id.Outcome = toolmeta.ExtractHostedResultOutcome(nil, decoded.parsed.ToolError)
 	}
-	// Keep the provider spelling. Only a stronger name can replace a provisional label.
+	// Keep the provider spelling. Only a stronger name can replace a provisional label,
+	// unless a terminal result refines a prose title to the exact provider/canonical tool name.
 	name := strings.TrimSpace(decoded.parsed.ToolName)
-	if name != "" && id.Strength > part.ToolIdentityStrength && part.ToolIdentityStrength < 3 {
+	currentName := strings.TrimPrefix(part.Type, "tool-")
+	replaceProvisional := id.Strength > part.ToolIdentityStrength && part.ToolIdentityStrength < 3
+	refineToCanonical := decoded.parsed.Type == acp.EventTypeToolResult &&
+		id.Strength >= 2 &&
+		strings.ContainsAny(currentName, " \t\n") &&
+		!strings.ContainsAny(name, " \t\n") &&
+		(strings.EqualFold(name, part.CanonicalToolID) || strings.EqualFold(name, event.ProviderToolName()))
+	if name != "" && (replaceProvisional || refineToCanonical) {
 		part.Type, part.ToolName = toolPartType(name), ""
-		part.Title = firstNonEmpty(strings.TrimSpace(event.Title), name)
+		if title := strings.TrimSpace(event.Title); title != "" {
+			part.Title = title
+		} else if replaceProvisional {
+			part.Title = name
+		}
 	}
 	part.MergeToolIdentity(id, event.ToolPresentation())
 }

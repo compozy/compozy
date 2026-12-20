@@ -2143,7 +2143,8 @@ func TestPermissionProjectionAcrossEntries(t *testing.T) {
 			}
 			old, owner, receipt := projection.Segments[0], projection.Segments[1], projection.Segments[3]
 			if old.Entry.Message.Parts[0].ToolOutcome != "" || owner.Entry.Sequence != 4 || len(owner.Events) != 1 ||
-				len(owner.Entry.Message.Parts) != 1 ||
+				len(owner.Entry.Message.Parts) != 2 ||
+				owner.Entry.Message.Parts[1].Type != uiPartDataEvent ||
 				owner.Entry.Message.Parts[0].ToolOutcome != tc.want ||
 				owner.Entry.Message.Parts[0].ToolVisibility != "visible" {
 				t.Fatalf("tool ownership = %#v", projection)

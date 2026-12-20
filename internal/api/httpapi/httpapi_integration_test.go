@@ -3799,7 +3799,7 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 			ch <- event
 			receipt := event
 			receipt.Type, receipt.Action, receipt.ToolCallID, receipt.Decision = acp.EventTypePermission, "session/request_permission", "gate", "reject-once"
-			ch <- receipt.WithPermissionAttribution("hosted", "").WithResolvedBy("policy")
+			ch <- receipt.WithRequestID("req-gate").WithPermissionAttribution("hosted", "").WithResolvedBy("policy")
 			event.Type, event.Error = acp.EventTypeToolResult, "denied"
 			event.Raw = json.RawMessage(`{"status":"failed","rawOutput":{"code":"denied"}}`)
 			ch <- event.WithTool("", nil, true)
@@ -3923,10 +3923,13 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 		t,
 		runtime.client,
 		http.MethodGet,
-		path+"/stream?frames=raw",
+		path+"/stream?frames=raw&limit=10",
 		nil,
 		map[string]string{"Last-Event-ID": strconv.FormatInt(ledger[0].Sequence-1, 10)},
 	)
+	if raw.StatusCode != http.StatusOK {
+		t.Fatalf("raw stream status = %d: %s", raw.StatusCode, readAndCloseHTTPBody(t, raw))
+	}
 	records := collectLiveSSE(t, raw.Body, 1, 3*time.Second)
 	if len(records) != 1 || records[0].Event != "tool_result" ||
 		bytes.Contains(records[0].Data, []byte("compozy__tool_search")) ||
@@ -3955,10 +3958,13 @@ func TestHTTPRawStreamOriginReplay(t *testing.T) {
 		t,
 		runtime.client,
 		http.MethodGet,
-		mustURL(runtime.host, runtime.port, "/api/workspaces/ws-workspace/sessions/"+id+"/stream?frames=raw"),
+		mustURL(runtime.host, runtime.port, "/api/workspaces/ws-workspace/sessions/"+id+"/stream?frames=raw&limit=10"),
 		nil,
 		map[string]string{"Last-Event-ID": strconv.FormatInt(rows[0].Sequence-1, 10)},
 	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("raw stream status = %d: %s", resp.StatusCode, readAndCloseHTTPBody(t, resp))
+	}
 	records := collectLiveSSE(t, resp.Body, 1, 3*time.Second)
 	if len(records) != 1 || records[0].ID != strconv.FormatInt(rows[0].Sequence, 10) ||
 		!bytes.Contains(records[0].Data, []byte(origin.Provenance)) ||

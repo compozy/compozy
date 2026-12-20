@@ -1035,7 +1035,8 @@ func TestToolProjectionUpgrade(t *testing.T) {
 	appendEvent(receipt.WithResolvedBy("user").WithPermissionAttribution("read", ""))
 	delta, err := db.TranscriptChanges(ctx, transcript.ChangeQuery{AfterSequence: 2, Limit: 1})
 	if err != nil || len(delta.Entries) != 2 || delta.Entries[0].Sequence != 3 || delta.Entries[1].Sequence != 3 ||
-		len(delta.Entries[0].Message.Parts) != 1 ||
+		len(delta.Entries[0].Message.Parts) != 2 ||
+		delta.Entries[0].Message.Parts[1].Type != "data-compozy-event" ||
 		delta.Entries[0].Message.Parts[0].ToolOutcome != "declined" ||
 		delta.Entries[1].Message.Parts[0].Type != "data-compozy-permission" {
 		t.Fatalf("split delta = %#v, %v", delta, err)
@@ -1137,8 +1138,13 @@ func TestTranscriptToolHeaderUpdates(t *testing.T) {
 			t.Fatal(err)
 		}
 		page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
-		if err != nil || len(page.Entries) != 1 || len(page.Entries[0].Message.Parts) != 1 {
+		if err != nil || len(page.Entries) != 1 || len(page.Entries[0].Message.Parts) != i+2 {
 			t.Fatalf("page = %#v, %v", page, err)
+		}
+		for _, eventPart := range page.Entries[0].Message.Parts[1:] {
+			if eventPart.Type != "data-compozy-event" {
+				t.Fatalf("unexpected non-event part = %#v", page.Entries[0].Message.Parts)
+			}
 		}
 		part := page.Entries[0].Message.Parts[0]
 		if part.ToolPresentation == nil || part.ToolPresentation.Label != snapshot.Label ||
