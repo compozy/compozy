@@ -3,10 +3,7 @@ import type { ReactNode } from "react";
 
 import { useHiddenReportIds } from "../hooks/use-hidden-report-ids";
 import type { SessionReportData } from "../types";
-import {
-  EMPTY_HIDDEN_REPORTS,
-  SessionHiddenReportsContext,
-} from "./session-hidden-reports-context-value";
+import { SessionHiddenReportsContext } from "./session-hidden-reports-context-value";
 import { reportPartData } from "./session-report";
 
 function collectThreadReports(messages: readonly { content?: unknown }[]): SessionReportData[] {
@@ -21,39 +18,18 @@ function collectThreadReports(messages: readonly { content?: unknown }[]): Sessi
   return reports;
 }
 
-function SessionHiddenReportsResolver({
-  reports,
-  messages,
-  children,
-}: {
-  reports: readonly SessionReportData[];
-  messages: readonly { role?: string; content?: unknown }[];
-  children: ReactNode;
-}) {
-  const hiddenReportIds = useHiddenReportIds(reports, messages);
-  return (
-    <SessionHiddenReportsContext value={hiddenReportIds}>{children}</SessionHiddenReportsContext>
-  );
-}
-
 /**
  * Resolves report IDs folded into an away digest with nothing left to draw, so
  * AssistantMessage omits their outer shell instead of leaving blank vertical
- * padding. Ordinary threads without report parts issue no queries.
+ * padding. Keeps the child tree at a stable position so arriving reports do not
+ * remount open transcript groups, and disables instance queries until a report
+ * is present.
  */
 export function SessionHiddenReportsProvider({ children }: { children: ReactNode }) {
   const messages = useAuiState(state => state.thread.messages);
   const reports = collectThreadReports(messages);
-  if (reports.length === 0) {
-    return (
-      <SessionHiddenReportsContext value={EMPTY_HIDDEN_REPORTS}>
-        {children}
-      </SessionHiddenReportsContext>
-    );
-  }
+  const hiddenReportIds = useHiddenReportIds(reports, messages);
   return (
-    <SessionHiddenReportsResolver reports={reports} messages={messages}>
-      {children}
-    </SessionHiddenReportsResolver>
+    <SessionHiddenReportsContext value={hiddenReportIds}>{children}</SessionHiddenReportsContext>
   );
 }

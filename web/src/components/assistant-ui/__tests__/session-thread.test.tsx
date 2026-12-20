@@ -2576,6 +2576,103 @@ describe("SessionThread transcript states", () => {
     });
   });
 
+  // Invariant: enabling report resolution when the first report arrives keeps
+  // the transcript mounted so expanded groups and focus do not reset, and
+  // threads without reports issue no instance queries.
+  it("Should keep expanded transcript groups mounted when the first report arrives", async () => {
+    const user = userEvent.setup();
+    const queryClient = createQueryClient();
+    let agentInstanceFetches = 0;
+    const baseFetch = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname === "/api/agent-instances") {
+          agentInstanceFetches += 1;
+          return jsonResponse({ instances: [], capacity: {} });
+        }
+        return baseFetch(input, init);
+      })
+    );
+
+    const initialTranscript: SessionMessage[] = [
+      {
+        id: "assistant-fold",
+        role: "assistant",
+        parts: [
+          {
+            type: "reasoning",
+            text: "Need to inspect the launch file.",
+            state: "done",
+            turn_id: "turn-fold",
+            timestamp: "2026-07-07T12:00:00Z",
+          },
+          {
+            type: "tool-Read",
+            toolCallId: "tool-read-fold",
+            state: "output-available",
+            turn_id: "turn-fold",
+            timestamp: "2026-07-07T12:00:03Z",
+            input: { file_path: "/tmp/launch.md" },
+            output: {
+              type: "tool_result",
+              title: "Read",
+              raw: { content: "Launch notes" },
+            },
+          },
+          {
+            type: "text",
+            text: "Launch notes are ready.",
+            state: "done",
+            turn_id: "turn-fold",
+            timestamp: "2026-07-07T12:00:05Z",
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    const { rerenderWith } = renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages(initialTranscript) },
+      queryClient
+    );
+
+    expect(await screen.findByText("Launch notes are ready.")).toBeInTheDocument();
+    expect(agentInstanceFetches).toBe(0);
+    const fold = screen.getByRole("button", { name: "Worked for 5s" });
+    await user.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText(/\/tmp\/launch\.md/)).toBeInTheDocument();
+
+    const withReport: SessionMessage[] = [
+      ...initialTranscript,
+      {
+        id: "first-report",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-report",
+            data: {
+              report_id: "r-first",
+              instance_id: "ainst-first",
+              kind: "failure",
+              created_at: "2026-11-01T01:30:00Z",
+              payload: { detail: "Watchdog tripped" },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    rerenderWith({ messages: toReadonlyThreadMessages(withReport) });
+
+    // Same button instance remains mounted and expanded — no subtree remount.
+    expect(screen.getByRole("button", { name: "Worked for 5s" })).toBe(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/\/tmp\/launch\.md/)).toBeInTheDocument();
+    await waitFor(() => expect(agentInstanceFetches).toBeGreaterThan(0));
+  });
+
   it("Should hide the pending receipt once the real message is loaded and carry the newer marker's truth", async () => {
     const pendingMarker = {
       id: "pending",

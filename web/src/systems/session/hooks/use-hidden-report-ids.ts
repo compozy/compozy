@@ -26,6 +26,7 @@ function resolveReportInstances(
   reports: readonly SessionReportData[],
   instances: readonly AgentInstancePayload[]
 ): AgentInstancePayload[] {
+  if (reports.length === 0) return [];
   const instanceById = new Map(instances.map(instance => [instance.id, instance]));
   const matched: AgentInstancePayload[] = [];
   const seen = new Set<string>();
@@ -106,6 +107,7 @@ function collectHiddenReportKey({
   now: number;
   locale: Locale;
 }): string {
+  if (matchedInstances.length === 0) return "";
   const hidden = matchedInstances.flatMap((instance, index) =>
     collectInstanceHiddenReportIds({
       instance,
@@ -127,7 +129,7 @@ export function useHiddenReportIds(
 ): ReadonlySet<string> {
   const locale = useLocale();
   const computerId = useCurrentComputerId();
-  const instances = useAgentInstances(computerId);
+  const instances = useAgentInstances(computerId, reports.length > 0);
   const [now] = useState(() => Date.now());
 
   const matchedInstances = resolveReportInstances(reports, instances);
