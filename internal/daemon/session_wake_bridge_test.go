@@ -215,7 +215,7 @@ func TestSessionWakeBridge(t *testing.T) {
 		t.Parallel()
 
 		prompt := sessionWakePromptMessage(session.SpawnWakeEvent{
-			ChildSessionID: "sess_0123456789abcdef0123456789",
+			ChildSessionID: "sess_0123456789abcdef012345",
 			ChildAgentName: strings.Repeat("agent-name-", 10),
 			Reason:         session.SpawnWakeReasonNeedsAttention,
 			Badge:          session.BadgeWaitingForInput,
@@ -224,9 +224,9 @@ func TestSessionWakeBridge(t *testing.T) {
 		if got := len([]rune(prompt)); got > 240 {
 			t.Fatalf("wake prompt runes = %d, want <= 240 (%q)", got, prompt)
 		}
-		if !strings.Contains(prompt, "compozy__notify") ||
+		if !strings.Contains(prompt, "compozy__notify to escalate.") ||
 			!strings.Contains(prompt, "compozy__session_clarify_answer") {
-			t.Fatalf("wake prompt = %q, want escalation and clarify guidance preserved", prompt)
+			t.Fatalf("wake prompt = %q, want full escalation and clarify guidance preserved", prompt)
 		}
 	})
 
@@ -235,20 +235,75 @@ func TestSessionWakeBridge(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 
-			prompt := sessionWakePromptMessage(session.SpawnWakeEvent{
-				ChildSessionID: "sess-grandchild",
-				ChildAgentName: "worker",
-				Reason:         session.SpawnWakeReasonNeedsAttention,
-				Badge:          session.BadgeWaitingForAuth,
-				Detail:         "needs deploy approval",
-			}, false)
-			if strings.Contains(prompt, "compozy__notify") {
-				t.Fatalf("child recipient wake prompt = %q, must not suggest compozy__notify", prompt)
+			cases := []struct {
+				name           string
+				recipient      *session.Info
+				wantEscalation string
+				forbidNotify   bool
+			}{
+				{
+					name:           "root recipient",
+					recipient:      &session.Info{ID: "parent-root", State: session.StateActive},
+					wantEscalation: "compozy__notify to escalate.",
+				},
+				{
+					name: "spawned child recipient",
+					recipient: &session.Info{
+						ID:    "parent-child",
+						State: session.StateActive,
+						Lineage: &store.SessionLineage{
+							ParentSessionID: "parent-root",
+							Kind:            store.LineageKindSpawn,
+						},
+					},
+					wantEscalation: "report to your parent.",
+					forbidNotify:   true,
+				},
 			}
-			if !strings.Contains(prompt, "report to your parent") {
-				t.Fatalf("child recipient wake prompt = %q, want parent reporting guidance", prompt)
+			for _, tc := range cases {
+				t.Run("Should classify "+tc.name, func(t *testing.T) {
+					t.Parallel()
+					manager := &sessionWakeManagerStub{
+						status: tc.recipient,
+						events: make(chan acp.AgentEvent),
+					}
+					bridge, err := newSessionWakeBridge(
+						testutil.Context(t),
+						func() sessionWakeSessionManager { return manager },
+						slog.New(slog.NewTextHandler(io.Discard, nil)),
+					)
+					if err != nil {
+						t.Fatalf("newSessionWakeBridge() error = %v", err)
+					}
+					t.Cleanup(func() {
+						if err := bridge.shutdown(testutil.Context(t)); err != nil {
+							t.Errorf("shutdown() error = %v", err)
+						}
+					})
+					err = bridge.WakeSpawnCreator(testutil.Context(t), tc.recipient.ID, session.SpawnWakeEvent{
+						ChildSessionID: "sess-grandchild",
+						ChildAgentName: "worker",
+						Reason:         session.SpawnWakeReasonNeedsAttention,
+						Badge:          session.BadgeWaitingForAuth,
+						Detail:         "needs deploy approval",
+						WakeEventID:    "wake-classify-" + tc.recipient.ID,
+					})
+					if err != nil {
+						t.Fatalf("WakeSpawnCreator() error = %v", err)
+					}
+					manager.mu.Lock()
+					prompt := manager.promptOpts.Message
+					manager.mu.Unlock()
+					if !strings.Contains(prompt, tc.wantEscalation) {
+						t.Fatalf("%s wake prompt = %q, want %q", tc.name, prompt, tc.wantEscalation)
+					}
+					if tc.forbidNotify && strings.Contains(prompt, "compozy__notify") {
+						t.Fatalf("%s wake prompt = %q, must not suggest compozy__notify", tc.name, prompt)
+					}
+				})
 			}
-		})
+		},
+	)
 
 	earlyStopWakePrompt := func(t *testing.T, event session.SpawnWakeEvent) string {
 		t.Helper()

@@ -120,5 +120,18 @@ describe("Toaster", () => {
     await waitFor(() => {
       expect(front?.getAttribute("data-expanded")).toBe("false");
     });
+
+    // Re-focusing and dismissing the focused toast without firing blur must still collapse the stack.
+    behindButton.focus();
+    fireEvent.focus(behindButton);
+    await waitFor(() => {
+      expect(front?.getAttribute("data-expanded")).toBe("true");
+    });
+    act(() => {
+      toast.dismiss("custom-Third");
+    });
+    await waitFor(() => {
+      expect(front?.getAttribute("data-expanded")).toBe("false");
+    });
   });
 });

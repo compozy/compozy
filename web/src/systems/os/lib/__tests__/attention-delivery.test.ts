@@ -488,6 +488,52 @@ describe("agent notifications (UT-083)", () => {
       "agent:ntf-missed",
     ]);
   });
+
+  it("Should keep distinct approval-expiry notices separate by action/resource and not dedup against focus-suppressed notices", () => {
+    const world = harness();
+
+    // First notice is focus-suppressed; it must not spend the signature dedup slot.
+    world.setContext({ focusedSessionId: "sess-1" });
+    world.engine.ingestNotification({
+      ...notification,
+      notification_id: "ntf-focused-1",
+      kind: "approval_expired",
+      action: "exec",
+      resource: "git push",
+      title: "Approval expired",
+      body: "Nobody answered before the deadline. The action was not approved.",
+    });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    expect(world.batches).toHaveLength(0);
+
+    // Once focus moves away, the same action/resource delivers, and a distinct resource also delivers.
+    world.setContext({ focusedSessionId: null });
+    world.engine.ingestNotification({
+      ...notification,
+      notification_id: "ntf-unfocused-1",
+      kind: "approval_expired",
+      action: "exec",
+      resource: "git push",
+      title: "Approval expired",
+      body: "Nobody answered before the deadline. The action was not approved.",
+    });
+    world.engine.ingestNotification({
+      ...notification,
+      notification_id: "ntf-unfocused-2",
+      kind: "approval_expired",
+      action: "exec",
+      resource: "rm -rf build",
+      title: "Approval expired",
+      body: "Nobody answered before the deadline. The action was not approved.",
+    });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+
+    expect(world.batches).toHaveLength(1);
+    expect(world.batches[0]?.map(delivery => delivery.key)).toEqual([
+      "agent:ntf-unfocused-1",
+      "agent:ntf-unfocused-2",
+    ]);
+  });
 });
 
 describe("MCP sign-in notices (#2141)", () => {

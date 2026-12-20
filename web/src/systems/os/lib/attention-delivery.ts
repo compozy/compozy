@@ -164,6 +164,17 @@ function suppressed(edge: PendingEdge, context: AttentionDeliveryContext): boole
   return isFocusSuppressed(edge.sessionId, context) || isMuted(edge.workspaceId, context);
 }
 
+function agentNotificationSignature(notification: OperatorNotificationEventPayload): string {
+  return [
+    notification.session_id,
+    notification.kind ?? "",
+    notification.action ?? "",
+    notification.resource ?? "",
+    notification.title,
+    notification.body,
+  ].join("\0");
+}
+
 export function createAttentionDeliveryEngine(
   ports: AttentionDeliveryPorts
 ): AttentionDeliveryEngine {
@@ -240,7 +251,11 @@ export function createAttentionDeliveryEngine(
     pendingNeedsYou.push(...remaining);
   };
 
-  const drainAgent = (ordered: OrderedDelivery[], context: AttentionDeliveryContext) => {
+  const drainAgent = (
+    ordered: OrderedDelivery[],
+    now: number,
+    context: AttentionDeliveryContext
+  ) => {
     for (const item of pendingAgent) {
       const { notification } = item;
       if (
@@ -249,6 +264,10 @@ export function createAttentionDeliveryEngine(
       ) {
         continue;
       }
+      const signature = agentNotificationSignature(notification);
+      const previous = lastAgentSignature.get(signature);
+      if (previous !== undefined && now - previous < AGENT_NOTIFICATION_DEDUP_MS) continue;
+      lastAgentSignature.set(signature, now);
       ordered.push({
         seq: item.seq,
         delivery: {
@@ -272,7 +291,7 @@ export function createAttentionDeliveryEngine(
     const context = ports.getContext();
     const ordered: OrderedDelivery[] = [];
     drainNeedsYou(ordered, now, context, batchClosed);
-    if (batchClosed) drainAgent(ordered, context);
+    if (batchClosed) drainAgent(ordered, now, context);
     if (ordered.length > 0) {
       ordered.sort((a, b) => a.seq - b.seq);
       ports.deliver(ordered.map(entry => entry.delivery));
@@ -334,10 +353,14 @@ export function createAttentionDeliveryEngine(
       if (oldest !== undefined) seenNotificationIds.delete(oldest);
     }
     const now = ports.now();
-    const signature = `${notification.session_id}\0${notification.title}\0${notification.body}`;
+    const signature = agentNotificationSignature(notification);
     const previous = lastAgentSignature.get(signature);
-    if (previous !== undefined && now - previous < AGENT_NOTIFICATION_DEDUP_MS) return;
-    lastAgentSignature.set(signature, now);
+    if (
+      previous !== undefined &&
+      now + DELIVERY_BATCH_MS - previous < AGENT_NOTIFICATION_DEDUP_MS
+    ) {
+      return;
+    }
     nextSeq += 1;
     pendingAgent.push({ seq: nextSeq, notification });
     openBatchWindow(now);

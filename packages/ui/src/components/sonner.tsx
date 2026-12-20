@@ -19,9 +19,27 @@ function Toaster({
   ...props
 }: ToasterProps) {
   const locale = useLocale();
+  const wrapperRef = React.useRef<HTMLDivElement>(null);
   const [focusExpanded, setFocusExpanded] = React.useState(false);
+
+  // Firefox removes a focused toast without firing blur/focusout; reconcile
+  // focusExpanded when child nodes are removed while focus-driven expansion is active.
+  React.useEffect(() => {
+    if (!focusExpanded) return undefined;
+    const wrapper = wrapperRef.current;
+    if (!wrapper || typeof MutationObserver === "undefined") return undefined;
+    const observer = new MutationObserver(() => {
+      if (!wrapper.contains(document.activeElement)) {
+        setFocusExpanded(false);
+      }
+    });
+    observer.observe(wrapper, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [focusExpanded]);
+
   return (
     <div
+      ref={wrapperRef}
       className="contents"
       onFocusCapture={() => setFocusExpanded(true)}
       onBlurCapture={event => {
