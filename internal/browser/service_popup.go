@@ -135,6 +135,9 @@ func (p *popupPage) Close(ctx context.Context) error {
 	if err != nil {
 		err = p.PageDriver.Call(ctx, p.sid, 0, "Page.close", nil, nil)
 	}
+	if page, ok := p.PageDriver.(*headlessPage); ok && err == nil {
+		page.PopupClosed(p.target)
+	}
 	if errors.Is(err, os.ErrClosed) {
 		return nil
 	}
