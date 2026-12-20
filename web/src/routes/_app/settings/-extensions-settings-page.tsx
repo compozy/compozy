@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useSettingsExtensionsPage } from "@/systems/settings/hooks/use-settings-extensions-page";
 import {
   SettingsPageFrame,
@@ -11,6 +13,8 @@ import { PolicySection } from "./-extensions-policy-section";
 import { ExtensionPalettePanels } from "./-extension-palette-panel";
 
 export function ExtensionsSettingsPage() {
+  const locale = useLocale();
+
   const page = useSettingsExtensionsPage();
   useSettingsTopbar();
   const saveBarState = useSettingsSaveBarState({
@@ -41,16 +45,20 @@ export function ExtensionsSettingsPage() {
           key: "sources",
           content: (
             <span>
-              Sources{" "}
+              {m.web_routes_sources({}, { locale })}{" "}
               <span className="font-medium text-muted-foreground">
-                {enabledSources.length ? enabledSources.join(", ") : "none"}
+                {enabledSources.length
+                  ? enabledSources.join(", ")
+                  : m.web_routes_no_sources({}, { locale })}
               </span>
             </span>
           ),
         },
         {
           key: "unverified",
-          content: page.draft.trust.allow_unverified ? "Unverified allowed" : "Unverified blocked",
+          content: page.draft.trust.allow_unverified
+            ? m.web_routes_unverified_allowed({}, { locale })
+            : m.web_routes_unverified_blocked({}, { locale }),
         },
       ]}
       restart={page.restart}

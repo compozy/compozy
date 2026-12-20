@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Required-reads & multi-entry expected-arguments editor for `CheckInScheduleModal` (`S5`).
  * Uses stable client identities (`required-reads-identity`) so editing `id` or argument keys
@@ -31,6 +33,7 @@ import {
 } from "@/lib/required-reads-identity";
 
 import type { AgentToolChoice } from "../../adapters/agent-heartbeat-api";
+import { checkInToolTitle } from "../../lib/check-in-extension-labels";
 import type { RequiredReadSpec } from "../../types";
 
 const CUSTOM_TOOL_VALUE = "__custom__";
@@ -57,7 +60,13 @@ function ScheduleReadToolField({
   disabled: boolean;
   onToolChange: (tool: string) => void;
 }) {
+  const locale = useLocale();
+
   const knownTool = readTools.find(item => item.tool_id === read.tool);
+  function toolLabel(tool: AgentToolChoice) {
+    const title = checkInToolTitle(tool, locale);
+    return tool.server ? `${tool.server} · ${title}` : title;
+  }
   if (readTools.length === 0) {
     return (
       <Input
@@ -87,19 +96,19 @@ function ScheduleReadToolField({
         <SelectTrigger className="h-8 bg-canvas text-small-body">
           <SelectValue>
             {knownTool
-              ? knownTool.server
-                ? `${knownTool.server} · ${knownTool.title}`
-                : knownTool.title
-              : "Custom tool selector"}
+              ? toolLabel(knownTool)
+              : m.agent_editors_custom_tool_selector({}, { locale })}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {readTools.map(tool => (
             <SelectItem key={tool.tool_id} value={tool.tool_id}>
-              {tool.server ? `${tool.server} · ${tool.title}` : tool.title}
+              {toolLabel(tool)}
             </SelectItem>
           ))}
-          <SelectItem value={CUSTOM_TOOL_VALUE}>Custom tool selector…</SelectItem>
+          <SelectItem value={CUSTOM_TOOL_VALUE}>
+            {m.agent_editors_custom_tool_selector_9({}, { locale })}
+          </SelectItem>
         </SelectContent>
       </Select>
       {!knownTool ? (
@@ -127,11 +136,15 @@ function ScheduleReadExpectedArgs({
   disabled: boolean;
   onReplaceRead: (next: RequiredReadSpec) => void;
 }) {
+  const locale = useLocale();
+
   const argRows = stableExpectedArgRows(read);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-eyebrow text-subtle">Expected arguments</span>
+        <span className="text-eyebrow text-subtle">
+          {m.agent_editors_expected_arguments({}, { locale })}
+        </span>
         <Button
           data-testid={`schedule-read-arg-add-${index}`}
           disabled={disabled}
@@ -141,7 +154,7 @@ function ScheduleReadExpectedArgs({
           variant="quiet"
         >
           <Plus aria-hidden="true" className="size-3" />
-          Add argument
+          {m.agent_editors_add_argument({}, { locale })}
         </Button>
       </div>
       {argRows.map((row, argIndex) => (
@@ -151,7 +164,9 @@ function ScheduleReadExpectedArgs({
           key={row.uid}
         >
           <Field>
-            <FieldLabel htmlFor={`schedule-read-arg-key-${index}-${argIndex}`}>Field</FieldLabel>
+            <FieldLabel htmlFor={`schedule-read-arg-key-${index}-${argIndex}`}>
+              {m.agent_editors_field({}, { locale })}
+            </FieldLabel>
             <Input
               className="bg-canvas"
               disabled={disabled}
@@ -165,7 +180,7 @@ function ScheduleReadExpectedArgs({
           </Field>
           <Field>
             <FieldLabel htmlFor={`schedule-read-arg-val-${index}-${argIndex}`}>
-              Expected value
+              {m.agent_editors_expected_value({}, { locale })}
             </FieldLabel>
             <Input
               className="bg-canvas"
@@ -180,7 +195,10 @@ function ScheduleReadExpectedArgs({
           </Field>
           <div className="flex items-end">
             <Button
-              aria-label={`Remove expected argument ${row.key || argIndex + 1}`}
+              aria-label={m.agent_editors_remove_expected_argument_value(
+                { value: String(row.key || argIndex + 1) },
+                { locale }
+              )}
               disabled={disabled}
               onClick={() => onReplaceRead(removeExpectedArgRow(read, row.uid))}
               size="icon-xs"
@@ -211,6 +229,8 @@ function ScheduleRequiredReadRow({
   onReplace: (next: RequiredReadSpec) => void;
   onRemove: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-col gap-2.5 rounded-lg bg-sunken p-3.5"
@@ -219,7 +239,9 @@ function ScheduleRequiredReadRow({
       <div className="flex items-start gap-2">
         <div className="grid min-w-0 flex-1 grid-cols-1 gap-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
           <Field>
-            <FieldLabel htmlFor={`schedule-read-id-${index}`}>Read ID</FieldLabel>
+            <FieldLabel htmlFor={`schedule-read-id-${index}`}>
+              {m.agent_editors_read_id({}, { locale })}
+            </FieldLabel>
             <Input
               className="bg-canvas"
               disabled={disabled}
@@ -230,7 +252,9 @@ function ScheduleRequiredReadRow({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor={`schedule-read-tool-${index}`}>Read tool</FieldLabel>
+            <FieldLabel htmlFor={`schedule-read-tool-${index}`}>
+              {m.agent_editors_read_tool({}, { locale })}
+            </FieldLabel>
             <ScheduleReadToolField
               disabled={disabled}
               index={index}
@@ -241,7 +265,7 @@ function ScheduleRequiredReadRow({
           </Field>
         </div>
         <Button
-          aria-label="Remove required read"
+          aria-label={m.agent_editors_remove_required_read({}, { locale })}
           className="mt-6"
           disabled={disabled}
           onClick={onRemove}
@@ -253,7 +277,7 @@ function ScheduleRequiredReadRow({
         </Button>
       </div>
 
-      <Disclosure label="Match rules (optional)">
+      <Disclosure label={m.agent_editors_match_rules_optional({}, { locale })}>
         <div className="flex flex-col gap-3 pt-2.5">
           <ScheduleReadExpectedArgs
             disabled={disabled}
@@ -263,10 +287,10 @@ function ScheduleRequiredReadRow({
           />
           <div className="flex items-center justify-between gap-2 text-small-body text-fg">
             <span className="truncate font-mono text-micro text-subtle">
-              {read.tool || "Set a read tool selector"}
+              {read.tool || m.agent_editors_set_a_read_tool_selector({}, { locale })}
             </span>
             <label className="flex cursor-pointer items-center gap-2 text-eyebrow text-fg">
-              <span>Reject partial pages</span>
+              <span>{m.agent_editors_reject_partial_pages({}, { locale })}</span>
               <Switch
                 checked={read.require_complete ?? true}
                 disabled={disabled}
@@ -294,6 +318,8 @@ export function ScheduleRequiredReadsList({
   disabled: boolean;
   onChange: (next: RequiredReadSpec[]) => void;
 }) {
+  const locale = useLocale();
+
   const replaceRead = (index: number, next: RequiredReadSpec) => {
     onChange(reads.map((item, at) => (at === index ? next : item)));
   };
@@ -311,10 +337,9 @@ export function ScheduleRequiredReadsList({
     <div className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
       <div className="flex items-center justify-between gap-2">
         <FieldHeader>
-          <FieldLabel>Required reads</FieldLabel>
-          <HelpTip label="About required reads">
-            The check must complete each listed read-only call before reporting nothing new or
-            proposing a follow-up.
+          <FieldLabel>{m.agent_editors_required_reads({}, { locale })}</FieldLabel>
+          <HelpTip label={m.agent_editors_about_required_reads({}, { locale })}>
+            {m.agent_editors_the_check_must_complete_each_listed_read_only({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <Button
@@ -325,7 +350,7 @@ export function ScheduleRequiredReadsList({
           variant="secondary"
         >
           <Plus aria-hidden="true" className="size-3" />
-          Add read
+          {m.agent_editors_add_read({}, { locale })}
         </Button>
       </div>
 

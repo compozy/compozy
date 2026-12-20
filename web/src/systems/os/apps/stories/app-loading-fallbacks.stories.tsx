@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { CenteredSurface } from "@/storybook/story-layout";
@@ -24,12 +25,13 @@ function AppLoadingFallback({
   search = {},
   aggregate = false,
 }: AppLoadingFallbackProps) {
+  const locale = useLocale();
   const definition = OS_APPS[app];
   const Fallback = definition.LoadingFallback;
   const AppIcon = definition.icon;
   return (
     <div className="flex h-[600px] w-[1000px] overflow-hidden rounded-lg border border-line-strong bg-canvas">
-      <OsWindowSurface glyph={<AppIcon />} title={definition.title}>
+      <OsWindowSurface glyph={<AppIcon />} title={definition.title(locale)}>
         {Fallback ? <Fallback aggregate={aggregate} route={{ pathname, search }} /> : null}
       </OsWindowSurface>
     </div>

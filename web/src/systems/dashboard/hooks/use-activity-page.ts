@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -32,6 +33,7 @@ export function useActivityPage(): ActivityPageState {
   const rollup = useQuery(permissionRollupOptions(filter, params));
   const entries = useQuery(permissionEntriesOptions(filter, params));
   const [now] = useState(() => new Date());
+  const locale = useLocale();
   const model =
     rollup.data && entries.data
       ? deriveActivityModel(
@@ -39,7 +41,8 @@ export function useActivityPage(): ActivityPageState {
           rollup.data.rollups,
           entries.data,
           new Date(rollup.data.until),
-          now
+          now,
+          locale
         )
       : null;
   const needle = query.trim().toLowerCase();

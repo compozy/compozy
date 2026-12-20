@@ -199,6 +199,7 @@ export {
   ItalicIcon,
   KeyRound,
   Keyboard,
+  Languages,
   Laptop,
   Layers,
   Layers3Icon,

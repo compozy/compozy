@@ -1,0 +1,48 @@
+---
+title: "compozy daemon bootstrap"
+description: "Localizar, provisionar e iniciar o runtime do desktop"
+---
+
+## compozy daemon bootstrap
+
+Localizar, provisionar e iniciar o runtime do desktop
+
+```
+compozy daemon bootstrap [flags]
+```
+
+### Opções
+
+```
+      --app-version string       Versão do app para desktop para verificar a compatibilidade
+      --bundle-path string       Caminho do pacote de runtime integrado
+      --channel string           Canal de lançamento do app para desktop (padrão "development")
+  -h, --help                     ajuda para bootstrap
+      --minimum-runtime string   Versão mínima compatível do runtime (padrão ">=0.0.0")
+      --ready-phase string       Fase do daemon que sinaliza prontidão: ready ou serving para concluir enquanto as sessões são retomadas (padrão "ready")
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy daemon bootstrap -o json
+```

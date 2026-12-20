@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -77,7 +76,7 @@ func (c *daemonClient) MarketplaceInfo(
 ) (MarketplaceEntryRecord, error) {
 	trimmedEntryID := strings.TrimSpace(entryID)
 	if trimmedEntryID == "" {
-		return MarketplaceEntryRecord{}, errors.New("cli: marketplace entry ID is required")
+		return MarketplaceEntryRecord{}, cliErrorf("cli: marketplace entry ID is required")
 	}
 	values, err := scope.queryValues()
 	if err != nil {
@@ -105,26 +104,26 @@ func (s MarketplaceReadScope) queryValues() (url.Values, error) {
 	switch scope {
 	case contract.SettingsLayeredScopeUser:
 		if workspaceID != "" {
-			return nil, errors.New("cli: --workspace requires --scope workspace")
+			return nil, cliErrorf(workspaceFlagRequiresScope)
 		}
 		if profile != "" {
-			return nil, errors.New("cli: --profile requires --scope profile")
+			return nil, cliErrorf("cli: --profile requires --scope profile")
 		}
 	case contract.SettingsLayeredScopeProfile:
 		if workspaceID != "" {
-			return nil, errors.New("cli: --workspace requires --scope workspace")
+			return nil, cliErrorf(workspaceFlagRequiresScope)
 		}
 		if profile == "" || profile == configDefaultKey {
-			return nil, errors.New("cli: --scope profile requires an active non-default profile")
+			return nil, cliErrorf("cli: --scope profile requires an active non-default profile")
 		}
 		values.Set(profileFlagName, profile)
 	case contract.SettingsLayeredScopeWorkspace:
 		if workspaceID == "" {
-			return nil, errors.New("cli: --scope workspace requires --workspace")
+			return nil, cliErrorf("cli: --scope workspace requires --workspace")
 		}
 		values.Set("workspace_id", workspaceID)
 	default:
-		return nil, errors.New("cli: marketplace read scope must be user, profile, or workspace")
+		return nil, cliErrorf("cli: marketplace read scope must be user, profile, or workspace")
 	}
 	wireScope := string(scope)
 	if scope == contract.SettingsLayeredScopeUser {

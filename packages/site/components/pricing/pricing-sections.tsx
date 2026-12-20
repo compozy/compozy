@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_pricing";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 import { Eyebrow, Pill, cn } from "@compozy/ui";
 import { ArrowRight, Check, ChevronDown, Download, Minus } from "@compozy/ui/icons";
@@ -22,10 +24,10 @@ import {
 } from "@/components/site/primitives";
 import { VERIFIED_INSTALLER_COMMAND } from "@/lib/release/install-commands";
 import {
-  COMPARISON_GROUPS,
-  FREE_FEATURES,
-  PRICING_FAQ,
-  PRO_FEATURES,
+  comparisonGroups,
+  freeFeatures,
+  pricingFaq,
+  proFeatures,
   proUpgradeUrl,
   type BillingInterval,
 } from "./pricing-data";
@@ -37,10 +39,11 @@ export function BillingSwitch({
   interval: BillingInterval;
   onChange: (next: BillingInterval) => void;
 }) {
+  const locale = useSiteLocale();
   return (
     <div
       role="group"
-      aria-label="Billing interval"
+      aria-label={m.site_pricing_interval({}, { locale })}
       className="inline-flex items-center gap-1 rounded-[14px] border border-site-light-120 bg-site-dark-400 p-1 backdrop-blur-md"
     >
       <button
@@ -55,9 +58,9 @@ export function BillingSwitch({
             : "text-muted-foreground hover:text-fg"
         )}
       >
-        <span>Annual</span>
+        <span>{m.site_pricing_year({}, { locale })}</span>
         <Pill form="tint" size="xs" tone="brand">
-          Save 33%
+          {m.site_pricing_save({}, { locale })}
         </Pill>
       </button>
       <button
@@ -72,7 +75,7 @@ export function BillingSwitch({
             : "text-muted-foreground hover:text-fg"
         )}
       >
-        Monthly
+        {m.site_pricing_month({}, { locale })}
       </button>
     </div>
   );
@@ -85,6 +88,7 @@ export function PricingHero({
   interval: BillingInterval;
   onIntervalChange: (next: BillingInterval) => void;
 }) {
+  const locale = useSiteLocale();
   const proCheckoutUrl = proUpgradeUrl(interval);
 
   return (
@@ -95,20 +99,19 @@ export function PricingHero({
       />
       <div className={cn(CONTAINER, "relative z-10 pt-32 md:pt-40")}>
         <div className="mx-auto max-w-[780px] text-center">
-          <LandingEyebrow>Plans</LandingEyebrow>
+          <LandingEyebrow>{m.site_pricing_plans({}, { locale })}</LandingEyebrow>
           <div className="[&_h1]:md:text-[72px] [&_h1]:md:leading-[1.02]">
-            <H1>Free on your computer. Pro across all of them.</H1>
+            <H1>{m.site_pricing_title({}, { locale })}</H1>
           </div>
           <Lead className="mx-auto max-w-[620px] md:text-[19px]">
-            Every local feature and one remote computer are free. Upgrade to Pro for unlimited
-            computers, hosted routes from any network, and phone access.
+            {m.site_pricing_intro({}, { locale })}
           </Lead>
           <div className="mt-9 flex justify-center">
             <BillingSwitch interval={interval} onChange={onIntervalChange} />
           </div>
         </div>
 
-        <h2 className="sr-only">Plans</h2>
+        <h2 className="sr-only">{m.site_pricing_plans({}, { locale })}</h2>
 
         {/* Two plan columns: Pro stacks first on narrow screens (`_uiux.md` U11), Free left / Pro right on lg+. */}
         <div className="mx-auto mt-12 grid max-w-[980px] gap-6 lg:mt-14 lg:grid-cols-2">
@@ -116,29 +119,31 @@ export function PricingHero({
             <div>
               <H3 className="text-[26px] md:text-[30px]">Free</H3>
               <Muted className="mt-2.5 text-[15px]">
-                Every local feature and your first remote machine over LAN or SSH.
+                {m.site_pricing_free_summary({}, { locale })}
               </Muted>
 
               <div className="mt-8 border-t border-site-light-080 pt-7">
                 <div className="flex items-baseline gap-2">
                   <span className="font-display text-[44px] leading-none tracking-[-0.03em] text-fg tabular-nums sm:text-[52px]">
-                    USD 0
+                    {m.site_pricing_price_free({}, { locale })}
                   </span>
-                  <span className="text-[15px] text-muted-foreground">forever</span>
+                  <span className="text-[15px] text-muted-foreground">
+                    {m.site_pricing_forever({}, { locale })}
+                  </span>
                 </div>
                 <p className="m-0 mt-2.5 font-mono text-[13px] text-subtle">
-                  No credit card required. Open source (MIT).
+                  {m.site_pricing_credit({}, { locale })}
                 </p>
               </div>
 
               <div className="mt-7">
                 <SecondaryCta icon={Download} href="/download" className="w-full">
-                  Download
+                  {m.site_pricing_download({}, { locale })}
                 </SecondaryCta>
               </div>
 
               <ul className="m-0 mt-8 list-none space-y-3.5 border-t border-site-light-080 p-0 pt-7">
-                {FREE_FEATURES.map(feature => (
+                {freeFeatures(locale).map(feature => (
                   <li
                     key={feature}
                     className="flex items-start gap-3 text-[15px]/[1.45] text-fg/85"
@@ -159,7 +164,7 @@ export function PricingHero({
             <div>
               <H3 className="text-[26px] md:text-[30px]">Pro</H3>
               <Muted className="mt-2.5 text-[15px]">
-                Unlimited remote computers, hosted routes, phone access, and hosted webhooks.
+                {m.site_pricing_pro_summary({}, { locale })}
               </Muted>
 
               <div className="mt-8 border-t border-site-light-100 pt-7">
@@ -167,26 +172,28 @@ export function PricingHero({
                   <>
                     <div className="flex flex-wrap items-baseline">
                       <span className="font-display text-[44px] leading-none tracking-[-0.03em] text-fg tabular-nums sm:text-[52px]">
-                        USD 6.67
+                        {m.site_pricing_price_discount({}, { locale })}
                       </span>
                       <span className="text-[15px] text-muted-foreground">
-                        /month, billed yearly
+                        {m.site_pricing_monthly_annual({}, { locale })}
                       </span>
                     </div>
                     <p className="m-0 mt-2.5 font-mono text-[13px] text-brand-strong tabular-nums">
-                      USD 79.99/year
+                      {m.site_pricing_price_year({}, { locale })}
                     </p>
                   </>
                 ) : (
                   <>
                     <div className="flex flex-wrap items-baseline">
                       <span className="font-display text-[44px] leading-none tracking-[-0.03em] text-fg tabular-nums sm:text-[52px]">
-                        USD 9.99
+                        {m.site_pricing_price_month({}, { locale })}
                       </span>
-                      <span className="text-[15px] text-muted-foreground">/month</span>
+                      <span className="text-[15px] text-muted-foreground">
+                        {m.site_pricing_monthly({}, { locale })}
+                      </span>
                     </div>
                     <p className="m-0 mt-2.5 font-mono text-[13px] text-subtle">
-                      Switch to annual billing anytime for USD 79.99/year.
+                      {m.site_pricing_switch_year({}, { locale })}
                     </p>
                   </>
                 )}
@@ -194,16 +201,16 @@ export function PricingHero({
 
               <div className="mt-7">
                 <PrimaryCta icon={ArrowRight} href={proCheckoutUrl} className="w-full">
-                  Get Pro
+                  {m.site_pricing_pro({}, { locale })}
                 </PrimaryCta>
               </div>
 
               <div className="mt-8 border-t border-site-light-100 pt-7">
                 <p className="m-0 mb-3.5 text-[13.5px] font-medium text-fg/90">
-                  Everything in Free, plus:
+                  {m.site_pricing_plus({}, { locale })}
                 </p>
                 <ul className="m-0 list-none space-y-3.5 p-0">
-                  {PRO_FEATURES.map(feature => (
+                  {proFeatures(locale).map(feature => (
                     <li
                       key={feature}
                       className="flex items-start gap-3 text-[15px]/[1.45] text-fg/90"
@@ -220,11 +227,10 @@ export function PricingHero({
 
         <div className="mx-auto mt-7 max-w-[980px] text-center">
           <Small className="text-[13.5px] text-muted-foreground">
-            Prices in USD. Plus applicable taxes, calculated at checkout.
+            {m.site_pricing_tax({}, { locale })}
           </Small>
           <Small className="mt-1.5 text-[13px] text-subtle">
-            Promotion codes are entered at checkout. Full refund within 14 days of first payment or
-            annual renewal.
+            {m.site_pricing_promotion({}, { locale })}
           </Small>
         </div>
       </div>
@@ -233,6 +239,7 @@ export function PricingHero({
 }
 
 export function PricingComparison() {
+  const locale = useSiteLocale();
   return (
     <section
       id="comparison"
@@ -240,10 +247,9 @@ export function PricingComparison() {
     >
       <div className={CONTAINER}>
         <div className="max-w-[680px]">
-          <H2 size="sm">What is free and what is Pro.</H2>
+          <H2 size="sm">{m.site_pricing_compare({}, { locale })}</H2>
           <Lead className="mt-3 text-[16.5px] md:text-[18px]">
-            Your code and sessions stay on your own machines on every plan. Pro pays for unlimited
-            remote connections, hosted routes, and cloud infrastructure.
+            {m.site_pricing_compare_intro({}, { locale })}
           </Lead>
         </div>
 
@@ -254,13 +260,15 @@ export function PricingComparison() {
               HAIRLINE
             )}
           >
-            <span className="font-mono text-[12px] text-subtle">Capability</span>
+            <span className="font-mono text-[12px] text-subtle">
+              {m.site_pricing_capability({}, { locale })}
+            </span>
             <span className="text-[14.5px] font-medium text-fg">Free</span>
             <span className="text-[14.5px] font-medium text-brand-strong">Pro</span>
           </div>
 
           <div className="divide-y divide-site-light-080">
-            {COMPARISON_GROUPS.map(group => (
+            {comparisonGroups(locale).map(group => (
               <div key={group.id} className="px-5 py-7 sm:px-7">
                 <Eyebrow className="mb-5 block text-subtle" variant="caps">
                   {group.title}
@@ -283,10 +291,10 @@ export function PricingComparison() {
                           <span className="font-mono text-[11.5px] text-subtle md:hidden">
                             Free:
                           </span>
-                          {row.free === "Not included" ? (
+                          {row.free === null ? (
                             <span className="inline-flex items-center gap-1.5 text-subtle">
                               <Minus aria-hidden className="size-3.5" />
-                              Not included
+                              {m.site_pricing_excluded({}, { locale })}
                             </span>
                           ) : (
                             <span className="text-muted-foreground">{row.free}</span>
@@ -323,18 +331,17 @@ export function PricingComparison() {
 }
 
 export function PricingFaq({ initialOpenId = null }: { initialOpenId?: string | null }) {
+  const locale = useSiteLocale();
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
 
   return (
     <section id="faq" className={cn("scroll-mt-20 border-t py-14 md:py-24", HAIRLINE)}>
       <div className={cn(CONTAINER, "grid gap-12 lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-16")}>
         <div>
-          <H2 size="sm">Questions</H2>
-          <Muted className="mt-4 max-w-[300px]">
-            Straight answers on sign-in, limits, cancellation, refunds, and where your code runs.
-          </Muted>
+          <H2 size="sm">{m.site_pricing_faq({}, { locale })}</H2>
+          <Muted className="mt-4 max-w-[300px]">{m.site_pricing_questions({}, { locale })}</Muted>
           <p className="m-0 mt-6 text-[14px] text-subtle">
-            Something else? Write to{" "}
+            {m.site_pricing_contact({}, { locale })}{" "}
             <a
               href="mailto:support@compozy.com"
               className="text-fg underline decoration-site-light-250 underline-offset-4 transition-colors hover:decoration-fg"
@@ -346,7 +353,7 @@ export function PricingFaq({ initialOpenId = null }: { initialOpenId?: string | 
         </div>
 
         <div className="divide-y divide-site-light-080 border-y border-site-light-080">
-          {PRICING_FAQ.map(item => {
+          {pricingFaq(locale).map(item => {
             const open = openId === item.id;
             return (
               <div key={item.id} id={`faq-${item.id}`} className="py-1">
@@ -394,25 +401,25 @@ export function PricingFaq({ initialOpenId = null }: { initialOpenId?: string | 
 }
 
 export function PricingClosingCta({ interval }: { interval: BillingInterval }) {
+  const locale = useSiteLocale();
   const proCheckoutUrl = proUpgradeUrl(interval);
   return (
     <section className={cn("border-t bg-[#070707] py-20 md:py-28", HAIRLINE)}>
       <div className={CONTAINER}>
         <div className="flex flex-col justify-between gap-10 lg:flex-row lg:items-end">
           <div className="max-w-[640px]">
-            <H2 size="sm">Start free on your computer.</H2>
+            <H2 size="sm">{m.site_pricing_start({}, { locale })}</H2>
             <Lead className="mt-4 text-[17.5px] md:text-[19px]">
-              Install CompozyOS, sign in, and add your first remote computer in minutes. Upgrade to
-              Pro whenever you need more machines or hosted routes.
+              {m.site_pricing_start_body({}, { locale })}
             </Lead>
           </div>
           <div className="flex flex-col items-start gap-3.5 lg:items-end">
             <div className="flex flex-wrap gap-3">
               <PrimaryCta icon={ArrowRight} href={proCheckoutUrl}>
-                Get Pro
+                {m.site_pricing_pro({}, { locale })}
               </PrimaryCta>
               <SecondaryCta icon={Download} href="/download">
-                Download
+                {m.site_pricing_download({}, { locale })}
               </SecondaryCta>
             </div>
             <InstallCommand command={VERIFIED_INSTALLER_COMMAND} />

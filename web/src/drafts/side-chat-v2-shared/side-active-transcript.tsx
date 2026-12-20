@@ -1,10 +1,11 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Copy, CornerUpLeft, Paperclip, RotateCcw } from "@compozy/ui/icons";
 
 import { Button, Markdown, Pill, StateGlyph, TypingDots, toast } from "@compozy/ui";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { SubagentCard } from "@/systems/session/components/subagents/subagent-card";
-import { SIDE_CHAT_COPY } from "@/systems/session/lib/session-side";
+import { sideChatCopy } from "@/systems/session/lib/session-side";
 import { ProviderLogo } from "@/systems/settings/components/provider-logo";
 
 import { SIDE_AGENTS, agentDisplayLabel, sideModelName } from "./fixtures-catalog";
@@ -100,6 +101,7 @@ export function ActiveSideTranscript({
   onOpenSubagent: (subagentId: string) => void;
   onSendToMain: (text: string) => void;
 }) {
+  const locale = useLocale();
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
@@ -112,7 +114,7 @@ export function ActiveSideTranscript({
           role="status"
         >
           <StateGlyph size="sm" state="stopped" />
-          <span>{SIDE_CHAT_COPY.stoppedNote}</span>
+          <span>{sideChatCopy(locale).stoppedNote}</span>
         </div>
       ) : null}
 

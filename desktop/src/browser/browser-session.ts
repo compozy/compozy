@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { randomUUID, X509Certificate } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,12 +20,12 @@ function site(raw: string): string | null {
 }
 
 const permissionActions = new Map([
-  ["clipboard-sanitized-write", "copy text"],
-  ["fullscreen", "enter full screen"],
-  ["pointerLock", "use pointer lock"],
-  ["media", "use your camera and microphone"],
-  ["geolocation", "access your location"],
-  ["clipboard-read", "read the clipboard"],
+  ["clipboard-sanitized-write", m.desktop_dialog_allow_copy],
+  ["fullscreen", m.desktop_dialog_allow_fullscreen],
+  ["pointerLock", m.desktop_dialog_allow_pointer_lock],
+  ["media", m.desktop_dialog_allow_media],
+  ["geolocation", m.desktop_dialog_allow_location],
+  ["clipboard-read", m.desktop_dialog_allow_read_clipboard],
 ]);
 
 function guestPermissionAction(
@@ -147,15 +149,17 @@ export class BrowserSession {
         details.isMainFrame
       );
       if (!action || (permission === "fullscreen" && !wc.isFocused())) return reply(false);
-      const key = JSON.stringify([site(top), permission]);
+      const origin = site(top);
+      if (!origin) return reply(false);
+      const key = JSON.stringify([origin, permission]);
       void grants
-        .request(key, () => guest.prompt(`Allow ${site(top)} to ${action}?`))
+        .request(key, () => guest.prompt(action({ site: origin }, { locale: getLocale() })))
         .then(
           ok =>
             reply(
               ok &&
                 !wc.isDestroyed() &&
-                site(wc.getURL()) === site(top) &&
+                site(wc.getURL()) === origin &&
                 (permission !== "fullscreen" || wc.isFocused()) &&
                 this.#guests.get(wc.id) === guest
             ),
@@ -249,11 +253,18 @@ export class BrowserSession {
       if (!main || this.#purging || policy.window.isDestroyed() || !policy.window.isVisible())
         return reply(false);
       try {
+        const origin = site(url);
+        if (!origin) return reply(false);
         const fingerprint = new X509Certificate(cert.data).fingerprint256;
         const key = tlsKey(url, fingerprint, error);
         void this.#grants
           .request(key, () =>
-            policy.prompt("Trust " + site(url) + " for " + error + "?\nSHA-256 " + fingerprint)
+            policy.prompt(
+              m.desktop_dialog_trust_site(
+                { site: origin, error, fingerprint },
+                { locale: getLocale() }
+              )
+            )
           )
           .then(
             ok => reply(ok && this.#guests.get(id) === policy && !this.#purging),

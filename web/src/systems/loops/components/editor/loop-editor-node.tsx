@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { createContext, use, type ReactNode } from "react";
 import { AlertTriangle } from "@compozy/ui/icons";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
@@ -61,14 +63,16 @@ function nodeFrameClassName(hasError: boolean, focused: boolean, selected: boole
 }
 
 export function LoopEditorNode({ id, data, selected }: NodeProps<EditorNode>) {
+  const locale = useLocale();
+
   const { raw, nodeClass, kind, hasError } = data;
   const actions = use(LoopEditorNodeActionsContext);
 
   const focused = data.focused === true;
-  const chips = fanOutChips(raw);
-  const environment = environmentReadout(raw, data.loopDefaultEnvironment);
-  const routeRows = routeCardRows({ id, type: "loopNode", position: ORIGIN, data });
-  const rows = loopNodeCardRows(raw).filter(
+  const chips = fanOutChips(raw, locale);
+  const environment = environmentReadout(raw, data.loopDefaultEnvironment, locale);
+  const routeRows = routeCardRows({ id, type: "loopNode", position: ORIGIN, data }, locale);
+  const rows = loopNodeCardRows(raw, locale).filter(
     row => routeRows.length === 0 || !ROUTE_SUMMARY_ROW_KEYS.has(row.key)
   );
   const hasBody = rows.length > 0 || environment !== undefined || chips.length > 0;
@@ -147,6 +151,8 @@ function LoopEditorNodeHeader({
   focused: boolean;
   hasBody: boolean;
 }) {
+  const locale = useLocale();
+
   const classGlyph = loopNodeClassIcon({
     nodeClass: nodeClass ?? "action",
     isFanOut: kind === "fan-out",
@@ -181,7 +187,7 @@ function LoopEditorNodeHeader({
         {nodeId}
       </span>
       <Pill size="xs" tone="neutral" mono>
-        {editorNodeClassLabel(nodeClass, kind)}
+        {editorNodeClassLabel(nodeClass, kind, locale)}
       </Pill>
     </div>
   );
@@ -196,6 +202,8 @@ function LoopEditorNodeBody({
   environment: EnvironmentReadout | undefined;
   chips: readonly string[];
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1 px-2.5 py-2">
       {rows.map(row => (
@@ -211,7 +219,12 @@ function LoopEditorNodeBody({
         </PropertyRow>
       ))}
       {environment ? (
-        <PropertyRow className="min-h-0 gap-2 py-0" data-slot="loop-node-card-env" label="env" mono>
+        <PropertyRow
+          className="min-h-0 gap-2 py-0"
+          data-slot="loop-node-card-env"
+          label={m.loops_env({}, { locale })}
+          mono
+        >
           <span
             className={cn("min-w-0 truncate", environment.inherited ? "text-faint" : "text-subtle")}
             data-source={environment.inherited ? "loop-default" : "node"}
@@ -281,13 +294,15 @@ function LoopEditorNodeRoutes({
 }
 
 function LoopEditorNodeErrorBadge() {
+  const locale = useLocale();
+
   return (
     <span
       className="absolute -right-2 -top-2 grid size-5 place-items-center rounded-full border-2 border-canvas bg-destructive text-destructive-ink"
       data-testid="loop-editor-node-badge"
-      aria-label="This step has a problem"
+      aria-label={m.loops_this_step_has_a_problem({}, { locale })}
       role="img"
-      title="This step has a problem"
+      title={m.loops_this_step_has_a_problem({}, { locale })}
     >
       <AlertTriangle aria-hidden="true" className="size-2.5" />
     </span>

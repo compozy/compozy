@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Clock3, Radio } from "@compozy/ui/icons";
 
 import { PillGroup, type PillGroupItem } from "@compozy/ui";
@@ -22,12 +24,14 @@ function CountText({ count }: { count: number | null }) {
 
 /** Start views lead the toolbar: All · Scheduled · On events (webhooks count as events). */
 export function AutomationStartViews({ value, counts, onChange }: AutomationStartViewsProps) {
+  const locale = useLocale();
+
   const items: PillGroupItem<StartView>[] = [
     {
       value: "all",
       label: (
         <>
-          All <CountText count={counts.all} />
+          {m.automation_all({}, { locale })} <CountText count={counts.all} />
         </>
       ),
       testId: "automation-start-all",
@@ -37,7 +41,7 @@ export function AutomationStartViews({ value, counts, onChange }: AutomationStar
       label: (
         <>
           <Clock3 aria-hidden="true" className="size-3.5" />
-          Scheduled <CountText count={counts.schedule} />
+          {m.automation_scheduled({}, { locale })} <CountText count={counts.schedule} />
         </>
       ),
       testId: "automation-start-schedule",
@@ -47,7 +51,7 @@ export function AutomationStartViews({ value, counts, onChange }: AutomationStar
       label: (
         <>
           <Radio aria-hidden="true" className="size-3.5" />
-          On events <CountText count={counts.event} />
+          {m.automation_on_events({}, { locale })} <CountText count={counts.event} />
         </>
       ),
       testId: "automation-start-event",
@@ -55,7 +59,7 @@ export function AutomationStartViews({ value, counts, onChange }: AutomationStar
   ];
   return (
     <PillGroup<StartView>
-      aria-label="How it starts"
+      aria-label={m.automation_how_it_starts({}, { locale })}
       data-testid="automation-start-views"
       items={items}
       onChange={next => onChange(next === "all" ? null : next)}

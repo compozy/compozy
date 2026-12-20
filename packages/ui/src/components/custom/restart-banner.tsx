@@ -1,5 +1,8 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { RefreshCwIcon, ShieldAlertIcon, XIcon } from "../../icons";
@@ -71,16 +74,20 @@ function RestartBanner({
   icon,
   busy = false,
   restartNow,
-  actionLabel = "Restart now",
-  pendingLabel = "Starting...",
+  actionLabel: providedActionLabel,
+  pendingLabel: providedPendingLabel,
   isPending = false,
   actionProps,
   onDismiss,
-  dismissLabel = "Dismiss",
+  dismissLabel: providedDismissLabel,
   dismissProps,
   className,
   ...props
 }: RestartBannerProps) {
+  const locale = useLocale();
+  const actionLabel = localizedLabel(providedActionLabel, m.ui_controls_restart_now, locale);
+  const pendingLabel = localizedLabel(providedPendingLabel, m.ui_controls_starting, locale);
+  const dismissLabel = localizedLabel(providedDismissLabel, m.ui_controls_dismiss, locale);
   const hasDescription = description !== undefined && description !== null;
   return (
     <Alert
@@ -175,6 +182,7 @@ function RestartBannerMessage({
   description: React.ReactNode;
   detail: React.ReactNode;
 }) {
+  const locale = useLocale();
   const hasDescription = description !== null;
   return (
     <AlertDescription
@@ -188,7 +196,7 @@ function RestartBannerMessage({
         data-slot="restart-banner-message-text"
         className={hasDescription ? "font-medium text-fg-strong" : "truncate"}
       >
-        {message ?? "Restart required to apply."}
+        {message ?? m.ui_controls_restart_required_to_apply({}, { locale })}
       </span>
       {hasDescription ? <span data-slot="restart-banner-description">{description}</span> : null}
       {detail ? <span data-slot="restart-banner-detail">{detail}</span> : null}

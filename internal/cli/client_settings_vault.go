@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -135,7 +134,7 @@ func (c *daemonClient) DownloadSupportBundle(
 	dst io.Writer,
 ) (err error) {
 	if dst == nil {
-		return errors.New("cli: support bundle download writer is required")
+		return cliErrorf("cli: support bundle download writer is required")
 	}
 	response, err := c.doRequest(ctx, http.MethodGet, supportBundleOperationPath(operationID)+"/download", nil)
 	if err != nil {
@@ -143,7 +142,7 @@ func (c *daemonClient) DownloadSupportBundle(
 	}
 	defer func() {
 		if closeErr := response.Body.Close(); closeErr != nil {
-			closeErr = fmt.Errorf("cli: close support bundle download response: %w", closeErr)
+			closeErr = wrapCLIError("cli: close support bundle download response", closeErr)
 			if err == nil {
 				err = closeErr
 				return
@@ -155,7 +154,7 @@ func (c *daemonClient) DownloadSupportBundle(
 		return readAPIError(response)
 	}
 	if _, err := io.Copy(dst, response.Body); err != nil {
-		return fmt.Errorf("cli: download support bundle: %w", err)
+		return wrapCLIError("cli: download support bundle", err)
 	}
 	return nil
 }

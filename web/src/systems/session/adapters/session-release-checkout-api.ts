@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import { apiClientFor, apiRequestFailed, type ComputerId } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 
@@ -24,7 +26,11 @@ export function releaseCheckoutStalePreview(error: unknown): SessionReleaseCheck
 
 function requireReleaseData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
-    throw new SessionMoveApiError(`${fallback}: empty response`, response.status, null);
+    throw new SessionMoveApiError(
+      m.session_api_fallback_empty_response({ fallback }, { locale: getLocale() }),
+      response.status,
+      null
+    );
   }
   return data;
 }
@@ -38,7 +44,7 @@ export async function fetchReleaseCheckoutPreview(
   computerId?: ComputerId,
   signal?: AbortSignal
 ): Promise<SessionReleaseCheckoutPreview> {
-  const fallback = "Couldn't read the worktree";
+  const fallback = m.session_api_couldnt_read_the_worktree({}, { locale: getLocale() });
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/sessions/{session_id}/release-checkout/preview",
     { params: { path: { session_id: sessionId } }, signal }
@@ -57,7 +63,7 @@ export async function releaseCheckout(
   computerId?: ComputerId,
   signal?: AbortSignal
 ): Promise<SessionReleaseCheckoutResponse> {
-  const fallback = "Couldn't remove the worktree";
+  const fallback = m.session_api_couldnt_remove_the_worktree({}, { locale: getLocale() });
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/sessions/{session_id}/release-checkout",
     { params: { path: { session_id: sessionId } }, body: { preview_digest: previewDigest }, signal }

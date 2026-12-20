@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -14,6 +16,8 @@ export function useArchivedAlwaysOnRestore(
   resolvedComputer: ComputerId,
   propHandler?: () => void
 ) {
+  const locale = useLocale();
+
   const remote = isRemoteComputerId(resolvedComputer);
   const queryClient = useQueryClient();
   const instanceActions = useAgentInstanceActions(remote ? resolvedComputer : undefined);
@@ -24,7 +28,7 @@ export function useArchivedAlwaysOnRestore(
     void instanceActions
       .unarchiveAsync(instanceRef)
       .then(async () => {
-        toast.message("Restored agent");
+        toast.message(m.session_actions_restored_agent({}, { locale }));
         await invalidateSessionMutationQueries(
           queryClient,
           session.workspace_id ?? "",

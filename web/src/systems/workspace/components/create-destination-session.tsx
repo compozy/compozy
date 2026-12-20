@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 
 import type { DestinationKind } from "../lib/workspace-scope-copy";
@@ -39,6 +41,8 @@ export function SessionDestinationRow({
   className,
   ...props
 }: SessionDestinationRowProps) {
+  const locale = useLocale();
+
   if (!project && !profile) {
     return (
       <WorkspaceScopeStatement
@@ -62,10 +66,10 @@ export function SessionDestinationRow({
       {...props}
     >
       {/* Literal spaces keep the sentence readable as text; flex gaps lay it out. */}
-      <span>In</span>{" "}
+      <span>{m.workspace_in({}, { locale })}</span>{" "}
       {project ? (
         <CreateDestinationPicker
-          axis="Project"
+          axis={m.workspace_project({}, { locale })}
           disabled={disabled}
           onChange={project.onChange}
           options={project.options}
@@ -78,9 +82,9 @@ export function SessionDestinationRow({
       {profile ? (
         <>
           {" "}
-          <span aria-hidden="true">·</span> <span>as</span>{" "}
+          <span aria-hidden="true">·</span> <span>{m.workspace_as({}, { locale })}</span>{" "}
           <CreateDestinationPicker
-            axis="Profile"
+            axis={m.workspace_profile({}, { locale })}
             disabled={disabled}
             onChange={profile.onChange}
             options={profile.options}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, Puzzle, RefreshCw, SearchX, Store } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -27,6 +29,7 @@ import type { useMarketplaceInstalledPage } from "../hooks/use-marketplace-page"
 import {
   formatExtensionContents,
   installedDetailSearch,
+  installedDescription,
   installedDisplayName,
   installedEntryId,
   installedExtensionKey,
@@ -61,6 +64,8 @@ function MarketplaceInstalledPage({
   search,
   liveDataEnabled = true,
 }: MarketplaceInstalledPageProps) {
+  const locale = useLocale();
+
   const { actions, backToBrowse, install, page, query, strip } = useMarketplaceInstalled(
     search,
     liveDataEnabled
@@ -70,8 +75,14 @@ function MarketplaceInstalledPage({
 
   useTopbarSlot({
     onBack: backToBrowse,
-    crumbs: [{ id: "marketplace", label: "Marketplace", onSelect: backToBrowse }],
-    crumb: "Installed",
+    crumbs: [
+      {
+        id: "marketplace",
+        label: m.marketplace_marketplace({}, { locale }),
+        onSelect: backToBrowse,
+      },
+    ],
+    crumb: m.marketplace_installed_title({}, { locale }),
     count: page.isPending ? "–" : page.installedCount,
     actions: (
       <>
@@ -79,7 +90,7 @@ function MarketplaceInstalledPage({
           <TooltipTrigger
             render={
               <Button
-                aria-label="Refresh"
+                aria-label={m.marketplace_refresh({}, { locale })}
                 data-testid="marketplace-installed-refresh"
                 disabled={page.isFetching}
                 onClick={() => void page.refetch()}
@@ -95,7 +106,9 @@ function MarketplaceInstalledPage({
               <RefreshCw aria-hidden="true" className="size-3.5" />
             )}
           </TooltipTrigger>
-          <TooltipContent>Refresh installed extensions</TooltipContent>
+          <TooltipContent>
+            {m.marketplace_refresh_installed_extensions({}, { locale })}
+          </TooltipContent>
         </Tooltip>
         <MarketplaceAddMenu onInstall={install.open} onAddMarketplace={addMarketplace.open} />
       </>
@@ -122,7 +135,14 @@ function MarketplaceInstalledPage({
       {install.dialogs}
       {addMarketplace.dialog}
       <span aria-live="polite" className="sr-only">
-        {query ? `Search updated · ${page.items.length} results` : ""}
+        {query
+          ? page.items.length === 1
+            ? m.marketplace_search_updated_one({}, { locale })
+            : m.marketplace_search_updated_count_results(
+                { count: page.items.length.toLocaleString(locale) },
+                { locale }
+              )
+          : ""}
       </span>
     </ListingPage>
   );
@@ -143,6 +163,8 @@ function MarketplaceInstalledBody({
   page: InstalledPageModel;
   query: string;
 }) {
+  const locale = useLocale();
+
   if (page.isPending)
     return <MarketplaceGridSkeleton className={MARKETPLACE_INSTALLED_GRID_CLASS} count={4} />;
 
@@ -151,15 +173,15 @@ function MarketplaceInstalledBody({
       <Empty
         action={
           <Button onClick={() => void page.refetch()} size="sm" type="button" variant="secondary">
-            Retry
+            {m.marketplace_retry({}, { locale })}
           </Button>
         }
         cause={page.error.message}
         data-testid="marketplace-installed-error"
-        description="The installed inventory could not be loaded."
+        description={m.marketplace_the_installed_inventory_could_not_be_loaded({}, { locale })}
         framed
         icon={AlertCircle}
-        title="Installed extensions are unavailable"
+        title={m.marketplace_installed_extensions_are_unavailable({}, { locale })}
         titleAs="h2"
       />
     );
@@ -170,13 +192,13 @@ function MarketplaceInstalledBody({
       <Empty
         action={
           <Button onClick={onClearSearch} size="sm" type="button" variant="secondary">
-            Clear search
+            {m.marketplace_clear_search({}, { locale })}
           </Button>
         }
         data-testid="marketplace-installed-query-empty"
-        description="Try a different word."
+        description={m.marketplace_try_a_different_word({}, { locale })}
         icon={SearchX}
-        title={`No results for "${query}"`}
+        title={m.marketplace_no_results_for_query({ query }, { locale })}
       />
     ) : (
       <Empty
@@ -188,13 +210,16 @@ function MarketplaceInstalledBody({
             size="sm"
           >
             <Store aria-hidden="true" />
-            Browse the marketplace
+            {m.marketplace_browse_the_marketplace({}, { locale })}
           </Button>
         }
         data-testid="marketplace-installed-empty"
-        description="Extensions you install from the Marketplace show up here."
+        description={m.marketplace_extensions_you_install_from_the_marketplace_show_up(
+          {},
+          { locale }
+        )}
         icon={Puzzle}
-        title="No extensions installed yet"
+        title={m.marketplace_no_extensions_installed_yet({}, { locale })}
       />
     );
   }
@@ -209,9 +234,9 @@ function MarketplaceInstalledBody({
         return (
           <MarketplaceEntryCard
             query={query}
-            contents={formatExtensionContents(item.extension.contents)}
+            contents={formatExtensionContents(item.extension.contents, locale)}
             data-testid={`marketplace-installed-card-${item.extension.name}`}
-            description={item.listing?.description ?? item.extension.description}
+            description={installedDescription(item, locale)}
             entry={installedLogoEntry(item)}
             flashing={actions.isItemFlashing(item)}
             key={installedExtensionKey(item)}
@@ -233,7 +258,7 @@ function MarketplaceInstalledBody({
                 query={query}
               />
             }
-            words={[installedOriginWord(item), installedScopeWord(item.extension)].filter(
+            words={[installedOriginWord(item), installedScopeWord(item.extension, locale)].filter(
               (word): word is string => word !== null
             )}
           />
@@ -261,10 +286,15 @@ function MarketplaceUpdatesLine({
   actions: ReturnType<typeof useMarketplaceActionController>;
   updates: readonly InstalledExtensionView[];
 }) {
+  const locale = useLocale();
+
   const batch = useUpdateMarketplaceExtensions();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const count = updates.length;
-  const label = `${count} ${count === 1 ? "update" : "updates"} available`;
+  const label =
+    count === 1
+      ? m.marketplace_count_update_available({ count }, { locale })
+      : m.marketplace_count_updates_available({ count }, { locale });
 
   const updateAll = async () => {
     const names = updates.map(item => item.extension.name);
@@ -307,21 +337,34 @@ function MarketplaceUpdatesLine({
       const result = {
         updates: results.flatMap(outcome => {
           if (outcome.status === "fulfilled") return outcome.value.updates;
-          toast.error(marketplaceErrorMessage(outcome.reason, "Failed to update extensions"));
+          toast.error(
+            marketplaceErrorMessage(
+              outcome.reason,
+              m.marketplace_failed_to_update_extensions({}, { locale })
+            )
+          );
           return [];
         }),
       };
       const failed = result.updates.filter(update => update.error || update.status === "failed");
       for (const update of failed) {
-        toast.error(`${update.name}: ${update.error?.message ?? "update failed"}`);
+        toast.error(
+          `${update.name}: ${update.error?.message ?? m.marketplace_update_failed({}, { locale })}`
+        );
       }
       const landed = result.updates.length - failed.length;
       if (landed > 0) {
-        toast.success(`${landed} of ${names.length} updated`);
+        toast.success(
+          m.marketplace_landed_of_count_updated({ landed, count: names.length }, { locale })
+        );
       }
     };
     await runBatch()
-      .catch(error => toast.error(marketplaceErrorMessage(error, "Failed to update extensions")))
+      .catch(error =>
+        toast.error(
+          marketplaceErrorMessage(error, m.marketplace_failed_to_update_extensions({}, { locale }))
+        )
+      )
       .finally(() => setProgress(null));
   };
 
@@ -339,7 +382,8 @@ function MarketplaceUpdatesLine({
       </b>
       {progress ? (
         <span aria-live="polite">
-          {progress.done} of {progress.total} done
+          {progress.done} {m.marketplace_of({}, { locale })} {progress.total}{" "}
+          {m.marketplace_done({}, { locale })}
         </span>
       ) : count <= 2 ? (
         <span className="min-w-0 flex-1 wrap-anywhere @max-md/updates:order-last @max-md/updates:basis-full">
@@ -356,7 +400,7 @@ function MarketplaceUpdatesLine({
         variant="ghost"
       >
         {busy ? <Spinner aria-hidden="true" className="size-3" /> : null}
-        {busy ? "Updating…" : "Update all"}
+        {busy ? m.marketplace_updating({}, { locale }) : m.marketplace_update_all({}, { locale })}
       </Button>
     </div>
   );

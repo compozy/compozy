@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import type { LucideIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -73,7 +75,13 @@ function SettingsEditorDialog({
   toolbar,
   children,
 }: SettingsEditorDialogProps) {
-  const computedSaveLabel = saveLabel ?? (mode === "create" ? "Create" : "Save changes");
+  const locale = useLocale();
+
+  const computedSaveLabel =
+    saveLabel ??
+    (mode === "create"
+      ? m.settings_forms_create({}, { locale })
+      : m.settings_forms_save_changes({}, { locale }));
   const testSlug = slug ?? "modal";
   const feedback = error || (warnings && warnings.length > 0);
   // The disclosure toolbar is its own row so the body keeps sole scroll ownership.
@@ -146,7 +154,7 @@ function SettingsEditorDialog({
           onCancel={() => onOpenChange(false)}
           onPrimary={onSave}
           primaryDisabled={!canSave}
-          primaryLabel={isSaving ? "Saving..." : computedSaveLabel}
+          primaryLabel={isSaving ? m.settings_forms_saving({}, { locale }) : computedSaveLabel}
           primaryTestId={`settings-${testSlug}-editor-save`}
         />
       </DialogContent>

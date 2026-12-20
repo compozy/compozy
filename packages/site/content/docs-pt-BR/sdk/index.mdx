@@ -1,0 +1,105 @@
+---
+title: Referência do SDK
+description: Clientes tipados em TypeScript e Go para aplicativos que usam o daemon do CompozyOS.
+---
+
+<SdkLangBar />
+
+## Instalação
+
+<SdkLang lang="ts">
+
+<include>../apps/index.mdx#sdk-install-ts</include>
+
+</SdkLang>
+
+<SdkLang lang="go">
+
+<include>../apps/go.mdx#sdk-install-go</include>
+
+</SdkLang>
+
+## Criar uma sessão e enviar um prompt
+
+<SdkLang lang="ts">
+
+<include>../apps/index.mdx#sdk-run-ts</include>
+
+</SdkLang>
+
+<SdkLang lang="go">
+
+<include>../apps/go.mdx#sdk-run-go</include>
+
+</SdkLang>
+
+## Cliente
+
+<SdkGuideLinks />
+
+## Visualizar o retrocesso de uma sessão
+
+Use uma sessão com pelo menos uma mensagem de usuário salva.
+Este exemplo exibe a prévia do checkpoint mais recente sem alterar a sessão ou os arquivos.
+
+<SdkLang lang="ts">
+
+```ts
+const path = { workspace_id: workspace.id, session_id: session.id };
+const page = await compozy.sessions.listSessionCheckpoints({ path });
+const target = page.checkpoints[0];
+if (page.rewind_eligible && target) {
+  const preview = await compozy.sessions.previewSessionRewind({
+    path,
+    body: { message_id: target.message_id },
+  });
+  console.log(preview.discarded_turns, preview.total_files_to_restore);
+}
+```
+
+Após a confirmação, chame `compozy.sessions.rewindSessionConversation({ path, body })`.
+
+</SdkLang>
+
+<SdkLang lang="go">
+
+```go
+page, err := c.ListSessionCheckpoints(ctx, client.ListSessionCheckpointsParams{
+    WorkspaceID: ws.Workspace.ID, SessionID: created.Session.ID,
+})
+if err != nil {
+    log.Fatal(err)
+}
+if page.RewindEligible && len(page.Checkpoints) > 0 {
+    preview, err := c.PreviewSessionRewind(ctx, client.PreviewSessionRewindParams{
+        WorkspaceID: ws.Workspace.ID, SessionID: created.Session.ID,
+    }, client.SessionRewindPreviewRequest{MessageID: page.Checkpoints[0].MessageID})
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(preview.DiscardedTurns, preview.TotalFilesToRestore)
+}
+```
+
+Após a confirmação, chame `c.RewindSessionConversation` com `client.RewindSessionConversationParams` e `client.SessionConversationRewindRequest`.
+
+</SdkLang>
+
+Use as [coordenadas da prévia e os campos da solicitação](/docs/api#preview-and-confirm-a-session-rewind) da mesma tentativa.
+Percorra todas as páginas de caminhos antes de solicitar arquivos. Salve a chave e a solicitação para repetir a operação sem alterações se a conexão falhar.
+Apenas um operador pode confirmar uma recuperação incompleta.
+Envie o `recovery_token` inspecionado com `checkout_root` e `acknowledge: true`. Guarde os `acknowledged_recovery_ids` do comprovante.
+
+## Prompts de extensões
+
+No handler de uma tool em Go, use `req.Host.PromptSession(ctx, params)` com `contracts.SessionsPromptParams` e `req.InvocationID`.
+Use `req.Host.SessionPromptStatus(ctx, params)` com `contracts.SessionPromptStatusParams` para ler o comprovante.
+
+Em TypeScript, use `request.host.sessions.prompt(params)` com `invocation_id: request.invocationId` quando o ID estiver disponível.
+Leia o comprovante com `request.host.sessions.promptStatus(params)`.
+
+[Host API de prompts de sessão e campos do solicitante da tool](/docs/extensions/develop#submit-a-prompt-and-read-its-status)
+
+## Recursos
+
+<SdkResourceGrid />

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn } from "@compozy/ui";
 import { ArrowUpRight } from "@compozy/ui/icons";
 import { use, useState } from "react";
@@ -41,15 +43,29 @@ function share(value: number, total: number) {
 
 /** Focus previews a share. A click keeps that share in the center after the pointer leaves. */
 export function AssignmentSummary({ counts }: { counts: AssignmentTotals }) {
+  const locale = useLocale();
+
   const [preview, setPreview] = useState<string>();
   const [pinned, setPinned] = useState<string>();
   const { total, finished, failed, open } = counts;
   const parts = [
-    { key: "finished", label: "Finished", value: finished, offset: 0, tone: "text-success" },
-    { key: "open", label: "Open", value: open, offset: finished, tone: "text-info" },
+    {
+      key: "finished",
+      label: m.panels_finished({}, { locale }),
+      value: finished,
+      offset: 0,
+      tone: "text-success",
+    },
+    {
+      key: "open",
+      label: m.panels_open({}, { locale }),
+      value: open,
+      offset: finished,
+      tone: "text-info",
+    },
     {
       key: "failed",
-      label: "Failed",
+      label: m.panels_failed_2({}, { locale }),
       value: failed,
       offset: finished + open,
       tone: "text-destructive",
@@ -65,7 +81,10 @@ export function AssignmentSummary({ counts }: { counts: AssignmentTotals }) {
       <div className="flex items-center gap-4 py-1 @min-[26rem]/work-panel:gap-8">
         <div
           role="img"
-          aria-label={`${current.label} ${current.value} of ${total}`}
+          aria-label={m.panels_label_value_of_total(
+            { label: current.label, value: current.value, total },
+            { locale }
+          )}
           className="relative grid size-28 shrink-0 place-items-center @min-[26rem]/work-panel:size-32"
         >
           <svg
@@ -117,7 +136,7 @@ export function AssignmentSummary({ counts }: { counts: AssignmentTotals }) {
         </div>
         <div
           role="group"
-          aria-label="Highlight assignments by status"
+          aria-label={m.panels_highlight_assignments_by_status({}, { locale })}
           className="flex min-w-0 flex-1 flex-col gap-1"
         >
           {parts.map(part => (
@@ -146,7 +165,7 @@ export function AssignmentSummary({ counts }: { counts: AssignmentTotals }) {
               />
               <span className="truncate text-fg-2">{part.label}</span>
               <span className="ms-auto font-semibold text-fg-strong">
-                {part.value.toLocaleString()}
+                {part.value.toLocaleString(locale)}
               </span>
               <span className="min-w-10 text-end text-muted-foreground">
                 {share(part.value, total)}
@@ -157,14 +176,14 @@ export function AssignmentSummary({ counts }: { counts: AssignmentTotals }) {
       </div>
       {pinnedPart && pinnedPart.value > 0 && counts.groups.length > 0 ? (
         <ul
-          aria-label={`${pinnedPart.label} by group`}
+          aria-label={m.panels_label_by_group({ label: pinnedPart.label }, { locale })}
           className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-meta text-muted-foreground"
         >
           {counts.groups.map(group =>
             group[pinnedPart.key] > 0 ? (
               <li key={group.id} className="flex min-w-0 items-baseline gap-1.5">
                 <span className="font-medium tabular-nums text-fg-strong">
-                  {group[pinnedPart.key].toLocaleString()}
+                  {group[pinnedPart.key].toLocaleString(locale)}
                 </span>
                 <span className="[overflow-wrap:anywhere]">{group.title}</span>
               </li>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Live container for the Always-On Companion Panel (S3).
  * Connects daemon reads and actions via `useAlwaysOnCompanionPanel` and renders the view.
@@ -33,6 +35,8 @@ function CompanionSkillReviewRow({
   computerId: ComputerId;
   readOnly?: boolean;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const view = useAgentSkillReview({
     id: reviewId,
@@ -51,14 +55,16 @@ function CompanionSkillReviewRow({
       >
         <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
           <Sparkles aria-hidden="true" className="size-3 text-attn" />
-          <span>Skill review</span>
+          <span>{m.session_background_skill_review({}, { locale })}</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{formatRelativeClock(createdAt)}</span>
+          <span className="tabular-nums">{formatRelativeClock(createdAt, undefined, locale)}</span>
         </div>
         <h4 className="truncate text-small-body font-medium text-fg-strong">{review.name}</h4>
         <div>
           <Button onClick={() => setOpen(true)} size="xs" type="button" variant="secondary">
-            {view.stale ? "Review the latest" : "Review skill"}
+            {view.stale
+              ? m.session_background_review_the_latest({}, { locale })
+              : m.session_background_review_skill({}, { locale })}
           </Button>
         </div>
       </div>
@@ -97,18 +103,23 @@ function ArchivedCompanionFallback({
   fallbackLabel?: string;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <aside
-      aria-label={`${fallbackLabel || "Always-on"} companion`}
+      aria-label={m.session_background_label_companion(
+        { label: fallbackLabel || m.session_background_always_on({}, { locale }) },
+        { locale }
+      )}
       className="flex h-full min-h-0 flex-col bg-canvas text-fg"
       data-testid="always-on-companion-panel"
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3.5">
         <h2 className="truncate text-item-title font-medium text-fg-strong">
-          {fallbackLabel || "Companion"}
+          {fallbackLabel || m.session_background_companion({}, { locale })}
         </h2>
         <Button
-          aria-label="Close companion panel"
+          aria-label={m.session_background_close_companion_panel({}, { locale })}
           onClick={onClose}
           size="icon-xs"
           type="button"
@@ -120,9 +131,11 @@ function ArchivedCompanionFallback({
       <div className="p-4">
         <Alert data-testid="companion-archived-alert" variant="neutral">
           <Archive aria-hidden="true" className="size-4" />
-          <AlertTitle>This always-on agent is archived</AlertTitle>
+          <AlertTitle>
+            {m.session_background_this_always_on_agent_is_archived({}, { locale })}
+          </AlertTitle>
           <AlertDescription>
-            Companion controls are read-only while the agent is archived.
+            {m.session_background_companion_controls_are_read_only_while_the_agent({}, { locale })}
           </AlertDescription>
         </Alert>
       </div>

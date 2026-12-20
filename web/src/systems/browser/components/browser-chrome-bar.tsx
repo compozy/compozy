@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useState, type ReactNode, type Ref } from "react";
 import {
   Button,
@@ -74,11 +77,11 @@ export interface BrowserChromeBarProps {
   onRelease?: () => void;
 }
 
-function pageActions(p: BrowserChromeBarProps) {
+function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
   return [
     {
       id: "annotate",
-      label: "Annotate",
+      label: m.browser_annotate({}, { locale }),
       icon: MousePointerClick,
       pressed: p.annotating,
       disabled: (!p.annotating && p.locked) || !p.active,
@@ -86,14 +89,14 @@ function pageActions(p: BrowserChromeBarProps) {
     },
     {
       id: "screenshot",
-      label: "Screenshot",
+      label: m.browser_screenshot({}, { locale }),
       icon: ImageIcon,
       disabled: !p.active || p.locked || p.protectedPage || p.incognito,
       min: 480,
     },
     {
       id: "device",
-      label: "Device toolbar",
+      label: m.browser_device_toolbar({}, { locale }),
       icon: Smartphone,
       pressed: p.device,
       disabled: !p.active || p.locked,
@@ -101,7 +104,7 @@ function pageActions(p: BrowserChromeBarProps) {
     },
     {
       id: "journal",
-      label: "Journal and logs",
+      label: m.browser_journal_and_logs({}, { locale }),
       icon: History,
       pressed: p.drawer,
       disabled: false,
@@ -111,10 +114,12 @@ function pageActions(p: BrowserChromeBarProps) {
 }
 
 export function BrowserChromeBar(props: BrowserChromeBarProps) {
+  const locale = useLocale();
+
   const [row, { width }] = useMeasure<HTMLDivElement>();
   const named = props.profile && props.profile !== "default";
   const space = width - (named && width >= 540 ? 96 : 0) - (props.downloads ? 60 : 0);
-  const actions = pageActions(props);
+  const actions = pageActions(props, locale);
   const visible: typeof actions = [];
   const overflow: typeof actions = [];
   for (const item of actions) {
@@ -160,7 +165,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
                 variant="quiet"
                 size="icon"
                 data-browser-action="journal"
-                aria-label="Journal and logs"
+                aria-label={m.browser_journal_and_logs({}, { locale })}
                 aria-pressed={props.drawer}
                 onClick={() => props.more("journal")}
               />
@@ -168,7 +173,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
           >
             <History />
           </TooltipTrigger>
-          <TooltipContent>Journal and logs</TooltipContent>
+          <TooltipContent>{m.browser_journal_and_logs({}, { locale })}</TooltipContent>
         </Tooltip>
       )}
       <DropdownMenu>
@@ -181,7 +186,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
                     variant="quiet"
                     size="icon"
                     data-browser-action="more"
-                    aria-label="More"
+                    aria-label={m.browser_more({}, { locale })}
                   />
                 }
               />
@@ -189,7 +194,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
           >
             <Ellipsis />
           </TooltipTrigger>
-          <TooltipContent>More</TooltipContent>
+          <TooltipContent>{m.browser_more({}, { locale })}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" className="w-64">
           {named && width < 540 && (
@@ -215,11 +220,13 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
 }
 
 function BrowserHistoryButtons(props: BrowserChromeBarProps) {
+  const locale = useLocale();
+
   const actions = [
-    { label: "Back", key: "⌘[", icon: ArrowLeft, run: props.back },
-    { label: "Forward", key: "⌘]", icon: ArrowRight, run: props.forward },
+    { label: m.browser_back({}, { locale }), key: "⌘[", icon: ArrowLeft, run: props.back },
+    { label: m.browser_forward({}, { locale }), key: "⌘]", icon: ArrowRight, run: props.forward },
     {
-      label: props.loading ? "Stop" : "Reload",
+      label: props.loading ? m.browser_stop({}, { locale }) : m.browser_reload({}, { locale }),
       key: props.loading ? undefined : "⌘R",
       icon: props.loading ? X : RotateCw,
       run: props.loading ? props.stop : props.reload,
@@ -249,6 +256,8 @@ function BrowserHistoryButtons(props: BrowserChromeBarProps) {
 }
 
 function AddressBar(props: BrowserChromeBarProps) {
+  const locale = useLocale();
+
   const { url, locked, zoom } = props;
   const [draft, setDraft] = useState<string>();
   return (
@@ -264,11 +273,11 @@ function AddressBar(props: BrowserChromeBarProps) {
             <InputGroupInput
               ref={props.addressRef}
               data-browser-address=""
-              aria-label="Address"
+              aria-label={m.browser_address({}, { locale })}
               aria-keyshortcuts="Meta+L Control+L"
               value={draft ?? url}
               readOnly={locked}
-              placeholder="Search or enter an address"
+              placeholder={m.browser_search_or_enter_an_address({}, { locale })}
               onChange={event => setDraft(event.target.value)}
               onFocus={event => {
                 setDraft(event.target.value);
@@ -290,7 +299,8 @@ function AddressBar(props: BrowserChromeBarProps) {
           }
         />
         <TooltipContent>
-          Address <Kbd>⌘L</Kbd>
+          {m.browser_address({}, { locale })}
+          <Kbd>⌘L</Kbd>
         </TooltipContent>
       </Tooltip>
       {zoom !== 100 && (
@@ -300,7 +310,7 @@ function AddressBar(props: BrowserChromeBarProps) {
               render={
                 <InputGroupButton
                   size="xs"
-                  aria-label="Reset zoom"
+                  aria-label={m.browser_reset_zoom({}, { locale })}
                   disabled={locked}
                   onClick={() => props.setZoom(100)}
                 />
@@ -309,7 +319,8 @@ function AddressBar(props: BrowserChromeBarProps) {
               {zoom}%
             </TooltipTrigger>
             <TooltipContent>
-              Reset zoom <Kbd>⌘0</Kbd>
+              {m.browser_reset_zoom({}, { locale })}
+              <Kbd>⌘0</Kbd>
             </TooltipContent>
           </Tooltip>
         </InputGroupAddon>
@@ -319,6 +330,8 @@ function AddressBar(props: BrowserChromeBarProps) {
 }
 
 function BrowserMenuItems(p: BrowserChromeBarProps) {
+  const locale = useLocale();
+
   const { more, locked } = p;
   const safe = /^https?:\/\//i.test(p.url) ? browserAddress(p.url) : null;
   return (
@@ -327,17 +340,18 @@ function BrowserMenuItems(p: BrowserChromeBarProps) {
         onClick={() => more("find")}
         disabled={!p.active || locked || p.protectedPage}
       >
-        Find on page<DropdownMenuShortcut>⌘F</DropdownMenuShortcut>
+        {m.browser_find_on_page({}, { locale })}
+        <DropdownMenuShortcut>⌘F</DropdownMenuShortcut>
       </DropdownMenuItem>
       <DropdownMenuItem
         disabled={!safe}
         onClick={() =>
           void navigator.clipboard
             .writeText(p.url)
-            .catch(() => toast.error("Could not copy the address."))
+            .catch(() => toast.error(m.browser_could_not_copy_the_address({}, { locale })))
         }
       >
-        Copy address
+        {m.browser_copy_address({}, { locale })}
       </DropdownMenuItem>
       <DropdownMenuItem
         disabled={!safe}
@@ -345,19 +359,25 @@ function BrowserMenuItems(p: BrowserChromeBarProps) {
           if (safe) window.open(safe, "_blank", "noopener,noreferrer");
         }}
       >
-        Open in system browser
+        {m.browser_open_in_system_browser({}, { locale })}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <BrowserZoomMenu {...p} />
       <DropdownMenuGroup>
-        <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+        <DropdownMenuLabel>{m.browser_appearance_label({}, { locale })}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={p.appearance}
           onValueChange={v => p.setAppearance(String(v))}
         >
-          {["System", "Light", "Dark"].map(mode => (
+          {(["System", "Light", "Dark"] as const).map(mode => (
             <DropdownMenuRadioItem key={mode} value={mode} disabled={locked}>
-              {mode}
+              {
+                {
+                  System: m.browser_system({}, { locale }),
+                  Light: m.browser_light({}, { locale }),
+                  Dark: m.browser_dark({}, { locale }),
+                }[mode]
+              }
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -368,25 +388,30 @@ function BrowserMenuItems(p: BrowserChromeBarProps) {
   );
 }
 function BrowserRuntimeItems(p: BrowserChromeBarProps) {
+  const locale = useLocale();
+
   const { more, locked } = p;
   return (
     <>
       {p.onRelease && (
         <DropdownMenuItem disabled={locked || !p.active} onClick={p.onRelease}>
-          Release control
+          {m.browser_release_control({}, { locale })}
         </DropdownMenuItem>
       )}
       <BrowserDesktopItems {...p} />
-      <DropdownMenuItem onClick={() => more("settings")}>Browser settings</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => more("settings")}>
+        {m.browser_browser_settings({}, { locale })}
+      </DropdownMenuItem>
       <DropdownMenuSeparator />
       {!p.viewer && !p.incognito && (
         <DropdownMenuItem variant="destructive" disabled={locked} onClick={() => more("clear")}>
-          Clear cookies and cache
+          {m.browser_clear_cookies_and_cache_2({}, { locale })}
         </DropdownMenuItem>
       )}
       {p.onClose && (
         <DropdownMenuItem onClick={p.onClose}>
-          Close tab<DropdownMenuShortcut>⌘W</DropdownMenuShortcut>
+          {m.browser_close_tab({}, { locale })}
+          <DropdownMenuShortcut>⌘W</DropdownMenuShortcut>
         </DropdownMenuItem>
       )}
     </>
@@ -394,17 +419,23 @@ function BrowserRuntimeItems(p: BrowserChromeBarProps) {
 }
 
 function BrowserDesktopItems(p: BrowserChromeBarProps) {
+  const locale = useLocale();
+
   if (p.viewer) return null;
   return (
     <>
       {p.active && p.canUseDesktop && p.desktop && (
         <DropdownMenuItem disabled={p.annotating} onClick={() => p.more("devtools")}>
-          {p.devtools ? "Close DevTools" : "Open DevTools"}
+          {p.devtools
+            ? m.browser_close_devtools({}, { locale })
+            : m.browser_open_devtools({}, { locale })}
         </DropdownMenuItem>
       )}
       {!p.incognito && !p.remote && (p.desktop || p.canUseDesktop) && (
         <DropdownMenuItem disabled={p.locked} onClick={() => p.more("switch")}>
-          {p.desktop ? "Switch to Streamed" : "Use this computer"}
+          {p.desktop
+            ? m.browser_switch_to_streamed({}, { locale })
+            : m.browser_use_this_computer({}, { locale })}
         </DropdownMenuItem>
       )}
     </>
@@ -412,14 +443,16 @@ function BrowserDesktopItems(p: BrowserChromeBarProps) {
 }
 
 function BrowserZoomMenu(p: BrowserChromeBarProps) {
+  const locale = useLocale();
+
   const { zoom, locked } = p;
   return (
     <div className="flex items-center gap-1 px-2 py-1 text-small-body">
-      <span className="mr-auto">Zoom</span>
+      <span className="mr-auto">{m.browser_zoom({}, { locale })}</span>
       {[
-        { delta: -1, label: "Zoom out", key: "⌘−" },
-        { delta: 0, label: "Reset zoom", key: "⌘0" },
-        { delta: 1, label: "Zoom in", key: "⌘+" },
+        { delta: -1, label: m.browser_zoom_out({}, { locale }), key: "⌘−" },
+        { delta: 0, label: m.browser_reset_zoom({}, { locale }), key: "⌘0" },
+        { delta: 1, label: m.browser_zoom_in_label({}, { locale }), key: "⌘+" },
       ].map(({ delta, label, key }) => {
         const value = nextBrowserZoom(zoom, delta);
         return (

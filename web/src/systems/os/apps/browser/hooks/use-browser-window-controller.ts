@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import { shallowEqual } from "@xstate/store";
 import { hashKey, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -210,6 +211,7 @@ function useTabSessions(scope: BrowserScope, readOnly: boolean, tabId = "") {
 }
 
 function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
+  const locale = useLocale();
   const { workspaceId, profile, computerId } = scope;
   const sessions = paused && !ids.has(paused) ? [...ids, paused] : [...ids];
   const details = useQueries({
@@ -223,7 +225,7 @@ function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
   });
   return details.flatMap(({ data, isError }) =>
     data && !isError && (data.workspace_id || USER_SCOPE_SELECTOR) === workspaceId
-      ? [{ id: data.id, title: getSessionDisplayTitle(data) }]
+      ? [{ id: data.id, title: getSessionDisplayTitle(data, undefined, locale) }]
       : []
   );
 }
@@ -234,6 +236,7 @@ function useBrowserSessions(
   computerId: ComputerId,
   enabled: boolean
 ) {
+  const locale = useLocale();
   const jump = useAttentionJump();
   const workspaceId = focusedWorkspaceSelector(workspace);
   const catalog = useSessionCatalog(
@@ -261,7 +264,7 @@ function useBrowserSessions(
   const open = new Set(recent);
   const sessions = candidates.flatMap(session =>
     session.state === "active" || session.state === "starting" || open.has(session.id)
-      ? [{ id: session.id, title: getSessionDisplayTitle(session) }]
+      ? [{ id: session.id, title: getSessionDisplayTitle(session, undefined, locale) }]
       : []
   );
   const targetSessionId = recent.find(id => sessions.some(session => session.id === id));

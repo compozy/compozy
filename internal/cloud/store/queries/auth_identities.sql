@@ -17,10 +17,11 @@ INSERT INTO accounts (id, email, name, first_sign_in_provider, created_at)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (email) DO NOTHING RETURNING *;
 
--- name: UpdateAuthAccountEmail :exec
+-- name: UpdateAuthAccountProfile :exec
 UPDATE accounts
-SET email = sqlc.arg(email), contact_retry_at = CASE
-    WHEN marketing_opt_in THEN sqlc.arg(as_of)::timestamptz ELSE contact_retry_at END
+SET email = sqlc.arg(email), locale = sqlc.narg(locale),
+    contact_retry_at = CASE WHEN marketing_opt_in AND email <> sqlc.arg(email)
+        THEN sqlc.arg(as_of)::timestamptz ELSE contact_retry_at END
 WHERE id = sqlc.arg(id);
 
 -- name: RecordSignInIdentity :one

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * AffectUI `trend-chart-clean.tsx` + `token-budget-clean.tsx` port: line, area, bar, and
  * sparkline in plain SVG and DOM (`viewBox 0 0 100 100`, non-scaling strokes).
@@ -56,6 +58,7 @@ export function TrendChart({
   emptyText,
   className,
 }: TrendChartProps) {
+  const locale = useLocale();
   const model = buildTrendModel({ labels, series, variant, zero, limit });
   const { spark, bars, geo, count } = model;
   const { showX, showY, tagged } = trendAxes(axis, spark);
@@ -91,7 +94,13 @@ export function TrendChart({
 
       <div className={cn("relative min-w-0", hasEndLabels && "pr-16 @[360px]/chart:pr-20")}>
         <div
-          aria-label={plotAriaLabel(label, emptyText, geo.empty, "points")}
+          aria-label={plotAriaLabel(
+            label,
+            emptyText,
+            geo.empty,
+            m.ui_content_points({}, { locale }),
+            locale
+          )}
           className={cn(
             "relative min-w-0 touch-pan-y rounded-xs outline-none focus-visible:shadow-focus-ring",
             geo.empty ? "cursor-default" : "cursor-crosshair",

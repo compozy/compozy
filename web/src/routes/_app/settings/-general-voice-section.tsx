@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { SessionVoiceLocalModelRow } from "@/systems/session/components/session-voice-local-model-row";
@@ -21,8 +24,13 @@ const DEFAULT_VOICE: VoiceConfig = {
  * Whisper is multilingual: empty detects the spoken language per recording, which suits anyone
  * who dictates in more than one. A fixed language makes Whisper write other speech in it.
  */
-const LANGUAGE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "", label: "Detect automatically" },
+const LANGUAGE_OPTIONS = (locale: Locale): ReadonlyArray<{ value: string; label: string }> => [
+  {
+    value: "",
+    get label() {
+      return m.web_routes_detect_automatically({}, { locale });
+    },
+  },
   { value: "en", label: "English" },
   { value: "pt", label: "Português" },
   { value: "es", label: "Español" },
@@ -41,30 +49,38 @@ interface VoiceSectionProps {
 
 /** Composer dictation: where recordings are transcribed. Applies after a restart. */
 export function VoiceDictationSection({ draft, setDraft, disabled = false }: VoiceSectionProps) {
+  const locale = useLocale();
+
   const voice = draft.voice ?? DEFAULT_VOICE;
   const update = (patch: Partial<VoiceConfig>) =>
     setDraft(prev => {
       const current = prev ?? draft;
       return { ...current, voice: { ...(current.voice ?? DEFAULT_VOICE), ...patch } };
     });
-  const languages = LANGUAGE_OPTIONS.some(option => option.value === voice.language)
-    ? LANGUAGE_OPTIONS
-    : [...LANGUAGE_OPTIONS, { value: voice.language, label: voice.language }];
+  const languages = LANGUAGE_OPTIONS(locale).some(option => option.value === voice.language)
+    ? LANGUAGE_OPTIONS(locale)
+    : [...LANGUAGE_OPTIONS(locale), { value: voice.language, label: voice.language }];
 
   return (
     <SettingsGroup
       className="@container/voice"
       data-testid="settings-page-general-voice"
-      description="Without an endpoint, the composer microphone runs Whisper in this browser after a one-time download you approve. With one, recordings go to a speech-to-text service you run, such as a local whisper.cpp server. No agent or model tokens are used."
-      title="Voice dictation"
+      description={m.web_routes_without_an_endpoint_the_composer_microphone_runs_whisper(
+        {},
+        { locale }
+      )}
+      title={m.web_routes_voice_dictation({}, { locale })}
     >
       <SettingRow
         // A URL needs room: in a narrow pane the field moves under its label and takes the row.
         className="@max-xl/voice:flex-col @max-xl/voice:items-stretch [&>div:last-child]:max-w-full"
         data-testid="settings-page-general-voice-endpoint"
-        help="Applies after CompozyOS restarts. Leave empty to transcribe on this device."
-        description="OpenAI-compatible /v1/audio/transcriptions URL."
-        label="Speech-to-text endpoint"
+        help={m.web_routes_applies_after_compozyos_restarts_leave_empty_to_transcribe(
+          {},
+          { locale }
+        )}
+        description={m.web_routes_openai_compatible_v1_audio_transcriptions_url({}, { locale })}
+        label={m.web_routes_speech_to_text_endpoint({}, { locale })}
         control={
           <Input
             className="w-80 max-w-full font-mono @max-xl/voice:w-full"
@@ -78,12 +94,12 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
       />
       <SettingRow
         data-testid="settings-page-general-voice-language"
-        help="Applies after CompozyOS restarts."
-        description="Pick one language only if you always dictate in it; other speech would be written in that language. On this device, automatic uses the browser language."
-        label="Dictation language"
+        help={m.web_routes_applies_after_compozyos_restarts({}, { locale })}
+        description={m.web_routes_pick_one_language_only_if_you_always_dictate({}, { locale })}
+        label={m.web_routes_dictation_language({}, { locale })}
         control={
           <NativeSelect
-            aria-label="Dictation language"
+            aria-label={m.web_routes_dictation_language({}, { locale })}
             data-testid="settings-page-general-voice-language-select"
             disabled={disabled}
             onChange={event => update({ language: event.target.value })}
@@ -99,9 +115,9 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
       />
       <SettingRow
         data-testid="settings-page-general-voice-model"
-        help="Applies after CompozyOS restarts."
-        description="Sent as the model field. Local servers usually ignore it."
-        label="Model"
+        help={m.web_routes_applies_after_compozyos_restarts({}, { locale })}
+        description={m.web_routes_sent_as_the_model_field_local_servers_usually({}, { locale })}
+        label={m.web_routes_model({}, { locale })}
         control={
           <Input
             className="w-52 font-mono"

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { PillTone } from "@compozy/ui";
 
 import type { LoopTimelineEntry } from "../types";
@@ -131,38 +133,40 @@ function beatRegister(kind: string): BeatRegister {
  * vague rather than mechanical: saying "a step finished" without naming which is
  * honest, where printing `node_succeeded` would be a leak.
  */
-const FALLBACK_TITLES: Record<string, string> = {
-  generation_started: "A new round started",
-  status_changed: "The run changed state",
-  node_running: "A step started",
-  node_succeeded: "A step finished",
-  node_failed: "A step failed",
-  node_retry_scheduled: "A step will try again",
-  node_paused: "A step was paused",
-  node_resumed: "A step resumed",
-  node_canceled: "A step was canceled",
-  node_quarantined: "A step needs a decision",
-  node_requeued: "A step was queued again",
-  node_amended: "A step was amended",
-  needs_approval: "An approval opened",
-  request_opened: "A question was asked",
-  request_answered: "A question was answered",
-  request_expired: "A question expired",
-  request_canceled: "A question was withdrawn",
-  node_wait_started: "A step started waiting",
-  node_wait_resumed: "A step stopped waiting",
-  node_attention_flagged: "A step was flagged for attention",
-  node_attention_cleared: "A step no longer needs attention",
-  gate_verdict: "A gate reached a verdict",
-  route_taken: "The run chose a route",
-  branch_pruned: "A branch was dropped",
-  run_forked: "The run was forked",
-  "execution.completed": "An attempt finished",
-  "execution.failed": "An attempt failed",
-};
+const fallbackTitlesForLocale = (locale = getLocale()): Record<string, string> => ({
+  generation_started: m.loops_a_new_round_started({}, { locale }),
+  status_changed: m.loops_the_run_changed_state({}, { locale }),
+  node_running: m.loops_a_step_started({}, { locale }),
+  node_succeeded: m.loops_a_step_finished({}, { locale }),
+  node_failed: m.loops_a_step_failed({}, { locale }),
+  node_retry_scheduled: m.loops_a_step_will_try_again({}, { locale }),
+  node_paused: m.loops_a_step_was_paused({}, { locale }),
+  node_resumed: m.loops_a_step_resumed({}, { locale }),
+  node_canceled: m.loops_a_step_was_canceled({}, { locale }),
+  node_quarantined: m.loops_a_step_needs_a_decision_2({}, { locale }),
+  node_requeued: m.loops_a_step_was_queued_again({}, { locale }),
+  node_amended: m.loops_a_step_was_amended({}, { locale }),
+  needs_approval: m.loops_an_approval_opened({}, { locale }),
+  request_opened: m.loops_a_question_was_asked({}, { locale }),
+  request_answered: m.loops_a_question_was_answered({}, { locale }),
+  request_expired: m.loops_a_question_expired({}, { locale }),
+  request_canceled: m.loops_a_question_was_withdrawn({}, { locale }),
+  node_wait_started: m.loops_a_step_started_waiting({}, { locale }),
+  node_wait_resumed: m.loops_a_step_stopped_waiting({}, { locale }),
+  node_attention_flagged: m.loops_a_step_was_flagged_for_attention({}, { locale }),
+  node_attention_cleared: m.loops_a_step_no_longer_needs_attention({}, { locale }),
+  gate_verdict: m.loops_a_gate_reached_a_verdict({}, { locale }),
+  route_taken: m.loops_the_run_chose_a_route({}, { locale }),
+  branch_pruned: m.loops_a_branch_was_dropped({}, { locale }),
+  run_forked: m.loops_the_run_was_forked({}, { locale }),
+  "execution.completed": m.loops_an_attempt_finished({}, { locale }),
+  "execution.failed": m.loops_an_attempt_failed({}, { locale }),
+});
 
-function fallbackTitle(kind: string): string {
-  return FALLBACK_TITLES[kind] ?? "Something happened in this run";
+function fallbackTitle(kind: string, locale = getLocale()): string {
+  return (
+    fallbackTitlesForLocale(locale)[kind] ?? m.loops_something_happened_in_this_run({}, { locale })
+  );
 }
 
 /**
@@ -196,7 +200,11 @@ function relatedForkRunId(
   return lineage.forks.find(fork => fork.generation === generation)?.run_id ?? null;
 }
 
-export function buildStoryBeat(entry: LoopTimelineEntry, lineage?: LoopRunLineage): LoopStoryBeat {
+export function buildStoryBeat(
+  entry: LoopTimelineEntry,
+  lineage?: LoopRunLineage,
+  locale = getLocale()
+): LoopStoryBeat {
   const register = beatRegister(entry.kind);
   const title = entry.title?.trim();
   const attempt = entry.attempt;
@@ -208,11 +216,11 @@ export function buildStoryBeat(entry: LoopTimelineEntry, lineage?: LoopRunLineag
     at: entry.at,
     tone: register.tone,
     icon: register.icon,
-    title: title ? title : fallbackTitle(entry.kind),
+    title: title ? title : fallbackTitle(entry.kind, locale),
     count: beatCount(entry),
     nodeId: entry.node_id ?? null,
     generation: typeof entry.generation === "number" ? entry.generation : null,
-    attemptLabel: typeof attempt === "number" ? loopAttemptLabel(attempt) : null,
+    attemptLabel: typeof attempt === "number" ? loopAttemptLabel(attempt, locale) : null,
     relatedRunId: relatedForkRunId(entry, lineage),
   };
 }
@@ -226,11 +234,12 @@ export function buildStoryBeat(entry: LoopTimelineEntry, lineage?: LoopRunLineag
  */
 export function buildStoryBeats(
   entries: readonly LoopTimelineEntry[],
-  lineage?: LoopRunLineage
+  lineage?: LoopRunLineage,
+  locale = getLocale()
 ): LoopStoryBeat[] {
   const bySeq = new Map<number, LoopStoryBeat>();
   for (const entry of entries) {
-    const beat = buildStoryBeat(entry, lineage);
+    const beat = buildStoryBeat(entry, lineage, locale);
     // Later writers win: a live frame is fresher than the page that preceded it.
     bySeq.set(beat.seq, beat);
   }

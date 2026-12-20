@@ -19,7 +19,7 @@ func newSessionSearchCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query, err := (transcript.SearchQuery{Query: args[1], Limit: limit}).Normalize()
 			if err != nil {
-				return err
+				return &cliContextError{label: err.Error()}
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -56,9 +56,6 @@ func newSessionOutlineCommand(deps commandDeps) *cobra.Command {
 }
 
 func sessionSearchBundle(result contract.SessionTranscriptSearchResponse) outputBundle {
-	row := func(match transcript.SearchMatch) []string {
-		return []string{strconv.FormatInt(match.Sequence, 10), match.TurnID, match.Role, match.Snippet}
-	}
 	title := "Session Search"
 	if result.Truncated {
 		title += " (more matches omitted; increase --limit)"
@@ -70,21 +67,16 @@ func sessionSearchBundle(result contract.SessionTranscriptSearchResponse) output
 		[]string{sessionSequenceLabel, sessionTurnLabel, "Role", "Snippet"},
 		"matches",
 		[]string{sessionSequenceKey, sessionTurnIDKey, sessionRoleKey, "snippet"},
-		row,
-		row,
+		OutputHuman.sessionSearchRow,
+		OutputToon.sessionSearchRow,
 	)
 }
 
+func (format OutputFormat) sessionSearchRow(match transcript.SearchMatch) []string {
+	return []string{strconv.FormatInt(match.Sequence, 10), match.TurnID, format.label(match.Role), match.Snippet}
+}
+
 func sessionOutlineBundle(result contract.SessionTranscriptOutlineResponse) outputBundle {
-	row := func(entry transcript.OutlineEntry) []string {
-		return []string{
-			strconv.FormatInt(entry.Sequence, 10),
-			entry.TurnID,
-			formatTime(entry.At),
-			entry.Preview,
-			entry.ReplyPreview,
-		}
-	}
 	return listBundle(
 		result,
 		result.Entries,
@@ -92,7 +84,21 @@ func sessionOutlineBundle(result contract.SessionTranscriptOutlineResponse) outp
 		[]string{sessionSequenceLabel, sessionTurnLabel, "At", "Message", "Reply"},
 		"entries",
 		[]string{sessionSequenceKey, sessionTurnIDKey, "at", "preview", "reply_preview"},
-		row,
-		row,
+		OutputHuman.sessionOutlineRow,
+		OutputToon.sessionOutlineRow,
 	)
+}
+
+func (format OutputFormat) sessionOutlineRow(entry transcript.OutlineEntry) []string {
+	timestamp := formatTime
+	if format == OutputHuman {
+		timestamp = humanTime
+	}
+	return []string{
+		strconv.FormatInt(entry.Sequence, 10),
+		entry.TurnID,
+		timestamp(entry.At),
+		entry.Preview,
+		entry.ReplyPreview,
+	}
 }

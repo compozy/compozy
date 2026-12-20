@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { createAtomConfig, useAtomState } from "@xstate/store-react";
 import { createContext, useLayoutEffect } from "react";
 
@@ -30,7 +32,8 @@ function projectChildBranch(
   children: readonly SessionPayload[],
   disclosure: Disclosure | undefined,
   currentSessionId?: string,
-  selectedIds?: ReadonlySet<string>
+  selectedIds?: ReadonlySet<string>,
+  locale: Locale = getLocale()
 ): ChildBranch {
   const shown = children.slice(0, CHILD_BRANCH_LIMIT);
   let revealed: Set<string> | undefined;
@@ -38,7 +41,7 @@ function projectChildBranch(
   for (let i = CHILD_BRANCH_LIMIT; i < children.length; i++) {
     const child = children[i]!;
     const key = sessionRowKeyFor(child);
-    if (key === currentSessionId || selectedIds?.has(key) || isActiveChildSession(child)) {
+    if (key === currentSessionId || selectedIds?.has(key) || isActiveChildSession(child, locale)) {
       shown.push(child);
       if (disclosure !== "all" && !disclosure?.has(key)) {
         revealed ??= new Set(disclosure);
@@ -61,7 +64,8 @@ export interface ThreadCatalogInput {
 
 function projectThreads(
   { threads, collapsedThreads, currentSessionId, selectedIds }: ThreadCatalogInput,
-  disclosures: ReadonlyMap<string, Disclosure>
+  disclosures: ReadonlyMap<string, Disclosure>,
+  locale: Locale
 ) {
   const projections = new Map<string, ChildBranch | null>();
   const retained = new Map<string, Disclosure>();
@@ -73,7 +77,7 @@ function projectThreads(
       if (previous) retained.set(key, previous);
       return rows;
     }
-    const branch = projectChildBranch(rows, previous, currentSessionId, selectedIds);
+    const branch = projectChildBranch(rows, previous, currentSessionId, selectedIds, locale);
     // Only a unique parent key identifies a specific list of rows.
     projections.set(key, projections.has(key) ? null : branch);
     if (branch.disclosure) retained.set(key, branch.disclosure);
@@ -92,7 +96,7 @@ function projectThreads(
   const projectionFor = (key: string, children: readonly SessionPayload[]) => {
     const branch = projections.get(key);
     return branch === null
-      ? projectChildBranch(children, next.get(key), currentSessionId, selectedIds)
+      ? projectChildBranch(children, next.get(key), currentSessionId, selectedIds, locale)
       : branch;
   };
   return { sessions, projectionFor, next };
@@ -100,8 +104,10 @@ function projectThreads(
 
 /** The catalog and rows consume one projection. Keyboard navigation still sees every child. */
 export function useSessionListChildBranches(input: ThreadCatalogInput) {
+  const locale = useLocale();
+
   const [disclosures, history] = useAtomState(branchHistory);
-  const { sessions, projectionFor, next } = projectThreads(input, disclosures);
+  const { sessions, projectionFor, next } = projectThreads(input, disclosures, locale);
   // Only a committed list can remember a reveal or forget a folded branch.
   useLayoutEffect(() => {
     if (next !== disclosures) history.set(next);

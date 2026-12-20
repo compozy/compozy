@@ -156,6 +156,7 @@ func newRootCommand(deps commandDeps) *cobra.Command {
 	configureAccountGate(cmd, deps)
 	configureProfileIndependentCompletionCommands(cmd)
 	configureDynamicCompletions(cmd, deps)
+	configureLocalizedHelp(cmd)
 
 	return cmd
 }
@@ -221,8 +222,9 @@ func executeContextWithDeps(
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 
-	if err := cmd.ExecuteContext(ctx); err != nil {
-		return writeExecutionError(stderr, args, err)
+	executed, err := cmd.ExecuteContextC(ctx)
+	if err != nil {
+		return writeExecutionError(stderr, args, commandValidationError(executed, err))
 	}
 	return 0
 }
@@ -243,62 +245,24 @@ func writeExecutionError(stderr io.Writer, args []string, err error) int {
 		}
 	}
 
-	if rendered, ok := renderHumanExecutionError(err); ok {
+	// A machine format can still fall back to text when the error has no envelope.
+	format := OutputHuman
+	if usePortuguese() {
+		switch requested := requestedOutputFormat(args); requested {
+		case OutputJSON, OutputJSONL, OutputToon:
+			format = requested
+		}
+	}
+	if rendered, ok := format.renderExecutionError(err); ok {
 		if _, writeErr := fmt.Fprintln(stderr, rendered); writeErr != nil {
 			return exitCode
 		}
 		return exitCode
 	}
-	if _, writeErr := fmt.Fprintf(stderr, "error: %v\n", err); writeErr != nil {
+	if _, writeErr := fmt.Fprintf(stderr, "%s%v\n", format.label(humanErrorPrefix), err); writeErr != nil {
 		return exitCode
 	}
 	return exitCode
-}
-
-func renderHumanExecutionError(err error) (string, bool) {
-	if removed, ok := errors.AsType[removedGatewayError](err); ok {
-		return removed.Error(), true
-	}
-	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
-		switch failure.payload.Code {
-		case "sign_in_required":
-			return accountSignInHint, true
-		case "installation_linked_to_other_account", "logout_requires_unlink":
-			return failure.payload.Error, true
-		}
-	}
-	if rendered, ok := renderAppTokenExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderSkillExposureExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderSkillSourceExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderProfileExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderTerminalExecutionError(err); ok {
-		return rendered, true
-	}
-	item, ok := diagnosticspkg.ItemFromError(err)
-	if !ok {
-		return "", false
-	}
-
-	title := strings.TrimSpace(item.Title)
-	if title == "" {
-		title = diagnosticspkg.Redact(err.Error())
-	}
-	lines := []string{"error: " + title}
-	if detail := strings.TrimSpace(item.Message); detail != "" && detail != title {
-		lines = append(lines, "  "+detail)
-	}
-	if command := strings.TrimSpace(item.SuggestedCommand); command != "" {
-		lines = append(lines, "try: "+command)
-	}
-	return strings.Join(lines, "\n"), true
 }
 
 func marshalWorktreeRemovalExecutionError(

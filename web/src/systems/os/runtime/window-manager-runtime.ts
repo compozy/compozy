@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import {
@@ -190,21 +191,24 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     const { seamPreview, connectionStatus, workArea, routeIntents } =
       windowManagerStore.getSnapshot().context;
     return {
-      ...buildOsDesktopRuntimeView({
-        snapshot: lookupSnapshot ?? this.snapshot(),
-        globalConfig: this.config(),
-        client: this.client,
-        workArea: this.workArea(),
-        workAreaOrigin: workArea?.origin ?? { x: 0, y: 0 },
-        viewportWidth: workArea?.viewportWidth,
-        seamPreview,
-        // A queued lookup must not see projections from choices made after it.
-        routeIntents: lookupSnapshot ? {} : routeIntents,
-        connectionStatus,
-        loadError: this.currentLoadError(),
-        wallpaper: this.wallpaper,
-        reduceMotion: this.reduceMotion,
-      }),
+      ...buildOsDesktopRuntimeView(
+        {
+          snapshot: lookupSnapshot ?? this.snapshot(),
+          globalConfig: this.config(),
+          client: this.client,
+          workArea: this.workArea(),
+          workAreaOrigin: workArea?.origin ?? { x: 0, y: 0 },
+          viewportWidth: workArea?.viewportWidth,
+          seamPreview,
+          // A queued lookup must not see projections from choices made after it.
+          routeIntents: lookupSnapshot ? {} : routeIntents,
+          connectionStatus,
+          loadError: this.currentLoadError(),
+          wallpaper: this.wallpaper,
+          reduceMotion: this.reduceMotion,
+        },
+        getLocale()
+      ),
       clientAttachmentToken: this.clientAttachmentToken,
     };
   }

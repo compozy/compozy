@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { cn } from "@/lib/utils";
@@ -8,14 +11,23 @@ import type { ToolArtifactRef, ToolUseResult } from "../types";
 import { DetailPre } from "./tool-renderers/detail-pre";
 
 const TOOL_ARTIFACT_URI_PREFIX = "compozy://tool-artifacts/";
-const BYTE_FORMATTER = new Intl.NumberFormat();
+const BYTE_FORMATTER = {
+  en: new Intl.NumberFormat("en"),
+  "pt-BR": new Intl.NumberFormat("pt-BR"),
+};
 
 function retainedArtifact(result: ToolUseResult): ToolArtifactRef | undefined {
   return result.artifacts?.find(artifact => artifact.uri.startsWith(TOOL_ARTIFACT_URI_PREFIX));
 }
 
-function byteProgress(loaded: number, total: number): string {
-  return `${BYTE_FORMATTER.format(loaded)} of ${BYTE_FORMATTER.format(total)} bytes`;
+function byteProgress(loaded: number, total: number, locale: Locale): string {
+  return m.transcript_cards_loaded_of_total_bytes(
+    {
+      loaded: BYTE_FORMATTER[locale].format(loaded),
+      total: BYTE_FORMATTER[locale].format(total),
+    },
+    { locale }
+  );
 }
 
 /** Quiet `--info` text action in the artifact line — never a filled button. */
@@ -55,6 +67,8 @@ function ArtifactAction({
  * progress. Load failure is a danger text line with Retry — never an Alert.
  */
 export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
+  const locale = useLocale();
+
   const context = useSessionRuntimeRenderContext();
   const artifact = retainedArtifact(result);
   const [opened, setOpened] = useState(false);
@@ -75,17 +89,23 @@ export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
       <div className="flex min-w-0 flex-wrap items-baseline gap-2">
         {!opened && canOpen ? (
           <ArtifactAction
-            label="Open full result"
+            label={m.transcript_cards_open_full_result({}, { locale })}
             onClick={() => setOpened(true)}
             testId="artifact-open"
           />
         ) : null}
         {opened && query.isPending ? (
-          <span className="text-transcript-caption text-subtle">Opening full result…</span>
+          <span className="text-transcript-caption text-subtle">
+            {m.transcript_cards_opening_full_result({}, { locale })}
+          </span>
         ) : null}
         {showFull && query.hasNextPage ? (
           <ArtifactAction
-            label={query.isFetchingNextPage ? "Loading more…" : "Load more"}
+            label={
+              query.isFetchingNextPage
+                ? m.transcript_cards_loading_more({}, { locale })
+                : m.transcript_cards_load_more({}, { locale })
+            }
             disabled={query.isFetchingNextPage}
             onClick={() => query.fetchNextPage()}
             testId="artifact-load-more"
@@ -93,11 +113,12 @@ export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
         ) : null}
         {showFull ? (
           <span className="font-mono text-badge text-subtle tabular-nums">
-            {byteProgress(query.loadedBytes, query.totalBytes)}
+            {byteProgress(query.loadedBytes, query.totalBytes, locale)}
           </span>
         ) : !opened && canOpen && typeof artifact?.bytes === "number" ? (
           <span className="font-mono text-badge text-subtle tabular-nums">
-            {BYTE_FORMATTER.format(artifact.bytes)} bytes retained
+            {BYTE_FORMATTER[locale].format(artifact.bytes)}{" "}
+            {m.transcript_cards_bytes_retained({}, { locale })}
           </span>
         ) : null}
       </div>
@@ -107,10 +128,11 @@ export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
           data-testid="artifact-error"
           className="wrap-anywhere text-transcript-caption text-destructive"
         >
-          {error?.message ?? "Couldn't load the retained result. Try again."}
+          {error?.message ??
+            m.transcript_cards_couldnt_load_the_retained_result_try_again({}, { locale })}
           {error?.statusCode !== 404 ? (
             <ArtifactAction
-              label="Retry"
+              label={m.transcript_cards_retry({}, { locale })}
               onClick={() => query.refetch()}
               testId="artifact-retry"
               className="ml-1.5 px-0"

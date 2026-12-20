@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ShieldAlert, ShieldCheck } from "@compozy/ui/icons";
 
@@ -5,17 +7,8 @@ import { Button, Checkbox, ConfirmDialog, ListingRow, Pill, Switch } from "@comp
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 import { KeyFingerprint } from "@/systems/computers/components/key-fingerprint";
-import type {
-  AccountDeviceFixture,
-  DeviceKind,
-} from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { AccountDeviceFixture } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
-
-const DEVICE_KIND_LABEL: Record<DeviceKind, string> = {
-  desktop: "Desktop",
-  browser: "Browser",
-  cli: "CLI",
-};
 
 export interface AccountDevicesSectionProps {
   devices: readonly AccountDeviceFixture[];
@@ -24,8 +17,6 @@ export interface AccountDevicesSectionProps {
   onRequestRevoke: (device: AccountDeviceFixture) => void;
   onRequestRename: (device: AccountDeviceFixture) => void;
 }
-
-const ADMIN_ONLY_TITLE = "Only a device trusted for admin can do this.";
 
 /**
  * Account-wide devices list (`_uiux.md` U3, US-020):
@@ -40,6 +31,8 @@ export function AccountDevicesSection({
   onRequestRevoke,
   onRequestRename,
 }: AccountDevicesSectionProps) {
+  const locale = useLocale();
+
   const ordered = [...devices].sort((a, b) => {
     if (a.thisDevice !== b.thisDevice) return a.thisDevice ? -1 : 1;
     return 0;
@@ -52,11 +45,11 @@ export function AccountDevicesSection({
       data-testid="account-devices"
       description={
         currentDeviceIsAdmin
-          ? "Revoking a device closes its live sessions on every connected computer within seconds."
-          : "Only a device trusted for admin can change admin trust, rename, or revoke other devices."
+          ? m.account_revoking_a_device_closes_its_live_sessions_on({}, { locale })
+          : m.account_only_a_device_trusted_for_admin_can_change({}, { locale })
       }
-      help="Devices trusted for admin can approve new devices, promote or demote other devices, and revoke lost devices across your account."
-      title={`Devices (${devices.length})`}
+      help={m.account_devices_trusted_for_admin_can_approve_new_devices({}, { locale })}
+      title={m.account_devices_length({ length: devices.length }, { locale })}
     >
       {ordered.map(device => {
         const isLastAdmin = device.admin && adminCount <= 1;
@@ -68,11 +61,15 @@ export function AccountDevicesSection({
             disabled={!canRename}
             onClick={() => onRequestRename(device)}
             size="sm"
-            title={canRename ? `Rename ${device.name}` : ADMIN_ONLY_TITLE}
+            title={
+              canRename
+                ? m.account_rename_name({ name: device.name }, { locale })
+                : m.account_only_a_device_trusted_for_admin_can_do({}, { locale })
+            }
             type="button"
             variant="outline"
           >
-            Rename
+            {m.account_rename({}, { locale })}
           </Button>
         );
 
@@ -99,21 +96,30 @@ export function AccountDevicesSection({
                 </ListingRow.Title>
                 {device.thisDevice ? (
                   <Pill size="xs" tone="neutral">
-                    This device
+                    {m.account_this_device({}, { locale })}
                   </Pill>
                 ) : null}
                 {device.thisDevice && device.admin ? (
                   <Pill size="xs" tone="info">
                     <ShieldCheck aria-hidden="true" className="size-3" />
-                    Trusted for admin
+                    {m.account_trusted_for_admin({}, { locale })}
                   </Pill>
                 ) : null}
               </ListingRow.Name>
 
               <ListingRow.Meta className="mt-1">
-                <span>{DEVICE_KIND_LABEL[device.kind]}</span>
+                <span>
+                  {device.kind === "desktop"
+                    ? m.account_desktop({}, { locale })
+                    : device.kind === "browser"
+                      ? m.account_browser({}, { locale })
+                      : "CLI"}
+                </span>
                 <ListingRow.MetaDot />
-                <span>Last seen {device.lastSeenLabel}</span>
+                <span>
+                  {m.account_last_seen({}, { locale })}
+                  {device.lastSeenLabel}
+                </span>
                 {device.keyFingerprint ? (
                   <>
                     <ListingRow.MetaDot />
@@ -139,10 +145,13 @@ export function AccountDevicesSection({
                       className="text-meta text-muted-foreground select-none"
                       htmlFor={`device-admin-${device.id}`}
                     >
-                      Trusted for admin
+                      {m.account_trusted_for_admin({}, { locale })}
                     </label>
                     <Switch
-                      aria-label={`Trusted for admin for ${device.name}`}
+                      aria-label={m.account_trusted_for_admin_for_name(
+                        { name: device.name },
+                        { locale }
+                      )}
                       checked={device.admin}
                       disabled={!canEditAdmin}
                       id={`device-admin-${device.id}`}
@@ -155,11 +164,15 @@ export function AccountDevicesSection({
                     disabled={!canRevoke}
                     onClick={() => onRequestRevoke(device)}
                     size="sm"
-                    title={canRevoke ? `Revoke ${device.name}` : ADMIN_ONLY_TITLE}
+                    title={
+                      canRevoke
+                        ? m.account_revoke_name({ name: device.name }, { locale })
+                        : m.account_only_a_device_trusted_for_admin_can_do({}, { locale })
+                    }
                     type="button"
                     variant="outline"
                   >
-                    Revoke
+                    {m.account_revoke({}, { locale })}
                   </Button>
                 </div>
               )}
@@ -198,6 +211,8 @@ export function AccountRevokeDeviceDialog({
   onClose,
   onConfirm,
 }: AccountRevokeDeviceDialogProps) {
+  const locale = useLocale();
+
   const showApprovalCheckbox = localRemoteEnabled && !requireDeviceApproval;
   const [enableApproval, setEnableApproval] = useState(showApprovalCheckbox);
 
@@ -206,9 +221,12 @@ export function AccountRevokeDeviceDialog({
   if (approvalFailure) {
     return (
       <ConfirmDialog
-        cancelLabel="Close"
-        confirmLabel="Try again"
-        description={`Device removed. Couldn't turn on approval: ${approvalFailure}`}
+        cancelLabel={m.account_close({}, { locale })}
+        confirmLabel={m.account_try_again({}, { locale })}
+        description={m.account_device_removed_couldnt_turn_on_approval_approval_failure(
+          { approval_failure: approvalFailure },
+          { locale }
+        )}
         icon={ShieldAlert}
         isPending={isPending}
         onConfirm={() => onRetryEnableApproval?.()}
@@ -216,7 +234,7 @@ export function AccountRevokeDeviceDialog({
           if (!open) onClose();
         }}
         open
-        title={`Revoked ${device.name}`}
+        title={m.account_revoked_name({ name: device.name }, { locale })}
         tone="warning"
       />
     );
@@ -238,19 +256,24 @@ export function AccountRevokeDeviceDialog({
             />
             <span className="flex flex-col gap-0.5">
               <span className="text-small-body font-medium text-fg">
-                Also require approval for new devices on this computer
+                {m.account_also_require_approval_for_new_devices_on_this({}, { locale })}
               </span>
               <span className="text-meta text-muted-foreground">
-                Without approval, this device could sign back in on its own.
+                {m.account_without_approval_this_device_could_sign_back_in({}, { locale })}
               </span>
-              <span className="text-meta text-subtle">Other computers keep their own setting.</span>
+              <span className="text-meta text-subtle">
+                {m.account_other_computers_keep_their_own_setting({}, { locale })}
+              </span>
             </span>
           </label>
         ) : undefined
       }
-      cancelLabel="Cancel"
-      confirmLabel="Revoke device"
-      description={`${device.name} loses access across your account. Every connected computer closes its streams within 2 seconds; offline computers apply the revoke when they reconnect.`}
+      cancelLabel={m.account_cancel({}, { locale })}
+      confirmLabel={m.account_revoke_device({}, { locale })}
+      description={m.account_name_loses_access_across_your_account_every_connected(
+        { name: device.name },
+        { locale }
+      )}
       footNote={
         device.keyFingerprint ? (
           <KeyFingerprint copyable={false} layout="inline" value={device.keyFingerprint} />
@@ -263,7 +286,7 @@ export function AccountRevokeDeviceDialog({
         if (!open) onClose();
       }}
       open
-      title={`Revoke ${device.name}?`}
+      title={m.account_revoke_name_9({ name: device.name }, { locale })}
       tone="destructive"
     />
   );

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { emptyForScope } from "@/systems/profiles";
 
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
@@ -87,6 +88,8 @@ export interface SessionListProjectFoldersHost {
 export function SessionListGroups(
   props: GroupRowProps & SessionListProjectFoldersHost & { rankPrefix?: readonly number[] }
 ) {
+  const locale = useLocale();
+
   const { view, testIdPrefix, rankPrefix = [] } = props;
   if (view.groupsError) {
     return (
@@ -118,7 +121,7 @@ export function SessionListGroups(
         emptyMessage={
           sessionListHasPriorityRows(view)
             ? null
-            : `${emptyForScope(sessionListShelfNoun(view.shelf), view.scopeLabel)}.`
+            : `${emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.`
         }
         testIdPrefix={testIdPrefix}
       />
@@ -128,7 +131,7 @@ export function SessionListGroups(
     if (sessionListHasPriorityRows(view)) return null;
     return (
       <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-        {emptyForScope(sessionListShelfNoun(view.shelf), view.scopeLabel)}.
+        {emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.
       </p>
     );
   }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Eraser } from "@compozy/ui/icons";
 
 import { Button, Spinner } from "@compozy/ui";
@@ -20,9 +22,11 @@ export function ArchivedCleanupFooter({
   onCleanUp: () => void;
   testIdPrefix?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <footer
-      aria-label="Archive"
+      aria-label={m.session_sidebar_archive({}, { locale })}
       className="flex shrink-0 items-center gap-2 border-t border-line px-2.5 py-1.5"
       data-testid={`${testIdPrefix}-footer`}
     >
@@ -37,22 +41,23 @@ export function ArchivedCleanupFooter({
           <>
             <Spinner className="size-3" />
             <span className="tabular-nums">
-              Deleting… {progress.done.toLocaleString()} of {progress.total.toLocaleString()}
+              {m.session_sidebar_deleting({}, { locale })} {progress.done.toLocaleString(locale)}{" "}
+              {m.session_sidebar_of({}, { locale })} {progress.total.toLocaleString(locale)}
             </span>
           </>
         ) : (
           <>
             <Eraser />
-            Clean up history…
+            {m.session_sidebar_clean_up_history_2({}, { locale })}
           </>
         )}
       </Button>
       {archivedCount !== undefined ? (
         <span className="ml-auto pr-1.5 text-micro text-subtle">
           <span className="text-muted-foreground tabular-nums">
-            {archivedCount.toLocaleString()}
+            {archivedCount.toLocaleString(locale)}
           </span>{" "}
-          archived
+          {m.session_sidebar_archived_2({}, { locale })}
         </span>
       ) : null}
     </footer>

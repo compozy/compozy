@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { useSessionTranscriptThreadState } from "../hooks/use-session-transcript-thread-messages";
@@ -9,16 +11,20 @@ import { SteerProvenanceContext } from "./steer-provenance-context-value";
 // nothing is patched into the runtime or the query cache.
 const indexByMessages = new WeakMap<object, SteerProvenanceIndex>();
 
-function indexFor(messages: readonly object[]): SteerProvenanceIndex {
+function indexFor(messages: readonly object[], locale: Locale): SteerProvenanceIndex {
   const cached = indexByMessages.get(messages);
   if (cached) return cached;
-  const index = deriveSteerProvenance(messages);
+  const index = deriveSteerProvenance(messages, locale);
   indexByMessages.set(messages, index);
   return index;
 }
 
 /** Binds steer markers to message identities over the thread's loaded messages (per thread, per session). */
 export function SteerProvenanceProvider({ children }: { children: ReactNode }) {
+  const locale = useLocale();
+
   const { messages } = useSessionTranscriptThreadState();
-  return <SteerProvenanceContext value={indexFor(messages)}>{children}</SteerProvenanceContext>;
+  return (
+    <SteerProvenanceContext value={indexFor(messages, locale)}>{children}</SteerProvenanceContext>
+  );
 }

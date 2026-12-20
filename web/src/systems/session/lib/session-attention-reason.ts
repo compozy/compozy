@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 // Why a session reads "Needs attention" (#760). The daemon raises the badge for
 // a stop it could not verify (`attention`), for a child whose turn ended without
 // delivering (`attention: "ended_early"`, #1065), or for supervision evidence it could
@@ -13,7 +15,7 @@ type AttentionSource = Pick<SessionPayload, "attention" | "state" | "supervision
   Partial<Pick<SessionPayload, "returned_from_later_at">>;
 
 /** A session the daemon brought back from Later on its return date (issue #1076). */
-export const BACK_FROM_LATER_REASON = "Back from Later";
+export const getBackFromLaterReason = m.session_status_back_from_later;
 
 export interface SessionAttentionReason {
   /** One short phrase for the row's secondary line. */
@@ -22,47 +24,71 @@ export interface SessionAttentionReason {
   detail: string;
 }
 
-const SIGNAL_NOUN: Record<SessionWorkSignalKind, string> = {
-  agent_progress: "agent progress",
-  tool_running: "running tool",
-  active_child: "subagent",
-  loop_run: "Loop run",
-  task_lease: "task lease",
-  scheduled_wait: "scheduled wait",
-  active_monitor: "monitor",
-  awaiting_reply: "awaited reply",
-  held_permission: "pending permission",
-  held_input: "held input",
-};
+const SIGNAL_NOUN = (locale: Locale): Record<SessionWorkSignalKind, string> => ({
+  get agent_progress() {
+    return m.session_status_agent_progress({}, { locale });
+  },
+  get tool_running() {
+    return m.session_status_running_tool({}, { locale });
+  },
+  get active_child() {
+    return m.session_status_subagent({}, { locale });
+  },
+  get loop_run() {
+    return m.session_status_loop_run({}, { locale });
+  },
+  get task_lease() {
+    return m.session_status_task_lease({}, { locale });
+  },
+  get scheduled_wait() {
+    return m.session_status_scheduled_wait({}, { locale });
+  },
+  get active_monitor() {
+    return m.session_status_monitor({}, { locale });
+  },
+  get awaiting_reply() {
+    return m.session_status_awaited_reply({}, { locale });
+  },
+  get held_permission() {
+    return m.session_status_pending_permission({}, { locale });
+  },
+  get held_input() {
+    return m.session_status_held_input({}, { locale });
+  },
+});
 
-const STOP_REASON = "Stop not confirmed";
+const getStopReason = m.session_status_stop_not_confirmed;
 
 /** The daemon's attention code for a child turn that ended without delivering. */
 export const ENDED_EARLY_ATTENTION = "ended_early";
 
-const ENDED_EARLY_REASON = "Stopped before delivering";
-const ENDED_EARLY_DETAIL =
-  "Stopped before delivering: no pull request, and nothing left running to resume it";
+const getEndedEarlyReason = m.session_status_stopped_before_delivering;
+const getEndedEarlyDetail = m.session_status_stopped_before_delivering_no_pull_request_and_nothing;
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function signalNoun(kind: string): string {
-  return SIGNAL_NOUN[kind as SessionWorkSignalKind] ?? kind.replaceAll("_", " ");
+function signalNoun(kind: string, locale: Locale): string {
+  return SIGNAL_NOUN(locale)[kind as SessionWorkSignalKind] ?? kind.replaceAll("_", " ");
 }
 
 type SourceState = NonNullable<SessionPayload["supervision"]>["sources"][number];
 
-function sourceSummary(source: SourceState): string {
-  const noun = signalNoun(source.kind);
-  if (source.state === "attention") return source.error?.trim() || `${capitalize(noun)} is blocked`;
-  if (source.state === "stale") return `${capitalize(noun)} went stale`;
-  return `Can't check ${noun}`;
+function sourceSummary(source: SourceState, locale: Locale): string {
+  const noun = signalNoun(source.kind, locale);
+  if (source.state === "attention")
+    return (
+      source.error?.trim() ||
+      m.session_status_value_is_blocked({ value: capitalize(noun) }, { locale })
+    );
+  if (source.state === "stale")
+    return m.session_status_value_went_stale({ value: capitalize(noun) }, { locale });
+  return m.session_status_cant_check_noun({ noun }, { locale });
 }
 
-function sourceDetail(source: SourceState): string {
-  const summary = sourceSummary(source);
+function sourceDetail(source: SourceState, locale: Locale): string {
+  const summary = sourceSummary(source, locale);
   const error = source.error?.trim();
   return source.state !== "attention" && error ? `${summary}: ${error}` : summary;
 }
@@ -76,33 +102,37 @@ const SOURCE_RANK: Record<string, number> = { attention: 0, stale: 1, unknown: 2
  */
 export function sessionAttentionReason(
   session: AttentionSource,
-  badge: string
+  badge: string,
+  locale: Locale = getLocale()
 ): SessionAttentionReason | null {
   if (session.returned_from_later_at) {
     if (badge === "needs-attention" && session.attention === ENDED_EARLY_ATTENTION) {
       return {
-        summary: `${BACK_FROM_LATER_REASON} (+1)`,
-        detail: `${BACK_FROM_LATER_REASON}\n${ENDED_EARLY_DETAIL}`,
+        summary: `${getBackFromLaterReason({}, { locale })} (+1)`,
+        detail: `${getBackFromLaterReason({}, { locale })}\n${getEndedEarlyDetail({}, { locale })}`,
       };
     }
-    return { summary: BACK_FROM_LATER_REASON, detail: BACK_FROM_LATER_REASON };
+    return {
+      summary: getBackFromLaterReason({}, { locale }),
+      detail: getBackFromLaterReason({}, { locale }),
+    };
   }
   if (badge !== "needs-attention") return null;
   const lines: string[] = [];
   const summaries: string[] = [];
   if (sessionStopAttention(session)) {
-    lines.push(STOP_REASON);
-    summaries.push(STOP_REASON);
+    lines.push(getStopReason({}, { locale }));
+    summaries.push(getStopReason({}, { locale }));
   } else if (session.attention === ENDED_EARLY_ATTENTION) {
-    lines.push(ENDED_EARLY_DETAIL);
-    summaries.push(ENDED_EARLY_REASON);
+    lines.push(getEndedEarlyDetail({}, { locale }));
+    summaries.push(getEndedEarlyReason({}, { locale }));
   }
   const sources = (session.supervision?.sources ?? [])
     .filter(source => source.state in SOURCE_RANK)
     .sort((a, b) => SOURCE_RANK[a.state]! - SOURCE_RANK[b.state]!);
   for (const source of sources) {
-    lines.push(sourceDetail(source));
-    summaries.push(sourceSummary(source));
+    lines.push(sourceDetail(source, locale));
+    summaries.push(sourceSummary(source, locale));
   }
   if (summaries.length === 0) return null;
   const more = summaries.length - 1;

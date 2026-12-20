@@ -1,0 +1,4 @@
+{
+    "title": "Meta",
+    "pages": ["index", "clear", "pause", "replace", "resume", "set", "status", "stop"]
+}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_landing_examples";
+import type { Locale } from "@compozy/i18n";
 /** Running work: Loops, automations, and the extension ecosystem. */
 import { cn } from "@compozy/ui";
 import {
@@ -32,20 +34,20 @@ import {
   type Icon,
 } from "@/components/site/primitives";
 
-const LOOP_NOTES: ReadonlyArray<{ icon: Icon; text: string }> = [
-  { icon: Bounded, text: "Bounded by design: every Loop carries an iteration cap." },
+const loopNotes = (locale: Locale): ReadonlyArray<{ icon: Icon; text: string }> => [
+  { icon: Bounded, text: m.site_landing_examples_bounded({}, { locale }) },
   {
     icon: Hand,
-    text: "A human gate parks the run until someone approves, requests changes, or rejects.",
+    text: m.site_landing_examples_approval({}, { locale }),
   },
   {
     icon: Repeat,
-    text: "Seven named endings: done, no-op, blocked, failed, exhausted, stalled, canceled.",
+    text: m.site_landing_examples_endings({}, { locale }),
   },
-  { icon: TerminalIcon, text: "The same run from the web, the CLI, and HTTP." },
+  { icon: TerminalIcon, text: m.site_landing_examples_surfaces({}, { locale }) },
 ];
 
-export function Loops() {
+export function Loops({ locale = "en" }: { locale?: Locale }) {
   return (
     <section
       id="loops"
@@ -61,24 +63,21 @@ export function Loops() {
             <LandingEyebrow icon={Repeat}>Loops</LandingEyebrow>
           </Reveal>
           <H2 size="lg">
-            <ScrollWords text="Loops stop when the goal is verified." />
+            <ScrollWords text={m.site_landing_examples_loops({}, { locale })} />
           </H2>
           <Reveal>
-            <Lead>
-              A Loop is a named contract: a goal, a way to verify it, and a stop. The daemon runs it
-              unattended and always ends it honestly.
-            </Lead>
+            <Lead>{m.site_landing_examples_contract({}, { locale })}</Lead>
           </Reveal>
         </div>
         <Reveal className="mt-16 md:mt-24">
           <Shot
             src={ASSET.loopEditor}
-            alt="The Loop editor: a graph of source, action and control nodes that branches on a route"
+            alt={m.site_landing_examples_editor({}, { locale })}
             aspect="aspect-[2/1]"
           />
         </Reveal>
         <ul className="m-0 mt-10 grid list-none gap-8 p-0 md:grid-cols-2 lg:grid-cols-4">
-          {LOOP_NOTES.map(note => (
+          {loopNotes(locale).map(note => (
             <Reveal key={note.text}>
               <li>
                 <note.icon className="size-5 text-brand-strong" aria-hidden />
@@ -88,17 +87,15 @@ export function Loops() {
           ))}
         </ul>
         <div className="mt-10 flex flex-wrap items-center justify-between gap-5">
-          <Small>
-            No Loops ship by default. Write one, fork one, or install an extension that ships one.
-          </Small>
-          <TextLink href={HREF.loops}>Read the Loops guide</TextLink>
+          <Small>{m.site_landing_examples_none({}, { locale })}</Small>
+          <TextLink href={HREF.loops}>{m.site_landing_examples_guide({}, { locale })}</TextLink>
         </div>
       </div>
     </section>
   );
 }
 
-export function Automations() {
+export function Automations({ locale = "en" }: { locale?: Locale }) {
   return (
     <section
       id="automations"
@@ -106,20 +103,21 @@ export function Automations() {
     >
       <div className={cn(CONTAINER, "relative text-center")}>
         <Reveal>
-          <LandingEyebrow icon={Clock}>Automations</LandingEyebrow>
+          <LandingEyebrow icon={Clock}>
+            {m.site_landing_examples_automations({}, { locale })}
+          </LandingEyebrow>
         </Reveal>
         <H2 size="lg" className="mx-auto max-w-[1000px]">
-          <ScrollWords text="Put agent work on a schedule or an event." />
+          <ScrollWords text={m.site_landing_examples_triggers({}, { locale })} />
         </H2>
         <Reveal>
           <Lead className="mx-auto max-w-[780px]">
-            Schedules, runtime triggers, and signed webhooks live in one place. Every run is
-            recorded, and finished runs leave your session list on their own.
+            {m.site_landing_examples_triggers_body({}, { locale })}
           </Lead>
           <p className="m-0 mt-8 font-mono text-[16px] text-brand-strong md:text-[19px]">
-            <Typed text="A briefing waiting for you every weekday at 08:30." />
+            <Typed text={m.site_landing_examples_brief({}, { locale })} />
           </p>
-          <Muted className="mt-3">Manage the same job from the web, the CLI, or HTTP.</Muted>
+          <Muted className="mt-3">{m.site_landing_examples_manage({}, { locale })}</Muted>
         </Reveal>
       </div>
       <div className="relative mt-14 pb-24 md:mt-20 md:pb-40">
@@ -130,7 +128,7 @@ export function Automations() {
         <Reveal className={cn(CONTAINER, "relative")}>
           <Shot
             src={ASSET.automations}
-            alt="A scheduled automation: when it starts, what it asks the agent, and its recorded runs"
+            alt={m.site_landing_examples_automation_alt({}, { locale })}
           />
         </Reveal>
       </div>
@@ -183,7 +181,7 @@ function CatalogRow({ items, reverse }: { items: typeof CATALOG_A; reverse?: boo
   );
 }
 
-export function Extensibility() {
+export function Extensibility({ locale = "en" }: { locale?: Locale }) {
   return (
     <section
       id="extensibility"
@@ -196,20 +194,19 @@ export function Extensibility() {
       <div className={cn(CONTAINER, "relative")}>
         <div className="max-w-[820px]">
           <Reveal>
-            <LandingEyebrow icon={Package}>Built to be built on</LandingEyebrow>
+            <LandingEyebrow icon={Package}>
+              {m.site_landing_examples_extensible({}, { locale })}
+            </LandingEyebrow>
           </Reveal>
           <H2 size="lg">
-            <ScrollWords text="One install. The daemon already has a place for it." />
+            <ScrollWords text={m.site_landing_examples_place({}, { locale })} />
           </H2>
           <Reveal>
             <Lead className="max-w-[740px]">
-              Extensions, plugins, and MCP servers share one Marketplace, by category, with one-step
-              Add. An extension brings skills, agents, tools, hooks, and check-in sources into the
-              same registries your agents already use.
+              {m.site_landing_examples_extensions_body({}, { locale })}
             </Lead>
             <p className="m-0 mt-6 font-mono text-[14px] text-fg/70">
-              Write one in Go or TypeScript, with React for views: init, build, validate, dev,
-              publish.
+              {m.site_landing_examples_write({}, { locale })}
             </p>
           </Reveal>
         </div>
@@ -217,20 +214,27 @@ export function Extensibility() {
       <div className="relative mt-14 md:mt-20">
         <div className={CONTAINER}>
           <Reveal>
-            <Shot src={ASSET.marketplace} alt="The Marketplace by category, with one-step Add" />
+            <Shot
+              src={ASSET.marketplace}
+              alt={m.site_landing_examples_market_alt({}, { locale })}
+            />
           </Reveal>
         </div>
         <div className="relative z-10 mt-12 space-y-3">
           <p className={cn(CONTAINER, "my-0 mb-2 font-mono text-[13px] text-fg/70")}>
-            From the catalog
+            {m.site_landing_examples_catalog({}, { locale })}
           </p>
           <CatalogRow items={CATALOG_A} />
           <CatalogRow items={CATALOG_B} reverse />
         </div>
       </div>
       <div className={cn(CONTAINER, "mt-14 flex flex-wrap gap-3")}>
-        <PrimaryCta href={HREF.marketplace}>Browse the marketplace</PrimaryCta>
-        <SecondaryCta href={HREF.buildExtension}>Build an extension</SecondaryCta>
+        <PrimaryCta href={HREF.marketplace}>
+          {m.site_landing_examples_browse({}, { locale })}
+        </PrimaryCta>
+        <SecondaryCta href={HREF.buildExtension}>
+          {m.site_landing_examples_create({}, { locale })}
+        </SecondaryCta>
       </div>
     </section>
   );

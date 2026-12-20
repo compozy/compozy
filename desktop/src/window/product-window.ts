@@ -1,3 +1,7 @@
+import { getLocale } from "@compozy/i18n";
+import * as bootMessages from "@compozy/i18n/messages/desktop_boot";
+import { DesktopBootError } from "../boot/desktop-failure";
+import * as m from "@compozy/i18n/messages/desktop_menu";
 import { BrowserWindow, clipboard, dialog, Menu } from "electron";
 
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
@@ -34,8 +38,8 @@ async function showCrashLoopDialog(window: BrowserWindow): Promise<void> {
   await dialog.showMessageBox(window, {
     type: "error",
     title: "CompozyOS",
-    message: "CompozyOS keeps closing unexpectedly.",
-    detail: "Quit and reopen the app. Your sessions remain in the runtime.",
+    message: m.desktop_menu_crash({}, { locale: getLocale() }),
+    detail: m.desktop_menu_crash_detail({}, { locale: getLocale() }),
   });
 }
 
@@ -147,7 +151,7 @@ export class ProductWindow {
     const deadline = setTimeout(() => {
       if (!window.isDestroyed() && !window.isVisible()) {
         window.destroy();
-        void this.#onLoadFailure(new Error("The product window did not load before its deadline."));
+        void this.#onLoadFailure(new DesktopBootError(bootMessages.desktop_boot_window_timeout));
       }
     }, REVEAL_DEADLINE_MS);
     deadline.unref();

@@ -1,0 +1,68 @@
+---
+title: "Hooks de Loops"
+description: "Famílias de hooks loop.* e loop.execution.* com eventos do ciclo de vida, veto a reivindicações e payloads."
+---
+
+O runtime dispara a família de [hooks](/docs/hooks) `loop.*` no ponto da chamada. Como nos demais eventos de hooks, o despacho é tipado e dispensa um barramento de eventos. Dois dos sete eventos **aceitam o modo síncrono** e podem bloquear a execução. Os demais permitem apenas observação. Se um hook falhar, o coordenador emitirá um aviso e continuará. Só uma recusa explícita em um evento que aceite o modo síncrono interrompe o Loop.
+
+## Os sete eventos
+
+| Evento                 | Quando dispara                                                        | Aceita modo síncrono | Efeito da recusa                 |
+| ---------------------- | --------------------------------------------------------------------- | -------------------- | -------------------------------- |
+| `loop.started`         | Uma execução é criada e iniciada                                      | Não                  | —                                |
+| `loop.generation.pre`  | Antes de o coordenador planejar uma geração                           | **Sim**              | Encerra a execução com `failed`  |
+| `loop.generation.post` | Depois da geração de um plano                                         | Não                  | —                                |
+| `loop.gate.pre`        | Antes da confirmação de uma decisão de verificação ou de encerramento | **Sim**              | Encerra a execução com `blocked` |
+| `loop.gate.post`       | Após a decisão de uma etapa de verificação                            | Não                  | —                                |
+| `loop.node.terminal`   | A execução de um nó de Loop atinge um estado final                    | Não                  | —                                |
+| `loop.terminal`        | Uma execução chega a um resultado final                               | Não                  | —                                |
+
+O runtime também usa `loop.node.terminal` como sinal de progresso. O evento atualiza `last_progress_at` e reativa o coordenador. Em `loop.terminal`, o daemon promove uma execução irmã que está na fila e reativa o Loop pai que aguarda um Loop filho.
+
+## Eventos de execução de Loops (`loop.execution.*`)
+
+O armazenamento responsável ou o daemon dispara os hooks do ciclo de vida da execução no ponto da chamada, após a confirmação da transação. A exceção é `loop.execution.pre_claim`, que ocorre antes da transação de reivindicação e pode vetá-la ou restringi-la.
+
+| Evento                           | Quando dispara                                                                                  | Aceita modo síncrono | Patch de controle                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------- |
+| `loop.execution.enqueued`        | O sistema confirma a reserva de uma execução de Loop                                            | **Sim**              | Apenas observação                                   |
+| `loop.execution.pre_claim`       | Antes da confirmação da transação de reivindicação de uma execução de Loop                      | **Sim**              | Recusa, `add_required_capabilities`, `priority_min` |
+| `loop.execution.claimed`         | O sistema confirma a reivindicação de uma execução de Loop                                      | **Sim**              | Apenas observação                                   |
+| `loop.execution.lease_extended`  | Um sinal de atividade do daemon renova uma concessão de execução                                | **Sim**              | Apenas observação                                   |
+| `loop.execution.lease_expired`   | Uma concessão de execução ativa expira                                                          | **Sim**              | Apenas observação                                   |
+| `loop.execution.lease_recovered` | A recuperação recoloca a execução na fila ou esgota as tentativas após a expiração da concessão | **Sim**              | Apenas observação                                   |
+| `loop.execution.released`        | O sistema libera uma concessão de execução                                                      | **Sim**              | Apenas observação                                   |
+| `loop.execution.completed`       | Uma execução de Loop termina com sucesso                                                        | **Sim**              | Apenas observação                                   |
+| `loop.execution.failed`          | Uma execução de Loop falha                                                                      | **Sim**              | Apenas observação                                   |
+
+Os payloads de `loop.execution.*` incluem `profile_id`, `workspace_id`, `execution_id`, `loop_run_id`, `loop_name`, `node_id`, `kind`, `attempt`, `session_id`, `agent_name` e metadados de autor e origem. Os payloads de hooks nunca incluem tokens brutos de reivindicação. Uma recusa de `loop.execution.pre_claim` mantém a execução na fila até a próxima ativação por inclusão na fila, reinserção do nó ou recuperação na inicialização.
+
+## Efeito de uma recusa
+
+Apenas os dois eventos `*.pre` podem bloquear a execução. Cada um leva a um resultado final diferente.
+
+- Uma recusa de **`loop.generation.pre`** encerra a execução com `failed`. O motivo inclui `hook_denied` e a justificativa da recusa. Use esse veto para impedir o planejamento de uma geração quando faltar um pré-requisito de política ou orçamento.
+- Uma recusa de **`loop.gate.pre`** encerra a execução com `blocked`. Use esse veto para impedir uma decisão de verificação ou encerramento por causa de uma dependência externa que o daemon não consegue detectar.
+
+Eventos de observação só aceitam patches de anotação e não podem alterar o resultado.
+
+## Payload
+
+Todo payload de `loop.*` contém a base padrão do evento e um **contexto do Loop** com os campos a seguir.
+
+`execution_id`, `profile_id`, `loop_run_id`, `parent_loop_run_id`, `workspace_id`, `loop_name`, `generation`, `run_kind`, `node_id`, `agent_name`, `session_id`, `actor_kind`, `actor_id`, `origin_kind` e `origin_ref`.
+
+Cada evento acrescenta seus próprios campos.
+
+- `loop.started` / `loop.terminal` — `status`, `cause`, `reason_code`, `details`.
+- `loop.generation.pre` / `loop.generation.post` — `status`, `reason_code`, `details` e, no evento `pre`, `denied` e `deny_reason`.
+- `loop.gate.pre` / `loop.gate.post` — `gate_id`, `decision`, `status`, `reason_code`, `details` e, no evento `pre`, `denied` e `deny_reason`.
+- `loop.node.terminal` — `execution_id`, `run_status`, `error`, `details`.
+
+<OperatorNote label="A execução continua em caso de erro">
+  Um erro de hook nunca faz um Loop falhar. O coordenador registra o erro e continua. Apenas um
+  resultado explícito `denied` de `loop.generation.pre` ou `loop.gate.pre` interrompe a execução.
+  Planeje com cuidado os hooks de bloqueio. Só esses dois podem mudar o resultado.
+</OperatorNote>
+
+Gerencie os hooks `loop.*` com as ferramentas `compozy__hooks_*` e a CLI `compozy hooks`, como em qualquer outra família de eventos. Consulte [Hooks](/docs/hooks) para conhecer o modelo de despacho e as interfaces de criação.

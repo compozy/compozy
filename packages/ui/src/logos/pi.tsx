@@ -1,6 +1,11 @@
+"use client";
+
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import type { SVGProps } from "react";
 
 export function PiLogo({ className, ...props }: SVGProps<SVGSVGElement>) {
+  const locale = useLocale();
   return (
     <svg
       {...props}
@@ -8,7 +13,7 @@ export function PiLogo({ className, ...props }: SVGProps<SVGSVGElement>) {
       xmlns="http://www.w3.org/2000/svg"
       className={className || "size-8"}
     >
-      <title>Pi Logo</title>
+      <title>{m.ui_pi_logo({}, { locale })}</title>
       <rect width="24" height="24" rx="6" fill="#1A1A1A" />
       <path
         fill="#F5C54A"

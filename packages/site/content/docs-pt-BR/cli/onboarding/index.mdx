@@ -1,0 +1,42 @@
+---
+title: "compozy onboarding"
+description: "Inspecionar e gerenciar o estado da configuração inicial"
+---
+
+## compozy onboarding
+
+Inspecionar e gerenciar o estado da configuração inicial
+
+### Opções
+
+```
+  -h, --help   ajuda para onboarding
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                      | Descrição                                                                         |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| [compozy onboarding complete](/docs/cli/onboarding/complete) | Marcar a configuração inicial como concluída                                      |
+| [compozy onboarding reset](/docs/cli/onboarding/reset)       | Remover a marca de conclusão para executar novamente o assistente de configuração |
+| [compozy onboarding status](/docs/cli/onboarding/status)     | Mostrar se a configuração inicial foi concluída                                   |

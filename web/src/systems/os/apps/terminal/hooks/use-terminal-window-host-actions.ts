@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 
 import { createTerminalQuoteHostActions, useSessionCreateActions } from "@/systems/session";
@@ -40,6 +42,7 @@ export interface TerminalWindowHostActionInput {
 export function useTerminalWindowHostActions(
   input: TerminalWindowHostActionInput
 ): TerminalWindowActions {
+  const locale = useLocale();
   const sessionCreate = useSessionCreateActions();
   const newTab = useTerminalWindowNewTab(input.newTab);
   const quote = createTerminalQuoteHostActions({
@@ -70,7 +73,9 @@ export function useTerminalWindowHostActions(
     onRejectInputRequest: input.reject,
     onSendSelection: quote.onSendSelection,
     onCopySelection: (terminalId, selection) => {
-      void copySourcedTerminalQuote(terminalId, selection).catch(() => toast.error("Copy failed"));
+      void copySourcedTerminalQuote(terminalId, selection).catch(() =>
+        toast.error(m.shell_apps_copy_failed({}, { locale }))
+      );
     },
     onChooseSession: quote.onChooseSession,
     onStartSession: quote.onStartSession,

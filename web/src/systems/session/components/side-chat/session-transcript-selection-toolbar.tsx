@@ -1,3 +1,5 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import { useLocale } from "@compozy/i18n/react";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -5,7 +7,7 @@ import { Button } from "@compozy/ui";
 import { MessagesSquare } from "@compozy/ui/icons";
 
 import { useTranscriptSelection } from "../../hooks/use-transcript-selection";
-import { SIDE_CHAT_COPY, sideChatQuote } from "../../lib/session-side";
+import { sideChatQuote } from "../../lib/session-side";
 
 /** The toolbar's height plus its gap above the selection. */
 const OFFSET_PX = 40;
@@ -30,6 +32,8 @@ export function SessionTranscriptSelectionToolbar({
   /** Receives the quote, already formatted and truncated. */
   onAsk: (quote: string) => void;
 }) {
+  const locale = useLocale();
+
   const selection = useTranscriptSelection(hostRef, enabled);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [maxLeft, setMaxLeft] = useState(Number.POSITIVE_INFINITY);
@@ -46,7 +50,7 @@ export function SessionTranscriptSelectionToolbar({
   const left = Math.max(EDGE_PX, Math.min(rect.left, maxLeft));
   return createPortal(
     <div
-      aria-label={SIDE_CHAT_COPY.askInSideChat}
+      aria-label={sideMessages.composer_states_side_ask_in_side_chat({}, { locale })}
       className="fixed z-50 inline-flex items-center gap-1 rounded-md border border-line bg-popover px-1.5 py-1 shadow-pop"
       data-testid="main-selection-ask-toolbar"
       ref={toolbarRef}
@@ -66,7 +70,7 @@ export function SessionTranscriptSelectionToolbar({
         variant="quiet"
       >
         <MessagesSquare aria-hidden="true" data-icon="inline-start" />
-        {SIDE_CHAT_COPY.askInSideChat}
+        {sideMessages.composer_states_side_ask_in_side_chat({}, { locale })}
       </Button>
     </div>,
     document.body

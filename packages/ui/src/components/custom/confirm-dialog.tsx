@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
 
@@ -182,14 +184,21 @@ function ConfirmDialogTypingField({
   inputRef: React.Ref<HTMLInputElement>;
   confirmInputProps: ConfirmDialogProps["confirmInputProps"];
 }) {
+  const locale = useLocale();
+  // Keep the exact confirmation text in its own span, at the position the translation specifies.
+  const [before, after] = m
+    .ui_controls_confirmation_instruction({ value: "\uFFFC" }, { locale })
+    .split("\uFFFC");
   const inputId = confirmInputProps?.id ?? "confirm-dialog-typing";
   return (
     <div className="px-5 py-4">
       <Field>
         <FieldContent>
-          <FieldLabel htmlFor={inputId}>Type to confirm</FieldLabel>
+          <FieldLabel htmlFor={inputId}>{m.ui_controls_type_to_confirm({}, { locale })}</FieldLabel>
           <FieldDescription>
-            Enter <span className="font-mono">{confirmTyping}</span> to enable this action.
+            {before}
+            <span className="font-mono">{confirmTyping}</span>
+            {after}
           </FieldDescription>
         </FieldContent>
         <Input

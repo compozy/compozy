@@ -1,0 +1,71 @@
+---
+title: Computadores remotos
+description: Execute coding agents nos seus notebooks, desktops, servidores Linux e celular a partir de um único app do CompozyOS.
+icon: Monitor
+---
+
+Com Computadores remotos, você controla os agentes de todas as suas máquinas em um único app do CompozyOS. Adicione um servidor Linux ou um desktop via SSH. Use **Executar em** para escolher o computador de uma nova sessão. Para transferir uma sessão em andamento, use [Continuar em outro computador](/docs/sessions#continue-on-another-computer).
+
+Por padrão, a lista mostra uma seção por computador. O Kanban mostra uma faixa por computador. Você pode reunir os computadores em uma só visualização ou escolher um por janela. Para conectar pelo navegador do celular, use uma rota hospedada do plano Pro.
+
+Sessões, prompts, arquivos e transcrições ficam no computador que executa o agente. O Compozy Cloud coordena apenas o login, os recursos do plano e a negociação das conexões entre os dispositivos.
+
+## Planos
+
+| Plano        | O que inclui                                                                                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Gratuito** | Todos os recursos locais, projetos e sessões ilimitados nos seus computadores e **1 computador remoto** via LAN ou SSH.                                           |
+| **Pro**      | Computadores remotos ilimitados, **rotas hospedadas** a partir de qualquer rede (até 10 simultâneas), acesso pelo celular e pelo navegador e webhooks hospedados. |
+
+Consulte [Preços](/pricing) para ver os valores mensais e anuais. Para pagamentos, mudanças de plano e reembolsos, consulte [Gerencie o Compozy Pro](/docs/account/billing).
+
+## Guias desta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/computers/ssh-setup"
+    label="SSH"
+    title="Adicione um computador via SSH"
+    description="No controlador, instale e verifique o CompozyOS, inicie o serviço em segundo plano e vincule uma máquina Linux ou macOS."
+    meta="Comece aqui"
+  />
+  <RouteRow
+    href="/docs/computers/controller"
+    label="Controlador"
+    title="Use um computador vinculado"
+    description="Adicione computadores da conta, confira a prioridade das rotas (LAN, SSH e hospedada), ative o balanceamento automático e escolha computadores pela CLI ou por ferramentas."
+    meta="Executar em e Automático"
+  />
+  <RouteRow
+    href="/docs/computers/remote-host"
+    label="Host"
+    title="Acesso remoto a este computador"
+    description="Vincule um computador diretamente e ative uma rota hospedada do Pro para acesso pelo celular e navegador. Confira a entrada de webhooks e gerencie aprovações e permissões dos dispositivos."
+    meta="Rota hospedada e celular"
+  />
+  <RouteRow
+    href="/docs/computers/account"
+    label="Conta"
+    title="Entre no CompozyOS"
+    description="Entre pela CLI, consulte sua conta e a confiança dos dispositivos e use os endpoints locais da conta."
+    meta="CLI e API"
+  />
+  <RouteRow
+    href="/docs/computers/cloud-service"
+    label="Nuvem"
+    title="Serviço Compozy Cloud"
+    description="Veja como o Compozy Cloud emite autorizações, mantém snapshots de segurança, opera túneis hospedados e processa cobranças pela Stripe."
+    meta="Referência"
+  />
+</RouteList>
+
+## Outros guias da conta
+
+- [Por que o CompozyOS pede que você entre](/docs/account/sign-in) explica o que o Compozy Cloud armazena e o que permanece nos computadores. Também aborda o uso offline após o primeiro login e a exclusão da conta.
+- [Tokens da conta para CI e ambientes sem interface gráfica](/docs/account/tokens) mostra como liberar o uso do daemon local nesses ambientes com `COMPOZY_ACCOUNT_TOKEN`.
+- [Gerencie o Compozy Pro](/docs/account/billing) explica o pagamento pelo navegador, a troca entre cobranças mensais e anuais e a política de reembolso de 14 dias.
+- [Segurança e privacidade da conta](/docs/account/security) aborda os avisos de acessos recentes, as preferências de novidades do produto e a exclusão da conta.
+
+## Licenças do código-fonte
+
+O daemon, a CLI, o app para desktop, a interface web e os pacotes de protocolo compartilhados do CompozyOS têm código aberto sob a **licença MIT**. O código-fonte do serviço Compozy Cloud (`cmd/compozy-cloud/`, `internal/cloud/` e `infra/cloud-edge/`) está disponível sob a **Functional Source License 1.1 com licença futura MIT (`FSL-1.1-MIT`)**.

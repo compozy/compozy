@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** S2: pick an installed kind or a script, fill its settings, and write it into the file. */
 import { Plus, X } from "@compozy/ui/icons";
 import { useId, useState, type ReactNode } from "react";
@@ -43,6 +45,7 @@ import {
   type SourceParamField,
 } from "../../lib/agent-check-in-source-draft";
 import { checkInSourceTitle, type CheckInSource } from "../../lib/agent-check-in-sources";
+import { checkInSourceField } from "../../lib/check-in-extension-labels";
 import type { AgentHeartbeatSourceCatalog } from "../../types";
 import { TokenListField } from "../token-list-field";
 
@@ -64,6 +67,8 @@ function ParamField({
   error?: string;
   onChange: (value: SourceDraft["params"][string]) => void;
 }) {
+  const locale = useLocale();
+
   const id = useId();
   const value = draft.params[field.key];
   if (field.type === "list") {
@@ -73,7 +78,7 @@ function ParamField({
         error={error}
         label={field.label}
         onChange={onChange}
-        placeholder="Type and press Enter"
+        placeholder={m.agent_editors_type_and_press_enter({}, { locale })}
         testId={`source-param-${field.key}`}
         values={Array.isArray(value) ? value : []}
       />
@@ -117,28 +122,35 @@ function ValuesEditor({
   error?: string;
   onChange: (pairs: SourceDraft["pairs"]) => void;
 }) {
+  const locale = useLocale();
+
   const set = (index: number, patch: Partial<SourceDraft["pairs"][number]>) =>
     onChange(draft.pairs.map((pair, at) => (at === index ? { ...pair, ...patch } : pair)));
   return (
     <Field data-invalid={Boolean(error) || undefined}>
-      <FieldLabel>Values it gets</FieldLabel>
-      <FieldDescription>The script reads these as text, by name.</FieldDescription>
+      <FieldLabel>{m.agent_editors_values_it_gets({}, { locale })}</FieldLabel>
+      <FieldDescription>
+        {m.agent_editors_the_script_reads_these_as_text_by_name({}, { locale })}
+      </FieldDescription>
       {draft.pairs.map((pair, index) => (
         <div className="flex items-center gap-2" key={pair.uid}>
           <Input
-            aria-label={`Name ${index + 1}`}
+            aria-label={m.agent_editors_name_value({ value: String(index + 1) }, { locale })}
             onChange={event => set(index, { key: event.target.value })}
             placeholder="env"
             value={pair.key}
           />
           <Input
-            aria-label={`Value ${index + 1}`}
+            aria-label={m.agent_editors_value_value({ value: String(index + 1) }, { locale })}
             onChange={event => set(index, { value: event.target.value })}
             placeholder="production"
             value={pair.value}
           />
           <Button
-            aria-label={`Remove value ${index + 1}`}
+            aria-label={m.agent_editors_remove_value_value(
+              { value: String(index + 1) },
+              { locale }
+            )}
             onClick={() => onChange(draft.pairs.filter((_, at) => at !== index))}
             size="icon-sm"
             type="button"
@@ -156,7 +168,7 @@ function ValuesEditor({
           variant="quiet"
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
-          Add a value
+          {m.agent_editors_add_a_value({}, { locale })}
         </Button>
       </div>
       <FieldError>{error}</FieldError>
@@ -177,20 +189,22 @@ function RefSelect({
   locked: boolean;
   onPick: (ref: string) => void;
 }) {
+  const locale = useLocale();
+
   const { kinds, scripts } = sourceChoices(catalog);
   return (
     <Field data-invalid={Boolean(error) || undefined}>
-      <FieldLabel>Reads</FieldLabel>
+      <FieldLabel>{m.agent_editors_reads({}, { locale })}</FieldLabel>
       <Select disabled={locked} onValueChange={value => onPick(String(value))} value={draft.ref}>
-        <SelectTrigger aria-label="Reads" className="w-full">
-          <SelectValue placeholder="Pick what it reads">
+        <SelectTrigger aria-label={m.agent_editors_reads({}, { locale })} className="w-full">
+          <SelectValue placeholder={m.agent_editors_pick_what_it_reads({}, { locale })}>
             {draft.ref ? refLabel(draft.ref, catalog) : null}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {kinds.length > 0 ? (
             <SelectGroup>
-              <SelectLabel>From extensions</SelectLabel>
+              <SelectLabel>{m.agent_editors_from_extensions({}, { locale })}</SelectLabel>
               {kinds.map(kind => (
                 <SelectItem key={kind.kind} value={`kind:${kind.kind}`}>
                   {kind.title}
@@ -200,7 +214,7 @@ function RefSelect({
           ) : null}
           {scripts.length > 0 ? (
             <SelectGroup>
-              <SelectLabel>Scripts</SelectLabel>
+              <SelectLabel>{m.agent_editors_scripts({}, { locale })}</SelectLabel>
               {scripts.map(script => (
                 <SelectItem key={script.name} value={`script:${script.name}`}>
                   {script.name}
@@ -212,7 +226,7 @@ function RefSelect({
       </Select>
       {catalog.scripts_enabled ? null : (
         <FieldDescription>
-          Scripts are turned off in your settings, so none are listed.
+          {m.agent_editors_scripts_are_turned_off_in_your_settings_so({}, { locale })}
         </FieldDescription>
       )}
       <FieldError>{error}</FieldError>
@@ -235,6 +249,8 @@ function DraftFields({
   others: readonly string[];
   setDraft: (draft: SourceDraft) => void;
 }) {
+  const locale = useLocale();
+
   const nameId = useId();
   const kind = kindOf(catalog, draft.ref);
   const fields = sourceParamFields(kind?.params_schema);
@@ -255,8 +271,10 @@ function DraftFields({
         <p className="text-small-body text-muted-foreground">{kind.description}</p>
       ) : null}
       <Field data-invalid={Boolean(errors.id) || undefined}>
-        <FieldLabel htmlFor={nameId}>Name</FieldLabel>
-        <FieldDescription>How the file names this source, like new-issues.</FieldDescription>
+        <FieldLabel htmlFor={nameId}>{m.agent_editors_name({}, { locale })}</FieldLabel>
+        <FieldDescription>
+          {m.agent_editors_how_the_file_names_this_source_like_new({}, { locale })}
+        </FieldDescription>
         <Input
           aria-invalid={Boolean(errors.id) || undefined}
           id={nameId}
@@ -269,7 +287,7 @@ function DraftFields({
         <ParamField
           draft={draft}
           error={errors[`param:${field.key}`]}
-          field={field}
+          field={checkInSourceField(kind, field, locale)}
           key={field.key}
           onChange={value =>
             setDraft({ ...draft, params: { ...draft.params, [field.key]: value } })
@@ -285,7 +303,7 @@ function DraftFields({
       ) : null}
       {Object.keys(draft.kept).length > 0 ? (
         <p className="text-small-body text-muted-foreground">
-          Some of its settings can only be changed in the file. They stay as they are.
+          {m.agent_editors_some_of_its_settings_can_only_be_changed({}, { locale })}
         </p>
       ) : null}
       {errors.with ? (
@@ -309,12 +327,14 @@ function CatalogBody({
   editing: boolean;
   children: (catalog: Catalog) => ReactNode;
 }) {
+  const locale = useLocale();
+
   if (actions.catalogState === "error") {
     return (
       <div className="flex items-center justify-between gap-3 text-small-body">
-        <span>Couldn't load what it can read.</span>
+        <span>{m.agent_editors_couldnt_load_what_it_can_read({}, { locale })}</span>
         <Button onClick={actions.retryCatalog} size="sm" type="button" variant="neutral">
-          Try again
+          {m.agent_editors_try_again({}, { locale })}
         </Button>
       </div>
     );
@@ -323,15 +343,16 @@ function CatalogBody({
     return (
       <p className="flex items-center gap-2 text-small-body text-muted-foreground" role="status">
         <Spinner aria-hidden="true" className="size-3.5" />
-        Loading sources…
+        {m.agent_editors_loading_sources({}, { locale })}
       </p>
     );
   }
   if (!editing && sourceChoices(catalog).empty) {
     return (
       <p className="text-small-body text-muted-foreground">
-        No sources installed. Add a script to <code className="font-mono">sources/</code> or install
-        an extension.
+        {m.agent_editors_no_sources_installed_add_a_script_to({}, { locale })}
+        <code className="font-mono">sources/</code>
+        {m.agent_editors_or_install_an_extension({}, { locale })}
       </p>
     );
   }
@@ -357,16 +378,23 @@ export function AddCheckInSourceDialog({
   saving,
   onClose,
 }: AddCheckInSourceDialogProps) {
+  const locale = useLocale();
+
   const [draft, setDraft] = useState<SourceDraft | null>(null);
   const [tried, setTried] = useState(false);
   // The edited entry is read once the catalog answers, so its kind's fields can claim values.
   const current = draft ?? (source ? sourceDraftFrom(source, catalog) : blankSourceDraft());
-  const errors = tried ? validateSourceDraft(current, catalog, others) : {};
-  const title = source ? `Edit ${checkInSourceTitle(source, catalog)}` : "Add a source";
+  const errors = tried ? validateSourceDraft(current, catalog, others, locale) : {};
+  const title = source
+    ? m.agent_editors_edit_check_in_source_title(
+        { check_in_source_title: String(checkInSourceTitle(source, catalog)) },
+        { locale }
+      )
+    : m.agent_editors_add_a_source({}, { locale });
   const submit = () => {
     setTried(true);
     if (!catalog) return;
-    if (Object.keys(validateSourceDraft(current, catalog, others)).length > 0) return;
+    if (Object.keys(validateSourceDraft(current, catalog, others, locale)).length > 0) return;
     actions.save(sourceFromDraft(current, catalog), source?.id);
     onClose();
   };
@@ -376,7 +404,7 @@ export function AddCheckInSourceDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            It reads this at every check-in and only tells you about what's new.
+            {m.agent_editors_it_reads_this_at_every_check_in_and({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <CatalogBody actions={actions} catalog={catalog} editing={Boolean(source)}>
@@ -393,7 +421,7 @@ export function AddCheckInSourceDialog({
         </CatalogBody>
         <DialogFooter className="gap-2">
           <Button onClick={onClose} type="button" variant="neutral">
-            Cancel
+            {m.agent_editors_cancel({}, { locale })}
           </Button>
           <Button
             aria-busy={saving || undefined}
@@ -401,7 +429,9 @@ export function AddCheckInSourceDialog({
             onClick={submit}
             type="button"
           >
-            {source ? "Save" : "Add source"}
+            {source
+              ? m.agent_editors_save({}, { locale })
+              : m.agent_editors_add_source({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

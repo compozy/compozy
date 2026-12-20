@@ -1,0 +1,52 @@
+---
+title: "compozy terminal open"
+description: "Abrir um terminal interativo"
+---
+
+## compozy terminal open
+
+Abrir um terminal interativo
+
+```
+compozy terminal open [flags]
+```
+
+### Opções
+
+```
+      --cols uint16        Colunas iniciais (padrão 80)
+      --cwd string         Diretório de trabalho no workspace ou em --worktree
+      --detach             Abrir sem conectar
+  -h, --help               ajuda para open
+      --rows uint16        Linhas iniciais (padrão 24)
+      --shell string       Executável do shell
+      --title string       Título fixado do terminal
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+      --worktree string    ID ou nome da worktree gerenciada em que iniciar o terminal
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Sem `--detach`, o comando grava um fluxo de terminal interativo. Adicione `--detach` antes de selecionar um formato de saída estruturado.
+
+| Formato | Resultado do comando                                     |
+| ------- | -------------------------------------------------------- |
+| `human` | Terminal interativo ou registro de terminal desconectado |
+| `json`  | Registro de terminal desconectado                        |
+| `jsonl` | Registro de terminal desconectado                        |
+| `toon`  | Registro de terminal desconectado                        |
+
+Exemplo:
+
+```bash
+compozy terminal open --detach -o json
+```

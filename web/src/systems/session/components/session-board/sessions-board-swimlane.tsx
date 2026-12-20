@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { SessionWritableComputersContext } from "../../lib/session-list-computer";
@@ -35,8 +38,8 @@ import {
 } from "./sessions-board-frame";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 
-function laneName(lane: SessionsBoardLane): string {
-  return lane.group.badge?.name ?? lane.group.owner?.name ?? "Group";
+function laneName(lane: SessionsBoardLane, locale: Locale): string {
+  return lane.group.badge?.name ?? lane.group.owner?.name ?? m.session_board_group({}, { locale });
 }
 
 function swimlaneReadConfig(lane: SessionsBoardLane, open: boolean) {
@@ -62,19 +65,24 @@ function swimlaneReadConfig(lane: SessionsBoardLane, open: boolean) {
   };
 }
 
-function resolveSwimlaneColumns({
-  labelRead,
-  labelGateAllowsRead,
-  multiLaneColumns,
-  singleColumns,
-}: {
-  labelRead: SessionsBoardLane["labelRead"];
-  labelGateAllowsRead: boolean;
-  multiLaneColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
-  singleColumns: ReturnType<typeof useSessionsBoardColumns>;
-}) {
+function resolveSwimlaneColumns(
+  {
+    labelRead,
+    labelGateAllowsRead,
+    multiLaneColumns,
+    singleColumns,
+  }: {
+    labelRead: SessionsBoardLane["labelRead"];
+    labelGateAllowsRead: boolean;
+    multiLaneColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
+    singleColumns: ReturnType<typeof useSessionsBoardColumns>;
+  },
+  locale: Locale
+) {
   if (!labelRead) return singleColumns;
-  return labelGateAllowsRead ? (multiLaneColumns ?? []) : gatedBoardColumns(labelRead.gate, []);
+  return labelGateAllowsRead
+    ? (multiLaneColumns ?? [])
+    : gatedBoardColumns(labelRead.gate, [], locale);
 }
 
 function computeSwimlaneShownIds({
@@ -113,6 +121,8 @@ export function SessionsBoardSwimlane({
 }: Omit<SessionsBoardColumnsRowProps, "columns" | "layout" | "regionPrefix" | "testIdPrefix"> & {
   lane: SessionsBoardLane;
 }) {
+  const locale = useLocale();
+
   const empty = lane.group.total === 0;
   const open = !lane.collapsed && !empty;
   const computerId = lane.group.computerId;
@@ -125,13 +135,16 @@ export function SessionsBoardSwimlane({
     config.singleOffline
   );
   const multiLane = useTogetherBoardColumns(config.togetherArgs);
-  const columns = resolveSwimlaneColumns({
-    labelRead: config.labelRead,
-    labelGateAllowsRead: config.labelGateAllowsRead,
-    multiLaneColumns: multiLane.columns,
-    singleColumns,
-  });
-  const name = laneName(lane);
+  const columns = resolveSwimlaneColumns(
+    {
+      labelRead: config.labelRead,
+      labelGateAllowsRead: config.labelGateAllowsRead,
+      multiLaneColumns: multiLane.columns,
+      singleColumns,
+    },
+    locale
+  );
+  const name = laneName(lane, locale);
   const testId = `sessions-board-lane-${lane.group.key}`;
   // The lane's select-all covers the cards its columns show; a folded column shows none.
   const shownIds = computeSwimlaneShownIds({
@@ -169,7 +182,7 @@ export function SessionsBoardSwimlane({
       ) : null}
       {empty && !lane.collapsed ? (
         <p className="px-1 text-small-body text-muted-foreground" data-testid={`${testId}-empty`}>
-          {sessionListGroupEmptyMessage(lane.group, "active")}
+          {sessionListGroupEmptyMessage(lane.group, "active", locale)}
         </p>
       ) : null}
     </section>
@@ -185,9 +198,11 @@ function SessionsBoardLaneToggle({
   name: string;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const waiting = lane.group.instancesNeedingAttention;
   const projectLane = lane.group.kind === "project" && lane.group.scope.kind === "project";
-  const signal = lane.collapsed ? sessionListGroupSignalLabel(lane.group) : null;
+  const signal = lane.collapsed ? sessionListGroupSignalLabel(lane.group, locale) : null;
   const mark =
     lane.group.computerName && lane.group.computerPlatform && lane.group.computerIconKind ? (
       <ComputerMark iconKind={lane.group.computerIconKind} platform={lane.group.computerPlatform} />
@@ -206,7 +221,9 @@ function SessionsBoardLaneToggle({
           type="button"
           {...(projectLane
             ? {
-                "aria-label": signal ? `${name} project, ${signal}` : `${name} project`,
+                "aria-label": signal
+                  ? m.session_board_name_project_signal({ name, signal }, { locale })
+                  : m.session_board_name_project({ name }, { locale }),
                 onKeyDown: openContextMenuFromKeyboard,
               }
             : {})}
@@ -242,7 +259,9 @@ function SessionsBoardLaneToggle({
               data-testid={`${testId}-agents-waiting`}
             >
               <StatusDot size="sm" tone="attn" />
-              {waiting === 1 ? "1 agent needs you" : `${waiting} agents need you`}
+              {waiting === 1
+                ? m.session_board_1_agent_needs_you({}, { locale })
+                : m.session_board_waiting_agents_need_you({ waiting }, { locale })}
             </span>
           ) : null}
         </button>

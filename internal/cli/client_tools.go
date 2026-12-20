@@ -222,7 +222,9 @@ func (c *daemonClient) ReadToolArtifact(
 ) (ToolArtifactPageRecord, error) {
 	artifactID, err := toolspkg.ParseToolArtifactURI(artifactURI)
 	if err != nil {
-		return ToolArtifactPageRecord{}, fmt.Errorf("cli: parse tool artifact URI: %w", err)
+		return ToolArtifactPageRecord{}, &cliContextError{cause: err, render: func(format OutputFormat) string {
+			return format.label("cli: parse tool artifact URI") + ": " + format.label(err.Error())
+		}}
 	}
 	values := url.Values{}
 	if offset != 0 {

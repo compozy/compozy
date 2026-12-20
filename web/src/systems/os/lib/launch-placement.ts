@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { notifyUser } from "@/lib/user-feedback";
 
 import type { OsOpenTarget, WindowManagerCommandOutcome } from "./os-types";
@@ -63,7 +65,13 @@ export async function launchInPlacement(
       const previousDesktopId = ports.manager.getState().activeDesktopId;
       const desktopId = randomOsDesktopId();
       if (!(await ports.manager.createDesktop(desktopId).completion)) {
-        notifyUser({ message: "Couldn't create a new desktop. Try again.", tone: "error" });
+        notifyUser({
+          message: m.shell_commands_couldnt_create_a_new_desktop_try_again(
+            {},
+            { locale: getLocale() }
+          ),
+          tone: "error",
+        });
         return null;
       }
       ports.manager.switchDesktop(desktopId);
@@ -78,7 +86,10 @@ export async function launchInPlacement(
       // desktop it would have filled, so a failed launch leaves nothing behind.
       if (previousDesktopId !== null) ports.manager.switchDesktop(previousDesktopId);
       ports.manager.deleteDesktop(desktopId, null);
-      notifyUser({ message: "Couldn't open it on a new desktop. Try again.", tone: "error" });
+      notifyUser({
+        message: m.shell_commands_couldnt_open_it_on_a_new_desktop_try({}, { locale: getLocale() }),
+        tone: "error",
+      });
       return null;
     }
   }

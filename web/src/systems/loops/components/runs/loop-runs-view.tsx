@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 import { GitBranch, PlugZap, RotateCcw, TriangleAlert } from "@compozy/ui/icons";
 
@@ -76,18 +78,22 @@ function DegradedNotice({
   /** The All projects list is one read: it fails as a whole, never per project. */
   allProjects: boolean;
 }) {
+  const locale = useLocale();
+
   const failed = cause === "read-failed";
-  const subject = allProjects ? "Runs across projects" : "This project's runs";
+  const subject = allProjects
+    ? m.loops_runs_across_projects({}, { locale })
+    : m.loops_this_projects_runs({}, { locale });
   // Only ages a read that is actually on screen; "no runs read yet" has no age.
-  const age = hasRows && lastReadAt ? formatRelativeTime(lastReadAt) : null;
-  const retained = age ? `, from ${age}` : "";
+  const age = hasRows && lastReadAt ? formatRelativeTime(lastReadAt, undefined, locale) : null;
+  const retained = age ? m.loops_from_age({ age }, { locale }) : "";
   const body = failed
     ? hasRows
-      ? `${subject} could not be read. The list below is the last read that worked${retained}.`
-      : `${subject} could not be read.`
+      ? m.loops_subject_could_not_be_read_the_list_below({ subject, retained }, { locale })
+      : m.loops_subject_could_not_be_read({ subject }, { locale })
     : hasRows
-      ? `Reconnecting to CompozyOS. The list below is the last read${retained}.`
-      : "Reconnecting to CompozyOS. No runs have been read yet.";
+      ? m.loops_reconnecting_to_compozyos_the_list_below_is_the({ retained }, { locale })
+      : m.loops_reconnecting_to_compozyos_no_runs_have_been_read({}, { locale });
   return (
     <Alert
       data-cause={cause}
@@ -107,7 +113,7 @@ function DegradedNotice({
             variant="secondary"
           >
             <RotateCcw aria-hidden="true" />
-            Retry now
+            {m.loops_retry_now({}, { locale })}
           </Button>
         </AlertActions>
       ) : null}
@@ -139,8 +145,10 @@ export function LoopRunsView({
   className,
   ...props
 }: LoopRunsViewProps) {
+  const locale = useLocale();
+
   const hasActiveFilters = suppliedHasActiveFilters ?? outcome !== "all";
-  const roster = buildRunsRoster(runs, outcome, hasActiveFilters);
+  const roster = buildRunsRoster(runs, outcome, hasActiveFilters, locale);
   const ownerOf = profileScope.aggregate ? profileScope.ownerOf : undefined;
   // A failed read outranks a reconnect: it is the more specific fact, and it is
   // the one the reader can act on.
@@ -206,6 +214,8 @@ function RosterBody({
   profileScope,
   projectOf,
 }: RosterBodyProps): ReactNode {
+  const locale = useLocale();
+
   if (hasRows) {
     return (
       <div className="flex flex-col gap-3">
@@ -250,7 +260,9 @@ function RosterBody({
       description={roster.emptyState.body}
       icon={GitBranch}
       title={
-        hasActiveFilters ? roster.emptyState.title : emptyForScope("runs", profileScope.scopeLabel)
+        hasActiveFilters
+          ? roster.emptyState.title
+          : emptyForScope("runs", profileScope.scopeLabel, locale)
       }
     />
   );

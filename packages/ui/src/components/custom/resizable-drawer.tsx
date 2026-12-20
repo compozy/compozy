@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -67,6 +69,7 @@ export function ResizableDrawer({
   initialFocus,
   modal = "trap-focus",
 }: ResizableDrawerProps) {
+  const locale = useLocale();
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const viewportInline = useInlineLayout(inlineBreakpoint);
   const containerInline = useContainerInlineLayout(container, inlineBreakpoint);
@@ -108,7 +111,7 @@ export function ResizableDrawer({
               {/* PanelGroup requires direct DOM siblings; this separator must live inside the dialog's focus boundary. */}
               <div
                 role="separator"
-                aria-label="Resize drawer"
+                aria-label={m.ui_controls_resize_drawer({}, { locale })}
                 aria-orientation="vertical"
                 aria-valuemin={minWidth}
                 aria-valuemax={maxWidth}
@@ -165,7 +168,13 @@ export function ResizableDrawer({
                   </DialogPrimitive.Title>
                   {actions}
                   <DialogPrimitive.Close
-                    render={<Button variant="quiet" size="icon-sm" aria-label="Close drawer" />}
+                    render={
+                      <Button
+                        variant="quiet"
+                        size="icon-sm"
+                        aria-label={m.ui_controls_close_drawer({}, { locale })}
+                      />
+                    }
                   >
                     <XIcon />
                   </DialogPrimitive.Close>

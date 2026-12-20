@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button, Eyebrow, Item, ItemContent, ItemMedia, ItemTitle, PillGroup } from "@compozy/ui";
@@ -28,11 +31,25 @@ interface LayoutInspectorWindowProps {
   onReveal: (tabId: string, windowId: string | null) => void;
 }
 
-const EDGES: ReadonlyArray<{ value: WindowManagerLayoutEdge; label: string }> = [
-  { value: "left", label: "Left" },
-  { value: "right", label: "Right" },
-  { value: "top", label: "Above" },
-  { value: "bottom", label: "Below" },
+const EDGES = (
+  locale: Locale
+): ReadonlyArray<{ value: WindowManagerLayoutEdge; label: string }> => [
+  {
+    value: "left",
+    label: m.settings_layout_left({}, { locale }),
+  },
+  {
+    value: "right",
+    label: m.settings_layout_right({}, { locale }),
+  },
+  {
+    value: "top",
+    label: m.settings_layout_above({}, { locale }),
+  },
+  {
+    value: "bottom",
+    label: m.settings_layout_below({}, { locale }),
+  },
 ];
 
 /**
@@ -49,6 +66,8 @@ export function LayoutInspectorWindow({
   onChange,
   onReveal,
 }: LayoutInspectorWindowProps) {
+  const locale = useLocale();
+
   const [edge, setEdge] = useState<WindowManagerLayoutEdge>("right");
   const others = desktop.tabs
     .flatMap(candidate => (candidate.id === tab.id ? [] : collectWindows(candidate)))
@@ -67,10 +86,10 @@ export function LayoutInspectorWindow({
   return (
     <>
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-faint">Swap with</Eyebrow>
+        <Eyebrow className="text-faint">{m.settings_layout_swap_with({}, { locale })}</Eyebrow>
         <WindowChoiceList
           document={document}
-          emptyLabel="No other window on this desktop."
+          emptyLabel={m.settings_layout_no_other_window_on_this_desktop({}, { locale })}
           testIdPrefix="layout-inspector-swap"
           windowIds={others}
           onChoose={otherId => commit(swapLayoutWindowPlaces(document, windowId, otherId))}
@@ -78,17 +97,19 @@ export function LayoutInspectorWindow({
       </section>
 
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-faint">Bring a window beside it</Eyebrow>
+        <Eyebrow className="text-faint">
+          {m.settings_layout_bring_a_window_beside_it({}, { locale })}
+        </Eyebrow>
         <PillGroup
-          aria-label="Side"
-          items={EDGES.map(entry => ({ value: entry.value, label: entry.label }))}
+          aria-label={m.settings_layout_side({}, { locale })}
+          items={EDGES(locale).map(entry => ({ value: entry.value, label: entry.label }))}
           size="sm"
           value={edge}
           onChange={setEdge}
         />
         <WindowChoiceList
           document={document}
-          emptyLabel="No other window on this desktop."
+          emptyLabel={m.settings_layout_no_other_window_on_this_desktop({}, { locale })}
           testIdPrefix="layout-inspector-beside"
           windowIds={others}
           onChoose={otherId =>
@@ -116,7 +137,7 @@ export function LayoutInspectorWindow({
               commit(moveLayoutWindowToNewTab(document, windowId, createLayoutIdFactory(document)))
             }
           >
-            Move to new tab
+            {m.settings_layout_move_to_new_tab({}, { locale })}
           </Button>
         ) : null}
         <Button
@@ -127,12 +148,12 @@ export function LayoutInspectorWindow({
           variant="ghost"
           onClick={() => commit(closeLayoutWindow(document, windowId))}
         >
-          Remove from layout
+          {m.settings_layout_remove_from_layout({}, { locale })}
         </Button>
       </section>
       {lastWindow ? (
         <p className="text-form-hint text-subtle">
-          A desktop keeps at least one tab, so its last window stays.
+          {m.settings_layout_a_desktop_keeps_at_least_one_tab_so({}, { locale })}
         </p>
       ) : null}
     </>
@@ -162,12 +183,14 @@ function WindowChoiceList({
   testIdPrefix: string;
   onChoose: (windowId: string) => void;
 }) {
+  const locale = useLocale();
+
   if (windowIds.length === 0) return <p className="text-form-hint text-subtle">{emptyLabel}</p>;
 
   return (
     <div className="flex flex-col gap-0.5">
       {windowIds.map(windowId => {
-        const face = layoutWindowFace(document.windows[windowId], windowId);
+        const face = layoutWindowFace(document.windows[windowId], windowId, locale);
         const Icon = face.icon;
         return (
           <Item

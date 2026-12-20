@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `timeline` node, ported from AffectUI `commit-trail-clean.tsx`:
  * - `steps`: a vertical hairline trail with state discs (`done` check, `current` ringed dot,
@@ -12,12 +14,12 @@ import { Pill, PillDot } from "../../pill";
 import type { TimelineEntry, TimelineNode, TimelinePerson, TimelineState } from "../types";
 import { BadgeNodeView } from "./badge-node";
 
-const STATE_LABEL: Record<TimelineState, string> = {
-  done: "Done",
-  current: "In progress",
-  upcoming: "Upcoming",
-  failed: "Failed",
-};
+const STATE_LABEL = {
+  done: m.ui_content_done,
+  current: m.ui_content_in_progress_2,
+  upcoming: m.ui_content_upcoming,
+  failed: m.ui_content_failed,
+} satisfies Record<TimelineState, () => string>;
 
 interface KeyedEntry {
   key: string;
@@ -72,12 +74,12 @@ function StepMarker({ state }: { state: TimelineState }) {
   );
 }
 
-const AGENDA_BAR_CLASS: Record<TimelineState, string> = {
+const AGENDA_BAR_CLASS = {
   current: "bg-info",
   failed: "bg-destructive",
   done: "bg-line-strong",
   upcoming: "bg-fg/35",
-};
+} satisfies Record<TimelineState, string>;
 
 function agendaTimeClass(state: TimelineState): string {
   if (state === "current") return "text-info";
@@ -94,6 +96,7 @@ function AgendaTime({ time, end, state }: { time: string; end?: string; state: T
 }
 
 function AgendaBody({ entry, state }: { entry: TimelineEntry; state: TimelineState }) {
+  const locale = useLocale();
   return (
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -108,10 +111,12 @@ function AgendaBody({ entry, state }: { entry: TimelineEntry; state: TimelineSta
         {state === "current" ? (
           <Pill className="rounded-xxs px-1.5 font-medium" form="tint" size="xs" tone="info">
             <PillDot size="sm" tone="info" />
-            Now
+            {m.ui_content_now({}, { locale })}
           </Pill>
         ) : null}
-        {state === "failed" ? <span className="sr-only">{STATE_LABEL.failed}</span> : null}
+        {state === "failed" ? (
+          <span className="sr-only">{STATE_LABEL.failed({}, { locale })}</span>
+        ) : null}
       </div>
       {entry.detail ? (
         <p className="m-0 mt-0.5 text-meta leading-4 text-muted-foreground [overflow-wrap:anywhere]">
@@ -160,6 +165,7 @@ function AgendaRow({ entry }: { entry: TimelineEntry }) {
 }
 
 function StepRow({ entry, last }: { entry: TimelineEntry; last: boolean }) {
+  const locale = useLocale();
   const state = entry.state ?? "upcoming";
   return (
     <li className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 pb-4 last:pb-0">
@@ -182,7 +188,7 @@ function StepRow({ entry, last }: { entry: TimelineEntry; last: boolean }) {
           >
             {entry.title}
           </span>
-          <span className="sr-only">{STATE_LABEL[state]}</span>
+          <span className="sr-only">{STATE_LABEL[state]({}, { locale })}</span>
           {entry.tag ? <BadgeNodeView label={entry.tag} tone="neutral" /> : null}
         </div>
         {entry.detail ? (

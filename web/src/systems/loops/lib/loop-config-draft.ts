@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import type {
   LoopConfig,
   LoopConfigUpdateRequest,
@@ -92,12 +93,13 @@ function storedLimitValue(key: LoopOverrideKey, stored: LoopConfig): number | nu
 /** Seeds the limit-override draft from stored config and normalizes each numeric value. */
 function limitsFromStored(
   effectiveConfig: LoopEffectiveConfig,
-  stored: LoopConfig | null
+  stored: LoopConfig | null,
+  locale = getLocale()
 ): LoopOverrideDraft {
   const base = initialOverrideDraft(effectiveConfig);
   if (!stored) return base;
   const values = { ...base.values };
-  for (const field of buildOverrideFields(effectiveConfig)) {
+  for (const field of buildOverrideFields(effectiveConfig, locale)) {
     const raw = storedLimitValue(field.key, stored);
     if (raw == null) continue;
     values[field.key] = clampOverrideValue(field, raw);
@@ -117,13 +119,14 @@ function limitsFromStored(
 export function initialConfigDraft(
   descriptors: LoopConfigCheckDescriptor[],
   stored: LoopConfig | null,
-  effectiveConfig: LoopEffectiveConfig
+  effectiveConfig: LoopEffectiveConfig,
+  locale = getLocale()
 ): LoopConfigDraft {
   return {
     checks: initialCheckStates(descriptors, stored?.enabled_checks_json ?? null),
     humanGateEnabled: stored?.human_gate_enabled ?? false,
     reattemptStrategy: normalizeReattempt(stored?.reattempt_strategy),
-    limits: limitsFromStored(effectiveConfig, stored),
+    limits: limitsFromStored(effectiveConfig, stored, locale),
     environment: normalizeLoopEnvironment(stored?.environment),
   };
 }
@@ -170,8 +173,9 @@ export function buildLoopConfigRequest(
 export function buildConfigureModel(
   contract: LoopContract,
   stored: LoopConfig | null,
-  effectiveConfig: LoopEffectiveConfig
+  effectiveConfig: LoopEffectiveConfig,
+  locale = getLocale()
 ) {
-  const descriptors = buildCheckDescriptors(contract);
-  return { descriptors, draft: initialConfigDraft(descriptors, stored, effectiveConfig) };
+  const descriptors = buildCheckDescriptors(contract, locale);
+  return { descriptors, draft: initialConfigDraft(descriptors, stored, effectiveConfig, locale) };
 }

@@ -2,7 +2,8 @@
 // Invariant: live controller states render all 7 steps, host-key trust & changed recovery without
 // a replace action, operator secret submission that clears state, plan limit, cancel vs remove,
 // and command watcher detection.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AddComputerDialog } from "../add-computer-dialog";
@@ -143,7 +144,25 @@ describe("AddComputerDialog (live mode)", () => {
     expect(screen.getByText(/Agents cannot see or answer this prompt/i)).toBeInTheDocument();
     const input = screen.getByLabelText(/Password or code for/i) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "s3cr3t-otp" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const title = screen.getByText("Configuração do agente");
+      expect(title.parentElement).toHaveTextContent(
+        "A sessão “Configuração do agente” iniciou esta solicitação. Os agentes não podem vê-la nem respondê-la."
+      );
+      expect(screen.getByText("Senha SSH ou código de verificação")).toBeInTheDocument();
+      expect(screen.getByLabelText(/Senha ou código de/)).toBe(input);
+      expect(input).toHaveAttribute("type", "password");
+      expect(live.onSubmitSecret).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
 
     expect(live.onSubmitSecret).toHaveBeenCalledWith("s3cr3t-otp");
     expect(input.value).toBe("");

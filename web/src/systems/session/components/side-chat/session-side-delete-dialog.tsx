@@ -1,3 +1,6 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import * as m from "@compozy/i18n/messages/session_side";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -11,7 +14,7 @@ import {
 import { AlertTriangle, Bot, CircleStop, FilePenLine, History, Trash2 } from "@compozy/ui/icons";
 
 import type { SessionSideItem } from "../../adapters/session-side-api";
-import { SIDE_CHAT_COPY, sideChatTitle } from "../../lib/session-side";
+import { sideChatTitle } from "../../lib/session-side";
 import { sideChatStoppable } from "../../lib/session-side-signal";
 
 function DeleteEffect({
@@ -42,6 +45,8 @@ function DeleteEffect({
  * with what grew, and the operator confirms again against the refreshed count.
  */
 function DeleteConflictNote({ added, count }: { added: number; count: number }) {
+  const locale = useLocale();
+
   return (
     <p
       className="flex items-start gap-2 pb-1 pl-2 text-small-body text-pretty text-warning"
@@ -50,8 +55,18 @@ function DeleteConflictNote({ added, count }: { added: number; count: number }) 
     >
       <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       {added > 0
-        ? `${added} new ${added === 1 ? "subagent" : "subagents"} started. Confirm to delete all ${count}.`
-        : SIDE_CHAT_COPY.deleteChanged}
+        ? m.session_side_confirm_new_subagents(
+            {
+              added,
+              subagents:
+                added === 1
+                  ? m.session_side_subagent_2({}, { locale })
+                  : m.session_side_subagents_2({}, { locale }),
+              count,
+            },
+            { locale }
+          )
+        : sideMessages.composer_states_side_delete_changed({}, { locale })}
     </p>
   );
 }
@@ -86,6 +101,8 @@ export function SessionSideDeleteDialog({
   onOpenChange,
   onConfirm,
 }: SessionSideDeleteDialogProps) {
+  const locale = useLocale();
+
   if (!side) return null;
   const count = side.owned_subagent_count;
   const conflict = confirmedSubagentCount !== null;
@@ -93,28 +110,49 @@ export function SessionSideDeleteDialog({
     <Dialog onOpenChange={onOpenChange} open>
       <DialogContent className="gap-3 p-5 sm:max-w-md" data-testid="side-chat-delete-dialog">
         <DialogHeader className="gap-1">
-          <DialogTitle className="wrap-anywhere">Delete “{sideChatTitle(side)}”?</DialogTitle>
+          <DialogTitle className="wrap-anywhere">
+            {m.session_side_delete({}, { locale })}
+            {sideChatTitle(side, locale)}”?
+          </DialogTitle>
           <DialogDescription className="flex items-center gap-1">
-            {SIDE_CHAT_COPY.deleteUndo}
-            <HelpTip label={SIDE_CHAT_COPY.deleteUndoHint}>{SIDE_CHAT_COPY.deleteUndoHint}</HelpTip>
+            {sideMessages.composer_states_side_delete_undo({}, { locale })}
+            <HelpTip label={sideMessages.composer_states_side_delete_undo_hint({}, { locale })}>
+              {sideMessages.composer_states_side_delete_undo_hint({}, { locale })}
+            </HelpTip>
           </DialogDescription>
         </DialogHeader>
         <dl className="divide-y divide-line-soft text-small-body">
           {sideChatStoppable(side) ? (
-            <DeleteEffect effect="Stops now" icon={CircleStop} label="Active turn" />
+            <DeleteEffect
+              effect={m.session_side_stops_now({}, { locale })}
+              icon={CircleStop}
+              label={m.session_side_active_turn({}, { locale })}
+            />
           ) : null}
           {count > 0 ? (
             <DeleteEffect
-              effect={`${count} deleted`}
-              hint={SIDE_CHAT_COPY.deleteSubagentHint}
+              effect={m.session_side_count_deleted({ count }, { locale })}
+              hint={sideMessages.composer_states_side_delete_subagent_hint({}, { locale })}
               icon={Bot}
-              label={count === 1 ? "Subagent" : "Subagents"}
+              label={
+                count === 1
+                  ? m.session_side_subagent({}, { locale })
+                  : m.session_side_subagents({}, { locale })
+              }
             />
           ) : null}
           {hasDraft ? (
-            <DeleteEffect effect="Discarded" icon={FilePenLine} label="Unsent draft" />
+            <DeleteEffect
+              effect={m.session_side_discarded({}, { locale })}
+              icon={FilePenLine}
+              label={m.session_side_unsent_draft({}, { locale })}
+            />
           ) : null}
-          <DeleteEffect effect="Removed permanently" icon={History} label="History" />
+          <DeleteEffect
+            effect={m.session_side_removed_permanently({}, { locale })}
+            icon={History}
+            label={m.session_side_history({}, { locale })}
+          />
         </dl>
         {conflict ? (
           <DeleteConflictNote added={count - confirmedSubagentCount} count={count} />
@@ -126,12 +164,12 @@ export function SessionSideDeleteDialog({
             role="alert"
           >
             <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {SIDE_CHAT_COPY.deleteRestoreFailed}
+            {sideMessages.composer_states_side_delete_restore_failed({}, { locale })}
           </p>
         ) : null}
         <DialogFooter className="-mx-5 -mb-5 px-5 py-4">
           <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">
-            Cancel
+            {m.session_side_cancel({}, { locale })}
           </Button>
           <Button
             data-testid="side-chat-delete-confirm"
@@ -141,7 +179,9 @@ export function SessionSideDeleteDialog({
             variant="destructive"
           >
             <Trash2 aria-hidden="true" data-icon="inline-start" />
-            {conflict ? SIDE_CHAT_COPY.deleteConfirmAgain : SIDE_CHAT_COPY.deleteConfirm}
+            {conflict
+              ? sideMessages.composer_states_side_delete_confirm_again({}, { locale })
+              : sideMessages.composer_states_side_delete_confirm({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

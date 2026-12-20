@@ -1,0 +1,46 @@
+---
+title: "compozy remote"
+description: "Gerenciar o acesso a este computador"
+---
+
+## compozy remote
+
+Gerenciar o acesso a este computador
+
+### Opções
+
+```
+  -h, --help   ajuda para remote
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                    | Descrição                                             |
+| ---------------------------------------------------------- | ----------------------------------------------------- |
+| [compozy remote cloud-route](/docs/cli/remote/cloud-route) | Gerenciar a rota hospedada deste computador           |
+| [compozy remote devices](/docs/cli/remote/devices)         | Gerenciar os dispositivos permitidos neste computador |
+| [compozy remote disable](/docs/cli/remote/disable)         | Desativar o acesso remoto                             |
+| [compozy remote enable](/docs/cli/remote/enable)           | Ativar o acesso remoto                                |
+| [compozy remote link](/docs/cli/remote/link)               | Vincular este computador à sua conta                  |
+| [compozy remote status](/docs/cli/remote/status)           | Mostrar o status do acesso remoto                     |
+| [compozy remote unlink](/docs/cli/remote/unlink)           | Desvincular este computador da conta                  |

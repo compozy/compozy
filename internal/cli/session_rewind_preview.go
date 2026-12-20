@@ -21,16 +21,20 @@ func (f *rewindFlags) confirmPreview(
 	req contract.SessionRewindPreviewRequest,
 	p contract.SessionRewindPreviewResponse,
 ) error {
-	r := &f.request
-	if !r.StopIfRunning && p.ActiveTurnRunning {
-		return errors.New("cli: the session has an active turn. Use --stop-if-running to stop it")
+	format, err := resolveOutputFormat(cmd)
+	if err != nil {
+		return err
 	}
+	r := &f.request
 	if p.ActiveTurnRunning {
+		if !r.StopIfRunning {
+			return cliErrorf("cli: the session has an active turn. Use --stop-if-running to stop it")
+		}
 		if p.ActiveTurnID == "" {
-			return errors.New("cli: the preview has no active turn ID (rewind_expected_turn_required)")
+			return cliErrorf("cli: the preview has no active turn ID (rewind_expected_turn_required)")
 		}
 		if r.ExpectedTurnID != "" && r.ExpectedTurnID != p.ActiveTurnID {
-			return errors.New("cli: the active turn changed (rewind_fence_conflict)")
+			return cliErrorf("cli: the active turn changed (rewind_fence_conflict)")
 		}
 		r.ExpectedTurnID = p.ActiveTurnID
 	} else {
@@ -40,16 +44,19 @@ func (f *rewindFlags) confirmPreview(
 	if cmd.Flags().Changed("expected-epoch") && f.epoch != p.TranscriptEpoch ||
 		cmd.Flags().Changed("expected-generation") && f.generation != p.Generation ||
 		cmd.Flags().Changed("expected-max-sequence") && f.sequence != p.MaxSequence {
-		return errors.New("cli: the transcript changed (rewind_fence_conflict)")
+		return cliErrorf("cli: the transcript changed (rewind_fence_conflict)")
 	}
 	r.ExpectedEpoch, r.ExpectedGeneration, r.ExpectedMaxSequence = &p.TranscriptEpoch, &p.Generation, &p.MaxSequence
 	if r.RestoreFiles {
 		if !p.FileRestoreEligible || p.RestorePlanDigest == "" {
-			return fmt.Errorf("cli: file restore is unavailable (%s)%s", p.FileRestoreIneligibleReason,
-				checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken))
+			return fmt.Errorf(
+				format.label("cli: file restore is unavailable (%s)%s"),
+				format.label(p.FileRestoreIneligibleReason),
+				checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken, format),
+			)
 		}
 		if r.ExpectedRestorePlanDigest != "" && r.ExpectedRestorePlanDigest != p.RestorePlanDigest {
-			return errors.New("cli: the plan changed (rewind_plan_changed)")
+			return cliErrorf("cli: the plan changed (rewind_plan_changed)")
 		}
 		r.ExpectedRestorePlanDigest = p.RestorePlanDigest
 		if err := completeRewindPreview(cmd, client, id, req, &p); err != nil {
@@ -60,11 +67,15 @@ func (f *rewindFlags) confirmPreview(
 		p.FilesNextCursor = ""
 		p.RestorePlanDigest = ""
 	}
+	return promptRewindConfirmation(cmd, format, rewindPreviewText(p, format), r.IdempotencyKey)
+}
+
+func promptRewindConfirmation(cmd *cobra.Command, format OutputFormat, preview, idempotencyKey string) error {
 	if _, err := fmt.Fprintf(
 		cmd.ErrOrStderr(),
-		"%s\n--idempotency-key %s\nApply this rewind? [y/N] ",
-		rewindPreviewText(p),
-		r.IdempotencyKey,
+		format.label("%s\n--idempotency-key %s\nApply this rewind? [y/N] "),
+		preview,
+		idempotencyKey,
 	); err != nil {
 		return err
 	}
@@ -121,44 +132,55 @@ func completeRewindPreview(
 			next.ActiveTurnRunning != p.ActiveTurnRunning || next.ActiveTurnID != p.ActiveTurnID ||
 			next.TotalFilesToRestore != p.TotalFilesToRestore || len(next.FilesToRestore) == 0 ||
 			int64(len(p.FilesToRestore)+len(next.FilesToRestore)) > p.TotalFilesToRestore {
-			return errors.New("cli: the plan changed during preview (rewind_plan_changed)")
+			return cliErrorf("cli: the plan changed during preview (rewind_plan_changed)")
 		}
 		p.FilesToRestore = append(p.FilesToRestore, next.FilesToRestore...)
 		p.FilesNextCursor, p.FilesTruncated = next.FilesNextCursor, next.FilesTruncated
 	}
 	if p.FilesTruncated || int64(len(p.FilesToRestore)) != p.TotalFilesToRestore {
-		return errors.New("cli: the file preview is incomplete")
+		return cliErrorf("cli: the file preview is incomplete")
 	}
 	return nil
 }
 
-func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
+func rewindPreviewText(p contract.SessionRewindPreviewResponse, format OutputFormat) string {
 	var out strings.Builder
-	fmt.Fprintf(
-		&out,
-		"Rewind before %s (%q)\nDiscard %d turns and %d messages.\n",
-		p.TargetMessageID,
-		checkpointPrompt(p.TargetPromptPreview, p.TargetAttachmentCount),
-		p.DiscardedTurns,
-		p.DiscardedMessages,
-	)
+	turns := fmt.Sprintf(format.label("%s turns"), format.number(p.DiscardedTurns))
+	messages := fmt.Sprintf(format.label("%s messages"), format.number(p.DiscardedMessages))
+	if format == OutputHuman && usePortuguese() {
+		if p.DiscardedTurns == 1 {
+			turns = humanLabel("1 turn")
+		}
+		if p.DiscardedMessages == 1 {
+			messages = humanLabel("1 message")
+		}
+	}
+	fmt.Fprintf(&out, format.label("Rewind before %s (%q)\nDiscard %s and %s.\n"),
+		p.TargetMessageID, checkpointPrompt(p.TargetPromptPreview, p.TargetAttachmentCount, format), turns, messages)
 	if p.PendingInputs > 0 {
-		fmt.Fprintf(&out, "Pending inputs: %d\n", p.PendingInputs)
+		fmt.Fprintf(&out, format.label("Pending inputs: %s\n"), format.number(p.PendingInputs))
 	}
 	if p.HeadMoved {
-		fmt.Fprintf(&out, "HEAD changed from %s to %s.\n", p.CheckpointHeadSHA, p.CurrentHeadSHA)
+		fmt.Fprintf(&out, format.label("HEAD changed from %s to %s.\n"), p.CheckpointHeadSHA, p.CurrentHeadSHA)
 	}
 	if p.FileRestoreIneligibleReason != "" {
-		fmt.Fprintf(&out, "File restore unavailable: %s\n", p.FileRestoreIneligibleReason)
+		fmt.Fprintf(&out, format.label("File restore unavailable: %s\n"), format.label(p.FileRestoreIneligibleReason))
 	}
-	if hint := checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken); hint != "" {
+	if hint := checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken, format); hint != "" {
 		out.WriteString(hint + "\n")
 	}
 	for _, file := range p.FilesToRestore {
-		fmt.Fprintf(&out, "%s %q (+%d -%d)\n", file.Action, file.Path, file.Insertions, file.Deletions)
+		fmt.Fprintf(
+			&out,
+			"%s %q (+%s -%s)\n",
+			format.label(file.Action),
+			file.Path,
+			format.count(file.Insertions),
+			format.count(file.Deletions),
+		)
 	}
 	if p.FilesNextCursor != "" {
-		fmt.Fprintf(&out, "Next file cursor: %s\n", p.FilesNextCursor)
+		fmt.Fprintf(&out, format.label("Next file cursor: %s\n"), p.FilesNextCursor)
 	}
 	fmt.Fprintf(
 		&out,
@@ -179,7 +201,7 @@ func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 func rewindPreviewBundle(p contract.SessionRewindPreviewResponse) outputBundle {
 	return outputBundle{
 		jsonValue: p,
-		human:     func() (string, error) { return rewindPreviewText(p), nil },
+		human:     func() (string, error) { return rewindPreviewText(p, OutputHuman), nil },
 		toon: func() (string, error) {
 			fields := []string{
 				"target_message_id",

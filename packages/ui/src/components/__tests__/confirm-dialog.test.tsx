@@ -1,5 +1,6 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -76,6 +77,36 @@ describe("ConfirmDialog", () => {
     expect(footer).toContainElement(actions);
     expect(footnote).toHaveTextContent("mode: drain");
     expect(footnote.querySelector("svg")).not.toBeNull();
+  });
+
+  it("Should preserve the exact confirmation and typed prefix when the language changes", async () => {
+    const user = userEvent.setup();
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      renderDialog({ confirmTyping: "Project-Á.txt" });
+      const input = await screen.findByRole("textbox", { name: "Type to confirm" });
+      const confirm = screen.getByRole("button", { name: "Delete" });
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "Enter Project-Á.txt to enable this action."
+      );
+      await user.type(input, "Project-");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "Digite Project-Á.txt para habilitar esta ação."
+      );
+      expect(screen.getByRole("textbox", { name: "Digite para confirmar" })).toBe(input);
+      expect(input).toHaveValue("Project-");
+      expect(confirm).toBeDisabled();
+      await user.type(input, "Á.txt");
+      expect(confirm).toBeEnabled();
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
   });
 
   it("Should block confirmation until confirmTyping matches exactly", async () => {

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LaneTabsItem } from "@compozy/ui";
 
 import type { LoopEditorSidebarTab } from "../../hooks/use-loop-editor-state";
@@ -7,9 +9,15 @@ import type { LoopEditorSidebarTab } from "../../hooks/use-loop-editor-state";
 // hot-reloaded without losing component state.
 
 /** The inspector rail's two lanes. */
-export const SIDEBAR_TABS: ReadonlyArray<LaneTabsItem<LoopEditorSidebarTab>> = [
-  { value: "contract", label: "Contract", testId: "loop-editor-tab-contract" },
-  { value: "node", label: "Node", testId: "loop-editor-tab-node" },
+export const SIDEBAR_TABS = (
+  locale = getLocale()
+): ReadonlyArray<LaneTabsItem<LoopEditorSidebarTab>> => [
+  {
+    value: "contract",
+    label: m.loops_contract({}, { locale }),
+    testId: "loop-editor-tab-contract",
+  },
+  { value: "node", label: m.loops_node_2({}, { locale }), testId: "loop-editor-tab-node" },
 ];
 
 /** The rail's frame and its tab strip. */

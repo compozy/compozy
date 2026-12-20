@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
@@ -15,6 +17,8 @@ import { invalidateSessionMutationQueries } from "../../lib/session-query-invali
 
 /** Confirmation dialog for archiving an always-on agent from a Session List row or Kanban card. */
 export function AlwaysOnArchiveDialog() {
+  const locale = useLocale();
+
   const target = useSelector(alwaysOnArchiveDialogStore, snapshot => snapshot.context.target);
   const queryClient = useQueryClient();
   const actions = useAgentInstanceActions(target?.computerId);
@@ -26,9 +30,12 @@ export function AlwaysOnArchiveDialog() {
 
   return (
     <ConfirmDialog
-      cancelLabel="Cancel"
-      confirmLabel="Archive agent"
-      description={`Stop background checks for ${target.title} and move its main session to Archive. You can restore it anytime.`}
+      cancelLabel={m.session_background_cancel({}, { locale })}
+      confirmLabel={m.session_background_archive_agent({}, { locale })}
+      description={m.session_background_stop_background_checks_for_title_and_move_its(
+        { title: target.title },
+        { locale }
+      )}
       isPending={pending}
       onConfirm={() => {
         setPending(true);
@@ -50,7 +57,7 @@ export function AlwaysOnArchiveDialog() {
         if (!open && !pending) closeAlwaysOnArchiveDialog();
       }}
       open
-      title={`Archive ${target.title}?`}
+      title={m.session_background_archive_title({ title: target.title }, { locale })}
       tone="destructive"
     />
   );

@@ -11,6 +11,22 @@ import (
 	"testing"
 )
 
+func TestPortugueseDocument(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep example bytes and translate generated headings and option annotations", func(t *testing.T) {
+		t.Parallel()
+		const fence = "```"
+		const example = "compozy notify 'Example: (default text)'"
+		body := "### Examples\n" + fence + "\n" + example + "\n" + fence + "\n### Options\n" + fence + "\n  --size int    Tamanho (default 4)\n" + fence
+		got := portugueseDocument(body)
+		for _, part := range []string{"### Exemplos", example, "### Opções", "--size int    Tamanho (padrão 4)"} {
+			if !strings.Contains(got, part) {
+				t.Errorf("reference lacks %q: %s", part, got)
+			}
+		}
+	})
+}
+
 func TestFilenameToCommand(t *testing.T) {
 	t.Parallel()
 
@@ -757,7 +773,7 @@ func TestWriteDirMeta_ErrorIncludesTargetPath(t *testing.T) {
 		t.Fatalf("mkdir meta.json dir: %v", err)
 	}
 
-	err := writeDirMeta(t.Context(), dir)
+	err := writeDirMeta(t.Context(), dir, Options{})
 	if err == nil {
 		t.Fatal("writeDirMeta() should fail when meta.json is a directory")
 	}

@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import type { AgentAvatarState, PillTone } from "@compozy/ui";
 
 import type { AgentInstanceRef } from "@/systems/agent";
@@ -90,7 +92,8 @@ export function alwaysOnAttentionCount(
 /** Formats a future ISO timestamp into a calm clock string (`Next check 08:00` / `Tue 08:00`). */
 export function formatNextCheckLabel(
   iso: string | null | undefined,
-  now = new Date()
+  now = new Date(),
+  locale: Locale
 ): string | null {
   if (!iso) return null;
   const date = new Date(iso);
@@ -101,8 +104,8 @@ export function formatNextCheckLabel(
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
-  if (sameDay) return `Next check ${hh}:${mm}`;
-  const weekday = date.toLocaleDateString("en-US", { weekday: "short" });
+  if (sameDay) return m.session_status_next_check_hh_mm({ hh, mm }, { locale });
+  const weekday = date.toLocaleDateString(locale, { weekday: "short" });
   return `${weekday} ${hh}:${mm}`;
 }
 
@@ -129,77 +132,122 @@ export function alwaysOnAvatarState(
 export function alwaysOnLine2(
   session: Pick<SessionPayload, "archived_at" | "badge" | "board_column" | "pending_interactions">,
   summary: SessionInstanceSummaryPayload,
-  now?: Date
+  now?: Date,
+  locale: Locale = getLocale()
 ): { text: string; tone: AlwaysOnLineTone } {
   if (session.archived_at !== null || summary.state === "archived") {
-    return { text: "Archived · read-only", tone: "subtle" };
+    return { text: m.session_status_archived_read_only({}, { locale }), tone: "subtle" };
   }
   if (isBudgetPause(summary)) {
-    return { text: "Paused · daily budget", tone: "warning" };
+    return { text: m.session_status_paused_daily_budget({}, { locale }), tone: "warning" };
   }
   if (isAttentionPause(summary)) {
     if (summary.pause_reason === "fatigue")
-      return { text: "Paused · repeated failures", tone: "warning" };
+      return { text: m.session_status_paused_repeated_failures({}, { locale }), tone: "warning" };
     if (summary.pause_reason === "unattended")
-      return { text: "Paused · needs review", tone: "warning" };
-    return { text: "Paused · agent unavailable", tone: "warning" };
+      return { text: m.session_status_paused_needs_review({}, { locale }), tone: "warning" };
+    return { text: m.session_status_paused_agent_unavailable({}, { locale }), tone: "warning" };
   }
   if (summary.pending_proposals_count > 0) {
-    return { text: `${summary.pending_proposals_count} need you`, tone: "warning" };
+    return {
+      text: m.session_status_pending_proposals_count_need_you(
+        {
+          pending_proposals_count: summary.pending_proposals_count,
+        },
+        { locale }
+      ),
+      tone: "warning",
+    };
   }
   if (summary.pending_skill_reviews_count > 0) {
     const count = summary.pending_skill_reviews_count;
     return {
-      text: `${count} skill ${count === 1 ? "review" : "reviews"}`,
+      text: m.session_status_count_skill_detail1(
+        {
+          count,
+          detail1:
+            count === 1
+              ? m.session_status_review({}, { locale })
+              : m.session_status_reviews({}, { locale }),
+        },
+        { locale }
+      ),
       tone: "warning",
     };
   }
   const pendingInteractions = session.pending_interactions?.length ?? 0;
   if (pendingInteractions > 0) {
-    return { text: `${pendingInteractions} need you`, tone: "warning" };
+    return {
+      text: m.session_status_pending_proposals_count_need_you(
+        {
+          pending_proposals_count: pendingInteractions,
+        },
+        { locale }
+      ),
+      tone: "warning",
+    };
   }
   if (summary.last_check_status === "incomplete_read") {
-    return { text: "Incomplete read", tone: "warning" };
+    return { text: m.session_status_incomplete_read({}, { locale }), tone: "warning" };
   }
   if (summary.unread_failures_count > 0 || session.badge === "failed") {
     return {
       text:
         summary.unread_failures_count > 1
-          ? `${summary.unread_failures_count} failed checks`
-          : "Check failed",
+          ? m.session_status_unread_failures_count_failed_checks(
+              {
+                unread_failures_count: summary.unread_failures_count,
+              },
+              { locale }
+            )
+          : m.session_status_check_failed({}, { locale }),
       tone: "danger",
     };
   }
   if (summary.state === "paused") {
-    return { text: "Paused", tone: "subtle" };
+    return { text: m.session_status_paused({}, { locale }), tone: "subtle" };
   }
   if (session.board_column === "working" || session.badge === "running") {
     return {
-      text: summary.last_check_status === "running" ? "Checking…" : "Working",
+      text:
+        summary.last_check_status === "running"
+          ? m.session_status_checking({}, { locale })
+          : m.session_status_working({}, { locale }),
       tone: "accent",
     };
   }
-  const nextCheck = formatNextCheckLabel(summary.next_wake_at, now);
+  const nextCheck = formatNextCheckLabel(summary.next_wake_at, now, locale);
   if (nextCheck) return { text: nextCheck, tone: "subtle" };
   if (summary.active_schedules_count > 0) {
     const count = summary.active_schedules_count;
     return {
-      text: `${count} ${count === 1 ? "watch" : "watches"} · quiet`,
+      text: m.session_status_count_detail1_quiet(
+        {
+          count,
+          detail1:
+            count === 1
+              ? m.session_status_watch({}, { locale })
+              : m.session_status_watches({}, { locale }),
+        },
+        { locale }
+      ),
       tone: "subtle",
     };
   }
-  if (summary.checks_enabled) return { text: "Checks on · quiet", tone: "subtle" };
-  return { text: "Quiet", tone: "subtle" };
+  if (summary.checks_enabled)
+    return { text: m.session_status_checks_on_quiet({}, { locale }), tone: "subtle" };
+  return { text: m.session_status_quiet({}, { locale }), tone: "subtle" };
 }
 
 /** Complete pure view model for an always-on row in the Session List. */
 export function alwaysOnRowSummary(
   session: Pick<SessionPayload, "archived_at" | "badge" | "board_column" | "pending_interactions">,
   summary: SessionInstanceSummaryPayload,
-  now?: Date
+  now?: Date,
+  locale: Locale = getLocale()
 ): AlwaysOnRowSummaryView {
   const archived = session.archived_at !== null || summary.state === "archived";
-  const line2 = alwaysOnLine2(session, summary, now);
+  const line2 = alwaysOnLine2(session, summary, now, locale);
   return {
     avatarState: alwaysOnAvatarState(session, summary),
     attentionCount: archived ? 0 : alwaysOnAttentionCount(session, summary),
@@ -213,22 +261,26 @@ export function alwaysOnRowSummary(
 /** Single concise status pill for the always-on Kanban board card (`_uiux.md` S2). */
 export function alwaysOnBoardStatusPill(
   session: Pick<SessionPayload, "archived_at" | "badge" | "board_column" | "pending_interactions">,
-  summary: SessionInstanceSummaryPayload
+  summary: SessionInstanceSummaryPayload,
+  locale: Locale = getLocale()
 ): AlwaysOnBoardStatusView {
   if (session.archived_at !== null || summary.state === "archived") {
-    return { label: "Archived", tone: "neutral" };
+    return { label: m.session_status_archived({}, { locale }), tone: "neutral" };
   }
-  if (isBudgetPause(summary)) return { label: "Budget paused", tone: "warning" };
-  if (isAttentionPause(summary)) return { label: "Needs you", tone: "attn" };
-  if (summary.state === "paused") return { label: "Paused", tone: "neutral" };
+  if (isBudgetPause(summary))
+    return { label: m.session_status_budget_paused({}, { locale }), tone: "warning" };
+  if (isAttentionPause(summary))
+    return { label: m.session_status_needs_you({}, { locale }), tone: "attn" };
+  if (summary.state === "paused")
+    return { label: m.session_status_paused({}, { locale }), tone: "neutral" };
   if (session.board_column === "needs_you" || alwaysOnAttentionCount(session, summary) > 0) {
-    return { label: "Needs you", tone: "attn" };
+    return { label: m.session_status_needs_you({}, { locale }), tone: "attn" };
   }
   if (session.board_column === "working" || session.badge === "running") {
-    return { label: "Checking", tone: "info" };
+    return { label: m.session_status_checking_2({}, { locale }), tone: "info" };
   }
   if (summary.checks_enabled || summary.active_schedules_count > 0) {
-    return { label: "Watching", tone: "neutral" };
+    return { label: m.session_status_watching({}, { locale }), tone: "neutral" };
   }
-  return { label: "Quiet", tone: "neutral" };
+  return { label: m.session_status_quiet({}, { locale }), tone: "neutral" };
 }

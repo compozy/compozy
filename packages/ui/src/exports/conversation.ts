@@ -30,6 +30,7 @@ export {
 export { AgentAvatar, type AgentAvatarProps } from "../components/custom/agent-avatar";
 export {
   AGENT_AVATAR_STATE_LABEL,
+  agentAvatarStateLabels,
   type AgentAvatarAppearance,
   type AgentAvatarBackground,
   type AgentAvatarState,

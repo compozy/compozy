@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useDocumentVisible } from "@/hooks/use-document-visible";
@@ -27,6 +30,8 @@ const BELL_REFETCH_INTERVAL_MS = 5_000;
 const BELL_HIDDEN_OR_ERROR_REFETCH_INTERVAL_MS = 30_000;
 
 export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
+  const locale = useLocale();
+
   const { destination } = useProfileReadScope();
   const queryClient = useQueryClient();
   const documentVisible = useDocumentVisible();
@@ -58,7 +63,7 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
   const sections: OsAttentionSections = { needsYou: [], finished: [] };
   const stale = query.isError || query.data === undefined;
   for (const item of query.data?.items ?? []) {
-    const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf);
+    const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf, locale);
     if (row === null) continue;
     // The daemon marks what asks nothing of the operator finished; only those kinds go there.
     if (item.finished && (row.kind === "session" || row.kind === "layout-upgrade")) {
@@ -89,7 +94,8 @@ function notificationRow(
   item: AttentionNotification,
   muted: ReadonlySet<string>,
   stale: boolean,
-  agentLabelOf: SessionAgentLabelOf
+  agentLabelOf: SessionAgentLabelOf,
+  locale: Locale = getLocale()
 ): OsAttentionRow | null {
   const common = {
     id: item.source_id,
@@ -135,7 +141,8 @@ function notificationRow(
             type: item.session_type,
             instance_id: item.instance_id,
           },
-          agentLabelOf
+          agentLabelOf,
+          locale
         ),
         badge: toSessionBadge(item.badge),
         agentName: item.agent_name ?? "",
@@ -168,7 +175,9 @@ function notificationRow(
         kind: "loop-node",
         runId: item.run_id,
         state,
-        ...(state === "quarantined" ? { reason: "Needs a decision" } : {}),
+        ...(state === "quarantined"
+          ? { reason: m.shell_commands_needs_a_decision({}, { locale }) }
+          : {}),
         changedAt: item.occurred_at,
       };
     }
@@ -205,7 +214,12 @@ function notificationRow(
         ...common,
         kind: "mcp-auth",
         id: item.id,
-        reason: `Sign in again · ${mcpAuthNoticeFailure(item.mcp_auth)}`,
+        reason: m.shell_commands_sign_in_again(
+          {
+            mcpAuthNoticeFailure: mcpAuthNoticeFailure(item.mcp_auth),
+          },
+          { locale }
+        ),
         occurredAt: item.occurred_at,
         stale,
         target: item.mcp_auth.target,

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useRef } from "react";
 import { toast } from "@compozy/ui";
 
@@ -36,21 +39,29 @@ function admissionKey(command: AgentCommandMessage): string {
   return `${command.name}\u0000${command.args}`;
 }
 
-function mismatchMessage(addressed: string, actual: string): string {
-  return `command_agent_mismatch: @${addressed} is not this session's agent (${actual}).`;
+function mismatchMessage(addressed: string, actual: string, locale: Locale): string {
+  return m.session_actions_command_agent_mismatch_addressed_is_not_this_sessions(
+    {
+      addressed,
+      actual,
+    },
+    { locale }
+  );
 }
 
-function receiptMessage(advertised: boolean): string {
-  return advertised ? "Command accepted." : "Sent (not advertised).";
+function receiptMessage(advertised: boolean, locale: Locale): string {
+  return advertised
+    ? m.session_actions_command_accepted({}, { locale })
+    : m.session_actions_sent_not_advertised({}, { locale });
 }
 
-function attachmentsRefusedMessage(): string {
-  return "Agent commands can't include files. Send the command alone.";
+function attachmentsRefusedMessage(locale: Locale): string {
+  return m.session_actions_agent_commands_cant_include_files_send_the_command({}, { locale });
 }
 
-function describeFailure(error: unknown): string {
+function describeFailure(error: unknown, locale: Locale): string {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "The agent command was refused.";
+  return m.session_actions_the_agent_command_was_refused({}, { locale });
 }
 
 function newAdmission(): AgentCommandAdmission {
@@ -71,6 +82,8 @@ function newAdmission(): AgentCommandAdmission {
 export function useAgentCommandInterceptor(
   options: AgentCommandInterceptorOptions
 ): SessionComposerSubmitInterceptor {
+  const locale = useLocale();
+
   const { workspaceId, sessionId, agentName } = options;
   const computerId = useCurrentComputerId(options.computerId);
   const pendingAdmissions = useRef(new Map<string, AgentCommandAdmission>());
@@ -80,13 +93,13 @@ export function useAgentCommandInterceptor(
       const command = parseAgentCommandMessage(text);
       if (!command) return false;
       if (command.agent !== agentName) {
-        toast.error(mismatchMessage(command.agent, agentName));
+        toast.error(mismatchMessage(command.agent, agentName, locale));
         return false;
       }
       // A command carries text only: an attached file would stay staged while
       // the command left, so the submission is refused before it is invoked.
       if (attachmentCount > 0) {
-        toast.error(attachmentsRefusedMessage());
+        toast.error(attachmentsRefusedMessage(locale));
         return false;
       }
       const key = admissionKey(command);
@@ -106,15 +119,15 @@ export function useAgentCommandInterceptor(
       )
         .then(receipt => {
           pendingAdmissions.current.delete(key);
-          toast.success(receiptMessage(receipt.advertised));
+          toast.success(receiptMessage(receipt.advertised, locale));
           return true;
         })
         .catch((error: unknown) => {
-          toast.error(describeFailure(error));
+          toast.error(describeFailure(error, locale));
           return false;
         });
     },
-    [agentName, computerId, sessionId, workspaceId]
+    [agentName, computerId, sessionId, workspaceId, locale]
   );
   return { claims, submit };
 }

@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import { paletteStatusLabel } from "./palette-status-label";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { LucideIcon } from "@compozy/ui/icons";
 
 import {
@@ -12,7 +15,7 @@ import {
 import type { ExtensionEntry } from "@/systems/extensions";
 import type { VaultSecret } from "@/systems/vault";
 import { ownerFromRow, type ProfileOwner, type ProfileOwnerLabel } from "@/systems/profiles";
-import { DESTINATION_COPY, type DataScope } from "@/systems/workspace";
+import { destinationCopy, type DataScope } from "@/systems/workspace";
 
 import { compareStatusAttentionFirst } from "@/lib/status-tone";
 
@@ -92,10 +95,11 @@ export function isPaletteDomainSearchEnabled(
 export function workspaceLabel(
   scope: DataScope,
   workspaceId: string | null | undefined,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): string | undefined {
   if (scope.kind !== "all") return undefined;
-  if (!workspaceId) return DESTINATION_COPY.user;
+  if (!workspaceId) return destinationCopy(locale).user;
   return names.get(workspaceId) ?? workspaceId;
 }
 
@@ -159,9 +163,12 @@ export function vaultRoute(ref: string): OsWindowRoute {
  * ("disabled") rather than a health word nobody observed.
  */
 export function extensionRowDetail(
-  extension: Pick<ExtensionEntry, "enabled" | "health" | "state">
+  extension: Pick<ExtensionEntry, "enabled" | "health" | "state">,
+  locale = getLocale()
 ): string | undefined {
-  return extension.enabled ? extension.health : extension.state;
+  const detail = extension.enabled ? extension.health : extension.state;
+  if (!detail || locale === "en") return detail;
+  return paletteStatusLabel(detail, locale).toLocaleLowerCase(locale);
 }
 
 export function rowSeed(
@@ -221,7 +228,8 @@ export function section(
   enabled: boolean,
   query: string,
   signals: CmdPaletteRankSignals,
-  options: { limit?: number; catalogTotal?: number } = {}
+  options: { limit?: number; catalogTotal?: number } = {},
+  locale: Locale = getLocale()
 ): OsPaletteDomainSection {
   const attentionOrdered = [...seeds].sort((left, right) =>
     compareStatusAttentionFirst(left.row.status, right.row.status)
@@ -240,14 +248,15 @@ export function section(
     rows,
     total: emptyQuery ? (options.catalogTotal ?? matched.length) : matched.length,
     loading: enabled && state.isLoading,
-    error: enabled && state.isError ? errorMessage(title, state.error) : null,
+    error: enabled && state.isError ? errorMessage(title, state.error, locale) : null,
   };
 }
 
 export function projectVaultRows(
   secrets: readonly VaultSecret[],
   scope: DataScope,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): readonly OsPaletteVaultRow[] {
   return secrets.map(secret => {
     const name = secret.ref.split("/").at(-1) || secret.ref;
@@ -255,7 +264,7 @@ export function projectVaultRows(
       key: `vault:${secret.ref}`,
       label: name,
       detail: [secret.namespace, secret.kind].filter(Boolean).join(" · "),
-      workspaceLabel: workspaceLabel(scope, undefined, names),
+      workspaceLabel: workspaceLabel(scope, undefined, names, locale),
       app: "vault",
       route: vaultRoute(secret.ref),
       namespace: secret.namespace,
@@ -276,7 +285,8 @@ export function paletteAutomationViews(
     timeZone?: string;
     names: ReadonlyMap<string, string>;
     projects: readonly { id: string; name: string }[];
-  }
+  },
+  locale = getLocale()
 ): AutomationView[] {
   const sentence = {
     timeZone: ctx.timeZone,
@@ -285,21 +295,22 @@ export function paletteAutomationViews(
       ctx.names.get(id) ?? ctx.projects.find(project => project.id === id)?.name,
   };
   return [
-    ...jobs.map(job => toAutomationView(job, sentence)),
-    ...triggers.map(trigger => toAutomationView(trigger, sentence)),
+    ...jobs.map(job => toAutomationView(job, sentence, locale)),
+    ...triggers.map(trigger => toAutomationView(trigger, sentence, locale)),
   ].sort(compareAutomationViews);
 }
 
 export function projectAutomationRows(
   views: readonly AutomationView[],
   scope: DataScope,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): readonly OsPaletteDomainRow[] {
   return views.map(view => ({
     key: `${view.kind}:${view.id}`,
     label: view.name,
     detail: automationSentenceText(view.sentence),
-    workspaceLabel: workspaceLabel(scope, view.workspaceId, names),
+    workspaceLabel: workspaceLabel(scope, view.workspaceId, names, locale),
     app: "automations",
     icon: AUTOMATION_START_ICON[view.start],
     route: { pathname: view.detailPath, search: {} },
@@ -320,7 +331,9 @@ export function paletteWorkspaceCatalogFilters(scope: DataScope): {
   return {};
 }
 
-function errorMessage(title: string, error: unknown): string {
+function errorMessage(title: string, error: unknown, locale: Locale = getLocale()): string {
   const message = error instanceof Error ? error.message.trim() : "";
-  return message === "" ? `${title} unavailable` : `${title}: ${message}`;
+  return message === ""
+    ? m.shell_commands_unavailable({ title }, { locale })
+    : `${title}: ${message}`;
 }

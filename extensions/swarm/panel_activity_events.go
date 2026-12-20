@@ -60,6 +60,7 @@ func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEven
 	if err != nil {
 		return err
 	}
+	r.locale = input.locale
 	tab, err := panelActivityTab(ctx, v.scope.db, &r, input.selection)
 	if err != nil {
 		return err

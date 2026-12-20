@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -18,6 +19,8 @@ import { useFilesAppPlace } from "./use-files-app-place";
 
 /** The Files window's view model: its project's catalog standing, roots, and open file. */
 export function useFilesAppWindow(workspaceId: string, explicitComputerId?: ComputerId) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId(explicitComputerId);
   const workspaces = useWorkspaces({ computerId });
   const archived = useArchivedWorkspaces({ computerId });
@@ -42,7 +45,7 @@ export function useFilesAppWindow(workspaceId: string, explicitComputerId?: Comp
     }),
     projects: filesSwitcherProjects(workspaces.data),
     workspaceName: workspace?.name ?? workspaceId,
-    rootOptions: filesAppRootOptions(worktrees.data?.worktrees),
+    rootOptions: filesAppRootOptions(worktrees.data?.worktrees, locale),
     place,
     target,
     // Go to file and Search open at a line, and Search seeds Find in file.

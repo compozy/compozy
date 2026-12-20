@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useAgentWindowScope } from "./use-agent-window-scope";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
@@ -215,11 +217,13 @@ export function useCreateAgentInstance() {
 }
 
 export function useAgentInstanceActions(computerId?: ComputerId) {
+  const locale = useLocale();
+
   const { destination } = useProfilePerProfileScope();
   const pause = useInstanceMutation(
     (instance: AgentInstanceRef) =>
       computerId ? pauseAgentInstance(instance, computerId) : pauseAgentInstance(instance),
-    "Failed to pause this agent.",
+    m.agent_failed_to_pause_this_agent_9({}, { locale }),
     computerId
   );
   const queryClient = useQueryClient();
@@ -231,13 +235,13 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
       applyAgentInstanceUpdate(queryClient, resumed, computerId);
       return resumed;
     },
-    "Failed to resume this agent.",
+    m.agent_failed_to_resume_this_agent_9({}, { locale }),
     computerId
   );
   const archive = useInstanceMutation(
     (instance: AgentInstanceRef) =>
       computerId ? archiveAgentInstance(instance, computerId) : archiveAgentInstance(instance),
-    "Failed to archive this agent.",
+    m.agent_failed_to_archive_this_agent_9({}, { locale }),
     computerId
   );
   const unarchive = useMutation({
@@ -246,10 +250,11 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
     onError: error => {
       const message =
         error instanceof AgentInstanceApiError && error.code === "agent_instance_conflict"
-          ? error.message || "Another active instance of this agent already exists in this scope."
+          ? error.message ||
+            m.agent_another_active_instance_of_this_agent_already_exists({}, { locale })
           : error instanceof Error
             ? error.message
-            : "Failed to restore this agent.";
+            : m.agent_failed_to_restore_this_agent_9({}, { locale });
       notifyUser({ message, tone: "error" });
     },
     onSettled: () => invalidateAgentInstances(queryClient, computerId),
@@ -259,19 +264,19 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
       computerId
         ? runAgentInstanceCheck(instance, false, computerId)
         : runAgentInstanceCheck(instance, false),
-    "Failed to run a check for this agent.",
+    m.agent_failed_to_run_a_check_for_this_agent({}, { locale }),
     computerId
   );
   const add = useInstanceMutation(
     (params: CreateAgentInstanceParams) => createAgentInstance(params, destination),
-    "Failed to start this agent."
+    m.agent_failed_to_start_this_agent_9({}, { locale })
   );
   const ensureMain = useInstanceMutation(
     (instance: AgentInstanceRef) =>
       computerId
         ? ensureAgentInstanceMain(instance, computerId)
         : ensureAgentInstanceMain(instance),
-    "Failed to open this agent.",
+    m.agent_failed_to_open_this_agent_9({}, { locale }),
     computerId
   );
   return {
@@ -299,6 +304,8 @@ export function useResumeAgentInstances({
   inline = false,
   computerId,
 }: { inline?: boolean; computerId?: ComputerId } = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   return useInstanceMutation(
     (instances: readonly AgentInstancePayload[]) =>
@@ -312,7 +319,7 @@ export function useResumeAgentInstances({
           computerId
         )
       ),
-    inline ? null : "Failed to resume this agent.",
+    inline ? null : m.agent_failed_to_resume_this_agent_9({}, { locale }),
     computerId
   );
 }

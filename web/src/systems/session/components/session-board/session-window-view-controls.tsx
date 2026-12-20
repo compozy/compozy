@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
@@ -69,6 +71,8 @@ function SessionWindowMultiComputerControls({
   onManageComputers,
   compact,
 }: Omit<SessionWindowViewControlsProps, "windowScopeId">) {
+  const locale = useLocale();
+
   const { computerSources, handleReconnect, reconnectingIds, scopeState, upgradeSheet } =
     useSessionWindowComputerControls();
   const remote = computerSources.hasRemoteComputers;
@@ -80,7 +84,7 @@ function SessionWindowMultiComputerControls({
   );
   const scopeName =
     remote && scopeState.scope !== "all"
-      ? computerScopeName(scopeState.scope, computerSources.remoteComputers)
+      ? computerScopeName(scopeState.scope, computerSources.remoteComputers, locale)
       : null;
 
   return (
@@ -133,6 +137,8 @@ function SessionViewControlsFrame({
   scopeName: string | null;
   children: (close: () => void) => ReactNode;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   if (!compact) {
     return (
@@ -144,7 +150,10 @@ function SessionViewControlsFrame({
       </div>
     );
   }
-  const label = value === "list" ? "List" : "Kanban";
+  const label =
+    value === "list"
+      ? m.session_board_list({}, { locale })
+      : m.session_board_kanban({}, { locale });
   const iconOnly = compact === "icon";
   const ViewIcon = value === "list" ? List : SquareKanban;
   return (
@@ -152,7 +161,10 @@ function SessionViewControlsFrame({
       <PopoverTrigger
         render={
           <Button
-            aria-label={`Session view: ${label}${scopeName !== null ? ` · ${scopeName}` : ""}`}
+            aria-label={m.session_board_session_view_label_detail1(
+              { label, detail1: scopeName !== null ? ` · ${scopeName}` : "" },
+              { locale }
+            )}
             className="min-w-0 gap-1.5"
             data-testid="session-view-controls-trigger"
             size={iconOnly ? "icon-sm" : "sm"}
@@ -177,11 +189,11 @@ function SessionViewControlsFrame({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label="Session view"
+        aria-label={m.session_board_session_view({}, { locale })}
         className="flex w-auto flex-col items-start gap-3 p-3"
         data-testid="session-view-controls-menu"
       >
-        <Eyebrow>Session view</Eyebrow>
+        <Eyebrow>{m.session_board_session_view({}, { locale })}</Eyebrow>
         {children(() => setOpen(false))}
       </PopoverContent>
     </Popover>

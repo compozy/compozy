@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, ListingRow, Pill } from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
@@ -25,6 +27,8 @@ export function AccountSignInNoticesSection({
   onRevokeNotice,
   onDismiss,
 }: AccountSignInNoticesSectionProps) {
+  const locale = useLocale();
+
   if (notices.length === 0) return null;
 
   return (
@@ -37,14 +41,14 @@ export function AccountSignInNoticesSection({
           type="button"
           variant="outline"
         >
-          Dismiss
+          {m.account_dismiss({}, { locale })}
         </Button>
       }
       data-testid="account-sign-in-notices"
-      description="New devices signed in to your account in the last 7 days. Dismiss hides these notices on this computer only."
+      description={m.account_new_devices_signed_in_to_your_account_in({}, { locale })}
       title={
         <span className="inline-flex items-center gap-2">
-          <span>New sign-ins</span>
+          <span>{m.account_new_sign_ins({}, { locale })}</span>
           <Pill size="xs" tone="warning">
             {notices.length}
           </Pill>
@@ -65,7 +69,8 @@ export function AccountSignInNoticesSection({
           <ListingRow.Main className="@max-md/listing-row:col-span-2">
             <ListingRow.Name>
               <ListingRow.Title className="wrap-anywhere whitespace-normal">
-                New sign-in on {notice.name}
+                {m.account_new_sign_in_on({}, { locale })}
+                {notice.name}
               </ListingRow.Title>
             </ListingRow.Name>
             <ListingRow.Meta className="mt-1">
@@ -86,13 +91,13 @@ export function AccountSignInNoticesSection({
               size="sm"
               title={
                 currentDeviceIsAdmin
-                  ? `Revoke ${notice.name}`
-                  : "Only a device trusted for admin can do this."
+                  ? m.account_revoke_name({ name: notice.name }, { locale })
+                  : m.account_only_a_device_trusted_for_admin_can_do({}, { locale })
               }
               type="button"
               variant="outline"
             >
-              Revoke this device
+              {m.account_revoke_this_device({}, { locale })}
             </Button>
           </ListingRow.Trail>
         </ListingRow>

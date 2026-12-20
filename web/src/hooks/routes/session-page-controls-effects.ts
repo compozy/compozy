@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { EnqueueObject } from "@xstate/store";
 
 import type { SessionPromptSendResult } from "@/systems/session";
@@ -23,7 +25,10 @@ export function enqueueBusyInput(
       const result = await execute();
       trigger.busyInputSucceeded({ requestId, result });
     } catch (error) {
-      trigger.busyInputFailed({ requestId, error: normalizeError(error, "Busy input failed") });
+      trigger.busyInputFailed({
+        requestId,
+        error: normalizeError(error, m.web_core_busy_input_failed({}, { locale: getLocale() })),
+      });
     }
   });
 }
@@ -40,7 +45,10 @@ export function enqueueStop(
       trigger.stopSucceeded({ requestId, result });
     } catch (error) {
       trigger.stopFailed({
-        error: normalizeError(error, "Failed to stop session."),
+        error: normalizeError(
+          error,
+          m.web_core_failed_to_stop_session({}, { locale: getLocale() })
+        ),
         failureMessage,
         requestId,
       });

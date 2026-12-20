@@ -1,0 +1,107 @@
+---
+title: "Perfis"
+description: "Separe trabalhos sem relação entre si em uma instalação do CompozyOS. Saiba o que pertence a cada perfil, o que é compartilhado e onde ficam as configurações."
+---
+
+Um computador e um daemon podem reunir trabalhos bem diferentes. Você desenvolve o produto pela manhã, escreve textos para o lançamento à tarde e cuida das faturas na sexta. Sem perfis, todas as listas misturam essas atividades.
+
+Um **perfil** é um contexto de trabalho com nome próprio. Cada sessão, execução de Loop, automação e execução de automação pertence a um único perfil desde a criação. Esse vínculo é permanente. Quando você muda de perfil, as listas, os contadores e os indicadores mostram apenas o trabalho daquele contexto. O daemon aplica os filtros, independentemente da janela em uso. A tabela abaixo identifica as exceções.
+
+Toda instalação tem o perfil permanente `default`. Até você criar um segundo perfil, tudo continua igual. O trabalho existente pertence a `default` e permanece lá quando você cria outro perfil.
+
+Nunca usou perfis? [Crie seu primeiro perfil](/docs/profiles/quickstart) em cerca de dez minutos.
+
+## O que acompanha o perfil e o que é compartilhado
+
+| Acompanha o perfil ativo                                             | Compartilhado entre todos os perfis                                                  |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Sessões, execuções de Loops, automações e suas execuções             | Workspaces, as pastas de projeto que você registrou                                  |
+| Atribuição de uso e despesas                                         | Extensões instaladas, com ativação independente em cada perfil                       |
+| Camadas de configuração, MCP, agentes e skills em `profiles/<name>/` | Recursos publicados por extensões, com ativação por perfil                           |
+| Credenciais alternativas de providers e extensões no Vault           | Credenciais de usuário, usadas até que um perfil as substitua                        |
+| Desktops e disposição de janelas                                     | Logins das CLIs nativas dos providers                                                |
+| Autorizações de uso de ferramentas                                   | Identidade do daemon, incluindo portas, banco de dados, logs e configurações remotas |
+
+Dois aspectos merecem atenção. **As worktrees aparecem em todos os perfis** porque descrevem o estado do sistema de arquivos de um workspace. Cada linha ainda identifica o perfil que criou a worktree.
+
+## Separação e segurança
+
+Os perfis organizam o trabalho sem restringir o acesso.
+
+Você pode selecionar qualquer perfil a qualquer momento. A visualização agregada mostra todos de uma vez. Não há bloqueios nem regras de ocultação entre perfis. O CompozyOS opera com uma pessoa em um computador. Nesse modelo, não há outra identidade contra a qual aplicar uma barreira entre perfis. As sessões de agente trabalham no perfil em que começaram. O [modo de permissão](/docs/sessions/permissions#cross-workspace-access) da sessão rege a leitura de outros perfis. `approve-all` permite a leitura, `approve-reads` pede autorização antes e `deny-all` nunca permite. Somente um agente com a permissão [`workspace_access: unrestricted`](/docs/user-scope/unrestricted-agents) pode alterar trabalho em outros perfis.
+
+Para garantir confidencialidade entre dois contextos, use outro mecanismo. O controle de acesso para várias pessoas é uma iniciativa separada e está fora deste recurso.
+
+## O significado de “perfil”
+
+No CompozyOS, **Perfil** sem qualificadores indica apenas o conceito desta página. Alguns termos compostos mais antigos têm significados próprios e independentes.
+
+| Nome                                                   | Significado                                      |
+| ------------------------------------------------------ | ------------------------------------------------ |
+| [Perfil de layout](/docs/workspaces/window-management) | Disposição de janelas salva no shell do desktop. |
+
+## Regras para nomes
+
+O nome começa com uma letra, tem até 32 caracteres e aceita letras minúsculas, dígitos e hífens. Os nomes `default`, `all` e `global` são reservados. Os nomes são únicos entre perfis ativos e arquivados. Arquivar um perfil mantém o nome ocupado.
+
+Os nomes são curtos porque também identificam pastas dentro de repositórios e servem como chaves de vínculo para recursos de extensões.
+
+## Nesta seção
+
+- [Crie seu primeiro perfil](/docs/profiles/quickstart) apresenta o passo a passo.
+- [Selecione um perfil](/docs/profiles/selection) explica `--profile`, `COMPOZY_PROFILE`, escolhas salvas e vínculos de sessões.
+- [Consultas por perfil e agregadas](/docs/profiles/reads) explica resultados filtrados, `--all-profiles` e a identificação dos perfis responsáveis.
+- [Credenciais](/docs/profiles/credentials) aborda as credenciais alternativas do Vault para providers e extensões de cada perfil.
+- [Gerencie o ciclo de vida dos perfis](/docs/profiles/lifecycle) aborda criação, renomeação, arquivamento, exclusão, planos e recuperação.
+- [Erros de perfil](/docs/profiles/errors) descreve o contrato de falhas e a próxima ação segura.
+
+## Onde os perfis aparecem em outras seções
+
+<RouteList>
+  <RouteRow
+    href="/docs/configuration#profile-layer-precedence"
+    label="Configuração"
+    title="Precedência das camadas do perfil"
+    description="Conheça as quatro camadas de configuração, o destino das gravações e as chaves que a camada do perfil não pode alterar."
+    meta="Precedência"
+  />
+  <RouteRow
+    href="/docs/configuration/file-locations#profile-files"
+    label="Arquivos"
+    title="Locais dos arquivos de perfil"
+    description="Veja todos os caminhos de um perfil no computador e no repositório."
+    meta="Caminhos"
+  />
+  <RouteRow
+    href="/docs/configuration/mcp-json"
+    label="MCP"
+    title="Sidecars MCP do perfil"
+    description="Saiba de onde vem o mcp.json do perfil e como a identidade de autenticação mantém o vínculo com o escopo."
+    meta="Sidecars"
+  />
+  <RouteRow
+    href="/docs/extensions/install"
+    label="Extensões"
+    title="Ativação por perfil"
+    description="Uma instalação por computador, uma escolha de ativação por perfil e os perfis declarados pela extensão."
+    meta="Instalação"
+  />
+  <RouteRow
+    href="/docs/extensions/manifest"
+    label="Manifesto"
+    title="Destino dos recursos"
+    description="Como vincular uma skill, um agente ou um comando de uma extensão a um perfil específico."
+    meta="Criação"
+  />
+  <RouteRow
+    href="/docs/extensions/cmd-palette"
+    label="Paleta"
+    title="Contribuições à paleta"
+    description="Por que um comando de extensão aparece em um perfil e fica oculto em outro."
+    meta="Contribuições"
+  />
+</RouteList>
+
+As referências geradas trazem a sintaxe exata. Consulte [`compozy profile`](/docs/cli/profile) para comandos e flags e [API de perfis](/docs/api/profiles) para rotas HTTP e UDS. Uma interface remota habilitada permite consultas. Toda alteração do estado de perfis exige acesso local.
+
+Os agentes usam as mesmas interfaces. Em uma sessão, `compozy__profile_list` e `compozy__profile_current` informam o catálogo e o perfil vinculado à sessão. Consulte o descritor atual de cada ferramenta antes de chamá-la.

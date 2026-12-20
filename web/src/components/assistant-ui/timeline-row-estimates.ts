@@ -7,6 +7,7 @@
 // once a row is on screen — these estimates only seed off-screen rows, so a closer
 // guess reduces scroll drift on long, heterogeneous threads without pixel accuracy.
 
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   isImageMediaType,
   sessionAttachmentMediaType,
@@ -96,11 +97,14 @@ function userGalleryEstimate(content: unknown): number {
   return hasImage ? SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT : SESSION_ATTACHMENT_FILE_HEIGHT;
 }
 
-function computeMessageEstimate(message: {
-  role?: unknown;
-  id?: string;
-  content?: unknown;
-}): number {
+function computeMessageEstimate(
+  message: {
+    role?: unknown;
+    id?: string;
+    content?: unknown;
+  },
+  locale: Locale
+): number {
   if (message.role === "user") {
     if (!userMessageHasAttachments(message.content)) {
       return USER_MESSAGE_ESTIMATE;
@@ -116,12 +120,12 @@ function computeMessageEstimate(message: {
   }
   // Fold as settled (no active turn) so the estimate matches the collapsed shape a
   // settled assistant turn renders; the live turn is measured on screen anyway.
-  const rows = deriveSessionRows(parts, { foldSettledTurns: true });
+  const rows = deriveSessionRows(parts, { foldSettledTurns: true }, locale);
   const total = rows.reduce((sum, row) => sum + rowEstimate(row), MESSAGE_VERTICAL_PADDING);
   return Math.max(USER_MESSAGE_ESTIMATE, total);
 }
 
-export function estimateMessageSize(message: unknown): number {
+export function estimateMessageSize(message: unknown, locale: Locale = getLocale()): number {
   if (message === null || typeof message !== "object") {
     return VIRTUAL_MESSAGE_ESTIMATE;
   }
@@ -130,7 +134,8 @@ export function estimateMessageSize(message: unknown): number {
     return cached;
   }
   const size = computeMessageEstimate(
-    message as { role?: unknown; id?: string; content?: unknown }
+    message as { role?: unknown; id?: string; content?: unknown },
+    locale
   );
   estimateCache.set(message, size);
   return size;

@@ -62,6 +62,7 @@ type Callback struct {
 	BrowserBinding                string
 	UserAgent                     string
 	Location                      string
+	Locale                        string
 }
 
 type CallbackResult struct {
@@ -110,6 +111,7 @@ func (s *Service) CompleteOAuth(ctx context.Context, cb Callback) (result Callba
 	if err != nil {
 		return result, s.failOAuth(ctx, attempt, err)
 	}
+	profile.Locale = cb.Locale
 	if len(attempt.GrantHash) == 0 {
 		if request.NoticeEventID != 0 {
 			result.WebSession, err = s.finishNoticeOAuth(ctx, attempt, request.NoticeEventID, profile)
@@ -195,7 +197,7 @@ func (s *Service) signIn(
 			if err := q.SaveIdentity(ctx, account, identity, now); err != nil {
 				return err
 			}
-			account.Email = identity.Email
+			account.Email, account.Locale = identity.Email, identity.Locale
 			if err := commit(account, created); err != nil {
 				return err
 			}

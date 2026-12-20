@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   CatalogCardSkeleton,
   ListGroup,
@@ -24,12 +26,14 @@ interface LoopCatalogSkeletonProps {
  * same `ListingPage` the loaded catalog does.
  */
 export function LoopCatalogSkeleton({ view, workspaceLabel }: LoopCatalogSkeletonProps) {
+  const locale = useLocale();
+
   const groupLabel = <SkeletonText className="w-16" />;
   const groupCount = <SkeletonText className="w-3" />;
   return (
     <SkeletonRegion
       className="@container/catalog flex min-w-0 flex-col gap-5"
-      label="Loading Loops"
+      label={m.loops_loading_loops({}, { locale })}
     >
       <LoopCatalogLedeSkeleton workspaceLabel={workspaceLabel} />
       <section>

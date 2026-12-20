@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { Ban, ChevronDown, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 import { use } from "react";
@@ -61,7 +64,7 @@ export interface SessionListTogetherLabelSectionsBodyProps {
   testIdPrefix: string;
 }
 
-function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[]) {
+function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[], locale: Locale) {
   const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>(
     answeredSources.map(source => [
       source.key,
@@ -71,7 +74,7 @@ function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[
   return (session: SessionPayload) => {
     const computerId = sessionComputerOf(session) ?? LOCAL_COMPUTER_ID;
     const names = namesByComputer.get(computerId) ?? new Map<string, string>();
-    return computerWorkspaceBadgeIdentity(session.workspace_id, names, {
+    return computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, {
       isRemote: isRemoteComputerId(computerId),
     });
   };
@@ -94,6 +97,8 @@ function SessionListTogetherLabelSection({
   failedSpecKeys: ReadonlySet<string>;
   props: SessionListTogetherLabelSectionsBodyProps;
 }) {
+  const locale = useLocale();
+
   const {
     sources,
     scope,
@@ -150,7 +155,8 @@ function SessionListTogetherLabelSection({
     bucket,
     facet,
     sources.length > 1,
-    effectiveTotal
+    effectiveTotal,
+    locale
   );
 
   const mergedSessions = collapsed ? EMPTY_SESSIONS : merged.map(row => row.session);
@@ -177,7 +183,7 @@ function SessionListTogetherLabelSection({
   });
 
   const computerMap = buildTogetherComputerMap(entries);
-  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources) : undefined;
+  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources, locale) : undefined;
   const sectionFooterPrefix = `${testIdPrefix}-label-section-${bucket.sectionTestId}`;
   const uncountedNames = [...failed.map(item => item.name), ...denied.map(item => item.name)];
 
@@ -223,12 +229,14 @@ function SessionListTogetherLabelSection({
             testId={`${sectionFooterPrefix}-denied`}
             tone="warning"
           >
-            Access to sessions on {item.name} was denied. Its rows are hidden from this section.
+            {m.session_sidebar_access_to_sessions_on({}, { locale })} {item.name}{" "}
+            {m.session_sidebar_was_denied_its_rows_are_hidden_from_this_2({}, { locale })}
           </SessionListComputerNote>
         ))}
         {uncountedNames.length > 0 && effectiveTotal > 0 ? (
           <SessionListComputerNote icon={TriangleAlert} testId={`${sectionFooterPrefix}-uncounted`}>
-            Partial counts · Not counted: {uncountedNames.join(", ")}
+            {m.session_sidebar_partial_counts_not_counted({}, { locale })}{" "}
+            {uncountedNames.join(", ")}
           </SessionListComputerNote>
         ) : null}
         <SessionListRemoteFooter
@@ -236,7 +244,14 @@ function SessionListTogetherLabelSection({
           hasMore={nextToLoad !== null}
           loadingComputers={[]}
           loadingMore={loadingMore}
-          loadMoreLabel={nextToLoad ? `Load more from ${nextToLoad.computerName}` : undefined}
+          loadMoreLabel={
+            nextToLoad
+              ? m.session_sidebar_load_more_from_computer_name(
+                  { computer_name: nextToLoad.computerName },
+                  { locale }
+                )
+              : undefined
+          }
           onLoadMore={handleLoadMore}
           testIdPrefix={sectionFooterPrefix}
         />
@@ -268,7 +283,11 @@ function SessionListTogetherLabelSection({
         )}
         {bucket.color ? <Pill.Dot color={bucket.color} /> : null}
         <span className="min-w-0 truncate">{bucket.name}</span>
-        {bucket.archived ? <span className="text-micro text-subtle">Archived</span> : null}
+        {bucket.archived ? (
+          <span className="text-micro text-subtle">
+            {m.session_sidebar_archived({}, { locale })}
+          </span>
+        ) : null}
         {bucket.sourceQualification ? (
           <span className="text-micro text-subtle">{bucket.sourceQualification}</span>
         ) : null}
@@ -318,6 +337,8 @@ function TogetherLabelSectionNotes({
   state: ReturnType<typeof useSessionListTogetherLabelSections>;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {state.deniedHeadNames.map(name => (
@@ -327,7 +348,8 @@ function TogetherLabelSectionNotes({
           testId={`${testIdPrefix}-label-head-denied`}
           tone="warning"
         >
-          Access to sessions on {name} was denied. Its rows are hidden from this view.
+          {m.session_sidebar_access_to_sessions_on({}, { locale })} {name}{" "}
+          {m.session_sidebar_was_denied_its_rows_are_hidden_from_this({}, { locale })}
         </SessionListComputerNote>
       ))}
       {state.failedHeadNames.length > 0 && state.buckets.length > 0 ? (
@@ -335,7 +357,8 @@ function TogetherLabelSectionNotes({
           icon={TriangleAlert}
           testId={`${testIdPrefix}-label-head-uncounted`}
         >
-          Partial counts · Not counted: {state.failedHeadNames.join(", ")}
+          {m.session_sidebar_partial_counts_not_counted({}, { locale })}{" "}
+          {state.failedHeadNames.join(", ")}
         </SessionListComputerNote>
       ) : null}
     </>
@@ -351,6 +374,8 @@ function TogetherLabelSectionNotes({
 export function SessionListTogetherLabelSectionsBody(
   props: SessionListTogetherLabelSectionsBodyProps
 ) {
+  const locale = useLocale();
+
   const { sources, scope, view, testIdPrefix } = props;
   const state = useSessionListTogetherLabelSections({ sources, scope, view });
 
@@ -364,14 +389,15 @@ export function SessionListTogetherLabelSectionsBody(
         className="flex items-center justify-between gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-eyebrow text-fg-2"
       >
         <span>
-          {state.invalidation.reason ?? "This label group is no longer available for grouping."}
+          {state.invalidation.reason ??
+            m.session_sidebar_this_label_group_is_no_longer_available_for({}, { locale })}
         </span>
         <Button
           size="xs"
           variant="outline"
           onClick={() => view.setLabelView?.({ ...view.labelView!, groupBy: null })}
         >
-          Restore grouping
+          {m.session_sidebar_restore_grouping({}, { locale })}
         </Button>
       </div>
     );
@@ -399,11 +425,14 @@ export function SessionListTogetherLabelSectionsBody(
         className="flex flex-col gap-1"
         data-group-by={state.facet?.group ? `label:${state.facet.group.name_key}` : "label"}
         data-testid={`${testIdPrefix}-together-label-sections`}
-        aria-label={`Sessions grouped by ${state.groupTitle}`}
+        aria-label={m.session_sidebar_sessions_grouped_by_group_title(
+          { group_title: state.groupTitle },
+          { locale }
+        )}
       >
         {showEmpty ? (
           <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-            No matching sessions in {state.groupTitle}.
+            {m.session_sidebar_no_matching_sessions_in({}, { locale })} {state.groupTitle}.
           </p>
         ) : (
           state.buckets.map((bucket, index) => (

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 
 import type { SessionProfileMoveTarget } from "../contexts/session-profile-move-context-value";
@@ -26,6 +28,8 @@ export function SessionProfileMoveDialog({
   open,
   onOpenChange,
 }: SessionProfileMoveDialogProps) {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf();
   const move = useMoveSessionToProfile();
   const submit = () =>
@@ -38,8 +42,8 @@ export function SessionProfileMoveDialog({
       },
       {
         onSuccess: () => {
-          toast.success(`Moved to ${target.name}`, {
-            description: "The original is archived here.",
+          toast.success(m.session_moves_moved_to_name({ name: target.name }, { locale }), {
+            description: m.session_moves_the_original_is_archived_here({}, { locale }),
           });
           onOpenChange(false);
         },
@@ -56,7 +60,7 @@ export function SessionProfileMoveDialog({
       open={open}
       pending={move.isPending}
       profileName={source.profile_name}
-      refusal={sessionProfileMoveRefusal(source)}
+      refusal={sessionProfileMoveRefusal(source, locale)}
       targetName={target.name}
       title={titleOf(source)}
     />

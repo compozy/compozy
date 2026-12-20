@@ -1,0 +1,4 @@
+{
+    "title": "Grupo de etiquetas",
+    "pages": ["index", "create", "delete", "reorder", "update"]
+}

@@ -6,13 +6,19 @@
 //   transient Project filter that only All projects shows.
 // Boundary IN: route search + automation HTTP adapter responses.
 // Boundary OUT: rendering (row/card suites) and editor internals (editor slice).
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { automationStoryJobs, automationStoryTriggers } from "@/systems/automation/mocks";
-import { toAutomationView, type AutomationJob, type AutomationTrigger } from "@/systems/automation";
+import {
+  automationSentenceText,
+  toAutomationView,
+  type AutomationJob,
+  type AutomationTrigger,
+} from "@/systems/automation";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -121,6 +127,31 @@ describe("useAutomationsPage", () => {
     mocks.dataScope = { kind: "project", workspaceId: "ws_launch_hq" };
     mocks.listJobs.mockResolvedValue(page("jobs", automationStoryJobs));
     mocks.listTriggers.mockResolvedValue(page("triggers", automationStoryTriggers));
+  });
+
+  it("Should translate loaded sentences without another list request", async () => {
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const { result } = renderHook(() => useAutomationsPage({}), { wrapper: wrapper() });
+      await waitFor(() => expect(result.current.items).toHaveLength(7));
+      const detail = () => {
+        const item = result.current.items.find(row => row.name === "rerun-delivery");
+        return item && automationSentenceText(item.sentence);
+      };
+      expect(detail()).toContain("a session stops");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(detail()).toContain("uma sessão termina");
+      expect(detail()).toContain("software-delivery");
+      expect(mocks.listJobs).toHaveBeenCalledTimes(1);
+      expect(mocks.listTriggers).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
   });
 
   it("Should merge both lists by name with totals, on count and soonest next run", async () => {

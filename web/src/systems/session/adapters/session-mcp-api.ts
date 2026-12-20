@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
@@ -32,9 +34,18 @@ export async function fetchSessionMCP(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch MCP servers", sessionId);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_mcp_servers({}, { locale: getLocale() }),
+      sessionId
+    );
   }
-  return requireResponseData(data, response, "Failed to fetch MCP servers");
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_mcp_servers({}, { locale: getLocale() })
+  );
 }
 
 /** The definition a session row names: its owner (`""` for manual) picks it among same-named ones. */
@@ -77,7 +88,15 @@ export async function checkSessionMCPServer(
   if (apiRequestFailed(response, error)) {
     // No session ID: the route checks the session before the server, so a 404 here names the
     // server (removed since the row was read), not the session.
-    throwSessionRequestError(response, error, `Couldn't check ${target.name}`);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_couldnt_check_name({ name: target.name }, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, `Couldn't check ${target.name}`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_couldnt_check_name({ name: target.name }, { locale: getLocale() })
+  );
 }

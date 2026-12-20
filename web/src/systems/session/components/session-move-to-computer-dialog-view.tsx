@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleSlash, MonitorUp, TriangleAlert } from "@compozy/ui/icons";
 import type { FormEvent, ReactNode } from "react";
 
@@ -131,17 +134,25 @@ function PermissionWarningsAlert({
   warnings: readonly SessionMovePermissionWarning[];
   targetName: string;
 }) {
+  const locale = useLocale();
+
   const names = warnings
     .map(warning => warning.path)
     .filter((path): path is string => Boolean(path));
-  const label = names.length > 0 ? names.join(", ") : "an extra workspace directory";
+  const label =
+    names.length > 0
+      ? names.join(", ")
+      : m.session_moves_an_extra_workspace_directory({}, { locale });
   return (
     <Alert data-testid="session-move-permission-warning" role="status" variant="warning">
       <TriangleAlert aria-hidden="true" />
       <AlertDescription>
-        {names.length > 1 ? "The extra directories " : "The extra directory "}
-        <span className="font-medium">{label}</span> can't be matched on {targetName}. They won't be
-        available in the moved session, and the move continues without them.
+        {names.length > 1
+          ? m.session_moves_the_extra_directories({}, { locale })
+          : m.session_moves_the_extra_directory({}, { locale })}
+        <span className="font-medium">{label}</span>{" "}
+        {m.session_moves_cant_be_matched_on({}, { locale })} {targetName}
+        {m.session_moves_they_wont_be_available_in_the_moved_session({}, { locale })}
       </AlertDescription>
     </Alert>
   );
@@ -150,6 +161,8 @@ function PermissionWarningsAlert({
 function ChooseBody(
   props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
 ) {
+  const locale = useLocale();
+
   const { target, targets, loading, sessionRefusal, onOpenComputers } = props;
   if (sessionRefusal)
     return (
@@ -164,20 +177,20 @@ function ChooseBody(
         action={
           onOpenComputers ? (
             <Button onClick={onOpenComputers} size="sm" type="button" variant="secondary">
-              Open Computers
+              {m.session_moves_open_computers({}, { locale })}
             </Button>
           ) : undefined
         }
         data-testid="session-move-empty"
-        description="Link another computer to continue there."
+        description={m.session_moves_link_another_computer_to_continue_there({}, { locale })}
         fill={false}
         icon={MonitorUp}
         size="compact"
-        title="No other computer"
+        title={m.session_moves_no_other_computer({}, { locale })}
       />
     );
   }
-  const targetName = target?.name ?? "the other computer";
+  const targetName = target?.name ?? m.session_moves_the_other_computer({}, { locale });
   const notes = props.notes ?? [];
 
   return (
@@ -215,6 +228,8 @@ function ChooseBody(
 function MoveTransferDetails(
   props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
 ) {
+  const locale = useLocale();
+
   const { source, target, capture, writers = [], notes = [] } = props;
   if (!capture && writers.length === 0) return null;
   return (
@@ -231,7 +246,7 @@ function MoveTransferDetails(
         <MoveWritersDetails
           notice={props.writersNotice}
           sourceName={source.name}
-          targetName={target?.name ?? "the other computer"}
+          targetName={target?.name ?? m.session_moves_the_other_computer({}, { locale })}
           writers={writers}
         />
       ) : null}
@@ -250,17 +265,22 @@ function MoveCaptureDetails({
   sourceName: string;
   target: SessionMoveTargetRow | null;
 }) {
+  const locale = useLocale();
+
   return (
     <SessionMoveSection
       data-testid="session-move-what-moves"
       helpContent={
         <>
-          Moves the conversation, unpushed commits, and uncommitted changes. This copy on{" "}
-          {sourceName} becomes read-only.
+          {m.session_moves_moves_the_conversation_unpushed_commits_and_uncommitted_changes(
+            {},
+            { locale }
+          )}{" "}
+          {sourceName} {m.session_moves_becomes_read_only({}, { locale })}
         </>
       }
-      helpLabel="About what moves"
-      label="What moves"
+      helpLabel={m.session_moves_about_what_moves({}, { locale })}
+      label={m.session_moves_what_moves({}, { locale })}
     >
       <SessionMoveLedger capture={capture} />
       {target ? (
@@ -281,16 +301,23 @@ function MoveWritersDetails({
   targetName: string;
   writers: readonly SessionMoveWriter[];
 }) {
+  const locale = useLocale();
+
   return (
     <SessionMoveSection
-      helpContent={`These stop on ${sourceName} before the copy and do not start automatically on ${targetName}.`}
-      helpLabel="About stopped processes"
-      label="Stops before copy"
+      helpContent={m.session_moves_these_stop_on_source_name_before_the_copy(
+        { source_name: sourceName, target_name: targetName },
+        { locale }
+      )}
+      helpLabel={m.session_moves_about_stopped_processes({}, { locale })}
+      label={m.session_moves_stops_before_copy({}, { locale })}
     >
       {notice === "changed" ? (
         <Alert data-testid="session-move-writers-changed" role="status" variant="warning">
           <TriangleAlert aria-hidden="true" />
-          <AlertDescription>The running processes changed. Review them again.</AlertDescription>
+          <AlertDescription>
+            {m.session_moves_the_running_processes_changed_review_them_again({}, { locale })}
+          </AlertDescription>
         </Alert>
       ) : null}
       <SessionMoveWriterList writers={writers} />
@@ -300,7 +327,8 @@ function MoveWritersDetails({
 
 function movePrimaryAction(
   props: SessionMoveToComputerDialogViewProps,
-  target: SessionMoveTargetRow | null
+  target: SessionMoveTargetRow | null,
+  locale: Locale
 ) {
   const primary = { label: props.primaryLabel, submit: props.onSubmit };
   if (props.phase !== "choose") return { ...primary, blocked: false };
@@ -308,7 +336,7 @@ function movePrimaryAction(
   const allRefused = props.targets.length > 0 && props.targets.every(row => row.refusal !== null);
   if (props.onRetryPreflight && (props.sessionRefusal || allRefused)) {
     return {
-      label: "Try again",
+      label: m.session_moves_try_again({}, { locale }),
       submit: props.onRetryPreflight,
       blocked: props.refreshing === true,
     };
@@ -325,6 +353,8 @@ function movePrimaryAction(
  * concise transfer summary with (?) explanations, and clean step progress on the same frame.
  */
 export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDialogViewProps) {
+  const locale = useLocale();
+
   const { open, onOpenChange, phase, pending = false, error = null } = props;
   const target = props.targets.find(row => row.computerId === props.selectedId) ?? null;
   const running = phase === "progress";
@@ -332,7 +362,7 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
     if (pending && !next) return;
     onOpenChange(next);
   };
-  const primary = movePrimaryAction(props, target);
+  const primary = movePrimaryAction(props, target, locale);
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!pending && !primary.blocked) primary.submit();
@@ -351,7 +381,7 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
         <EntityDialogHeader
           icon={MonitorUp}
           onClose={pending ? undefined : () => handleOpenChange(false)}
-          title={moveDialogTitle(phase, target?.name)}
+          title={moveDialogTitle(phase, target?.name, locale)}
         />
         <form className="contents" onSubmit={handleSubmit}>
           <EntityDialogBody className="flex flex-col gap-4 pb-5">
@@ -373,14 +403,19 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
   );
 }
 
-function moveDialogTitle(phase: SessionMoveDialogPhase, target = "the other computer") {
+function moveDialogTitle(
+  phase: SessionMoveDialogPhase,
+  targetName: string | undefined,
+  locale: Locale
+) {
+  const target = targetName ?? m.session_moves_the_other_computer({}, { locale });
   switch (phase) {
     case "progress":
-      return `Moving to ${target}`;
+      return m.session_moves_moving_to_target({ target }, { locale });
     case "failed":
-      return `Move to ${target} failed`;
+      return m.session_moves_move_to_target_failed({ target }, { locale });
     default:
-      return "Continue on another computer";
+      return m.session_moves_continue_on_another_computer({}, { locale });
   }
 }
 
@@ -423,17 +458,19 @@ function MoveDialogFooter({
   primary: ReturnType<typeof movePrimaryAction>;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const { phase, pending = false } = props;
   return phase === "progress" ? (
     <DialogFooter className="min-h-editor-footer items-center gap-3" variant="ruled">
       <span className="min-w-0 flex-1 text-form-hint text-muted-foreground">
         {props.committed
-          ? "The move is committed. It finishes on its own."
-          : "You can close this. The move keeps going."}
+          ? m.session_moves_the_move_is_committed_it_finishes_on_its({}, { locale })
+          : m.session_moves_you_can_close_this_the_move_keeps_going({}, { locale })}
       </span>
       {props.committed ? null : (
         <Button onClick={props.onCancelMove} type="button" variant="outline">
-          Cancel move
+          {m.session_moves_cancel_move({}, { locale })}
         </Button>
       )}
     </DialogFooter>
@@ -441,7 +478,11 @@ function MoveDialogFooter({
     <EntityDialogFooter
       cancelDisabled={pending}
       cancelLabel={
-        phase === "writers-changed" ? "Cancel move" : phase === "failed" ? "Close" : "Cancel"
+        phase === "writers-changed"
+          ? m.session_moves_cancel_move({}, { locale })
+          : phase === "failed"
+            ? m.session_moves_close({}, { locale })
+            : m.session_moves_cancel({}, { locale })
       }
       isSaving={pending}
       onCancel={phase === "writers-changed" && props.onCancelMove ? props.onCancelMove : onClose}

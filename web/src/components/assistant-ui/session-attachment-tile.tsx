@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_attachments";
 import { X } from "@compozy/ui/icons";
 import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 
@@ -65,6 +67,8 @@ function AttachmentThumb({
   previewRef,
   onPreviewLoad,
 }: AttachmentThumbProps) {
+  const locale = useLocale();
+
   const uploading = model.state === "uploading";
   return (
     <span
@@ -94,7 +98,7 @@ function AttachmentThumb({
             uploading ? "opacity-45" : null
           )}
         >
-          {attachmentExtensionMark(model.name, model.mimeType)}
+          {attachmentExtensionMark(model.name, model.mimeType, locale)}
         </Eyebrow>
       )}
       {uploading ? (
@@ -118,6 +122,7 @@ export function SessionAttachmentTile({
   const [dimensions, setDimensions] = useState<AttachmentDimensions | null>(() =>
     initialDimensions(model)
   );
+  const locale = useLocale();
   const previewRef = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
@@ -154,7 +159,7 @@ export function SessionAttachmentTile({
               type="button"
               variant="ghost"
               className="size-9 rounded-md p-0"
-              aria-label={`Preview ${model.name}`}
+              aria-label={m.web_attachments_preview({ name: model.name }, { locale })}
             >
               <AttachmentThumb
                 canPreview={canPreview}
@@ -194,7 +199,7 @@ export function SessionAttachmentTile({
       </span>
       {showRetry ? (
         <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
-          Retry upload
+          {m.web_attachments_retry({}, { locale })}
         </Button>
       ) : null}
       {onRemove ? (
@@ -202,7 +207,7 @@ export function SessionAttachmentTile({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={`Remove ${model.name}`}
+          aria-label={m.web_attachments_remove({ name: model.name }, { locale })}
           data-testid="composer-attachment-remove"
           onClick={onRemove}
           className="text-faint hover:bg-destructive-tint hover:text-destructive"

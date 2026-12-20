@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Empty, Pill } from "@compozy/ui";
 import { MousePointerClick } from "@compozy/ui/icons";
 
@@ -79,14 +81,20 @@ export function LoopEditorInspector({
   loopDefaultEnvironment,
   lintIssues,
 }: LoopEditorInspectorProps) {
+  const locale = useLocale();
+
   const branchIds = fanoutBranchNodeIds(nodes, edges);
   const suggestions = node
-    ? buildReferenceNamespace(definition, {
-        nodes,
-        edges,
-        currentNodeId: node.id,
-        inFanoutBranch: branchIds.has(node.id),
-      })
+    ? buildReferenceNamespace(
+        definition,
+        {
+          nodes,
+          edges,
+          currentNodeId: node.id,
+          inFanoutBranch: branchIds.has(node.id),
+        },
+        locale
+      )
     : [];
 
   if (!node) {
@@ -98,8 +106,8 @@ export function LoopEditorInspector({
         <Empty
           className="max-w-[16rem]"
           icon={MousePointerClick}
-          title="No node selected"
-          description="Select a node on the canvas to edit its fields."
+          title={m.loops_no_node_selected({}, { locale })}
+          description={m.loops_select_a_node_on_the_canvas_to_edit({}, { locale })}
         />
       </section>
     );
@@ -120,7 +128,7 @@ export function LoopEditorInspector({
             {String(raw.id)}
           </span>
           <Pill size="xs" tone="neutral" mono>
-            {node.data.nodeClass ?? "node"}
+            {node.data.nodeClass ?? m.loops_node({}, { locale })}
           </Pill>
         </div>
         <p className="mt-1.5 wrap-anywhere font-mono text-mono-id text-subtle">

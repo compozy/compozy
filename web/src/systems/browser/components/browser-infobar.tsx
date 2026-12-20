@@ -1,22 +1,25 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { X } from "@compozy/ui/icons";
 import { useState } from "react";
 import type { BrowserWindowState } from "../hooks/use-browser-window";
 import type { BrowserTab } from "../types";
 
-function streamReason(tab: BrowserTab) {
+function streamReason(tab: BrowserTab, locale: Locale = getLocale()) {
   if (tab.runtime !== "headless") return;
   switch (tab.runtime_reason) {
     case "profile_lease":
-      return "This tab shares the streamed browser with other tabs in this profile.";
+      return m.browser_this_tab_shares_the_streamed_browser_with_other({}, { locale });
     case "desktop_unavailable":
-      return "The desktop app was unavailable when this tab opened. The page is streamed.";
+      return m.browser_the_desktop_app_was_unavailable_when_this_tab({}, { locale });
     case "attach_failed":
-      return "The browser could not start on this computer. The page is streamed.";
+      return m.browser_the_browser_could_not_start_on_this_computer({}, { locale });
     case "unattended":
-      return "This tab opened in the background. The page is streamed.";
+      return m.browser_this_tab_opened_in_the_background_the_page({}, { locale });
     case "remote":
-      return "This page streams from a Remote Computer.";
+      return m.browser_this_page_streams_from_a_remote_computer({}, { locale });
   }
 }
 
@@ -29,13 +32,19 @@ export function BrowserWindowNotice({
   view: BrowserWindowState;
   stale?: boolean;
 }) {
+  const locale = useLocale();
+
   const [dismissed, setDismissed] = useState(false);
   if (stale)
     return (
-      <BrowserInfobar text="Could not refresh this tab." label="Retry" action={view.refresh} />
+      <BrowserInfobar
+        text={m.browser_could_not_refresh_this_tab({}, { locale })}
+        label={m.browser_retry({}, { locale })}
+        action={view.refresh}
+      />
     );
   if (view.notice) return <BrowserInfobar {...view.notice} />;
-  const text = streamReason(tab);
+  const text = streamReason(tab, locale);
   if (!text || dismissed || tab.vault_tainted) return null;
   const { chrome } = view;
   const canSwitch =
@@ -47,7 +56,7 @@ export function BrowserWindowNotice({
   return (
     <BrowserInfobar
       text={text}
-      label="Use this computer"
+      label={m.browser_use_this_computer({}, { locale })}
       action={canSwitch ? () => chrome.more("switch") : undefined}
       pending={chrome.locked || view.profileAction.isPending}
       dismiss={() => setDismissed(true)}
@@ -71,6 +80,8 @@ export function BrowserInfobar({
   dismissLabel,
   pending,
 }: BrowserNotice) {
+  const locale = useLocale();
+
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-line bg-sunken px-3 py-1 text-small-body">
       <span role="status" className="min-w-0 flex-1 wrap-anywhere">
@@ -93,14 +104,14 @@ export function BrowserInfobar({
                 <Button
                   variant="quiet"
                   size="icon-sm"
-                  aria-label="Dismiss notice"
+                  aria-label={m.browser_dismiss_notice({}, { locale })}
                   onClick={dismiss}
                 />
               }
             >
               <X />
             </TooltipTrigger>
-            <TooltipContent>Dismiss notice</TooltipContent>
+            <TooltipContent>{m.browser_dismiss_notice({}, { locale })}</TooltipContent>
           </Tooltip>
         ))}
     </div>

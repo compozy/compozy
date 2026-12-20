@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { Button, Pill } from "@compozy/ui";
@@ -40,6 +42,7 @@ export function PaletteGridView({
   onSelectionChange?: (tileId: string) => void;
   query?: string;
 }) {
+  const locale = useLocale();
   const [selected, setSelected] = useState(0);
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -57,14 +60,18 @@ export function PaletteGridView({
 
   if (tiles.length === 0) {
     if (loading) {
-      return <OsPaletteGridSkeleton columns={safeColumns} label="Loading view" />;
+      return (
+        <OsPaletteGridSkeleton columns={safeColumns} label={m.shell_loading_view({}, { locale })} />
+      );
     }
     return (
       <div
         className="px-3 py-8 text-center text-pretty wrap-anywhere"
         data-testid="palette-grid-empty"
       >
-        <p className="text-card-title text-fg">{empty?.title ?? "No items yet"}</p>
+        <p className="text-card-title text-fg">
+          {empty?.title ?? m.shell_no_items_yet({}, { locale })}
+        </p>
         {empty?.hint ? (
           <p className="mt-1 text-small-body text-muted-foreground">{empty.hint}</p>
         ) : null}

@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -263,15 +264,18 @@ export function filterValidPinnedCursors(
   return { validEntries, cursorsBySpec, changed };
 }
 
-export function aggregatePinnedEntries(input: {
-  specs: readonly PinnedSourceSpec[];
-  slots: readonly PinnedPageSlot[];
-  queries: readonly UseQueryResult<SessionCatalogPageResponse>[];
-  queryClient: QueryClient;
-  sort: SessionListSort;
-  deniedBySpec: readonly boolean[];
-  hasLabelFilters?: boolean;
-}) {
+export function aggregatePinnedEntries(
+  input: {
+    specs: readonly PinnedSourceSpec[];
+    slots: readonly PinnedPageSlot[];
+    queries: readonly UseQueryResult<SessionCatalogPageResponse>[];
+    queryClient: QueryClient;
+    sort: SessionListSort;
+    deniedBySpec: readonly boolean[];
+    hasLabelFilters?: boolean;
+  },
+  locale: Locale
+) {
   const { specs, slots, queries, queryClient, sort, deniedBySpec, hasLabelFilters = false } = input;
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();
   const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>();
@@ -418,7 +422,7 @@ export function aggregatePinnedEntries(input: {
     }
   }
 
-  const page = bySource.length > 1 ? mergeTogetherFlatRows(bySource, sort) : null;
+  const page = bySource.length > 1 ? mergeTogetherFlatRows(bySource, sort, locale) : null;
   const sessions = page ? page.rows.map(row => row.session) : (bySource[0]?.sessions ?? []);
   const nextToLoad = page ? page.next : togetherPageTarget(bySource[0]);
 
@@ -440,12 +444,13 @@ export function aggregatePinnedEntries(input: {
 }
 
 export function pinnedBadgeResolver(
-  namesByComputer: ReadonlyMap<ComputerId, ReadonlyMap<string, string>>
+  namesByComputer: ReadonlyMap<ComputerId, ReadonlyMap<string, string>>,
+  locale: Locale
 ) {
   return (session: SessionPayload) => {
     const computerId = sessionComputerOf(session);
     const names = namesByComputer.get(computerId) ?? new Map<string, string>();
-    return computerWorkspaceBadgeIdentity(session.workspace_id, names, {
+    return computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, {
       isRemote: isRemoteComputerId(computerId),
     });
   };

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useEffect } from "react";
 import { shallowEqual } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -48,6 +49,8 @@ export function useSessionLiveTail({
   sessionState: providedSessionState,
   skipDetailQuery = false,
 }: UseSessionLiveTailOptions) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
   const store = useStore(sessionLiveTailLogic);
@@ -61,7 +64,7 @@ export function useSessionLiveTail({
   }).data?.state;
   const sessionState = providedSessionState ?? fallbackSessionState;
   const transcriptQuery = useInfiniteQuery({
-    ...sessionTranscriptOptions(workspaceId, sessionId, computerId),
+    ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
     enabled: queryEnabled,
   });
   const streamShouldOpen =
@@ -136,7 +139,7 @@ export function useSessionLiveTail({
   }, [refetch, store, workspaceId]);
 
   return {
-    messages: threadMessagesForTranscript(transcriptQuery.data),
+    messages: threadMessagesForTranscript(transcriptQuery.data, locale),
     status: transcriptStatus,
     isPending: transcriptQuery.isPending,
     isError: transcriptQuery.isError,

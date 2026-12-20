@@ -319,24 +319,39 @@ func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url stri
 	return err
 }
 
+// PopupClosed keeps the session routable until detach without scheduling a second close.
+func (d *Driver) PopupClosed(target string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || target == "" || target == d.target {
+		return
+	}
+	for sid, id := range d.sessions {
+		if id == target {
+			d.sessions[sid] = ""
+		}
+	}
+}
+
 func (d *Driver) dispose(ctx context.Context) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	var result error
-	for _, target := range d.sessions {
-		if target != "" && target != d.target {
-			result = errors.Join(result, d.closeTarget(cleanup, target))
-		}
-	}
+	// Chromium closes all targets in a private context together.
 	if d.contextID != "" {
-		return errors.Join(result, d.proc.client.Call(
+		return d.proc.client.Call(
 			cleanup,
 			"",
 			0,
 			"Target.disposeBrowserContext",
 			map[string]string{"browserContextId": d.contextID},
 			nil,
-		))
+		)
+	}
+	var result error
+	for _, target := range d.sessions {
+		if target != "" && target != d.target {
+			result = errors.Join(result, d.closeTarget(cleanup, target))
+		}
 	}
 	if d.target != "" {
 		result = errors.Join(result, d.closeTarget(cleanup, d.target))

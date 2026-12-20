@@ -1,4 +1,6 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 
 import type { FileTree as PierreFileTreeModel } from "@pierre/trees";
 import { useFileTree } from "@pierre/trees/react";
@@ -105,6 +107,8 @@ export function useFileTreeModel({
   selectedPath,
   revealKey,
 }: UseFileTreeModelOptions): FileTreeModelState {
+  const locale = useLocale();
+  const localeRef = useLatest(locale);
   const decorationsRef = useLatest(decorations);
   const loadingRef = useLatest(new Set(loadingPaths));
   const onExpandRef = useLatest(onExpand);
@@ -130,12 +134,13 @@ export function useFileTreeModel({
       buildRowDecoration(
         decorationsRef.current?.[item.path],
         loadingRef.current.has(item.path),
-        reducedMotionRef.current
+        reducedMotionRef.current,
+        localeRef.current
       ),
   });
 
   useLazyExpansion(model, paths, resetKey, onExpandRef, onExpandedChangeRef);
-  useDecorations(model, decorations, loadingPaths, decorationsRef);
+  useDecorations(model, decorations, loadingPaths, decorationsRef, locale);
   useControlledSelection(model, selectedPath, revealKey, paths);
   const filterMatches = useFilter(model, filter, paths);
 
@@ -222,14 +227,15 @@ function useDecorations(
   model: PierreFileTreeModel,
   decorations: FileTreeDecorations | undefined,
   loadingPaths: readonly string[] | undefined,
-  decorationsRef: React.RefObject<FileTreeDecorations | undefined>
+  decorationsRef: React.RefObject<FileTreeDecorations | undefined>,
+  locale: Locale
 ) {
   const loadingKey = loadingPaths?.join("\n") ?? "";
   React.useLayoutEffect(() => {
     // The decoration lane reads refs; re-applying the status set is the public
     // way to make the view re-run `renderRowDecoration` for loading changes.
     model.setGitStatus(toGitStatusEntries(decorationsRef.current));
-  }, [model, decorations, loadingKey, decorationsRef]);
+  }, [model, decorations, loadingKey, decorationsRef, locale]);
 }
 
 /**

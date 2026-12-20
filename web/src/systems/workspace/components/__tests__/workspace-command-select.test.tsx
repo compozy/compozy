@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -74,6 +75,32 @@ describe("WorkspaceCommandSelect", () => {
     expect(screen.getByTestId("workspace-switcher")).toBeDisabled();
   });
 
+  it("Should preserve the project query and ID when the open picker changes language", async () => {
+    const previous = getLocalePreference();
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <WorkspaceCommandSelect workspaces={workspaces} value="ws_alpha" onChange={onChange} />
+      </UIProvider>
+    );
+    try {
+      await user.click(screen.getByTestId("workspace-switcher"));
+      const input = screen.getByTestId("workspace-command-input");
+      await user.type(input, "beta");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(input).toHaveValue("beta");
+      expect(input).toHaveAttribute("placeholder", "Buscar projetos…");
+      await user.click(await screen.findByTestId("workspace-command-item-ws_beta"));
+      expect(onChange).toHaveBeenCalledWith("ws_beta");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
   it("Should call onChange with the workspace id and close the popover when an item is selected", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

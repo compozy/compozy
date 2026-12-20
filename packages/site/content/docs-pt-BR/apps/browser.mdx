@@ -1,0 +1,104 @@
+---
+title: Faça chamadas pelo navegador
+description: Autorize uma origem do navegador e conecte-se diretamente ao daemon local do CompozyOS.
+icon: AppWindow
+---
+
+import { AppAllowedOperations } from "@/components/docs/app-allowed-operations";
+
+> Recurso experimental nesta versão. Os nomes e formatos podem mudar na próxima versão sem período de descontinuação. Fixe a versão exata.
+
+Um app de navegador pode chamar o daemon local diretamente se o operador fornecer um token de app que permita a origem exata. Este guia usa um app web existente em `http://localhost:3000`. Execute o daemon localmente e conclua primeiro o [guia rápido de Node](/docs/apps). Para um app público em que o servidor gerencia a conexão, use o [guia de proxy de chat](/docs/apps/chat-ui).
+
+## Autorize a origem do app
+
+Execute este comando em um terminal local.
+
+```bash
+compozy app-token create "My dashboard" --origin http://localhost:3000 -o json
+```
+
+A resposta deve ser um JSON com os metadados de `app_token` e um `token` que começa com `cpz_app_`. Copie o token agora. As chamadas posteriores de listagem ou atualização nunca retornam o segredo. O campo `origins` dos metadados contém `http://localhost:3000`. Os endereços `localhost` e `127.0.0.1` são origens distintas. Portas ou esquemas diferentes também definem origens distintas.
+
+## Conecte-se pelo app
+
+Instale o pacote.
+
+```bash
+npm install --save-exact @compozy/client
+```
+
+Adicione este código ao app. Receba o segredo por uma entrada explícita do usuário ou pelo fluxo de credenciais do app. Mantenha-o fora do controle de versão e dos bundles públicos.
+
+```ts
+import { Compozy } from "@compozy/client";
+
+export async function listSessions(token: string) {
+  const compozy = await Compozy.connect({
+    baseUrl: "http://localhost:2123",
+    token,
+  });
+  return compozy.sessions.listSessions();
+}
+```
+
+A solicitação preliminar do navegador deve retornar o status `204`. Em seguida, você recebe a lista tipada de sessões. Cada solicitação envia `Authorization: Bearer …`. A URL de base padrão do navegador é `http://localhost:2123`. Defina-a explicitamente quando o serviço de escuta local usar outro endereço.
+
+Os fluxos usam `fetch` e enviam o mesmo cabeçalho de autorização.
+
+```ts
+const compozy = await Compozy.connect({
+  baseUrl: "http://localhost:2123",
+  token,
+});
+const controller = new AbortController();
+for await (const frame of compozy.events("streamSession", {
+  path: { workspace_id: workspaceId, session_id: sessionId },
+  signal: controller.signal,
+})) {
+  console.log(frame.event, frame.id, frame.data);
+}
+```
+
+Use os IDs de workspace e sessão do guia rápido. Você deve receber um snapshot da transcrição e as alterações em tempo real. Cancele o controlador para parar de acompanhar. O turno do agente continua.
+
+## Confira os limites de acesso
+
+A solicitação preliminar só confirma que algum token ativo permite aquela origem. A solicitação efetiva ainda precisa de um token válido cuja própria lista inclua a origem. Um token criado sem origens funciona apenas para chamadas fora do navegador. O daemon rejeita solicitações com `Origin: null`, inclusive as de iframes isolados em sandbox e de páginas `file:`.
+
+A tabela a seguir é gerada a partir do mesmo registro de operações que controla o acesso pelo navegador. Um token só concede acesso pelo navegador às operações presentes na tabela.
+
+<AppAllowedOperations locale="pt-BR" />
+
+Origens externas do navegador continuam sem acesso a recursos privilegiados. Isso inclui execução no Terminal, navegação no sistema de arquivos, configurações, Vault, gerenciamento de extensões, chamadas de ferramentas, núcleo dos agentes, gerenciamento de computadores e de tokens de app. A interface web do próprio CompozyOS mantém o acesso de mesma origem. O computador só autentica tokens de app no serviço HTTP local.
+
+## Segurança
+
+Um token de app que permite enviar prompts autoriza a origem a pedir que um agente aja com as permissões da sessão. A lista de origens permitidas não isola a execução do agente. Use um workspace e um agente dedicados com as permissões de que o app precisa. Forneça tokens apenas a origens que você controla e considera confiáveis. Revogue-os quando o acesso deixar de ser necessário. O navegador precisa ter o token para enviá-lo. O código executado nessa origem também pode usá-lo. A lista de permissões não protege contra um app autorizado que tenha sido comprometido.
+
+O CompozyOS armazena um hash do segredo. O operador local pode ver IDs, nomes, origens e horários da última utilização dos tokens. Os tokens são independentes dos dispositivos pareados e não aparecem em `compozy device list`.
+
+## Revogue e recupere o acesso
+
+Em outro terminal, use o ID retornado na criação.
+
+```bash
+compozy app-token revoke apt_example -o json
+```
+
+A primeira revogação deve retornar `changed: true`. O daemon rejeita o segredo revogado com `401 app_token_revoked` e fecha os fluxos abertos dele em até cinco segundos. Repetir a revogação retorna sucesso com `changed: false`.
+
+O navegador só consegue ler esse 401 enquanto outro token ativo ainda permite a origem. Se o token revogado era o último a permitir a origem, o daemon também remove a autorização de CORS da origem. Uma nova solicitação preliminar é negada. Se a solicitação usar uma verificação preliminar em cache, a resposta chega sem o cabeçalho CORS que autoriza a origem. O JavaScript recebe uma falha de rede ou CORS sem acesso ao status ou ao corpo do erro do daemon. `compozy.events()` tenta novamente segundo a política de reconexão existente. Após 20 tentativas consecutivas sem sucesso, lança `CompozyStreamError`, a menos que você cancele o leitor. O daemon fecha o fluxo em até cinco segundos, mas o iterador do navegador pode demorar mais para terminar.
+
+Crie um token que permita a origem para recuperar o acesso. Um token revogado não pode ser atualizado. Os códigos a seguir descrevem as respostas do daemon quando o cliente consegue lê-las.
+
+| Resposta                        | Significado e próxima ação                                                                           |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `403 app_origin_not_allowed`    | Adicione a origem exata à lista de origens permitidas do token desejado.                             |
+| `401 app_token_required`        | Envie o token no cabeçalho `Authorization`.                                                          |
+| `401 app_token_unauthenticated` | Substitua o segredo desconhecido ou malformado.                                                      |
+| `401 app_token_revoked`         | Peça um novo token ao operador.                                                                      |
+| `403 app_token_route_forbidden` | Use a interface de gerenciamento local para essa operação.                                           |
+| `429 app_token_rate_limited`    | Houve dez tentativas sem sucesso para esta origem em 60 segundos. Aguarde antes de tentar novamente. |
+
+Consulte [Gerencie tokens de app](/docs/apps/app-tokens) para substituir o conjunto de origens sem emitir um novo segredo.

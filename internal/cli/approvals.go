@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -85,7 +84,7 @@ func newApprovalResolveCommand(deps commandDeps) *cobra.Command {
 			}
 			outcome := toolspkg.ApprovalOutcome(strings.TrimSpace(decision))
 			if outcome != toolspkg.ApprovalApproved && outcome != toolspkg.ApprovalDenied {
-				return withCommandExitCode(2, fmt.Errorf("cli: decision must be approved or denied"))
+				return withCommandExitCode(2, cliErrorf("cli: decision must be approved or denied"))
 			}
 			client, err := cmdPaletteClientFromDeps(deps)
 			if err != nil {
@@ -112,7 +111,7 @@ func cmdPaletteClientFromDeps(deps commandDeps) (CmdPaletteClient, error) {
 	}
 	paletteClient, ok := client.(CmdPaletteClient)
 	if !ok {
-		return nil, fmt.Errorf("cli: command palette client is unavailable")
+		return nil, cliErrorf("cli: command palette client is unavailable")
 	}
 	return paletteClient, nil
 }
@@ -128,7 +127,7 @@ func approvalStatusOutput(status contract.ToolApprovalStatusResponse) outputBund
 		human: func() (string, error) {
 			encoded, err := json.Marshal(status)
 			if err != nil {
-				return "", fmt.Errorf("cli: encode tool approval output: %w", err)
+				return "", wrapCLIError("cli: encode tool approval output", err)
 			}
 			return string(encoded), nil
 		},

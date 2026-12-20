@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import {
@@ -36,14 +39,24 @@ const LINE2_TONE: Record<AlwaysOnLineTone, string> = {
   subtle: "text-subtle",
 };
 
-function formatHoverCheckLine(summary: SessionInstanceSummaryPayload): string {
-  const lastCheck = formatRelativeClock(summary.last_check_at);
-  const nextCheck = summary.state === "paused" ? null : formatNextCheckLabel(summary.next_wake_at);
-  return [lastCheck ? `Last check ${lastCheck}` : null, nextCheck].filter(Boolean).join(" · ");
+function formatHoverCheckLine(summary: SessionInstanceSummaryPayload, locale: Locale): string {
+  const lastCheck = formatRelativeClock(summary.last_check_at, undefined, locale);
+  const nextCheck =
+    summary.state === "paused"
+      ? null
+      : formatNextCheckLabel(summary.next_wake_at, undefined, locale);
+  return [
+    lastCheck ? m.session_sidebar_last_check_last({ last: lastCheck }, { locale }) : null,
+    nextCheck,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function AlwaysOnHoverScheduleMeta({ summary }: { summary: SessionInstanceSummaryPayload }) {
-  const checkLine = formatHoverCheckLine(summary);
+  const locale = useLocale();
+
+  const checkLine = formatHoverCheckLine(summary, locale);
   const watches = summary.active_schedules_count;
   if (!checkLine && watches <= 0) return null;
   return (
@@ -51,7 +64,10 @@ function AlwaysOnHoverScheduleMeta({ summary }: { summary: SessionInstanceSummar
       {checkLine ? <span>{checkLine}</span> : null}
       {watches > 0 ? (
         <span>
-          {watches} {watches === 1 ? "active watch" : "active watches"}
+          {watches}{" "}
+          {watches === 1
+            ? m.session_sidebar_active_watch({}, { locale })
+            : m.session_sidebar_active_watches({}, { locale })}
         </span>
       ) : null}
     </div>
@@ -75,7 +91,13 @@ export function AlwaysOnRowHoverDetails({
   location?: SessionRowLocation;
   avatarState: AlwaysOnRowSummaryView["avatarState"];
 }) {
-  const scopeLabel = location?.project?.name ?? (session.workspace_id ? "Project" : "User");
+  const locale = useLocale();
+
+  const scopeLabel =
+    location?.project?.name ??
+    (session.workspace_id
+      ? m.session_sidebar_project({}, { locale })
+      : m.session_sidebar_user({}, { locale }));
   const modelText = runtime.model || runtime.label;
 
   return (
@@ -218,6 +240,8 @@ export function AlwaysOnRowFooter({
   canRestore: boolean;
   onRestoreAgent?: () => void;
 }) {
+  const locale = useLocale();
+
   const showTrailing = (!hasLocationRow && activity) || trailing;
   return (
     <span className="col-span-2 col-start-2 grid min-h-4 min-w-0 grid-cols-[minmax(1rem,1fr)_auto] items-center text-eyebrow whitespace-nowrap text-subtle">
@@ -251,7 +275,7 @@ export function AlwaysOnRowFooter({
             type="button"
             variant="secondary"
           >
-            Restore
+            {m.session_sidebar_restore({}, { locale })}
           </Button>
         </span>
       ) : showTrailing ? (

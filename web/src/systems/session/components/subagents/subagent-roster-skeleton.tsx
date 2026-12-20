@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import { Skeleton, SkeletonRegion, SkeletonText, cn } from "@compozy/ui";
 
 import {
@@ -21,10 +23,12 @@ export function SubagentRosterSkeleton({
   count: number;
   className?: string;
 }) {
+  const locale = useLocale();
+
   const rows = ROW_POSITIONS.slice(0, Math.max(1, Math.min(count, ROW_POSITIONS.length)));
   return (
     <SkeletonRegion
-      label="Loading subagents"
+      label={m.session_subagents_loading_subagents({}, { locale })}
       data-testid="subagent-roster-skeleton"
       className={cn(SUBAGENT_ROSTER_LIST_FRAME, className)}
     >

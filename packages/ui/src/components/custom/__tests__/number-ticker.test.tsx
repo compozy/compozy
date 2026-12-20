@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { splitTickerText } from "../hooks/use-number-ticker";
@@ -21,6 +22,23 @@ describe("splitTickerText", () => {
 });
 
 describe("NumberTicker", () => {
+  it("Should change decimal and group separators on the existing ticker", () => {
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const { container } = render(<NumberTicker value={12345.6} />);
+      const label = container.querySelector(".sr-only");
+      expect(label).toHaveTextContent("12,345.6");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(label).toHaveTextContent("12.345,6");
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
+  });
   it("Should expose the formatted value as text and hide the digit stacks", () => {
     const { container } = render(<NumberTicker value={12345} />);
     const ticker = container.querySelector('[data-slot="number-ticker"]');

@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
 
@@ -45,27 +47,32 @@ export class OsWindowErrorBoundary extends Component<
     if (error === null) return this.props.children;
     if (this.props.fallback !== undefined) return this.props.fallback;
 
-    return (
-      <div
-        className="flex min-h-full w-full items-center justify-center p-6"
-        role="alert"
-        data-testid="os-window-error"
-      >
-        <Empty
-          className="max-w-md"
-          // Raw render errors may carry secrets or internals; the console keeps them.
-          cause="The window stopped before CompozyOS could show it."
-          description="Try again. If it keeps happening, close and reopen the window."
-          icon={AlertTriangle}
-          title={`${this.props.title} couldn't open`}
-          action={
-            <Button onClick={this.handleRetry} size="sm" type="button" variant="secondary">
-              <RefreshCw aria-hidden="true" data-icon="inline-start" />
-              Retry
-            </Button>
-          }
-        />
-      </div>
-    );
+    return <WindowError title={this.props.title} onRetry={this.handleRetry} />;
   }
+}
+
+function WindowError({ title, onRetry }: { title: string; onRetry: () => void }) {
+  const locale = useLocale();
+  return (
+    <div
+      className="flex min-h-full w-full items-center justify-center p-6"
+      role="alert"
+      data-testid="os-window-error"
+    >
+      <Empty
+        className="max-w-md"
+        // Raw render errors may carry secrets or internals; the console keeps them.
+        cause={m.shell_the_window_stopped_before_compozy_os_could_show({}, { locale })}
+        description={m.shell_try_again_if_it_keeps_happening_close_and({}, { locale })}
+        icon={AlertTriangle}
+        title={m.shell_couldnt_open({ title }, { locale })}
+        action={
+          <Button onClick={onRetry} size="sm" type="button" variant="secondary">
+            <RefreshCw aria-hidden="true" data-icon="inline-start" />
+            {m.shell_retry({}, { locale })}
+          </Button>
+        }
+      />
+    </div>
+  );
 }

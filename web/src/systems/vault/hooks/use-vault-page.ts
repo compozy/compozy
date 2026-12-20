@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import type { ListingViewMode } from "@compozy/ui";
@@ -50,6 +51,8 @@ function vaultSearchSetters(updateSearch: VaultSearchUpdater) {
 }
 
 export function useVaultPage(search: VaultRouteSearch = {}) {
+  const locale = useLocale();
+
   const navigate = useNavigate({ from: "/vault" });
   const prefix = search.q ?? "";
   const namespace: VaultNamespaceFilter = search.namespace ?? "all";
@@ -108,7 +111,7 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
     prefix,
     queryError: vaultErrorMessage(query.error),
     refetch: query.refetch,
-    selectionError: vaultSelectionError(routeRef, allSecretsQuery, selectedSecret),
+    selectionError: vaultSelectionError(routeRef, allSecretsQuery, selectedSecret, locale),
     secrets,
     selectedSecret,
     view,

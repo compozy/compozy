@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { TreeBranchNode, cn } from "@compozy/ui";
@@ -62,6 +64,8 @@ export function SessionListProjectFolders({
   readOnly = false,
   testIdPrefix,
 }: SessionListProjectFoldersProps) {
+  const locale = useLocale();
+
   const dnd = useProjectFoldersDnd(readOnly ? undefined : layout, tree, computerId);
   const { folderFolds: collapsed, toggleFolder } = useSessionSidebarState();
   const foldKeyFor = (id: string) =>
@@ -128,7 +132,9 @@ export function SessionListProjectFolders({
           testIdPrefix={`${testIdPrefix}-project`}
         >
           {groups.length === 0 ? (
-            <p className="px-2 py-1 text-micro text-subtle">Drag a project here.</p>
+            <p className="px-2 py-1 text-micro text-subtle">
+              {m.session_sidebar_drag_a_project_here({}, { locale })}
+            </p>
           ) : (
             groups.map(group => (
               <TreeBranchNode arm="header" key={group.key} data-slot="project-folder-member">
@@ -150,7 +156,7 @@ export function SessionListProjectFolders({
         {projectRootGroups.map(group => render(group, null))}
         {tree.root.length === 0 && draggingFoldered ? (
           <p className="px-2 py-2 text-micro text-subtle">
-            Drop here to take it out of the folder.
+            {m.session_sidebar_drop_here_to_take_it_out_of_the({}, { locale })}
           </p>
         ) : null}
         {tree.root.length === 0 && tree.folders.length === 0 && emptyMessage !== null ? (

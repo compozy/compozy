@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { Brain, Check, Star } from "@compozy/ui/icons";
 
 import {
@@ -78,6 +80,8 @@ function ModelRowLabel({
   selected,
   favorite,
 }: Pick<ModelRowProps, "model" | "providerName" | "selected" | "favorite">) {
+  const locale = useLocale();
+
   const modelProvider = openCodeModelProvider(model);
 
   return (
@@ -110,18 +114,21 @@ function ModelRowLabel({
           <TooltipContent>{modelProvider}</TooltipContent>
         </Tooltip>
       ) : null}
-      <span className="sr-only">from {providerName}</span>
+      <span className="sr-only">
+        {m.web_core_from({}, { locale })}
+        {providerName}
+      </span>
       {modelReasons(model) ? (
         <span
           data-reasoning-indicator="true"
-          title="Supports reasoning"
+          title={m.web_core_supports_reasoning({}, { locale })}
           className="grid shrink-0 place-items-center text-faint"
         >
           <Brain aria-hidden="true" className="size-3" />
-          <span className="sr-only">, supports reasoning</span>
+          <span className="sr-only">{m.web_core_supports_reasoning_9({}, { locale })}</span>
         </span>
       ) : null}
-      {favorite ? <span className="sr-only">, favorited</span> : null}
+      {favorite ? <span className="sr-only">{m.web_core_favorited({}, { locale })}</span> : null}
     </span>
   );
 }
@@ -135,11 +142,13 @@ function ModelRowTrailing({
 }: Pick<ModelRowProps, "model" | "selected" | "favorite" | "onToggleFavorite"> & {
   disabled: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="flex shrink-0 items-center gap-1.5">
       {disabled ? (
         <span className="text-badge font-medium whitespace-nowrap text-warning">
-          {model.disabled_reason ?? "Unavailable"}
+          {model.disabled_reason ?? m.web_core_unavailable({}, { locale })}
         </span>
       ) : null}
       {/* Non-color structural cue for selection (in addition to aria-selected + row tint). */}

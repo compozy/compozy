@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { Check, type LucideIcon, MessageSquare, Pencil, X } from "@compozy/ui/icons";
 
@@ -32,11 +34,17 @@ export function LoopRequestDecisionBar({
   onNoteChange,
   onSelect,
 }: LoopRequestDecisionBarProps) {
+  const locale = useLocale();
+
   const noteId = useId();
   if (decisions.length === 0) return null;
   return (
     <div className="flex flex-col gap-3">
-      <div aria-label="Decision" className="flex flex-col gap-1.5" role="radiogroup">
+      <div
+        aria-label={m.loops_decision({}, { locale })}
+        className="flex flex-col gap-1.5"
+        role="radiogroup"
+      >
         {decisions.map(decision => {
           const isSelected = selected === decision;
           return (
@@ -47,7 +55,7 @@ export function LoopRequestDecisionBar({
               key={decision}
               onSelect={() => onSelect(decision)}
               selected={isSelected}
-              title={LOOP_REQUEST_DECISION_LABEL[decision]}
+              title={LOOP_REQUEST_DECISION_LABEL(locale)[decision]}
             />
           );
         })}
@@ -55,7 +63,8 @@ export function LoopRequestDecisionBar({
       {selected ? (
         <Field>
           <FieldLabel htmlFor={noteId}>
-            Note <span className="text-muted-foreground">optional</span>
+            {m.loops_note({}, { locale })}{" "}
+            <span className="text-muted-foreground">{m.loops_optional({}, { locale })}</span>
           </FieldLabel>
           <Textarea
             data-testid="loop-request-note"

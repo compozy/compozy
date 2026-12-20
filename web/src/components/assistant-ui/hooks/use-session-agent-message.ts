@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -9,6 +10,8 @@ import { userMessageAttachmentItems } from "@/systems/session/lib/session-attach
 import type { SessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
 
 export function useSessionInputContent() {
+  const locale = useLocale();
+
   const message = useAuiState(state => state.message);
   const context = useSessionRuntimeRenderContext();
   const workspaceId = context?.workspaceId ?? "";
@@ -18,7 +21,8 @@ export function useSessionInputContent() {
     message.metadata,
     workspaceId,
     context?.sessionId ?? "",
-    computerId
+    computerId,
+    locale
   );
   return { message, attachments };
 }

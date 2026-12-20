@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -119,8 +118,12 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 const agentAggregateProfileReadAnnotation = "compozy.profile_read.aggregate"
 
 func writeInstanceOutput(cmd *cobra.Command, value any, human string) error {
+	return writeInstanceResult(cmd, value, func() string { return human })
+}
+
+func writeInstanceResult(cmd *cobra.Command, value any, human func() string) error {
 	return writeCommandOutput(cmd, outputBundle{jsonValue: value,
-		human: func() (string, error) { return human, nil },
+		human: func() (string, error) { return human(), nil },
 		json:  func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, value) },
 		jsonl: func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, value) },
 	})
@@ -135,22 +138,27 @@ func instanceActionText(instance contract.AgentInstancePayload, action string) s
 	}
 	switch action {
 	case automationCreateKey, agentInstanceAdoptAction:
-		return fmt.Sprintf("%s is always-on in %s\nMain session: %s\n", label, scope, instance.MainSessionID)
+		return fmt.Sprintf(
+			humanLabel("%s is always-on in %s\nMain session: %s\n"),
+			label,
+			scope,
+			instance.MainSessionID,
+		)
 	case "pause":
-		return fmt.Sprintf("%s paused in %s\n", label, scope)
+		return fmt.Sprintf(humanLabel("%s paused in %s\n"), label, scope)
 	case "resume":
-		return fmt.Sprintf("%s resumed in %s\n", label, scope)
+		return fmt.Sprintf(humanLabel("%s resumed in %s\n"), label, scope)
 	case agentInstanceUnarchiveAction:
-		return fmt.Sprintf("%s restored in %s\n", label, scope)
+		return fmt.Sprintf(humanLabel("%s restored in %s\n"), label, scope)
 	case workspaceArchiveAction:
-		return fmt.Sprintf("%s archived in %s. Its sessions stay in history.\n", label, scope)
+		return fmt.Sprintf(humanLabel("%s archived in %s. Its sessions stay in history.\n"), label, scope)
 	case "on", cliOffValue:
-		return fmt.Sprintf("Checks %s for %s in %s\n", action, label, scope)
+		return fmt.Sprintf(humanLabel("Checks %s for %s in %s\n"), humanState("checks.", action), label, scope)
 	case "ensure-main":
-		return fmt.Sprintf("Main session: %s\n", instance.MainSessionID)
+		return fmt.Sprintf(humanLabel("Main session: %s\n"), instance.MainSessionID)
 	case agentInstanceClearMainAction:
 		return fmt.Sprintf(
-			"%s main session cleared in %s. Queued inputs and memory are kept.\nMain session: %s\n",
+			humanLabel("%s main session cleared in %s. Queued inputs and memory are kept.\nMain session: %s\n"),
 			label, scope, instance.MainSessionID,
 		)
 	default:
@@ -161,53 +169,60 @@ func instanceActionText(instance contract.AgentInstancePayload, action string) s
 // instanceText renders one instance; the owner profile labels rows of an all-profiles read.
 func instanceText(instance contract.AgentInstancePayload) string {
 	result := fmt.Sprintf(
-		"%s\t%s\t%s\nProfile: %s\nMain session: %s\nPause reason: %s\nUnattended turns: %d/%d\nHeld wakes: %d\n",
+		humanLabel(
+			"%s\t%s\t%s\nProfile: %s\nMain session: %s\nPause reason: %s\nUnattended turns: %s/%s\nHeld wakes: %s\n",
+		),
 		instance.ID,
 		instance.AgentName,
-		instance.State,
+		humanState("instance.", instance.State),
 		cmp.Or(instance.ProfileName, instance.ProfileID),
 		instance.MainSessionID,
-		instance.PauseReason,
-		instance.UnattendedTurns,
-		instance.UnattendedTurnLimit,
-		instance.HeldWakes,
+		instancePauseReason(instance.PauseReason),
+		humanNumber(instance.UnattendedTurns),
+		humanNumber(instance.UnattendedTurnLimit),
+		humanNumber(instance.HeldWakes),
 	)
-	result += fmt.Sprintf("Checks: %s\nSkill auto-approve: %s\n",
-		onOffState(instance.ChecksEnabled), onOffState(instance.SkillAutoApprove))
-	if instance.DailyBudget != nil {
-		tokens, usd := "unlimited", "unlimited"
-		if instance.DailyBudget.Tokens != nil {
-			tokens = strconv.FormatInt(*instance.DailyBudget.Tokens, 10)
-		}
-		if instance.DailyBudget.USD != nil {
-			usd = strconv.FormatFloat(*instance.DailyBudget.USD, 'f', -1, 64)
-		}
-		result += fmt.Sprintf("Daily budget: %s tokens / $%s estimated USD\n", tokens, usd)
-		if instance.DailyBudgetUsage != nil {
-			usage := instance.DailyBudgetUsage
-			result += fmt.Sprintf("Today (%s): %d tokens / $%s estimated USD",
-				usage.Day, usage.Tokens, usage.KnownUSD)
-			if usage.HasUnpricedUsage {
-				result += " (some usage unpriced)"
-			}
-			result += "\n"
-		}
-	}
+	result += fmt.Sprintf(
+		humanLabel("Checks: %s\nSkill auto-approve: %s\n"),
+		humanState(
+			"checks.",
+			onOffState(instance.ChecksEnabled),
+		),
+		humanState("approval.", onOffState(instance.SkillAutoApprove)),
+	)
+	result += instanceBudgetText(instance.DailyBudget, instance.DailyBudgetUsage)
 	return result + instanceSourcesText(instance)
 }
+
+func instancePauseReason(reason string) string {
+	if usePortuguese() {
+		if label, ok := portugueseOutput()["pause."+reason]; ok {
+			return label
+		}
+	}
+	return reason
+}
+
 func instanceListText(page contract.AgentInstanceListResponse) string {
 	var text strings.Builder
 	for _, peer := range page.Peers {
-		fmt.Fprintf(&text, "%s\t%s\t%s\t%s\n", peer.Name, peer.Description, peer.Scope, peer.State)
+		fmt.Fprintf(
+			&text,
+			"%s\t%s\t%s\t%s\n",
+			peer.Name,
+			peer.Description,
+			peer.Scope,
+			humanState("instance.", peer.State),
+		)
 	}
 	for _, instance := range page.Instances {
 		text.WriteString(instanceText(instance))
 	}
 	if page.PeersNote != "" {
-		text.WriteString(page.PeersNote + "\n")
+		text.WriteString(humanLabel(page.PeersNote) + "\n")
 	}
 	if page.NextCursor != "" {
-		fmt.Fprintf(&text, "Next cursor: %s\n", page.NextCursor)
+		fmt.Fprintf(&text, humanLabel("Next cursor: %s\n"), page.NextCursor)
 	}
 	return text.String()
 }
@@ -234,7 +249,7 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 	}
 	client, ok := base.(agentInstancesClient)
 	if !ok {
-		return errors.New("cli: agent instances unavailable")
+		return cliErrorf(agentInstancesUnavailable)
 	}
 	query, err := options.query(cmd, deps, base, action)
 	if err != nil {
@@ -249,7 +264,7 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, result, instanceListText(result))
+		return writeInstanceResult(cmd, result, func() string { return instanceListText(result) })
 	}
 	target := strings.TrimSpace(args[0])
 	if action == automationCreateKey || action == agentInstanceAdoptAction {
@@ -275,7 +290,7 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, result, instanceReportsText(result))
+		return writeInstanceResult(cmd, result, func() string { return instanceReportsText(result) })
 	}
 	if action == agentInstanceClearMainAction {
 		return clearAgentInstanceMain(cmd, base, client, id)
@@ -303,7 +318,7 @@ func (options agentInstanceOptions) query(
 	query := url.Values{workspaceSkillSource: {workspace}}
 	if action == agentListKey || action == agentInstanceReportsAction || action == agentInstanceCheckInsAction {
 		if options.limit < 1 || options.limit > 100 {
-			return nil, errors.New("cli: --limit must be from 1 to 100")
+			return nil, cliErrorf("cli: --limit must be from 1 to 100")
 		}
 		query.Set(listLimitField, strconv.Itoa(options.limit))
 		if action != agentInstanceCheckInsAction {
@@ -320,7 +335,7 @@ func (options agentInstanceOptions) query(
 func (options agentInstanceOptions) check(cmd *cobra.Command, base any, action, id, target string) error {
 	checks, ok := base.(agentInstanceChecksClient)
 	if !ok {
-		return errors.New("cli: instance checks unavailable")
+		return cliErrorf("cli: instance checks unavailable")
 	}
 	if action == agentInstanceCheckAction {
 		result, err := checks.CheckAgentInstance(cmd.Context(), id, options.request)
@@ -330,7 +345,7 @@ func (options agentInstanceOptions) check(cmd *cobra.Command, base any, action, 
 		if !options.noWait && result.OccurrenceID != "" {
 			reader, ok := base.(agentInstanceOccurrenceClient)
 			if !ok {
-				return errors.New("cli: instance occurrences unavailable")
+				return cliErrorf("cli: instance occurrences unavailable")
 			}
 			return waitInstanceOccurrence(cmd, reader, id, result.OccurrenceID, defaultPollInterval)
 		}
@@ -344,7 +359,7 @@ func (options agentInstanceOptions) check(cmd *cobra.Command, base any, action, 
 				}
 				instanceClient, ok := base.(agentInstancesClient)
 				if !ok {
-					return "", errors.New("cli: agent instances unavailable")
+					return "", cliErrorf(agentInstancesUnavailable)
 				}
 				instance, err := instanceClient.MutateAgentInstance(cmd.Context(), id, configShowKey)
 				if err != nil {
@@ -377,7 +392,7 @@ func (options agentInstanceOptions) createOrAdopt(
 		return writeInstanceOutput(cmd, result, instanceActionText(result.Instance, action))
 	}
 	if strings.TrimSpace(options.sessionID) == "" {
-		return errors.New("cli: --session is required")
+		return cliErrorf("cli: --session is required")
 	}
 	result, err := client.AdoptAgentInstance(
 		cmd.Context(),
@@ -419,45 +434,9 @@ const (
 
 const agentInstanceCheckAction = "check"
 
+const agentInstancesUnavailable = "cli: agent instances unavailable"
+
 const (
 	agentInstanceReportsAction  = "reports"
 	agentInstanceCheckInsAction = "check-ins"
 )
-
-func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
-	var text strings.Builder
-	for _, report := range result.Reports {
-		fmt.Fprintf(&text, "%s\t%s\t%s\n", report.ID, report.Kind, report.State)
-		for index, proposal := range report.Proposals {
-			state := "waiting"
-			for _, d := range report.Dispositions {
-				if d.ProposalIndex == index {
-					state = proposalDispositionText(d)
-				}
-			}
-			for _, pick := range report.Picks {
-				if pick.ProposalIndex == index {
-					state = pick.State
-				}
-			}
-			fmt.Fprintf(
-				&text,
-				"  %d %s [%s; auto_accept_status=%s]\n",
-				index+1,
-				proposal.Title,
-				state,
-				proposal.AutoAcceptStatus,
-			)
-		}
-		fmt.Fprintf(
-			&text,
-			"  tools: %d (%d writes done, %d writes maybe, %d denied) %d errors\n",
-			report.ToolCalls.Total,
-			report.ToolCalls.WritesDone,
-			report.ToolCalls.WritesMaybe,
-			report.ToolCalls.Denied, report.ToolCalls.Errors,
-		)
-		text.WriteString(readAuditText(report.ReadAudit, nil))
-	}
-	return text.String()
-}

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_dialog";
 import type { MessageBoxOptions } from "electron";
 
 import type { CommandLineToolState } from "./command-line-tool";
@@ -15,59 +17,62 @@ export interface CommandLineToolFlowDeps {
 
 const INSTALL_BUTTON = 0;
 
-const readyDetail = "Open a new terminal window and run compozy --version.";
-
 function resultDialog(state: CommandLineToolState): MessageBoxOptions {
   switch (state.status) {
     case "linked":
     case "current":
       return {
         type: "info",
-        message: "The compozy command is ready",
-        detail: `${state.path} runs this app's CompozyOS runtime. ${readyDetail}`,
+        message: m.desktop_dialog_ready({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_ready_detail(
+          {
+            path: state.path,
+            detail: m.desktop_dialog_terminal({}, { locale: getLocale() }),
+          },
+          { locale: getLocale() }
+        ),
       };
     case "existing":
       return {
         type: "info",
-        message: "A compozy command is already installed",
-        detail: `Your terminal runs ${state.path}. CompozyOS left it unchanged.`,
+        message: m.desktop_dialog_existing({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_existing_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "conflict":
       return {
         type: "warning",
-        message: "An existing file blocks the compozy command",
-        detail: `${state.path} is not an executable command. CompozyOS left it unchanged. Move or repair that file, then choose Install compozy Command again.`,
+        message: m.desktop_dialog_conflict({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_conflict_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "directory_unavailable":
       return {
         type: "warning",
-        message: "The command directory is not available",
-        detail: `CompozyOS could not create or write to ${state.path}. Check that it is a directory your account can write to, then choose Install compozy Command again.`,
+        message: m.desktop_dialog_directory({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_directory_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "install_failed":
       return {
         type: "warning",
-        message: "The compozy command was not installed",
-        detail:
-          "Installation failed or was cancelled. You can try again from the CompozyOS menu. See the desktop log for details.",
+        message: m.desktop_dialog_failed({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_failed_detail({}, { locale: getLocale() }),
       };
     case "needs_admin":
       return {
         type: "warning",
-        message: "The compozy command was not installed",
-        detail: `CompozyOS needs administrator access to create ${state.path}.`,
+        message: m.desktop_dialog_failed({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_admin_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "path_required":
       return {
         type: "warning",
-        message: "The compozy command needs a terminal PATH",
-        detail: `Add ${state.path} to your shell's PATH, then choose Install compozy Command again. No shell profiles were changed.`,
+        message: m.desktop_dialog_path({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_path_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "no_runtime":
       return {
         type: "info",
-        message: "This app uses a CompozyOS runtime it did not install",
-        detail: "Use the compozy command from that installation.",
+        message: m.desktop_dialog_external({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_external_detail({}, { locale: getLocale() }),
       };
   }
 }
@@ -126,13 +131,16 @@ export async function exposeCommandLineToolOnFirstRun(
   }
   const { response } = await deps.showMessageBox({
     type: "question",
-    buttons: ["Install", "Not Now"],
+    buttons: [
+      m.desktop_dialog_install({}, { locale: getLocale() }),
+      m.desktop_dialog_later({}, { locale: getLocale() }),
+    ],
     defaultId: INSTALL_BUTTON,
     cancelId: 1,
-    message: "Use CompozyOS from your terminal?",
+    message: m.desktop_dialog_question({}, { locale: getLocale() }),
     detail:
-      "CompozyOS can install the compozy command so a new terminal window can run it. " +
-      "macOS asks for an administrator password. You can do this later from the CompozyOS menu.",
+      m.desktop_dialog_intro({}, { locale: getLocale() }) +
+      m.desktop_dialog_approval({}, { locale: getLocale() }),
   });
   if (response !== INSTALL_BUTTON) return;
   await deps.showMessageBox(resultDialog(await linkAsAdministrator(deps, state.path)));

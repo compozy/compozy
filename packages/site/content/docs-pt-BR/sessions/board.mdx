@@ -1,0 +1,242 @@
+---
+title: "Quadro de sessões"
+description: "Veja as sessões por responsável pela próxima ação em Requer atenção, Trabalhando, Aguardando, Em revisão e Concluído. Abra qualquer sessão no painel lateral sem sair do quadro."
+---
+
+O quadro é a visualização Kanban da janela de sessões. Ele distribui as sessões em cinco colunas conforme **quem deve agir agora**. Mesmo com dez agentes em execução, você identifica o que depende de você, o que está em andamento e o que aguarda uma ativação. Também pode ver quais pull requests estão prontos para merge.
+
+Na visualização por status, o daemon define a coluna de cada sessão pelo indicador e pelo pull request. A CLI e as ferramentas nativas leem o mesmo status. Escolha **Agrupar por** para manter as colunas de status e adicionar faixas por etiqueta. Escolha **Colunas** para usar etiquetas como colunas. Os dois menus listam grupos de seleção única e múltipla na ordem do catálogo.
+
+## Colunas de etiquetas
+
+Escolha um grupo de seleção única, como Prioridade, para ver um cartão por conversa correspondente. Valores ativos sem cartões continuam disponíveis como destinos. Uma conversa com um valor arquivado mantém a coluna enquanto corresponder ao valor. Expanda o cartão para consultar sessões filhas sem alterar os totais das colunas.
+
+Mover um cartão de Urgente para Alta substitui o valor de Prioridade. Mover para Sem prioridade limpa esse grupo. As duas ações preservam o status da sessão, as demais etiquetas, a pasta e as fixações.
+
+Num grupo de seleção múltipla, como **Precisa de mim**, uma conversa com **Aprovar** e **Decidir** aparece nas duas colunas. Cada coluna conta essa conversa uma vez. Arraste o cartão de Decidir para **Testar** para substituir Decidir por Testar. Aprovar permanece na conversa. Arraste Decidir para **Aprovar** ou **Sem Precisa de mim** para remover apenas Decidir. A conversa só aparece em **Sem Precisa de mim** depois que você remove a última etiqueta do grupo.
+
+As mesmas regras valem para faixas de seleção múltipla. Você pode usar o menu de movimentação do cartão pelo teclado. Se o grupo ou a conversa mudar durante a movimentação, atualize antes de tentar de novo.
+
+Use o ID de grupo retornado por `compozy session label list` no lugar de `GROUP_ID`.
+
+```sh
+compozy session list --label-view threads --label-group-by "$GROUP_ID" \
+  --sort label --label-sort-group "$GROUP_ID" -o json
+```
+
+O array `label_buckets` conta as conversas correspondentes em todas as páginas. Adicione `--label-bucket none` para consultar as conversas sem esse valor. Para uma coluna específica, passe o ID da etiqueta. Cada coluna tem seu próprio cursor.
+
+## As cinco colunas
+
+O daemon verifica as regras nesta ordem e aplica a primeira que corresponder.
+
+| Coluna             | Quando a sessão aparece nela                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Requer atenção** | Precisa de uma decisão sua. Os estados são `waiting-for-input`, `waiting-for-auth`, `failed` ou `needs-attention`.               |
+| **Trabalhando**    | Está em `running`, `hung` ou `unhealthy`. Algo está ou deveria estar em execução.                                                |
+| **Aguardando**     | Está em `waiting`. A sessão está ociosa e tem uma fonte de ativação registrada, como um monitor, temporizador ou sessões filhas. |
+| **Em revisão**     | Há um pull request aberto para a branch ou [vinculado à sessão](/docs/sessions/linked-work), inclusive em rascunho.              |
+| **Concluído**      | Qualquer outra sessão que não esteja arquivada.                                                                                  |
+
+Uma sessão com PR aberto que pede aprovação fica em **Requer atenção**. Sua decisão tem prioridade sobre **Em revisão**. Uma sessão em execução com PR aberto continua em **Trabalhando** até o fim do turno. Uma sessão em espera com PR aberto permanece em **Aguardando** até a ativação. O trabalho ativo tem prioridade sobre a revisão. Um cartão em **Aguardando** mostra o que espera, por exemplo, **Monitorando** ou **Aguardando**. As sessões arquivadas ficam fora das colunas e aparecem na barra **Arquivo**, na parte inferior.
+
+O sistema atualiza os dados dos PRs em segundo plano para as linhas da página atual, inclusive trabalho vinculado e resumos de sessões filhas. As contagens das colunas e as páginas ocultas usam o cache. Se um PR novo ainda não aparecer em **Em revisão**, mostre a sessão na lista sem filtros ou execute `compozy session pr <id> --refresh`. Um monitor de pull request registrado continua atualizando seu destino de forma independente. Se o GitHub limitar as solicitações, o sistema mantém o cache até a próxima consulta permitida.
+
+### Sessões sempre ativas
+
+Por padrão, o catálogo inclui a sessão principal atual. Operadores podem consultar detalhes da instância em cada projeto do escopo. Agentes só podem consultar esses detalhes da própria instância no mesmo perfil e workspace.
+
+- **Requer atenção** inclui solicitações pendentes ou órfãs na árvore da sessão, propostas de ação abertas, revisões de skills pendentes, falhas ainda não vistas e pausas automáticas.
+- **Trabalhando** inclui prompts ou verificações em andamento sem decisão pendente.
+- **Aguardando** inclui instâncias ativas e ociosas com verificações ou agendamentos habilitados.
+- **Concluído** inclui pausas manuais e instâncias ociosas com verificações e agendamentos desativados.
+
+O operador pode marcar falhas como vistas. As propostas e revisões de skills permanecem abertas. Uma verificação sem novidades preserva a ordem de **Última atividade**.
+
+## Abra o quadro e execute uma ação em um cartão
+
+1. Abra uma janela de sessões. Logo após o título, o cabeçalho mostra o seletor **Lista | Kanban** com **Lista** selecionada.
+2. Selecione **Kanban**. Para usar o teclado, pressione <kbd>Tab</kbd> até o seletor receber foco.
+
+   Use <kbd>→</kbd> para ir até **Kanban** e pressione <kbd>Enter</kbd>.
+
+   **Resultado esperado** — A janela mostra cinco colunas. Cada cabeçalho mostra um nome e uma contagem, por exemplo, `Needs you 2 · Working 5 · Waiting 1 · In review 3 · Done 128`. O cabeçalho da janela mostra **Sessões**, **Opções de visualização** e **Nova sessão**.
+
+3. Leia um cartão. Cada cartão tem três linhas.
+   - A branch e o número do PR (`feat/forge-gql · #932`), com no máximo um status à direita.
+   - O título da sessão, precedido por um ponto se a sessão terminou e você ainda não a consultou.
+   - O agente, seguido de `↳ parent title` para uma sessão filha ou da quantidade de filhas para uma sessão pai, e o tempo desde a última alteração.
+4. Clique com o botão direito em um cartão ou passe o ponteiro sobre ele e selecione **…**. O botão também recebe foco com <kbd>Tab</kbd> logo após o cartão.
+
+   **Resultado esperado** — O menu oferece as mesmas ações da linha correspondente na lista. Você pode renomear, copiar o ID ou título, continuar, derivar, parar, arquivar ou excluir a sessão. Escolher uma ação mantém a sessão fechada.
+
+5. Clique em um cartão.
+
+   **Resultado esperado** — A sessão abre em um painel à direita do quadro. O quadro mantém a posição, continua recebendo atualizações e destaca o cartão aberto. Consulte [Trabalhe em uma sessão pelo quadro](#work-in-a-session-from-the-board).
+
+6. Recarregue o app.
+
+   **Resultado esperado** — A janela mantém a última visualização escolhida e o painel continua aberto na mesma sessão. Cada janela guarda sua própria visualização. Janelas novas sempre abrem em **Lista**.
+
+## Trabalhe em uma sessão pelo quadro
+
+O painel lateral contém a sessão completa. Ele mostra a transcrição, o campo de mensagem, os seletores de modelo e runtime, os controles de Goals e os subagentes. Também inclui a saída do terminal, aprovações, perguntas e ações do cabeçalho. Todas as ações de **Lista** estão disponíveis aqui, com o quadro visível ao lado.
+
+1. Clique em um cartão de **Trabalhando**.
+
+   **Resultado esperado** — O painel abre na sessão escolhida. O cabeçalho mostra o estado da sessão, o título, o pull request, os indicadores de status, **Interromper** durante a execução e **Alterações**. À direita ficam **Sessão anterior**, **Próxima sessão**, **Abrir sessão completa**, o menu **…** da sessão e **Fechar**.
+
+2. Clique em outro cartão.
+
+   **Resultado esperado** — O painel passa para essa sessão. O texto digitado na primeira sessão permanece como rascunho. O cartão mostra **Rascunho** até você enviar ou limpar a mensagem.
+
+3. Pressione <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd> ou selecione **Próxima sessão**.
+
+   **Resultado esperado** — O painel avança para o próximo cartão, primeiro para baixo na coluna e depois para a coluna seguinte. Para voltar, pressione <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>. Os atalhos de **Próxima sessão** e **Sessão anterior** são os mesmos da lista, inclusive se você os tiver alterado. Eles ficam inativos enquanto você digita uma mensagem.
+
+4. Arraste a borda esquerda do painel para ajustar a largura. Para usar o teclado, dê foco à borda com <kbd>Tab</kbd>.
+
+   Ajuste com <kbd>←</kbd> e <kbd>→</kbd>. Use <kbd>Home</kbd> e <kbd>End</kbd> para ir à largura mínima ou máxima.
+
+   **Resultado esperado** — O quadro se ajusta ao lado do painel e oferece rolagem horizontal quando as colunas não cabem. A janela guarda a largura escolhida. Janelas novas usam a última largura selecionada.
+
+5. Pressione <kbd>Esc</kbd>.
+
+   **Resultado esperado** — O painel fecha e o foco volta ao cartão da sessão, mesmo se ele mudou de coluna enquanto o painel estava aberto. Clicar em uma área vazia do quadro também fecha o painel, exceto se houver uma mensagem ainda não enviada.
+
+6. Use o botão Voltar do navegador.
+
+   **Resultado esperado** — O painel reabre na sessão que você fechou. Voltar e Avançar percorrem as sessões abertas. A barra de endereço sempre aponta para a sessão no painel e permite copiar o link.
+
+7. Selecione **Abrir sessão completa**.
+
+   **Resultado esperado** — A janela passa para **Lista** com a sessão aberta, como antes da introdução do quadro.
+
+Outros comportamentos importantes
+
+- **Sessões filhas.** O cabeçalho de uma sessão filha começa com o título da sessão pai. Selecione o título para abrir a sessão pai no painel. Os subagentes abrem em um painel próprio dentro do painel lateral, como em **Lista**.
+- **Arquivamento e exclusão.** Arquivar ou excluir a sessão pelo menu **…** do painel ou pelo cartão fecha o painel e move o foco para o próximo cartão da coluna.
+- **Cartões que mudam de coluna.** Um cartão pode sair de **Trabalhando** para **Aguardando**, **Requer atenção** ou **Concluído** enquanto a sessão está aberta. O painel permanece aberto e o destaque acompanha o cartão.
+- **Sessão aberta em outra janela.** Cada sessão aparece em uma janela por vez. Se outra janela já mostrar a sessão, clicar no cartão traz aquela janela para a frente sem abrir o painel.
+- **Janelas estreitas.** Se o painel e uma coluna não couberem lado a lado, o painel cobre todo o quadro. Pressione <kbd>Esc</kbd> para voltar ao quadro.
+- **Todos os projetos e Todos os perfis.** O painel abre sessões de qualquer projeto exibido no quadro. Uma sessão de outro perfil abre apenas para leitura, com a opção de mudar para o perfil responsável, como em **Lista**.
+
+## Selecione vários cartões e execute uma ação em lote
+
+No quadro, você seleciona cartões como seleciona linhas na lista de sessões. As mesmas ações em lote estão disponíveis.
+
+1. Mantenha <kbd>⌘</kbd> pressionado (<kbd>Ctrl</kbd> no Windows e no Linux) e clique em um cartão. Ou passe o ponteiro sobre ele e marque a caixa que aparece no lugar do símbolo do provider.
+
+   **Resultado esperado.** O cartão fica selecionado e todos os cartões exibem uma caixa de seleção. No cabeçalho, a barra de seleção substitui **Opções de visualização** e **Nova sessão**. A barra inclui uma caixa para selecionar tudo, `1 selected`, um botão de exclusão, **Mais ações** e **Concluído** (<kbd>Esc</kbd>). O quadro permanece no lugar.
+
+2. Clique em outros cartões. Enquanto houver uma seleção, um clique simples alterna a seleção de um cartão sem abri-lo. Mantenha <kbd>Shift</kbd> pressionado e clique para selecionar o intervalo desde o último cartão escolhido, dentro da coluna do cartão clicado.
+3. Para selecionar uma coluna inteira, passe o ponteiro sobre o cabeçalho e marque a caixa que substitui o símbolo. Desmarque-a para retirar da seleção apenas os cartões daquela coluna. No agrupamento por projeto ou perfil, o cabeçalho de cada faixa tem uma caixa para selecionar a faixa inteira. <kbd>⌘</kbd> <kbd>A</kbd> seleciona todos os cartões exibidos no quadro.
+4. Abra **Mais ações** na barra de seleção ou clique com o botão direito em um cartão selecionado.
+
+   **Resultado esperado.** O título do menu informa o tamanho da seleção (`5 sessions`). O menu oferece **Mover para pasta** quando aplicável, **Interromper** com o número de sessões ativas e **Arquivar** com o total aplicável. Se houver sessões em execução, aparece **Interromper e arquivar**. O menu também oferece **Desarquivar** com o número de sessões arquivadas, **Copiar IDs das sessões** e **Excluir 5 sessões**. A exclusão exige confirmação.
+
+5. Execute uma ação.
+
+   **Resultado esperado.** Uma única notificação mostra o resultado. Se a ação não se aplicar a todas as sessões selecionadas, a mensagem informa quantas foram ignoradas e por quê. Um exemplo em inglês é `2 skipped: 1 already archived, 1 child session follows its parent.`
+
+Como funciona a seleção
+
+- A seleção nunca abre o painel lateral. O clique com <kbd>⌘</kbd>/<kbd>Ctrl</kbd> ou <kbd>Shift</kbd> e os cliques durante uma seleção só selecionam cartões. Sem seleção, um clique simples abre o cartão no painel como de costume. Se você arquivar ou excluir em lote a sessão aberta no painel, ele fecha. O foco passa para o cartão mais próximo fora do lote.
+- Se você clicar com o botão direito fora da seleção, só o cartão clicado fica selecionado e seu menu abre, como no Finder.
+- Um cartão continua selecionado se mudar de coluna, por exemplo, quando a sessão termina. Se desaparecer por arquivamento ou exclusão em outro lugar, ele sai da seleção.
+- Recolher **Concluído** mantém os cartões selecionados. A barra os conta como ocultos (`6 selected · 4 hidden`). Você pode selecionar cartões arquivados com a barra **Arquivo** aberta. Ao fechá-la, esses cartões saem da seleção.
+- A seleção pode incluir várias colunas, projetos (em **Todos os projetos**) e perfis (em **Todos os perfis**). Cada ação usa o projeto e o perfil da respectiva sessão. **Mover para pasta** exige que todas as sessões pertençam ao mesmo projeto e perfil. Caso contrário, a ação informa a restrição.
+- **Lista** e **Kanban** têm seleções independentes. Trocar a visualização, o escopo, o perfil ou o agrupamento limpa a seleção.
+- No teclado, pressione <kbd>Tab</kbd> em um cartão para acessar a caixa de seleção. Use <kbd>Espaço</kbd> para alternar a seleção ou <kbd>Shift</kbd> <kbd>Espaço</kbd> para selecionar um intervalo. Os leitores de tela anunciam o total a cada mudança.
+
+## Agrupe e ordene o quadro
+
+Abra **Opções de visualização** (ícone de controles deslizantes) no cabeçalho do quadro. Use **Agrupar por** para criar uma faixa por projeto (em **Todos os projetos**) ou por perfil (em **Todos os perfis**). Cada faixa mantém as cinco colunas e conta apenas as sessões do respectivo projeto ou perfil. **Agrupar por** só aparece quando há um agrupamento disponível. Em **Todos os projetos**, a opção inicial é **Projeto**. O quadro de um único projeto fica sem agrupamento.
+
+Com um computador remoto habilitado, selecione **Todos os computadores** ao lado de **Lista | Kanban**. A opção **Computadores** em **Opções de visualização** controla como o quadro exibe esses computadores.
+
+- **Separados** é o padrão. Cada computador tem uma seção com colunas ou faixas por projeto. Quando recolhida, a seção mostra as contagens das cinco colunas.
+- **Juntos** usa um quadro compartilhado. Em **Agrupar por → Projeto**, cada faixa mostra o nome do computador.
+
+Selecione um computador para ver o quadro dele. A janela usa esse computador como padrão em **Executar em** para novas sessões.
+
+Use **Ordenar por** para organizar os cartões de cada coluna por **Criação**, **Nome**, **Última atividade** ou **Atenção primeiro**. A ordem **Manual** da lista pertence às pastas. Por isso, o quadro usa **Última atividade** nesse caso.
+
+Clique no cabeçalho da faixa para ver apenas o nome e a contagem. Clique de novo para exibir as colunas. O botão **Recolher tudo**, ao lado de **Opções de visualização**, recolhe todas as faixas e passa a exibir **Expandir tudo**. Ao agrupar por projeto, **Mostrar projetos vazios** adiciona uma faixa para cada projeto sem sessões.
+
+Lista e Kanban compartilham a ordenação, o agrupamento, a disposição e o escopo dos computadores na janela. Também compartilham os projetos recolhidos e a opção **Mostrar projetos vazios**. Cada janela mantém suas escolhas. A janela segue os padrões de `shell.sessions.sort`, `shell.sessions.group_by` e `shell.sessions.computers` até você escolher uma opção nela. Uma nova janela inicia em **Todos os computadores**.
+
+## O que significa o status de um cartão
+
+Cada cartão mostra um status. Em **Requer atenção**, ele indica por que a sessão precisa de você. Nas demais colunas, indica a situação do pull request que mais exige atenção.
+
+| Status                 | Significado                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Aprovação              | O agente aguarda sua aprovação para chamar uma ferramenta.                                                                           |
+| Entrada                | O agente fez uma pergunta.                                                                                                           |
+| Autenticação           | O provider precisa que você entre na conta.                                                                                          |
+| Falha                  | A sessão falhou.                                                                                                                     |
+| Verificações com falha | Pelo menos uma verificação de CI falhou no commit atual do PR.                                                                       |
+| Alterações solicitadas | Um revisor solicitou alterações.                                                                                                     |
+| Conflitos              | O PR tem conflitos com a branch de base.                                                                                             |
+| Pronto para merge      | O PR está aberto, fora de rascunho e permite merge. As verificações passaram ou não existem. O PR tem aprovação ou dispensa revisão. |
+| Rascunho               | O PR é um rascunho.                                                                                                                  |
+| Mesclado · Fechado     | O PR já terminou.                                                                                                                    |
+
+“Pronto para merge” só aparece quando todos esses dados estão disponíveis e atualizados. Se o GitHub ainda não respondeu ou a última consulta falhou, o cartão fica sem status.
+
+## Sessões filhas
+
+As sessões que um orquestrador inicia têm cartões próprios, posicionados conforme seu estado. A sessão filha exibe `↳` e o título da sessão pai. A sessão pai mostra o total de filhas diretas e um ponto quando alguma requer atenção. Passe o ponteiro sobre o total para ver as filhas por coluna.
+
+Uma sessão criada por fork ou continuação é uma nova sessão de nível superior que indica a origem. No lugar de `↳`, o cartão exibe o símbolo de fork ou continuação e o título da origem. A contagem de filhas da origem não inclui essa sessão. A continuação de uma sessão filha mantém sua posição. O painel lateral leva à mesma sessão pai.
+
+Em uma janela nova, **Ocultar sessões filhas** vem ativado. As colunas e seus totais omitem workers iniciados pelo orquestrador, sessões criadas com uma sessão pai, subagentes e sessões de recuperação. O total da sessão pai inclui essas filhas. Sessões criadas por fork e continuação permanecem no quadro.
+
+1. Abra **Opções de visualização** no cabeçalho do quadro e desmarque **Ocultar sessões filhas**.
+
+   **Resultado esperado.** Todas as sessões filhas aparecem nas colunas e os totais aumentam. A janela mantém essa escolha.
+
+2. Marque a opção novamente para ocultá-las.
+
+## Carregar mais e as barras Arquivo e Mais tarde
+
+Cada coluna mostra 50 cartões por vez. Se houver mais, aparece **Carregar mais 50 de 128** no fim da coluna. O total no cabeçalho inclui todos os cartões da coluna, mesmo os que ainda não foram carregados.
+
+As barras **Arquivo** e **Mais tarde** somam os totais dos computadores no escopo que respondem. Cada barra fica oculta quando o total é zero. Expanda a barra para ver os cartões. Os cartões remotos exibem o nome do computador.
+
+### Recolha uma coluna
+
+1. Selecione a seta à direita do cabeçalho da coluna, por exemplo, **Recolher Concluído**.
+
+   **Resultado esperado.** A coluna se transforma em uma faixa estreita com o símbolo, o nome na vertical e o total. As outras colunas ocupam o espaço livre.
+
+2. Selecione a faixa ou use <kbd>Tab</kbd> para colocar o foco nela e pressione <kbd>Enter</kbd>.
+
+   **Resultado esperado.** A coluna abre de novo e o foco passa para a seta **Recolher**.
+
+No quadro agrupado, a coluna é recolhida em todas as faixas para manter o alinhamento. Cada janela de sessões mantém as colunas recolhidas após recarregar. Uma nova janela abre com todas as colunas expandidas. Os cartões selecionados em uma coluna recolhida continuam selecionados e contam como ocultos.
+
+## Execuções de automações
+
+As sessões iniciadas por um job ou gatilho de automação ficam fora da lista, do quadro e das contagens em todos os estados. Isso vale durante a inicialização, a execução, a espera e após o término. Uma nova execução não aparece na lista nem muda a seleção. Nada é arquivado ou excluído. Abra a execução na tela de execuções de Automações ou use a busca. Se uma execução exigir sua atenção, você ainda recebe avisos e notificações.
+
+Para exibi-las em uma janela, ative **Mostrar execuções de automações** em **Opções de visualização**. Cada janela mantém a escolha. Uma janela nova começa com a opção desativada. Se você enviar um prompt a uma execução, ela passa a fazer parte do seu trabalho e permanece na lista. Uma sessão filha sempre acompanha a sessão pai. Sessões de Loops e Tasks mantêm a posição na lista.
+
+## Escopo e atualização
+
+O quadro usa o mesmo escopo de projetos e computadores da lista de sessões. O projeto em foco corresponde ao mesmo repositório Git em cada computador. Com a janela visível, o quadro atualiza as contagens e as páginas remotas visíveis a cada 15 segundos. O quadro local consulta os dados a cada 60 segundos.
+
+## Pela CLI e pelos agentes
+
+Você pode consultar as mesmas colunas fora da janela.
+
+```bash
+compozy session list --column in_review
+compozy session list --column needs_you,working --hide-children
+compozy session list --column waiting
+```
+
+Os agentes leem o mesmo campo `board_column` por meio de `compozy__session_list` e `compozy__session_status`. Consulte [`compozy session list`](/docs/cli/session/list) e a [API de sessões](/docs/api/sessions) para ver as flags e os campos exatos.
+
+`GET /api/sessions` e `GET /api/sessions/facets` aceitam `exclude_instance_main=true` para omitir as sessões principais atuais. O padrão é `false`. A lista retorna `instance_summary` nas sessões principais autorizadas. O resumo inclui o ID da instância, o estado, o motivo da pausa, as configurações de verificação e o horário da próxima ativação. Também informa o status e a hora da última verificação e o indicador de orçamento diário. Conta agendamentos habilitados, propostas abertas, revisões de skills pendentes e falhas ainda não vistas. O catálogo aplica as mesmas regras de acesso aos filtros, à ordenação e às contagens.

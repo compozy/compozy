@@ -1,0 +1,52 @@
+---
+title: "compozy mcp auth login"
+description: "Autorizar um servidor MCP remoto pelo daemon"
+---
+
+## compozy mcp auth login
+
+Autorizar um servidor MCP remoto pelo daemon
+
+```
+compozy mcp auth login <server> [flags]
+```
+
+### Opções
+
+```
+      --approve-scope-escalation     Confirmar a ampliação solicitada do escopo OAuth
+      --approved-scope stringArray   Aprovar um escopo OAuth adicional (repetível)
+      --digest string                Aprovar a definição atual do workspace antes do login
+  -h, --help                         ajuda para login
+      --manual                       Colar a URL completa de redirecionamento da autorização
+      --owner string                 Responsável pela definição: manual ou extension:<name>
+      --scope string                 Escopo do servidor MCP: user, profile ou workspace (padrão "user")
+      --timeout duration             Tempo limite da autorização (padrão 5m0s)
+      --workspace string             Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy mcp auth login <server> -o json
+```

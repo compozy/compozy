@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -26,6 +27,8 @@ export type { UnresolvedRewindAttempt };
 export function useSessionRewindDialogController(
   params: RewindDialogControllerParams
 ): SessionRewindDialogViewProps {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const runtime = useSessionRuntimeRenderContext();
   const rewindMutation = useSessionRewind(params.workspaceId);
@@ -61,16 +64,19 @@ export function useSessionRewindDialogController(
     }
   );
 
-  const snap = resolveDialogSnapshot({
-    activeUnresolved,
-    target: params.target,
-    previewData: previewQuery.data,
-    previewIsError: previewQuery.isError,
-    previewError: previewQuery.error,
-    selectedMode,
-    submitError: ownedError?.state ?? null,
-    pagination,
-  });
+  const snap = resolveDialogSnapshot(
+    {
+      activeUnresolved,
+      target: params.target,
+      previewData: previewQuery.data,
+      previewIsError: previewQuery.isError,
+      previewError: previewQuery.error,
+      selectedMode,
+      submitError: ownedError?.state ?? null,
+      pagination,
+    },
+    locale
+  );
 
   return buildRewindDialogViewProps({
     params,

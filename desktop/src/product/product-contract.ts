@@ -1,3 +1,4 @@
+import { isLocale, isLocalePreference, type Locale, type LocalePreference } from "@compozy/i18n";
 import {
   validOpenWithParams,
   validOpenTargets,
@@ -21,6 +22,8 @@ export const PRODUCT_METHOD_VALUES = [
   "global_shortcuts.sync",
   "global_shortcuts.status",
   "theme.set",
+  "locale.get",
+  "locale.set",
   "dialog.pick_directory",
   "files.open_in_editor",
   "files.list_open_targets",
@@ -49,6 +52,11 @@ const THEME_PREFERENCES = new Set<string>(THEME_PREFERENCE_VALUES);
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === "string" && THEME_PREFERENCES.has(value);
+}
+
+export interface LocaleParams {
+  preference: LocalePreference;
+  locale: Locale;
 }
 
 const STATUSES = new Set<string>(GLOBAL_SHORTCUT_STATUS_VALUES);
@@ -139,6 +147,14 @@ function validRegistration(value: unknown): value is GlobalShortcutRegistration 
 
 export function validProductParams(method: ProductMethod, value: unknown): boolean {
   if (!isRecord(value)) return false;
+  if (method === "locale.get") return Object.keys(value).length === 0;
+  if (method === "locale.set") {
+    return (
+      Object.keys(value).length === 2 &&
+      isLocale(value.locale) &&
+      (value.preference === "system" || value.preference === value.locale)
+    );
+  }
   if (method === "files.open_with") return validOpenWithParams(value);
   if (method === "files.list_open_targets") return Object.keys(value).length === 0;
   if (method === "files.open_in_editor") return validOpenInEditorParams(value);
@@ -165,6 +181,8 @@ export interface ProductResponses {
   "global_shortcuts.sync": GlobalShortcutRegistration[];
   "global_shortcuts.status": GlobalShortcutRegistration[];
   "theme.set": { preference: ThemePreference };
+  "locale.get": LocalePreference | null;
+  "locale.set": LocalePreference;
   "dialog.pick_directory": PickDirectoryResult;
   "files.open_in_editor": OpenInEditorResult;
   "files.open_with": OpenInEditorResult;
@@ -176,6 +194,8 @@ export function validProductResponse<M extends ProductMethod>(
   method: M,
   value: unknown
 ): value is ProductResponses[M] {
+  if (method === "locale.get") return value === null || isLocalePreference(value);
+  if (method === "locale.set") return isLocalePreference(value);
   if (method === "theme.set") {
     return (
       isRecord(value) && Object.keys(value).length === 1 && isThemePreference(value.preference)

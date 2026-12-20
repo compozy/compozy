@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment, useState } from "react";
 import {
   Button,
@@ -78,6 +81,8 @@ export function SessionLabelFilterPanel({
   onlyFacetKey,
   onChange,
 }: SessionLabelFilterPanelProps) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [pendingOps, setPendingOps] = useState<Record<string, "is" | "is_not">>({});
   const normalizedQuery = normalizeLabelDraftKey(query);
@@ -123,9 +128,9 @@ export function SessionLabelFilterPanel({
 
   const hasMatches = visibleFacets.some(facet =>
     facet.options.some(option =>
-      normalizeLabelDraftKey(`${facet.group?.name ?? "Ungrouped"} ${option.label.name}`).includes(
-        normalizedQuery
-      )
+      normalizeLabelDraftKey(
+        `${facet.group?.name ?? m.session_labels_ungrouped({}, { locale })} ${option.label.name}`
+      ).includes(normalizedQuery)
     )
   );
 
@@ -139,20 +144,20 @@ export function SessionLabelFilterPanel({
     >
       <div className="flex items-center gap-1 p-2">
         <SearchInput
-          aria-label="Find labels"
+          aria-label={m.session_labels_find_labels({}, { locale })}
           value={query}
           onChange={setQuery}
-          placeholder="Search labels…"
+          placeholder={m.session_labels_search_labels({}, { locale })}
           containerClassName="min-w-0 flex-1"
         />
-        <HelpTip label="How label filters work" side="bottom">
-          Match any selected label within a group. Add another group to narrow the results.
+        <HelpTip label={m.session_labels_how_label_filters_work({}, { locale })} side="bottom">
+          {m.session_labels_match_any_selected_label_within_a_group_add({}, { locale })}
         </HelpTip>
       </div>
       <div className="min-h-0 overflow-auto px-2 pb-2">
         {onlyFacetKey && visibleFacets.length === 0 ? (
           <p className="p-2 text-subtle">
-            This group is unavailable. Remove the filter to see other sessions.
+            {m.session_labels_this_group_is_unavailable_remove_the_filter_to({}, { locale })}
           </p>
         ) : null}
 
@@ -170,14 +175,14 @@ export function SessionLabelFilterPanel({
                 })
               }
             />
-            No labels
+            {m.session_labels_no_labels({}, { locale })}
           </label>
         ) : null}
 
         {visibleFacets.map(facet => {
           const matchingChoices = facet.options.filter(option =>
             normalizeLabelDraftKey(
-              `${facet.group?.name ?? "Ungrouped"} ${option.label.name}`
+              `${facet.group?.name ?? m.session_labels_ungrouped({}, { locale })} ${option.label.name}`
             ).includes(normalizedQuery)
           );
           if (query && matchingChoices.length === 0) return null;
@@ -202,7 +207,7 @@ export function SessionLabelFilterPanel({
                 ? "is"
                 : (pendingOps[facet.key] ?? "is");
 
-          const title = formatSharedGroupTitle(facet, facets);
+          const title = formatSharedGroupTitle(facet, facets, locale);
 
           return (
             <section key={facet.key} className="mt-1 border-t border-line-soft pt-1">
@@ -211,7 +216,10 @@ export function SessionLabelFilterPanel({
                   {title}
                 </span>
                 <NativeSelect
-                  aria-label={`${facet.group?.name ?? "Ungrouped"} condition`}
+                  aria-label={m.session_labels_value_condition(
+                    { value: facet.group?.name ?? m.session_labels_ungrouped({}, { locale }) },
+                    { locale }
+                  )}
                   size="sm"
                   value={op}
                   disabled={activeMissing}
@@ -223,16 +231,16 @@ export function SessionLabelFilterPanel({
                     }
                   }}
                 >
-                  <option value="is">is</option>
-                  <option value="is_not">is not</option>
+                  <option value="is">{m.session_labels_is({}, { locale })}</option>
+                  <option value="is_not">{m.session_labels_is_not({}, { locale })}</option>
                 </NativeSelect>
               </div>
               {matchingChoices.map(choice => {
                 const selected = activeChoiceSet.has(choice);
                 const sourcesText = [...choice.bySource.values()]
                   .map(entry => entry.computerName)
-                  .join(" and ");
-                const display = formatSharedChoiceTitle(choice, multiSource);
+                  .join(m.session_labels_and_2({}, { locale }));
+                const display = formatSharedChoiceTitle(choice, multiSource, locale);
                 return (
                   <label
                     className={LABEL_OPTION_ROW_CLASS}
@@ -260,14 +268,16 @@ export function SessionLabelFilterPanel({
                     checked={activeMissing}
                     onCheckedChange={checked => setFacetValues(facet, [], "is", checked === true)}
                   />
-                  No {facet.group.name}
+                  {m.session_labels_no({}, { locale })} {facet.group.name}
                 </label>
               ) : null}
             </section>
           );
         })}
 
-        {query && !hasMatches ? <p className="p-3 text-subtle">No labels found.</p> : null}
+        {query && !hasMatches ? (
+          <p className="p-3 text-subtle">{m.session_labels_no_labels_found({}, { locale })}</p>
+        ) : null}
       </div>
 
       {hasActiveLabelFilters(view) ? (
@@ -285,7 +295,7 @@ export function SessionLabelFilterPanel({
               })
             }
           >
-            Clear filters
+            {m.session_labels_clear_filters({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -304,7 +314,8 @@ function buildValueFilterChips(
   view: SessionLabelViewState,
   facets: readonly SharedLabelFacet[],
   operator: "is" | "is_not",
-  onChange: (next: SessionLabelViewState) => void
+  onChange: (next: SessionLabelViewState) => void,
+  locale: Locale
 ): LabelChipDescriptor[] {
   const sourceRefs = operator === "is" ? view.include : view.exclude;
   const grouped = new Map<
@@ -316,7 +327,11 @@ function buildValueFilterChips(
     const key = resolved?.facet.key ?? `stale:${ref.fallbackGroupId ?? "other"}`;
     const bucket = grouped.get(key) ?? { facet: resolved?.facet, refs: [], names: [] };
     bucket.refs.push(ref);
-    bucket.names.push(resolved?.choice.label.name ?? ref.fallbackName ?? "Unavailable");
+    bucket.names.push(
+      resolved?.choice.label.name ??
+        ref.fallbackName ??
+        m.session_labels_unavailable({}, { locale })
+    );
     grouped.set(key, bucket);
   }
 
@@ -324,9 +339,12 @@ function buildValueFilterChips(
   for (const [key, bucket] of grouped) {
     const prefix = bucket.facet?.group
       ? bucket.facet.group.name
-      : (bucket.refs[0]?.fallbackGroupName ?? "Label");
-    const opWord = operator === "is_not" ? "is not" : "is";
-    const text = `${prefix} ${opWord} ${bucket.names.join(" or ")}`;
+      : (bucket.refs[0]?.fallbackGroupName ?? m.session_labels_label({}, { locale }));
+    const opWord =
+      operator === "is_not"
+        ? m.session_labels_is_not({}, { locale })
+        : m.session_labels_is({}, { locale });
+    const text = `${prefix} ${opWord} ${bucket.names.join(m.session_labels_or({}, { locale }))}`;
     result.push({
       id: `label-chip-${operator}-${key}`,
       facetKey: bucket.facet?.key,
@@ -364,23 +382,28 @@ export function SessionLabelFilterChips({
   hasLeadingChips = false,
   onChange,
 }: SessionLabelFilterChipsProps) {
+  const locale = useLocale();
+
   const chips: LabelChipDescriptor[] = [];
 
   if (view.unlabeled) {
     chips.push({
       id: "label-chip-empty",
-      text: "No labels",
+      text: m.session_labels_no_labels({}, { locale }),
       onRemove: () => onChange({ ...view, unlabeled: false }),
     });
   }
 
   for (const ref of view.withoutGroups) {
     const facet = findFacetByGroupRef(facets, ref);
-    const groupName = facet?.group?.name ?? ref.fallbackGroupName ?? "Unavailable group";
+    const groupName =
+      facet?.group?.name ??
+      ref.fallbackGroupName ??
+      m.session_labels_unavailable_group({}, { locale });
     chips.push({
       id: `label-chip-without-${sessionLabelRefKey(ref)}`,
       facetKey: facet?.key,
-      text: `No ${groupName}`,
+      text: m.session_labels_no_group_name({ group_name: groupName }, { locale }),
       onRemove: () =>
         onChange({
           ...view,
@@ -391,8 +414,8 @@ export function SessionLabelFilterChips({
 
   const allChips = [
     ...chips,
-    ...buildValueFilterChips(view, facets, "is", onChange),
-    ...buildValueFilterChips(view, facets, "is_not", onChange),
+    ...buildValueFilterChips(view, facets, "is", onChange, locale),
+    ...buildValueFilterChips(view, facets, "is_not", onChange, locale),
   ];
 
   if (allChips.length === 0) return null;
@@ -402,7 +425,7 @@ export function SessionLabelFilterChips({
       {allChips.map((chip, index) => (
         <Fragment key={chip.id}>
           {index > 0 || hasLeadingChips ? (
-            <span className="text-eyebrow text-subtle">and</span>
+            <span className="text-eyebrow text-subtle">{m.session_labels_and({}, { locale })}</span>
           ) : null}
           <span
             className="flex min-w-0 max-w-full items-center rounded-pill bg-surface-2"
@@ -432,7 +455,7 @@ export function SessionLabelFilterChips({
               </PopoverContent>
             </Popover>
             <Button
-              aria-label={`Remove ${chip.text}`}
+              aria-label={m.session_labels_remove_summary({ summary: chip.text }, { locale })}
               variant="quiet"
               size="icon-xs"
               onClick={chip.onRemove}

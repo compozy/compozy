@@ -35,7 +35,7 @@ func validateResourceOnlyBuildRequest(req BuildRequest, manifest *Manifest) erro
 	if manifest.Format != FormatCompozy {
 		return &ManifestValidationError{
 			Field:   "format",
-			Message: "resource-only authoring requires a native Compozy manifest",
+			Message: "resource-only authoring requires a native CompozyOS manifest",
 		}
 	}
 	if len(req.BuildCmd) > 0 {

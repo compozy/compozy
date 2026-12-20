@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 import { providerNeedsAuth } from "@/systems/model-catalog";
 import { isProviderEnabled, type ProviderSummary } from "@/systems/providers";
 import type { RuntimeProviderOption } from "@/systems/runtime";
@@ -30,9 +32,10 @@ export function continueWorkspaceProviders(
 
 export function continueProviderError(
   workspace: WorkspaceDetailPayload | undefined,
-  error: Error | null
+  error: Error | null,
+  locale: Locale
 ): string | null {
   if (workspace?.profile_providers_unavailable === true)
-    return "Couldn't load providers for this profile.";
+    return m.session_management_couldnt_load_providers_for_this_profile({}, { locale });
   return error?.message ?? null;
 }

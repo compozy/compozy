@@ -61,6 +61,33 @@ func newRenameDaemonClient(t *testing.T, routes map[string]string) (*daemonClien
 	}
 }
 
+func TestAccountDeviceLanguage(t *testing.T) {
+	t.Run("Should localize device labels and keep device names, IDs and JSON unchanged", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		devices := `{"devices":[{"id":"dev_self","name":"never","kind":"browser","admin":true,"this_device":true}]}`
+		client, _ := newRenameDaemonClient(t, map[string]string{"GET /api/account/devices": devices})
+		deps := newTestDeps(t, client)
+		output, _, err := executeRootCommand(t, deps, "account", "devices", "list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range []string{"ÚLTIMO ACESSO", "dev_self", "never (este dispositivo)", "navegador", "sim", "nunca"} {
+			if !strings.Contains(output, part) {
+				t.Fatalf("account devices missing %q in %q", part, output)
+			}
+		}
+		raw, _, err := executeRootCommand(t, deps, "account", "devices", "list", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var records []struct{ ID, Name, Kind string }
+		if err := json.Unmarshal([]byte(raw), &records); err != nil || len(records) != 1 ||
+			records[0].ID != "dev_self" || records[0].Name != "never" || records[0].Kind != "browser" {
+			t.Fatalf("device JSON = %q, %v", raw, err)
+		}
+	})
+}
+
 func TestAccountDevicesCommands(t *testing.T) {
 	t.Parallel()
 	devices := `{"devices":[` +

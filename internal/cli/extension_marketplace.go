@@ -96,7 +96,9 @@ func searchExtensionsPage(
 	cursor string,
 ) (ExtensionSearchRecord, error) {
 	if limit <= 0 {
-		return ExtensionSearchRecord{}, fmt.Errorf("cli: search limit must be positive: %d", limit)
+		return ExtensionSearchRecord{}, &cliContextError{render: func(format OutputFormat) string {
+			return fmt.Sprintf(format.label("cli: search limit must be positive: %s"), format.count(limit))
+		}}
 	}
 	client, err := requireExtensionDaemonClient(ctx, deps)
 	if err != nil {
@@ -187,11 +189,11 @@ func extensionSearchBundle(response ExtensionSearchRecord) outputBundle {
 				stringOrDash(item.Description),
 				stringOrDash(item.Author),
 				stringOrDash(item.Version),
-				stringOrDash(extensionUpdateLabel(item.UpdateAvailable, item.Version)),
-				strconv.Itoa(item.Downloads),
+				stringOrDash(humanLabel(extensionUpdateLabel(item.UpdateAvailable, item.Version))),
+				humanNumber(int64(item.Downloads)),
 				stringOrDash(item.Source),
-				stringOrDash(item.Tier),
-				stringOrDash(item.Integrity),
+				stringOrDash(humanLabel(item.Tier)),
+				stringOrDash(humanLabel(item.Integrity)),
 			}
 		},
 		func(item extensionSearchItem) []string {
@@ -245,7 +247,7 @@ func withExtensionSearchPage(bundle outputBundle, response ExtensionSearchRecord
 
 func extensionSearchPageHuman(page extensionSearchPageRecord) string {
 	return renderHumanSection("Page", []keyValue{
-		{Label: "Returned", Value: strconv.Itoa(page.Returned)},
+		{Label: "Returned", Value: humanNumber(int64(page.Returned))},
 		{Label: listNextCursorLabel, Value: stringOrDash(page.NextCursor)},
 		{Label: "Sources Degraded", Value: stringOrDash(strings.Join(page.SourcesDegraded, ", "))},
 	})
@@ -270,16 +272,16 @@ func extensionRemoveBundle(item extensionRemoveItem) outputBundle {
 				return extensionPermanentRemoveHuman(item), nil
 			}
 			blocks := []string{
-				fmt.Sprintf("✓ remove %s", strings.TrimSpace(item.Name)),
-				"removed: " + strings.TrimSpace(item.Path),
+				fmt.Sprintf(humanLabel("✓ remove %s"), strings.TrimSpace(item.Name)),
+				humanLabel("removed: ") + strings.TrimSpace(item.Path),
 			}
 			if strings.TrimSpace(item.DataPath) != "" && strings.TrimSpace(item.QuarantinePath) == "" {
-				blocks = append(blocks, "removed: "+strings.TrimSpace(item.DataPath))
+				blocks = append(blocks, humanLabel("removed: ")+strings.TrimSpace(item.DataPath))
 			}
 			if strings.TrimSpace(item.QuarantinePath) != "" {
 				blocks = append(blocks, fmt.Sprintf(
-					"warning: data directory could not be removed; quarantined as %s — "+
-						"a fresh install of %s starts empty",
+					humanLabel("warning: data directory could not be removed; quarantined as %s — "+
+						"a fresh install of %s starts empty"),
 					strings.TrimSpace(item.QuarantinePath),
 					strings.TrimSpace(item.Name),
 				))
@@ -342,7 +344,7 @@ func extensionUpdateBundle(items []extensionUpdateItem) outputBundle {
 				stringOrDash(item.CurrentVersion),
 				stringOrDash(item.LatestVersion),
 				stringOrDash(item.Path),
-				stringOrDash(item.Status),
+				stringOrDash(humanLabel(item.Status)),
 				stringOrDash(extensionUpdateWarningCodes(item.Warnings)),
 			}
 		},

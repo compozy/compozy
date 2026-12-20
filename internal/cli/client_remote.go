@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 
@@ -29,7 +28,7 @@ func remoteClientFromDeps(deps commandDeps) (remoteCommandClient, error) {
 	}
 	remote, ok := client.(remoteCommandClient)
 	if !ok {
-		return nil, errors.New("daemon client does not support remote commands")
+		return nil, cliErrorf("daemon client does not support remote commands")
 	}
 	return remote, nil
 }

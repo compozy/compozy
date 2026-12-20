@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/approvals";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, Shield, Trash2 } from "@compozy/ui/icons";
 
 import {
@@ -21,8 +24,10 @@ import { ToolApprovalGrantRow } from "./tool-approval-grant-row";
 import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
 
 /** The row reads a slug here; a grant for any agent keeps its words. */
-function terminalAgentLabel(grant: { agentName: string }) {
-  return grant.agentName === "any agent" ? grant.agentName : humanizeAgentSlug(grant.agentName);
+function terminalAgentLabel(grant: { agentName: string }, locale: Locale) {
+  return grant.agentName === "any agent"
+    ? m.approvals_any_agent({}, { locale })
+    : humanizeAgentSlug(grant.agentName);
 }
 
 const TEST_ID = "settings-page-general-tool-approvals";
@@ -34,6 +39,8 @@ const LIST_CLASS = "overflow-hidden rounded-lg bg-card shadow-card";
  * they never block editing the rest of general settings.
  */
 export function ToolApprovalGrantsSection() {
+  const locale = useLocale();
+
   const { hasWorkspace, state, grants, total, error, onRetry, set, revoke } =
     useToolApprovalGrantsPanel();
   const target = revoke.target;
@@ -41,7 +48,7 @@ export function ToolApprovalGrantsSection() {
   return (
     <Section
       divided
-      label="Remembered decisions"
+      label={m.approvals_remembered_decisions({}, { locale })}
       count={state === "ready" ? total : undefined}
       data-testid={`${TEST_ID}-section`}
       right={
@@ -54,7 +61,7 @@ export function ToolApprovalGrantsSection() {
           variant="secondary"
         >
           <Plus aria-hidden="true" />
-          Add rule
+          {m.approvals_add_rule({}, { locale })}
         </Button>
       }
     >
@@ -62,31 +69,31 @@ export function ToolApprovalGrantsSection() {
         <DataSurface.Loading
           className={LIST_CLASS}
           data-testid={`${TEST_ID}-loading`}
-          label="Loading remembered decisions"
+          label={m.approvals_loading_remembered_decisions({}, { locale })}
         >
           <ListingRowSkeleton count={3} trail="pill" />
         </DataSurface.Loading>
         <DataSurface.Error
           action={
             <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-              Retry
+              {m.approvals_retry({}, { locale })}
             </Button>
           }
           data-testid={`${TEST_ID}-error`}
           description={error?.message}
           icon={Shield}
           size="compact"
-          title="Couldn't load remembered decisions"
+          title={m.approvals_couldnt_load_remembered_decisions({}, { locale })}
         />
         <DataSurface.Empty
           data-testid={`${TEST_ID}-empty`}
-          description="When you choose Always allow or Never allow on a prompt, it shows up here."
+          description={m.approvals_empty_description({}, { locale })}
           icon={Shield}
           size="compact"
-          title="No remembered decisions yet"
+          title={m.approvals_no_remembered_decisions_yet({}, { locale })}
         />
         <DataSurface.Content className={LIST_CLASS} data-testid={`${TEST_ID}-list`}>
-          {renderGrantRows(grants, revoke.open)}
+          {renderGrantRows(grants, revoke.open, locale)}
         </DataSurface.Content>
       </DataSurface>
       <ToolApprovalGrantSetDialog
@@ -106,16 +113,16 @@ export function ToolApprovalGrantsSection() {
           "data-testid": `${TEST_ID}-revoke-cancel`,
           disabled: revoke.isPending,
         }}
-        cancelLabel="Cancel"
+        cancelLabel={m.approvals_cancel({}, { locale })}
         confirmButtonProps={{ "data-testid": `${TEST_ID}-revoke-confirm` }}
         confirmIcon={Trash2}
-        confirmLabel="Revoke decision"
+        confirmLabel={m.approvals_revoke_decision({}, { locale })}
         contentProps={{ "data-testid": `${TEST_ID}-revoke` }}
-        description={revokeDescription(target)}
+        description={revokeDescription(target, locale)}
         error={revoke.error}
         errorProps={{ "data-testid": `${TEST_ID}-revoke-error` }}
         isPending={revoke.isPending}
-        note={target ? revokeSummary(target) : undefined}
+        note={target ? revokeSummary(target, locale) : undefined}
         noteProps={{ className: "text-form-hint wrap-anywhere" }}
         descriptionProps={{ className: "wrap-anywhere" }}
         onConfirm={revoke.confirm}
@@ -123,7 +130,7 @@ export function ToolApprovalGrantsSection() {
           if (!next) revoke.close();
         }}
         open={revoke.isOpen}
-        title="Revoke this decision?"
+        title={m.approvals_revoke_this_decision({}, { locale })}
         tone="destructive"
       />
     </Section>
@@ -132,7 +139,8 @@ export function ToolApprovalGrantsSection() {
 
 function renderGrantRows(
   grants: ToolApprovalGrant[],
-  onRevoke: (grant: ToolApprovalGrant) => void
+  onRevoke: (grant: ToolApprovalGrant) => void,
+  locale: Locale
 ) {
   const terminalGrants: {
     source: ToolApprovalGrant;
@@ -140,7 +148,7 @@ function renderGrantRows(
   }[] = [];
   const other: ToolApprovalGrant[] = [];
   for (const grant of grants) {
-    const terminalGrant = terminalGrantFromToolGrant(grant);
+    const terminalGrant = terminalGrantFromToolGrant(grant, locale);
     if (terminalGrant) {
       terminalGrants.push({ source: grant, grant: terminalGrant });
     } else {
@@ -153,11 +161,11 @@ function renderGrantRows(
         <ListGroup
           className={other.length > 0 ? "border-b border-line" : undefined}
           data-testid={`${TEST_ID}-terminal-group`}
-          label="Terminal"
+          label={m.approvals_terminal({}, { locale })}
         >
           {terminalGrants.map(({ source, grant }) => (
             <TerminalGrantRow
-              agentLabel={terminalAgentLabel(grant)}
+              agentLabel={terminalAgentLabel(grant, locale)}
               grant={grant}
               key={source.id}
               onRevoke={() => onRevoke(source)}
@@ -172,22 +180,24 @@ function renderGrantRows(
   );
 }
 
-function revokeSummary(target: ToolApprovalGrant) {
+function revokeSummary(target: ToolApprovalGrant, locale: Locale) {
   return [
-    approvalGrantDecisionLabel(target.decision),
-    approvalGrantScopeLabel(target),
+    approvalGrantDecisionLabel(target.decision, locale),
+    approvalGrantScopeLabel(target, locale),
     target.agent_name ? humanizeAgentSlug(target.agent_name) : null,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-function revokeDescription(target: ToolApprovalGrant | null): string | null {
+function revokeDescription(target: ToolApprovalGrant | null, locale: Locale): string | null {
   if (!target) return null;
-  const owner = target.workspace_id ? "this project" : "User scope";
-  const terminal = terminalGrantFromToolGrant(target);
+  const owner = target.workspace_id
+    ? m.approvals_this_project({}, { locale })
+    : m.approvals_user_scope({}, { locale });
+  const terminal = terminalGrantFromToolGrant(target, locale);
   if (terminal) {
-    return `CompozyOS will forget this exact command in ${owner}. The next matching run will ask again.`;
+    return m.approvals_forget_command({ owner }, { locale });
   }
-  return `CompozyOS will forget the decision for "${humanizeToolId(target.tool_id)}" in ${owner}. The next matching request will ask again.`;
+  return m.approvals_forget_decision({ tool: humanizeToolId(target.tool_id), owner }, { locale });
 }

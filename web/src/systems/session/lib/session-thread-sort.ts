@@ -1,8 +1,9 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { normalizeComputerId } from "@/lib/computer-scope";
 
 import type { SessionPayload } from "../types";
 import { sessionBadgeSignal } from "./session-badge";
-import { UNTITLED_SESSION_TITLE } from "./session-display-title";
+import { getUntitledSessionTitle } from "./session-display-title";
 import { parseTimestampNanos } from "./session-labels-query-model";
 import type { SessionListSort } from "./session-list-preferences";
 
@@ -66,8 +67,11 @@ function firstTimestampNanos(...values: Array<string | null | undefined>): bigin
 }
 
 /** Mirrors `session.ClassForBadge` / `sessionCatalogAttentionRankExpression` (0, 1, 2). */
-export function sessionCatalogAttentionBand(session: Pick<SessionPayload, "badge">): 0 | 1 | 2 {
-  const { attention } = sessionBadgeSignal(session.badge);
+export function sessionCatalogAttentionBand(
+  session: Pick<SessionPayload, "badge">,
+  locale: Locale
+): 0 | 1 | 2 {
+  const { attention } = sessionBadgeSignal(session.badge, undefined, locale);
   if (attention === "needs-you") return 0;
   if (attention === "finished") return 1;
   return 2;
@@ -79,7 +83,10 @@ export function sessionCatalogSortTitle(
 ): string {
   const name = session.name?.trim() ?? "";
   const agentName = session.agent_name?.trim() ?? "";
-  const title = name && name !== session.id && name !== agentName ? name : UNTITLED_SESSION_TITLE;
+  const title =
+    name && name !== session.id && name !== agentName
+      ? name
+      : getUntitledSessionTitle({}, { locale: "en" });
   return title.toLowerCase();
 }
 
@@ -119,7 +126,8 @@ function resolveThreadSourceIdentity(input: SessionThreadSortInput): {
 
 export function sessionThreadSortKey(
   input: SessionThreadSortInput,
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale
 ): SessionThreadSortKey {
   const { owner } = input;
   const ownerId = (input.ownerId ?? owner.label_root_id ?? owner.id).trim();
@@ -152,7 +160,7 @@ export function sessionThreadSortKey(
   }
   if (sort === "attention") {
     return {
-      band: sessionCatalogAttentionBand(owner),
+      band: sessionCatalogAttentionBand(owner, locale),
       title: "",
       primaryAt: firstTimestampNanos(owner.attention_changed_at, owner.updated_at),
       secondaryAt: parseTimestampNanos(owner.updated_at),
@@ -198,10 +206,11 @@ export function compareSessionThreadSortKeys(
 export function compareSessionThreadUnits(
   left: SessionThreadSortInput,
   right: SessionThreadSortInput,
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale = getLocale()
 ): number {
   return compareSessionThreadSortKeys(
-    sessionThreadSortKey(left, sort),
-    sessionThreadSortKey(right, sort)
+    sessionThreadSortKey(left, sort, locale),
+    sessionThreadSortKey(right, sort, locale)
   );
 }

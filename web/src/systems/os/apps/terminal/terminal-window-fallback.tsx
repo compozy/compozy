@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { TerminalAggregateSkeleton, TerminalWindowSkeleton } from "@/systems/terminal/skeleton";
 
 import type { OsWindowFallbackProps } from "../../lib/os-types";
@@ -10,9 +12,10 @@ import type { OsWindowFallbackProps } from "../../lib/os-types";
  * live grid keeps zero animation and mounts with the window.
  */
 export function TerminalWindowFallback({ aggregate }: OsWindowFallbackProps) {
+  const locale = useLocale();
   return aggregate ? (
     <TerminalAggregateSkeleton />
   ) : (
-    <TerminalWindowSkeleton label="Loading terminals" />
+    <TerminalWindowSkeleton label={m.shell_apps_loading_terminals({}, { locale })} />
   );
 }

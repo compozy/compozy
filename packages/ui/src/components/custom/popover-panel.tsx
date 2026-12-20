@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { X } from "../../icons";
@@ -81,13 +83,16 @@ function PopoverPanel({
   title,
   subtitle,
   onClose,
-  closeLabel = "Close",
+  closeLabel: providedCloseLabel,
   aside,
   footer,
   className,
   children,
   ...props
 }: PopoverPanelProps) {
+  const locale = useLocale();
+  const closeLabel =
+    providedCloseLabel === undefined ? m.ui_controls_close({}, { locale }) : providedCloseLabel;
   return (
     <div data-slot="popover-panel" className={cn("flex flex-col", className)} {...props}>
       <header

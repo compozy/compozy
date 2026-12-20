@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { ScopedComputerBoardFailureStrip } from "@/systems/computers";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -68,6 +70,8 @@ function SessionsBoardLabelColumnsHost({
   onOpen: (session: SessionBoardPayload) => void;
   actions?: SessionLifecycleActionHandlers;
 }) {
+  const locale = useLocale();
+
   if (board.computerBands && board.computerBands.length > 0) {
     return (
       <div
@@ -83,7 +87,9 @@ function SessionsBoardLabelColumnsHost({
             <header className="flex items-center gap-2 px-4 pt-2 text-small-body font-medium text-fg">
               <span>{band.source.name}</span>
               {band.source.read === "offline" ? (
-                <span className="text-micro text-subtle">Offline</span>
+                <span className="text-micro text-subtle">
+                  {m.session_board_offline({}, { locale })}
+                </span>
               ) : null}
             </header>
             <SessionsBoardLabelColumns
@@ -150,6 +156,8 @@ function SessionsBoardLabelSwimlanesHost({
   onOpen: (session: SessionBoardPayload) => void;
   actions?: SessionLifecycleActionHandlers;
 }) {
+  const locale = useLocale();
+
   if (board.computerBands && board.computerBands.length > 0) {
     return (
       <div
@@ -165,7 +173,9 @@ function SessionsBoardLabelSwimlanesHost({
             <header className="flex items-center gap-2 px-1 pt-2 text-small-body font-medium text-fg">
               <span>{band.source.name}</span>
               {band.source.read === "offline" ? (
-                <span className="text-micro text-subtle">Offline</span>
+                <span className="text-micro text-subtle">
+                  {m.session_board_offline({}, { locale })}
+                </span>
               ) : null}
             </header>
             <SessionsBoardStatusLabelLanes

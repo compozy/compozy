@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
 import type { FileSearchResponse } from "../adapters/files-api";
 import { splitGlobs } from "./search-globs";
 
@@ -10,42 +12,73 @@ export interface SearchFilterOptions {
   exclude: string;
 }
 
-const COUNT = new Intl.NumberFormat("en-US");
-
-function plural(count: number, one: string, many: string): string {
-  return `${COUNT.format(count)} ${count === 1 ? one : many}`;
+function plural(count: number, one: string, many: string, locale = getLocale()): string {
+  return `${count.toLocaleString(locale)} ${count === 1 ? one : many}`;
 }
 
 /** "6 results in 3 files". */
-export function searchSummary(response: FileSearchResponse): string {
-  return `${plural(response.totals.matches, "result", "results")} in ${plural(response.totals.files, "file", "files")}`;
+export function searchSummary(response: FileSearchResponse, locale = getLocale()): string {
+  return m.files_value_in_value2(
+    {
+      value: plural(
+        response.totals.matches,
+        m.files_result({}, { locale }),
+        m.files_results({}, { locale }),
+        locale
+      ),
+      value2: plural(
+        response.totals.files,
+        m.files_file({}, { locale }),
+        m.files_files({}, { locale }),
+        locale
+      ),
+    },
+    { locale }
+  );
 }
 
 /** The notes under the summary: caps, timeout, sensitive exclusions, and the walk engine. */
-export function searchNotes(response: FileSearchResponse): string[] {
+export function searchNotes(response: FileSearchResponse, locale = getLocale()): string[] {
   const notes: string[] = [];
   if (response.truncated) {
-    notes.push(`Showing the first ${COUNT.format(2000)} results · refine your search`);
-  }
-  if (response.timed_out) notes.push("Search stopped after 10 s · results may be incomplete");
-  if (response.sensitive_excluded > 0) {
     notes.push(
-      `${plural(response.sensitive_excluded, "sensitive file", "sensitive files")} not searched`
+      m.files_showing_the_first_value_results_refine_your_search(
+        { value: (2000).toLocaleString(locale) },
+        { locale }
+      )
     );
   }
-  if (response.engine === "walk") notes.push("Not a git repository · searched files on disk");
+  if (response.timed_out)
+    notes.push(m.files_search_stopped_after_10_s_results_may_be({}, { locale }));
+  if (response.sensitive_excluded > 0) {
+    notes.push(
+      response.sensitive_excluded === 1
+        ? m.files_value_sensitive_file_not_searched(
+            { value: response.sensitive_excluded.toLocaleString(locale) },
+            { locale }
+          )
+        : m.files_value_sensitive_files_not_searched(
+            { value: response.sensitive_excluded.toLocaleString(locale) },
+            { locale }
+          )
+    );
+  }
+  if (response.engine === "walk")
+    notes.push(m.files_not_a_git_repository_searched_files_on_disk({}, { locale }));
   return notes;
 }
 
 /** Names the active filters for the no-results hint (US-014.EC-1). */
-export function activeFilters(options: SearchFilterOptions): string {
+export function activeFilters(options: SearchFilterOptions, locale = getLocale()): string {
   const parts: string[] = [];
-  if (options.caseSensitive) parts.push("Match case");
-  if (options.wholeWord) parts.push("Whole word");
-  if (options.regex) parts.push("Regular expression");
+  if (options.caseSensitive) parts.push(m.files_match_case({}, { locale }));
+  if (options.wholeWord) parts.push(m.files_whole_word({}, { locale }));
+  if (options.regex) parts.push(m.files_regular_expression({}, { locale }));
   const include = splitGlobs(options.include);
   const exclude = splitGlobs(options.exclude);
-  if (include.length > 0) parts.push(`including ${include.join(", ")}`);
-  if (exclude.length > 0) parts.push(`excluding ${exclude.join(", ")}`);
+  if (include.length > 0)
+    parts.push(m.files_including_value({ value: include.join(", ") }, { locale }));
+  if (exclude.length > 0)
+    parts.push(m.files_excluding_value({ value: exclude.join(", ") }, { locale }));
   return parts.join(" · ");
 }

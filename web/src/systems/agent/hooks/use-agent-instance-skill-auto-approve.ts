@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/agent";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -14,6 +16,8 @@ type SkillAutoApproveUpdate = { instance: AgentInstanceRef; enabled: boolean };
 
 /** The per-place "Auto-approve skills" switch; only an operator can turn it on. */
 export function useSetAgentInstanceSkillAutoApprove() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { mutate } = useMutation({
     mutationKey: skillAutoApproveMutationKey,
@@ -23,7 +27,7 @@ export function useSetAgentInstanceSkillAutoApprove() {
     onError: error =>
       notifyUser({
         message: isAgentInstanceRouteMissing(error)
-          ? "Skill auto-approve can't be changed here yet."
+          ? m.agent_skill_auto_approve_cant_be_changed_here_yet({}, { locale })
           : error.message,
         tone: "error",
       }),

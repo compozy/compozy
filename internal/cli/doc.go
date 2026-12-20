@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,10 +15,13 @@ const (
 	docDocKey = "doc"
 )
 
-const defaultCLIDocsDir = "packages/site/content/docs/cli"
+const (
+	defaultCLIDocsDir    = "packages/site/content/docs/cli"
+	portugueseCLIDocsDir = "packages/site/content/docs-pt-BR/cli"
+)
 
 func newDocCommand() *cobra.Command {
-	var outputDir string
+	var outputDir, language string
 
 	cmd := &cobra.Command{
 		Use:    docDocKey,
@@ -28,37 +30,52 @@ func newDocCommand() *cobra.Command {
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) (runErr error) {
 			root := cmd.Root()
+			destination := outputDir
+			switch language {
+			case "en":
+			case cliPortuguese:
+				if !cmd.Flags().Changed("output-dir") {
+					destination = portugueseCLIDocsDir
+				}
+				if err := translateCommandTree(root); err != nil {
+					return err
+				}
+			default:
+				return cliErrorf("doc: unsupported language %q", language)
+			}
 
 			tmpDir, err := os.MkdirTemp("", "compozy-cli-docs-*")
 			if err != nil {
-				return fmt.Errorf("doc: create temp dir: %w", err)
+				return wrapCLIError("doc: create temp dir", err)
 			}
 			defer func() {
 				if cleanupErr := os.RemoveAll(tmpDir); cleanupErr != nil {
-					runErr = errors.Join(runErr, fmt.Errorf("doc: remove temp dir: %w", cleanupErr))
+					runErr = errors.Join(runErr, wrapCLIError("doc: remove temp dir", cleanupErr))
 				}
 			}()
 
 			if err := doc.GenMarkdownTree(root, tmpDir); err != nil {
-				return fmt.Errorf("doc: generate markdown: %w", err)
+				return wrapCLIError("doc: generate markdown", err)
 			}
 
-			absOutput, err := filepath.Abs(outputDir)
+			absOutput, err := filepath.Abs(destination)
 			if err != nil {
-				return fmt.Errorf("doc: resolve output path: %w", err)
+				return wrapCLIError("doc: resolve output path", err)
 			}
 
 			if err := docpost.Process(cmd.Context(), tmpDir, absOutput, docpost.Options{
 				OutputProfiles: docOutputProfiles(root),
+				Portuguese:     language == cliPortuguese,
 			}); err != nil {
-				return fmt.Errorf("doc: post-process: %w", err)
+				return wrapCLIError("doc: post-process", err)
 			}
 
-			cmd.Printf("CLI docs generated in %s\n", absOutput)
+			cmd.Printf(commandLabel(cmd, "CLI docs generated in %s\n"), absOutput)
 			return nil
 		},
 	}
 
+	cmd.Flags().StringVar(&language, "language", "en", "Language for the generated reference (en or pt-BR)")
 	cmd.Flags().StringVar(&outputDir, "output-dir", defaultCLIDocsDir,
 		"Output directory for generated CLI reference MDX files")
 

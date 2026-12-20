@@ -1,0 +1,48 @@
+---
+title: "compozy computer add ssh"
+description: "Configurar um computador via SSH"
+---
+
+## compozy computer add ssh
+
+Configurar um computador via SSH
+
+```
+compozy computer add ssh <host> [flags]
+```
+
+### Opções
+
+```
+  -h, --help                            ajuda para ssh
+      --name string                     Escolher o nome exibido neste controlador
+      --port int                        Substituir a porta SSH
+      --trust-host-fingerprint string   Confiar nesta impressão digital exata do host SSH
+      --user string                     Substituir o usuário SSH
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy computer add ssh <host> -o json
+```

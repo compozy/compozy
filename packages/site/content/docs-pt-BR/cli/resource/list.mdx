@@ -1,0 +1,52 @@
+---
+title: "compozy resource list"
+description: "Listar recursos de estado desejado"
+---
+
+## compozy resource list
+
+Listar recursos de estado desejado
+
+```
+compozy resource list [flags]
+```
+
+### Opções
+
+```
+  -h, --help                 ajuda para list
+      --kind string          Filtrar por tipo de recurso
+      --last int             Máximo de recursos a retornar
+      --owner-id string      Filtrar por ID do responsável
+      --owner-kind string    Filtrar por tipo de responsável
+      --scope-kind string    Filtrar por tipo de escopo
+      --source-id string     Filtrar por ID de origem
+      --source-kind string   Filtrar por tipo de origem
+      --workspace string     Substituir filtro de workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy resource list -o json
+```

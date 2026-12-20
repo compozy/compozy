@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Eyebrow } from "@compozy/ui";
 
 import { terminalJournalOutputSummary } from "../lib/terminal-journal-copy";
@@ -14,11 +16,13 @@ export function TerminalJournalOutput({
   outputBytes: number;
   truncated: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <section className="flex flex-col gap-1.5 px-4 pb-3.5" data-testid="terminal-journal-output">
-      <Eyebrow>Output size</Eyebrow>
+      <Eyebrow>{m.terminal_output_size({}, { locale })}</Eyebrow>
       <div className="rounded-xs bg-terminal-bg px-2.5 py-2 font-mono text-form-input text-terminal-fg">
-        {terminalJournalOutputSummary(outputBytes, truncated)}
+        {terminalJournalOutputSummary(outputBytes, truncated, locale)}
       </div>
     </section>
   );

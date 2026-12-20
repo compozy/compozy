@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 /** Everything linked to a session, urgent first. Past a handful, grouped and with Done folded. */
 import { useState } from "react";
 
@@ -11,7 +13,7 @@ import {
 } from "@compozy/ui";
 
 import {
-  LINK_GROUP_LABEL,
+  linkGroupLabels,
   LIST_FOLD_DONE_MIN,
   LIST_GROUPS_MIN,
   groupLinks,
@@ -58,6 +60,8 @@ function GroupRows({ group, list }: { group: LinkGroup; list: SessionLinkListPro
 }
 
 function DoneGroup({ group, list }: { group: LinkGroup; list: SessionLinkListProps }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   return (
     <Collapsible onOpenChange={setOpen} open={open}>
@@ -65,11 +69,11 @@ function DoneGroup({ group, list }: { group: LinkGroup; list: SessionLinkListPro
         {...GROUP_HEADER}
         actions={
           <CollapsibleTrigger render={<Button size="xs" type="button" variant="quiet" />}>
-            {open ? "Hide" : "Show"}
+            {open ? m.session_work_hide({}, { locale }) : m.session_work_show({}, { locale })}
           </CollapsibleTrigger>
         }
         count={group.items.length}
-        label={LINK_GROUP_LABEL.done}
+        label={linkGroupLabels(locale).done}
       />
       <CollapsibleContent>
         <ListGroup.Items className="gap-0.5">
@@ -81,17 +85,22 @@ function DoneGroup({ group, list }: { group: LinkGroup; list: SessionLinkListPro
 }
 
 export function SessionLinkList(list: SessionLinkListProps) {
+  const locale = useLocale();
+
   const { items, query } = list;
-  const groups = groupLinks(items.filter(item => matchesLink(item, query)));
+  const groups = groupLinks(
+    items.filter(item => matchesLink(item, query)),
+    locale
+  );
   const foldDone = items.length >= LIST_FOLD_DONE_MIN && query === "";
   if (groups.length === 0) {
     return (
       <Empty
         className="py-8"
-        description="Try a number, a word from the title, or a branch."
+        description={m.session_work_try_a_number_a_word_from_the_title({}, { locale })}
         fill={false}
         size="compact"
-        title="Nothing matches"
+        title={m.session_work_nothing_matches({}, { locale })}
       />
     );
   }
@@ -113,7 +122,7 @@ export function SessionLinkList(list: SessionLinkListProps) {
         headerProps={GROUP_HEADER}
         itemsProps={{ className: "gap-0.5" }}
         key={group.id}
-        label={LINK_GROUP_LABEL[group.id]}
+        label={linkGroupLabels(locale)[group.id]}
       >
         <GroupRows group={group} list={list} />
       </ListGroup>

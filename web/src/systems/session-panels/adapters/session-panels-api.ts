@@ -1,5 +1,8 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
 import {
   apiClientFor,
+  apiErrorMessage,
   apiRequestFailed,
   computerApiPath,
   requireResponseData,
@@ -51,14 +54,15 @@ export function sessionPanelError(
   fallback: string
 ): SessionPanelApiError {
   const status = response?.status ?? 0;
-  const error: Partial<PanelErrorPayload> | undefined = isRecord(body)
-    ? isRecord(body.error)
-      ? (body.error as Partial<PanelErrorPayload>)
-      : (body as Partial<PanelErrorPayload>)
+  const envelope = isRecord(body) && isRecord(body.error) ? body : { error: body };
+  const error: Partial<PanelErrorPayload> | undefined = isRecord(envelope.error)
+    ? (envelope.error as Partial<PanelErrorPayload>)
     : undefined;
   const code = typeof error?.code === "string" && error.code !== "" ? error.code : `http_${status}`;
   const message =
-    typeof error?.message === "string" && error.message !== "" ? error.message : fallback;
+    typeof error?.message === "string" && error.message !== ""
+      ? (apiErrorMessage(envelope) ?? error.message)
+      : fallback;
   return new SessionPanelApiError(
     message,
     status,
@@ -99,7 +103,7 @@ export async function listSessionPanels(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/panels",
     { params: { path: panelPath(scope), query: profileQuery(scope) }, signal }
   );
-  const fallback = "Couldn't load the session panels.";
+  const fallback = m.panels_couldnt_load_the_session_panels({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -129,7 +133,7 @@ export async function openSessionPanel(
       signal,
     }
   );
-  const fallback = "Couldn't open the panel.";
+  const fallback = m.panels_couldnt_open_the_panel({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -149,7 +153,7 @@ export async function invokeSessionPanelAction(
       signal,
     }
   );
-  const fallback = "The action failed.";
+  const fallback = m.panels_the_action_failed({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -184,7 +188,7 @@ export async function sendPanelViewEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    const fallback = "The panel didn't accept the event.";
+    const fallback = m.panels_the_panel_didnt_accept_the_event({}, { locale: getLocale() });
     if (isRecord(error) && typeof error.error === "string") {
       const message = typeof error.message === "string" ? error.message : fallback;
       throw new SessionPanelApiError(message, response?.status ?? 0, error.error);
@@ -211,7 +215,11 @@ export async function closePanelViewSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw sessionPanelError(response, error, "Couldn't close the panel session.");
+    throw sessionPanelError(
+      response,
+      error,
+      m.panels_couldnt_close_the_panel_session({}, { locale: getLocale() })
+    );
   }
 }
 

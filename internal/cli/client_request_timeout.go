@@ -32,13 +32,7 @@ func resolveClientRequestTimeout(
 		if override < compozyconfig.MinClientRequestTimeout || override > compozyconfig.MaxClientRequestTimeout {
 			// Both sources reject an out-of-range value: silently clamping would change
 			// what the operator asked for.
-			return 0, fmt.Errorf(
-				"cli: %s must be between %s and %s, got %s",
-				ClientRequestTimeoutEnv,
-				compozyconfig.MinClientRequestTimeout,
-				compozyconfig.MaxClientRequestTimeout,
-				override,
-			)
+			return 0, clientTimeoutRangeError("cli: ", ClientRequestTimeoutEnv, override, nil)
 		}
 		return override, nil
 	}
@@ -46,15 +40,14 @@ func resolveClientRequestTimeout(
 	timeout := defaultUnixSocketClientTimeout
 	if loadConfig != nil {
 		cfg, err := loadConfig()
-		switch {
-		case err == nil:
-			if cfg.Client.RequestTimeout > 0 {
-				timeout = cfg.Client.RequestTimeout
+		if err == nil && cfg.Client.RequestTimeout > 0 {
+			timeout = cfg.Client.RequestTimeout
+		} else if invalid, ok := errors.AsType[*compozyconfig.ClientRequestTimeoutError](err); ok {
+			prefix, matched := strings.CutSuffix(err.Error(), invalid.Error())
+			if !matched {
+				return 0, err
 			}
-		case isClientRequestTimeoutConfigError(err):
-			// An out-of-range setting is an operator mistake, not a reason to run
-			// with a budget they never asked for.
-			return 0, err
+			return 0, clientTimeoutRangeError(prefix, "client.request_timeout", invalid.Value, err)
 		}
 	}
 	return timeout, nil
@@ -70,15 +63,23 @@ func clientRequestTimeoutFromEnvironment(getenv func(string) string) (time.Durat
 	}
 	parsed, err := time.ParseDuration(raw)
 	if err != nil {
-		return 0, false, fmt.Errorf("cli: parse %s: %w", ClientRequestTimeoutEnv, err)
+		return 0, false, wrapCLIError("cli: parse %s", err, ClientRequestTimeoutEnv)
 	}
 	if parsed <= 0 {
-		return 0, false, fmt.Errorf("cli: %s must be positive, got %q", ClientRequestTimeoutEnv, raw)
+		return 0, false, cliErrorf("cli: %s must be positive, got %q", ClientRequestTimeoutEnv, raw)
 	}
 	return parsed, true, nil
 }
 
-func isClientRequestTimeoutConfigError(err error) bool {
-	_, ok := errors.AsType[*compozyconfig.ClientRequestTimeoutError](err)
-	return ok
+func clientTimeoutRangeError(prefix, key string, value time.Duration, cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		got := value.String()
+		if format == OutputHuman {
+			got = humanDuration(got)
+		}
+		return format.label(prefix) + fmt.Sprintf(
+			format.label("%s must be between %s and %s, got %s"),
+			key, compozyconfig.MinClientRequestTimeout, compozyconfig.MaxClientRequestTimeout, got,
+		)
+	}}
 }

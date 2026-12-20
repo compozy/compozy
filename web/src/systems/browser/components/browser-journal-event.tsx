@@ -1,3 +1,6 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
+import { getLocale, type Locale } from "@compozy/i18n";
 import {
   Button,
   formatDuration,
@@ -18,31 +21,35 @@ export interface JournalActions {
   onSelectTab?: (id: string) => void;
   artifact?: (id: string, full: boolean) => React.ReactNode;
 }
-function duration(ms: number) {
-  return ms < 1000 ? ms.toLocaleString() + " ms" : formatDuration(ms);
+function duration(ms: number, locale: Locale = getLocale()) {
+  return ms < 1000 ? ms.toLocaleString(locale) + " ms" : formatDuration(ms, { locale });
 }
-function timestamp(value: string) {
-  return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+function timestamp(value: string, locale: Locale = getLocale()) {
+  return new Date(value).toLocaleString(locale, { dateStyle: "medium", timeStyle: "medium" });
 }
 function EventTime({ item }: { item: JournalItem }) {
+  const locale = useLocale();
+
   const date = new Date(item.entry.created_at);
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <time className="tabular-nums" dateTime={item.entry.created_at}>
-            {date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+            {date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
           </time>
         }
       />
       <TooltipContent>
-        {timestamp(item.entry.created_at)}
-        {item.duration != null && " · " + duration(item.duration)}
+        {timestamp(item.entry.created_at, locale)}
+        {item.duration != null && " · " + duration(item.duration, locale)}
       </TooltipContent>
     </Tooltip>
   );
 }
 function EventActions({ item, onOpenTab }: JournalActions & { item: JournalItem }) {
+  const locale = useLocale();
+
   return (
     <span className="absolute end-16 top-0 z-10 hidden gap-1 rounded-md bg-surface-2 group-focus-within/event:flex group-hover/event:flex [@media(hover:none)]:flex">
       {item.open && onOpenTab && (
@@ -52,14 +59,14 @@ function EventActions({ item, onOpenTab }: JournalActions & { item: JournalItem 
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Open tab"
+                aria-label={m.browser_open_tab({}, { locale })}
                 onClick={() => onOpenTab(item.entry.tab_id)}
               >
                 <ArrowUpRight />
               </Button>
             }
           />
-          <TooltipContent>Open tab</TooltipContent>
+          <TooltipContent>{m.browser_open_tab({}, { locale })}</TooltipContent>
         </Tooltip>
       )}
       {item.entry.url && (
@@ -69,14 +76,14 @@ function EventActions({ item, onOpenTab }: JournalActions & { item: JournalItem 
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Copy address"
+                aria-label={m.browser_copy_address({}, { locale })}
                 onClick={() => void copyBrowserAddress(item.entry.url)}
               >
                 <Copy />
               </Button>
             }
           />
-          <TooltipContent>Copy address</TooltipContent>
+          <TooltipContent>{m.browser_copy_address({}, { locale })}</TooltipContent>
         </Tooltip>
       )}
     </span>
@@ -94,11 +101,16 @@ export function JournalEvent({
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   const { item, run, expanded } = row;
   const { entry } = item;
-  const kind = browserJournalKind(item.outcome === "failed" ? "error" : entry.kind);
+  const kind = browserJournalKind(item.outcome === "failed" ? "error" : entry.kind, locale);
   const name = run
-    ? run.length + " actions on " + (browserLocation(entry.url).path || item.tab)
+    ? m.browser_count_actions_on_page(
+        { count: run.length, page: browserLocation(entry.url).path || item.tab },
+        { locale }
+      )
     : item.title;
   const shot = Boolean(entry.artifact_id);
   return (
@@ -160,6 +172,8 @@ export function JournalDetails({
   actions: JournalActions;
   ref: React.Ref<HTMLDivElement>;
 }) {
+  const locale = useLocale();
+
   const { entry } = item;
   return (
     <div ref={ref} className="min-h-0 space-y-4 overflow-auto px-4 pb-5 text-small-body">
@@ -167,13 +181,13 @@ export function JournalDetails({
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-3 [&>dt]:text-muted-foreground">
         {item.actor && (
           <>
-            <dt>Actor</dt>
+            <dt>{m.browser_actor({}, { locale })}</dt>
             <dd>{item.actor}</dd>
           </>
         )}
         {item.session && (
           <>
-            <dt>Session</dt>
+            <dt>{m.browser_session({}, { locale })}</dt>
             <dd>
               {item.sessionId && actions.onOpenSession ? (
                 <Button
@@ -190,11 +204,11 @@ export function JournalDetails({
             </dd>
           </>
         )}
-        <dt>Tab</dt>
+        <dt>{m.browser_tab({}, { locale })}</dt>
         <dd className="break-words">{item.tab}</dd>
         {entry.url && (
           <>
-            <dt>Address</dt>
+            <dt>{m.browser_address({}, { locale })}</dt>
             <dd className="flex items-start gap-2">
               <span className="min-w-0 flex-1 break-all">{entry.url}</span>
               <Button
@@ -203,32 +217,35 @@ export function JournalDetails({
                 onClick={() => void copyBrowserAddress(entry.url)}
               >
                 <Copy />
-                Copy
+                {m.browser_copy({}, { locale })}
               </Button>
             </dd>
           </>
         )}
-        <dt>Time</dt>
+        <dt>{m.browser_time({}, { locale })}</dt>
         <dd>
-          <time dateTime={entry.created_at}>{timestamp(entry.created_at)}</time>
+          <time dateTime={entry.created_at}>{timestamp(entry.created_at, locale)}</time>
         </dd>
         {item.duration != null && (
           <>
-            <dt>Duration</dt>
-            <dd>{duration(item.duration)}</dd>
+            <dt>{m.browser_duration({}, { locale })}</dt>
+            <dd>{duration(item.duration, locale)}</dd>
           </>
         )}
         {item.outcome && (
           <>
-            <dt>Result</dt>
-            <dd>{resultLabels[item.outcome] ?? "Unknown result"}</dd>
+            <dt>{m.browser_result({}, { locale })}</dt>
+            <dd>
+              {resultLabels(locale)[item.outcome] ?? m.browser_unknown_result({}, { locale })}
+            </dd>
           </>
         )}
         {item.errorCode && (
           <>
-            <dt>Error</dt>
+            <dt>{m.browser_error({}, { locale })}</dt>
             <dd className="break-words text-destructive">
-              {item.errorMessage || "The browser could not complete this action."}{" "}
+              {item.errorMessage ||
+                m.browser_the_browser_could_not_complete_this_action({}, { locale })}{" "}
               <code>{item.errorCode}</code>
             </dd>
           </>
@@ -238,9 +255,9 @@ export function JournalDetails({
     </div>
   );
 }
-const resultLabels: Record<string, string> = {
-  ok: "Completed",
-  failed: "Failed",
-  interrupted: "Interrupted",
-  applied_unrecorded: "Applied without a record",
-};
+const resultLabels = (locale: Locale): Record<string, string> => ({
+  ok: m.browser_completed({}, { locale }),
+  failed: m.browser_failed({}, { locale }),
+  interrupted: m.browser_interrupted({}, { locale }),
+  applied_unrecorded: m.browser_applied_without_a_record({}, { locale }),
+});

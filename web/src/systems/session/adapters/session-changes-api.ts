@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiErrorCode,
@@ -68,7 +70,8 @@ function throwChangesError(response: Response, error: unknown, fallback: string)
   const message = remoteRejectionMessage(
     code,
     defaultApiErrorMessage(fallback, response, error),
-    details
+    details,
+    getLocale()
   );
   throw new SessionChangesApiError(message, response.status, code, details);
 }
@@ -91,7 +94,7 @@ export async function getSessionChanges(
   request: SessionChangesRequest,
   signal?: AbortSignal
 ): Promise<SessionChangesSummary> {
-  const fallback = "Couldn't read changes";
+  const fallback = m.session_api_couldnt_read_changes({}, { locale: getLocale() });
   const result = await apiClientFor(request.computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/changes",
     {
@@ -115,7 +118,7 @@ export async function getSessionChangePatches(
   options: { reveal?: boolean } = {},
   signal?: AbortSignal
 ): Promise<SessionChangePatches> {
-  const fallback = "Couldn't load this diff";
+  const fallback = m.session_api_couldnt_load_this_diff({}, { locale: getLocale() });
   const renames = targets.some(target => target.oldPath);
   const result = await apiClientFor(request.computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/patches",
@@ -146,7 +149,7 @@ export async function getSessionChangeContents(
   options: { reveal?: boolean } = {},
   signal?: AbortSignal
 ): Promise<SessionChangeContents> {
-  const fallback = "Couldn't load this file";
+  const fallback = m.session_api_couldnt_load_this_file({}, { locale: getLocale() });
   const result = await apiClientFor(request.computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/contents",
     {
@@ -174,7 +177,7 @@ export async function listSessionChangeBases(
   request: { workspaceId: string; sessionId: string; query?: string; computerId?: ComputerId },
   signal?: AbortSignal
 ): Promise<SessionChangeBases> {
-  const fallback = "Couldn't list branches";
+  const fallback = m.session_api_couldnt_list_branches({}, { locale: getLocale() });
   const result = await apiClientFor(request.computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/bases",
     {

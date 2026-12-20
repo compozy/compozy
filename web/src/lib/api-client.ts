@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import createClient, { type Client } from "openapi-fetch";
 
 import type { paths as compozyPaths } from "@compozy/client";
@@ -92,14 +94,7 @@ async function fetchWithHostedDPoP(
   return response;
 }
 
-/**
- * The web client's only `fetch` for daemon requests: `apiClient`, adapters that call the daemon
- * directly, prompt streaming, and raw `Request`s. It applies the traceparent rule, attaches a
- * per-request browser DPoP proof on hosted origins, keeps the caller's `(input, init)` shape,
- * and delegates through `globalThis.fetch` at call time so tests can stub it after module import
- * (openapi-fetch captures its fetch at client creation).
- */
-export const daemonFetch: typeof globalThis.fetch = (input, init) => {
+const fetchDaemonResponse: typeof globalThis.fetch = (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
   if (shouldAttachBrowserDPoP(url)) {
     return fetchWithHostedDPoP(input, init);
@@ -113,6 +108,32 @@ export const daemonFetch: typeof globalThis.fetch = (input, init) => {
   );
   applyTraceparent(url, headers);
   return globalThis.fetch(input, { ...init, headers });
+};
+
+type DaemonCatalog = typeof import("@compozy/i18n/messages/daemon_errors");
+let daemon: DaemonCatalog | undefined;
+let pendingCatalog: Promise<DaemonCatalog> | undefined;
+
+/**
+ * The web client's only `fetch` for daemon requests: `apiClient`, adapters that call the daemon
+ * directly, prompt streaming, and raw `Request`s. It applies the traceparent rule, attaches a
+ * per-request browser DPoP proof on hosted origins, keeps the caller's `(input, init)` shape,
+ * and delegates through `globalThis.fetch` at call time so tests can stub it after module import
+ * (openapi-fetch captures its fetch at client creation).
+ */
+export const daemonFetch: typeof globalThis.fetch = async (input, init) => {
+  const response = await fetchDaemonResponse(input, init);
+  if (response.ok || daemon || getLocale() === "en") return response;
+
+  // The adapters read error messages synchronously as soon as fetch resolves.
+  try {
+    pendingCatalog ??= import("@compozy/i18n/messages/daemon_errors");
+    daemon = await pendingCatalog;
+  } catch {
+    // Preserve the original response if the chunk is unavailable. Retry on the next error.
+    pendingCatalog = undefined;
+  }
+  return response;
 };
 
 function attachClientMiddleware(client: Client<compozyPaths>): Client<compozyPaths> {
@@ -171,6 +192,78 @@ export function clearRemoteApiClients(): void {
 
 onAccountScopeEvicted(clearRemoteApiClients);
 
+function isDaemonMessage(catalog: DaemonCatalog, key: string): key is keyof DaemonCatalog {
+  return Object.hasOwn(catalog, key);
+}
+
+// These validation codes each cover several distinct recovery instructions.
+const detailVariants: Partial<Record<keyof DaemonCatalog, readonly string[]>> = {
+  daemon_errors_invalid_input: [
+    "after",
+    "limit",
+    "page",
+    "read_size",
+    "result_size",
+    "host",
+    "revision",
+    "key",
+    "scope",
+    "badge",
+  ],
+  daemon_errors_invalid_request: [
+    "checkpoint_limit",
+    "rewind_preview",
+    "file_limit",
+    "rewind",
+    "fences",
+    "recovery",
+  ],
+  daemon_errors_invalid_loop_execution_query: [
+    "range",
+    "offset",
+    "bytes",
+    "reader",
+    "group",
+    "timestamp",
+    "workspace",
+    "ids",
+    "kind",
+    "status",
+    "limit",
+    "cursor",
+    "filters",
+  ],
+};
+
+function localizedDaemonMessage(
+  payload: object,
+  code: string | undefined,
+  detail: string | undefined
+) {
+  const locale = getLocale();
+  if (!daemon || !code || locale === "en") return undefined;
+  const providerError = Reflect.get(payload, "provider_error");
+  if (providerError != null && providerError !== "") return undefined;
+  const key = "daemon_errors_" + code;
+  if (!isDaemonMessage(daemon, key)) return undefined;
+  const summary = daemon[key]({}, { locale });
+  if (!detail || detail === code || detail === daemon[key]({}, { locale: "en" })) return summary;
+  for (const suffix of detailVariants[key] ?? []) {
+    const variant = key + "_detail_" + suffix;
+    if (isDaemonMessage(daemon, variant) && detail === daemon[variant]({}, { locale: "en" })) {
+      return daemon[variant]({}, { locale });
+    }
+  }
+  // Marketplace errors wrap a sentinel with a source name or an upstream cause.
+  if (
+    (code === "marketplace_source_not_found" || code === "source_unreachable") &&
+    detail.startsWith(code + ": ")
+  ) {
+    return `${summary} ${detail.slice(code.length + 2)}`;
+  }
+  return `${summary} ${detail}`;
+}
+
 export function apiErrorMessage(error: unknown): string | undefined {
   if (typeof error === "string") {
     const normalized = error.trim();
@@ -181,13 +274,25 @@ export function apiErrorMessage(error: unknown): string | undefined {
     return undefined;
   }
 
-  const candidate = Reflect.get(error, "error");
-  if (typeof candidate !== "string") {
+  // Profiles, session panels and skill sources use { error: { code, message, ... } }.
+  const nested = Reflect.get(error, "error");
+  if (nested !== null && typeof nested === "object") {
+    const providerError = Reflect.get(nested, "provider_error");
+    if (providerError != null && providerError !== "") return undefined;
+    const code = apiErrorCode(nested);
+    if (
+      code === "profile_invalid" ||
+      code === "workspace_scope_field_forbidden" ||
+      code === "extension_unavailable" ||
+      code === "invalid_input" ||
+      code === "panel_failed"
+    ) {
+      return localizedDaemonMessage(error, code, apiErrorStringField(nested, "message"));
+    }
     return undefined;
   }
-
-  const normalized = candidate.trim();
-  return normalized === "" ? undefined : normalized;
+  const detail = apiErrorStringField(error, "error");
+  return localizedDaemonMessage(error, apiErrorCode(error), detail) ?? detail;
 }
 
 export function defaultApiErrorMessage(
@@ -208,7 +313,12 @@ export function requireResponseData<T>(
   fallback: string
 ): T {
   if (data === undefined) {
-    throw new Error(`${fallback}: empty response (${response.status})`);
+    throw new Error(
+      m.web_core_fallback_empty_response_status(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      )
+    );
   }
   return data;
 }
@@ -266,8 +376,8 @@ export function apiErrorDiagnosticMessage(error: unknown): string | undefined {
   const diagnostic = Reflect.get(error, "diagnostic");
   const title = apiErrorStringField(diagnostic, "title");
   const message = apiErrorStringField(diagnostic, "message");
-  if (title && message && message !== title) {
-    return `${title}: ${message}`;
-  }
-  return title ?? message;
+  const detail =
+    title && message && message !== title ? `${title}: ${message}` : (title ?? message);
+  const code = apiErrorCode(diagnostic) ?? apiErrorCode(error);
+  return localizedDaemonMessage(error, code, detail) ?? detail;
 }

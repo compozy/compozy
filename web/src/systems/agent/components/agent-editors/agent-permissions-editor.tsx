@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertDescription } from "@compozy/ui";
 
 import { useSettingsGeneral } from "@/systems/settings";
@@ -23,15 +25,17 @@ import { AgentPermissionsView } from "./permissions-view";
 
 /** S5, S6, S14: the agent's Permissions page, saved through the same definition update. */
 export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEditorProps) {
+  const locale = useLocale();
+
   const page = useAgentSettingsPage({ name: agent.name, section: "runtime" });
   const provider = usePermissionsProvider(agent);
   const settings = useSettingsGeneral();
   const { sessions } = useAgentSessions(workspace, agent.name);
   const draft = page.draft;
-  if (!draft) return <EditorLoading label="Loading permissions" />;
+  if (!draft) return <EditorLoading label={m.agent_editors_loading_permissions({}, { locale })} />;
 
   const baseline = buildSettingsDraftFromAgent(page.agent ?? agent);
-  const invalidRule = invalidPermissionRule(draft.permissionRules);
+  const invalidRule = invalidPermissionRule(draft.permissionRules, locale);
   return (
     <>
       {page.error ? (
@@ -42,12 +46,12 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
       <AgentPermissionsView
         {...provider}
         agent={agent}
-        blocked={permissionsPageBlocked(draft, page.saveBlocked, page.saveBlockedCaption)}
+        blocked={permissionsPageBlocked(draft, page.saveBlocked, page.saveBlockedCaption, locale)}
         changes={permissionsPageChanges(draft, baseline)}
         degraded={hasDegradedRunningSession(sessions)}
         // A local problem blocks Save; a daemon refusal of a row is shown on that row.
         invalidRule={
-          invalidRule ?? permissionRuleErrorFromDaemon(page.error, draft.permissionRules)
+          invalidRule ?? permissionRuleErrorFromDaemon(page.error, draft.permissionRules, locale)
         }
         legacyLevel={draft.legacyPermissions}
         level={draft.permissions}
@@ -58,7 +62,7 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
         onSessionApprovalChange={approval =>
           page.patchDraft({ sessionApproval: nextSessionApproval(approval, baseline) })
         }
-        owner={readOnly ? formatAgentOwner(agent) : undefined}
+        owner={readOnly ? formatAgentOwner(agent, locale) : undefined}
         readOnly={readOnly}
         rules={draft.permissionRules}
         saving={page.phase === "saving"}

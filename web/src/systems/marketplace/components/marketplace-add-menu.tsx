@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Cable, ChevronDown, FolderOpen, Plus, Store } from "@compozy/ui/icons";
 
 import {
@@ -30,12 +32,14 @@ function MarketplaceAddMenu({
   onAddMarketplace,
   onAddMCPServer,
 }: MarketplaceAddMenuProps) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label="Add"
+            aria-label={m.marketplace_add({}, { locale })}
             data-testid="marketplace-add"
             size="sm"
             type="button"
@@ -44,30 +48,30 @@ function MarketplaceAddMenu({
         }
       >
         <Plus aria-hidden="true" />
-        Add
+        {m.marketplace_add({}, { locale })}
         <ChevronDown aria-hidden="true" className="size-3 text-subtle" data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64" data-testid="marketplace-add-menu">
         <DropdownMenuItem data-testid="marketplace-add-github" onClick={() => onInstall("github")}>
           <GithubLogo aria-hidden="true" className="size-4 text-muted-foreground" />
-          Install extension from GitHub…
+          {m.marketplace_install_extension_from_github({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuItem
           data-testid="marketplace-add-local"
           onClick={() => onInstall("local_path")}
         >
           <FolderOpen aria-hidden="true" className="size-4 text-muted-foreground" />
-          Install extension from a local build…
+          {m.marketplace_install_extension_from_a_local_build({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem data-testid="marketplace-add-marketplace" onClick={onAddMarketplace}>
           <Store aria-hidden="true" className="size-4 text-muted-foreground" />
-          Add plugin marketplace…
+          {m.marketplace_add_plugin_marketplace({}, { locale })}
         </DropdownMenuItem>
         {onAddMCPServer ? (
           <DropdownMenuItem data-testid="marketplace-add-mcp-server" onClick={onAddMCPServer}>
             <Cable aria-hidden="true" className="size-4 text-muted-foreground" />
-            Add MCP server…
+            {m.marketplace_add_mcp_server_2({}, { locale })}
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

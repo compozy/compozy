@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 
 import { Button, DetailInspector, Eyebrow, MonoId, PropertyRow } from "@compozy/ui";
@@ -36,11 +39,16 @@ export function TerminalJournalDetail({
   onCopyCommand,
   inline = false,
 }: TerminalJournalDetailProps) {
-  const outcome = terminalExitCopy({
-    cause: entry.exit_cause,
-    code: entry.exit_code,
-    signal: entry.signal,
-  });
+  const locale = useLocale();
+
+  const outcome = terminalExitCopy(
+    {
+      cause: entry.exit_cause,
+      code: entry.exit_code,
+      signal: entry.signal,
+    },
+    locale
+  );
 
   async function handleCopy(): Promise<void> {
     if (onCopyCommand) {
@@ -52,7 +60,7 @@ export function TerminalJournalDetail({
 
   return (
     <DetailInspector
-      aria-label="Command record"
+      aria-label={m.terminal_command_record({}, { locale })}
       className="h-full min-h-0"
       onOpenChange={open => {
         if (!open) onClose();
@@ -61,9 +69,9 @@ export function TerminalJournalDetail({
       title={
         inline ? (
           <>
-            <Eyebrow className="mr-auto">Command record</Eyebrow>
+            <Eyebrow className="mr-auto">{m.terminal_command_record({}, { locale })}</Eyebrow>
             <Button
-              aria-label="Close record"
+              aria-label={m.terminal_close_record({}, { locale })}
               onClick={onClose}
               size="icon-sm"
               type="button"
@@ -73,12 +81,12 @@ export function TerminalJournalDetail({
             </Button>
           </>
         ) : (
-          "Command record"
+          m.terminal_command_record({}, { locale })
         )
       }
     >
       <div
-        aria-label="Command record details"
+        aria-label={m.terminal_command_record_details({}, { locale })}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto wrap-anywhere focus-visible:shadow-focus-inset focus-visible:outline-none"
         data-testid="terminal-journal-detail"
         onKeyDown={event => {
@@ -98,21 +106,29 @@ export function TerminalJournalDetail({
         </div>
 
         <div className="flex flex-col gap-1 px-4 pb-3.5">
-          <PropertyRow label="Started" mono>
+          <PropertyRow label={m.terminal_started({}, { locale })} mono>
             {formatTerminalJournalClock(entry.started_at, { seconds: true })}
           </PropertyRow>
-          <PropertyRow label="Ran for" mono>
-            {entry.duration_ms === null ? "unknown" : formatDuration(entry.duration_ms)}
+          <PropertyRow label={m.terminal_ran_for({}, { locale })} mono>
+            {entry.duration_ms === null
+              ? m.terminal_unknown({}, { locale })
+              : formatDuration(entry.duration_ms, locale)}
           </PropertyRow>
-          <PropertyRow label="Where" mono>
+          <PropertyRow label={m.terminal_where({}, { locale })} mono>
             {entry.cwd}
           </PropertyRow>
-          <PropertyRow label="Result">{`${outcome.label} · ${outcome.code}`}</PropertyRow>
-          <PropertyRow label="Permission">{terminalApprovalCopy(entry.approval)}</PropertyRow>
-          <PropertyRow label="Confidence">
+          <PropertyRow
+            label={m.terminal_result({}, { locale })}
+          >{`${outcome.label} · ${outcome.code}`}</PropertyRow>
+          <PropertyRow label={m.terminal_permission({}, { locale })}>
+            {terminalApprovalCopy(entry.approval, locale)}
+          </PropertyRow>
+          <PropertyRow label={m.terminal_confidence({}, { locale })}>
             <TerminalJournalConfidence detectedBy={entry.detected_by} />
           </PropertyRow>
-          <PropertyRow label="Ran under">{entry.profile_name}</PropertyRow>
+          <PropertyRow label={m.terminal_ran_under({}, { locale })}>
+            {entry.profile_name}
+          </PropertyRow>
         </div>
 
         <TerminalJournalOutput outputBytes={entry.output_bytes} truncated={entry.truncated} />
@@ -127,11 +143,11 @@ export function TerminalJournalDetail({
             type="button"
             variant="secondary"
           >
-            Copy command
+            {m.terminal_copy_command({}, { locale })}
           </Button>
           {onOpenTerminal ? (
             <Button onClick={onOpenTerminal} size="sm" type="button" variant="secondary">
-              Open terminal
+              {m.terminal_open_terminal({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -140,10 +156,11 @@ export function TerminalJournalDetail({
   );
 }
 
-function formatDuration(durationMs: number): string {
+function formatDuration(durationMs: number, locale: Locale): string {
   if (durationMs < 1000) return `${durationMs}ms`;
   const seconds = durationMs / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60)
+    return `${seconds.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}s`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${Math.round(seconds % 60)}s`;
 }

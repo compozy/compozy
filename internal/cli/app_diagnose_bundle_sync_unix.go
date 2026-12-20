@@ -4,18 +4,17 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 )
 
 func syncAppDiagnosticBundleDirectory(path string) (err error) {
 	directory, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf("open bundle output directory: %w", err)
+		return wrapCLIError("open bundle output directory", err)
 	}
 	defer func() {
 		if closeErr := directory.Close(); closeErr != nil {
-			closeErr = fmt.Errorf("close bundle output directory: %w", closeErr)
+			closeErr = wrapCLIError("close bundle output directory", closeErr)
 			if err == nil {
 				err = closeErr
 			} else {
@@ -24,7 +23,7 @@ func syncAppDiagnosticBundleDirectory(path string) (err error) {
 		}
 	}()
 	if err := directory.Sync(); err != nil {
-		return fmt.Errorf("sync bundle output directory: %w", err)
+		return wrapCLIError("sync bundle output directory", err)
 	}
 	return nil
 }

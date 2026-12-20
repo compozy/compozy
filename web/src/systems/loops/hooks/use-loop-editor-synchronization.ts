@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { useEffect, useEffectEvent } from "react";
 import { toast } from "@compozy/ui";
 
@@ -51,7 +53,10 @@ export function useLoopEditorSynchronization({
   useEffect(() => {
     store.trigger.annotationsStatusObserved({
       failed: annotationsQuery.isError,
-      notify: () => toast.error("Could not load saved node positions — using auto-layout."),
+      notify: () =>
+        toast.error(
+          m.loops_could_not_load_saved_node_positions_using_auto({}, { locale: getLocale() })
+        ),
     });
   }, [annotationsQuery.isError, store]);
 

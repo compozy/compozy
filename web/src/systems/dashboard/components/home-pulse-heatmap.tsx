@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Panel, Section } from "@compozy/ui";
@@ -36,9 +38,13 @@ function cellBackground(events: number, max: number): string | undefined {
  */
 export function HomePulseHeatmap({
   pulse,
-  label = "When agents were busy",
+  label: labelProp,
   renderAgent = name => name,
 }: HomePulseHeatmapProps) {
+  const locale = useLocale();
+  const label =
+    labelProp === undefined ? m.dashboard_when_agents_were_busy({}, { locale }) : labelProp;
+
   const byCell = new Map<string, HomePulseBucket>();
   let max = 0;
   for (const bucket of pulse.buckets) {
@@ -47,19 +53,32 @@ export function HomePulseHeatmap({
   }
 
   const busiestLabel = pulse.busiest
-    ? `busiest hour is ${HOME_PULSE_WEEKDAY_LABELS[pulse.busiest.weekday]} ${String(pulse.busiest.hour).padStart(2, "0")}:00`
-    : "no events in the window";
+    ? m.dashboard_busiest_hour_is_value_value_1_00(
+        {
+          value: String(HOME_PULSE_WEEKDAY_LABELS[pulse.busiest.weekday]?.({}, { locale })),
+          value_1: String(String(pulse.busiest.hour).padStart(2, "0")),
+        },
+        { locale }
+      )
+    : m.dashboard_no_events_in_the_window({}, { locale });
 
   return (
     <Section
       data-slot="home-pulse"
       label={label}
-      right={<span className="text-eyebrow text-muted-foreground">Last 14 days</span>}
+      right={
+        <span className="text-eyebrow text-muted-foreground">
+          {m.dashboard_last_14_days_9({}, { locale })}
+        </span>
+      }
     >
       <Panel bodyClassName="p-0">
         <div className="overflow-x-auto px-4 pt-4 pb-1.5">
           <div
-            aria-label={`Activity heatmap by hour and weekday over the last 14 days; ${busiestLabel}`}
+            aria-label={m.dashboard_activity_heatmap_by_hour_and_weekday_over_the(
+              { busiest_label: busiestLabel },
+              { locale }
+            )}
             className={HOME_PULSE_GRID_CLASS}
             role="img"
             style={{ gridTemplateColumns: HOME_PULSE_GRID_COLUMNS }}
@@ -74,13 +93,14 @@ export function HomePulseHeatmap({
           <div className={HOME_PULSE_INSIGHTS_CLASS} data-slot="home-pulse-insights">
             {pulse.busiest ? (
               <span>
-                Busiest hour{" "}
+                {m.dashboard_busiest_hour({}, { locale })}{" "}
                 <span className="font-medium text-fg">
-                  {HOME_PULSE_WEEKDAY_LABELS[pulse.busiest.weekday]}{" "}
+                  {HOME_PULSE_WEEKDAY_LABELS[pulse.busiest.weekday]?.({}, { locale })}{" "}
                   {String(pulse.busiest.hour).padStart(2, "0")}:00
                 </span>{" "}
                 <span className="text-eyebrow tabular-nums text-subtle">
-                  {pulse.busiest.events} events
+                  {pulse.busiest.events}
+                  {m.dashboard_events({}, { locale })}
                 </span>
               </span>
             ) : null}
@@ -89,9 +109,13 @@ export function HomePulseHeatmap({
             ) : null}
             {pulse.longest_session ? (
               <span>
-                Longest session{" "}
+                {m.dashboard_longest_session({}, { locale })}{" "}
                 <span className="font-medium text-fg">
-                  {formatHomeDurationSeconds(pulse.longest_session.duration_seconds, "compact")}
+                  {formatHomeDurationSeconds(
+                    pulse.longest_session.duration_seconds,
+                    "compact",
+                    locale
+                  )}
                 </span>{" "}
                 <span className="text-eyebrow tabular-nums text-subtle">
                   {renderAgent(pulse.longest_session.agent_name)} · {pulse.longest_session.date}
@@ -114,10 +138,12 @@ function HeatmapRow({
   byCell: Map<string, HomePulseBucket>;
   max: number;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <span className="self-center font-mono text-micro text-faint">
-        {HOME_PULSE_WEEKDAY_LABELS[weekday]}
+        {HOME_PULSE_WEEKDAY_LABELS[weekday]?.({}, { locale })}
       </span>
       {Array.from({ length: 24 }, (_, hour) => {
         const events = byCell.get(`${weekday}:${hour}`)?.events ?? 0;
@@ -126,7 +152,14 @@ function HeatmapRow({
             className="h-[var(--size-home-pulse-cell)] rounded-xs bg-surface-2"
             key={hour}
             style={{ background: cellBackground(events, max) }}
-            title={`${HOME_PULSE_WEEKDAY_LABELS[weekday]} ${String(hour).padStart(2, "0")}:00 · ${events} events`}
+            title={m.dashboard_value_value_1_00_events_events(
+              {
+                value: String(HOME_PULSE_WEEKDAY_LABELS[weekday]?.({}, { locale })),
+                value_1: String(String(hour).padStart(2, "0")),
+                events,
+              },
+              { locale }
+            )}
           />
         );
       })}

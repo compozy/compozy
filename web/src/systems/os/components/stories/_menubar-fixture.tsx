@@ -2,12 +2,10 @@ import { useState } from "react";
 import { fn } from "storybook/test";
 
 import { AgentCreateHostProvider } from "@/systems/agent";
-import { DESTINATION_COPY } from "@/systems/workspace";
 import type {
   ActiveWorktreeSelection,
   BreadthMode,
   Focus,
-  WorkspaceChipIdentity,
   WorkspacePayload,
   WorktreesResponse,
 } from "@/systems/workspace";
@@ -75,7 +73,6 @@ export function MenubarFixture({
   live = true,
   breadthMode,
   focus,
-  chip,
   workspaces = WORKSPACES,
   desktops = PAGER_DESKTOPS,
   onToggleAllProjects,
@@ -87,7 +84,6 @@ export function MenubarFixture({
   live?: boolean;
   breadthMode?: BreadthMode;
   focus?: Focus;
-  chip?: WorkspaceChipIdentity;
   workspaces?: WorkspacePayload[];
   desktops?: DesktopIndicatorItem[];
   onToggleAllProjects?: () => void;
@@ -110,7 +106,6 @@ export function MenubarFixture({
                 activeWorkspace={
                   breadthMode === undefined && focus === undefined ? workspaces[0] : undefined
                 }
-                chip={chip}
                 breadthMode={breadthMode}
                 focus={focus}
                 focusWorkspaceName={WORKSPACES[0].name}
@@ -176,13 +171,3 @@ export const READY_WORKTREE = MENUBAR_WORKTREE_LISTING.worktrees.find(
 export const MISSING_WORKTREE = MENUBAR_WORKTREE_LISTING.worktrees.find(
   worktree => worktree.state === "missing"
 )!;
-
-export const ALL_PROJECTS_CHIP: WorkspaceChipIdentity = {
-  kind: "all",
-  name: DESTINATION_COPY.allProjects,
-};
-
-export const USER_CHIP: WorkspaceChipIdentity = {
-  kind: "user",
-  name: DESTINATION_COPY.user,
-};

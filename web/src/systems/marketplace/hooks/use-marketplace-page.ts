@@ -1,7 +1,9 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 import { toast } from "@compozy/ui";
 import { marketplaceCatalogUnreachable } from "../lib/catalog-unreachable";
-import { installedDisplayName } from "../lib/marketplace-installed-view";
+import { installedDescription, installedDisplayName } from "../lib/marketplace-installed-view";
 import type {
   MarketplaceCatalogListing,
   MarketplaceCatalogResponse,
@@ -28,13 +30,19 @@ interface MarketplaceBrowseView {
 
 /** Refresh every source; a source that failed is reported once per five seconds, not per call. */
 function useMarketplaceRefresh() {
+  const locale = useLocale();
+
   const refresh = useRefreshMarketplaceCatalog();
   const lastFailureToast = useRef(Number.NEGATIVE_INFINITY);
   const reportRefreshFailure = (error: unknown) => {
     const now = Date.now();
     if (now - lastFailureToast.current >= 5_000) {
       lastFailureToast.current = now;
-      toast.error(error instanceof Error ? error.message : "Failed to refresh the marketplace");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : m.marketplace_failed_to_refresh_the_marketplace({}, { locale })
+      );
     }
   };
   const refreshCatalog = () =>
@@ -43,7 +51,12 @@ function useMarketplaceRefresh() {
       if (failed.length > 0) {
         reportRefreshFailure(
           new Error(
-            `Could not refresh ${failed.map(result => `${result.source} (${result.error_class})`).join(", ")}`
+            m.marketplace_could_not_refresh_value(
+              {
+                value: failed.map(result => `${result.source} (${result.error_class})`).join(", "),
+              },
+              { locale }
+            )
           )
         );
       }
@@ -106,6 +119,8 @@ function readStatus(
  * the shelf, updates and each row's setup state.
  */
 export function useMarketplacePage(query = "", liveDataEnabled = true) {
+  const locale = useLocale();
+
   const inventory = useExtensionInventory(liveDataEnabled);
   const searching = query.trim() !== "";
   const scope = { workspaceId: inventory.workspaceId, profileName: inventory.profileName };
@@ -117,7 +132,7 @@ export function useMarketplacePage(query = "", liveDataEnabled = true) {
   const refresh = useMarketplaceRefresh();
   const view = searching ? searchView(catalog) : sectionsView(home);
   const { envelope, hasItems, reader } = view;
-  const unavailable = marketplaceCatalogUnreachable(envelope, hasItems);
+  const unavailable = marketplaceCatalogUnreachable(envelope, hasItems, locale);
   const status = readStatus(reader, hasItems, Boolean(envelope?.refreshing));
   return {
     catalogItems: view.catalogItems,
@@ -147,18 +162,23 @@ export function useMarketplacePage(query = "", liveDataEnabled = true) {
 
 /** Installed search never depends on fetching every catalog page. */
 export function useMarketplaceInstalledPage(query = "", liveDataEnabled = true) {
+  const locale = useLocale();
   const inventory = useExtensionInventory(liveDataEnabled);
-  const needle = query.trim().normalize("NFC").toLocaleLowerCase();
+  const needle = query.trim().normalize("NFC").toLocaleLowerCase(locale);
   const items = inventory.data
-    .filter(item =>
-      [
-        item.extension.name,
-        item.extension.description,
-        item.listing?.name,
-        item.listing?.description,
-      ].some(value => value?.normalize("NFC").toLocaleLowerCase().includes(needle))
+    .filter(
+      item =>
+        !needle ||
+        [
+          item.extension.name,
+          item.extension.description,
+          item.listing?.name,
+          installedDescription(item, locale),
+        ].some(value => value?.normalize("NFC").toLocaleLowerCase(locale).includes(needle))
     )
-    .sort((left, right) => installedDisplayName(left).localeCompare(installedDisplayName(right)));
+    .sort((left, right) =>
+      installedDisplayName(left).localeCompare(installedDisplayName(right), locale)
+    );
   return {
     ...inventory,
     items,

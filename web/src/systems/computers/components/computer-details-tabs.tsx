@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowDown, ArrowUp, Trash2, TriangleAlert } from "@compozy/ui/icons";
 
 import { Button, MonoId, Pill, StateGlyph, Switch, toast } from "@compozy/ui";
@@ -8,11 +11,15 @@ import {
   type RemoteScope,
 } from "../mocks/remote-computers-fixtures";
 
-const ROUTE_KIND_LABEL: Record<ComputerRouteFixture["kind"], string> = {
-  direct: "Direct LAN",
+const ROUTE_KIND_LABEL = (locale: Locale): Record<ComputerRouteFixture["kind"], string> => ({
+  get direct() {
+    return m.computers_direct_lan({}, { locale });
+  },
   ssh: "SSH",
-  cloud: "Hosted route",
-};
+  get cloud() {
+    return m.computers_hosted_route({}, { locale });
+  },
+});
 
 export interface ComputerDetailsRoutesTabProps {
   computerName: string;
@@ -30,11 +37,14 @@ export function ComputerDetailsRoutesTab({
   onMoveRoute,
   onRemoveRoute,
 }: ComputerDetailsRoutesTabProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-4" data-slot="computer-details-routes-tab">
       <p className="text-small-body text-muted-foreground">
-        CompozyOS tries routes in priority order and switches to LAN automatically when{" "}
-        <span className="font-medium text-fg">{computerName}</span> is on the same network.
+        {m.computers_compozyos_tries_routes_in_priority_order_and_switches({}, { locale })}{" "}
+        <span className="font-medium text-fg">{computerName}</span>
+        {m.computers_is_on_the_same_network({}, { locale })}
       </p>
 
       <ol className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
@@ -50,16 +60,16 @@ export function ComputerDetailsRoutesTab({
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-small-body font-medium text-fg-strong">
-                        {ROUTE_KIND_LABEL[route.kind]}
+                        {ROUTE_KIND_LABEL(locale)[route.kind]}
                       </span>
                       {route.inUse ? (
                         <Pill size="xs" tone="success">
-                          In use
+                          {m.computers_in_use({}, { locale })}
                         </Pill>
                       ) : null}
                       {route.learned ? (
                         <Pill size="xs" tone="neutral">
-                          Found automatically
+                          {m.computers_found_automatically({}, { locale })}
                         </Pill>
                       ) : null}
                     </div>
@@ -76,7 +86,10 @@ export function ComputerDetailsRoutesTab({
                   {showReorder ? (
                     <>
                       <Button
-                        aria-label={`Move ${ROUTE_KIND_LABEL[route.kind]} route up`}
+                        aria-label={m.computers_move_value_route_up(
+                          { value: String(ROUTE_KIND_LABEL(locale)[route.kind]) },
+                          { locale }
+                        )}
                         disabled={idx === 0}
                         onClick={() => onMoveRoute?.(route.id, "up")}
                         size="icon-xs"
@@ -86,7 +99,10 @@ export function ComputerDetailsRoutesTab({
                         <ArrowUp aria-hidden="true" className="size-3.5" />
                       </Button>
                       <Button
-                        aria-label={`Move ${ROUTE_KIND_LABEL[route.kind]} route down`}
+                        aria-label={m.computers_move_value_route_down(
+                          { value: String(ROUTE_KIND_LABEL(locale)[route.kind]) },
+                          { locale }
+                        )}
                         disabled={idx === routes.length - 1}
                         onClick={() => onMoveRoute?.(route.id, "down")}
                         size="icon-xs"
@@ -98,16 +114,22 @@ export function ComputerDetailsRoutesTab({
                     </>
                   ) : null}
                   <Button
-                    aria-label={`Remove ${ROUTE_KIND_LABEL[route.kind]} route`}
+                    aria-label={m.computers_remove_value_route(
+                      { value: String(ROUTE_KIND_LABEL(locale)[route.kind]) },
+                      { locale }
+                    )}
                     disabled={!canRemove}
                     onClick={() => onRemoveRoute?.(route.id)}
                     size="icon-xs"
                     title={
                       canRemove
-                        ? "Remove learned route"
+                        ? m.computers_remove_learned_route({}, { locale })
                         : route.learned
-                          ? "Can't remove the last route"
-                          : "Configured routes stay while this computer is added"
+                          ? m.computers_cant_remove_the_last_route({}, { locale })
+                          : m.computers_configured_routes_stay_while_this_computer_is_added(
+                              {},
+                              { locale }
+                            )
                     }
                     type="button"
                     variant="ghost"
@@ -121,16 +143,18 @@ export function ComputerDetailsRoutesTab({
                 <div className="ms-6.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta">
                   <span className="inline-flex items-center gap-1.5 font-medium text-warning">
                     <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span>Different computer at this address</span>
+                    <span>{m.computers_different_computer_at_this_address({}, { locale })}</span>
                   </span>
-                  <span className="text-muted-foreground">No credentials were sent.</span>
+                  <span className="text-muted-foreground">
+                    {m.computers_no_credentials_were_sent({}, { locale })}
+                  </span>
                   {canRemove ? (
                     <button
                       className="cursor-pointer font-medium text-fg underline-offset-3 hover:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
                       onClick={() => onRemoveRoute?.(route.id)}
                       type="button"
                     >
-                      Remove
+                      {m.computers_remove({}, { locale })}
                     </button>
                   ) : null}
                 </div>
@@ -167,6 +191,8 @@ export function ComputerDetailsPermissionsTab({
   suppressToast = false,
   onToggleScope,
 }: ComputerDetailsPermissionsTabProps) {
+  const locale = useLocale();
+
   const granted = new Set(scopes);
   const allowedCount = DISPLAYED_REMOTE_SCOPES.filter(item => granted.has(item.scope)).length;
 
@@ -175,11 +201,20 @@ export function ComputerDetailsPermissionsTab({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-small-body text-muted-foreground">
           {editable
-            ? `Choose what ${currentDeviceName} is allowed to do on ${computerName}.`
-            : `Permissions granted to this device on ${computerName}.`}
+            ? m.computers_choose_what_current_device_name_is_allowed_to(
+                { current_device_name: currentDeviceName, computer_name: computerName },
+                { locale }
+              )
+            : m.computers_permissions_granted_to_this_device_on_computer_name(
+                { computer_name: computerName },
+                { locale }
+              )}
         </p>
         <Pill size="xs" tone="neutral">
-          {allowedCount} of {DISPLAYED_REMOTE_SCOPES.length} allowed
+          {allowedCount}
+          {m.computers_of_9({}, { locale })}
+          {DISPLAYED_REMOTE_SCOPES.length}
+          {m.computers_allowed({}, { locale })}
         </Pill>
       </div>
 
@@ -213,15 +248,30 @@ export function ComputerDetailsPermissionsTab({
 
               {editable ? (
                 <Switch
-                  aria-label={`${item.label} on ${computerName}`}
+                  aria-label={m.computers_label_on_computer_name(
+                    { label: item.label, computer_name: computerName },
+                    { locale }
+                  )}
                   checked={allowed}
                   onCheckedChange={next => {
                     onToggleScope?.(item.scope, next);
                     if (!suppressToast) {
                       toast.message(
                         next
-                          ? `Allowed ${item.label} on ${computerName}.`
-                          : `Turned off ${item.label} on ${computerName}.`
+                          ? m.computers_allowed_label_on_computer_name(
+                              {
+                                label: item.label,
+                                computer_name: computerName,
+                              },
+                              { locale }
+                            )
+                          : m.computers_turned_off_label_on_computer_name(
+                              {
+                                label: item.label,
+                                computer_name: computerName,
+                              },
+                              { locale }
+                            )
                       );
                     }
                   }}
@@ -235,7 +285,9 @@ export function ComputerDetailsPermissionsTab({
                       : "shrink-0 text-meta text-faint"
                   }
                 >
-                  {allowed ? "Allowed" : "Not granted"}
+                  {allowed
+                    ? m.computers_allowed_9({}, { locale })
+                    : m.computers_not_granted({}, { locale })}
                 </span>
               )}
             </div>
@@ -245,8 +297,14 @@ export function ComputerDetailsPermissionsTab({
 
       <p className="text-meta text-muted-foreground">
         {editable
-          ? `Turning off a permission takes effect right away — open terminals on ${computerName} close within 2 seconds.`
-          : `Controls for missing permissions stay hidden in remote sessions. Narrow or restore permissions on ${computerName} → Settings → Computers → This computer → Devices.`}
+          ? m.computers_turning_off_a_permission_takes_effect_right_away(
+              { computer_name: computerName },
+              { locale }
+            )
+          : m.computers_controls_for_missing_permissions_stay_hidden_in_remote(
+              { computer_name: computerName },
+              { locale }
+            )}
       </p>
     </div>
   );

@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -63,29 +66,43 @@ import { useUpdateAgent } from "./use-agents";
 const ACTIVITY_DAYS = 30;
 const WORK_SHOWN = 5;
 
-function workItem(session: SessionPayload, agentLabel: string): AgentWorkItem {
+function workItem(
+  session: SessionPayload,
+  agentLabel: string,
+  locale: Locale = getLocale()
+): AgentWorkItem {
   const failed = isAgentSessionFailure(session);
   return {
     id: session.id,
     title: getSessionDisplayTitle(session, () => agentLabel),
-    detail: failed ? "Didn't finish" : session.state === "active" ? "Still going" : "Finished",
-    when: formatRelativeClock(session.updated_at) ?? "",
+    detail: failed
+      ? m.agent_didnt_finish({}, { locale })
+      : session.state === "active"
+        ? m.agent_still_going({}, { locale })
+        : m.agent_finished({}, { locale }),
+    when: formatRelativeClock(session.updated_at, undefined, locale) ?? "",
     tone: failed ? "destructive" : session.state === "active" ? "neutral" : "success",
   };
 }
 
 function useFindings(places: readonly AgentTeamPlace[]) {
+  const locale = useLocale();
+
   const results = useQueries({
     queries: places.map(place => agentInstanceReportsOptions(place.instance)),
   });
   return agentFindings(
     places.flatMap((place, index) =>
       (results[index]?.data ?? []).map(report => ({ place, report }))
-    )
+    ),
+    undefined,
+    locale
   );
 }
 
 function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): AgentAddPlaceActions {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const { workspaces } = useActiveWorkspace();
   const actions = useAgentInstanceActions();
@@ -94,7 +111,7 @@ function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): Agen
   const scopes = team?.find(
     item => item.name === agent.name && item.definition_digest === agent.definition_digest
   )?.scopes;
-  const places = [{ id: GLOBAL_SCOPE, name: "User" }, ...workspaces];
+  const places = [{ id: GLOBAL_SCOPE, name: m.agent_user({}, { locale }) }, ...workspaces];
   return {
     places: scopes ? agentAddablePlaces(places, scopes) : places,
     capacity,
@@ -105,14 +122,16 @@ function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): Agen
 }
 
 function useIdentitySave(agent: AgentPayload) {
+  const locale = useLocale();
+
   const update = useUpdateAgent();
   const { destination } = useProfileReadScope();
   const { workspace, projectId } = useAgentWindowScope();
   return (patch: AgentIdentityPatch) => {
-    const params = buildUpdateAgentParams(buildSettingsDraftFromAgent(agent), projectId);
+    const params = buildUpdateAgentParams(buildSettingsDraftFromAgent(agent), projectId, locale);
     if (!params) {
       notifyUser({
-        message: "This agent's setup needs fixing before it can change.",
+        message: m.agent_this_agents_setup_needs_fixing_before_it_can({}, { locale }),
         tone: "error",
       });
       return;
@@ -136,7 +155,10 @@ function useIdentitySave(agent: AgentPayload) {
       {
         onError: error =>
           notifyUser({
-            message: error instanceof Error ? error.message : "Couldn't save this agent.",
+            message:
+              error instanceof Error
+                ? error.message
+                : m.agent_couldnt_save_this_agent({}, { locale }),
             tone: "error",
           }),
       }
@@ -144,10 +166,15 @@ function useIdentitySave(agent: AgentPayload) {
   };
 }
 
-function checkInsSummary(places: readonly AgentTeamPlace[]) {
+function checkInsSummary(places: readonly AgentTeamPlace[], locale: Locale = getLocale()) {
   const on = places.filter(place => place.instance.checks_enabled).length;
-  if (on === 0) return "Off";
-  return `On in ${on} ${on === 1 ? "project" : "projects"}`;
+  if (on === 0) return m.agent_off({}, { locale });
+  return (on === 1 ? m.agent_active_projects_one : m.agent_active_projects_many)(
+    {
+      count: on.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 /** The profile's view model: one agent, its live places, and what they've done. */
@@ -158,6 +185,8 @@ export function useAgentProfile(input: {
   active: number;
   memorySummary: string;
 }) {
+  const locale = useLocale();
+
   const { agent, panel, setPanel, active } = input;
   const navigate = useNavigate();
   const { workspaces } = useActiveWorkspace();
@@ -171,7 +200,7 @@ export function useAgentProfile(input: {
   const actions = useAgentInstanceActions();
   const names = new Map(workspaces.map(item => [item.id, item.name]));
   const places = instances.flatMap(instance =>
-    instance.agent_name === agent.name ? [agentPlaceFromInstance(instance, names)] : []
+    instance.agent_name === agent.name ? [agentPlaceFromInstance(instance, names, locale)] : []
   );
   const alwaysOn = agent.kind === "always_on" || places.length > 0;
   const state = agentOverallState({ active, kind: alwaysOn ? "always_on" : "on_demand", places });
@@ -182,7 +211,7 @@ export function useAgentProfile(input: {
   const activity = activityQuery.isSuccess ? activityQuery.data : undefined;
   const { sessions } = useAgentSessions(workspace, agent.name);
   const findings = useFindings(alwaysOn ? places : []);
-  const work = sessions.slice(0, WORK_SHOWN).map(session => workItem(session, agent.label));
+  const work = sessions.slice(0, WORK_SHOWN).map(session => workItem(session, agent.label, locale));
   const packageOwned = isAgentReadOnly(agent);
   const readOnly = packageOwned || isOrphanAgent(agent);
   const identity: AgentHeroIdentity = {
@@ -193,7 +222,7 @@ export function useAgentProfile(input: {
     provider: agent.provider || null,
     alwaysOn,
     readOnly,
-    ...(packageOwned ? { owner: formatAgentOwner(agent) } : {}),
+    ...(packageOwned ? { owner: formatAgentOwner(agent, locale) } : {}),
   };
   const openSessionById = (id: string) =>
     void navigate({ to: "/agents/$name/sessions/$id", params: { name: agent.name, id } });
@@ -216,21 +245,21 @@ export function useAgentProfile(input: {
     findings,
     work,
     diagnostics: agent.diagnostics ?? [],
-    headline: agentHeadline({ alwaysOn, active, places, state }),
+    headline: agentHeadline({ alwaysOn, active, places, state }, locale),
     fresh:
       work.length === 0 &&
       findings.length === 0 &&
-      (activity ? agentActivityView(activity, ACTIVITY_DAYS).empty : false),
+      (activity ? agentActivityView(activity, ACTIVITY_DAYS, locale).empty : false),
     capacity,
     add: useAddPlace(agent, capacity),
     newSessionDisabled: projectId === null,
     model,
     summaries: {
-      behavior: agentBehaviorSummary(agent),
-      checkIns: checkInsSummary(places),
+      behavior: agentBehaviorSummary(agent, locale),
+      checkIns: checkInsSummary(places, locale),
       memory: input.memorySummary,
-      tools: agentToolsSummary(agent),
-      permissions: agentPermissionSummary(agent),
+      tools: agentToolsSummary(agent, locale),
+      permissions: agentPermissionSummary(agent, locale),
     },
     placeActions: {
       onOpen: (place: AgentTeamPlace) => void openSession(place),

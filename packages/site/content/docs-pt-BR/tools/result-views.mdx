@@ -1,0 +1,356 @@
+---
+title: "Modos de exibição de resultados"
+description: "Escolha entre resultados compactos e completos das ferramentas nativas e adapte os consumidores existentes."
+---
+
+## Como escolher o modo de exibição do resultado
+
+Um agente consulta uma sessão e só solicita o registro completo quando precisa dele.
+
+```json
+// call
+{ "tool": "compozy__session_status", "input": { "session_id": "sess-example" } }
+
+// result excerpt (compact, default)
+{
+  "session": {
+    "id": "sess-example",
+    "profile_id": "prof_default",
+    "name": "Fix flaky upload test",
+    "agent_name": "general",
+    "type": "user",
+    "state": "active",
+    "badge": "running",
+    "board_column": "working",
+    "workspace_id": "ws_example",
+    "branch": "fix/upload-flake",
+    "runtime": {
+      "status": "ready",
+      "generation": 3,
+      "selection_revision": 2,
+      "effective": { "provider": "claude", "model": "claude-opus-5-5", "reasoning_effort": "medium" }
+    },
+    "transcript_epoch": 1,
+    "lineage": { "root_session_id": "sess-example" },
+    "pending_interactions": [],
+    "archived_at": null,
+    "created_at": "2026-11-10T14:02:11Z",
+    "updated_at": "2026-11-10T14:19:47Z"
+  }
+}
+```
+
+```json
+// call
+{
+  "tool": "compozy__session_status",
+  "input": { "session_id": "sess-example", "result_view": "full" }
+}
+
+// result (full): the record this tool returned before result views, unchanged —
+// the compact fields above plus lineage (with the permission policy), supervision,
+// runtime.acp_caps, available_commands, diagnostics, profile presentation and the rest.
+```
+
+## Ferramentas nativas
+
+### Seletor
+
+| Entrada       | Tipo   | Valores           | Padrão    | Disponível em                              |
+| ------------- | ------ | ----------------- | --------- | ------------------------------------------ |
+| `result_view` | string | `compact`, `full` | `compact` | Todas as ferramentas com modos de exibição |
+
+`result_view` altera apenas o conteúdo da resposta. A ação da ferramenta, a classe de risco, o requisito de aprovação e a correspondência de permissões permanecem iguais.
+
+### O que o modo compacto preserva
+
+Um resultado compacto mantém os dados necessários para agir.
+
+- Identificação (`id`, nomes e o workspace ou item pai ao qual pertence).
+- Estado e informações essenciais, como interações pendentes, falhas, motivos de interrupção, limites atingidos, truncamento e cursores de paginação.
+- Campos de entrada necessários para as chamadas seguintes.
+
+O resultado completo acrescenta conteúdos maiores que o solicitante já tem ou pode obter sob demanda. Entre eles estão políticas de permissões, catálogos de opções, detalhes internos de supervisão e diagnóstico e definições incorporadas.
+
+Todos os campos do resultado compacto aparecem no resultado completo com o mesmo caminho e o mesmo valor.
+
+### Ferramentas de registros de sessão
+
+`compozy__session_status`, `compozy__session_create` e `compozy__session_archive` retornam o mesmo registro compacto de sessão do exemplo acima. Os campos opcionais só aparecem quando têm valor.
+
+| Campo                                   | Quando aparece                                  |
+| --------------------------------------- | ----------------------------------------------- |
+| `attention`, `waiting_on`               | A sessão precisa do operador ou está em espera  |
+| `pending_interactions[]`                | Sempre (lista vazia quando não há itens)        |
+| `stop_reason`, `stop_detail`, `failure` | A sessão parou ou falhou                        |
+| `runtime.failure`                       | Falha ao vincular o runtime                     |
+| `worktree_id`, `branch`                 | Há uma worktree ou branch associada             |
+| `pull_request`                          | Sempre, com valor nulo se não houver associação |
+| `queue`, `children`, `subagent_summary` | O resumo correspondente está disponível         |
+| `later`                                 | A sessão foi reservada para mais tarde          |
+
+`transcript_epoch`, `runtime.generation` e `runtime.selection_revision` são os valores de controle que `compozy__session_rewind`, `compozy__session_fork`, `compozy__session_continue` e `compozy__session_runtime_set` recebem como entrada. `runtime.selection_revision` sempre aparece. Assim como no registro completo, o resultado omite `transcript_epoch` e `runtime.generation` enquanto valem 0. O campo `runtime.generation` só aparece após o primeiro vínculo da sessão (uma sessão que `compozy__session_create` acabou de retornar ainda não tem esse campo). O campo `transcript_epoch` só aparece após a primeira limpeza ou restauração de um ponto anterior. Nesses casos, informe 0 como valor de controle. No resultado compacto, `lineage` inclui `kind`, `parent_session_id`, `root_session_id`, `ttl_expires_at` e `spawn_budget`. A política de permissões fica no resultado completo.
+
+Para [checkpoints de sessão](/docs/sessions/checkpoints), `compozy__session_checkpoints` e `compozy__session_rewind_preview` retornam a lista e a prévia tanto no modo compacto quanto no completo. Para voltar a um ponto anterior, use juntos os valores de `transcript_epoch`, `generation` e `max_sequence` da prévia. Só a prévia fornece `restore_plan_digest` completo. Consulte `files_next_cursor` para saber se há mais caminhos.
+
+Trecho de uma sessão que aguarda uma resposta a um pedido de permissão
+
+```json
+{
+  "session": {
+    "id": "sess-example",
+    "agent_name": "general",
+    "state": "active",
+    "badge": "waiting-for-auth",
+    "board_column": "needs_you",
+    "runtime": {
+      "status": "ready",
+      "effective": { "provider": "claude", "model": "claude-opus-5-5" }
+    },
+    "pending_interactions": [
+      {
+        "session_id": "sess-example",
+        "interaction_id": "int-52c1",
+        "kind": "permission",
+        "provider_request_id": "req-9",
+        "title": "Run make test",
+        "status": "pending",
+        "created_at": "2026-11-10T14:19:40Z"
+      }
+    ],
+    "archived_at": null,
+    "created_at": "2026-11-10T14:02:11Z",
+    "updated_at": "2026-11-10T14:19:47Z"
+  }
+}
+```
+
+O resultado compacto de `compozy__session_spawn` mostra os dados da criação sem repetir as permissões.
+
+```json
+// call
+{
+  "tool": "compozy__session_spawn",
+  "input": { "agent_name": "general", "ttl_seconds": 3600 }
+}
+
+// result excerpt (compact, default)
+{
+  "session_id": "sess-child",
+  "spawn_role": "worker",
+  "spawn_depth": 1,
+  "ttl_expires_at": "2026-11-10T15:20:02Z"
+}
+```
+
+Como antes, `result_view: "full"` acrescenta `permissions` (`tools`, `skills`, `mcp_servers`, `workspace_paths`). Quando a chamada envia um primeiro `prompt` ou cria uma worktree, os dois modos incluem as mesmas entradas `prompt` e `worktree`.
+
+### Como consultar os dois contratos
+
+```json
+// call
+{ "tool": "compozy__tool_info", "input": { "tool_id": "compozy__session_status" } }
+
+// result (descriptor excerpt; inside tool.descriptor)
+{
+  "id": "compozy__session_status",
+  "description": "Read one session. Returns the compact result; pass result_view \"full\" for the complete record.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "session_id": { "type": "string" },
+      "result_view": {
+        "type": "string",
+        "enum": ["compact", "full"]
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": { "type": "object", "required": ["session"], "additionalProperties": false },
+  "output_schema_digest": "5d1c0e…",
+  "output_views": {
+    "compact": { "schema": { "type": "object", "required": ["session"], "additionalProperties": false }, "digest": "5d1c0e…" },
+    "full": { "schema": { "type": "object", "required": ["session"], "additionalProperties": false }, "digest": "a2c799…" }
+  }
+}
+```
+
+Em ferramentas com modos de exibição, `output_schema` e `output_schema_digest` descrevem o modo compacto. Os schemas acima estão abreviados. Os schemas completos podem deixar partes do registro em aberto. Consulte o schema atual e o resultado antes de fazer referência a um campo.
+
+Uma ferramenta de resultado único não tem `output_views` nem a entrada `result_view`.
+
+```json
+{ "tool": "compozy__tool_info", "input": { "tool_id": "compozy__skill_view" } }
+// descriptor has "output_schema" only.
+```
+
+## CLI
+
+`compozy tool invoke` repassa a entrada diretamente. Assim, o seletor funciona sem uma nova flag.
+
+```bash
+compozy tool invoke compozy__session_status \
+    --input '{"session_id":"sess-example"}' -o json | jq '.result.structured'
+# {"session":{"id":"sess-example","agent_name":"general","state":"active", ...}}
+
+compozy tool invoke compozy__session_status \
+    --input '{"session_id":"sess-example","result_view":"full"}' -o json | jq '.result.structured'
+# {"session":{"id":"sess-example", ..., "lineage":{...},"supervision":{...}}}
+
+compozy tool info compozy__session_status -o json | jq '.tool.descriptor.output_views | keys'
+# ["compact","full"]
+```
+
+Os códigos de saída continuam os mesmos. `0` indica êxito. Em caso de falha, o comando retorna um código diferente de zero e o erro estruturado da ferramenta.
+
+A resposta da chamada inclui o registro em `result.structured`. Os exemplos selecionam esse campo.
+
+Os comandos `compozy session …` e a saída JSON correspondente continuam iguais. Eles consultam a API de sessões por HTTP ou UDS.
+
+## API HTTP/UDS
+
+Os descritores de ferramenta passam a incluir o campo opcional `output_views`. As entradas e os resultados das chamadas nativas usam o seletor descrito acima. As rotas diretas de sessão preservam os registros existentes.
+
+```json
+// ToolDescriptorPayload (HTTP/UDS tool list, tool info, and tool search responses)
+{
+  "tool_id": "compozy__session_status",
+  "output_schema": { "...": "compact schema" },
+  "output_schema_digest": "5d1c0e…",
+  "output_views": {
+    "compact": { "schema": { "...": "compact schema" }, "digest": "5d1c0e…" },
+    "full": { "schema": { "...": "full schema" }, "digest": "a2c799…" }
+  }
+}
+```
+
+As rotas de sessão (`GET /api/sessions/{id}` e as demais) retornam o mesmo `SessionPayload` de antes. Os modos de exibição se aplicam apenas aos resultados das ferramentas nativas.
+
+Ao chamar uma ferramenta por HTTP ou UDS, informe o seletor dentro de `input`, como na CLI.
+
+## Loops
+
+Um nó de ação de ferramenta seleciona o modo em `params`. O valor deve ser o literal `compact` ou `full`.
+
+```yaml
+graph:
+  nodes:
+    - id: inspect
+      class: action
+      kind: compozy__session_status
+      params:
+        session_id: "{{ .inputs.session_id }}"
+        result_view: full
+    - id: report
+      class: action
+      kind: run-agent
+      params:
+        agent: general
+        prompt: "Tools allowed: {{ .nodes.inspect.output.session.lineage.permission_policy.tools }}"
+  edges:
+    - from: inspect
+      to: report
+```
+
+Sem `result_view: full` em `inspect`, a validação do Loop (`compozy__loop_validate`, `compozy loop create`, `compozy loop run`) impede o início da execução.
+
+```text
+error: result_view_field_requires_full
+  node "report" reads nodes.inspect.output.session.lineage.permission_policy.tools, which the compact result of compozy__session_status does not include; fix: add `result_view: full` to the params of node "inspect"
+```
+
+Com `result_view: full`, uma referência pode ler qualquer campo presente no registro completo. Isso inclui campos ausentes do schema completo da ferramenta se essa parte do schema estiver aberta. A validação avisa quando não consegue confirmar o caminho. Um campo ausente durante a execução resulta em um valor vazio. Confira o nome em um resultado real.
+
+As mesmas regras valem para `produces` do próprio nó de ferramenta. Declarar um campo exclusivo do modo completo gera `result_view_field_requires_full`. Declarar um campo ausente dos dois modos gera `unresolvable_path`.
+
+Cada execução fixa o contrato do modo escolhido por cada nó. A partir da versão 0.6.1, uma execução iniciada antes da versão 0.6.0 falha na próxima ação de ferramenta afetada com `ActionContractStale` (`action_contract_stale`). O suporte à conversão dos contratos anteriores aos modos de exibição terminou. Inicie uma nova execução com `compozy loop run --name <name>` para fixar os contratos atuais. A opção Retomar mantém os contratos antigos.
+
+## Hooks
+
+`tool.post_call` indica o modo do resultado. `result_view` só aparece nas ferramentas com modos de exibição. Como antes, `tool_result` é o envelope codificado do resultado da ferramenta. O registro fica em `structured`.
+
+```json
+{
+  "event": "tool.post_call",
+  "tool_id": "compozy__session_status",
+  "tool_call_id": "call-31",
+  "has_result_views": true,
+  "tool_input": { "session_id": "sess-example" },
+  "result_view": "compact",
+  "tool_result": {
+    "structured": { "session": { "id": "sess-example", "state": "active" } },
+    "preview": "sess-example"
+  }
+}
+```
+
+`has_result_views` aparece na referência de ferramenta de `tool.pre_call`, `tool.post_call` e `tool.post_error`. Um hook `tool.pre_call` pode solicitar o registro completo de chamadas específicas ao alterar a entrada quando `has_result_views` for verdadeiro.
+
+```json
+// tool.pre_call patch
+{ "tool_input": { "session_id": "sess-example", "result_view": "full" } }
+```
+
+Essa alteração tem três consequências.
+
+- O agente que fez a chamada também recebe o registro completo. O hook não pode receber o registro completo enquanto o agente recebe o compacto.
+- Em uma ferramenta nativa sem modos de exibição (sem `has_result_views`), a chamada alterada falha com o erro de resultado único descrito abaixo.
+- Quando um nó de Loop faz a chamada, a definição do Loop fixa o modo e a referência da ferramenta inclui `pinned_result_view` (`"compact"` ou `"full"`). Uma alteração de modo faz o nó falhar com `tool_denied`, pelo motivo `result_view_pinned`. Ignore as chamadas que incluem `pinned_result_view` e defina `result_view` no nó.
+
+## Clientes MCP de sessões gerenciadas
+
+Para uma ferramenta com modos de exibição, o schema de entrada MCP lista `result_view`. O proxy hospedado não anuncia `outputSchema` para nenhuma ferramenta nativa. Consulte os contratos compacto e completo sob demanda com `compozy__tool_info`, `compozy tool info` ou as rotas HTTP/UDS de descritores (`output_views`). Os resultados ainda incluem `structuredContent` e o bloco de texto JSON serializado. As continuações de resultados truncados e os erros tipados mantêm o formato anterior.
+
+```json
+// tools/call
+{
+  "name": "compozy__session_status",
+  "arguments": { "session_id": "sess-example", "result_view": "full" }
+}
+// structuredContent: the full record
+```
+
+Na medição com a política completa, o catálogo de 288 ferramentas, das quais 99 usam modos de exibição, ocupou 347.863 bytes. Antes da remoção dos schemas de saída, ocupava 1.088.135 bytes. Antes da introdução do recurso, ocupava 744.687 bytes. A projeção enviada ao modelo (nome, descrição e schema de entrada) permaneceu em 207.320 bytes após a remoção. Esses números medem os bytes serializados da descoberta. Eles não representam a contagem de tokens do modelo.
+
+`compozy mcp serve` funciona de forma independente. Ele disponibiliza as ferramentas `compozy_host__*` da Host API sem modos nativos de exibição nem anúncio de schemas de saída.
+
+## Migração
+
+Os clientes MCP deixaram de receber `outputSchema`. Consulte os contratos nas informações da ferramenta. `structuredContent` permanece igual.
+
+O resultado padrão das ferramentas nativas mudou. Para continuar recebendo o registro completo, siga as instruções da tabela.
+
+| Se você usa                             | O que fazer                                                                                                                                                                        |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Um prompt de agente ou AGENT.md         | Oriente o agente a informar `result_view: "full"` nas chamadas que precisam do registro completo                                                                                   |
+| Um nó de Loop                           | Acrescente `result_view: full` a `params` do nó                                                                                                                                    |
+| Um hook `tool.post_call`                | Altere `tool_input` com `result_view: "full"` em `tool.pre_call`, exceto nas chamadas que incluem `pinned_result_view` (nós de Loop). O agente também receberá o registro completo |
+| Um cliente MCP                          | Envie `"result_view": "full"` em `arguments` da chamada                                                                                                                            |
+| Um script que usa `compozy tool invoke` | Acrescente `"result_view":"full"` a `--input`                                                                                                                                      |
+
+As notas de versão listam todas as ferramentas cujo padrão mudou e os campos que passaram para o modo completo. As respostas de sessão por HTTP e UDS permanecem iguais. As respostas de chamadas de ferramentas nativas usam o modo selecionado.
+
+## Erros
+
+| Condição                                                   | Código               | Motivo                            | Mensagem de encaminhamento                                                             |
+| ---------------------------------------------------------- | -------------------- | --------------------------------- | -------------------------------------------------------------------------------------- |
+| Valor de `result_view` desconhecido                        | `tool_invalid_input` | `schema_invalid`                  | `tool "compozy__session_status" input "result_view" must be one of "compact", "full"`  |
+| `result_view` não é uma string                             | `tool_invalid_input` | `schema_invalid`                  | `tool "compozy__session_status" input "result_view" must be one of "compact", "full"`  |
+| Envio de `result_view` a uma ferramenta de resultado único | `tool_invalid_input` | `schema_invalid`                  | `tool "compozy__skill_view" returns a single result and does not accept "result_view"` |
+| O valor de `result_view` do nó de Loop é um template       | lint                 | `result_view_not_literal`         | `node "inspect" params.result_view must be a literal "compact" or "full"`              |
+| Uma referência de Loop lê um campo fora do modo compacto   | lint                 | `result_view_field_requires_full` | `result_view_field_requires_full`, com indicação do nó de origem e do caminho          |
+| Um hook alterou `result_view` na chamada de um nó de Loop  | `tool_denied`        | `result_view_pinned`              | `tool "compozy__session_status" result view is pinned to "full" by the caller`         |
+
+Ferramentas que relatam erros de entrada com `invalid_request` mantêm esse código nas três primeiras linhas. Em todos os casos, a ferramenta não é executada. As três primeiras linhas valem apenas para ferramentas nativas. Se uma ferramenta de extensão ou MCP tiver uma entrada própria chamada `result_view`, o sistema não a inspeciona e o comportamento permanece igual.
+
+Um caminho que nenhum dos modos aceita continua a gerar o erro de Loop `unresolvable_path`.
+
+Erros da CLI e de HTTP/UDS preservam o código e o motivo, mas substituem a mensagem de encaminhamento por `invalid tool request` para erros de entrada ou `tool invocation denied` para recusas. A tabela apresenta os diagnósticos de encaminhamento. O texto exibido na CLI pode variar.
+
+## Aprovações
+
+`result_view` não altera a aprovação aplicável. Uma aprovação salva para uma chamada também vale para a mesma chamada com `result_view: "full"` ou `"compact"`. As aprovações salvas antes da atualização continuam válidas. O pedido de aprovação mostra a entrada conforme enviada, inclusive o seletor. Se você gerar um token de aprovação de uso único a partir do digest da entrada, calcule o digest sem `result_view`.
+
+Os registros compactos de sessão também preservam `stop_cause`, `permission_mode_degraded` e `attention_dismissible`. O status compacto do heartbeat preserva a política `snapshot_id`. As concessões de aprovação mantêm `profile_archived`, os registros de revisão de tarefas mantêm `delivery_id` e o status do Loop preserva os prompts dos critérios de aprovação. A listagem e a busca de skills só omitem diagnósticos se todos forem válidos e verificados, sem avisos, falhas ou motivos de ativação. Caso contrário, preservam a lista inteira.
+
+A versão 0.6.1 remove a conversão temporária para execuções de Loop iniciadas antes da versão 0.6.0, incluindo a antiga tabela de digests dos schemas de saída. Se o contrato fixado for diferente do modo ativo selecionado, a próxima ação de ferramenta dessas execuções falha com `ActionContractStale` (`action_contract_stale`). Inicie uma nova execução a partir da definição com `compozy loop run --name <name>` para fixar os contratos atuais. As definições e as execuções concluídas permanecem iguais.

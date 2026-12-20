@@ -1,3 +1,7 @@
+import { LayoutEditorError, layoutEditorError } from "../lib/window-manager-layout-errors";
+import { getLocale, type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_layout";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -222,8 +226,7 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
           const result = await event.execute(draft, expectedRevision);
           trigger.saveSucceeded({ draftRevision, operation, revision, result });
         } catch (cause) {
-          const error =
-            cause instanceof Error ? cause : new Error("Unable to save window-manager settings.");
+          const error = cause instanceof Error ? cause : new LayoutEditorError("saveConfig");
           trigger.saveFailed({ draftRevision, error, operation, revision });
         }
       });
@@ -264,19 +267,34 @@ function inRange(value: number, range: { min: number; max: number }): boolean {
 }
 
 /** Validate editable behavior before submitting a full configuration to the daemon. */
-function collectProblems(config: WindowManagerConfig): WindowManagerConfigProblem[] {
+function collectProblems(
+  config: WindowManagerConfig,
+  locale: Locale = getLocale()
+): WindowManagerConfigProblem[] {
   const problems: WindowManagerConfigProblem[] = [];
   const ranges = WINDOW_MANAGER_RANGES;
   if (!Object.values(config.gaps).every(gap => inRange(gap, ranges.gap))) {
     problems.push({
       field: "gaps",
-      message: `Gaps run from ${ranges.gap.min} to ${ranges.gap.max} pixels.`,
+      message: m.settings_layout_gaps_run_from_min_to_max_pixels(
+        {
+          min: ranges.gap.min,
+          max: ranges.gap.max,
+        },
+        { locale }
+      ),
     });
   }
   if (!inRange(config.historyLimit, ranges.historyLimit)) {
     problems.push({
       field: "historyLimit",
-      message: `Layout history runs from ${ranges.historyLimit.min} to ${ranges.historyLimit.max} steps.`,
+      message: m.settings_layout_layout_history_runs_from_min_to_max_steps(
+        {
+          min: ranges.historyLimit.min,
+          max: ranges.historyLimit.max,
+        },
+        { locale }
+      ),
     });
   }
   return problems;
@@ -312,6 +330,8 @@ export function useWindowManagerConfigEditor(
   sectionRevision?: string,
   refetchGlobalRevision?: () => Promise<string | undefined>
 ) {
+  const locale = useLocale();
+
   const baselineRevision = configRevision(baseline);
   const bindingKey = `${baselineRevision}:${sectionRevision ?? ""}`;
   const { store } = useStoreBinding(
@@ -350,7 +370,7 @@ export function useWindowManagerConfigEditor(
     },
   });
   const dirty = configRevision(context.draft) !== context.baselineRevision;
-  const problems = collectProblems(context.draft);
+  const problems = collectProblems(context.draft, locale);
   const setDraft = (
     next: WindowManagerConfig | ((current: WindowManagerConfig) => WindowManagerConfig)
   ) => {
@@ -370,7 +390,7 @@ export function useWindowManagerConfigEditor(
       (dirty || context.error !== null) && problems.length === 0 && context.phase !== "saving",
     dirty,
     draft: context.draft,
-    error: context.error,
+    error: layoutEditorError(context.error, locale),
     isConflict: isSettingsStaleError(context.error) || context.phase === "conflict",
     result: context.result,
     phase: context.phase,

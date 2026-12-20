@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Field,
   FieldDescription,
@@ -15,6 +17,7 @@ import {
 import type { NodeFieldEdit } from "../../lib/loop-editor-draft";
 import { reviewEdits, type ReviewDraft } from "../../lib/loop-node-review-fields";
 import {
+  loopEditorChoiceLabel,
   LOOP_REVIEW_DECISIONS,
   type LoopReviewDecision,
   type ReviewFieldSpec,
@@ -96,14 +99,16 @@ function ReviewRequestFields({
   onApply,
   suggestions,
 }: ReviewSectionProps & { suggestions: readonly LoopReferenceSuggestion[] }) {
+  const locale = useLocale();
+
   return (
     <>
       <Field>
         <FieldHeader>
-          <FieldLabel>decisions</FieldLabel>
+          <FieldLabel>{m.loops_decisions({}, { locale })}</FieldLabel>
         </FieldHeader>
         <ToggleGroup
-          aria-label="Review decisions"
+          aria-label={m.loops_review_decisions({}, { locale })}
           className="flex-wrap"
           disabled={disabled}
           multiple
@@ -119,18 +124,20 @@ function ReviewRequestFields({
               value={decision}
               variant="outline"
             >
-              {decision}
+              {loopEditorChoiceLabel(decision, locale)}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <FieldDescription>No selection means approve and reject.</FieldDescription>
+        <FieldDescription>
+          {m.loops_no_selection_means_approve_and_reject({}, { locale })}
+        </FieldDescription>
       </Field>
       <Field>
         <FieldHeader>
-          <FieldLabel>when</FieldLabel>
+          <FieldLabel>{m.loops_when({}, { locale })}</FieldLabel>
         </FieldHeader>
         <CelConditionInput
-          ariaLabel="Review when"
+          ariaLabel={m.loops_review_when({}, { locale })}
           disabled={disabled}
           onChange={next => onApply({ when: next })}
           placeholder="true"
@@ -138,31 +145,35 @@ function ReviewRequestFields({
           testId="loop-review-when"
           value={spec.when}
         />
-        <FieldDescription>A CEL condition that decides whether the review opens.</FieldDescription>
+        <FieldDescription>
+          {m.loops_a_cel_condition_that_decides_whether_the_review({}, { locale })}
+        </FieldDescription>
       </Field>
       <Field>
         <FieldHeader>
-          <FieldLabel>prompt</FieldLabel>
+          <FieldLabel>{m.loops_prompt_2({}, { locale })}</FieldLabel>
         </FieldHeader>
         <Textarea
-          aria-label="Review prompt"
+          aria-label={m.loops_review_prompt({}, { locale })}
           className="min-h-18.5 resize-y text-form-input leading-relaxed"
           data-testid="loop-review-prompt"
           disabled={disabled}
           onChange={event => onApply({ prompt: event.target.value })}
-          placeholder="Apply the migration as proposed?"
+          placeholder={m.loops_apply_the_migration_as_proposed({}, { locale })}
           value={spec.prompt}
         />
       </Field>
       <div className="flex items-center gap-3 rounded-md bg-sunken px-3 py-2.5">
         <Switch
-          aria-label="Agents may respond"
+          aria-label={m.loops_agents_may_respond({}, { locale })}
           checked={spec.agentsAllowed}
           data-testid="loop-review-agents"
           disabled={disabled}
           onCheckedChange={next => onApply({ agentsAllowed: next })}
         />
-        <span className="block text-form-label font-medium text-fg-strong">Agents may respond</span>
+        <span className="block text-form-label font-medium text-fg-strong">
+          {m.loops_agents_may_respond({}, { locale })}
+        </span>
       </div>
     </>
   );
@@ -217,6 +228,8 @@ function CelConditionInput({
 }
 
 function ReviewOutcomeFields({ spec, disabled, onApply }: ReviewSectionProps) {
+  const locale = useLocale();
+
   const stale = spec.onRejectRoute !== "" && !spec.targets.includes(spec.onRejectRoute);
   return (
     <>
@@ -225,18 +238,20 @@ function ReviewOutcomeFields({ spec, disabled, onApply }: ReviewSectionProps) {
           <FieldLabel>on_reject.route</FieldLabel>
         </FieldHeader>
         <NativeSelect
-          aria-label="On reject route"
+          aria-label={m.loops_on_reject_route({}, { locale })}
           data-testid="loop-review-on-reject"
           disabled={disabled}
           onChange={event => onApply({ onRejectRoute: event.target.value })}
           value={spec.onRejectRoute}
         >
           <NativeSelectOption value="">
-            {spec.targets.length === 0 ? "No forward nodes" : "Not set"}
+            {spec.targets.length === 0
+              ? m.loops_no_forward_nodes({}, { locale })
+              : m.loops_not_set({}, { locale })}
           </NativeSelectOption>
           {stale ? (
             <NativeSelectOption value={spec.onRejectRoute}>
-              {spec.onRejectRoute} (not forward)
+              {spec.onRejectRoute} {m.loops_not_forward({}, { locale })}
             </NativeSelectOption>
           ) : null}
           {spec.targets.map(target => (
@@ -246,8 +261,7 @@ function ReviewOutcomeFields({ spec, disabled, onApply }: ReviewSectionProps) {
           ))}
         </NativeSelect>
         <FieldDescription>
-          Where a rejected run continues. Forward nodes only — a backward target is
-          error_route_backward.
+          {m.loops_where_a_rejected_run_continues_forward_nodes_only({}, { locale })}
         </FieldDescription>
       </Field>
       <Field>
@@ -255,7 +269,7 @@ function ReviewOutcomeFields({ spec, disabled, onApply }: ReviewSectionProps) {
           <FieldLabel>expires.after</FieldLabel>
         </FieldHeader>
         <Input
-          aria-label="Review expires after"
+          aria-label={m.loops_review_expires_after({}, { locale })}
           className={`${CONTROL_CLASS} w-28`}
           data-testid="loop-review-expires"
           disabled={disabled}

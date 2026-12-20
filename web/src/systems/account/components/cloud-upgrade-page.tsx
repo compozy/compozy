@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { AlertTriangle, CircleAlert, ExternalLink } from "@compozy/ui/icons";
 
@@ -17,23 +19,23 @@ import type {
   ComputerIconKind,
   ComputerPlatform,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
-import { ACCOUNT_PRO_PLAN_OPTIONS } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
-import {
-  SIGN_IN_PRIVACY_URL,
-  SIGN_IN_TERMS_URL,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+import type { Locale } from "@compozy/i18n";
+import { accountPlanOptions } from "../lib/plan-options";
 
 import {
   CloudUpgradeAccountStrip,
   CloudUpgradeAlreadyProView,
-  CloudUpgradeBlockedAccountView,
   CloudUpgradeComputerBadge,
   CloudUpgradeRedirectingView,
   CloudUpgradeSuccessView,
-  CloudUpgradeUnavailableView,
 } from "./cloud-upgrade-states";
 import {
+  CloudUpgradeBlockedAccountView,
+  CloudUpgradeUnavailableView,
+} from "./cloud-upgrade-failure-states";
+import {
   CloudPageChrome,
+  LegalInlineLink,
   SignInProviderButton,
   type CloudLegalLinkKind,
 } from "./sign-in-provider-buttons";
@@ -49,22 +51,21 @@ export type CloudUpgradeStatus =
   | "deleting";
 
 /** Art-panel line per status: the offer only while buying, a neutral line when blocked. */
-const STAGE_STATEMENT: Record<CloudUpgradeStatus, string> = {
-  ready: "Free on your computer. Pro across all of them.",
-  redirecting: "Free on your computer. Pro across all of them.",
-  success: "Your computers, reachable from anywhere.",
-  already_pro: "Your computers, reachable from anywhere.",
-  rate_limited: "Your agents, on all your computers.",
-  cloud_unavailable: "Your agents, on all your computers.",
-  suspended: "Your agents, on all your computers.",
-  deleting: "Your agents, on all your computers.",
-};
+function stageStatement(status: CloudUpgradeStatus, locale: Locale) {
+  if (status === "ready" || status === "redirecting")
+    return m.account_free_on_your_computer_pro_across_all_of({}, { locale });
+  if (status === "success" || status === "already_pro")
+    return m.account_your_computers_reachable_from_anywhere({}, { locale });
+  return m.account_your_agents_on_all_your_computers({}, { locale });
+}
 
-function buildPlanOptions(): RadioCardGroupOption<UpgradeInterval>[] {
-  return ACCOUNT_PRO_PLAN_OPTIONS.map(option => {
+function buildPlanOptions(locale: Locale): RadioCardGroupOption<UpgradeInterval>[] {
+  return accountPlanOptions(locale).map(option => {
     const isAnnual = option.interval === "year";
-    const badge = isAnnual ? "Save 33%" : option.badge;
-    const cadenceDetail = isAnnual ? "USD 6.67/month, billed yearly" : option.cadenceDetail;
+    const badge = isAnnual ? m.account_save_33({}, { locale }) : option.badge;
+    const cadenceDetail = isAnnual
+      ? m.account_usd_6_67_month_billed_yearly({}, { locale })
+      : option.cadenceDetail;
 
     return {
       value: option.interval,
@@ -87,34 +88,6 @@ function buildPlanOptions(): RadioCardGroupOption<UpgradeInterval>[] {
   });
 }
 
-function LegalInlineLink({
-  kind,
-  label,
-  onOpenLegalLink,
-}: {
-  kind: "terms" | "privacy";
-  label: string;
-  onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
-}) {
-  const href = kind === "terms" ? SIGN_IN_TERMS_URL : SIGN_IN_PRIVACY_URL;
-  return (
-    <a
-      className="text-fg-2 underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg"
-      href={href}
-      onClick={event => {
-        if (onOpenLegalLink) {
-          event.preventDefault();
-          onOpenLegalLink(kind);
-        }
-      }}
-      rel="noreferrer"
-      target="_blank"
-    >
-      {label}
-    </a>
-  );
-}
-
 interface CloudUpgradeReadyViewProps {
   hostname?: string;
   computerName?: string;
@@ -133,10 +106,77 @@ interface CloudUpgradeReadyViewProps {
   onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
 }
 
+function CloudUpgradeAccountStep({
+  hostname,
+  ownerEmail,
+  signedInProvider,
+  isRateLimited,
+  onSelectProvider,
+  onSignOut,
+  onOpenLegalLink,
+}: Pick<
+  CloudUpgradeReadyViewProps,
+  | "hostname"
+  | "ownerEmail"
+  | "signedInProvider"
+  | "isRateLimited"
+  | "onSelectProvider"
+  | "onSignOut"
+  | "onOpenLegalLink"
+>) {
+  const locale = useLocale();
+  const isHostedFlow = Boolean(hostname);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <span className="eyebrow text-subtle">{m.account_1_account({}, { locale })}</span>
+      {signedInProvider ? (
+        <CloudUpgradeAccountStrip
+          email={ownerEmail}
+          onSignOut={onSignOut}
+          ownerVerified={isHostedFlow}
+          provider={signedInProvider}
+          switchLabel={
+            isHostedFlow ? m.account_change({}, { locale }) : m.account_not_you({}, { locale })
+          }
+        />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2">
+            <SignInProviderButton
+              disabled={isRateLimited}
+              onClick={() => onSelectProvider?.("google")}
+              provider="google"
+            />
+            <SignInProviderButton
+              disabled={isRateLimited}
+              onClick={() => onSelectProvider?.("github")}
+              provider="github"
+            />
+          </div>
+          <p className="text-center text-meta leading-relaxed text-subtle">
+            {m.account_by_continuing_you_agree_to_the({}, { locale })}{" "}
+            <LegalInlineLink
+              kind="terms"
+              label={m.account_terms({}, { locale })}
+              onOpenLegalLink={onOpenLegalLink}
+            />
+            {m.account_and_article({}, { locale })}{" "}
+            <LegalInlineLink
+              kind="privacy"
+              label={m.account_privacy_policy({}, { locale })}
+              onOpenLegalLink={onOpenLegalLink}
+            />
+            .
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CloudUpgradeReadyView({
   hostname,
   computerName,
-  ownerEmail,
   signedInProvider,
   interval,
   checkoutCancelled,
@@ -144,30 +184,33 @@ function CloudUpgradeReadyView({
   retryAfterSeconds,
   promoOpen,
   onPromoOpenChange,
-  onSelectProvider,
-  onSignOut,
   onIntervalChange,
   onContinueToCheckout,
-  onOpenLegalLink,
+  ...account
 }: CloudUpgradeReadyViewProps) {
+  const locale = useLocale();
+
   const isHostedFlow = Boolean(hostname);
   const checkoutDisabled = signedInProvider === null || isRateLimited;
-  const planOptions = buildPlanOptions();
+  const planOptions = buildPlanOptions(locale);
 
   return (
     <>
       <div className="flex flex-col gap-1">
         <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong">
-          {isHostedFlow ? "Upgrade to Compozy Pro" : "Get Compozy Pro"}
+          {isHostedFlow
+            ? m.account_upgrade_to_compozy_pro({}, { locale })
+            : m.account_get_compozy_pro({}, { locale })}
         </h1>
         <p className="text-small-body leading-relaxed text-muted-foreground">
           {isHostedFlow && computerName ? (
             <>
-              Sign in to confirm you own <span className="font-medium text-fg">{computerName}</span>
-              , then choose a plan to restore its hosted route.
+              {m.account_sign_in_to_confirm_you_own({}, { locale })}
+              <span className="font-medium text-fg">{computerName}</span>
+              {m.account_then_choose_a_plan_to_restore_its_hosted({}, { locale })}
             </>
           ) : (
-            "Unlimited remote computers, hosted routes, phone access and hosted webhooks."
+            m.account_unlimited_remote_computers_hosted_routes_phone_access_and({}, { locale })
           )}
         </p>
       </div>
@@ -176,7 +219,7 @@ function CloudUpgradeReadyView({
         <Alert variant="default">
           <CircleAlert aria-hidden="true" />
           <AlertDescription className="text-fg">
-            Checkout was cancelled. Nothing was charged.
+            {m.account_checkout_was_cancelled_nothing_was_charged({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -185,72 +228,44 @@ function CloudUpgradeReadyView({
         <Alert variant="warning">
           <AlertTriangle aria-hidden="true" />
           <AlertDescription className="text-fg">
-            Too many requests. Try again in {retryAfterSeconds} seconds.
+            {m.account_too_many_requests_try_again_in({}, { locale })}
+            {retryAfterSeconds}
+            {retryAfterSeconds === 1
+              ? m.account_one_second({}, { locale })
+              : m.account_seconds({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
 
-      <div className="flex flex-col gap-2.5">
-        <span className="eyebrow text-subtle">1. Account</span>
-        {signedInProvider ? (
-          <CloudUpgradeAccountStrip
-            email={ownerEmail}
-            onSignOut={onSignOut}
-            ownerVerified={isHostedFlow}
-            provider={signedInProvider}
-            switchLabel={isHostedFlow ? "Change" : "Not you?"}
-          />
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            <div className="flex flex-col gap-2">
-              <SignInProviderButton
-                disabled={isRateLimited}
-                onClick={() => onSelectProvider?.("google")}
-                provider="google"
-              />
-              <SignInProviderButton
-                disabled={isRateLimited}
-                onClick={() => onSelectProvider?.("github")}
-                provider="github"
-              />
-            </div>
-            <p className="text-center text-meta leading-relaxed text-subtle">
-              By continuing, you agree to the{" "}
-              <LegalInlineLink kind="terms" label="Terms" onOpenLegalLink={onOpenLegalLink} /> and{" "}
-              <LegalInlineLink
-                kind="privacy"
-                label="Privacy Policy"
-                onOpenLegalLink={onOpenLegalLink}
-              />
-              .
-            </p>
-          </div>
-        )}
-      </div>
+      <CloudUpgradeAccountStep
+        {...account}
+        hostname={hostname}
+        signedInProvider={signedInProvider}
+        isRateLimited={isRateLimited}
+      />
 
       <div className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
-        <span className="eyebrow text-subtle">2. Plan</span>
+        <span className="eyebrow text-subtle">{m.account_2_plan({}, { locale })}</span>
         <RadioCardGroup
-          aria-label="Choose a Pro billing period"
+          aria-label={m.account_choose_a_pro_billing_period({}, { locale })}
           className="grid-cols-1 gap-2"
           onValueChange={onIntervalChange}
           options={planOptions}
           value={interval}
         />
         <p className="text-eyebrow text-muted-foreground">
-          Prices in USD. Plus applicable taxes, calculated at checkout.
+          {m.account_prices_in_usd_plus_applicable_taxes_calculated_at({}, { locale })}
         </p>
         {!isHostedFlow ? (
           <Disclosure
-            label="Have a promotion code?"
+            label={m.account_have_a_promotion_code({}, { locale })}
             onOpenChange={onPromoOpenChange}
             open={promoOpen}
             size="sm"
             variant="inline"
           >
             <p className="rounded-md bg-sunken px-3 py-2 text-meta leading-relaxed text-muted-foreground">
-              Promotion and migration codes are entered on the next screen in Stripe Checkout.
-              Select &ldquo;Add promotion code&rdquo; before paying.
+              {m.account_promotion_and_migration_codes_are_entered_on_the({}, { locale })}
             </p>
           </Disclosure>
         ) : null}
@@ -264,16 +279,17 @@ function CloudUpgradeReadyView({
           size="cta-lg"
           type="button"
         >
-          <span>Continue to checkout</span>
+          <span>{m.account_continue_to_checkout({}, { locale })}</span>
           <ExternalLink aria-hidden="true" className="size-3.5" />
         </Button>
         {signedInProvider === null ? (
           <p className="text-center text-eyebrow text-subtle">
-            Sign in above to continue to checkout.
+            {m.account_sign_in_above_to_continue_to_checkout({}, { locale })}
           </p>
         ) : isHostedFlow && hostname ? (
           <p className="text-center text-eyebrow text-subtle">
-            Opens Stripe Checkout and returns to {hostname}.
+            {m.account_opens_stripe_checkout_and_returns_to({}, { locale })}
+            {hostname}.
           </p>
         ) : null}
       </div>
@@ -345,6 +361,7 @@ export function CloudUpgradePage({
   onOpenLegalLink,
   className,
 }: CloudUpgradePageProps) {
+  const locale = useLocale();
   const initialInterval = controlledInterval ?? "year";
   const [uncontrolledInterval, setUncontrolledInterval] =
     useState<UpgradeInterval>(initialInterval);
@@ -375,7 +392,7 @@ export function CloudUpgradePage({
       }
       maxWidthClass="max-w-[440px]"
       onOpenLegalLink={onOpenLegalLink}
-      statement={STAGE_STATEMENT[status]}
+      statement={stageStatement(status, locale)}
       visual={status === "success" ? "converge" : "cone"}
     >
       {status === "redirecting" ? (
@@ -451,10 +468,14 @@ function CloudUpgradeAccessNote({
   computerName,
   status,
 }: Pick<CloudUpgradePageProps, "hostname" | "computerName" | "status">) {
+  const locale = useLocale();
+
   if (!hostname || !computerName || status !== "ready") return null;
   return (
     <p className="text-center text-eyebrow leading-relaxed text-faint">
-      Nothing on {computerName} is unlocked until Pro is active.
+      {m.account_nothing_on({}, { locale })}
+      {computerName}
+      {m.account_is_unlocked_until_pro_is_active({}, { locale })}
     </p>
   );
 }

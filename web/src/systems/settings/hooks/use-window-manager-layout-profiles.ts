@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import { layoutEditorError } from "../lib/window-manager-layout-errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect } from "react";
@@ -35,6 +37,7 @@ export function useWindowManagerLayoutProfiles({
   /** Opens the saved layout in the editor; earlier versions are converted by the daemon. */
   onLoad: (source: WindowManagerLayoutProfileSource) => void;
 }) {
+  const locale = useLocale();
   const store = useStore(windowManagerLayoutProfileEditorLogic);
   const context = useSelector(store, snapshot => snapshot.context);
   const queryClient = useQueryClient();
@@ -115,7 +118,7 @@ export function useWindowManagerLayoutProfiles({
     confirmDelete,
     confirmLoad,
     displayName: context.displayName,
-    error: context.error,
+    error: layoutEditorError(context.error, locale),
     id: context.id,
     overflow: context.overflow,
     pendingDelete: context.pendingDelete,

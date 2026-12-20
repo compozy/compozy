@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 
 import { Disclosure, Field, FieldDescription, FieldError, FieldLabel, Input } from "@compozy/ui";
@@ -22,10 +24,12 @@ export function AgentCreateAdvanced({
   onOpenChange: (open: boolean) => void;
   onDraftChange: (draft: AgentCreateDialogDraft) => void;
 }) {
+  const locale = useLocale();
+
   const fold = useRef<HTMLDivElement>(null);
   return (
     <Disclosure
-      label="Advanced"
+      label={m.agent_advanced({}, { locale })}
       onOpenChange={next => {
         onOpenChange(next);
         if (next) requestAnimationFrame(() => fold.current?.scrollIntoView({ block: "nearest" }));
@@ -36,7 +40,9 @@ export function AgentCreateAdvanced({
     >
       <div className="flex flex-col gap-6 pt-3">
         <Field className="max-w-80" data-invalid={Boolean(errors.name)}>
-          <FieldLabel htmlFor="agent-create-short-name">Short name</FieldLabel>
+          <FieldLabel htmlFor="agent-create-short-name">
+            {m.agent_short_name({}, { locale })}
+          </FieldLabel>
           <Input
             className="font-mono"
             data-testid="agent-create-short-name"
@@ -45,7 +51,9 @@ export function AgentCreateAdvanced({
             placeholder={agentSlugFor(draft.displayName) || "reviewer"}
             value={draft.name}
           />
-          <FieldDescription>Used to mention it in a message.</FieldDescription>
+          <FieldDescription>
+            {m.agent_used_to_mention_it_in_a_message({}, { locale })}
+          </FieldDescription>
           <FieldError data-testid="agent-create-short-name-error">{errors.name}</FieldError>
         </Field>
         <AgentCreateOrganizeSection draft={draft} errors={errors} onDraftChange={onDraftChange} />

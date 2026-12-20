@@ -1,0 +1,95 @@
+---
+title: "compozy spawn"
+description: "Criar uma sessão filha de agente com limites"
+---
+
+## compozy spawn
+
+Criar uma sessão filha de agente com limites
+
+```
+compozy spawn [flags]
+```
+
+### Exemplos
+
+```
+  # Criar um worker filho com TTL obrigatório
+  compozy spawn --agent reviewer --ttl-seconds 1800
+
+  # Criar com função, instruções adicionais e permissões restritas
+  compozy spawn \
+    --agent reviewer \
+    --role reviewer \
+    --ttl-seconds 1800 \
+    --prompt-overlay "Review only the implementation diff." \
+    --tool read \
+    --skill code-review
+
+  # Criar em uma nova worktree gerenciada com a autorização do pai e um primeiro prompt
+  compozy spawn \
+    --agent general \
+    --ttl-seconds 3600 \
+    --new-worktree=feature-auth \
+    --base main \
+    --inherit-permissions \
+    --prompt "Implement the auth task, commit, and report the branch."
+```
+
+### Opções
+
+```
+      --acp-option stringArray                     Substituir seleção ACP como id=value (repetível)
+      --acp-toggle stringArray                     Substituir valor booleano ACP como id=true|false (repetível)
+      --agent string                               Nome do agente filho
+      --auto-stop-on-parent                        Parar a sessão filha quando a sessão pai parar (padrão true)
+      --base string                                Referência base para --new-worktree
+      --branch string                              Nome da branch para --new-worktree
+  -h, --help                                       ajuda para spawn
+      --idempotency-key string                     Chave de idempotência opcional
+      --inherit-permissions                        Manter a autorização do pai para cada lista de permissões omitida nas flags
+      --mcp-server stringArray                     ID de servidor MCP permitido (repetível)
+      --model string                               Modelo alternativo opcional
+      --name string                                Nome de exibição opcional da sessão filha
+      --new-worktree string[="__compozy_auto__"]   Criar e vincular uma worktree gerenciada à sessão filha. O nome é opcional
+      --no-notify-creator                          Não reativar esta sessão quando a filha exigir atenção ou parar
+      --prompt string                              Primeiro prompt da sessão filha. A resposta reativa esta sessão
+      --prompt-overlay string                      Instruções adicionais para o prompt da sessão filha
+      --provider string                            Provider alternativo opcional
+      --reasoning-effort string                    Nível de raciocínio alternativo opcional
+      --role string                                Função da sessão filha (padrão "worker")
+      --skill stringArray                          Elemento de skill permitido (repetível)
+      --speed string                               Velocidade alternativa opcional do runtime (normal ou fast)
+      --tool stringArray                           Elemento de ferramenta permitido (repetível)
+      --toolset stringArray                        Selecionar ferramentas autorizadas pelo pai pelo ID do conjunto (repetível)
+      --ttl-seconds int                            TTL obrigatório da sessão filha em segundos
+      --workspace string                           Substituir workspace da sessão filha (ID, nome ou caminho)
+      --workspace-path stringArray                 Permissão de caminho do workspace (repetível)
+      --worktree string                            Vincular a sessão filha a uma worktree existente e pronta
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy spawn -o json
+```

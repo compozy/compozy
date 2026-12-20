@@ -1,0 +1,151 @@
+---
+title: "Navegador integrado"
+description: "Abra uma página do workspace, acompanhe o agente, assuma o controle e envie comentários visuais para uma sessão."
+---
+
+Abra o **Navegador** pelo dock do workspace. Se o Navegador solicitar, selecione um projeto e um perfil.
+
+## Abra uma página
+
+Digite uma URL ou termos de busca em **Pesquise ou digite um endereço**. Selecione uma sugestão ou pressione Enter.
+A tela inicial também lista páginas que você pode abrir diretamente.
+
+- **Abas abertas** lista as abas do workspace. Selecione uma linha para voltar à aba.
+- **Servidores de desenvolvimento** mostra os servidores locais. Confira a porta e o nome da sessão para identificar sua aplicação.
+- **Recentes** mostra até seis visitas. Selecione um endereço para visitá-lo novamente ou selecione **Mostrar tudo no Histórico**.
+
+Após uma reinicialização, o Navegador pode marcar uma aba salva em segundo plano como **Inativa**. Selecione a linha da aba ou a sugestão de endereço para reativá-la.
+Em **Recentes**, o Navegador omite endereços duplicados, parâmetros de consulta e fragmentos.
+Em um computador remoto, `localhost` se refere àquele computador.
+
+## Feche uma aba
+
+Em **Abas abertas**, passe o ponteiro sobre uma linha e selecione **Fechar aba**. O Navegador remove a aba da lista.
+Os registros anteriores da aba continuam disponíveis no Histórico.
+
+Se houver mais de dez abas, o Navegador as agrupa por status. Expanda um grupo para localizar uma aba.
+Selecione **Fechar abas ociosas** para fechar as abas sem uso ou **Fechar todas…** para fechar a lista inteira.
+**Fechar abas ociosas** mantém abertas as abas em segundo plano e as monitoradas. O Navegador pede confirmação quando você fecha uma delas diretamente.
+Se você só puder fechar parte das abas, o Navegador exibirá **Fechar abas disponíveis…** no lugar de **Fechar todas…**.
+Leia a mensagem de confirmação antes de fechar várias abas.
+
+Quando você fecha a última janela de uma aba que controla, o Navegador normalmente fecha a aba.
+A aba permanece aberta se estiver em segundo plano, aguardar login ou estiver sob controle de outro usuário ou agente.
+Para fechá-la, selecione **Fechar mesmo assim** no aviso **Aba mantida aberta**.
+Isso pode interromper um agente ou um login.
+
+## Inspecione um servidor de desenvolvimento
+
+Inicie a aplicação no [terminal integrado](/docs/terminal). Para um servidor na porta 5173, execute estes comandos no mesmo workspace.
+
+```bash
+compozy browser status
+compozy browser servers
+compozy browser open http://localhost:5173 --reveal
+```
+
+Se a página não carregar, leia a mensagem acima de **Tentar novamente**.
+Por exemplo, se o servidor recusou a conexão, inicie o servidor e selecione **Tentar novamente**.
+
+Use a **Barra de dispositivos** para girar uma predefinição ou definir uma área de visualização personalizada. Pressione Cmd+F ou Ctrl+F para localizar texto.
+Ao restaurar uma aba persistente, o Navegador recupera a última URL, a área de visualização, o zoom e o esquema de cores.
+
+O Navegador ajusta a transmissão à densidade de pixels de uma tela Retina para manter a nitidez do texto.
+Quando você move a janela para outra tela, o Navegador reajusta a transmissão. Você pode manter o mesmo zoom da página.
+As predefinições de celular e tablet usam densidades de pixels próprias. Os [limites remotos](/docs/browser/settings#remote-computers) podem reduzir a largura do quadro.
+
+A primeira aba headless pode iniciar o download do Chromium. Acompanhe o progresso com `compozy browser status`.
+O operador pode instalar o mecanismo com antecedência usando `compozy browser engine install`.
+No Linux, execute `compozy browser setup` no host se o daemon informar `browser_host_setup_required`.
+
+## Responda a uma solicitação de permissão
+
+No desktop, a solicitação identifica o site e a ação pretendida.
+Um site pode pedir permissão para copiar texto, ler a área de transferência, entrar em tela cheia ou bloquear o ponteiro.
+Também pode solicitar sua localização ou acesso à câmera e ao microfone.
+Confira o site e a ação. Selecione **Permitir** ou **Negar**.
+
+## Responda a uma solicitação da página
+
+Se um agente controla a aba, o Navegador transfere o controle para você antes de enviar sua resposta.
+Se o Navegador informar que a página mudou, selecione **Atualizar**. Confira a solicitação atual antes de responder.
+Na autenticação HTTP, confira o host no título da janela de login. Ele pode ser diferente do site no campo de endereço.
+Em **Este computador**, selecione **Abrir com transmissão** para abrir o endereço solicitado em uma nova aba anônima transmitida.
+Essa aba não compartilha cookies com a original. Para dispensar a solicitação, selecione **Cancelar**.
+
+## Salve ou dispense um download
+
+Em **Este computador**, o Navegador salva os arquivos na pasta Downloads. Uma notificação mostra o progresso de cada download.
+Se o nome já existir, o Navegador adiciona um sufixo, como em `receipt (1).pdf`. O arquivo existente permanece intacto.
+Quando o download terminar, selecione **Mostrar na pasta** na notificação para localizar o arquivo.
+
+Em uma aba transmitida, abra **Downloads**. Selecione **Salvar** ao lado de um arquivo para salvar uma cópia e remover o item da lista.
+Selecione **Limpar** para remover os itens restantes sem salvar os arquivos. As cópias já salvas permanecem no computador.
+
+## Leia um PDF em uma aba transmitida
+
+Para ler um PDF exibido na própria página, selecione **Abrir** no aviso **PDF pronto**.
+Selecione **Salvar** na prévia para guardar uma cópia. Pressione Escape para voltar à página.
+
+## Escolha um perfil de navegador
+
+O perfil de navegador armazena cookies e dados da Web em um único perfil do CompozyOS e workspace. Os agentes usam o perfil persistente `default`, salvo quando solicitam outro.
+
+- Acesse **Configurações → Navegador** para criar um perfil com nome para outra conta. Você pode criar até 24 perfis.
+- Selecione **Perfil do navegador** ao lado do campo de endereço. Escolha **Padrão**, um perfil com nome ou **Anônimo** antes de abrir uma página.
+- Use `--browser-profile` para selecionar essa conta. A flag global `--profile` seleciona o perfil do CompozyOS.
+- Use `--ephemeral` para abrir uma aba anônima isolada. Omita o perfil do navegador.
+- Para trocar de perfil, abra outra aba. **Limpar cookies e cache** remove os dados do perfil selecionado.
+
+Confira o número de abas antes de selecionar **Limpar dados**. A contagem inclui as abas inativas.
+Se o Navegador não conseguir confirmar a contagem, atualize o CompozyOS no computador que executa o navegador.
+
+Abas anônimas não guardam histórico de navegação, registros no Histórico nem capturas de tela.
+Os downloads não salvos de uma aba transmitida expiram quando você fecha a aba. Os arquivos na pasta Downloads permanecem no computador.
+Se você confirmar o envio de uma anotação, a sessão de destino manterá o anexo.
+
+## Compartilhe o controle com um agente
+
+Selecione a aba do agente em **Abas abertas** ou selecione **Abrir no navegador** na sessão.
+A barra de controle indica quem controla a página.
+Selecione **Assumir controle** para interromper as ações do agente. Selecione **Devolver controle** ao terminar.
+O agente precisa obter novas referências da página antes de continuar.
+
+Se um agente pedir que você [assuma o login](/docs/browser/automation#login-handoff-and-vault), selecione **Entrar** em **Precisa de você** na tela inicial.
+Conclua a verificação na aba do navegador. Selecione **Concluí o login** ou **Cancelar**.
+
+## Envie comentários visuais
+
+1. Selecione **Anotar**. Escolha um elemento ou arraste um retângulo em torno de até 20 elementos.
+2. Desenhe ou apague marcas, visualize uma alteração de estilo ou dite uma nota.
+3. Escolha a sessão de destino. Confira o recorte da imagem no campo de composição.
+4. Envie o prompt ou oriente o turno em andamento.
+
+A sessão recebe os detalhes dos elementos, o recorte e as alterações de estilo. O CompozyOS desfaz as prévias de estilo ao confirmar ou cancelar. Pressione Escape para cancelar.
+
+## Consulte o Histórico do workspace
+
+Selecione **Histórico** na tela inicial do Navegador. Para ver a atividade de uma aba, selecione **Ações da aba → Mostrar no Histórico** na linha correspondente.
+
+1. Selecione **Todos**, **Você** ou **Agentes**. Selecione **Erros** para ver apenas as falhas da seleção.
+2. Pesquise pelo resumo do evento, endereço, título da aba ou nome de quem executou a ação.
+3. Filtre os resultados por **Aba**, **Sessão** ou **Evento**.
+4. Em **Período**, escolha uma predefinição. Para personalizar o intervalo, defina **De** e **Até** e selecione **Aplicar intervalo**.
+5. Role a lista para carregar registros anteriores. Selecione um registro para ver o resultado, a duração e a captura de tela, se disponível.
+6. Selecione **Exportar** e escolha **Markdown (.zip)** ou **JSON (.zip)**. O arquivo usa os filtros atuais.
+
+Selecione **Limpar filtros** para voltar a ver todos os registros. Se **Todos os perfis** estiver selecionado, escolha um único perfil antes de exportar.
+
+## Escolha onde a página será executada
+
+Com **Automático**, uma nova aba usa o mesmo runtime das outras abas abertas no perfil do navegador.
+Caso contrário, o Navegador pode usar o app de desktop local para exibir a aba ou transmitir a página pelo Chromium.
+
+A barra de informações pode indicar por que o Navegador transmite a página.
+Por exemplo, a aba pode compartilhar um perfil transmitido, funcionar em segundo plano ou usar um computador remoto.
+O Navegador também exibe um aviso se o app de desktop estava indisponível ou não conseguiu abrir a página.
+Se aparecer **Usar este computador**, selecione essa opção e revise as abas afetadas antes de confirmar.
+
+Uma troca de runtime pode afetar todas as abas do mesmo perfil. Revise essas abas antes de usar `compozy browser runtime "$TAB_ID" headless --scope profile`. Os cookies podem ser transferidos. Os dados de armazenamento local e do IndexedDB ficam no runtime anterior. Feche o DevTools do desktop antes de retomar a automação.
+
+Consulte [Automação do navegador](/docs/browser/automation) para conhecer a CLI, as ferramentas e as permissões de extensão. Consulte [Configurações do navegador](/docs/browser/settings) para ver os valores padrão e o acesso remoto.

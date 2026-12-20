@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopEnvironmentMode } from "../types";
 
 export type FieldPath = (string | number)[];
@@ -114,12 +116,14 @@ export const LOOP_ENVIRONMENT_MODES = [
   "directory",
 ] as const satisfies readonly LoopEnvironmentMode[];
 
-export const LOOP_ENVIRONMENT_MODE_LABELS: Record<LoopEnvironmentMode, string> = {
-  root: "Workspace root",
-  worktree: "Named worktree",
-  per_run: "Per-run",
-  directory: "Directory",
-};
+export const LOOP_ENVIRONMENT_MODE_LABELS = (
+  locale = getLocale()
+): Record<LoopEnvironmentMode, string> => ({
+  root: m.loops_workspace_root({}, { locale }),
+  worktree: m.loops_named_worktree({}, { locale }),
+  per_run: m.loops_per_run({}, { locale }),
+  directory: m.loops_directory({}, { locale }),
+});
 
 /**
  * The single execution-environment control on agent-executing nodes.
@@ -214,3 +218,65 @@ export type FieldSpec =
   | RoutesFieldSpec
   | ReviewFieldSpec
   | FoldFieldSpec;
+
+/** Translate the fixed choices in the editor. Keep their DSL values intact. */
+export function loopEditorChoiceLabel(choice: string, locale = getLocale()): string {
+  switch (choice) {
+    case "json":
+      return m.loops_choice_json({}, { locale });
+    case "text":
+      return m.loops_choice_text({}, { locale });
+    case "revise_until_clean":
+      return m.loops_choice_revise_until_clean({}, { locale });
+    case "fixed_passes":
+      return m.loops_choice_fixed_passes({}, { locale });
+    case "await":
+      return m.loops_choice_await({}, { locale });
+    case "detach":
+      return m.loops_choice_detach({}, { locale });
+    case "terminate":
+      return m.loops_choice_terminate({}, { locale });
+    case "cancel":
+      return m.loops_choice_cancel({}, { locale });
+    case "abandon":
+      return m.loops_choice_abandon({}, { locale });
+    case "halt":
+      return m.loops_choice_halt({}, { locale });
+    case "escalate":
+      return m.loops_choice_escalate({}, { locale });
+    case "continuous":
+      return m.loops_choice_continuous({}, { locale });
+    case "fresh_session":
+      return m.loops_choice_fresh_session({}, { locale });
+    case "fail":
+      return m.loops_choice_fail({}, { locale });
+    case "exit":
+      return m.loops_choice_exit({}, { locale });
+    case "consume_on_entry":
+      return m.loops_choice_consume_on_entry({}, { locale });
+    case "reject":
+      return m.loops_choice_reject({}, { locale });
+    case "approve":
+      return m.loops_choice_approve({}, { locale });
+    case "edit":
+      return m.loops_choice_edit({}, { locale });
+    case "respond":
+      return m.loops_choice_respond({}, { locale });
+    case "for":
+      return m.loops_choice_for({}, { locale });
+    case "until":
+      return m.loops_choice_until({}, { locale });
+    case "event":
+      return m.loops_choice_event({}, { locale });
+    case "wait_all":
+      return m.loops_choice_wait_all({}, { locale });
+    case "fail_fast":
+      return m.loops_choice_fail_fast({}, { locale });
+    case "best_effort":
+      return m.loops_choice_best_effort({}, { locale });
+    case "race":
+      return m.loops_choice_race({}, { locale });
+    default:
+      return choice;
+  }
+}

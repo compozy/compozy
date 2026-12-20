@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { LOOP_WATCH_EVENT_KINDS } from "@/generated/loop-enums";
 
 import type { RawLoopNode } from "./codec";
@@ -40,7 +42,7 @@ export function waitModeEdits(raw: RawLoopNode, mode: LoopWaitMode): NodeFieldEd
   });
 }
 
-function expiryFields(basePath: string[], owner: string): FieldSpec[] {
+function expiryFields(basePath: string[], owner: string, locale = getLocale()): FieldSpec[] {
   return [
     {
       type: "text",
@@ -49,7 +51,7 @@ function expiryFields(basePath: string[], owner: string): FieldSpec[] {
       path: [...basePath, "after"],
       mono: true,
       placeholder: "24h",
-      hint: "Required once an expiry is declared. Positive duration.",
+      hint: m.loops_required_once_an_expiry_is_declared_positive_duration({}, { locale }),
     },
     effectsField(`${owner}_expires_escalate`, "expires.escalate", [...basePath, "escalate"]),
     {
@@ -58,9 +60,9 @@ function expiryFields(basePath: string[], owner: string): FieldSpec[] {
       label: "expires.route",
       path: [...basePath, "route"],
       mono: true,
-      optionalLabel: "optional",
-      placeholder: "node id",
-      hint: "With neither escalate nor route, expiry only flags needs-attention — the linter warns (wait_expiry_without_path) but never blocks Publish.",
+      optionalLabel: m.loops_optional({}, { locale }),
+      placeholder: m.loops_node_id({}, { locale }),
+      hint: m.loops_with_neither_escalate_nor_route_expiry_only_flags({}, { locale }),
     },
   ];
 }
@@ -70,18 +72,19 @@ function expiryFields(basePath: string[], owner: string): FieldSpec[] {
 export function gateExpiryFold(
   _raw: RawLoopNode,
   basePath: string[] = ["expires"],
-  owner = "gate"
+  owner = "gate",
+  locale = getLocale()
 ): FieldSpec {
   return {
     type: "fold",
     key: `${owner}_expiry`,
-    label: "Expiry & escalation",
+    label: m.loops_expiry_escalation({}, { locale }),
     subLabel: "expires.after · escalate · route",
-    fields: expiryFields(basePath, owner),
+    fields: expiryFields(basePath, owner, locale),
   };
 }
 
-function waitModeInputs(mode: LoopWaitMode | null): FieldSpec[] {
+function waitModeInputs(mode: LoopWaitMode | null, locale = getLocale()): FieldSpec[] {
   if (mode === "for") {
     return [
       {
@@ -92,7 +95,7 @@ function waitModeInputs(mode: LoopWaitMode | null): FieldSpec[] {
         mono: true,
         required: true,
         placeholder: "24h",
-        hint: "A relative timer. The run parks here with its clocks suspended.",
+        hint: m.loops_a_relative_timer_the_run_parks_here_with({}, { locale }),
       },
     ];
   }
@@ -107,7 +110,7 @@ function waitModeInputs(mode: LoopWaitMode | null): FieldSpec[] {
         required: true,
         reference: true,
         placeholder: "2026-09-01T00:00:00Z",
-        hint: "An absolute timestamp, interpolable over the loop namespace.",
+        hint: m.loops_an_absolute_timestamp_interpolable_over_the_loop_namespace({}, { locale }),
       },
     ];
   }
@@ -119,7 +122,7 @@ function waitModeInputs(mode: LoopWaitMode | null): FieldSpec[] {
         label: "event.kind",
         path: ["params", "event", "kind"],
         options: [...LOOP_WATCH_EVENT_KINDS],
-        hint: "One supported internal event kind — the same catalog Watch events subscribes to.",
+        hint: m.loops_one_supported_internal_event_kind_the_same_catalog({}, { locale }),
       },
       {
         type: "text",
@@ -129,7 +132,7 @@ function waitModeInputs(mode: LoopWaitMode | null): FieldSpec[] {
         mono: true,
         cel: true,
         reference: true,
-        optionalLabel: "optional · CEL",
+        optionalLabel: m.loops_optional_cel({}, { locale }),
         placeholder: "event.payload.deploy_id != ''",
       },
     ];
@@ -138,25 +141,25 @@ function waitModeInputs(mode: LoopWaitMode | null): FieldSpec[] {
     {
       type: "hint",
       key: "wait_mode_missing",
-      hint: "Pick a wait mode. A wait node must declare exactly one of for, until or event (wait_shape_invalid).",
+      hint: m.loops_pick_a_wait_mode_a_wait_node_must({}, { locale }),
     },
   ];
 }
 
 /** The full `wait` inspector: mode XOR, its input, expect, ahead_arrival, and expiry. */
-export function waitFields(raw: RawLoopNode): FieldSpec[] {
+export function waitFields(raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   const mode = waitMode(raw);
   return [
-    idField(),
+    idField(locale),
     {
       type: "wait-mode",
       key: "wait_mode",
-      label: "Wait on",
+      label: m.loops_wait_on({}, { locale }),
       basePath: ["params"],
       mode,
-      hint: "Exactly one of for · until · event. Switching clears the other two in the same edit.",
+      hint: m.loops_exactly_one_of_for_until_event_switching_clears({}, { locale }),
     },
-    ...waitModeInputs(mode),
+    ...waitModeInputs(mode, locale),
     {
       type: "textarea",
       key: "wait_expect",
@@ -164,8 +167,8 @@ export function waitFields(raw: RawLoopNode): FieldSpec[] {
       path: ["params", "expect"],
       mono: true,
       json: true,
-      optionalLabel: "optional · JSON Schema",
-      hint: "Resume payloads — event or manual resume — validate against this schema. Single-claim.",
+      optionalLabel: m.loops_optional_json_schema({}, { locale }),
+      hint: m.loops_resume_payloads_event_or_manual_resume_validate_against({}, { locale }),
     },
     {
       type: "select",
@@ -173,21 +176,21 @@ export function waitFields(raw: RawLoopNode): FieldSpec[] {
       label: "ahead_arrival",
       path: ["params", "ahead_arrival"],
       options: ["consume_on_entry", "reject"],
-      clearOption: { value: "", label: "engine default" },
-      hint: "What happens when the event already arrived before the cell entered the wait.",
+      clearOption: { value: "", label: m.loops_engine_default({}, { locale }) },
+      hint: m.loops_what_happens_when_the_event_already_arrived_before({}, { locale }),
     },
     {
       type: "fold",
       key: "wait_expiry",
-      label: "Expiry",
+      label: m.loops_expiry({}, { locale }),
       subLabel: "expires.after · escalate · route",
       defaultOpen: true,
-      fields: expiryFields(["params", "expires"], "wait"),
+      fields: expiryFields(["params", "expires"], "wait", locale),
     },
     {
       type: "hint",
       key: "wait_hint",
-      hint: "A durable pause: the run parks here with clocks suspended and stays visible on the run page.",
+      hint: m.loops_a_durable_pause_the_run_parks_here_with({}, { locale }),
     },
   ];
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `sources` node (AffectUI `cited-answer-clean.tsx`): numbered source chips that match the
  * `[n]` markers in sibling `markdown`. A chip opens an in-place preview with the title, site,
@@ -38,6 +40,7 @@ function SourcePreview({
   onClose: () => void;
   onCopy: () => void;
 }) {
+  const locale = useLocale();
   const link = isHttpsUrl(source.url) ? source.url : null;
   return (
     <div
@@ -74,7 +77,7 @@ function SourcePreview({
           </div>
         </div>
         <button
-          aria-label="Close source preview"
+          aria-label={m.ui_content_close_source_preview({}, { locale })}
           className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs text-subtle transition-colors hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
           onClick={onClose}
           type="button"
@@ -92,12 +95,12 @@ function SourcePreview({
           {copied ? (
             <>
               <Check aria-hidden="true" className="size-3.5 text-success" />
-              <span className="text-success">Citation copied</span>
+              <span className="text-success">{m.ui_content_citation_copied({}, { locale })}</span>
             </>
           ) : (
             <>
               <Copy aria-hidden="true" className="size-3.5" />
-              <span>Copy citation</span>
+              <span>{m.ui_content_copy_citation({}, { locale })}</span>
             </>
           )}
         </button>
@@ -108,7 +111,7 @@ function SourcePreview({
             rel="noreferrer noopener"
             target="_blank"
           >
-            <span>Open source</span>
+            <span>{m.ui_content_open_source({}, { locale })}</span>
             <ArrowUpRight aria-hidden="true" className="size-3.5" />
           </a>
         ) : null}
@@ -118,6 +121,7 @@ function SourcePreview({
 }
 
 export function SourcesNodeView({ items, overflow }: SourcesNode["props"]) {
+  const locale = useLocale();
   const [openId, setOpenId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const { copied, copy } = useCopyFeedback();
@@ -130,7 +134,11 @@ export function SourcesNodeView({ items, overflow }: SourcesNode["props"]) {
 
   return (
     <div className="flex min-w-0 flex-col gap-2.5" data-slot="component-block-sources">
-      <div aria-label="Sources" className="flex flex-wrap items-center gap-1.5" role="group">
+      <div
+        aria-label={m.ui_content_sources({}, { locale })}
+        className="flex flex-wrap items-center gap-1.5"
+        role="group"
+      >
         {visible.map((source, index) => {
           const open = openId === source.id;
           return (
@@ -139,7 +147,10 @@ export function SourcesNodeView({ items, overflow }: SourcesNode["props"]) {
                 render={
                   <button
                     aria-expanded={open}
-                    aria-label={`Source ${index + 1}: ${source.title}`}
+                    aria-label={m.ui_content_citation(
+                      { num: index + 1, title: source.title },
+                      { locale }
+                    )}
                     className={cn(
                       "inline-flex h-7 max-w-[200px] cursor-pointer items-center gap-1.5 rounded-sm px-2 text-meta transition-colors duration-100 focus-visible:shadow-focus-ring focus-visible:outline-none",
                       open
@@ -182,7 +193,7 @@ export function SourcesNodeView({ items, overflow }: SourcesNode["props"]) {
         ) : null}
         {overflow && overflow > 0 ? (
           <span className="text-meta text-subtle" data-slot="component-block-overflow">
-            {moreLabel(overflow)}
+            {moreLabel(overflow, locale)}
           </span>
         ) : null}
       </div>

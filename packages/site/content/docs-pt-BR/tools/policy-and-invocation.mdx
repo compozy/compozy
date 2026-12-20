@@ -1,0 +1,166 @@
+---
+title: "Política e chamadas"
+description: "Como o CompozyOS valida entradas de ferramentas, aplica a política do daemon, gerencia aprovações, oculta campos sensíveis e registra evidências das chamadas."
+---
+
+As chamadas de ferramentas passam pelo runtime. O agente não chama a função diretamente. O CompozyOS valida a entrada, aplica a política, encaminha a chamada, oculta campos sensíveis e retorna um resultado estruturado.
+
+<OperatorNote label="Limite de segurança">
+  Considere que o agente controla a entrada da ferramenta. Os schemas e as verificações de política
+  fazem parte dos controles do runtime que permitem inspecionar e limitar o trabalho dos agentes.
+</OperatorNote>
+
+## Ciclo de vida da chamada
+
+<Mermaid
+  chart={`flowchart TD
+    Caller[Operador, script ou agente gerenciado]
+    Descriptor[Consultar descritor e schema]
+    Input[Enviar entrada JSON]
+    Validate[Validar schema e escopo]
+    Policy[Aplicar a política do daemon e as aprovações]
+    Dispatch[Encaminhar ao handler canônico da ferramenta]
+    Redact[Ocultar campos de entrada sensíveis nos eventos]
+    Result[Retornar resultado estruturado e diagnósticos]
+    Audit[Armazenar evidências da chamada]
+
+    Caller --> Descriptor
+    Descriptor --> Input
+    Input --> Validate
+    Validate --> Policy
+    Policy --> Dispatch
+    Dispatch --> Redact
+    Redact --> Result
+    Redact --> Audit`}
+
+caption="O daemon valida a chamada, aplica a política, encaminha a execução, oculta dados sensíveis e registra a operação para auditoria."
+/>
+
+## Chamadas pela CLI
+
+Para informar o JSON diretamente, use o comando a seguir.
+
+```bash
+compozy tool invoke compozy__tool_info --input '{"tool_id":"compozy__skill_view"}' -o json
+```
+
+Para usar um arquivo, execute o comando a seguir.
+
+```bash
+compozy tool invoke compozy__tool_info --input-file ./input.json -o json
+```
+
+Para ler de stdin, use o comando a seguir.
+
+```bash
+echo '{"tool_id":"compozy__skill_view"}' | compozy tool invoke compozy__tool_info -o json
+```
+
+A CLI enviou a entrada JSON ao daemon, que validou os dados e encaminhou a chamada. A CLI recebeu a resposta em formato estruturado.
+
+## Diagnósticos por escopo
+
+Algumas ferramentas dependem do contexto do workspace, da sessão ou do agente. Informe o escopo para obter os mesmos diagnósticos que uma sessão gerenciada receberia.
+
+```bash
+compozy tool info compozy__skill_view --workspace ws-1 --session sess-1 --agent reviewer -o json
+```
+
+Use diagnósticos por escopo nos seguintes casos.
+
+- Uma ferramenta aparece na lista global, mas está indisponível em uma sessão.
+- Um recurso específico do workspace não aparece como esperado.
+- O conjunto de ferramentas de um agente é mais restrito que o disponível para o operador.
+- Uma decisão de política depende do contexto da sessão ativa.
+
+## Ferramentas que exigem aprovação
+
+Algumas ferramentas exigem aprovação antes da execução. Nesse caso, o descritor e os diagnósticos devem indicar o que falta para a chamada. Você pode informar um token de aprovação de uso único.
+
+```bash
+compozy tool invoke <tool-id> \
+  --approval-token "$APPROVAL_TOKEN" \
+  --input '{"target":"example"}' \
+  -o json
+```
+
+Não armazene tokens de aprovação na memória, na documentação, nos logs ou nos prompts. Trate-os como credenciais de curta duração.
+
+### Aprovações pendentes na paleta de comandos
+
+Uma chamada pela paleta pode retornar `approval_pending` com `approval_id`. Na paleta da interface web, selecione **Aprovar** ou **Negar** e aguarde o resultado da execução na tela. Para chamadas pela CLI ou pela API, use o perfil que criou o pedido de aprovação.
+
+```bash
+compozy approvals show <approval-id> --profile <owner> -o json
+compozy approvals resolve <approval-id> --decision approved --profile <owner> -o json
+compozy approvals show <approval-id> --profile <owner> -o json
+```
+
+Use `--decision denied` para recusar a execução ou `compozy approvals cancel <approval-id>` com o mesmo perfil para cancelar. Mesmo após o registro da decisão, o status pode ser `execution_status: dispatching`. Só uma consulta posterior confirma a conclusão ou a falha. Aprovações expiradas ou resolvidas não permitem nova execução. Mudar de perfil não transfere a responsabilidade.
+
+HTTP e UDS oferecem `POST /api/tools/approvals/{id}/resolve?profile=<owner>` com `{"decision":"approved"}` ou `{"decision":"denied"}`. Decisões por HTTP exigem um listener de loopback. Antes de aceitar a decisão, o daemon verifica novamente a disponibilidade do perfil e o vínculo da sessão. Ao executar a chamada adiada, o daemon reavalia a política atual da ferramenta com a identidade do responsável registrado.
+
+### Decisões salvas para ferramentas nativas
+
+Quando uma sessão gerenciada responde a um pedido de aprovação de ferramenta nativa com `allow-always` ou `reject-always`, o CompozyOS salva a decisão no banco de dados do workspace. A chave exige correspondência exata entre workspace, agente, ID da ferramenta e digest SHA-256 da entrada original. Uma mudança de agente ou entrada gera um novo pedido.
+
+Operadores e agentes gerenciados também podem definir uma decisão explícita de maior alcance. O escopo de agente vale para um agente e uma ferramenta, com qualquer entrada. O escopo de ferramenta vale para todos os agentes e entradas dessa ferramenta no workspace. Essa interface de gerenciamento não aceita um digest de entrada. Assim, ela não permite simular uma decisão exata tomada em resposta a um pedido.
+
+Primeiro, o CompozyOS verifica se a chamada inclui um token de aprovação de uso único. Sem esse token, consulta a decisão salva antes de pedir aprovação novamente. Uma permissão salva libera a chamada e uma recusa salva a bloqueia. As decisões persistem após o reinício do daemon e valem apenas no workspace de origem. Elas não ampliam as permissões do ACP nem a política do workspace.
+
+Use qualquer interface de gerenciamento para definir, listar ou revogar decisões salvas.
+
+```bash
+compozy tool approvals set compozy__workspace_list \
+  --workspace <workspace> \
+  --decision allow \
+  --scope agent \
+  --agent claude-code \
+  -o json
+compozy tool approvals set compozy__workspace_list \
+  --workspace <workspace> \
+  --decision reject \
+  --scope tool \
+  -o json
+compozy tool approvals list --workspace <workspace> -o json
+compozy tool approvals revoke <grant-id> --workspace <workspace> -o json
+```
+
+As rotas HTTP e UDS correspondentes são `PUT /api/tool-approval-grants`, `GET /api/tool-approval-grants` e `DELETE /api/tool-approval-grants/:grant_id`, todas com `workspace_id`. O corpo do PUT é `{tool_id, decision, scope, agent_name?}`. O campo `agent_name` é obrigatório no escopo de agente e proibido no escopo de ferramenta. Agentes gerenciados podem usar `compozy__tool_approvals_set`, `compozy__tool_approvals_list` e `compozy__tool_approvals_revoke`. Na interface web, Configurações → Geral permite definir as mesmas decisões amplas, listar as decisões do workspace e revogá-las.
+
+Uma permissão explícita de maior alcance só dispensa o pedido de aprovação se a política de ferramentas do workspace já permitir a chamada. Ela mantém o modo configurado da ferramenta e os limites do ACP, dos recursos e do workspace.
+
+## Campos de entrada sensíveis
+
+Se a entrada contiver valores sensíveis, marque o caminho de cada campo para ocultá-lo nos registros da chamada.
+
+```bash
+compozy tool invoke <tool-id> \
+  --input '{"secret_ref":"vault://provider/token"}' \
+  --sensitive-input-field secret_ref \
+  -o json
+```
+
+O CompozyOS recebeu os dados necessários para o handler. Os diagnósticos e eventos tratam o campo indicado como sensível.
+
+## IDs de ferramentas descontinuadas
+
+Os IDs e conjuntos das antigas ferramentas de memória e de Task (`compozy__task_*`, `compozy__tasks`, `compozy__autonomy`) continuam reservados. O CompozyOS nunca os reutiliza. A partir da versão 0.9.0, o sistema descarta as referências a ferramentas ou conjuntos de Task descontinuados ao ler políticas salvas de agentes e sessões. Emite um aviso por responsável e preserva os arquivos. Os conjuntos de memória descontinuados ainda causam falha na validação do catálogo. Os curingas permanecem iguais e não correspondem a ferramentas descontinuadas. As listas explícitas de permissões continuam em vigor. Consulte o [Guia de migração para a versão 0.9.0](/docs/migration#loop-substrate-0-9-0).
+
+## Falhas comuns
+
+| Sintoma                                          | Causa provável                                                                     | Primeira verificação                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Ferramenta não encontrada                        | O ID está incorreto ou a ferramenta não está registrada no runtime atual.          | `compozy tool search <query> -o json`                |
+| A ferramenta aparece, mas está indisponível      | Falta o escopo de workspace, sessão ou agente, ou uma configuração obrigatória.    | `compozy tool info <tool-id> --session <id> -o json` |
+| A chamada rejeita a entrada                      | O JSON não corresponde ao schema da ferramenta.                                    | `compozy tool info <tool-id> -o json`                |
+| A chamada exige aprovação                        | A política exige um token de aprovação.                                            | Diagnósticos do descritor                            |
+| O resultado omite o valor esperado de um segredo | Por segurança, os segredos aceitam apenas gravação ou aparecem com o valor oculto. | Documentação do Vault e das políticas                |
+
+## Páginas relacionadas
+
+- [Registro de ferramentas](/docs/tools)
+- [Conjuntos de ferramentas](/docs/tools/toolsets)
+- [Vault](/docs/configuration/vault)
+- [Execuções de Loop e recuperação](/docs/loops/executions)
+- [Referência da CLI de ferramentas](/docs/cli/tool)

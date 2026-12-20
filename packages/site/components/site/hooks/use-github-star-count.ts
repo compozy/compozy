@@ -38,5 +38,3 @@ export function useGithubStarCount(): number | null {
 export function resetGithubStarCount() {
   pending = null;
 }
-
-export const STAR_FORMAT = new Intl.NumberFormat("en-US");

@@ -72,7 +72,7 @@ func panelWaitRows(t *testing.T, c call, id string) []contracts.PanelRow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks := panelOverview(status, operatorAttention(status))
+	blocks := panelOverview(&status, operatorAttention(&status))
 	for i := range blocks {
 		block := &blocks[i]
 		if block.ID == waitingChainID && len(block.Groups) == 1 {
@@ -109,13 +109,13 @@ func testPanelWaitBudget(t *testing.T) {
 		{Name: "qa", State: stateLive, BlockedOn: []string{"api"}, blockedSeq: 18,
 			blockedAt: "2026-12-11T13:30:00Z", blockedText: "@api " + strings.Repeat("日", 100)},
 	}}
-	tree := panel.New(panel.Tabs(panel.Tab(overviewTab, "Overview", panelOverview(r, swarmAttention{})...),
+	tree := panel.New(panel.Tabs(panel.Tab(overviewTab, "Overview", panelOverview(&r, swarmAttention{})...),
 		panel.Tab(progressTab, "Progress", panel.Text(contracts.PanelBlock{Text: "Capture"}))))
 	raw, err := json.Marshal(tree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reduced, err := limitSwarmPanel(tree, len(raw)-1, overviewTab)
+	reduced, err := limitSwarmPanel(tree, len(raw)-1, overviewTab, "en")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func testPanelWaitBudget(t *testing.T) {
 		t.Fatalf("invalid or unbounded excerpt: %q", excerpt)
 	}
 	r.State = stateFinished
-	if rows := waitingChain(r); len(rows) != 0 {
+	if rows := waitingChain(&r); len(rows) != 0 {
 		t.Fatalf("finished swarm still reports current waits: %+v", rows)
 	}
 }

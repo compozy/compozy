@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useTopbarSlot } from "@compozy/ui";
 import { History } from "@compozy/ui/icons";
 import type { BrowserScope, BrowserSessionTarget, BrowserJournalEntry } from "../types";
@@ -17,35 +20,41 @@ export interface BrowserWorkspaceJournalProps extends BrowserScope {
   onOpenSession?: (id: string) => void;
 }
 export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
+  const locale = useLocale();
+
   const start = props.onOpenStart;
   useTopbarSlot({
     glyph: <History />,
-    crumb: "Journal",
-    crumbs: start ? [{ id: "browser", label: "Browser", onSelect: start }] : undefined,
+    crumb: m.browser_journal({}, { locale }),
+    crumbs: start
+      ? [{ id: "browser", label: m.browser_browser({}, { locale }), onSelect: start }]
+      : undefined,
     onBack: start,
   });
   return <JournalController key={JSON.stringify([props.tabId, props.journalKind])} {...props} />;
 }
 
-function actorName(entry: BrowserJournalEntry) {
-  if (entry.actor_kind === "human") return "You";
+function actorName(entry: BrowserJournalEntry, locale: Locale) {
+  if (entry.actor_kind === "human") return m.browser_you({}, { locale });
   const name = entry.actor_label?.trim();
   if (name && name !== entry.session_id && !/^(agent:|sess-|brw_)/.test(name)) return name;
   switch (entry.actor_kind) {
     case "agent":
-      return "Agent";
+      return m.browser_agent({}, { locale });
     case "app":
-      return "App";
+      return m.browser_app({}, { locale });
     case "extension":
-      return "Extension";
+      return m.browser_extension({}, { locale });
     case "system":
-      return "System";
+      return m.browser_system({}, { locale });
     default:
       return "";
   }
 }
 
 function JournalController(props: BrowserWorkspaceJournalProps) {
+  const locale = useLocale();
+
   const { journal, catalog, controls } = useJournalFilters(props, {
     tab_id: props.tabId,
     kind: props.journalKind,
@@ -56,7 +65,10 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
   const names = new Map(props.sessions?.map(s => [s.id, s.title]));
   const sessions = (catalog?.sessions ?? []).map(f => ({
     ...f,
-    label: names.get(f.value) || (f.label !== f.value && f.label) || "Previous session",
+    label:
+      names.get(f.value) ||
+      (f.label !== f.value && f.label) ||
+      m.browser_previous_session({}, { locale }),
   }));
   const sessionNames = new Map(sessions.map(s => [s.value, s.label]));
   const choices = (catalog?.tabs ?? []).map(f => {
@@ -64,10 +76,14 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
     return {
       ...f,
       label: tab
-        ? tabLabel(tab.url, tab.title)
-        : (f.label !== f.value && f.label) || "Previous tab",
+        ? tabLabel(tab.url, tab.title, locale)
+        : (f.label !== f.value && f.label) || m.browser_previous_tab({}, { locale }),
       icon: tab?.favicon_url,
-      detail: tab ? "Open" : tabsKnown ? "Closed" : undefined,
+      detail: tab
+        ? m.browser_open({}, { locale })
+        : tabsKnown
+          ? m.browser_closed_label({}, { locale })
+          : undefined,
     };
   });
   const now = new Date(journal.dataUpdatedAt);
@@ -76,14 +92,16 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
     const sessionId = entry.session_id;
     return {
       entry,
-      day: journalDay(entry.created_at, now),
-      actor: actorName(entry),
+      day: journalDay(entry.created_at, now, locale),
+      actor: actorName(entry, locale),
       sessionId,
       session: sessionId
-        ? names.get(sessionId) || sessionNames.get(sessionId) || "Previous session"
+        ? names.get(sessionId) ||
+          sessionNames.get(sessionId) ||
+          m.browser_previous_session({}, { locale })
         : undefined,
-      title: journalTitle(entry),
-      tab: tabLabel(entry.url, entry.tab_title || tab?.title),
+      title: journalTitle(entry, locale),
+      tab: tabLabel(entry.url, entry.tab_title || tab?.title, locale),
       icon: tab?.favicon_url,
       open: tab ? true : tabsKnown ? false : undefined,
       duration: entry.duration_ms,

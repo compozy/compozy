@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 
 import { cn, StateGlyph, TableCell, TableRow, Time } from "@compozy/ui";
@@ -33,6 +34,8 @@ const META_CELL = "font-mono text-mono-id tabular-nums text-muted-foreground";
  * to the run page, where there is room to say what it means.
  */
 export function LoopRunRow({ row, owner, project, nowMs }: LoopRunRowProps) {
+  const locale = useLocale();
+
   const { run } = row;
   const windowSearch = useWindowBindingSearch();
   const linkSearch = project ? itemBindingSearch(run.workspace_id) : windowSearch;
@@ -91,7 +94,7 @@ export function LoopRunRow({ row, owner, project, nowMs }: LoopRunRowProps) {
         <Time iso={run.created_at} />
       </TableCell>
       <TableCell className={META_CELL} data-testid="loop-run-duration">
-        {formatClockDuration(runElapsedSeconds(run, nowMs))}
+        {formatClockDuration(runElapsedSeconds(run, nowMs), locale)}
       </TableCell>
     </TableRow>
   );

@@ -1,6 +1,8 @@
 // Same-turn work projection. Mixed activity retains chronological order in one
 // disclosure; tool-only activity keeps the existing live/settled presentation.
 
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 
 import {
@@ -67,7 +69,8 @@ export function workRowsFromCluster(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
   atActiveTail: boolean,
-  usedGroupIds: Set<string>
+  usedGroupIds: Set<string>,
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   // A supervised terminal splits the display, but the surrounding calls still
@@ -98,10 +101,10 @@ export function workRowsFromCluster(
       }
       if (thoughts.length) rows.push(reasoningRowFromCluster(thoughts));
     } else if (split) {
-      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live));
+      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live, locale));
       if (split.running.length) rows.push(liveToolRow(tools[0]!, split.running, options));
       if (split.after.length)
-        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live));
+        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live, locale));
     } else {
       const groupId = workGroupId(segment, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
@@ -109,13 +112,21 @@ export function workRowsFromCluster(
       const stopped = tools.filter(tool => tool.status === "interrupted").length;
       const thinking = reasoning.some(part => isStreamingState(part.state));
       const label = [
-        `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
+        (tools.length === 1 ? m.web_chat_tools_one : m.web_chat_tools_many)(
+          { count: tools.length.toLocaleString(locale) },
+          { locale }
+        ),
         ...(reasoning.length
-          ? [`${reasoning.length} ${reasoning.length === 1 ? "thought" : "thoughts"}`]
+          ? [
+              (reasoning.length === 1 ? m.web_chat_thoughts_one : m.web_chat_thoughts_many)(
+                { count: reasoning.length.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
           : []),
-        ...(running ? [`${running} running`] : []),
-        ...(thinking ? ["thinking"] : []),
-        ...(stopped ? [`${stopped} stopped`] : []),
+        ...(running ? [m.web_chat_running_running({ running }, { locale })] : []),
+        ...(thinking ? [m.web_chat_thinking({}, { locale })] : []),
+        ...(stopped ? [m.web_chat_stopped_stopped({ stopped }, { locale })] : []),
       ].join(" · ");
       rows.push(
         settledWorkRow(
@@ -170,7 +181,8 @@ function settledWorkRows(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
   usedGroupIds: Set<string>,
-  active: boolean
+  active: boolean,
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   let chunk: SessionWorkEntry[] = [];
@@ -184,7 +196,7 @@ function settledWorkRows(
     } else {
       const groupId = workGroupId(tools, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
-      rows.push(settledWorkRow(chunk, summarizeToolGroup(tools), groupId, options, active));
+      rows.push(settledWorkRow(chunk, summarizeToolGroup(tools, locale), groupId, options, active));
     }
     chunk = [];
   };

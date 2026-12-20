@@ -1,9 +1,13 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useSettingsHooksPage } from "@/systems/settings/hooks/use-settings-hooks-page";
 import { SettingsPageFrame, SettingsPageState, useSettingsTopbar } from "@/systems/settings";
 
 import { HooksSection } from "./-hooks-section";
 
 export function HooksSettingsPage() {
+  const locale = useLocale();
+
   const page = useSettingsHooksPage();
   useSettingsTopbar();
   if (page.isLoading) return <SettingsPageState slug="hooks" state="loading" />;
@@ -22,7 +26,7 @@ export function HooksSettingsPage() {
                 <span className="font-medium text-muted-foreground">
                   {page.hooksCounts.retired}
                 </span>{" "}
-                retired
+                {m.web_routes_retired_9({}, { locale })}
               </span>
             ),
           },
@@ -35,8 +39,12 @@ export function HooksSettingsPage() {
                 <span className="font-medium text-muted-foreground">
                   {page.hooksCounts.enabled}
                 </span>{" "}
-                of {page.hooksCounts.total} hooks enabled
-                {page.hooksCounts.retired > 0 ? ` · ${page.hooksCounts.retired} retired` : ""}
+                {m.web_routes_of_9({}, { locale })}
+                {page.hooksCounts.total}
+                {m.web_routes_hooks_enabled({}, { locale })}
+                {page.hooksCounts.retired > 0
+                  ? m.web_routes_retired_retired({ retired: page.hooksCounts.retired }, { locale })
+                  : ""}
               </span>
             ),
           },

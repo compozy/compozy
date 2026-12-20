@@ -1,6 +1,15 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
 import type { PanelBlock, PanelRow } from "../types";
 
 export const PREVIOUS_MEMBERS = "Previous members";
+
+export function memberGroupLabel(title: string, locale: Locale) {
+  if (title === PREVIOUS_MEMBERS) return m.panels_previous_members({}, { locale });
+  if (title === "Stuck") return m.panels_stuck({}, { locale });
+  if (title === "Failed and stuck") return m.panels_failed_and_stuck({}, { locale });
+  return title;
+}
 
 export function memberGroupKey(title: string): string {
   return title === "Failed and stuck" || title === "Stuck" ? "Failed" : title;

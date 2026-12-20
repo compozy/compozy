@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -56,6 +58,8 @@ export function useWindowManagerShortcutRecorder(
   section: WindowManagerSettingsSection,
   mutations: WindowManagerBindingMutations
 ): ShortcutRecorderModel {
+  const locale = useLocale();
+
   const store = useStore(shortcutRecorderLogic);
   const activeRecording = useSelector(store, snapshot => snapshot.context.recording);
   const announcement = useSelector(store, snapshot => snapshot.context.announcement);
@@ -77,12 +81,20 @@ export function useWindowManagerShortcutRecorder(
     try {
       await commit(withExpectedRevisionOption({ shortcuts: desired }, expectedRevision));
       store.trigger.conflictDismissed();
-      store.trigger.announced({ announcement: `Shortcut set to ${shortcutLabel(chord)}.` });
+      store.trigger.announced({
+        announcement: m.settings_layout_shortcut_set_to_shortcut_label(
+          { shortcut_label: String(shortcutLabel(chord)) },
+          { locale }
+        ),
+      });
     } catch (cause) {
       if (cause instanceof WindowManagerSettingsError && cause.code === "shortcut_conflict") {
         const owner = cause.owner ?? "";
         store.trigger.conflictSet({
-          announcement: `${shortcutLabel(chord)} is already used by ${titleFor(owner)}.`,
+          announcement: m.settings_layout_shortcut_label_is_already_used_by_title_for(
+            { shortcut_label: String(shortcutLabel(chord)), title_for: String(titleFor(owner)) },
+            { locale }
+          ),
           conflict: withExpectedRevisionOption(
             { commandId, chord, owner, ownerTitle: titleFor(owner), desired },
             expectedRevision
@@ -91,7 +103,10 @@ export function useWindowManagerShortcutRecorder(
         return;
       }
       store.trigger.errorSet({
-        error: cause instanceof Error ? cause.message : "Unable to save the keyboard shortcut.",
+        error:
+          cause instanceof Error
+            ? cause.message
+            : m.settings_layout_unable_to_save_the_keyboard_shortcut({}, { locale }),
       });
     }
   };
@@ -101,14 +116,21 @@ export function useWindowManagerShortcutRecorder(
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      store.trigger.cancelled({ announcement: "Recording cancelled." });
+      store.trigger.cancelled({
+        announcement: m.settings_layout_recording_cancelled({}, { locale }),
+      });
       return;
     }
     const chord = chordFromKeyboardEvent(event);
     if (chord === null) {
       if (!["Meta", "Control", "Alt", "Shift"].includes(event.key)) {
         event.preventDefault();
-        store.trigger.announced({ announcement: "A shortcut needs at least one modifier key." });
+        store.trigger.announced({
+          announcement: m.settings_layout_a_shortcut_needs_at_least_one_modifier_key(
+            {},
+            { locale }
+          ),
+        });
       }
       return;
     }
@@ -145,15 +167,18 @@ export function useWindowManagerShortcutRecorder(
     announcement,
     conflict,
     conflicts: findShortcutConflicts(
-      withoutRetiredShortcuts(overrides),
-      withoutRetiredShortcuts(defaults)
+      withoutRetiredShortcuts(overrides, locale),
+      withoutRetiredShortcuts(defaults, locale),
+      locale
     ).filter(entry => entry.kind === "shadowed"),
     error,
     saving: mutations.saving,
     start: (commandId, mode = "replace") => {
       store.trigger.started({
         announcement:
-          mode === "alternate" ? "Press an alternate shortcut." : "Press the keys you want.",
+          mode === "alternate"
+            ? m.settings_layout_press_an_alternate_shortcut({}, { locale })
+            : m.settings_layout_press_the_keys_you_want({}, { locale }),
         commandId,
         mode,
       });
@@ -171,12 +196,22 @@ export function useWindowManagerShortcutRecorder(
         .then(() => {
           store.trigger.conflictDismissed();
           store.trigger.announced({
-            announcement: `${shortcutLabel(chord)} moved to ${titleFor(commandId)}; ${ownerTitle} is unbound.`,
+            announcement: m.settings_layout_shortcut_label_moved_to_title_for_owner_title(
+              {
+                shortcut_label: String(shortcutLabel(chord)),
+                title_for: String(titleFor(commandId)),
+                owner_title: ownerTitle,
+              },
+              { locale }
+            ),
           });
         })
         .catch((cause: unknown) => {
           store.trigger.errorSet({
-            error: cause instanceof Error ? cause.message : "Unable to move the shortcut.",
+            error:
+              cause instanceof Error
+                ? cause.message
+                : m.settings_layout_unable_to_move_the_shortcut({}, { locale }),
           });
         });
     },
@@ -189,10 +224,17 @@ export function useWindowManagerShortcutRecorder(
           section.revision
         )
       )
-        .then(() => store.trigger.announced({ announcement: "Shortcut restored to its default." }))
+        .then(() =>
+          store.trigger.announced({
+            announcement: m.settings_layout_shortcut_restored_to_its_default({}, { locale }),
+          })
+        )
         .catch((cause: unknown) => {
           store.trigger.errorSet({
-            error: cause instanceof Error ? cause.message : "Unable to restore the shortcut.",
+            error:
+              cause instanceof Error
+                ? cause.message
+                : m.settings_layout_unable_to_restore_the_shortcut({}, { locale }),
           });
         });
     },
@@ -200,11 +242,16 @@ export function useWindowManagerShortcutRecorder(
       store.trigger.errorCleared();
       void commit(withExpectedRevisionOption({ shortcuts: {} }, section.revision))
         .then(() =>
-          store.trigger.announced({ announcement: "Every shortcut restored to its default." })
+          store.trigger.announced({
+            announcement: m.settings_layout_every_shortcut_restored_to_its_default({}, { locale }),
+          })
         )
         .catch((cause: unknown) => {
           store.trigger.errorSet({
-            error: cause instanceof Error ? cause.message : "Unable to restore the shortcuts.",
+            error:
+              cause instanceof Error
+                ? cause.message
+                : m.settings_layout_unable_to_restore_the_shortcuts({}, { locale }),
           });
         });
     },

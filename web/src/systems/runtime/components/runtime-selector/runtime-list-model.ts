@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import { runtimeModelKey } from "./model-key";
 import type { RuntimeModelOption, RuntimeProviderOption, RuntimeSelectorValue } from "./types";
 
@@ -43,6 +45,7 @@ export interface RuntimeListModel {
 }
 
 interface BuildRuntimeListModelArgs {
+  locale?: Locale;
   exactEntry: boolean;
   query: string;
   railFilter: RailFilter;
@@ -56,11 +59,19 @@ interface BuildRuntimeListModelArgs {
   isFavoriteModel: (model: RuntimeModelOption) => boolean;
 }
 
-const HARNESS_BADGES: Record<string, string> = { acp: "cli", pi_acp: "api key" };
+const HARNESS_BADGES = (locale: Locale): Record<string, string> => ({
+  acp: "cli",
+  get pi_acp() {
+    return m.web_core_api_key({}, { locale });
+  },
+});
 
-function providerBadge(harness: string | undefined): string | undefined {
+function providerBadge(
+  harness: string | undefined,
+  locale: Locale = getLocale()
+): string | undefined {
   const key = (harness ?? "").trim().toLowerCase();
-  return HARNESS_BADGES[key];
+  return HARNESS_BADGES(locale)[key];
 }
 
 function providerIconKind(provider: RuntimeProviderOption | undefined, providerId: string): string {
@@ -69,16 +80,18 @@ function providerIconKind(provider: RuntimeProviderOption | undefined, providerI
 
 function groupAvailability(
   provider: RuntimeProviderOption | undefined,
-  models: RuntimeModelOption[]
+  models: RuntimeModelOption[],
+  locale: Locale = getLocale()
 ): GroupAvailability {
-  if (provider?.needs_auth) return { tone: "destructive", label: "Sign in" };
+  if (provider?.needs_auth)
+    return { tone: "destructive", label: m.web_core_sign_in({}, { locale }) };
   if (models.some(model => model.availability === "stale")) {
-    return { tone: "warning", label: "Stale" };
+    return { tone: "warning", label: m.web_core_stale({}, { locale }) };
   }
   if (models.length > 0 && models.every(model => model.availability === "unavailable")) {
-    return { tone: "destructive", label: "Unavailable" };
+    return { tone: "destructive", label: m.web_core_unavailable({}, { locale }) };
   }
-  return { tone: "success", label: "Live" };
+  return { tone: "success", label: m.web_core_live({}, { locale }) };
 }
 
 function matchesQuery(model: RuntimeModelOption, providerName: string, tokens: string[]): boolean {
@@ -121,6 +134,7 @@ function rankModels(
 }
 
 export function buildRuntimeListModel({
+  locale,
   exactEntry,
   query,
   railFilter,
@@ -165,7 +179,7 @@ export function buildRuntimeListModel({
     const favoriteModels = models.filter(isFavoriteModel);
     if (railFilter === "fav") {
       pinned = favoriteModels.map(model => toRow(model, "pinned"));
-      pinnedHeading = "Favorites";
+      pinnedHeading = m.web_core_favorites({}, { locale });
     } else {
       const recentModels = recentKeys
         .map(key => modelByKey.get(key))
@@ -179,7 +193,7 @@ export function buildRuntimeListModel({
         merged.push(model);
       }
       pinned = merged.map(model => toRow(model, "pinned"));
-      pinnedHeading = "Recent & favorites";
+      pinnedHeading = m.web_core_recent_favorites({}, { locale });
     }
   }
 
@@ -203,8 +217,8 @@ export function buildRuntimeListModel({
         key: providerId,
         name: provider?.name ?? providerId,
         iconKind: providerIconKind(provider, providerId),
-        harnessBadge: providerBadge(provider?.harness),
-        availability: groupAvailability(provider, bucket),
+        harnessBadge: providerBadge(provider?.harness, locale),
+        availability: groupAvailability(provider, bucket, locale),
         models: rankModels(bucket, isFavoriteModel).map(model => toRow(model, "group")),
       });
     }
@@ -222,10 +236,10 @@ export function buildRuntimeListModel({
     (exactEntry || !knownForActiveProvider);
   const customCommit = canCommitCustom ? customId : "";
   const customLabel = customCommit
-    ? `Use "${customCommit}"`
+    ? m.web_core_use_custom_commit({ custom_commit: customCommit }, { locale })
     : exactEntry
-      ? "Use model ID"
-      : "Use an exact custom model ID…";
+      ? m.web_core_use_model_id({}, { locale })
+      : m.web_core_use_an_exact_custom_model_id({}, { locale });
   const showCustom =
     effectiveRail !== "fav" && (activeCustomProvider.length > 0 || allowCustomProvider);
 

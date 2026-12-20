@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 // The session row metadata and accessible description.
 
 import { formatAbsoluteTime } from "@compozy/ui";
@@ -8,7 +10,7 @@ import { maskedAttentionNote } from "./session-pending-interactions";
 import { sessionAttentionReason, type SessionAttentionReason } from "./session-attention-reason";
 import type { SessionPayload } from "../types";
 import { sessionMovedTargetName } from "./session-move-state";
-import { SUBAGENT_OF_DELETED_SESSION } from "./session-subagent-summary";
+import { getSubagentOfDeletedSession } from "./session-subagent-summary";
 
 export interface RowMeta {
   /** The meta line has something of its own to show. */
@@ -28,41 +30,53 @@ export interface RowMeta {
   spoken: string;
 }
 
-export function rowMeta({
-  session,
-  agentLabel,
-  runtime,
-  signal,
-  orphanedSubagent,
-  archiveShelf = false,
-}: {
-  /** What the row calls the agent; `agent_name` stays its id. */
-  agentLabel?: string;
-  session: SessionPayload;
-  runtime: { label: string; next?: { label: string } } | null;
-  signal: ReturnType<typeof sessionBadgeSignal>;
-  orphanedSubagent: boolean;
-  /** In the Archived list only a row that is not archived carries a note about it. */
-  archiveShelf?: boolean;
-}): RowMeta {
+export function rowMeta(
+  {
+    session,
+    agentLabel,
+    runtime,
+    signal,
+    orphanedSubagent,
+    archiveShelf = false,
+  }: {
+    /** What the row calls the agent; `agent_name` stays its id. */
+    agentLabel?: string;
+    session: SessionPayload;
+    runtime: { label: string; next?: { label: string } } | null;
+    signal: ReturnType<typeof sessionBadgeSignal>;
+    orphanedSubagent: boolean;
+    /** In the Archived list only a row that is not archived carries a note about it. */
+    archiveShelf?: boolean;
+  },
+  locale: Locale = getLocale()
+): RowMeta {
   const attention: string[] = [];
   // The mark carries the state; the word speaks up whenever the glyph is shared.
   if (signal.speaks) attention.push(signal.displayLabel);
-  const reason = sessionAttentionReason(session, signal.label);
+  const reason = sessionAttentionReason(session, signal.label, locale);
   if (reason !== null) attention.push(reason.summary);
-  const masked = maskedAttentionNote(session, signal.label);
+  const masked = maskedAttentionNote(session, signal.label, locale);
   if (masked !== null) attention.push(masked);
   const notes: string[] = [];
-  if (orphanedSubagent) notes.push(SUBAGENT_OF_DELETED_SESSION);
+  if (orphanedSubagent) notes.push(getSubagentOfDeletedSession({}, { locale }));
   // A moved copy reads where it went, like the status line (session-machine-handoff S8).
   const movedTo = sessionMovedTargetName(session.computer_move);
-  if (movedTo !== null) notes.push(`Moved to ${movedTo}`);
+  if (movedTo !== null)
+    notes.push(m.session_status_moved_to_moved_to({ moved_to: movedTo }, { locale }));
   else if (archiveShelf) {
-    if (session.archived_at === null) notes.push("Not archived");
-  } else if (session.archived_at !== null) notes.push("Archived");
-  const later = sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime);
+    if (session.archived_at === null) notes.push(m.session_status_not_archived({}, { locale }));
+  } else if (session.archived_at !== null) notes.push(m.session_status_archived({}, { locale }));
+  const later = sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime, locale);
   const spoken = [
-    runtime?.next ? `${runtime.label}, next message: ${runtime.next.label}` : runtime?.label,
+    runtime?.next
+      ? m.session_status_label_next_message_label1(
+          {
+            label: runtime.label,
+            label1: runtime.next.label,
+          },
+          { locale }
+        )
+      : runtime?.label,
     [agentLabel ?? session.agent_name, ...attention, ...notes].join(" · "),
     later ? `· ${later}` : null,
   ]

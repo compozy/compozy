@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 
@@ -76,6 +77,8 @@ export function useSessionsBoardLabelColumns({
   offline,
   canOperate,
 }: UseSessionsBoardLabelColumnsInput) {
+  const locale = useLocale();
+
   const groupRef = labelView.columnGroup;
   const queryClient = useQueryClient();
   const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(groupRef));
@@ -173,15 +176,18 @@ export function useSessionsBoardLabelColumns({
       );
     },
   });
-  const facet = resolveBoardLabelFacet({
-    groupRef,
-    facets: labelSources.facets,
-    together,
-    bandComputerId,
-    sourceCatalog,
-    activeSources,
-    sk,
-  });
+  const facet = resolveBoardLabelFacet(
+    {
+      groupRef,
+      facets: labelSources.facets,
+      together,
+      bandComputerId,
+      sourceCatalog,
+      activeSources,
+      sk,
+    },
+    locale
+  );
 
   const headSpecs = buildBoardLabelHeadSpecs({
     activeSources,
@@ -207,18 +213,22 @@ export function useSessionsBoardLabelColumns({
   const headEval = evaluateBoardLabelHeadQueries(
     headSpecs,
     headQueries,
-    (cid, pid, filters) => gateStore?.evaluateHeadRead(filters, cid, pid) ?? "ok"
+    (cid, pid, filters) => gateStore?.evaluateHeadRead(filters, cid, pid) ?? "ok",
+    locale
   );
   useAcceptValidatedLabeledHeads(gateStore, headEval.acceptedHeads);
   const { headStatusBySource } = headEval;
   const columns =
     groupRef && facet
-      ? buildBoardLabelColumns({
-          facet,
-          groupRef,
-          sourceBuckets: headEval.sourceBuckets,
-          missingAxisTotals: headEval.missingAxisTotals,
-        })
+      ? buildBoardLabelColumns(
+          {
+            facet,
+            groupRef,
+            sourceBuckets: headEval.sourceBuckets,
+            missingAxisTotals: headEval.missingAxisTotals,
+          },
+          locale
+        )
       : [];
   const ownerAccessContext = {
     scope,
@@ -421,22 +431,25 @@ export function useSessionsBoardLabelColumns({
     column: SessionBoardLabelColumnIdentity,
     sourceColumn?: SessionBoardLabelColumnIdentity
   ) =>
-    planBoardLabelDropForCard({
-      card,
-      column,
-      sourceColumn:
-        sourceColumn ??
-        (ui.draggingCard?.id === card.id && ui.draggingSourceColumnKey
-          ? columns.find(col => col.key === ui.draggingSourceColumnKey)
-          : undefined),
-      normalizedComputer,
-      bandComputerId,
-      facet,
-      activeSources,
-      labelSources,
-      offline,
-      canOperate,
-    });
+    planBoardLabelDropForCard(
+      {
+        card,
+        column,
+        sourceColumn:
+          sourceColumn ??
+          (ui.draggingCard?.id === card.id && ui.draggingSourceColumnKey
+            ? columns.find(col => col.key === ui.draggingSourceColumnKey)
+            : undefined),
+        normalizedComputer,
+        bandComputerId,
+        facet,
+        activeSources,
+        labelSources,
+        offline,
+        canOperate,
+      },
+      locale
+    );
 
   return {
     groupRef,

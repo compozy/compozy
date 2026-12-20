@@ -1,6 +1,11 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/composer_files";
 import type { SessionPromptAttachment } from "../types";
 
-export const ATTACHMENT_ALLOWED_REASON = "PNG, JPEG, WebP, PDF, Markdown, or text";
+/** The English rejection reason stored on an attachment; the tile matches it to show "rejected". */
+export function attachmentAllowedReason(): string {
+  return m.composer_files_allowed_types({}, { locale: "en" });
+}
 
 export const SESSION_ATTACHMENT_PART_NAME = "compozy-attachment";
 export const SESSION_ATTACHMENT_DATA_TYPE = `data-${SESSION_ATTACHMENT_PART_NAME}`;
@@ -97,7 +102,11 @@ export async function sniffAttachmentFile(file: File): Promise<AttachmentSniffRe
   return { ok: false, reason: "unsupported" };
 }
 
-export function attachmentExtensionMark(name: string, mimeType?: string): string {
+export function attachmentExtensionMark(
+  name: string,
+  mimeType?: string,
+  locale: Locale = getLocale()
+): string {
   if (mimeType === "application/pdf") return "PDF";
   if (mimeType === "text/markdown") return "MD";
   if (mimeType === "text/plain") return "TXT";
@@ -105,7 +114,7 @@ export function attachmentExtensionMark(name: string, mimeType?: string): string
   if (ext === "pdf") return "PDF";
   if (ext === "md" || ext === "markdown" || ext === "mdown") return "MD";
   if (ext === "txt") return "TXT";
-  if (ext.length === 0) return "FILE";
+  if (ext.length === 0) return m.composer_files_file({}, { locale });
   return ext.slice(0, 4).toUpperCase();
 }
 
@@ -113,16 +122,21 @@ export function isImageAttachmentMime(mimeType: string | undefined): boolean {
   return mimeType === "image/png" || mimeType === "image/jpeg" || mimeType === "image/webp";
 }
 
-export function formatAttachmentSize(bytes: number): string {
+const sizeFormatters = {
+  en: new Intl.NumberFormat("en", { useGrouping: false }),
+  "pt-BR": new Intl.NumberFormat("pt-BR", { useGrouping: false }),
+};
+
+export function formatAttachmentSize(bytes: number, locale = getLocale()): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
   if (kb < 1024) {
     const rounded = kb >= 100 ? Math.round(kb) : Math.round(kb * 10) / 10;
-    return `${rounded} KB`;
+    return `${sizeFormatters[locale].format(rounded)} KB`;
   }
   const mb = kb / 1024;
   const rounded = mb >= 100 ? Math.round(mb) : Math.round(mb * 10) / 10;
-  return `${rounded} MB`;
+  return `${sizeFormatters[locale].format(rounded)} MB`;
 }
 
 export function isSessionAttachmentRef(value: unknown): value is SessionAttachmentRef {

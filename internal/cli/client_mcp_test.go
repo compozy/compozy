@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/runtimemcp"
+	"github.com/compozy/compozy/internal/session"
 )
 
 func TestUnixSocketClientMCPAuthRoutesCarryExactWorkspaceIdentity(t *testing.T) {
@@ -476,6 +479,34 @@ func TestMCPImportCommand(t *testing.T) {
 }
 
 // Invariant: session inventory supports machine formats and stable user-facing state labels; owner: CLI commands.
+func TestSessionMCPLanguage(t *testing.T) {
+	t.Run("Should localize MCP status and preserve external diagnostics and tool counts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionMCPBundle(contract.SessionMCPResponse{
+			SessionID: "sess-one", Runtime: "codex", Usable: 1,
+			CompozyServers: []session.MCPServerRow{
+				{Name: "running", State: "ready", CallableCount: 1},
+				{Name: "Docs", State: "needs_sign_in", Reason: "Sign in to Docs in CompozyOS"},
+				{Name: "Help", State: "failed", FailureClass: "transport", Reason: "No callable tools available"},
+			},
+		})
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"1 disponível", "running", "1 ferramenta", "Entre em Docs no CompozyOS", "No callable tools available"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("session MCP = %q, want %q", text, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "needs_sign_in") ||
+			!strings.Contains(toon, "Sign in to Docs in CompozyOS") {
+			t.Fatalf("session MCP TOON = %q, %v", toon, err)
+		}
+	})
+}
+
 func TestSessionMCPCommand(t *testing.T) {
 	t.Parallel()
 	t.Run("Should post a scoped check with the explicit owner", func(t *testing.T) {
@@ -689,4 +720,134 @@ func TestMCPEnablementCommand(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMCPListLanguage(t *testing.T) {
+	t.Run("Should pluralize inventory counts while preserving runtime data and machine scopes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		inventory := contract.MCPListResponse{
+			CompozyServers: []contract.SettingsMCPServerItemPayload{{
+				Name: "active", Scope: contract.SettingsScopeUser, Transport: "stdio", Disabled: true,
+			}},
+			Runtimes: []runtimemcp.Snapshot{{
+				Runtime: "claude", DisplayName: "Claude Code",
+				Notes: []string{"claude.ai connectors appear inside sessions"},
+				Servers: []runtimemcp.Server{
+					{Name: "failed", Scope: "project", EnabledInRuntime: true, Approval: "pending"},
+					{Name: "running", Scope: "managed", SourceLabel: "/user/active"},
+				},
+			}},
+		}
+		bundle := mcpListBundle(inventory)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"COMPOZYOS · 1 servidor\n", "CLAUDE CODE · 2 servidores", "usuário", "Aguardando aprovação",
+			"failed", "projeto", "Desativado em Claude Code", "/user/active", "os conectores do claude.ai",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("inventory = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "project") || !strings.Contains(toon, "pending") {
+			t.Fatalf("inventory TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve file paths with separators and unknown read errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		got := renderMCPInventory(contract.MCPListResponse{Runtimes: []runtimemcp.Snapshot{
+			{DisplayName: "A", ReadError: "Couldn't read /home/user: active: invalid MCP configuration shape"},
+			{DisplayName: "B", ReadError: "Couldn't read /home/user: failed"},
+		}})
+		if !strings.Contains(got, "Não foi possível ler /home/user: active: estrutura de configuração MCP inválida") ||
+			!strings.Contains(got, "Couldn't read /home/user: failed") {
+			t.Fatalf("read errors = %q", got)
+		}
+	})
+}
+
+func TestMCPImportLanguage(t *testing.T) {
+	t.Run("Should keep OAuth commands, source paths and unknown warnings literal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := &contract.RuntimeMCPImportResponse{
+			MCPServer: contract.SettingsMCPServerItemPayload{
+				Name: "active", AuthStatus: &contract.SettingsMCPAuthStatusPayload{Status: "needs_login"},
+			},
+			Source:   runtimemcp.Server{SourceLabel: "/profile/user"},
+			Notes:    []string{"Claude Code still loads its own copy"},
+			Warnings: []string{"MCP server saved but consent status could not be loaded", "running"},
+		}
+		got := runtimeMCPImportOutput("claude", "workspace", result)
+		for _, want := range []string{
+			"active foi copiado de Claude Code (/profile/user) para o CompozyOS (Projeto).",
+			"compozy mcp auth login active", "Claude Code ainda carrega a própria cópia",
+			"Usar os servidores MCP de Claude Code", "estado do consentimento", "\nrunning\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("copy = %q, want %q", got, want)
+			}
+		}
+	})
+	t.Run("Should localize name conflicts, preserve the exit code and unwrap the API error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
+				const body = `{"code":"mcp_import_name_taken",` +
+					`"error":"A CompozyOS server named active already exists in Personal"}`
+				return newHTTPResponse(http.StatusConflict, body), nil
+			})},
+		}
+		_, err := client.ImportRuntimeMCPServer(t.Context(), "claude", "running", contract.RuntimeMCPImportRequest{
+			Scope: contract.SettingsScopeUser, Name: "active",
+		})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "chamado active em Pessoal. Use --name") ||
+			!strings.Contains(got, "(mcp_import_name_taken)") || cliExitCodeForError(err) != 1 {
+			t.Fatalf("conflict = %q, machine = %v", got, err)
+		}
+		if api, found := errors.AsType[*daemonAPIError](err); !found ||
+			api.payload.Error != "A CompozyOS server named active already exists in Personal" {
+			t.Fatalf("API error = %v", err)
+		}
+	})
+}
+
+func TestMCPServerStateLanguage(t *testing.T) {
+	t.Run("Should localize runtime checks and switches while preserving the payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Path {
+				case "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, "[]"), nil
+				case "/api/settings/mcp-servers/active/check":
+					const body = `{"name":"active","runtime_status":{"state":"auth_expired"}}`
+					return newHTTPResponse(http.StatusOK, body), nil
+				case "/api/settings/mcp-servers/active/enabled":
+					return newHTTPResponse(http.StatusOK, `{"server":{"name":"active"}}`), nil
+				default:
+					return nil, fmt.Errorf("unexpected route %s", req.URL.Path)
+				}
+			})},
+		}
+		for _, tc := range []struct{ verb, format, want string }{
+			{"check", "human", "active: autenticação expirada"},
+			{"check", "json", "auth_expired"},
+			{"enable", "human", "active: ativado"},
+			{"disable", "human", "active: desativado"},
+		} {
+			got, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client),
+				"mcp", tc.verb, "active", "--owner", "extension:docs", "-o", tc.format)
+			if err != nil || !strings.Contains(got, tc.want) {
+				t.Fatalf("mcp %s %s = %q, %v", tc.verb, tc.format, got, err)
+			}
+		}
+	})
 }

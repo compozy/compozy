@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Anchor, CirclePlay, CircleStop, Puzzle, type LucideIcon } from "@compozy/ui/icons";
 
 import { Field, FieldDescription, FieldLabel, Input, RadioCard } from "@compozy/ui";
@@ -16,15 +18,17 @@ const MONO = "font-mono text-form-label";
 
 /** Event settings: the four events CompozyOS emits, plus the hook or extension name. */
 export function EventStart({ form }: { form: AutomationFormModel }) {
+  const locale = useLocale();
+
   const { selection } = form;
   return (
     <div className="flex flex-col gap-3">
       <div
-        aria-label="What happens"
+        aria-label={m.automation_what_happens({}, { locale })}
         className="grid grid-cols-1 gap-2 @lg/automation:grid-cols-2"
         role="radiogroup"
       >
-        {EDITOR_EVENT_CARDS.map(card => (
+        {EDITOR_EVENT_CARDS(locale).map(card => (
           <RadioCard
             data-testid={`automation-event-${card.id}`}
             description={card.description}
@@ -39,7 +43,9 @@ export function EventStart({ form }: { form: AutomationFormModel }) {
       </div>
       {selection.family === "hook" ? (
         <Field>
-          <FieldLabel htmlFor="automation-hook-name">Hook name</FieldLabel>
+          <FieldLabel htmlFor="automation-hook-name">
+            {m.automation_hook_name({}, { locale })}
+          </FieldLabel>
           <Input
             className={MONO}
             data-testid="automation-hook-name"
@@ -49,15 +55,18 @@ export function EventStart({ form }: { form: AutomationFormModel }) {
             value={selection.hookName}
           />
           <FieldDescription>
-            Runs when <code className="font-mono text-mono-id">hook.&lt;name&gt;.completed</code>{" "}
-            fires.
+            {m.automation_runs_when({}, { locale })}{" "}
+            <code className="font-mono text-mono-id">hook.&lt;name&gt;.completed</code>{" "}
+            {m.automation_fires_2({}, { locale })}
           </FieldDescription>
         </Field>
       ) : null}
       {selection.family === "ext" ? (
         <div className="grid grid-cols-1 gap-3 @md/automation:grid-cols-2">
           <Field>
-            <FieldLabel htmlFor="automation-ext-name">Extension</FieldLabel>
+            <FieldLabel htmlFor="automation-ext-name">
+              {m.automation_extension({}, { locale })}
+            </FieldLabel>
             <Input
               className={MONO}
               data-testid="automation-ext-name"
@@ -68,7 +77,9 @@ export function EventStart({ form }: { form: AutomationFormModel }) {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="automation-ext-event">Event</FieldLabel>
+            <FieldLabel htmlFor="automation-ext-event">
+              {m.automation_event_2({}, { locale })}
+            </FieldLabel>
             <Input
               className={MONO}
               data-testid="automation-ext-event"

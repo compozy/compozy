@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 /**
  * HEARTBEAT.md's authority-bearing keys as the Heartbeat page edits them: the write tools a
  * check-in may call (`check_ins.allow_writes`) and the declared `actions`. Caps stay raw-only and
@@ -121,8 +123,11 @@ export function isCheckInWritableTool(tool: { check_in_writable: boolean }) {
 }
 
 /** An action needs a title and instructions before the file can take it. */
-export function checkInActionsProblem(actions: readonly CheckInAction[]) {
+export function checkInActionsProblem(
+  actions: readonly CheckInAction[],
+  locale: Locale = getLocale()
+) {
   return actions.some(action => !action.title.trim() || !action.instructions.trim())
-    ? "Give every action a title and instructions"
+    ? m.agent_editors_give_every_action_a_title_and_instructions({}, { locale })
     : undefined;
 }

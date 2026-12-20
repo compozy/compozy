@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ComposerPrimitive,
   type Unstable_TriggerItem,
@@ -41,8 +43,6 @@ import {
   type SessionMentionTrigger,
 } from "./session-mention-model";
 
-const TRUNCATED_FOOTER = "Showing results from the first 25,000 files";
-
 function MatchedText({ text, query }: { text: string; query: string }) {
   return (
     <>
@@ -68,10 +68,12 @@ interface MentionRowProps {
 }
 
 function SessionMentionRow({ item, flatIndex, query, highlightable }: MentionRowProps) {
+  const locale = useLocale();
+
   const titled = item.metadata?.titled === true;
   const updatedAt = typeof item.metadata?.updatedAt === "string" ? item.metadata.updatedAt : "";
   const agent = item.description ?? "";
-  const updated = updatedAt ? formatRelativeTime(updatedAt) : "";
+  const updated = updatedAt ? formatRelativeTime(updatedAt, undefined, locale) : "";
   return (
     <TriggerMenuRow
       item={item}
@@ -180,6 +182,7 @@ function MentionMenuGroupView({
   query: string;
   highlightable: boolean;
 }) {
+  const locale = useLocale();
   return (
     <div role="group" aria-label={group.label} data-testid={`composer-mention-group-${group.id}`}>
       <TriggerMenuGroupHeader label={group.label} />
@@ -203,7 +206,11 @@ function MentionMenuGroupView({
           {group.message}
         </TriggerMenuMessage>
       )}
-      {group.truncated ? <TriggerMenuFooter>{TRUNCATED_FOOTER}</TriggerMenuFooter> : null}
+      {group.truncated ? (
+        <TriggerMenuFooter>
+          {m.web_chat_showing_results_from_the_first_25_000_files({}, { locale })}
+        </TriggerMenuFooter>
+      ) : null}
     </div>
   );
 }
@@ -236,13 +243,15 @@ function MentionMenuBody({
   query: string;
   visible: boolean;
 }) {
+  const locale = useLocale();
+
   const { open } = useTriggerPopoverScopeContext();
   if (open) return <MentionMenuGroups model={model} query={query} />;
   if (!visible) return null;
   return (
     <div
       role="status"
-      aria-label="Mentions"
+      aria-label={m.web_chat_mentions({}, { locale })}
       data-testid="composer-mention-menu"
       data-state="empty"
       className={TRIGGER_MENU_POPOVER_CLASS}
@@ -303,12 +312,14 @@ export function SessionComposerMentionMenu({
   /** This workspace's recent file/folder mentions, shown first for a bare `@`. */
   recents: readonly SessionMentionRecent[];
 }) {
+  const locale = useLocale();
+
   const active = trigger !== null && workspaceId !== "";
   const query = trigger?.query ?? "";
   const files = useSessionFileSearch({ workspaceId, sessionId, query, enabled: active });
   const sessions = useSessionMentionSessions({ workspaceId, sessionId, query, enabled: active });
   const agents = useSessionMentionAgents({ workspaceId, query, enabled: active });
-  const model = buildMentionMenuModel({ query, files, sessions, agents, recents });
+  const model = buildMentionMenuModel({ query, files, sessions, agents, recents }, locale);
   // Only rows open the listbox: an open listbox with no row would swallow
   // Enter during the first load (US-004.AC-3, VC-04). Stale rows keep it open
   // with nothing highlightable, so Enter waits for the current query's rows
@@ -332,7 +343,7 @@ export function SessionComposerMentionMenu({
       char={MENTION_TRIGGER_CHARACTER}
       adapter={adapter}
       isLoading={model.loading}
-      aria-label="Mentions"
+      aria-label={m.web_chat_mentions({}, { locale })}
       aria-busy={model.stale || undefined}
       data-testid="composer-mention-menu"
       className={TRIGGER_MENU_POPOVER_CLASS}

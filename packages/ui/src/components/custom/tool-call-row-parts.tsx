@@ -1,11 +1,14 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
 import { ChevronRight, WrenchIcon } from "../../icons";
 import { cn } from "../../lib/utils";
 import type { ToolCallIconComponent, ToolCallRowProps, ToolCallStatus } from "./tool-call-row";
+import { TOOL_CALL_LABEL } from "./tool-call-label";
 import { ToolCallStatusIcon } from "./tool-call-status-icon";
 
 function isIconComponent(value: unknown): value is ToolCallIconComponent {
@@ -237,10 +240,19 @@ export function ToolCallRowHeader({
   onToggle: () => void;
   children: React.ReactNode;
 }) {
+  const locale = useLocale();
   const statDescriptionId = React.useId();
   const triggerDescriptionId = React.useId();
   const statLabelledBy = statLabel ? ` ${statDescriptionId}` : "";
-  const action = `Toggle tool call (${status})`;
+  const action = m.ui_controls_toggle_tool_call(
+    {
+      status:
+        locale === "en"
+          ? status
+          : TOOL_CALL_LABEL[status]({}, { locale }).toLocaleLowerCase(locale),
+    },
+    { locale }
+  );
   const label =
     plainName === undefined ? undefined : [plainName, statLabel, action].filter(Boolean).join(" ");
   return (

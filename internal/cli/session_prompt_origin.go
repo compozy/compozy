@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -43,14 +42,14 @@ type sessionPromptStreamAsClient interface {
 }
 
 var (
-	errPromptReplyRequiresSession = errors.New(
+	errPromptReplyRequiresSession = cliErrorf(
 		"cli: --in-reply-to requires a calling agent session (--from-session auto or --from-session <id>)",
 	)
-	errPromptSupersedeRequiresSession = errors.New(
+	errPromptSupersedeRequiresSession = cliErrorf(
 		"cli: --supersede requires a calling agent session (--from-session auto or --from-session <id>)",
 	)
-	errFromSessionAutoOutsideSession = errors.New(
-		"cli: --from-session auto requires a managed session (" + agentidentity.EnvSessionID + " is not set)",
+	errFromSessionAutoOutsideSession = cliErrorf(
+		"cli: --from-session auto requires a managed session (%s is not set)", agentidentity.EnvSessionID,
 	)
 )
 
@@ -92,7 +91,11 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 	switch fromSession {
 	case "":
 		if env.SessionID != "" {
-			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), fromSessionHint+"\n", env.SessionID); err != nil {
+			if _, err := fmt.Fprintf(
+				cmd.ErrOrStderr(),
+				commandLabel(cmd, fromSessionHint)+"\n",
+				env.SessionID,
+			); err != nil {
 				return agentidentity.Credentials{}, err
 			}
 		}
@@ -109,11 +112,11 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 	}
 	lookup, ok := client.(agentSessionClient)
 	if !ok {
-		return agentidentity.Credentials{}, errors.New("cli: --from-session requires a daemon session lookup")
+		return agentidentity.Credentials{}, cliErrorf("cli: --from-session requires a daemon session lookup")
 	}
 	record, err := lookup.GetSessionForRouting(cmd.Context(), fromSession)
 	if err != nil {
-		return agentidentity.Credentials{}, fmt.Errorf("cli: resolve --from-session %q: %w", fromSession, err)
+		return agentidentity.Credentials{}, wrapCLIError("cli: resolve --from-session %q", err, fromSession)
 	}
 	return agentidentity.Credentials{SessionID: fromSession, AgentName: strings.TrimSpace(record.AgentName)}, nil
 }
@@ -130,13 +133,13 @@ func (flags *sessionPromptCommandFlags) requireNoReply() error {
 
 func (flags *sessionPromptCommandFlags) validateOriginFlags(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("from-session") && strings.TrimSpace(flags.fromSession) == "" {
-		return errors.New("cli: --from-session must not be blank")
+		return cliErrorf("cli: --from-session must not be blank")
 	}
 	if cmd.Flags().Changed("in-reply-to") && strings.TrimSpace(flags.inReplyTo) == "" {
-		return errors.New("cli: --in-reply-to must not be blank")
+		return cliErrorf("cli: --in-reply-to must not be blank")
 	}
 	if flags.steer && (cmd.Flags().Changed("from-session") || cmd.Flags().Changed("in-reply-to") || flags.supersede) {
-		return errors.New("cli: --from-session, --in-reply-to, and --supersede apply only to submitted prompts")
+		return cliErrorf("cli: --from-session, --in-reply-to, and --supersede apply only to submitted prompts")
 	}
 	return nil
 }

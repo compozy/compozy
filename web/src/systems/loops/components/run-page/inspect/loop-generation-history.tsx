@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { Button, cn, Empty, Pill, Time } from "@compozy/ui";
@@ -25,12 +28,14 @@ interface LoopGenerationHistoryProps extends Omit<ComponentProps<"ul">, "childre
  * a completion it never reached would be the single most misleading thing this
  * view could do.
  */
-const PROGRESS_LABELS: Record<LoopGenerationProgressState, string | null> = {
+const progressLabelsForLocale = (
+  locale = getLocale()
+): Record<LoopGenerationProgressState, string | null> => ({
   settled: null,
-  "in-progress": "still running",
-  partial: "partly settled",
-  interrupted: "interrupted before it finished",
-};
+  "in-progress": m.loops_still_running({}, { locale }),
+  partial: m.loops_partly_settled({}, { locale }),
+  interrupted: m.loops_interrupted_before_it_finished({}, { locale }),
+});
 
 export function LoopGenerationHistory({
   rows,
@@ -39,12 +44,14 @@ export function LoopGenerationHistory({
   className,
   ...props
 }: LoopGenerationHistoryProps) {
+  const locale = useLocale();
+
   if (rows.length === 0) {
     return (
       <Empty
         data-testid="loop-generation-history-empty"
-        description="This run has not completed a round yet, so there is no history to compare."
-        title="No rounds yet"
+        description={m.loops_this_run_has_not_completed_a_round_yet({}, { locale })}
+        title={m.loops_no_rounds_yet({}, { locale })}
       />
     );
   }
@@ -55,7 +62,7 @@ export function LoopGenerationHistory({
       {...props}
     >
       {rows.map(row => {
-        const progressLabel = PROGRESS_LABELS[row.progressState];
+        const progressLabel = progressLabelsForLocale(locale)[row.progressState];
         return (
           <li
             className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3"
@@ -65,9 +72,11 @@ export function LoopGenerationHistory({
             id={`loop-generation-${row.generation}`}
             key={row.generation}
           >
-            <span className="font-mono text-mono-id text-subtle">Round {row.generation}</span>
+            <span className="font-mono text-mono-id text-subtle">
+              {m.loops_round({}, { locale })} {row.generation}
+            </span>
             <Pill tone={row.tone}>{row.outcomeLabel}</Pill>
-            {row.isBest ? <Pill tone="success">Best</Pill> : null}
+            {row.isBest ? <Pill tone="success">{m.loops_best({}, { locale })}</Pill> : null}
             {progressLabel ? (
               <span
                 className="text-form-hint text-muted-foreground"
@@ -82,20 +91,28 @@ export function LoopGenerationHistory({
                 className="font-mono text-mono-id text-subtle"
                 data-testid={`loop-generation-score-${row.generation}`}
               >
-                score {row.scoreLabel}
+                {m.loops_score({}, { locale })} {row.scoreLabel}
               </span>
             ) : null}
             <span className="text-form-hint text-faint">{row.originLabel}</span>
             <span className="text-form-hint text-faint">
-              {row.stepResults} {row.stepResults === 1 ? "step result" : "step results"}
+              {row.stepResults}{" "}
+              {row.stepResults === 1
+                ? m.loops_step_result({}, { locale })
+                : m.loops_step_results({}, { locale })}
             </span>
             {row.tokens !== null ? (
               <span
                 className="font-mono text-mono-id text-subtle"
                 data-testid={`loop-generation-usage-${row.generation}`}
               >
-                {formatTokenCount(row.tokens)}
-                {row.costLabel ? <span className="text-faint"> · {row.costLabel} est.</span> : null}
+                {formatTokenCount(row.tokens, locale)}
+                {row.costLabel ? (
+                  <span className="text-faint">
+                    {" "}
+                    · {row.costLabel} {m.loops_est({}, { locale })}
+                  </span>
+                ) : null}
               </span>
             ) : null}
             {row.endedAt ? (
@@ -112,7 +129,7 @@ export function LoopGenerationHistory({
                   type="button"
                   variant="ghost"
                 >
-                  Compare
+                  {m.loops_compare({}, { locale })}
                 </Button>
               ) : null}
               {onFork ? (
@@ -123,7 +140,7 @@ export function LoopGenerationHistory({
                   type="button"
                   variant="ghost"
                 >
-                  Fork from here
+                  {m.loops_fork_from_here({}, { locale })}
                 </Button>
               ) : null}
             </span>

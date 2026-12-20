@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { Button } from "@compozy/ui";
@@ -27,6 +29,8 @@ export function SessionAttachmentFrame({
   height,
   ...props
 }: SessionAttachmentFrameProps) {
+  const locale = useLocale();
+
   return (
     <SessionAttachmentImagePreview
       filename={filename}
@@ -35,7 +39,7 @@ export function SessionAttachmentFrame({
         <Button
           type="button"
           variant="ghost"
-          aria-label={`Preview ${filename}`}
+          aria-label={m.composer_preview_filename({ filename }, { locale })}
           data-testid="user-message-attachment-frame"
           title={title ?? filename}
           className={cn(

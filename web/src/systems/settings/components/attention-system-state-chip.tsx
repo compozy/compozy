@@ -1,16 +1,35 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { Pill, type PillTone } from "@compozy/ui";
 
 import type { SystemNotificationState } from "@/systems/os";
 
-const SYSTEM_STATE: Record<SystemNotificationState, { label: string; tone: PillTone }> = {
-  granted: { label: "Allowed", tone: "success" },
-  denied: { label: "Blocked", tone: "warning" },
-  unsupported: { label: "Unavailable", tone: "neutral" },
-  default: { label: "Not allowed yet", tone: "neutral" },
-};
+const SYSTEM_STATE = (
+  locale: Locale
+): Record<SystemNotificationState, { label: string; tone: PillTone }> => ({
+  granted: {
+    label: m.settings_forms_allowed({}, { locale }),
+    tone: "success",
+  },
+  denied: {
+    label: m.settings_forms_blocked({}, { locale }),
+    tone: "warning",
+  },
+  unsupported: {
+    label: m.settings_forms_unavailable({}, { locale }),
+    tone: "neutral",
+  },
+  default: {
+    label: m.settings_forms_not_allowed_yet({}, { locale }),
+    tone: "neutral",
+  },
+});
 
 export function AttentionSystemStateChip({ state }: { state: SystemNotificationState }) {
-  const chip = SYSTEM_STATE[state];
+  const locale = useLocale();
+
+  const chip = SYSTEM_STATE(locale)[state];
   return (
     <Pill data-testid={`settings-attention-system-${state}`} form="plain" tone={chip.tone}>
       <Pill.Dot />

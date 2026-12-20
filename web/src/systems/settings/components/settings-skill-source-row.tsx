@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, Folder, X } from "@compozy/ui/icons";
 
 import {
@@ -49,6 +51,8 @@ export function SettingsSkillSourceRow({
   onToggle,
   onRemove,
 }: SettingsSkillSourceRowProps) {
+  const locale = useLocale();
+
   const testId = `settings-page-skills-source-${source.slug}`;
   return (
     <Collapsible className={SOURCE_ROW_CLASS} data-testid={testId}>
@@ -69,15 +73,17 @@ export function SettingsSkillSourceRow({
             )}
           />
           <span className="min-w-0 wrap-anywhere text-body text-fg">{source.label}</span>
-          {source.isCustom ? <Pill size="xs">custom</Pill> : null}
+          {source.isCustom ? (
+            <Pill size="xs">{m.settings_forms_custom({}, { locale })}</Pill>
+          ) : null}
           {source.hasUnreadableRoot ? (
             <Pill size="xs" tone="destructive" data-testid={`${testId}-unreadable`}>
-              can&rsquo;t read
+              {m.settings_forms_cant_read({}, { locale })}
             </Pill>
           ) : null}
           {source.hasTruncatedRoot ? (
             <Pill size="xs" tone="warning" data-testid={`${testId}-truncated`}>
-              partial scan
+              {m.settings_forms_partial_scan({}, { locale })}
             </Pill>
           ) : null}
         </CollapsibleTrigger>
@@ -89,12 +95,12 @@ export function SettingsSkillSourceRow({
           ) : null}
           {source.alwaysOn ? (
             <Pill size="xs" data-testid={`${testId}-always-on`}>
-              always on
+              {m.settings_forms_always_on({}, { locale })}
             </Pill>
           ) : null}
           {onToggle ? (
             <Switch
-              aria-label={`Enable ${source.label}`}
+              aria-label={m.settings_forms_enable_label({ label: source.label }, { locale })}
               checked={source.enabled}
               data-testid={`${testId}-toggle`}
               disabled={disabled}
@@ -103,7 +109,7 @@ export function SettingsSkillSourceRow({
           ) : null}
           {onRemove ? (
             <Button
-              aria-label={`Remove ${source.label}`}
+              aria-label={m.settings_forms_remove_label({ label: source.label }, { locale })}
               data-testid={`${testId}-remove`}
               disabled={disabled}
               onClick={onRemove}

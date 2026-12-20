@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 import { Lock } from "@compozy/ui/icons";
 
@@ -26,23 +28,27 @@ export interface OnboardingSetupFrameProps {
  * testable without a daemon.
  */
 export function OnboardingSetupFrame({ wizard }: OnboardingSetupFrameProps) {
+  const locale = useLocale();
   const { height: bodyHeight, measureRef } = useSetupBodyHeight();
   // Opening lands on the step title so a reader hears the question first; the
   // default (first tabbable) would ring the progress strip before any input.
   const titleRef = useRef<HTMLHeadingElement>(null);
   const model = wizard.defaultModel;
-  const summary = onboardingSummary({
-    step: wizard.step,
-    error: wizard.commitError ?? model.configurationError,
-    runtime: {
-      providerName: model.providerName,
-      modelName: model.modelName,
-      reasoningLabel: model.reasoningLabel,
-      authMode: model.authMode,
-      envVar: model.envVar,
+  const summary = onboardingSummary(
+    {
+      step: wizard.step,
+      error: wizard.commitError ?? model.configurationError,
+      runtime: {
+        providerName: model.providerName,
+        modelName: model.modelName,
+        reasoningLabel: model.reasoningLabel,
+        authMode: model.authMode,
+        envVar: model.envVar,
+      },
+      workspaces: wizard.workspaces.workspaces,
     },
-    workspaces: wizard.workspaces.workspaces,
-  });
+    locale
+  );
 
   return (
     <Dialog open disablePointerDismissal onOpenChange={() => {}}>
@@ -70,17 +76,17 @@ export function OnboardingSetupFrame({ wizard }: OnboardingSetupFrameProps) {
         <header className="flex min-h-setup-head flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-2 pe-3.5 ps-4">
           <Logo variant="symbol" decorative className="size-5" />
           <DialogTitle className="text-modal-title font-medium tracking-modal-title text-fg">
-            Set up CompozyOS
+            {m.onboarding_set_up_compozy_os({}, { locale })}
           </DialogTitle>
           <span aria-hidden="true" className="min-w-2 flex-1" />
           <Pill
             size="md"
             tone="neutral"
             className="flex-none"
-            title="CompozyOS runs on this machine — no account, no upload."
+            title={m.onboarding_compozy_os_runs_on_this_machine_no_account({}, { locale })}
           >
             <Icon as={Lock} size="sm" aria-hidden="true" />
-            Runs locally
+            {m.onboarding_runs_locally({}, { locale })}
           </Pill>
         </header>
 
@@ -131,7 +137,9 @@ export function OnboardingSetupFrame({ wizard }: OnboardingSetupFrameProps) {
         <OnboardingSetupFooter
           summary={summary}
           actions={{
-            label: wizard.isLastStep ? "Finish setup" : "Continue",
+            label: wizard.isLastStep
+              ? m.onboarding_finish_setup({}, { locale })
+              : m.onboarding_continue({}, { locale }),
             canContinue: wizard.canContinue,
             canGoBack: wizard.step > 1,
             busy: wizard.isBusy,

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
 import { desktopShellBridge, type OpenTarget } from "@/systems/os";
 
 export interface OpenInRequest {
@@ -34,7 +36,7 @@ export function canOpenInTargets(): boolean {
 }
 
 /** The split button's primary label: "Open in Cursor", "Reveal in Finder", "Show in folder". */
-export function openTargetActionLabel(target: OpenTarget): string {
-  if (target.kind === "editor") return `Open in ${target.label}`;
-  return target.label === "Finder" ? "Reveal in Finder" : target.label;
+export function openTargetActionLabel(target: OpenTarget, locale = getLocale()): string {
+  if (target.kind === "editor") return m.files_open_in_label({ label: target.label }, { locale });
+  return target.label === "Finder" ? m.files_reveal_in_finder({}, { locale }) : target.label;
 }

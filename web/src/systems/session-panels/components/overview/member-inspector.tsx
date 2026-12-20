@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow, Panel, Skeleton } from "@compozy/ui";
 import { ArrowLeft } from "@compozy/ui/icons";
 import { useId, useLayoutEffect, useRef } from "react";
@@ -23,9 +25,13 @@ interface InspectorProps {
 }
 
 function UnavailableMember({ deleted = false }: { deleted?: boolean }) {
+  const locale = useLocale();
+
   return (
     <p role="status" className="m-0 text-small-body text-muted-foreground">
-      {deleted ? "This session no longer exists." : "Member details unavailable."}
+      {deleted
+        ? m.panels_this_session_no_longer_exists({}, { locale })
+        : m.panels_member_details_unavailable({}, { locale })}
     </p>
   );
 }
@@ -69,6 +75,8 @@ function InspectedMember({
   scope,
   onOpenFull,
 }: Omit<InspectorProps, "onBack" | "cell"> & { cell: PanelMemberCell }) {
+  const locale = useLocale();
+
   const { renderBlocks } = usePanelBlockHost();
   const { row } = cell;
   const bound = useInspectedMember(row.session_id ?? "", scope);
@@ -97,7 +105,7 @@ function InspectedMember({
       evidence={details}
       updates={details.length ? renderBlocks(details) : null}
       current={{
-        facts: panelSessionFacts(session),
+        facts: panelSessionFacts(session, locale),
         onOpenFull: onOpenFull ? () => onOpenFull(session.id) : undefined,
         actions: <RowActions actions={row.actions ?? []} dialogs={dialogs} title={row.title} />,
         activity: <MemberActivity session={session} />,
@@ -114,6 +122,8 @@ export function MemberInspector({
   onViewMembers,
   onOpenFull,
 }: InspectorProps) {
+  const locale = useLocale();
+
   const sizeLimitId = useId();
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -121,15 +131,15 @@ export function MemberInspector({
   }, []);
   return (
     <Panel
-      aria-label="Member inspector"
+      aria-label={m.panels_member_inspector({}, { locale })}
       className="absolute inset-0 z-10 rounded-none border-0 bg-canvas shadow-none"
       bodyClassName="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-4"
       meta={
         <Button ref={back} type="button" size="xs" variant="quiet" onClick={onBack}>
-          <ArrowLeft aria-hidden="true" /> Back
+          <ArrowLeft aria-hidden="true" /> {m.panels_back({}, { locale })}
         </Button>
       }
-      right={<Eyebrow>Member inspector</Eyebrow>}
+      right={<Eyebrow>{m.panels_member_inspector({}, { locale })}</Eyebrow>}
       onKeyDown={event => {
         if (
           event.key !== "Escape" ||
@@ -147,8 +157,7 @@ export function MemberInspector({
       ) : onViewMembers ? (
         <>
           <p id={sizeLimitId} role="status" className="m-0 text-small-body text-muted-foreground">
-            The panel reached its size limit. Open Members and select the member again when the list
-            loads.
+            {m.panels_the_panel_reached_its_size_limit_open_members({}, { locale })}
           </p>
           <Button
             aria-describedby={sizeLimitId}
@@ -158,7 +167,7 @@ export function MemberInspector({
             type="button"
             variant="quiet"
           >
-            View members
+            {m.panels_view_members({}, { locale })}
           </Button>
         </>
       ) : (

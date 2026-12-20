@@ -1,0 +1,66 @@
+---
+title: "Painel de revisão"
+description: "Conheça o painel Alterações da sessão, os escopos, a seleção da base, as atualizações e os limites."
+---
+
+O painel de revisão fica à direita na janela da sessão. Ele mostra o diff em **Alterações**. Os arquivos abrem no [app Arquivos](/docs/files/files-app).
+
+Alterações usa a **raiz da sessão**. Se a sessão estiver vinculada a uma worktree, a raiz será essa worktree. Caso contrário, será a pasta do projeto. O painel nunca usa o diretório atual do agente. Sessões no escopo do usuário não têm raiz, por isso o painel e seu controle não aparecem.
+
+## Abra e organize o painel
+
+- Selecione **Alterações** no cabeçalho da sessão para abrir ou fechar o painel. Abrir o painel de revisão fecha a barra lateral de contexto. Abrir a barra lateral pelo controle de contexto do campo de composição fecha o painel de revisão.
+- **Revisar alterações**, no menu do indicador de pull request, abre Alterações no escopo Branch.
+- Na linha **Arquivos alterados** de um turno, clique em um arquivo para abrir Alterações nele. Se o escopo atual não listar esse arquivo, ele abrirá na janela Arquivos do projeto.
+
+Com um clique simples em um caminho na mensagem do assistente, você abre o arquivo na janela Arquivos do projeto. Ela aparece em uma aba ao lado da sessão, fora deste painel.
+
+O painel começa com 45% da largura da janela. Você pode ajustar a largura entre 360 px e 75% da janela. O CompozyOS salva por sessão o estado de abertura, a largura e as preferências de Alterações, incluindo escopo, base, modo de diff e árvore de arquivos alterados.
+
+## Alterações
+
+### Escopos
+
+| Escopo         | Comparação                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Branch**     | Do ancestral comum com a branch base até a árvore de trabalho, incluindo arquivos sem commit e não rastreados. |
+| **Sem commit** | De `HEAD` até a árvore de trabalho, incluindo arquivos não rastreados.                                         |
+
+Se o Git não encontrar uma base para a raiz, só a opção **Sem commit** estará disponível.
+
+### Base
+
+A base padrão é a branch base da worktree. Se não houver uma, o sistema tenta a branch padrão do remoto, depois `main` e, por último, `master`. O seletor lista branches locais e remotas, filtra enquanto você digita e marca a opção **padrão**. Você também pode usar qualquer referência que o Git consiga resolver, como `main~1` ou uma tag. Se a base não existir mais, você verá **Base não encontrada** e **Escolher base**. Se uma base salva deixar de existir, Alterações descarta a seleção, volta à base padrão e informa “A base `<ref>` não existe mais. Exibindo as alterações em relação à base padrão.”
+
+### Leitura do diff
+
+- O cabeçalho mostra o escopo, os totais de `+` e `−`, `head → base`, o pull request vinculado, **Atualizar**, o controle de diff dividido ou unificado, **Recolher tudo** e **Mostrar arquivos**. Esta última opção abre a árvore de arquivos alterados. A árvore tem um filtro próprio e mostra o status e as contagens de cada arquivo.
+- Cada arquivo mostra a letra de status, o caminho (`old → new` em caso de renomeação), as contagens, o controle para recolher, **Abrir em Arquivos** e **Copiar caminho**. Você pode expandir o contexto entre trechos do diff. Se um arquivo for grande demais, o controle de expansão desaparece e o cabeçalho mostra **Arquivo muito grande para expandir**. Em arquivos confidenciais, o contexto informa **Arquivo confidencial · o contexto permanece oculto**.
+- Lockfiles e arquivos gerados, como `bun.lock`, `go.sum`, `*.gen.*` e `routeTree.gen.ts`, começam recolhidos com a etiqueta **Gerado**.
+- Arquivos confidenciais mostram **Arquivo confidencial · conteúdo oculto** com **Mostrar conteúdo**.
+- Arquivos binários mostram **Arquivo binário alterado**. Um patch acima do limite de tamanho mostra **Diff muito grande para exibir** com **Abrir em Arquivos**. Um patch sem texto, como uma alteração apenas no modo do arquivo, mostra **Nenhuma alteração no conteúdo**.
+- Use <kbd>[</kbd> e <kbd>]</kbd> para navegar entre arquivos e <kbd>Alt</kbd>+<kbd>S</kbd> para alternar entre diff dividido e unificado. Os atalhos não funcionam enquanto você digita em um campo.
+- Em janelas de sessão com menos de 900 px de largura, o diff fica unificado. Para ver a árvore de arquivos alterados, use o controle correspondente.
+
+### Diffs grandes
+
+- Com mais de 200 arquivos alterados ou mais de 20.000 linhas alteradas, o painel mostra um arquivo por vez. A faixa informa **Este diff é grande. Exibindo um arquivo por vez**, a posição atual e as opções **Arquivo anterior** e **Próximo arquivo**.
+- Acima de 3.000 arquivos alterados, a lista para em 3.000 e informa **Mostrando 3.000 de N arquivos**. Os totais ainda incluem todos os arquivos.
+- A contagem de arquivos não rastreados grandes ou binários é parcial. Nesse caso, os totais indicam valores mínimos com `+` no fim, como `+5+`. A dica de ferramenta explica esse limite.
+
+### Atualização e dados desatualizados
+
+Alterações acompanha o fluxo ao vivo da sessão. Quando as chamadas de ferramentas do agente terminam ou o turno acaba, o resumo é atualizado uma vez após uma breve pausa. Apenas os arquivos com mudanças de conteúdo são recarregados. Dar foco à janela da sessão, inclusive ao voltar de outra janela do CompozyOS, ou selecionar **Atualizar** também atualiza o resumo.
+
+O CompozyOS compara cada patch com o resumo de origem. Se a branch avançar ou um arquivo mudar durante o carregamento do patch, o CompozyOS recarregará uma vez o resumo e os arquivos afetados. Se os dados continuarem desatualizados, o painel mostrará **Não foi possível atualizar · Tentar novamente** e manterá o último diff válido na tela.
+
+### Outros estados
+
+| Estado                          | O que você vê                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Nenhuma alteração no escopo     | **Nenhuma alteração em relação a main** ou **Nenhuma alteração sem commit**                        |
+| A raiz não é um repositório Git | **Esta pasta não é um repositório Git** · “Alterações requer o Git. Arquivos continua disponível.” |
+| Falha na leitura do resumo      | **Não foi possível ler as alterações** com **Tentar novamente**                                    |
+| Falha no patch de um arquivo    | **Não foi possível carregar este diff** com **Tentar novamente** nesse arquivo                     |
+
+**Abrir em Arquivos** abre o arquivo no [app Arquivos](/docs/files/files-app) do projeto, em uma aba ao lado da sessão. O app usa a raiz da sessão e mostra a primeira linha alterada do arquivo.

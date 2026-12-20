@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
 import {
   apiClientFor,
   apiErrorCode,
@@ -60,7 +62,8 @@ function throwFilesError(response: Response, error: unknown, fallback: string): 
   const message = remoteRejectionMessage(
     code,
     defaultApiErrorMessage(fallback, response, error),
-    details
+    details,
+    getLocale()
   );
   throw new FilesApiError(message, response.status, code, details);
 }
@@ -72,7 +75,7 @@ export async function listFileEntries(
   options: { showIgnored: boolean; fresh?: boolean },
   signal?: AbortSignal
 ): Promise<FileEntriesResponse> {
-  const fallback = "Couldn't list files";
+  const fallback = m.files_couldnt_list_files({}, { locale: getLocale() });
   const query = { ...(path ? { path } : {}), show_ignored: options.showIgnored };
   // A refresh skips the daemon's short-lived status snapshot; expansions reuse it.
   const headers = options.fresh ? { "Cache-Control": "no-cache" } : undefined;
@@ -112,7 +115,7 @@ export async function readFileContent(
   options: { reveal: boolean },
   signal?: AbortSignal
 ): Promise<FileContentResponse> {
-  const fallback = "Couldn't read this file";
+  const fallback = m.files_couldnt_read_this_file({}, { locale: getLocale() });
   const query = { path, ...(options.reveal ? { reveal: true } : {}) };
   const client = apiClientFor(root.computerId);
   const result =
@@ -143,7 +146,7 @@ export async function findFiles(
   q: string,
   signal?: AbortSignal
 ): Promise<FileFindResponse> {
-  const fallback = "Couldn't search files";
+  const fallback = m.files_couldnt_search_files({}, { locale: getLocale() });
   const client = apiClientFor(root.computerId);
   const result =
     root.kind === "session"
@@ -173,7 +176,7 @@ export async function searchFileContents(
   params: FileSearchParams,
   signal?: AbortSignal
 ): Promise<FileSearchResponse> {
-  const fallback = "Couldn't search file contents";
+  const fallback = m.files_couldnt_search_file_contents({}, { locale: getLocale() });
   const query = {
     q: params.pattern,
     ...(params.regex ? { regex: true } : {}),

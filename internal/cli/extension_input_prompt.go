@@ -94,7 +94,7 @@ func (p *extensionInputPrompter) promptOne(
 	label := extensionInputPromptLabel(input)
 	for {
 		if _, err := fmt.Fprint(p.output, label); err != nil {
-			return nil, false, fmt.Errorf("cli: write extension input prompt: %w", err)
+			return nil, false, wrapCLIError("cli: write extension input prompt", err)
 		}
 		answer, err := p.read(ctx, input.Type == extensionInputTypeSecret)
 		if err != nil {
@@ -104,16 +104,16 @@ func (p *extensionInputPrompter) promptOne(
 		if reason == "" {
 			if !entered && input.State == contract.ExtensionInputStateDaemonEnv {
 				if _, err := fmt.Fprintf(
-					p.output, "%s: still using the daemon environment; %s\n",
+					p.output, humanLabel("%s: still using the daemon environment; %s\n"),
 					extensionInputPromptText(input), extensionDaemonEnvNote(input),
 				); err != nil {
-					return nil, false, fmt.Errorf("cli: write extension input notice: %w", err)
+					return nil, false, wrapCLIError("cli: write extension input notice", err)
 				}
 			}
 			return value, entered, nil
 		}
 		if _, err := fmt.Fprintf(p.output, "  %s\n", reason); err != nil {
-			return nil, false, fmt.Errorf("cli: write extension input reason: %w", err)
+			return nil, false, wrapCLIError("cli: write extension input reason", err)
 		}
 	}
 }
@@ -122,9 +122,9 @@ func (p *extensionInputPrompter) promptOne(
 // MCP server reads the daemon environment until a stored value replaces it.
 func extensionDaemonEnvNote(input extensionPromptInput) string {
 	if input.Subprocess {
-		return "the extension process does not receive it."
+		return humanLabel("the extension process does not receive it.")
 	}
-	return "a value saved here is stored for the MCP server."
+	return humanLabel("a value saved here is stored for the MCP server.")
 }
 
 // extensionPromptAnswer maps one answer to a typed value. An empty answer keeps a set value, the daemon
@@ -143,26 +143,27 @@ func extensionPromptAnswer(input extensionPromptInput, answer string) (json.RawM
 		case input.Type == extensionInputTypeBoolean:
 			return json.RawMessage(toolBoolFalse), true, ""
 		default:
-			return nil, false, "A value is required."
+			return nil, false, humanLabel("A value is required.")
 		}
 	}
 	raw, err := json.Marshal(answer)
 	if err != nil {
-		return nil, false, "The value could not be encoded."
+		return nil, false, humanLabel("The value could not be encoded.")
 	}
 	if input.Type == extensionInputTypeBoolean {
-		switch strings.ToLower(answer) {
-		case "y", yesFlagName, toolBoolTrue:
+		answer = strings.ToLower(answer)
+		switch {
+		case promptYes(answer), answer == toolBoolTrue:
 			raw = json.RawMessage(toolBoolTrue)
-		case "n", "no", toolBoolFalse:
+		case promptNo(answer), answer == toolBoolFalse:
 			raw = json.RawMessage(toolBoolFalse)
 		default:
-			return nil, false, "Answer y or n."
+			return nil, false, humanLabel("Answer y or n.")
 		}
 	}
 	normalized, err := extensionpkg.NormalizeInputJSON(input.Type, raw)
 	if err != nil {
-		return nil, false, "Invalid value for the declared type (maximum 8 KB)."
+		return nil, false, humanLabel("Invalid value for the declared type (maximum 8 KB).")
 	}
 	return normalized, true, ""
 }
@@ -175,21 +176,21 @@ func extensionInputPromptLabel(input extensionPromptInput) string {
 	label := extensionInputPromptText(input)
 	switch {
 	case input.Type == extensionInputTypeSecret && input.State == contract.ExtensionInputStateSet:
-		label += " (secret, set — Enter keeps it)"
+		label += humanLabel(" (secret, set — Enter keeps it)")
 	case input.Type == extensionInputTypeSecret:
-		label += " (secret)"
+		label += humanLabel(" (secret)")
 	case input.State == contract.ExtensionInputStateSet:
-		label += " (set — Enter keeps it)"
+		label += humanLabel(" (set — Enter keeps it)")
 	case input.State == contract.ExtensionInputStateDaemonEnv:
-		label += " (daemon environment — Enter keeps it unbound)"
+		label += humanLabel(" (daemon environment — Enter keeps it unbound)")
 	}
 	var text string
 	switch {
 	case input.State == contract.ExtensionInputStateSet:
 	case input.Type == extensionInputTypeBoolean && string(input.Default) == toolBoolTrue:
-		label += " [Y/n]"
+		label += humanLabel(" [Y/n]")
 	case input.Type == extensionInputTypeBoolean:
-		label += " [y/N]"
+		label += humanLabel(" [y/N]")
 	case len(input.Default) > 0 && json.Unmarshal(input.Default, &text) == nil:
 		label += " [" + safeLoopPromptText(text) + "]"
 	}
@@ -207,7 +208,7 @@ func (p *extensionInputPrompter) read(ctx context.Context, hidden bool) (string,
 			return "", errExtensionInputPromptAborted
 		}
 		if err != nil && !errors.Is(err, io.EOF) {
-			return "", fmt.Errorf("cli: read extension input: %w", err)
+			return "", wrapCLIError("cli: read extension input", err)
 		}
 		return strings.TrimRight(line, "\r\n"), nil
 	}
@@ -221,10 +222,10 @@ func (p *extensionInputPrompter) read(ctx context.Context, hidden bool) (string,
 			value, err := p.readPassword(fd)
 			_, writeErr := fmt.Fprintln(p.output)
 			if err != nil {
-				return "", errors.Join(fmt.Errorf("cli: read hidden extension input: %w", err), writeErr)
+				return "", errors.Join(wrapCLIError("cli: read hidden extension input", err), writeErr)
 			}
 			if writeErr != nil {
-				return "", fmt.Errorf("cli: write extension input prompt: %w", writeErr)
+				return "", wrapCLIError("cli: write extension input prompt", writeErr)
 			}
 			return strings.TrimRight(string(value), "\r\n"), nil
 		}
@@ -232,10 +233,10 @@ func (p *extensionInputPrompter) read(ctx context.Context, hidden bool) (string,
 	abort := func() (string, error) {
 		err := errExtensionInputPromptAborted
 		if restoreErr := restore(); restoreErr != nil {
-			err = errors.Join(err, fmt.Errorf("cli: restore terminal: %w", restoreErr))
+			err = errors.Join(err, wrapCLIError("cli: restore terminal", restoreErr))
 		}
 		if _, writeErr := fmt.Fprintln(p.output); writeErr != nil {
-			err = errors.Join(err, fmt.Errorf("cli: write extension input prompt: %w", writeErr))
+			err = errors.Join(err, wrapCLIError("cli: write extension input prompt", writeErr))
 		}
 		return "", err
 	}

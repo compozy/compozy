@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import type { AgentAvatarState } from "@compozy/ui";
 
 import { useAgentSoul } from "../../hooks/use-agent-soul";
@@ -20,10 +22,12 @@ export interface AgentEditorProps {
 }
 
 function LoadedEditor({ payload, ...props }: AgentEditorProps & { payload: AgentSoulPayload }) {
+  const locale = useLocale();
+
   const document = useWhatItDoesEditor(props.agent, props.workspace, payload);
   const guard = useUnsavedGuard({
     dirty: document.changes > 0,
-    entityName: "Instructions",
+    entityName: m.agent_editors_instructions({}, { locale }),
     onDiscard: document.discard,
     resourceKey: document.resourceKey,
     revision: document.revision,
@@ -42,10 +46,17 @@ function LoadedEditor({ payload, ...props }: AgentEditorProps & { payload: Agent
 }
 
 export function AgentWhatItDoesEditor(props: AgentEditorProps) {
+  const locale = useLocale();
+
   const soul = useAgentSoul(props.agent.name, props.workspace);
   if (soul.data) return <LoadedEditor {...props} payload={soul.data} />;
   if (soul.isError) {
-    return <EditorLoadError onRetry={() => void soul.refetch()} title="Couldn't load this page" />;
+    return (
+      <EditorLoadError
+        onRetry={() => void soul.refetch()}
+        title={m.agent_editors_couldnt_load_this_page({}, { locale })}
+      />
+    );
   }
-  return <EditorLoading label="Loading what it does" />;
+  return <EditorLoading label={m.agent_editors_loading_what_it_does({}, { locale })} />;
 }

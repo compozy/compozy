@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Clock,
   ListPlus,
@@ -30,8 +32,10 @@ interface ActivityRow {
 }
 
 export function SessionActivitySection({ activity = {} }: { activity?: SessionActivityView }) {
+  const locale = useLocale();
+
   const counts = [activity.tools, activity.thoughts].filter(Boolean).join(" · ");
-  const working = activity.status?.startsWith("Working") ?? false;
+  const working = activity.status?.startsWith(m.transcript_working({}, { locale })) ?? false;
   const candidates: ActivityRow[] = [
     { key: "status", text: activity.status, lead: true },
     { key: "total-work", text: activity.totalWork, Icon: Clock },
@@ -45,7 +49,7 @@ export function SessionActivitySection({ activity = {} }: { activity?: SessionAc
   // A signal that is absent has no row; with no signal at all the section keeps its slot but draws nothing.
   return (
     <SessionInspectorSection data-testid="session-context-activity" hidden={rows.length === 0}>
-      <Eyebrow>Activity</Eyebrow>
+      <Eyebrow>{m.transcript_activity({}, { locale })}</Eyebrow>
       {rows.length > 0 ? (
         <ul className="flex flex-col gap-1.5">
           {rows.map(({ key, text, lead, Icon }) => {

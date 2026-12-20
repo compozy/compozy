@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 import {
   BaseEdge,
@@ -30,6 +32,8 @@ export function LoopEditorEdge({
   style,
   selected,
 }: EdgeProps<Edge<LoopEditorEdgeData>>) {
+  const locale = useLocale();
+
   const [edgePath, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -74,7 +78,7 @@ export function LoopEditorEdge({
             )}
             {deletable ? (
               <Button
-                aria-label="Delete connection"
+                aria-label={m.loops_delete_connection({}, { locale })}
                 className="shrink-0 rounded-full border border-line-strong bg-card text-muted-foreground hover:border-transparent hover:bg-destructive-tint hover:text-destructive"
                 data-testid="loop-editor-edge-delete"
                 onClick={() => onDelete(id)}

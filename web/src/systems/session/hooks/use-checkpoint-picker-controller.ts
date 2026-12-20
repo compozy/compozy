@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
@@ -21,12 +24,12 @@ function isStaleCursorApiError(error: unknown): boolean {
   return error instanceof SessionApiError && error.code === "checkpoint_cursor_stale";
 }
 
-function toCheckpointItem(row: SessionCheckpointPayload): SessionCheckpointItem {
+function toCheckpointItem(row: SessionCheckpointPayload, locale: Locale): SessionCheckpointItem {
   return {
     messageId: row.message_id,
     turnId: row.turn_id,
     checkpointIndex: row.checkpoint_index,
-    createdAtLabel: formatCheckpointRelativeTime(row.created_at),
+    createdAtLabel: formatCheckpointRelativeTime(row.created_at, undefined, locale),
     promptPreview: row.prompt_preview,
     attachmentCount: row.attachment_count,
     fileState: row.file_state,
@@ -39,7 +42,8 @@ function toCheckpointItem(row: SessionCheckpointPayload): SessionCheckpointItem 
 }
 
 function flattenCheckpointPages(
-  pages: readonly SessionCheckpointsResponse[] | undefined
+  pages: readonly SessionCheckpointsResponse[] | undefined,
+  locale: Locale
 ): SessionCheckpointItem[] {
   const seenIds = new Set<string>();
   const checkpoints: SessionCheckpointItem[] = [];
@@ -47,29 +51,32 @@ function flattenCheckpointPages(
     for (const row of page.checkpoints) {
       if (seenIds.has(row.message_id)) continue;
       seenIds.add(row.message_id);
-      checkpoints.push(toCheckpointItem(row));
+      checkpoints.push(toCheckpointItem(row, locale));
     }
   }
   return checkpoints;
 }
 
-function derivePickerMeta({
-  pages,
-  checkpointsCount,
-  debouncedQuery,
-  hasNextPage,
-  isError,
-  error,
-  isStaleCursorError,
-}: {
-  pages: readonly SessionCheckpointsResponse[] | undefined;
-  checkpointsCount: number;
-  debouncedQuery: string;
-  hasNextPage: boolean;
-  isError: boolean;
-  error: unknown;
-  isStaleCursorError: boolean;
-}) {
+function derivePickerMeta(
+  {
+    pages,
+    checkpointsCount,
+    debouncedQuery,
+    hasNextPage,
+    isError,
+    error,
+    isStaleCursorError,
+  }: {
+    pages: readonly SessionCheckpointsResponse[] | undefined;
+    checkpointsCount: number;
+    debouncedQuery: string;
+    hasNextPage: boolean;
+    isError: boolean;
+    error: unknown;
+    isStaleCursorError: boolean;
+  },
+  locale: Locale
+) {
   const firstPage = pages?.[0];
   const totalCount =
     debouncedQuery.trim() === "" && firstPage && firstPage.checkpoints.length > 0
@@ -81,7 +88,7 @@ function derivePickerMeta({
     isError && !isStaleCursorError
       ? error instanceof Error
         ? error.message
-        : "Couldn't load checkpoints for this session."
+        : m.session_actions_couldnt_load_checkpoints_for_this_session({}, { locale })
       : null;
   return { totalCount, remainingCount, errorMessage };
 }
@@ -130,6 +137,8 @@ export function useCheckpointPickerController({
   initialQuery?: string;
   onQueryChange?: (query: string) => void;
 }) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
   const store = useStore(sessionCheckpointPickerStoreLogic, { initialQuery });
@@ -177,16 +186,19 @@ export function useCheckpointPickerController({
     });
   };
 
-  const checkpoints = flattenCheckpointPages(checkpointsQuery.data?.pages);
-  const { totalCount, remainingCount, errorMessage } = derivePickerMeta({
-    pages: checkpointsQuery.data?.pages,
-    checkpointsCount: checkpoints.length,
-    debouncedQuery,
-    hasNextPage: checkpointsQuery.hasNextPage === true,
-    isError: checkpointsQuery.isError,
-    error: checkpointsQuery.error,
-    isStaleCursorError,
-  });
+  const checkpoints = flattenCheckpointPages(checkpointsQuery.data?.pages, locale);
+  const { totalCount, remainingCount, errorMessage } = derivePickerMeta(
+    {
+      pages: checkpointsQuery.data?.pages,
+      checkpointsCount: checkpoints.length,
+      debouncedQuery,
+      hasNextPage: checkpointsQuery.hasNextPage === true,
+      isError: checkpointsQuery.isError,
+      error: checkpointsQuery.error,
+      isStaleCursorError,
+    },
+    locale
+  );
 
   return {
     checkpoints,

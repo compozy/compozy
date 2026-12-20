@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"github.com/spf13/cobra"
 )
@@ -22,11 +21,11 @@ func newDaemonAppDiagnosticBundleCommand(deps commandDeps) *cobra.Command {
 
 func runDaemonAppDiagnosticBundle(cmd *cobra.Command, deps commandDeps) error {
 	if cmd == nil {
-		return fmt.Errorf("cli: app diagnostic bundle command is required")
+		return cliErrorf("cli: app diagnostic bundle command is required")
 	}
 	homePaths, err := deps.resolveHome()
 	if err != nil {
-		return fmt.Errorf("app diagnose: resolve home: %w", err)
+		return wrapCLIError("app diagnose: resolve home", err)
 	}
 	report, err := readLocalAppDiagnosticReport(homePaths)
 	if err != nil {
@@ -43,7 +42,7 @@ func runDaemonAppDiagnosticBundle(cmd *cobra.Command, deps commandDeps) error {
 	}
 	result := appDiagnosticBundleExportResult{BundlePath: bundle.Path, Bytes: bundle.Bytes}
 	if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
-		return fmt.Errorf("app diagnose: encode internal bundle result: %w", err)
+		return wrapCLIError("app diagnose: encode internal bundle result", err)
 	}
 	return nil
 }

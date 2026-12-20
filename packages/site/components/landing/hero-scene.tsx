@@ -1,8 +1,11 @@
 "use client";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
+import * as m from "@compozy/i18n/messages/site_landing";
+import type { Locale } from "@compozy/i18n";
 
 /** The hero's moving parts: the parallax plate, the dust, the lifting copy and the tilted product window. */
 import { cn } from "@compozy/ui";
-import { m, type MotionStyle } from "motion/react";
+import { m as motion, type MotionStyle } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ASSET } from "@/components/landing/assets";
@@ -14,22 +17,24 @@ import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion
 
 const WHOLE_FRAME: Focus = { x: 0, y: 0, w: 1 };
 const DRIFT: Focus = { x: 0.012, y: 0.012, w: 0.976 };
-const CLIP: ReadonlyArray<{ src: string; alt: string; from: Focus; to: Focus }> = [
+const frames = (
+  locale: Locale
+): ReadonlyArray<{ src: string; alt: string; from: Focus; to: Focus }> => [
   {
     src: ASSET.heroAway,
-    alt: "An always-on agent's main session with its While you were away card",
+    alt: m.site_landing_hero_away({}, { locale }),
     from: WHOLE_FRAME,
     to: DRIFT,
   },
   {
     src: ASSET.clarify,
-    alt: "The sessions board with a session open beside it, asking a person to choose",
+    alt: m.site_landing_hero_choice({}, { locale }),
     from: WHOLE_FRAME,
     to: DRIFT,
   },
   {
     src: ASSET.board,
-    alt: "The sessions board, sorted by who owns the next step",
+    alt: m.site_landing_hero_board({}, { locale }),
     from: WHOLE_FRAME,
     to: DRIFT,
   },
@@ -37,10 +42,12 @@ const CLIP: ReadonlyArray<{ src: string; alt: string; from: Focus; to: Focus }> 
 const STEP_MS = 5600;
 /** The hero window spans the page up to 1560px. */
 const HERO_SIZES = "(min-width: 1560px) 1560px, 100vw";
-const POSTER = CLIP.length - 1;
+const localizedFrames = { en: frames("en"), "pt-BR": frames("pt-BR") };
 
 /** Stands in for the recorded hero clip: real frames, filmed in the order the clip will follow. */
 function HeroClip() {
+  const CLIP = localizedFrames[useSiteLocale()];
+  const POSTER = CLIP.length - 1;
   const reduced = useReducedMotionSafe();
   const [frame, setFrame] = useState(0);
   const [settled, setSettled] = useState(false);
@@ -51,7 +58,7 @@ function HeroClip() {
       setFrame(current => (current + 1) % CLIP.length);
     }, STEP_MS);
     return () => window.clearInterval(timer);
-  }, [reduced]);
+  }, [reduced, CLIP.length]);
   useEffect(() => {
     if (reduced) return;
     const settle = window.setTimeout(() => setSettled(true), 500);
@@ -79,7 +86,7 @@ function HeroClip() {
             className="h-[3px] flex-1 overflow-hidden rounded-pill bg-site-light-150"
           >
             {index === frame && !reduced ? (
-              <m.span
+              <motion.span
                 key={frame}
                 className="block h-full origin-left bg-brand"
                 initial={{ scaleX: 0 }}
@@ -110,12 +117,12 @@ export function HeroScene({ children }: { children: ReactNode }) {
           className="absolute inset-x-0 top-0 h-[1000px] w-full [mask-image:linear-gradient(180deg,black_60%,transparent)]"
         />
       ) : null}
-      <m.div
+      <motion.div
         style={{ y: copyY, opacity: copyOpacity }}
         className={cn(CONTAINER, "relative z-10 pt-36 text-center md:pt-44")}
       >
         {children}
-      </m.div>
+      </motion.div>
       <div className="relative z-20 mx-auto mt-14 w-full max-w-[1560px] px-4 [perspective:1500px] md:mt-20 md:px-8">
         <ProductWindow
           className="site-hero-tilt"

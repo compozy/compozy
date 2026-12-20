@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Bot, FileEdit, FileText, FolderOpen, Search, Terminal, Wrench } from "@compozy/ui/icons";
 import type { LucideIcon } from "@compozy/ui/icons";
 import { createElement } from "react";
@@ -42,10 +43,12 @@ function summaryIcon(summary: SessionToolGroupSummary): LucideIcon {
  * details, hung off one rail that drops from the group's glyph.
  */
 export function SessionToolGroupRow({ row, turnFailed, onToggle }: SessionToolGroupRowProps) {
+  const locale = useLocale();
+
   const summary = row.summary;
   if (!summary) return null;
   const detailsId = `${row.groupId}:entries`;
-  const failed = summaryFailureSuffix(summary);
+  const failed = summaryFailureSuffix(summary, locale);
   const busy = row.entries.some(entry =>
     entry.kind === "tool"
       ? entry.status === "running"

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Eyebrow, Pill } from "@compozy/ui";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, Link2, X } from "@compozy/ui/icons";
 
@@ -33,6 +35,8 @@ function CitationAuthor({ entry }: { entry: CitationEntry }) {
 }
 
 function TraceMessage({ entry, jump }: { entry: CitationEntry; jump: (number: number) => void }) {
+  const locale = useLocale();
+
   const { memberSessionId, inspectMember } = usePanelBlockHost();
   const author = entry.item.author;
   const session = author && memberSessionId?.(author);
@@ -44,7 +48,8 @@ function TraceMessage({ entry, jump }: { entry: CitationEntry; jump: (number: nu
       </p>
       <div className="flex flex-wrap items-center gap-1">
         <Button type="button" size="xs" variant="secondary" onClick={() => jump(entry.number)}>
-          Jump to #{entry.number}
+          {m.panels_jump_to({}, { locale })}
+          {entry.number}
         </Button>
         {session && inspectMember ? (
           <Button
@@ -54,7 +59,9 @@ function TraceMessage({ entry, jump }: { entry: CitationEntry; jump: (number: nu
             className="max-w-full text-brand-strong"
             onClick={event => inspectMember(session, event.currentTarget)}
           >
-            <span className="truncate">Inspect {author}</span>
+            <span className="truncate">
+              {m.panels_inspect({}, { locale })} {author}
+            </span>
           </Button>
         ) : null}
       </div>
@@ -75,8 +82,10 @@ function TraceBranch({
   follow: (number: number) => void;
   jump: (number: number) => void;
 }) {
+  const locale = useLocale();
+
   const Direction = incoming ? ArrowDown : ArrowUp;
-  const label = incoming ? "Cited by" : "Cites";
+  const label = incoming ? m.panels_cited_by({}, { locale }) : m.panels_cites({}, { locale });
   return (
     <section aria-label={label} className="min-w-0">
       <div className="flex items-center gap-1.5 py-2">
@@ -86,7 +95,9 @@ function TraceBranch({
       </div>
       {refs.length === 0 ? (
         <p className="m-0 ps-5 text-meta text-muted-foreground">
-          {incoming ? "No loaded messages cite this one." : "No recorded citations."}
+          {incoming
+            ? m.panels_no_loaded_messages_cite_this_one({}, { locale })
+            : m.panels_no_recorded_citations({}, { locale })}
         </p>
       ) : null}
       <div className="ms-1.5 flex flex-col">
@@ -107,7 +118,10 @@ function TraceBranch({
               {entry ? (
                 <button
                   type="button"
-                  aria-label={`Trace #${number} from ${entry.item.author ?? "unknown"}`}
+                  aria-label={m.panels_trace_number_from_author(
+                    { number, author: entry.item.author ?? m.panels_unknown({}, { locale }) },
+                    { locale }
+                  )}
                   onClick={() => follow(number)}
                   className="group flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-2 text-start outline-none hover:bg-selected focus-visible:shadow-focus-inset"
                 >
@@ -124,9 +138,12 @@ function TraceBranch({
                 </button>
               ) : (
                 <div className="flex flex-wrap items-center gap-2 py-1.5 ps-2 text-meta text-muted-foreground">
-                  <span>#{number} outside loaded messages</span>
+                  <span>
+                    #{number} {m.panels_outside_loaded_messages({}, { locale })}
+                  </span>
                   <Button size="xs" variant="secondary" type="button" onClick={() => jump(number)}>
-                    Jump to #{number}
+                    {m.panels_jump_to({}, { locale })}
+                    {number}
                   </Button>
                 </div>
               )}
@@ -153,6 +170,8 @@ export function FeedCitationTrace({
   onClose: () => void;
   onJump: (number: number) => void;
 }) {
+  const locale = useLocale();
+
   const { body, path, current, back, follow } = usePanelCitationHistory(origin, onClose);
   const entry = entries.get(current);
   const jump = (number: number) => {
@@ -162,7 +181,7 @@ export function FeedCitationTrace({
   return (
     <section
       ref={focusTrace}
-      aria-label="Citation trace"
+      aria-label={m.panels_citation_trace({}, { locale })}
       tabIndex={-1}
       className="@container/trace absolute inset-0 z-30 flex min-h-0 min-w-0 flex-col bg-canvas outline-none"
       onKeyDown={event => {
@@ -175,18 +194,21 @@ export function FeedCitationTrace({
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft px-3 py-2">
         <Button type="button" size="xs" variant="quiet" onClick={back}>
           <ArrowLeft aria-hidden="true" />
-          Back
+          {m.panels_back({}, { locale })}
         </Button>
         <span className="inline-flex items-center gap-1.5 text-meta font-medium text-fg-strong">
           <Link2 aria-hidden="true" className="size-3.5 text-brand-strong" />
-          Citation trace
+          {m.panels_citation_trace({}, { locale })}
         </span>
         <span className="text-micro text-muted-foreground">
-          {entries.size} loaded {entries.size === 1 ? "message" : "messages"}
+          {entries.size} {m.panels_loaded({}, { locale })}{" "}
+          {entries.size === 1
+            ? m.panels_message_count({}, { locale })
+            : m.panels_messages_count({}, { locale })}
         </span>
         <Button
           type="button"
-          aria-label="Close citation trace"
+          aria-label={m.panels_close_citation_trace({}, { locale })}
           className="ms-auto"
           size="icon-xs"
           variant="quiet"
@@ -237,7 +259,10 @@ export function FeedCitationTrace({
             </div>
           </>
         ) : (
-          <p className="text-meta text-muted-foreground">Message #{current} is no longer loaded.</p>
+          <p className="text-meta text-muted-foreground">
+            {m.panels_message({}, { locale })}
+            {current} {m.panels_is_no_longer_loaded({}, { locale })}
+          </p>
         )}
       </div>
     </section>

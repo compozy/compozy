@@ -1,0 +1,350 @@
+---
+title: "Como o editor de grafos de Loops e o gateway local do CompozyOS ampliam a orquestração de agentes"
+description: "O editor de grafos e os arquivos do CompozyOS compartilham uma definição canônica. Webhooks assinados iniciam o trabalho na sua máquina com controles explícitos de acesso pelo gateway local."
+date: 2026-08-19
+category: runtime
+tags:
+  - graph-editor
+  - loop-editor
+  - local-gateway
+  - webhooks
+  - agent-orchestration
+  - runtime
+author: pedronauck
+featured: false
+cover: ../covers/graph-loop-editor-local-gateway.webp
+---
+
+> **Nota histórica sobre esta versão** — Removemos os recursos Networks, Bridges e Sandbox descritos neste artigo.
+> Tasks, autonomia, Goal, HEARTBEAT.md e SOUL.md continuam disponíveis.
+> Consulte as [notas de migração atuais](/docs/migration#networks-bridges-and-sandbox-removal).
+
+A maioria das ferramentas de orquestração de agentes coloca você diante de uma escolha difícil. Uma opção é escrever cada loop, ramificação e condição de nova tentativa em código, sem visualizar o que acontece. A outra é entregar o ambiente de execução a um provider de nuvem e expor um endpoint público só para receber um webhook. As duas opções dificultam a vida de quem desenvolve localmente e precisa testar mudanças com rapidez.
+
+LangGraph, Temporal, Inngest, CrewAI e Windmill são ferramentas capazes. Seus modelos de gatilho foram projetados para ambientes hospedados na nuvem. Para iniciar uma tarefa de agente com um push no GitHub ou uma issue no Linear, em geral você precisa de uma URL pública. Isso exige antecipar o deploy, abrir um túnel com uma ferramenta como ngrok ou configurar uma função na nuvem só para receber o evento. O grafo definido em código permanece no código. Algumas dessas ferramentas passaram a oferecer interfaces de inspeção. Elas mostram a execução de um grafo de chamadas de LLM. Uma sessão durável de agente também envolve permissões e memória.
+
+O CompozyOS combina dois recursos. Um editor de grafos integrado usa a mesma definição canônica na interface visual e na execução. Um gateway local permite que webhooks assinados iniciem o trabalho diretamente na sua máquina. Você controla de forma explícita e granular quais recursos ficam acessíveis. Este artigo explica os dois recursos com os comandos e as definições reais.
+
+## As limitações de grafos definidos só em código e de gatilhos hospedados na nuvem
+
+### Grafos que só existem na sua cabeça
+
+O LangGraph é um framework conhecido para criar workflows de agentes com estado e várias etapas. Você define todo o grafo em Python, inclusive nós, arestas e ramificações condicionais. O modelo mental do fluxo fica na sua cabeça ou em uma documentação mantida à parte. O LangGraph Studio oferece inspeção visual e gera o grafo a partir da definição em código. Quando o workflow ganha vários loops, ramificações paralelas e novas tentativas condicionais, fica cada vez mais difícil acompanhar no código o caminho real de execução.
+
+O Temporal também prioriza o código. Sua interface web oferece histórico de eventos e inspeção das execuções, dois recursos úteis. Esse histórico descreve execuções de workflows. Uma sessão durável de agente tem ainda um modelo próprio de permissões, um estado de memória e uma fila de tarefas. Para trabalhar com o grafo, você escreve o código, faz o deploy e observa a execução. O desenho visual vem depois.
+
+O CrewAI avançou ao incluir um editor visual na oferta empresarial. Esse editor gera definições de workflows que rodam no runtime hospedado do CrewAI. A representação visual e o ambiente de execução permanecem separados. O editor e o fluxo baseado em arquivos não compartilham uma definição canônica para a validação.
+
+### Gatilhos que precisam de um endereço público
+
+Plataformas de orquestração na nuvem lidam bem com gatilhos depois do deploy. No Inngest, por exemplo, você registra funções na nuvem do serviço. Os eventos passam por essa nuvem para chamar as funções. Isso funciona bem em produção. No desenvolvimento local, um servidor de desenvolvimento do Inngest atua como intermediário para os eventos. Essa configuração acrescenta uma etapa e cria uma dependência da disponibilidade de um serviço externo.
+
+Temporal Cloud e LangGraph Platform seguem um padrão semelhante. Os webhooks externos precisam alcançar um endpoint hospedado na nuvem. Para testar um webhook do GitHub localmente, você configura um túnel ou prepara um ambiente de staging. São passos viáveis, mas acrescentam trabalho justamente quando você precisa experimentar várias mudanças.
+
+## Uma definição canônica e três interfaces
+
+### Como é a definição
+
+Cada Loop fica em um diretório próprio, em um arquivo YAML chamado `loop.yaml` com o formato `compozy.loop/v1`. A definição contém dados. Isso permite renderizá-la como um grafo sem converter um programa de funções embutidas. Veja uma versão reduzida de `review-and-fix`, um Loop que acompanha a extensão spec-cycle do CompozyOS.
+
+```yaml
+apiVersion: compozy.loop/v1
+kind: Loop
+meta:
+  name: review-and-fix
+  description: Review a task with an agent and remediate every finding until a round comes back clean.
+
+concurrency: forbid
+
+inputs:
+  task_name:
+    type: string
+    required: true
+  reviewer:
+    type: agent
+    default: reviewer
+  fixer:
+    type: agent
+    default: review_fixer
+
+contract:
+  goal: "Review the work for task {{ .inputs.task_name }} and remediate every valid finding."
+  stop_when: "nodes.review.status == 'succeeded' && size(nodes.review.output.issues) == 0"
+  iteration_cap: 3
+  no_progress:
+    window: 2
+    hash_fields: [nodes.review.output.issues]
+  terminal_states: [done, no-op, blocked, failed, exhausted, stalled]
+
+graph:
+  nodes:
+    - id: review
+      class: action
+      kind: run-agent
+      timeout: 45m
+      retry:
+        max_attempts: 2
+      params:
+        agent: "{{ .inputs.reviewer }}"
+        prompt: "Review the workspace changes for task {{ .inputs.task_name }}."
+
+    - id: has_issues
+      class: control
+      kind: branch
+      condition: "size(nodes.review.output.issues) > 0"
+
+    - id: fix_issues
+      class: control
+      kind: fan-out
+      collection: "{{ .nodes.review.output.issues }}"
+      max_parallel: 1
+      max_fan_out: 64
+
+    - id: fix_issue
+      class: action
+      kind: run-agent
+      params:
+        agent: "{{ .inputs.fixer }}"
+        prompt: "Remediate {{ .item.title }} in {{ .item.file }}."
+
+  edges:
+    - from: review
+      to: has_issues
+    - from: has_issues
+      to: fix_issues
+    - from: fix_issues
+      to: fix_issue
+
+start:
+  - kind: manual
+  - kind: cli
+  - kind: webhook
+```
+
+O arquivo usa duas gramáticas de propósito. Os valores de texto usam templates de Go, como `{{ .inputs.task_name }}` e `{{ .item.file }}`. As condições em `condition`, `stop_when` e nos filtros de eventos usam CEL. Se uma condição não produzir um booleano, o lint informa o erro antes da execução.
+
+Observe uma distinção que o grafo preserva. A DSL separa dois tipos de repetição. O campo `retry.max_attempts` de um nó controla as novas tentativas operacionais quando o transporte falha ou uma tentativa excede o tempo limite. O ciclo de revisão funciona por gerações. As propriedades `stop_when`, `iteration_cap` e `no_progress` limitam o corpo inteiro do Loop. Um nó `gate` associa a decisão a uma rota como `revise`, com um limite de revisões definido por `max_revisions`.
+
+### O editor usa o linter do daemon
+
+No editor visual em `/loops/:name/editor`, você começa com um fork de um Loop existente e edita o conteúdo. À esquerda fica a paleta. No centro, a área de edição mostra os nós como cartões ligados por arestas. À direita, o inspetor gera os campos diretamente dos tipos canônicos da DSL e dos schemas do registro de ferramentas. O editor dispensa um modelo local próprio.
+
+O painel de lint exibe os resultados calculados pelo daemon. O editor chama a mesma rota que a CLI.
+
+```bash
+$ compozy loop validate --file loop.yaml -o json
+```
+
+Uma definição válida retorna `200` com `{"valid": true}`. Uma definição inválida retorna `422` com códigos determinísticos por nó.
+
+```json
+{
+  "valid": false,
+  "errors": [
+    {
+      "node_id": "fix_issues",
+      "code": "fan_out_ceiling_exceeded",
+      "message": "max_fan_out (80) exceeds the daemon ceiling of 64",
+      "severity": "error"
+    }
+  ]
+}
+```
+
+O runtime mantém um catálogo fechado de códigos. Ele inclui `cycle`, `unreachable_node`, `non_terminating_structure`, `node_id_invalid`, `verdict_policy_requires_judge`, `unknown_reference`, `unsafe_command_interpolation` e cerca de outros cinquenta. A ação Validar executa o lint e compila o rascunho sem salvá-lo. A ação Publicar faz uma operação separada de comparação e troca. Ela envia `PATCH /loops/:name` com `expected_version`. Se a versão salva mudar enquanto o editor estiver aberto, a solicitação recebe `409`.
+
+<Callout tone="info" eyebrow="Escopo">
+  O controle Grafo/DSL alterna entre a área visual e o YAML `compozy.loop/v1` do mesmo documento.
+  Nesta versão, você edita o grafo pela interface visual. Alterações estruturais como `start[]` vêm
+  do arquivo ou de um agente. O sistema guarda as posições dos nós em um registro separado de
+  anotações por workspace, Loop e nó. Assim, o layout fica fora da definição canônica.
+</Callout>
+
+Você pode verificar essa propriedade independentemente da fidelidade visual. No CrewAI Studio, o editor visual e os arquivos passam por validações separadas. Um workflow que parece correto no editor pode se comportar de outro modo quando executado a partir de um arquivo.
+
+## Um gateway local com controle explícito de acesso
+
+### Cada exposição exige uma ação
+
+Por padrão, o CompozyOS escuta apenas na interface de loopback. Ele não libera o acesso externo de forma implícita. Uma matriz de **nível × interface** define a exposição. Você ativa cada combinação de forma explícita. Há dois níveis, `private` para sua própria tailnet do Tailscale e `public`. Há duas interfaces, `operator_ui` e `webhook_ingress`.
+
+O campo `gateway.enabled` em `config.toml` define o limite geral da máquina. Ativá-lo, por si só, mantém todas as interfaces fechadas.
+
+```bash
+$ compozy config set gateway.enabled true
+$ compozy gateway provider enable tailscale --tier private --source bundled
+
+# Private overlay: the web UI over your own tailnet, nothing public
+$ compozy gateway surface enable operator_ui --tier private
+
+# Public delivery: signed webhooks only — the listener is built with delivery routes and nothing else
+$ compozy gateway surface enable webhook_ingress --tier public
+
+# Public operator access: requires explicit consent, on top of device pairing
+$ compozy gateway surface enable operator_ui --tier public --consent
+```
+
+Cada combinação é independente. Ativar uma mantém as demais no estado anterior. Se a configuração geral continuar desativada, o sistema recusa as próximas transições e informa a causa e a correção.
+
+```text
+gateway exposure refused: gateway.enabled is false and blocks every remote transition; fix: set gateway.enabled=true, then retry the explicit transition
+```
+
+O daemon persiste a intenção de exposição como parte do estado. Por isso, você não encontrará uma chave `gateway.public_ui.enabled` na configuração. Consulte o estado com `compozy gateway status -o json`.
+
+```json
+{
+  "tiers": [{ "tier": "private", "observed": "up", "advertised": true }],
+  "providers": [{ "name": "tailscale", "tier": "private", "health": "healthy" }],
+  "addresses": [
+    {
+      "tier": "private",
+      "address": "https://compozy-gateway.<your-tailnet>.ts.net:8443",
+      "live": true
+    }
+  ]
+}
+```
+
+### O daemon verifica o acesso antes de divulgar um endereço
+
+Antes de divulgar um endereço, o daemon cria um desafio de uso único. Ele disponibiliza um valor aleatório, o nonce, em `/.well-known/compozy/gateway-challenge/<id>`. Em seguida, tenta recuperar esse valor _pelo endereço_ que o provider acabou de informar. O endereço só recebe `live: true` quando a resposta reproduz o nonce byte a byte.
+
+No nível público, a verificação exige HTTPS, recusa redirecionamentos e limita o tamanho do corpo da resposta. O DNS usa um resolvedor autenticado com DNS-over-TLS, separado do resolvedor do host. Assim, uma resposta do MagicDNS do Tailscale não pode ser confundida com a confirmação de que um endereço público do Funnel funciona.
+
+Essa verificação comprova que o endereço está acessível. A autenticação ocorre separadamente. Cada dispositivo passa pelo pareamento e cada entrega exige assinatura, independentemente do endereço usado para chegar ao daemon.
+
+### O acesso remoto tem permissões próprias
+
+Um daemon acessível pela rede ainda mantém operações exclusivas para uso local. A matriz de operações remotas tem duas camadas de controle. Primeiro, os listeners remotos usam um conjunto fixo de rotas. As rotas exclusivas para uso local nem existem nesses listeners. Depois, o cliente aplica uma lista de bloqueio.
+
+<Callout tone="brand" eyebrow="Matriz de operações remotas">
+  **Disponíveis remotamente** — Sessões, leitura de tarefas, Loops, memória, configurações,
+  extensões e gerenciamento do gateway. **Exclusivas para uso local** — Alterações de tarefas,
+  controle da fila de execuções de tarefas e do agendador, núcleo dos agentes, MCP hospedado, MCP
+  Host API e alterações de recursos. A regra considera o método. Você pode *ler* recursos e tarefas
+  remotamente. Para alterá-los e executar as demais operações locais, use um daemon local ou um
+  encaminhamento por SSH.
+</Callout>
+
+### Limites operacionais
+
+<Callout tone="warning" eyebrow="Limites">
+  **Sem armazenamento para envio posterior.** Se o daemon estiver offline quando a entrega chegar,
+  ela se perde. Configure novas tentativas no remetente e trate uma falha de conexão como falha de
+  entrega. A entrada de webhooks tem um **limite de 60 solicitações por minuto em janela fixa** por
+  caminho de endpoint e origem de transporte. O limite é fixo e bloqueia o acesso em caso de falha.
+  **Cada payload pode ter até 1 MiB.** Esses limites são intencionais em uma ferramenta que prioriza
+  a execução local. A disponibilidade contínua e o armazenamento temporário de eventos ficam a cargo
+  de um serviço hospedado.
+</Callout>
+
+LangGraph, Temporal e Inngest foram projetados para ambientes hospedados na nuvem. Para avaliar o gateway, é mais útil examinar ferramentas que também priorizam a execução local, como OpenHands, Orca, Conductor, Emdash e Smithers. Na época desta comparação, nenhuma delas comprovava o acesso antes de divulgar um endereço ou oferecia o mesmo controle independente das combinações de nível e interface.
+
+## Como iniciar um Loop a partir de um evento
+
+Suponha que uma issue do Linear deva iniciar o Loop `review-and-fix` quando mudar para “In Progress”. Basta um gatilho de automação.
+
+```bash
+$ compozy automation triggers create \
+    --name spec-review \
+    --scope workspace \
+    --workspace /Users/you/src/checkout-api \
+    --event webhook \
+    --endpoint-slug spec-review \
+    --webhook-secret-value "$SPEC_REVIEW_SECRET" \
+    --loop review-and-fix \
+    --loop-input-mapping 'task_name={{ .trigger.payload.issue.identifier }}'
+```
+
+A forma declarativa equivalente em `config.toml` é a seguinte.
+
+```toml
+[[automation.triggers]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "spec-review"
+event = "webhook"
+endpoint_slug = "spec-review"
+webhook_secret_ref = "env:SPEC_REVIEW_SECRET"
+target_kind = "loop"
+enabled = true
+fire_limit = { max = 6, window = "1h" }
+
+[automation.triggers.loop_target]
+loop_name = "review-and-fix"
+input_mapping = { task_name = "{{ .trigger.payload.issue.identifier }}" }
+```
+
+As entregas chegam a um caminho que inclui o slug e o ID do webhook.
+
+```text
+POST /api/webhooks/workspaces/<workspace-id>/spec-review--wbh_<id>
+```
+
+Há um detalhe importante. **O CompozyOS verifica o próprio contrato de assinatura. As assinaturas nativas do GitHub e do Linear seguem outros contratos.** Cada entrega inclui três cabeçalhos. A assinatura usa HMAC-SHA256 sobre o timestamp, um `.` literal e o corpo bruto.
+
+```bash
+$ TS=$(date +%s)
+$ BODY='{"issue":{"identifier":"CHK-421"}}'
+$ SIG=$(printf '%s.%s' "$TS" "$BODY" \
+    | openssl dgst -sha256 -hmac "$SPEC_REVIEW_SECRET" -hex \
+    | awk '{print $2}')
+
+$ curl -X POST "https://compozy-gateway.<your-tailnet>.ts.net/api/webhooks/workspaces/$WS/spec-review--wbh_$ID" \
+    -H "X-Compozy-Webhook-Timestamp: $TS" \
+    -H "X-Compozy-Webhook-Signature: sha256=$SIG" \
+    -H "X-Compozy-Webhook-Delivery-ID: $(uuidgen)" \
+    -H 'Content-Type: application/json' \
+    -d "$BODY"
+```
+
+O daemon rejeita timestamps fora de uma janela de cinco minutos. Dentro dessa janela, também rejeita uma entrega que repita um ID já recebido.
+
+<Callout tone="destructive" eyebrow="Contrato de assinatura">
+  O daemon **rejeita** um webhook de repositório do GitHub enviado diretamente para essa URL. O
+  GitHub assina com `X-Hub-Signature-256` e usa outro contrato. Envie o evento por um workflow do
+  GitHub Actions que assine no formato do CompozyOS. A mesma regra vale para qualquer remetente que
+  use um esquema próprio de assinatura.
+</Callout>
+
+A publicação da URL também exige uma confirmação separada. Quando a interface pública obtém um endereço verificado, a consulta do gatilho passa a mostrar um objeto `ingress`. Você confirma o vínculo de forma explícita. Para consultar o endpoint e a configuração atuais, veja a [migração para computadores remotos](/docs/migration#remote-computers-0-8-0). Se o endereço público mudar, a geração do endpoint também muda. O gatilho informa `reconfirmation_required` até você confirmar de novo. A existência da URL, por si só, não comprova que a entrega esteja ativa.
+
+A partir daí, você pode ajustar `stop_when` no Loop, trocar o agente e executar novamente sem outro deploy. O CompozyOS inclui 26 providers nativos, entre eles o Claude Code. Quando você decidir ir para produção, usará a mesma definição e os mesmos códigos de lint.
+
+## Para quem serve
+
+O CompozyOS está em beta e você pode hospedá-lo gratuitamente. O produto atende desenvolvedores familiarizados com a CLI que querem delegar à infraestrutura a operação dos agentes, incluindo Loops, memória, filas e permissões.
+
+Se você já executa workflows de agentes em produção no LangGraph Platform ou no Temporal Cloud e os gatilhos na nuvem atendem à equipe, talvez já tenha resolvido esse problema. Para quem ainda cria, ajusta e testa localmente, vale examinar a combinação de dois recursos. Uma definição canônica passa pela mesma validação no editor visual e no arquivo. O gateway exige uma decisão explícita para cada tipo de exposição.
+
+Comece pela [referência da DSL de Loops](/docs/loops/dsl-reference), pelo [editor visual](/docs/loops/visual-editor) e pelo [guia de início rápido do gateway](/docs/gateway/quickstart).
+
+## Perguntas frequentes
+
+**Por que é importante receber webhooks localmente?**
+Os gatilhos de webhook permitem que serviços externos iniciem o trabalho de um agente quando ocorre um evento. Ao recebê-los sem preparar um endpoint público separado, você pode testar todo o caminho do gatilho à execução na sua máquina antes de fazer um deploy. Esse fluxo dispensa configurar um túnel ou um ambiente de staging à parte.
+
+**Como o gateway local controla a exposição?**
+A matriz cruza os níveis `private` e `public` com as interfaces `operator_ui` e `webhook_ingress`. Para ativar cada combinação, execute `compozy gateway surface enable <surface> --tier <tier>`. A interface pública do operador exige também `--consent`. O campo `gateway.enabled` em `config.toml` define o limite geral. O daemon persiste a intenção de exposição no próprio estado. Nenhuma chave de configuração ativa a interface pública diretamente.
+
+**Quais são as limitações reais do gateway?**
+Uma entrega que chega enquanto o daemon está offline se perde. A entrada de webhooks aceita 60 solicitações por minuto em uma janela fixa por caminho de endpoint e origem de transporte. Você não pode alterar esse limite. Os payloads têm limite de 1 MiB. O acesso remoto também tem limites de autoridade. As alterações de tarefas, o controle do agendador, o núcleo dos agentes, o MCP hospedado e as alterações de recursos continuam restritos ao uso local.
+
+**O GitHub ou o Linear podem enviar eventos diretamente?**
+As assinaturas nativas desses serviços são incompatíveis. O CompozyOS verifica `X-Compozy-Webhook-Timestamp`, `X-Compozy-Webhook-Signature` e `X-Compozy-Webhook-Delivery-ID`. A assinatura usa HMAC-SHA256 sobre `"<timestamp>." + body`. Envie o evento por uma etapa de workflow que assine de acordo com esse contrato.
+
+**O que diferencia o editor de grafos do CrewAI Studio?**
+O editor e os arquivos compartilham um documento canônico `compozy.loop/v1` e um único linter. O editor chama `POST /loops/:name/validate`, a mesma rota da CLI. Ele mostra os códigos que o daemon gera por nó, como `fan_out_ceiling_exceeded` e `verdict_policy_requires_judge`. No CrewAI Studio, o editor e os arquivos usam interfaces e validações separadas.
+
+**Qual é a diferença em relação à interface web do Temporal e ao LangGraph Studio?**
+A interface web do Temporal mostra o histórico de eventos das execuções de workflows. O LangGraph Studio exibe a execução do grafo de chamadas de LLM. Ambos são úteis. O editor do CompozyOS inspeciona uma sessão de agente durável. Permissões, estado da memória, fila de tarefas e a própria definição passam pelo mesmo caminho de validação. Você vê também o estado da infraestrutura da sessão.
+
+**O CompozyOS exige uma conta na nuvem?**
+Nesta versão, não. Você pode hospedar o produto por conta própria e a beta é gratuita para esse uso. A rede privada usa sua própria conta do Tailscale. O CompozyOS não opera um relay nem uma infraestrutura própria de Tailscale.
+
+**Quais providers de agentes têm suporte?**
+Há 26 providers nativos, incluindo Claude Code, Codex, Gemini, OpenCode, Goose, OpenHands e Cursor. Trocar o provider de um nó preserva a estrutura do Loop.
+
+**Posso usar em produção?**
+O CompozyOS está em beta. Ele atende desenvolvedores que criam e testam o trabalho dos agentes localmente. Você pode hospedar o runtime com as mesmas definições usadas no desenvolvimento local. Como o gateway não armazena entregas para envio posterior, considere o risco de perder eventos durante períodos de indisponibilidade.

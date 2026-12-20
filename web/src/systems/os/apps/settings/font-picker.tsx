@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -14,7 +16,7 @@ import {
 // Leaf modules, not the `@/systems/theme` barrel: it re-exports the daemon-bound
 // font hook, and this picker renders in prototypes from fixtures.
 import {
-  FONT_CATALOG,
+  fontCatalog,
   fontLabel,
   isStorableFontFamily,
   preloadCatalogFonts,
@@ -52,11 +54,12 @@ export function FontPicker({
   defaultOpen = false,
   "data-testid": testId,
 }: FontPickerProps) {
+  const locale = useLocale();
   const [open, setOpen] = useState(defaultOpen);
   const [search, setSearch] = useState("");
   const [installed, setInstalled] = useState<InstalledFonts | null>(null);
 
-  const catalog = FONT_CATALOG.filter(entry => entry.roles.includes(role));
+  const catalog = fontCatalog(locale).filter(entry => entry.roles.includes(role));
   const catalogFamilies = new Set(catalog.map(entry => entry.family));
   const installedFamilies = (installed?.families ?? []).filter(
     family =>
@@ -110,23 +113,28 @@ export function FontPicker({
             className="min-w-0 flex-1 truncate text-start text-small-body text-fg"
             style={{ fontFamily: previewFontFamily(value, role) }}
           >
-            {fontLabel(value, role)}
+            {fontLabel(value, role, locale)}
           </span>
         </CommandSelectTrigger>
         <CommandSelectShell
-          inputPlaceholder="Search fonts…"
+          inputPlaceholder={m.shell_apps_search_fonts({}, { locale })}
           inputProps={{ value: search, onValueChange: setSearch }}
-          commandProps={{ label: `Search ${label.toLowerCase()} fonts` }}
+          commandProps={{
+            label: m.shell_apps_search_fonts_2({ label: label.toLowerCase() }, { locale }),
+          }}
         >
           <CommandList>
-            <CommandEmpty>No fonts found.</CommandEmpty>
+            <CommandEmpty>{m.shell_apps_no_fonts_found({}, { locale })}</CommandEmpty>
             <CommandSelectGroup>
-              {renderItem("", `Default · ${fontLabel("", role)}`)}
+              {renderItem(
+                "",
+                m.shell_apps_default({ fontLabel: fontLabel("", role, locale) }, { locale })
+              )}
               {catalog.map(entry => renderItem(entry.family, entry.label))}
               {orphan ? renderItem(value, value) : null}
             </CommandSelectGroup>
             {installedFamilies.length > 0 ? (
-              <CommandSelectGroup heading="Installed">
+              <CommandSelectGroup heading={m.shell_apps_installed({}, { locale })}>
                 {installedFamilies.map(family => renderItem(family, family))}
               </CommandSelectGroup>
             ) : null}
@@ -141,7 +149,7 @@ export function FontPicker({
           data-testid={testId ? `${testId}-reset` : undefined}
           onClick={() => onChange("")}
         >
-          Use default
+          {m.shell_apps_use_default({}, { locale })}
         </Button>
       ) : null}
     </div>

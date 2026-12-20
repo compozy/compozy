@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
@@ -12,7 +13,7 @@ import {
   parseSideCommand,
   type SessionPayload,
   type SessionSideView,
-  SIDE_CHAT_PANEL_TOGGLE,
+  sideChatPanelToggle,
   sideChatHostRefusal,
   sideChatUnread,
   sessionWindowDrawerLogic,
@@ -40,6 +41,7 @@ export function useSessionWindowSideChat({
   session: SessionPayload;
   workspaceId: string;
 }) {
+  const locale = useLocale();
   const store = useStore(sessionWindowDrawerLogic);
   const panel = useSelector(store, snapshot => snapshot.context.side);
   const supported = canHostSideChats(session);
@@ -143,7 +145,7 @@ export function useSessionWindowSideChat({
       const command = parseSideCommand(text);
       if (!command) return false;
       // The same eligibility as the toggle and the command menu; the text stays in the composer.
-      const refusal = sideChatHostRefusal(session);
+      const refusal = sideChatHostRefusal(session, locale);
       if (refusal) {
         toast.error(refusal);
         return false;
@@ -192,7 +194,7 @@ export function useSessionWindowSideChat({
     /** The head toggle; absent where the session can't hold side chats. */
     control: supported
       ? {
-          ...SIDE_CHAT_PANEL_TOGGLE,
+          ...sideChatPanelToggle(locale),
           attention: list.attention,
           count: list.sides.length,
           runningCount: list.runningCount,

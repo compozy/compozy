@@ -1,6 +1,9 @@
 package cli
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 const (
 	appNotInstalledCode       = "app_not_installed"
@@ -35,6 +38,24 @@ func (e *appCommandError) Error() string {
 		return "desktop app command failed"
 	}
 	return e.message
+}
+
+func (e *appCommandError) humanMessage() string {
+	if e.code == appStateSchemaUnknownCode {
+		if version, ok := strings.CutPrefix(e.message, "unsupported app state schema version "); ok {
+			return humanLabel("unsupported app state schema version ") + version
+		}
+	}
+	return humanAppErrorMessage(e.message)
+}
+
+func humanAppErrorMessage(message string) string {
+	if usePortuguese() {
+		if translated, ok := portugueseOutput()["app_error."+message]; ok {
+			return translated
+		}
+	}
+	return message
 }
 
 func (e *appCommandError) Unwrap() error {

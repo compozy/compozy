@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertMeta, AlertTitle, Spinner } from "@compozy/ui";
 
 import type { SessionRuntimePayload } from "../types";
@@ -17,6 +19,8 @@ export function SessionRuntimeRecoveryNotice({
   maxAttempts,
   reason,
 }: SessionRuntimeRecoveryNoticeProps) {
+  const locale = useLocale();
+
   const hasAttempt =
     typeof attempt === "number" &&
     Number.isInteger(attempt) &&
@@ -36,11 +40,15 @@ export function SessionRuntimeRecoveryNotice({
     >
       <Spinner aria-hidden="true" className="size-3.5" />
       <AlertTitle>
-        {waitingForSignIn ? "Waiting for the provider sign-in…" : "Reconnecting to the agent…"}
+        {waitingForSignIn
+          ? m.transcript_waiting_for_the_provider_sign_in({}, { locale })
+          : m.transcript_reconnecting_to_the_agent({}, { locale })}
       </AlertTitle>
       {hasAttempt ? (
         <AlertMeta data-testid="session-runtime-recovery-attempt">
-          {waitingForSignIn ? "Retrying automatically · " : null}Attempt {attempt} of {maxAttempts}
+          {waitingForSignIn ? m.transcript_retrying_automatically({}, { locale }) : null}
+          {m.transcript_attempt({}, { locale })} {attempt} {m.transcript_of({}, { locale })}{" "}
+          {maxAttempts}
         </AlertMeta>
       ) : null}
     </Alert>

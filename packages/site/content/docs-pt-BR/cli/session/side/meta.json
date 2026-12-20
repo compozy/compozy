@@ -1,0 +1,4 @@
+{
+    "title": "Conversas paralelas",
+    "pages": ["index", "delete", "list", "open", "promote"]
+}

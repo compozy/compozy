@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, ChevronRight } from "@compozy/ui/icons";
 
 import {
@@ -18,11 +20,13 @@ export interface AgentDiagnosticsBannerProps {
 
 /** The plain message leads; the file location and error kind stay one click deeper. */
 export function AgentDiagnosticsBanner({ diagnostics }: AgentDiagnosticsBannerProps) {
+  const locale = useLocale();
+
   if (diagnostics.length === 0) return null;
   return (
     <Alert variant="warning" data-testid="agent-diagnostics-banner" role="status">
       <AlertTriangle className="size-4" aria-hidden="true" />
-      <AlertTitle>This agent's file has errors</AlertTitle>
+      <AlertTitle>{m.agent_this_agents_file_has_errors({}, { locale })}</AlertTitle>
       <AlertDescription>
         <ul className="mt-2 flex flex-col gap-1">
           {diagnostics.map(item => (
@@ -46,7 +50,7 @@ export function AgentDiagnosticsBanner({ diagnostics }: AgentDiagnosticsBannerPr
               aria-hidden="true"
               className="size-3.5 transition-transform group-data-panel-open/agent-diagnostics:rotate-90"
             />
-            Details
+            {m.agent_details({}, { locale })}
           </CollapsibleTrigger>
           <CollapsibleContent>
             <ul className="mt-1 flex flex-col gap-1.5">

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   ColorPicker,
@@ -38,20 +40,22 @@ export function SessionLabelFields({
   onChange,
   disabled = false,
 }: SessionLabelFieldsProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-4 text-small-body">
       <label className="grid min-w-0 gap-1.5">
-        Name
+        {m.session_labels_name({}, { locale })}
         <Input
           autoFocus
           disabled={disabled}
-          placeholder="Label name"
+          placeholder={m.session_labels_label_name({}, { locale })}
           value={draft.name}
           onChange={event => onChange({ ...draft, name: event.target.value })}
         />
       </label>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>Color</span>
+        <span>{m.session_labels_color({}, { locale })}</span>
         <div className="flex items-center gap-1">
           {SESSION_LABEL_SWATCHES.map(hex => (
             <Button
@@ -60,7 +64,7 @@ export function SessionLabelFields({
               variant="quiet"
               size="icon-xs"
               disabled={disabled}
-              aria-label={`Use ${hex}`}
+              aria-label={m.session_labels_use_hex({ hex }, { locale })}
               aria-pressed={hex.toLowerCase() === draft.color.toLowerCase()}
               onClick={() => onChange({ ...draft, color: hex })}
             >
@@ -78,7 +82,13 @@ export function SessionLabelFields({
             <PopoverTrigger
               type="button"
               disabled={disabled}
-              render={<Button variant="outline" size="icon-xs" aria-label="Custom color" />}
+              render={
+                <Button
+                  variant="outline"
+                  size="icon-xs"
+                  aria-label={m.session_labels_custom_color({}, { locale })}
+                />
+              }
             >
               <Plus />
             </PopoverTrigger>
@@ -90,7 +100,7 @@ export function SessionLabelFields({
                 onChange={color => onChange({ ...draft, color })}
               />
               <Input
-                aria-label="Hex color"
+                aria-label={m.session_labels_hex_color({}, { locale })}
                 disabled={disabled}
                 value={draft.color}
                 onChange={event => onChange({ ...draft, color: event.target.value })}
@@ -100,9 +110,9 @@ export function SessionLabelFields({
         </div>
       </div>
       <label className="flex items-center justify-between gap-2">
-        Group
+        {m.session_labels_group({}, { locale })}
         <NativeSelect
-          aria-label="Group"
+          aria-label={m.session_labels_group({}, { locale })}
           disabled={disabled}
           className="min-w-0 max-w-52 [&_select]:max-w-full"
           value={draft.groupId ?? ""}
@@ -118,14 +128,16 @@ export function SessionLabelFields({
               {group.name}
             </option>
           ))}
-          <option value="">Ungrouped</option>
+          <option value="">{m.session_labels_ungrouped({}, { locale })}</option>
         </NativeSelect>
       </label>
       <div className="flex min-w-0 items-center justify-between gap-3 border-t border-line-soft pt-3 text-subtle">
-        Preview
+        {m.session_labels_preview({}, { locale })}
         <Pill form="hollow" size="md" className="min-w-0 shrink text-fg">
           <Pill.Dot color={draft.color} />
-          <span className="truncate">{draft.name.trim() || "Label name"}</span>
+          <span className="truncate">
+            {draft.name.trim() || m.session_labels_label_name({}, { locale })}
+          </span>
         </Pill>
       </div>
     </div>

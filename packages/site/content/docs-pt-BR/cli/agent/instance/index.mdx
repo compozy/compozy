@@ -1,0 +1,62 @@
+---
+title: "compozy agent instance"
+description: "Gerenciar instâncias de agentes sempre ativos"
+---
+
+## compozy agent instance
+
+Gerenciar instâncias de agentes sempre ativos
+
+### Opções
+
+```
+  -h, --help   ajuda para instance
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                                  | Descrição                                                                                |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [compozy agent instance adopt](/docs/cli/agent/instance/adopt)                           | Adotar uma instância de agente                                                           |
+| [compozy agent instance archive](/docs/cli/agent/instance/archive)                       | Arquivar uma instância de agente                                                         |
+| [compozy agent instance away](/docs/cli/agent/instance/away)                             | Marcar uma instância de agente como ausente                                              |
+| [compozy agent instance budget](/docs/cli/agent/instance/budget)                         | Gerenciar o orçamento de uma instância de agente                                         |
+| [compozy agent instance check](/docs/cli/agent/instance/check)                           | Verificar uma instância de agente                                                        |
+| [compozy agent instance check-ins](/docs/cli/agent/instance/check-ins)                   | Gerenciar os check-ins de uma instância de agente                                        |
+| [compozy agent instance checks](/docs/cli/agent/instance/checks)                         | Ativar ou desativar verificações proativas                                               |
+| [compozy agent instance clear-main](/docs/cli/agent/instance/clear-main)                 | Desvincular a sessão principal de uma instância de agente                                |
+| [compozy agent instance create](/docs/cli/agent/instance/create)                         | Criar uma instância de agente                                                            |
+| [compozy agent instance dismiss](/docs/cli/agent/instance/dismiss)                       | Dispensar uma proposta (índice a partir de 1)                                            |
+| [compozy agent instance ensure-main](/docs/cli/agent/instance/ensure-main)               | Garantir uma sessão principal para a instância de agente                                 |
+| [compozy agent instance list](/docs/cli/agent/instance/list)                             | Listar instâncias de agentes                                                             |
+| [compozy agent instance mark-seen](/docs/cli/agent/instance/mark-seen)                   | Marcar uma instância de agente como vista                                                |
+| [compozy agent instance occurrence](/docs/cli/agent/instance/occurrence)                 | Ler uma ocorrência de verificação da instância                                           |
+| [compozy agent instance pause](/docs/cli/agent/instance/pause)                           | Pausar uma instância de agente                                                           |
+| [compozy agent instance pick](/docs/cli/agent/instance/pick)                             | Selecionar uma proposta (índice a partir de 1)                                           |
+| [compozy agent instance reports](/docs/cli/agent/instance/reports)                       | Consultar relatórios de instâncias de agentes                                            |
+| [compozy agent instance resume](/docs/cli/agent/instance/resume)                         | Retomar uma instância de agente                                                          |
+| [compozy agent instance show](/docs/cli/agent/instance/show)                             | Mostrar uma instância de agente                                                          |
+| [compozy agent instance skill-auto-approve](/docs/cli/agent/instance/skill-auto-approve) | Ativar a aprovação automática de skills (somente operador) ou desativá-la (experimental) |
+| [compozy agent instance snooze](/docs/cli/agent/instance/snooze)                         | Adiar uma proposta (índice a partir de 1)                                                |
+| [compozy agent instance unarchive](/docs/cli/agent/instance/unarchive)                   | Restaurar uma instância sempre ativa e sua sessão principal                              |
+| [compozy agent instance unsnooze](/docs/cli/agent/instance/unsnooze)                     | Cancelar o adiamento de uma proposta (índice a partir de 1)                              |

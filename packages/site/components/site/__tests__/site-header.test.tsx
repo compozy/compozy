@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadGithubStars } from "@/components/site/github-stars-api";
 import { resetGithubStarCount } from "@/components/site/hooks/use-github-star-count";
+import { LocaleProvider } from "@compozy/i18n/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { CopyIconButton } from "@compozy/ui";
+import SiteLink from "@/components/site/site-link";
 import { SiteHeader } from "@/components/site/site-header";
 import { siteConfig } from "@/lib/site-config";
 
@@ -48,6 +52,70 @@ describe("SiteHeader", () => {
       expect(within(nav).getByRole("link", { name: label }).getAttribute("href")).toBe(href);
     }
   });
+
+  it("keeps the active route, accessibility labels and destinations in Portuguese", () => {
+    mocks.pathname = "/pt-BR/pricing/";
+    render(
+      <LocaleProvider locale="pt-BR">
+        <SiteHeader />
+      </LocaleProvider>
+    );
+    const nav = screen.getByRole("navigation", { name: "Navegação do site" });
+    const link = within(nav).getByRole("link", { name: "Preços" });
+    expect(link.getAttribute("href")).toBe("/pt-BR/pricing");
+    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: "Mudar idioma" })).toBeDefined();
+  });
+
+  it("renders an English URL and shared controls with a Portuguese device preference", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      mocks.pathname = "/pricing/";
+      const page = render(
+        <LocaleProvider locale="en">
+          <SiteHeader />
+          <CopyIconButton value="compozy session list" />
+        </LocaleProvider>
+      );
+      expect(screen.getByRole("link", { name: "Pricing" }).getAttribute("aria-current")).toBe(
+        "page"
+      );
+      expect(screen.getByRole("button", { name: "Copy to clipboard" })).toBeDefined();
+      expect(getLocalePreference()).toBe("pt-BR");
+      page.unmount();
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // Next defines __NEXT_TRAILING_SLASH for the production site. Vitest loads Next without that flag.
+  it.each([
+    ["true", "/docs/sessions/?q=codex#flags"],
+    [undefined, "/docs/sessions?q=codex#flags"],
+  ] as const)(
+    "preserves the language, query and fragment with the Next slash flag %s",
+    (flag, expected) => {
+      vi.stubEnv("__NEXT_TRAILING_SLASH", flag);
+      const href = "/docs/sessions/?q=codex#flags";
+      const { rerender } = render(
+        <LocaleProvider locale="pt-BR">
+          <SiteLink href={href}>Sessões</SiteLink>
+        </LocaleProvider>
+      );
+      expect(screen.getByRole("link").getAttribute("href")).toBe("/pt-BR" + expected);
+      rerender(
+        <LocaleProvider locale="en">
+          <SiteLink href={href}>Sessions</SiteLink>
+        </LocaleProvider>
+      );
+      expect(screen.getByRole("link").getAttribute("href")).toBe(expected);
+    }
+  );
 
   it("marks only the current section, including on nested routes", () => {
     mocks.pathname = "/blog/introducing-compozyos";

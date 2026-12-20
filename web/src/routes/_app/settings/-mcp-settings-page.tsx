@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 
 import {
@@ -32,6 +34,8 @@ type MCPScopeLane = "user" | "workspace";
  * from, never on the lane selected here.
  */
 export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoticeTarget } = {}) {
+  const locale = useLocale();
+
   const page = useSettingsMCPPage(mcpAuthTarget);
   useSettingsTopbar({
     actions: (
@@ -43,13 +47,13 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
         variant="secondary"
       >
         <Plus aria-hidden="true" />
-        Add MCP server
+        {m.web_routes_add_mcp_server({}, { locale })}
       </Button>
     ),
   });
 
   const needingAuthorization = page.servers.filter(
-    server => authorizeLabel(server) !== null
+    server => authorizeLabel(server, locale) !== null
   ).length;
   const fromExtensions = page.servers.filter(isExtensionOwnedMCPServer).length;
   const waitingApproval = page.servers.filter(isMCPApprovalWaiting).length;
@@ -67,7 +71,10 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
             <SkeletonText className="w-16" />
           ) : (
             <span data-testid="settings-page-mcp-count">
-              {page.servers.length} {page.servers.length === 1 ? "server" : "servers"}
+              {(page.servers.length === 1 ? m.web_routes_servers_one : m.web_routes_servers_many)(
+                { count: page.servers.length.toLocaleString(locale) },
+                { locale }
+              )}
             </span>
           ),
         },
@@ -77,7 +84,8 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
                 key: "extensions",
                 content: (
                   <span data-testid="settings-page-mcp-extension-count">
-                    {fromExtensions} from extensions
+                    {fromExtensions}
+                    {m.web_routes_from_extensions({}, { locale })}
                   </span>
                 ),
               },
@@ -89,7 +97,8 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
                 key: "runtimes",
                 content: (
                   <span data-testid="settings-page-mcp-runtime-count">
-                    {fromAgents} from your coding agents
+                    {fromAgents}
+                    {m.web_routes_from_your_coding_agents({}, { locale })}
                   </span>
                 ),
               },
@@ -101,7 +110,8 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
                 key: "approval",
                 content: (
                   <span data-testid="settings-page-mcp-waiting-approval">
-                    {waitingApproval} waiting for approval
+                    {waitingApproval}
+                    {m.web_routes_waiting_for_approval({}, { locale })}
                   </span>
                 ),
               },
@@ -113,7 +123,12 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
                 key: "authorization",
                 content: (
                   <span data-testid="settings-page-mcp-needs-authorization">
-                    {needingAuthorization} {needingAuthorization === 1 ? "needs" : "need"} sign-in
+                    {(needingAuthorization === 1
+                      ? m.web_routes_authorization_one
+                      : m.web_routes_authorization_many)(
+                      { count: needingAuthorization.toLocaleString(locale) },
+                      { locale }
+                    )}
                   </span>
                 ),
               },
@@ -130,19 +145,16 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
             <MCPScopeSelector page={page} />
             <div className="flex min-w-0 grow basis-search-input items-center gap-2">
               <ListingToolbar.Search
-                aria-label="Search MCP servers"
+                aria-label={m.web_routes_search_mcp_servers({}, { locale })}
                 containerClassName="grow"
                 data-testid="settings-page-mcp-search"
                 kbd={null}
                 onChange={page.setQuery}
-                placeholder="Search servers"
+                placeholder={m.web_routes_search_servers({}, { locale })}
                 value={page.query}
               />
-              <HelpTip className="shrink-0" label="About MCP servers">
-                CompozyOS servers work in every session. Servers you add are edited in place; for
-                servers an extension adds, your edits are saved on top of the extension. Your coding
-                agents also load their own servers; those are listed under each agent and stay as
-                they are.
+              <HelpTip className="shrink-0" label={m.web_routes_about_mcp_servers({}, { locale })}>
+                {m.web_routes_compozyos_servers_work_in_every_session_servers_you({}, { locale })}
               </HelpTip>
             </div>
           </ListingToolbar.Leading>
@@ -158,8 +170,13 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
 type MCPPageModel = ReturnType<typeof useSettingsMCPPage>;
 
 function MCPScopeSelector({ page }: { page: MCPPageModel }) {
+  const locale = useLocale();
+
   const lane: MCPScopeLane = page.workspaceId ? "workspace" : "user";
-  const personalLabel = page.profile === "default" ? "Personal" : `Profile · ${page.profile}`;
+  const personalLabel =
+    page.profile === "default"
+      ? m.web_routes_personal({}, { locale })
+      : m.web_routes_profile_profile({ profile: page.profile }, { locale });
   const firstWorkspace = page.workspaces[0];
   return (
     <div
@@ -167,7 +184,7 @@ function MCPScopeSelector({ page }: { page: MCPPageModel }) {
       data-testid="settings-page-mcp-scope"
     >
       <PillGroup<MCPScopeLane>
-        aria-label="Show servers for"
+        aria-label={m.web_routes_show_servers_for({}, { locale })}
         items={[
           {
             value: "user",
@@ -178,7 +195,7 @@ function MCPScopeSelector({ page }: { page: MCPPageModel }) {
           },
           {
             value: "workspace",
-            label: "Project",
+            label: m.web_routes_project({}, { locale }),
             disabled: page.workspaces.length === 0,
             testId: "settings-page-mcp-scope-workspace",
           },
@@ -191,7 +208,7 @@ function MCPScopeSelector({ page }: { page: MCPPageModel }) {
       />
       {lane === "workspace" ? (
         <NativeSelect
-          aria-label="Project"
+          aria-label={m.web_routes_project({}, { locale })}
           className="w-56 max-w-full"
           data-testid="settings-page-mcp-workspace"
           onChange={event => page.selectWorkspace(event.target.value || null)}

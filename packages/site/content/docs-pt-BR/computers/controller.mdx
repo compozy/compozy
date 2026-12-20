@@ -1,0 +1,101 @@
+---
+title: Use um computador vinculado
+description: Adicione um computador ao app, confira as rotas e acesse o computador pela CLI.
+---
+
+Entre no controlador e vincule o computador que quer usar. Liste os computadores vinculados à conta e adicione um pelo ID.
+
+```sh
+compozy computer available --json
+compozy computer add account cmp_7f3k2q9x
+compozy computer list
+compozy computer status devbox --json
+compozy session list --computer devbox --json
+```
+
+Para instalar e vincular um host pelo controlador, consulte [Adicione um computador via SSH](/docs/computers/ssh-setup).
+
+O controlador mantém a entrada enquanto o computador está offline. Ele prefere uma conexão direta por LAN ou tailnet. Em seguida, tenta um encaminhamento SSH já estabelecido e, por último, a rota hospedada do computador no Compozy Pro. O controlador obtém o nome do host da rota hospedada no Compozy Cloud. O status informa a rota em uso e, se a conexão falhar, a etapa que exige atenção. Antes de o controlador enviar credenciais, cada rota precisa identificar o computador vinculado e apresentar a raiz TLS fixada.
+
+Se a negociação TLS pública da rota hospedada falhar e não houver outra rota funcional, `compozy computer status <id> --json` pode indicar `hosted_route_tls_failed` em `diagnosis.code`. No destino, confira a rota hospedada com `compozy remote status --json`.
+
+Uma solicitação encaminhada só retorna `computer_offline` quando o controlador não tem um túnel aberto para o computador. Se o túnel continuar aberto e o computador demorar demais para responder, a solicitação retorna `computer_response_timeout`. Outras falhas retornam `computer_request_failed`. Um prompt pode aguardar até 5 minutos e 15 segundos enquanto o computador inicia o agente.
+
+## Veja sessões de computadores vinculados
+
+Por padrão, a lista mostra uma seção por computador. O Kanban mostra uma faixa por computador. Em **Opções de visualização**, selecione **Computadores → Juntos** para reunir os computadores em uma única visualização. Para limitar uma janela a um computador, use o seletor ao lado de **Lista | Kanban**.
+
+Cada computador controla suas próprias pastas. Para alterar uma pasta remota, conecte-se ao computador dela com a permissão `sessions:operate`. Se o computador ficar offline, o controlador pode mostrar as linhas carregadas anteriormente na memória. Essas linhas ficam disponíveis apenas para leitura.
+
+Consulte [Veja as sessões por computador](/docs/sessions#view-sessions-by-computer) para conhecer as opções da janela.
+
+## Altere a forma de conexão do controlador
+
+- Execute `compozy computer routes devbox` para ver as rotas disponíveis. Remova um endereço descoberto com `compozy computer routes devbox remove direct:10.0.0.42:47823`.
+- Execute `compozy computer disable devbox` para pausar as conexões a partir deste controlador. Execute `compozy computer enable devbox` para retomá-las.
+- Execute `compozy computer rename devbox "Build box"` para renomear um computador. A conta salva o novo nome primeiro para que todos os controladores e dispositivos o vejam. Se o Compozy Cloud recusar o nome, a entrada local mantém o nome anterior. Os nomes devem ter de 1 a 128 bytes, sem caracteres de controle. O nome `local` é reservado. Execute `compozy computer rename local "Studio"` para renomear este computador.
+- Execute `compozy computer remove devbox` para remover a entrada e as rotas deste controlador. Acrescente `--unlink` para desvincular o computador da conta e liberar a vaga. Os agentes já em execução nele continuam funcionando.
+
+Use `--computer local` para acessar o daemon local. Os comandos `account`, `computer`, `daemon`, `install`, `remote`, `service`, `uninstall` e `update` atuam na instalação local.
+
+## Escolha automaticamente onde executar novas sessões
+
+Ative `computers.load_balancing` no controlador e registre o mesmo repositório Git em cada computador que pode executar o projeto. Defina a preferência de cada computador como **Preferencial** (100), **Normal** (50), **Com menos frequência** (25) ou **Apenas manual** (0).
+
+O modo automático considera computadores ativados e conectados que tenham um workspace para o repositório. Para amostras de até 15 segundos, o uso de CPU deve ficar abaixo de 95% e a memória disponível, acima de 5%. A pontuação multiplica o peso da preferência, o número de CPUs lógicas, a fração de CPU livre e a fração de memória disponível. Se nenhum computador elegível tiver uma amostra recente e completa, vence o maior peso. Em caso de empate nessa seleção, este computador tem prioridade. Depois, vale a ordem dos nomes.
+
+Um computador com conexão SSH ativa continua elegível quando o status exibe um aviso sobre o serviço.
+
+Após adicionar um computador remoto, defina `computers.local_run_agents` como `false`. Você ainda pode ler as sessões, os Loops e o histórico de automações existentes. Novas sessões locais, execuções de Loops e execuções de automações retornam `local_execution_disabled`.
+
+## Mova uma sessão para outro computador
+
+Use **Continuar em outro computador** para mover uma sessão em andamento, com a conversa e o código, entre computadores vinculados. O controlador conduz a transferência. Ele pode mover uma sessão deste computador para um computador vinculado, trazê-la de volta ou transferi-la entre dois computadores vinculados. O computador de origem mantém uma cópia somente para leitura que aponta para o novo local.
+
+```sh
+compozy session move-to-computer sess_1234 --to devbox
+compozy session move-to-computer sess_5678 --computer devbox --to local
+compozy session move-to-computer list --open
+```
+
+A transferência exige o Compozy Pro e versões compatíveis com a transferência de sessões em ambos os computadores. O destino precisa estar conectado e executar agentes. Ele confirma a identidade da origem com a chave de assinatura publicada pelo Compozy Cloud na lista de computadores da conta. Se o destino não conseguir ler a chave, a transferência é recusada com `move_source_key_unavailable`. Se a chave não corresponder ou mudar antes de a origem confirmar a transferência, a operação termina com `move_source_key_invalid`. Vincule o computador de origem novamente e repita a operação. Após a confirmação, o destino usa a chave salva na preparação. Assim, a transferência termina mesmo que a origem fique offline.
+
+O controlador acessa os computadores por `/c/{computer_id}` com as permissões do dispositivo. A transferência exige `sessions:operate`, `terminal:operate` e `files:write` na origem, além de `sessions:operate` e `files:write` no destino. A operação experimental `decide` entre pares usa as três permissões da origem para assinar uma decisão. Um dispositivo sem as permissões necessárias recebe `move_scope_missing`. Um navegador conectado por uma rota hospedada só pode ler o status da transferência.
+
+Veja o fluxo completo em [Continuar em outro computador](/docs/sessions#continue-on-another-computer).
+
+## Use a API do controlador
+
+O HTTP local e o UDS expõem o mesmo registro `/api/computers`. Assine `GET /api/computers/stream` para receber eventos `computer.changed`. Ao reconectar, informe o ID do último evento. Após um `stream_reset`, consulte o registro novamente.
+
+Adicione o prefixo `/c/{computer_id}` ao caminho da API de destino, como em `GET /c/cmp_7f3k2q9x/api/sessions?all_workspaces=true`. Ao reconectar uma sessão por SSE, envie `Last-Event-ID`. O controlador fornece a credencial remota. As concessões de execução de Loops permanecem no computador responsável por elas.
+
+O controlador renova a credencial cinco minutos antes do vencimento. Os fluxos do mesmo túnel continuam durante a renovação enquanto o dispositivo mantiver as permissões.
+
+A ponte aceita solicitações locais do operador. Tokens de app recebem `403 app_token_route_forbidden`. Chamadas identificadas como provenientes de agentes recebem `403 agent_scope_denied`. Sessões de agentes podem encaminhar ferramentas nativas com a política e as verificações de aprovação da sessão de origem.
+
+Use as mesmas rotas do operador para arquivos, Alterações, worktrees, Loops, terminais, extensões, configurações e status dos provedores. Cada rota verifica a permissão do dispositivo no destino. Uma resposta `403 remote_scope_denied` identifica a permissão necessária em `details.scope`.
+
+Para consultar as execuções de Loops no destino, use `GET /c/{computer_id}/api/loop-executions?all_workspaces=true` ou `GET /c/{computer_id}/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`. Se você enviar o cabeçalho `X-Compozy-Claim-Token`, receberá `400 claim_token_not_remote`.
+
+O túnel retorna `404 route_not_remote` para rotas de conta, registro de computadores, núcleo dos agentes e vinculação ou desvinculação de computadores. Um segundo prefixo `/c/{computer_id}` retorna `403 remote_bridge_not_transitive`.
+
+Para chamadas de ferramentas do operador, consulte `descriptor.remote_scope` no catálogo. Invoque uma ferramenta com essa permissão por `POST /c/{computer_id}/api/tools/{id}/invoke`. Use `workspace_id` para selecionar o workspace de destino. Uma chamada remota com `session_id`, `agent_name`, `turn_id` ou `approval_token` retorna `400 remote_caller_override_forbidden`.
+
+### Endpoints de seleção de computador
+
+| Solicitação                                              | Resultado                                                                                                                                                                                                      |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/host/resources`                                | Número de CPUs lógicas, carga normalizada de CPU, memória física total e disponível em bytes e horário da amostra. Leituras indisponíveis de CPU ou memória retornam `null`. O túnel exige `sessions:operate`. |
+| `PATCH /api/computers/local`                             | Atualiza `run_agents`, `load_balancing` ou `load_balancing_weight` no controlador. `GET /api/computers` retorna esses valores em `local`.                                                                      |
+| `PATCH /api/computers/{id}`                              | Atualiza `load_balancing_weight`, `enabled` ou `name` de um computador adicionado. Uma mudança em `name` renomeia o computador na conta antes de salvar o nome aqui.                                           |
+| `POST /api/computers/placement`                          | Resolve o `workspace` de um rascunho para `{computer_id, name, workspace_id}`. Informe `project_computer_id` se o workspace do rascunho pertencer a um computador vinculado.                                   |
+| `POST /api/sessions` com `computer` definido como `auto` | Seleciona novamente o computador e cria a sessão no workspace escolhido. A resposta inclui `computer_id`.                                                                                                      |
+
+Quando não há computador elegível no modo automático, a seleção retorna `409 no_eligible_computer` com os códigos dos motivos em `details`. Se o controlador puder avaliar o projeto, cada código terá como chave o ID do computador.
+
+### Ferramentas nativas
+
+Use `compozy__computer_list` para listar os computadores do controlador e `compozy__computer_status` com `id` para consultar um deles. Gerencie entradas com `compozy__computer_add` ou `compozy__computer_remove`. A ferramenta `compozy__computer_rename` recebe `id` e `name`. Para este computador, use `local` como `id`. As ferramentas `compozy__account_device_list` e `compozy__account_device_rename` listam e renomeiam os dispositivos conectados à conta. Use `compozy__remote_status` e `compozy__account_status` para consultar o estado do acesso remoto e da conta nesta instalação.
+
+Uma ferramenta nativa com `remote_scope` aceita o nome ou o ID de um computador em `computer`. Chame `compozy__session_list` com `{"computer":"devbox"}` para listar as sessões em Usuário no destino. Para listar as sessões de um projeto, informe em `workspace` o nome ou ID do workspace naquele computador. O controlador aplica a política de ferramentas, os hooks e as aprovações da sessão de origem. O destino aplica as permissões do dispositivo e a política do operador. O resultado da ferramenta mantém o formato original e `_meta.computer_id` identifica o destino.

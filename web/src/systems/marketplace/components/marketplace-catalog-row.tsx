@@ -1,3 +1,7 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
+import { categoryLabel } from "../lib/marketplace-installed-view";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert } from "@compozy/ui/icons";
 
@@ -45,14 +49,23 @@ interface MarketplaceCatalogRowProps {
  * Community entries keep their tier word; everything else names its category (US-003), except in
  * a list of that one category, where the word would repeat the heading.
  */
-function rowWords(entry: MarketplaceCatalogListing, listCategory?: string): string[] {
-  const tier = entry.tier?.trim();
+function rowWords(
+  entry: MarketplaceCatalogListing,
+  listCategory?: string,
+  locale = getLocale()
+): string[] {
+  const tier =
+    entry.tier?.trim() === "community"
+      ? m.marketplace_community_2({}, { locale })
+      : entry.tier?.trim();
   if (tier && tier !== "official" && tier !== "unverified") {
     const author = entry.author?.trim();
     return [author ? `${tier} · ${author}` : tier];
   }
   const label = entry.category_label?.trim();
-  return label && entry.category !== listCategory ? [label] : [];
+  return label && entry.category !== listCategory
+    ? [categoryLabel(entry.category, label, locale)]
+    : [];
 }
 
 /**
@@ -68,16 +81,21 @@ function MarketplaceCatalogRow({
   category,
   listCategory = category,
 }: MarketplaceCatalogRowProps) {
+  const locale = useLocale();
+
   const item = inventory.pending ? null : findInstalledItem(entry, inventory.items);
   const failure = actions.enableFailureFor(entry);
   const pending = actions.isEntryPending(entry);
-  const state = marketplaceSetupState({
-    entry,
-    item,
-    inventoryPending: inventory.pending,
-    pending,
-    enableFailed: failure !== null,
-  });
+  const state = marketplaceSetupState(
+    {
+      entry,
+      item,
+      inventoryPending: inventory.pending,
+      pending,
+      enableFailed: failure !== null,
+    },
+    locale
+  );
   const detailSearch = {
     ...catalogDetailSearch(entry),
     q: query || undefined,
@@ -109,7 +127,7 @@ function MarketplaceCatalogRow({
             enableCause: failure?.cause.error ?? null,
             enabling: actions.isEntryEnabling(entry),
             onRetry: () => actions.retryEnable(entry),
-            serverFailure: item ? installedServerFailure(item) : null,
+            serverFailure: item ? installedServerFailure(item, locale) : null,
             onTurnOn: () => {
               if (!item) return;
               actions.turnOn(entry, {
@@ -131,7 +149,7 @@ function MarketplaceCatalogRow({
         />
       }
       unverified={entry.trust?.registry_tier === "unverified"}
-      words={rowWords(entry, listCategory)}
+      words={rowWords(entry, listCategory, locale)}
     />
   );
 }
@@ -151,6 +169,8 @@ function MarketplaceSetUpAction({
   detailSearch: ReturnType<typeof catalogDetailSearch> & { q?: string; category?: string };
   requestAuthorize: MarketplaceActionController["requestAuthorize"];
 }) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const needs = installedSetupNeeds(item);
   const target =
@@ -177,7 +197,7 @@ function MarketplaceSetUpAction({
   // this button's place when a confirmed sign-in turns the row Ready.
   return (
     <Button
-      aria-label={`Set up ${entry.name}`}
+      aria-label={m.marketplace_set_up_name({ name: entry.name }, { locale })}
       data-testid={`marketplace-setup-${entry.entry_id}`}
       onClick={event => setUp(event.currentTarget)}
       size="sm"
@@ -185,7 +205,7 @@ function MarketplaceSetUpAction({
       variant="secondary"
     >
       <CircleAlert aria-hidden="true" className="size-3.5 text-warning" />
-      Set up
+      {m.marketplace_set_up({}, { locale })}
     </Button>
   );
 }

@@ -1,4 +1,6 @@
-import { defaultApiErrorMessage } from "@/lib/api-client";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { apiErrorMessage, defaultApiErrorMessage } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 
 type SettingsUpdateSkillsBadRequest = OperationResponse<"updateSettingsSkills", 400>;
@@ -49,7 +51,10 @@ export function settingsApiErrorFromResponse(
 export function throwSettingsSaveTransportError(error: unknown): never {
   if (!(error instanceof TypeError)) throw error;
   const failure = new SettingsApiError(
-    "Couldn't save settings. Check the connection to CompozyOS and try again.",
+    m.settings_forms_couldnt_save_settings_check_the_connection_to_compozyos(
+      {},
+      { locale: getLocale() }
+    ),
     0
   );
   failure.cause = error;
@@ -75,7 +80,7 @@ export function settingsErrorDetail(error: unknown): SettingsErrorDetail | undef
   const existingSource = Reflect.get(body, "existing_source");
   return {
     code,
-    message,
+    message: apiErrorMessage(error) ?? message,
     ...(Array.isArray(valid) ? { valid: valid.filter(item => typeof item === "string") } : {}),
     ...(typeof suggestion === "string" ? { suggestion } : {}),
     ...(typeof field === "string" ? { field } : {}),

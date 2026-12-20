@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { FileText } from "@compozy/ui/icons";
 
@@ -27,6 +30,8 @@ export function AuthoredFileWriteRecovery({
   conflict: boolean;
   onReload: () => void;
 }) {
+  const locale = useLocale();
+
   if (!saveError && !conflict) return null;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2" role="alert">
@@ -39,7 +44,7 @@ export function AuthoredFileWriteRecovery({
           onClick={onReload}
           data-testid={`agent-${kind}-reload`}
         >
-          Reload
+          {m.agent_editors_reload({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -55,14 +60,16 @@ export function AuthoredFileLoadError({
   fileLabel: string;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
       icon={FileText}
-      title={`Couldn't load ${fileLabel}`}
-      description="Retry to fetch the authored file."
+      title={m.agent_editors_couldnt_load_file_label({ file_label: fileLabel }, { locale })}
+      description={m.agent_editors_retry_to_fetch_the_authored_file({}, { locale })}
       action={
         <Button type="button" size="sm" variant="ghost" onClick={onRetry}>
-          Retry
+          {m.agent_editors_retry({}, { locale })}
         </Button>
       }
       data-testid={`agent-${kind}-error`}
@@ -71,10 +78,14 @@ export function AuthoredFileLoadError({
   );
 }
 
-const MISSING_DESCRIPTIONS: Record<AuthoredFileKind, string> = {
-  soul: "This agent has no soul file. Create one to define persona and constraints.",
-  heartbeat: "This agent has no heartbeat policy. Create one to schedule wake checks.",
-};
+const MISSING_DESCRIPTIONS = (locale: Locale): Record<AuthoredFileKind, string> => ({
+  get soul() {
+    return m.agent_editors_this_agent_has_no_soul_file_create_one({}, { locale });
+  },
+  get heartbeat() {
+    return m.agent_editors_this_agent_has_no_heartbeat_policy_create_one({}, { locale });
+  },
+});
 
 export function AuthoredFileMissing({
   kind,
@@ -91,14 +102,16 @@ export function AuthoredFileMissing({
   headerSlot: ReactNode;
   recovery: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-4" data-testid={`agent-${kind}-missing`}>
       {headerSlot}
       <Panel bodyClassName="p-0">
         <Empty
           icon={FileText}
-          title={`No ${fileLabel}`}
-          description={MISSING_DESCRIPTIONS[kind]}
+          title={m.agent_editors_no_file_label({ file_label: fileLabel }, { locale })}
+          description={MISSING_DESCRIPTIONS(locale)[kind]}
           action={
             <Button
               type="button"
@@ -108,7 +121,8 @@ export function AuthoredFileMissing({
               data-testid={`agent-${kind}-create`}
             >
               {saving ? <Spinner className="size-3" /> : null}
-              Create {fileLabel}
+              {m.agent_editors_create({}, { locale })}
+              {fileLabel}
             </Button>
           }
           fill={false}
@@ -124,17 +138,26 @@ export function AuthoredFileMeta({
   status,
   payload,
 }: Pick<AuthoredFileEditorModel, "status" | "payload">) {
+  const locale = useLocale();
+  const statusLabel =
+    status === "valid"
+      ? m.agent_editors_file_valid({}, { locale })
+      : status === "invalid"
+        ? m.agent_editors_file_invalid({}, { locale })
+        : status;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-2.5">
       {/* Lifecycle states, not tags: dot + word, no plate. */}
       <Pill form="plain" tone={authoredFileStatusTone(status)}>
         <Pill.Dot />
-        {status}
+        {statusLabel}
       </Pill>
       {payload && "enabled" in payload ? (
         <Pill form="plain" tone={payload.enabled ? "success" : "neutral"}>
           <Pill.Dot />
-          {payload.enabled ? "enabled" : "disabled"}
+          {payload.enabled
+            ? m.agent_editors_file_enabled({}, { locale })
+            : m.agent_editors_file_disabled({}, { locale })}
         </Pill>
       ) : null}
       {payload?.source_path ? (
@@ -147,11 +170,16 @@ export function AuthoredFileMeta({
 }
 
 function AuthoredFileDiagnosticItem({ item }: { item: AuthoredFileDiagnostic }) {
+  const locale = useLocale();
+
   return (
     <li className="text-small-body text-destructive">
       {item.message}
       {item.line != null ? (
-        <span className="ml-2 font-mono text-muted-foreground">line {item.line}</span>
+        <span className="ml-2 font-mono text-muted-foreground">
+          {m.agent_editors_line({}, { locale })}
+          {item.line}
+        </span>
       ) : null}
       {item.source_path ? (
         <code className="ml-2 font-mono text-muted-foreground">{item.source_path}</code>
@@ -191,6 +219,8 @@ export function AuthoredFileActions({
   saving: boolean;
   validating: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-wrap items-center gap-2 px-4 py-3">
       <Button
@@ -202,7 +232,9 @@ export function AuthoredFileActions({
         data-testid={`agent-${kind}-validate`}
       >
         {validating ? <Spinner className="size-3" /> : null}
-        {validating ? "Validating…" : "Validate"}
+        {validating
+          ? m.agent_editors_validating({}, { locale })
+          : m.agent_editors_validate({}, { locale })}
       </Button>
       <span className="min-w-0 flex-1" />
       <Button
@@ -212,7 +244,7 @@ export function AuthoredFileActions({
         onClick={() => editor.setShowHistory(current => !current)}
         data-testid={`agent-${kind}-history-toggle`}
       >
-        History
+        {m.agent_editors_history({}, { locale })}
       </Button>
       <Button
         type="button"
@@ -222,7 +254,7 @@ export function AuthoredFileActions({
         data-testid={`agent-${kind}-save`}
       >
         {saving ? <Spinner className="size-3" /> : null}
-        {saving ? "Saving…" : "Save"}
+        {saving ? m.agent_editors_saving({}, { locale }) : m.agent_editors_save({}, { locale })}
       </Button>
     </div>
   );
@@ -239,6 +271,8 @@ function AuthoredFileRevisionRow({
   saving: boolean;
   onRestore: (revisionId: string) => void;
 }) {
+  const locale = useLocale();
+
   const { id, created } = authoredFileRevisionIdentity(revision);
   return (
     <li
@@ -246,7 +280,7 @@ function AuthoredFileRevisionRow({
       data-testid={`agent-${kind}-revision-${id}`}
     >
       <span className="font-mono text-badge tracking-mono text-muted-foreground">
-        {id || "revision"} {created ? `· ${created}` : ""}
+        {id || m.agent_editors_file_revision({}, { locale })} {created ? `· ${created}` : ""}
       </span>
       <Button
         type="button"
@@ -256,7 +290,7 @@ function AuthoredFileRevisionRow({
         disabled={!id || saving}
         data-testid={`agent-${kind}-restore-${id}`}
       >
-        Restore
+        {m.agent_editors_restore({}, { locale })}
       </Button>
     </li>
   );
@@ -273,10 +307,14 @@ export function AuthoredFileHistory({
   saving: boolean;
   onRestore: (revisionId: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="border-t border-line-soft px-4 py-3" data-testid={`agent-${kind}-history`}>
       {revisions.length === 0 ? (
-        <p className="text-small-body text-muted-foreground">No revisions yet.</p>
+        <p className="text-small-body text-muted-foreground">
+          {m.agent_editors_no_revisions_yet({}, { locale })}
+        </p>
       ) : (
         <ul className="flex flex-col gap-2">
           {revisions.map(revision => {
@@ -306,9 +344,12 @@ export function AuthoredFileLiveStatus({
   saving: boolean;
   validating: boolean;
 }) {
+  const locale = useLocale();
+
   let message = "";
-  if (saving) message = `Saving ${fileLabel}`;
-  else if (validating) message = `Validating ${fileLabel}`;
+  if (saving) message = m.agent_editors_saving_file_label({ file_label: fileLabel }, { locale });
+  else if (validating)
+    message = m.agent_editors_validating_file_label({ file_label: fileLabel }, { locale });
   return (
     <span className="sr-only" aria-live="polite">
       {message}

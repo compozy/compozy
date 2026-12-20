@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 import { toast } from "@compozy/ui";
 
@@ -13,9 +15,10 @@ export interface RuntimeIntended {
   speed: RuntimeSpeed;
 }
 
+export type RuntimeSaveNotice = "model" | "fastOn" | "fastOff" | "default";
 export interface RuntimeSaveFeedback {
-  error?: string;
-  conflict?: string;
+  failure?: { cause: unknown };
+  conflict?: true;
   /**
    * After a conflict, picks wait for the server reread to bring the fresh digest;
    * a failed reread keeps them waiting until a retry succeeds.
@@ -35,7 +38,7 @@ export interface RuntimeSaveEntry {
   /** The choice made while a save runs; it applies on that save's result. */
   queued: Partial<AgentSettingsDraft> | null;
   /** What the latest choice changed, named in the toast once its save lands. */
-  notice: string | null;
+  notice: RuntimeSaveNotice | null;
   feedback: RuntimeSaveFeedback | null;
   io: RuntimeSaveIO | null;
 }
@@ -51,7 +54,7 @@ type RuntimeSaveEvents = {
     base: AgentPayload;
     intended: RuntimeIntended;
     patch: Partial<AgentSettingsDraft>;
-    notice: string;
+    notice: RuntimeSaveNotice;
     io: RuntimeSaveIO;
   };
   saveSucceeded: { owner: string; agent: AgentPayload };
@@ -60,9 +63,6 @@ type RuntimeSaveEvents = {
   rereadSettled: { owner: string; ok: boolean };
   dismissed: { owner: string };
 };
-
-export const RUNTIME_CONFLICT = "This agent changed somewhere else. Pick the model again.";
-export const RUNTIME_REREAD_FAILED = "Couldn't load this agent's latest version.";
 
 const IDLE: RuntimeSaveEntry = {
   intended: null,
@@ -141,8 +141,18 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
         enqueue.effect(runSave(event.owner, entry.io, event.agent, entry.queued));
         return put(context, event.owner, { ...entry, queued: null });
       }
-      const notice = entry.notice ?? "Model updated";
-      enqueue.effect(() => void toast.success(notice));
+      enqueue.effect(() => {
+        const locale = getLocale();
+        const notice =
+          entry.notice === "fastOn"
+            ? m.agent_fast_turned_on({}, { locale })
+            : entry.notice === "fastOff"
+              ? m.agent_fast_turned_off({}, { locale })
+              : entry.notice === "default"
+                ? m.agent_back_to_your_default({}, { locale })
+                : m.agent_model_updated({}, { locale });
+        toast.success(notice);
+      });
       return put(context, event.owner, { ...entry, saving: false, intended: null, notice: null });
     },
     saveFailed: (context, event, enqueue) => {
@@ -154,11 +164,16 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
         enqueue.effect(runReread(event.owner, entry.io));
         return put(context, event.owner, {
           ...settled,
-          feedback: { conflict: RUNTIME_CONFLICT, reread: "running" },
+          feedback: {
+            conflict: true,
+            reread: "running",
+          },
         });
       }
-      const error = describeError("Couldn't update the model", event.error);
-      return put(context, event.owner, { ...settled, feedback: { error } });
+      return put(context, event.owner, {
+        ...settled,
+        feedback: { failure: { cause: event.error } },
+      });
     },
     rereadRequested: (context, event, enqueue) => {
       const entry = entryOf(context, event.owner);
@@ -167,15 +182,22 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
       return put(context, event.owner, {
         ...entry,
         io: event.io,
-        feedback: { conflict: RUNTIME_CONFLICT, reread: "running" },
+        feedback: {
+          conflict: true,
+          reread: "running",
+        },
       });
     },
     rereadSettled: (context, event) => {
       const entry = entryOf(context, event.owner);
       if (entry.feedback?.reread !== "running") return;
       const feedback: RuntimeSaveFeedback = event.ok
-        ? { conflict: RUNTIME_CONFLICT }
-        : { error: RUNTIME_REREAD_FAILED, reread: "failed" };
+        ? {
+            conflict: true,
+          }
+        : {
+            reread: "failed",
+          };
       return put(context, event.owner, { ...entry, feedback });
     },
     dismissed: (context, event) => {

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptrace"
 	"net/textproto"
@@ -16,7 +15,7 @@ import (
 const hostedMCPLongestFiniteWait = compozyconfig.MaxToolsClarifyTimeout +
 	time.Duration(compozyconfig.MaxToolsApprovalTimeoutSeconds)*time.Second
 
-var errHostedMCPCallFallback = fmt.Errorf("cli: hosted MCP call: %w", context.DeadlineExceeded)
+var errHostedMCPCallFallback = wrapCLIError("cli: hosted MCP call", context.DeadlineExceeded)
 
 func withHostedMCPCallFallback(ctx context.Context, timeout time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)

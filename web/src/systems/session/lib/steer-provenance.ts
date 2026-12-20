@@ -8,6 +8,7 @@
 // never dispatched as a normal message (pending, superseded). Pure over the
 // loaded thread messages; pagination only widens what is bound.
 
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   extensionMessageSource,
   isOperatorPrompt,
@@ -167,7 +168,7 @@ function queuedPositions(messages: readonly ThreadMessageLike[]): ReadonlyMap<st
   return positions;
 }
 
-function steerMarkerVisits(messages: readonly ThreadMessageLike[]): MarkerVisit[] {
+function steerMarkerVisits(messages: readonly ThreadMessageLike[], locale: Locale): MarkerVisit[] {
   const visits: MarkerVisit[] = [];
   messages.forEach((message, messageIndex) => {
     if (message.role !== "assistant" || !Array.isArray(message.content)) return;
@@ -182,7 +183,7 @@ function steerMarkerVisits(messages: readonly ThreadMessageLike[]): MarkerVisit[
       ) {
         continue;
       }
-      const view = steerMarkerView(marker);
+      const view = steerMarkerView(marker, locale);
       if (!view) continue;
       visits.push({ key: steerMarkerKey(marker), messageIndex, view, marker });
     }
@@ -209,7 +210,8 @@ export function emptySteerProvenance(): SteerProvenanceIndex {
  * stay legacy rows and attach to nothing.
  */
 export function deriveSteerProvenance(
-  messages: readonly ThreadMessageLike[]
+  messages: readonly ThreadMessageLike[],
+  locale: Locale = getLocale()
 ): SteerProvenanceIndex {
   const loadedUserIds = new Set<string>();
   for (const message of messages) {
@@ -217,7 +219,7 @@ export function deriveSteerProvenance(
     const authored = authoredMessageId(message);
     if (authored !== null) loadedUserIds.add(authored);
   }
-  const visits = steerMarkerVisits(messages);
+  const visits = steerMarkerVisits(messages, locale);
   if (visits.length === 0) return EMPTY_INDEX;
   const positions = queuedPositions(messages);
 
@@ -234,7 +236,7 @@ export function deriveSteerProvenance(
     const evidence = visit.marker.evidence;
     const sender = isOperatorPrompt(evidence)
       ? previous?.sender
-      : (sessionMessageOrigin(evidence) ?? { source: extensionMessageSource(evidence) });
+      : (sessionMessageOrigin(evidence) ?? { source: extensionMessageSource(evidence, locale) });
     byMessageId.set(messageId, {
       messageId,
       ...(sender ? { sender } : {}),

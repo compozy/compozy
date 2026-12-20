@@ -12,6 +12,49 @@ import (
 	"time"
 )
 
+func TestSupportBundleLanguage(t *testing.T) {
+	t.Run("Should require explicit consent after displaying the data disclosure", func(t *testing.T) {
+		for _, tc := range []struct {
+			locale, answer, prompt string
+			confirmed              bool
+		}{
+			{cliPortuguese, "Sim", "resumos de eventos e arquivos de status. Criar o pacote de suporte? [s/N]", true},
+			{cliPortuguese, "", "dados sensíveis ocultos", false},
+			{"en", "s", "Create support bundle? [y/N]", false},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			var prompt bytes.Buffer
+			confirmed, err := readSupportBundleConsent(strings.NewReader(tc.answer+"\n"), &prompt)
+			if confirmed != tc.confirmed || (err == nil) != tc.confirmed ||
+				!strings.Contains(prompt.String(), tc.prompt) {
+				t.Fatalf("answer %q, prompt %q, confirmed %t, error %v", tc.answer, prompt.String(), confirmed, err)
+			}
+		}
+	})
+	t.Run("Should localize dates and size but retain the operation and destination in all formats", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := supportBundleResultBundle(supportBundleResult{
+			Operation: SupportBundleOperationRecord{
+				OperationID: "pending", Status: "completed", SizeBytes: 2048, CreatedAt: fixedTestNow,
+			},
+			Path: "/tmp/waiting.tar.gz",
+		})
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"concluído", "03/04/2026", "2.048", "pending", "/tmp/waiting.tar.gz"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %q", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "pending,completed,/tmp/waiting.tar.gz,2048,2026-04-03") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
 func TestSupportBundleCommand(t *testing.T) {
 	t.Parallel()
 

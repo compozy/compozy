@@ -126,7 +126,15 @@ describe("Together layout helpers (T-F6)", () => {
       },
     });
 
-    const groups = buildTogetherProjectGroups([local, devbox], { profile: "default" });
+    const missing = { ...devbox, workspaces: [] };
+    expect(
+      buildTogetherProjectGroups([missing], { profile: "default" }, "en")[0]?.badge?.name
+    ).toBe("Unknown project");
+    expect(
+      buildTogetherProjectGroups([missing], { profile: "default" }, "pt-BR")[0]?.badge?.name
+    ).toBe("Projeto desconhecido");
+
+    const groups = buildTogetherProjectGroups([local, devbox], { profile: "default" }, "en");
     expect(groups).toHaveLength(2);
     expect(groups[0]).toMatchObject({
       key: "project:local:ws_local",

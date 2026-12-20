@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleSlash } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -63,6 +65,8 @@ export function SessionsBoardColumnsRow({
 
 /** The lanes' facets read failed: no lane can be listed until a retry. */
 export function SessionsBoardLanesFailure({ onRetry }: { onRetry?: () => void }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-col items-center justify-center gap-2.5 px-3 py-8 text-center text-small-body text-muted-foreground"
@@ -70,10 +74,10 @@ export function SessionsBoardLanesFailure({ onRetry }: { onRetry?: () => void })
       role="alert"
     >
       <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
-      <span>Couldn't load sessions.</span>
+      <span>{m.session_board_couldnt_load_sessions({}, { locale })}</span>
       {onRetry ? (
         <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-          Retry
+          {m.session_board_retry({}, { locale })}
         </Button>
       ) : null}
     </div>

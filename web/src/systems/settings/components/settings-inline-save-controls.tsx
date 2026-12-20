@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Spinner } from "@compozy/ui";
 
 export interface SettingsInlineSaveControlsProps {
@@ -26,17 +29,15 @@ interface InlineSaveState {
 }
 
 /** The one status line beside the controls: error, then warnings, then progress. */
-function inlineSaveMessage({
-  error,
-  warnings,
-  isSaving,
-  isDirty,
-  lastAppliedLabel,
-}: InlineSaveState): string | null | undefined {
+function inlineSaveMessage(
+  { error, warnings, isSaving, isDirty, lastAppliedLabel }: InlineSaveState,
+  locale: Locale = getLocale()
+): string | null | undefined {
   if (error) return error;
-  if (warnings.length > 0) return lastAppliedLabel ?? "Saved with warnings";
-  if (isSaving) return "Saving…";
-  if (isDirty) return "Unsaved changes";
+  if (warnings.length > 0)
+    return lastAppliedLabel ?? m.settings_forms_saved_with_warnings({}, { locale });
+  if (isSaving) return m.settings_forms_saving_9({}, { locale });
+  if (isDirty) return m.settings_forms_unsaved_changes({}, { locale });
   return lastAppliedLabel;
 }
 
@@ -47,7 +48,9 @@ function inlineSaveMessageClass(error: string | null, warnings: string[]): strin
 }
 
 function InlineSaveMessage({ testIdPrefix, ...state }: InlineSaveState & { testIdPrefix: string }) {
-  const message = inlineSaveMessage(state);
+  const locale = useLocale();
+
+  const message = inlineSaveMessage(state, locale);
   if (!message) return null;
   return (
     <span
@@ -84,6 +87,8 @@ function InlineSaveActions({
   onReload?: () => void;
   onReapply?: () => void;
 }) {
+  const locale = useLocale();
+
   if (isConflict && onReload && onReapply) {
     return (
       <>
@@ -95,7 +100,7 @@ function InlineSaveActions({
           type="button"
           variant="ghost"
         >
-          Reload latest
+          {m.settings_forms_reload_latest({}, { locale })}
         </Button>
         <Button
           data-testid={`${testIdPrefix}-reapply`}
@@ -107,10 +112,10 @@ function InlineSaveActions({
           {isSaving ? (
             <>
               <Spinner className="size-3.5" />
-              Saving…
+              {m.settings_forms_saving_9({}, { locale })}
             </>
           ) : (
-            "Reapply changes"
+            m.settings_forms_reapply_changes({}, { locale })
           )}
         </Button>
       </>
@@ -127,7 +132,7 @@ function InlineSaveActions({
         type="button"
         variant="ghost"
       >
-        Discard
+        {m.settings_forms_discard({}, { locale })}
       </Button>
       <Button
         data-testid={`${testIdPrefix}-save`}
@@ -139,7 +144,7 @@ function InlineSaveActions({
         {isSaving ? (
           <>
             <Spinner className="size-3.5" />
-            Saving…
+            {m.settings_forms_saving_9({}, { locale })}
           </>
         ) : (
           saveLabel

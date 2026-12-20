@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useState, type PointerEvent } from "react";
 import { useMeasure } from "@compozy/ui";
 import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
@@ -17,6 +19,8 @@ export function BrowserAnnotationOverlay({
   viewport: BrowserViewport;
   zoom?: number;
 }) {
+  const locale = useLocale();
+
   const viewport = { ...browserPageViewport(box, zoom), zoom: zoom || 1 };
   const [measure, pane] = useMeasure<HTMLDivElement>();
   const [mark, setMark] = useState<BrowserMark>();
@@ -27,7 +31,7 @@ export function BrowserAnnotationOverlay({
   return (
     <div ref={measure} className="absolute inset-0 z-10">
       <svg
-        aria-label="Visual annotation"
+        aria-label={m.browser_visual_annotation({}, { locale })}
         role="img"
         className="absolute touch-none cursor-crosshair text-info"
         style={browserFrameRect(pane, viewport, 1)}

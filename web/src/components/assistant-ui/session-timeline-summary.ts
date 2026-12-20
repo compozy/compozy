@@ -8,6 +8,8 @@
 // categories derive from the same tool display the rows show, file identity
 // from the tool args the renderers already read.
 
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { resolveToolDisplay } from "@/systems/session/lib/tool-display";
 import { leadingCdDir } from "@/systems/session/lib/tool-shell-intent";
@@ -73,13 +75,14 @@ export function isAbsorbedToolFailure(part: SessionTimelineToolPart): boolean {
 }
 
 export function classifyToolSummaryCategory(
-  part: SessionTimelineToolPart
+  part: SessionTimelineToolPart,
+  locale: Locale
 ): SessionToolSummaryCategory {
   const name = resolveRegisteredToolName(part.toolName);
   if (isSubagentToolName(name)) return "subagent";
   // The same kind the row shows: a title-named shell tool counts as a command,
   // a `cat`/`rg` command as the read or search it performs.
-  const display = resolveToolDisplay({ toolName: part.toolName, args: part.args }, "past");
+  const display = resolveToolDisplay({ toolName: part.toolName, args: part.args }, "past", locale);
   switch (display.kind) {
     case "command":
       return "command";
@@ -100,8 +103,8 @@ export function classifyToolSummaryCategory(
 // are one file). A relative shell path resolves against its leading `cd`, so
 // `package.json` read in two directories stays two files. Entries with no file
 // info count as one unit each so the total never under-reports work.
-function entryFileKeys(part: SessionTimelineToolPart): string[] {
-  const display = resolveToolDisplay({ toolName: part.toolName, args: part.args }, "past");
+function entryFileKeys(part: SessionTimelineToolPart, locale: Locale): string[] {
+  const display = resolveToolDisplay({ toolName: part.toolName, args: part.args }, "past", locale);
   const raw = display.targetKind === "file" ? display.fullTarget : undefined;
   if (typeof raw !== "string") return [];
   const trimmed = raw.trim();
@@ -110,26 +113,46 @@ function entryFileKeys(part: SessionTimelineToolPart): string[] {
   return [cwd && !trimmed.startsWith("/") ? `${cwd.replace(/\/+$/u, "")}/${trimmed}` : trimmed];
 }
 
-function pluralNoun(count: number, singular: string): string {
-  return count === 1 ? singular : `${singular}s`;
-}
-
-function summaryPartLabel(category: SessionToolSummaryCategory, count: number): string {
+function summaryPartLabel(
+  category: SessionToolSummaryCategory,
+  count: number,
+  locale: Locale
+): string {
   switch (category) {
     case "command":
-      return `Ran ${count} ${pluralNoun(count, "command")}`;
+      return (count === 1 ? m.web_chat_command_one : m.web_chat_command_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
     case "edit":
-      return `Edited ${count} ${pluralNoun(count, "file")}`;
+      return (count === 1 ? m.web_chat_edit_one : m.web_chat_edit_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
     case "read":
-      return `Read ${count} ${pluralNoun(count, "file")}`;
+      return (count === 1 ? m.web_chat_read_one : m.web_chat_read_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
     case "list":
-      return `Listed ${count} ${count === 1 ? "directory" : "directories"}`;
+      return (count === 1 ? m.web_chat_list_one : m.web_chat_list_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
     case "search":
-      return count === 1 ? "Searched once" : `Searched ${count} times`;
+      return count === 1
+        ? m.web_chat_searched_once({}, { locale })
+        : m.web_chat_searched_count_times({ count: count.toLocaleString(locale) }, { locale });
     case "subagent":
-      return `Used ${count} subagent ${pluralNoun(count, "tool")}`;
+      return (count === 1 ? m.web_chat_subagent_one : m.web_chat_subagent_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
     case "tool":
-      return `Used ${count} ${pluralNoun(count, "tool")}`;
+      return (count === 1 ? m.web_chat_tool_one : m.web_chat_tool_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
   }
 }
 
@@ -152,14 +175,18 @@ function fileLeaf(path: string): string {
 function singleFileLabel(
   category: SessionToolSummaryCategory,
   files: ReadonlySet<string> | undefined,
-  count: number
+  count: number,
+  locale: Locale
 ): string | null {
   if (count !== 1 || files?.size !== 1) return null;
   const [path] = files;
   if (path === undefined) return null;
-  if (category === "edit") return `Edited ${fileLeaf(path)}`;
-  if (category === "read") return `Read ${fileLeaf(path)}`;
-  if (category === "list") return `Listed ${fileLeaf(path)}`;
+  if (category === "edit")
+    return m.web_chat_edited_file_leaf({ file_leaf: String(fileLeaf(path)) }, { locale });
+  if (category === "read")
+    return m.web_chat_read_file_leaf({ file_leaf: String(fileLeaf(path)) }, { locale });
+  if (category === "list")
+    return m.web_chat_listed_file_leaf({ file_leaf: String(fileLeaf(path)) }, { locale });
   return null;
 }
 
@@ -169,7 +196,8 @@ function singleFileLabel(
  * distinct files; every other category counts calls.
  */
 export function summarizeToolGroup(
-  entries: readonly SessionTimelineToolPart[]
+  entries: readonly SessionTimelineToolPart[],
+  locale = getLocale()
 ): SessionToolGroupSummary | null {
   const summarizable = entries.filter(isSummarizableToolPart);
   if (summarizable.length < MIN_COLLAPSIBLE_TOOL_GROUP_SIZE) {
@@ -180,9 +208,9 @@ export function summarizeToolGroup(
   const distinctFilesByCategory = new Map<SessionToolSummaryCategory, Set<string>>();
 
   for (const part of summarizable) {
-    const category = classifyToolSummaryCategory(part);
+    const category = classifyToolSummaryCategory(part, locale);
     if (category === "edit" || category === "read" || category === "list") {
-      const fileKeys = entryFileKeys(part);
+      const fileKeys = entryFileKeys(part, locale);
       if (fileKeys.length === 0) {
         countByCategory.set(category, (countByCategory.get(category) ?? 0) + 1);
         continue;
@@ -205,12 +233,12 @@ export function summarizeToolGroup(
   }
 
   const parts = CATEGORY_ORDER.flatMap(category => {
-    if (category === "subagent") return subagentSummaryParts(summarizable);
+    if (category === "subagent") return subagentSummaryParts(summarizable, locale);
     const count = countByCategory.get(category) ?? 0;
     if (count === 0) return [];
     const label =
-      singleFileLabel(category, distinctFilesByCategory.get(category), count) ??
-      summaryPartLabel(category, count);
+      singleFileLabel(category, distinctFilesByCategory.get(category), count, locale) ??
+      summaryPartLabel(category, count, locale);
     return [{ category, count, label }];
   });
 
@@ -228,7 +256,8 @@ export function summarizeToolGroup(
  * reads "Tried to check subagent capabilities".
  */
 function subagentSummaryParts(
-  parts: readonly SessionTimelineToolPart[]
+  parts: readonly SessionTimelineToolPart[],
+  locale: Locale
 ): SessionToolGroupSummaryPart[] {
   const byTool = new Map<string, { count: number; succeeded: number }>();
   for (const part of parts) {
@@ -244,15 +273,29 @@ function subagentSummaryParts(
     count,
     label:
       succeeded === 0
-        ? `Tried to ${getToolLabel(name, "failure")}`
+        ? m.web_chat_tried_to_get_tool_label(
+            {
+              get_tool_label: String(getToolLabel(name, "failure", locale)),
+            },
+            { locale }
+          )
         : count === 1
-          ? getToolLabel(name, "past")
-          : `${getToolLabel(name, "past")} ${count} times`,
+          ? getToolLabel(name, "past", locale)
+          : m.web_chat_get_tool_label_count_times(
+              {
+                get_tool_label: String(getToolLabel(name, "past", locale)),
+                count,
+              },
+              { locale }
+            ),
   }));
 }
 
 /** The "· N failed" suffix a group or fold appends after its sentence; `null` when nothing failed. */
-export function summaryFailureSuffix(summary: SessionToolGroupSummary | null): string | null {
+export function summaryFailureSuffix(
+  summary: SessionToolGroupSummary | null,
+  locale: Locale
+): string | null {
   if (!summary || summary.failedCount === 0) return null;
-  return `${summary.failedCount} failed`;
+  return m.web_chat_failed_count_failed({ failed_count: summary.failedCount }, { locale });
 }

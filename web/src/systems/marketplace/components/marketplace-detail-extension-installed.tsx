@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import {
   BadgeCheck,
   CircleAlert,
@@ -61,6 +63,8 @@ function MarketplaceDetailExtensionInstalled({
   logEventSourceFactory,
   liveDataEnabled = true,
 }: MarketplaceDetailExtensionInstalledProps) {
+  const locale = useLocale();
+
   const entry = data.entry;
   const name = entry.installed_name?.trim() || entry.name;
   const state = useExtensionDetailState(name, {
@@ -78,7 +82,7 @@ function MarketplaceDetailExtensionInstalled({
             <MarketplaceDetailManageFallbackCard
               error={state.detail.error ?? null}
               isLoading={state.detail.isLoading}
-              label="Extension"
+              label={m.marketplace_extension({}, { locale })}
               onRetry={() => void state.detail.refetch()}
               testId={
                 state.detail.isLoading
@@ -111,7 +115,11 @@ function MarketplaceDetailExtensionInstalled({
               extension={extension}
               warnings={entry.trust?.warnings ?? []}
             />
-            <MarketplaceDetailSection defaultOpen={false} icon={ScrollText} title="Activity">
+            <MarketplaceDetailSection
+              defaultOpen={false}
+              icon={ScrollText}
+              title={m.marketplace_activity({}, { locale })}
+            >
               <ExtensionLogPanel bare logs={state.logs} name={name} />
             </MarketplaceDetailSection>
             <MarketplaceExtensionAccessSection extension={extension} />
@@ -177,16 +185,21 @@ function MarketplaceExtensionSetupNotice({
   missing: number;
   onRequestSetup: () => void;
 }) {
+  const locale = useLocale();
+
   if (missing === 0) return null;
   return (
     <Alert data-testid="marketplace-extension-setup-notice" role="status" variant="warning">
       <CircleAlert aria-hidden="true" />
       <AlertTitle>
-        Needs setup: {missing} required {missing === 1 ? "input" : "inputs"}
+        {m.marketplace_needs_setup({}, { locale })}{" "}
+        {missing === 1
+          ? m.marketplace_missing_required_input({ missing }, { locale })
+          : m.marketplace_missing_required_inputs({ missing }, { locale })}
       </AlertTitle>
       <AlertActions>
         <Button onClick={onRequestSetup} size="sm" type="button" variant="neutral">
-          Set up
+          {m.marketplace_set_up({}, { locale })}
         </Button>
       </AlertActions>
     </Alert>
@@ -194,20 +207,22 @@ function MarketplaceExtensionSetupNotice({
 }
 
 function MarketplaceExtensionKitSection({ state }: { state: ExtensionDetailState }) {
+  const locale = useLocale();
+
   const items = state.inventory.data?.items;
   const total = items?.length ?? 0;
   const skippedDiagnostics = selectExtensionSkippedDiagnostics(state.inventory.data?.diagnostics);
   const allLive = total > 0 && items!.every(item => item.live);
   const settled = !state.inventory.isLoading && !state.inventory.error;
   const summary = settled
-    ? `${total} ${total === 1 ? "item" : "items"}${allLive ? " · all ready" : ""}`
+    ? `${total} ${total === 1 ? m.marketplace_item({}, { locale }) : m.marketplace_items({}, { locale })}${allLive ? m.marketplace_all_ready({}, { locale }) : ""}`
     : undefined;
   return (
     <MarketplaceDetailSection
       data-testid="marketplace-extension-kit"
       icon={Package}
       summary={summary}
-      title="What's inside"
+      title={m.marketplace_whats_inside({}, { locale })}
     >
       <ExtensionKitInventoryPanel
         bare
@@ -225,6 +240,8 @@ function MarketplaceExtensionKitSection({ state }: { state: ExtensionDetailState
 }
 
 function MarketplaceExtensionAccessSection({ extension }: { extension: ExtensionEntry }) {
+  const locale = useLocale();
+
   const capabilities = extension.capabilities ?? [];
   const permissions = extension.permissions ?? [];
   return (
@@ -232,25 +249,27 @@ function MarketplaceExtensionAccessSection({ extension }: { extension: Extension
       data-testid="marketplace-extension-access"
       defaultOpen={false}
       icon={Shield}
-      summary={`${capabilities.length} ${capabilities.length === 1 ? "capability" : "capabilities"} · ${permissions.length} ${permissions.length === 1 ? "permission" : "permissions"}`}
-      title="What it can do"
+      summary={`${capabilities.length} ${capabilities.length === 1 ? m.marketplace_capability({}, { locale }) : m.marketplace_capabilities({}, { locale })} · ${permissions.length} ${permissions.length === 1 ? m.marketplace_permission({}, { locale }) : m.marketplace_permissions({}, { locale })}`}
+      title={m.marketplace_what_it_can_do({}, { locale })}
     >
       <MarketplaceExtensionAccessRow
         description={
-          capabilities.length ? "Features other extensions and skills can build on." : "None."
+          capabilities.length
+            ? m.marketplace_features_other_extensions_and_skills_can_build_on({}, { locale })
+            : m.marketplace_none_2({}, { locale })
         }
         icon={<BadgeCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />}
-        title="Capabilities it provides"
+        title={m.marketplace_capabilities_it_provides({}, { locale })}
         values={capabilities}
       />
       <MarketplaceExtensionAccessRow
         description={
           permissions.length
-            ? "Allowed while the extension is on, removed when you turn it off."
-            : "None — it doesn't ask for any special access."
+            ? m.marketplace_allowed_while_the_extension_is_on_removed_when({}, { locale })
+            : m.marketplace_none_it_doesnt_ask_for_any_special_access({}, { locale })
         }
         icon={<Hand aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />}
-        title="Permissions it needs"
+        title={m.marketplace_permissions_it_needs({}, { locale })}
         values={permissions}
       />
     </MarketplaceDetailSection>
@@ -289,14 +308,16 @@ function MarketplaceExtensionAccessRow({
 }
 
 function MarketplaceExtensionEnvironmentSection({ extension }: { extension: ExtensionEntry }) {
+  const locale = useLocale();
+
   const required = extension.requires_env ?? [];
   const missing = extension.missing_env ?? [];
   const bound = extension.bound_env_keys ?? [];
   if (!required.length && !bound.length) return null;
   const summary = missing.length
-    ? `${missing.length} missing`
+    ? m.marketplace_count_missing({ count: missing.length }, { locale })
     : required.length
-      ? "all set"
+      ? m.marketplace_all_set({}, { locale })
       : undefined;
   return (
     <MarketplaceDetailSection
@@ -304,7 +325,7 @@ function MarketplaceExtensionEnvironmentSection({ extension }: { extension: Exte
       defaultOpen={missing.length > 0}
       icon={KeyRound}
       summary={summary}
-      title="Setup"
+      title={m.marketplace_setup({}, { locale })}
     >
       <div className="px-4 py-3">
         <ExtensionEnvironmentState bound={bound} missing={missing} required={required} />
@@ -321,6 +342,8 @@ function MarketplaceExtensionProblemsSection({
   extension: ExtensionEntry;
   warnings: NonNullable<NonNullable<MarketplaceCatalogEntryResponse["entry"]["trust"]>["warnings"]>;
 }) {
+  const locale = useLocale();
+
   const diagnostics = extension.diagnostics ?? [];
   const count = diagnostics.length + warnings.length + (extension.last_error ? 1 : 0);
   if (count === 0) return null;
@@ -328,8 +351,8 @@ function MarketplaceExtensionProblemsSection({
     <MarketplaceDetailSection
       data-testid="marketplace-extension-diagnostics"
       icon={Stethoscope}
-      summary={`${count} ${count === 1 ? "problem" : "problems"}`}
-      title="Problems"
+      summary={`${count} ${count === 1 ? m.marketplace_problem({}, { locale }) : m.marketplace_problems_2({}, { locale })}`}
+      title={m.marketplace_problems({}, { locale })}
     >
       <div className="flex flex-col gap-2 p-3">
         <ExtensionDiagnostics diagnostics={diagnostics} lastError={extension.last_error} />
@@ -340,6 +363,8 @@ function MarketplaceExtensionProblemsSection({
 }
 
 function MarketplaceExtensionProfilesSection({ extension }: { extension: ExtensionEntry }) {
+  const locale = useLocale();
+
   const profiles = extension.declared_profiles ?? [];
   const placements = extension.placements ?? [];
   if (profiles.length === 0 && placements.length === 0) return null;
@@ -350,7 +375,7 @@ function MarketplaceExtensionProfilesSection({ extension }: { extension: Extensi
     <MarketplaceDetailSection
       defaultOpen={needsAttention}
       icon={CircleCheck}
-      title="Profiles and placement"
+      title={m.marketplace_profiles_and_placement({}, { locale })}
     >
       <ExtensionDeclaredProfiles extension={extension} />
     </MarketplaceDetailSection>

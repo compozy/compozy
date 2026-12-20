@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -11,9 +14,12 @@ import {
 } from "./automation-suggestions-card";
 import type { AutomationSuggestion, AutomationSuggestionsSource } from "../types";
 
-const LOAD_ERROR = "Couldn't load automation suggestions. Retry the request.";
-const ACCEPT_ERROR = "Couldn't create this job. Review the proposal and try again.";
-const DISMISS_ERROR = "Couldn't dismiss this suggestion. Try again.";
+const loadErrorForLocale = (locale = getLocale()) =>
+  m.automation_couldnt_load_automation_suggestions_retry_the_request({}, { locale });
+const acceptErrorForLocale = (locale = getLocale()) =>
+  m.automation_couldnt_create_this_job_review_the_proposal_and({}, { locale });
+const dismissErrorForLocale = (locale = getLocale()) =>
+  m.automation_couldnt_dismiss_this_suggestion_try_again({}, { locale });
 
 function actionErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback;
@@ -34,6 +40,8 @@ export function AutomationSuggestionsPanel({
   /** The global automation time zone the suggested schedules read in. */
   timeZone?: string;
 }) {
+  const locale = useLocale();
+
   const suggestionsQuery = useAutomationSuggestions(source);
   const acceptSuggestion = useAcceptAutomationSuggestion();
   const dismissSuggestion = useDismissAutomationSuggestion();
@@ -66,7 +74,8 @@ export function AutomationSuggestionsPanel({
         await dismissSuggestion.mutateAsync({ workspaceID, suggestionID });
       }
     } catch (error) {
-      const fallback = action === "accept" ? ACCEPT_ERROR : DISMISS_ERROR;
+      const fallback =
+        action === "accept" ? acceptErrorForLocale(locale) : dismissErrorForLocale(locale);
       setActionErrors(current => ({
         ...current,
         [suggestionID]: actionErrorMessage(error, fallback),
@@ -85,7 +94,7 @@ export function AutomationSuggestionsPanel({
       timeZone={timeZone}
       actionErrors={actionErrors}
       className={className}
-      errorMessage={suggestionsQuery.isError ? LOAD_ERROR : null}
+      errorMessage={suggestionsQuery.isError ? loadErrorForLocale(locale) : null}
       isLoading={suggestionsQuery.isPending}
       onAccept={suggestionID => void runAction(suggestionID, "accept")}
       onDismiss={suggestionID => void runAction(suggestionID, "dismiss")}

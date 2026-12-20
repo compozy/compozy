@@ -2,7 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
 func TestBrowserCommands(t *testing.T) {
@@ -82,6 +85,38 @@ func TestBrowserCommands(t *testing.T) {
 					t.Fatalf("Runtime = %v, error = %v", body, err)
 				}
 			}
+		}
+	})
+}
+
+func TestBrowserLanguage(t *testing.T) {
+	t.Run("Should keep the host failure code and remediation command intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := headless.ClassifyHostFailure("linux", "amd64", 1000, "no usable sandbox")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "browser_host_setup_required: o host bloqueia") ||
+			!strings.Contains(got, "Execute compozy browser setup.") ||
+			!strings.Contains(err.Error(), "The host blocks Chromium user namespaces") {
+			t.Fatalf("setup error = %q, %v", got, err)
+		}
+	})
+	t.Run("Should translate flag errors without rewriting browser responses", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, out := newOutputTestCommand(t, OutputHuman)
+		spec := browserCommandSpec{fields: "viewport"}
+		addBrowserFlags(cmd, spec.fields)
+		if err := cmd.Flags().Set("viewport", "{"); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := browserArguments(cmd, spec, nil)
+		if err == nil || err.Error() != "invalid JSON for --viewport" ||
+			humanCLIErrorText(err) != "JSON inválido para --viewport" {
+			t.Fatalf("viewport error = %v", err)
+		}
+		raw := json.RawMessage("{\"title\":\"active\",\"body\":\"the browser client is unavailable\"}")
+		if err := browserOutput(cmd, raw); err != nil || !strings.Contains(out.String(), "\"title\": \"active\"") ||
+			!strings.Contains(out.String(), "the browser client is unavailable") {
+			t.Fatalf("browser output = %q, %v", out.String(), err)
 		}
 	})
 }

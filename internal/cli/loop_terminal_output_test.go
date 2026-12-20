@@ -93,3 +93,44 @@ func TestLoopTerminalCauseShouldSurfaceInReadOutputs(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopRunLanguage(t *testing.T) {
+	t.Run("Should localize progress and approval counts without changing the TOON row", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		run := contract.LoopRunPayload{
+			LoopName: "running", Status: contract.LoopRunStatusRunning,
+			Progress:  contract.LoopRunProgress{StepsDone: 1000, StepsTotal: 2000, Round: 2},
+			Attention: &contract.LoopRunAttention{Kind: "approval", Count: 1234},
+		}
+		bundle := loopRunsOutputBundle(contract.LoopRunsResponse{Runs: []contract.LoopRunPayload{run}}, time.Now)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "REQUER SUA ATENÇÃO") || !strings.Contains(got, "aprovação (1.234)") ||
+			!strings.Contains(got, "etapa 1.000/2.000 · rodada 2") || !strings.Contains(got, "running") {
+			t.Fatalf("runs = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "running,approval (1234),1000/2000") {
+			t.Fatalf("runs TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep the terminal reason and gate IDs when translating verdicts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := contract.LoopRunResponse{
+			Run: contract.LoopRunPayload{
+				Status:   contract.LoopRunStatusBlocked,
+				Terminal: &contract.LoopRunTerminal{Status: contract.LoopRunStatusBlocked, ReasonCode: "gate_blocked"},
+			},
+			Generations: []contract.LoopGenerationPayload{{
+				Origin: contract.LoopGenerationOriginGateRevise,
+				Verdicts: []contract.LoopGateVerdictPayload{{
+					GateID: "active", Outcome: contract.LoopGateVerdictRejected, Score: new(0.75),
+				}},
+			}},
+		}
+		got, err := loopStatusOutputBundle(&response).human()
+		if err != nil || !strings.Contains(got, "active=rejeitado@0,75") || !strings.Contains(got, "gate_blocked") ||
+			loopRunStatusLabel(&response.Run) != "bloqueada (gate_blocked)" {
+			t.Fatalf("status = %q, %v", got, err)
+		}
+	})
+}

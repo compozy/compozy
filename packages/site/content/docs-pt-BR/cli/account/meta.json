@@ -1,0 +1,14 @@
+{
+    "title": "Conta",
+    "pages": [
+        "index",
+        "delete",
+        "email",
+        "login",
+        "logout",
+        "status",
+        "upgrade",
+        "devices",
+        "token"
+    ]
+}

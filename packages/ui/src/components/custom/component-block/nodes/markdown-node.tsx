@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `markdown` node: safe compact markdown. When the block has a `sources` node, `[n]` markers
  * in paragraphs and list items link to source item `n` (AffectUI `cited-answer-clean.tsx`).
@@ -31,10 +33,11 @@ function citedSource(items: readonly SourceItem[], num: number): SourceItem | nu
 }
 
 function CitationMarker({ num, source }: { num: number; source: SourceItem }) {
+  const locale = useLocale();
   return (
     <HoverCard>
       <HoverCardTrigger
-        aria-label={`Source ${num}: ${source.title}`}
+        aria-label={m.ui_content_citation({ num, title: source.title }, { locale })}
         className="mx-0.5 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-xxs bg-surface-2 px-1 align-baseline text-count leading-none font-medium text-muted-foreground tabular-nums no-underline shadow-hairline-inset transition-colors duration-100 hover:bg-surface-3 hover:text-fg-strong focus-visible:shadow-focus-ring focus-visible:outline-none"
         data-slot="citation-marker"
         href={source.url}
@@ -100,6 +103,7 @@ const CITED_COMPONENTS: Partial<Components> = {
 };
 
 export function MarkdownNodeView({ content }: MarkdownNode["props"]) {
+  const locale = useLocale();
   const items = useBlockSources();
   const [expanded, setExpanded] = useState(false);
   const cited = Boolean(items && items.length > 0 && /\[\d+\]/u.test(content));
@@ -132,7 +136,9 @@ export function MarkdownNodeView({ content }: MarkdownNode["props"]) {
           type="button"
           variant="link"
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded
+            ? m.ui_content_show_less({}, { locale })
+            : m.ui_content_show_more({}, { locale })}
         </Button>
       ) : null}
     </div>

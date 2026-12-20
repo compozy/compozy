@@ -1,0 +1,82 @@
+---
+title: "Escopo do usuário"
+description: "Execute sessões, Loops, terminais, tarefas e automações sem projeto na sua pasta pessoal, sem registrá-la como projeto."
+---
+
+Nem todo trabalho pertence a um repositório. Planejar a semana, organizar a caixa de entrada, pedir uma comparação entre dois projetos ou manter um assistente sempre ativo dispensa uma pasta de projeto.
+
+O **escopo do usuário** reúne esse trabalho. Cada perfil tem seu próprio escopo. As execuções usam sua pasta pessoal, que você pode alterar, carregam suas configurações pessoais e nunca registram um projeto. A opção **Usuário** aparece no seletor de workspaces e identifica esses itens nas listas com vários projetos.
+
+É sua primeira vez? [Inicie sua primeira sessão de usuário](/docs/user-scope/quickstart) em cerca de cinco minutos.
+
+## O que funciona no escopo do usuário
+
+| Disponível em Usuário                                                              | Indisponível em Usuário                                       |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Criação, envio de prompts, retomada e derivação de sessões, sessões filhas e Goals | Worktrees                                                     |
+| Execuções e solicitações de Loops                                                  | Configurações e remoção de workspaces                         |
+| Terminais e seus históricos                                                        | Camadas de configuração do workspace e do perfil no workspace |
+| Tarefas e automações sem projeto de destino                                        |                                                               |
+| Heartbeat e soul das sessões de usuário                                            |                                                               |
+
+O trabalho do usuário lê as configurações integradas, do marketplace, do usuário, do perfil e do próprio agente. As sobreposições de projeto nunca se aplicam, mesmo que o diretório de trabalho contenha um projeto.
+
+## Onde o trabalho do usuário é executado
+
+```toml
+[user_scope]
+work_dir = "~"
+```
+
+O diretório de trabalho padrão é a pasta pessoal. Uma sobreposição de perfil pode definir uma pasta diferente para cada perfil. Após a expansão de `~`, o valor precisa indicar uma pasta existente por caminho absoluto. Caso contrário, as novas execuções falham com `user_scope_work_dir_invalid`. Os itens existentes continuam na lista. As alterações valem a partir da próxima inicialização. Consulte [`[user_scope]`](/docs/configuration/config-toml#userscope).
+
+<OperatorNote>
+  O diretório de trabalho é o ponto inicial da execução. Ele não isola os arquivos. As ferramentas
+  do provider podem ler e gravar em qualquer local acessível à sua conta do sistema operacional. O
+  acesso a um projeto registrado pelas interfaces do CompozyOS continua sujeito ao [modo de
+  permissão](/docs/sessions/permissions#cross-workspace-access) da sessão.
+</OperatorNote>
+
+## Como indicar o escopo do usuário com `@user`
+
+`@user` é o nome explícito do escopo do usuário. Use-o onde for possível indicar um workspace.
+
+| Interface           | Forma                                               |
+| ------------------- | --------------------------------------------------- |
+| CLI                 | `--workspace @user` ou `compozy session new --user` |
+| Caminhos HTTP/UDS   | `/api/workspaces/@user/...`                         |
+| Consulta HTTP/UDS   | `workspace_id=@user` ou `workspace=@user`           |
+| Ferramentas nativas | `"workspace": "@user"`                              |
+| Criação de sessão   | `{"scope": "user"}` em `POST /api/sessions`         |
+
+`@user` sempre indica o escopo do usuário do perfil em uso. Um workspace vazio nunca indica Usuário. Nas respostas, os itens do usuário têm `workspace_id` vazio ou ausente. As sessões também incluem `"scope": "user"`. Tarefas e automações aceitam `user`, `@user` ou `global` como escopo de entrada. As linhas continuam a informar `"scope": "global"` para esse mesmo escopo. A criação fixa o escopo. Atualizações não podem alterá-lo.
+
+## Quem pode acessar o escopo do usuário
+
+Usuário é um escopo próprio. A sessão de usuário pertence ao escopo do usuário do seu perfil. Todos os projetos registrados ficam fora desse escopo, inclusive os situados no diretório de trabalho. Uma sessão de projeto também cruza esse limite ao listar sessões de usuário, criar uma sessão nesse escopo ou abrir um terminal de usuário. As duas direções seguem o [modo de permissão](/docs/sessions/permissions#cross-workspace-access) da sessão, exceto quando o agente tem [acesso irrestrito](/docs/user-scope/unrestricted-agents). Como operador, você tem acesso a tudo.
+
+## Erros
+
+| Código                            | Quando ocorre                                                                                  |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `session_create_scope_conflict`   | A solicitação enviou `scope: "user"` junto com um campo de workspace, caminho ou worktree.     |
+| `user_scope_worktree_unsupported` | Uma rota ou um parâmetro de worktree usou `@user`.                                             |
+| `user_scope_unsupported`          | A solicitação enviou `@user` para uma rota exclusiva de projetos.                              |
+| `user_scope_work_dir_invalid`     | `[user_scope] work_dir` está ausente, indica um caminho relativo ou não aponta para uma pasta. |
+| `workspace_home_forbidden`        | Você tentou registrar a pasta pessoal ou `COMPOZY_HOME` como projeto.                          |
+| `workspace_name_reserved`         | O nome do novo projeto é `user`, é `global` ou começa com `@`.                                 |
+
+## Atualização da v0.3
+
+Versões anteriores executavam o trabalho pessoal em um projeto oculto em `COMPOZY_HOME`, geralmente `~/.compozy`. Na primeira inicialização da v0.4.0, o sistema move o trabalho para o escopo do usuário de cada perfil responsável. Copia o histórico dos terminais e os layouts do desktop e remove o projeto oculto. Todos os dados são preservados. Uma tabela de arquivo guarda os itens que não puderem ser movidos. Se o projeto oculto tiver worktrees ou for alvo de uma automação de Loop, ele permanece como projeto comum. O sistema renomeia projetos chamados `user`, `global` ou com nomes iniciados por `@`. O nome antigo continua funcionando com um aviso até a v0.5.0. Consulte o [guia de migração](/docs/migration#user-scope-and-all-projects).
+
+## Nesta seção
+
+- [Inicie sua primeira sessão de usuário](/docs/user-scope/quickstart) apresenta as etapas no app web e na CLI com a saída esperada.
+- [Conceda acesso total a um agente](/docs/user-scope/unrestricted-agents) explica a permissão `workspace_access: unrestricted`.
+
+## Páginas relacionadas
+
+- [Todos os projetos](/docs/all-projects) mostra o trabalho do usuário junto com o de todos os projetos.
+- [Permissões](/docs/sessions/permissions) explica como as sessões atravessam os limites dos escopos.
+- [Perfis](/docs/profiles) explica o escopo do usuário de cada perfil.

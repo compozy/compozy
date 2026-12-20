@@ -4,7 +4,7 @@ import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
 import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
 
-import { SIDE_CHAT_PANEL_TOGGLE } from "../../lib/session-side";
+import { sideChatPanelToggle } from "../../lib/session-side";
 import {
   sideChatAnsweringFixture,
   sideChatHeaderModelFixture,
@@ -161,19 +161,24 @@ export default function SessionSidePanelPrototype({ state }: PrototypeProps) {
     return (
       <PageContent className="flex max-w-sm flex-col items-start gap-3" density="compact">
         <Eyebrow>No side chats</Eyebrow>
-        <SessionPanelToggle {...SIDE_CHAT_PANEL_TOGGLE} onToggle={ignore} open={false} />
+        <SessionPanelToggle {...sideChatPanelToggle("en")} onToggle={ignore} open={false} />
         <Eyebrow>Three side chats</Eyebrow>
-        <SessionPanelToggle {...SIDE_CHAT_PANEL_TOGGLE} count={3} onToggle={ignore} open={false} />
+        <SessionPanelToggle
+          {...sideChatPanelToggle("en")}
+          count={3}
+          onToggle={ignore}
+          open={false}
+        />
         <Eyebrow>A side chat needs you</Eyebrow>
         <SessionPanelToggle
-          {...SIDE_CHAT_PANEL_TOGGLE}
+          {...sideChatPanelToggle("en")}
           attention
           count={4}
           onToggle={ignore}
           open={false}
         />
         <Eyebrow>Panel open</Eyebrow>
-        <SessionPanelToggle {...SIDE_CHAT_PANEL_TOGGLE} count={3} onToggle={ignore} open />
+        <SessionPanelToggle {...sideChatPanelToggle("en")} count={3} onToggle={ignore} open />
       </PageContent>
     );
   }

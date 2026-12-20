@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { QuickLinks } from "./browser-start-links";
 import { useState } from "react";
 import {
@@ -56,6 +58,8 @@ export interface StartProps {
   profileAction?: React.ReactNode;
 }
 export function BrowserStartPage(props: StartProps) {
+  const locale = useLocale();
+
   const [input, setInput] = useState(props.initialUrl ?? "");
 
   const term = input.trim().toLowerCase();
@@ -70,8 +74,12 @@ export function BrowserStartPage(props: StartProps) {
     return (
       <Empty
         icon={Globe}
-        title="Choose a project to use Browser"
-        action={props.onChoose && <Button onClick={props.onChoose}>Choose project</Button>}
+        title={m.browser_choose_a_project_to_use_browser({}, { locale })}
+        action={
+          props.onChoose && (
+            <Button onClick={props.onChoose}>{m.browser_choose_project({}, { locale })}</Button>
+          )
+        }
       />
     );
   return (
@@ -108,13 +116,13 @@ export function BrowserStartPage(props: StartProps) {
           <>
             <QuickLinks
               icon={ServerIcon}
-              title="Dev servers"
+              title={m.browser_dev_servers_2({}, { locale })}
               links={props.servers}
               onOpen={props.onOpen}
             />
             <QuickLinks
               icon={History}
-              title="Recent"
+              title={m.browser_recent({}, { locale })}
               links={props.recent}
               onOpen={props.onOpen}
               onJournal={() => props.onJournal(undefined, "navigate")}
@@ -127,18 +135,22 @@ export function BrowserStartPage(props: StartProps) {
 }
 
 function PendingSignIns(props: StartProps) {
+  const locale = useLocale();
+
   const [expanded, setExpanded] = useState(false);
   const needs = props.tabs.filter(t => t.deadline);
   return (
     <>
       {needs.length > 0 && (
         <ListGroup
-          label="Needs you"
+          label={m.browser_needs_you({}, { locale })}
           count={needs.length}
           actions={
             needs.length > 3 && (
               <Button size="sm" variant="ghost" onClick={() => setExpanded(!expanded)}>
-                {expanded ? "Show less" : "Show all (" + needs.length + ")"}
+                {expanded
+                  ? m.browser_show_less({}, { locale })
+                  : m.browser_show_all_count({ count: needs.length }, { locale })}
               </Button>
             )
           }
@@ -150,14 +162,25 @@ function PendingSignIns(props: StartProps) {
               </ListingRow.Icon>
               <ListingRow.Main>
                 <ListingRow.Title>
-                  {tab.session || "An agent"} needs you to sign in
+                  {m.browser_agent_needs_you_to_sign_in(
+                    { agent: tab.session || m.browser_an_agent({}, { locale }) },
+                    { locale }
+                  )}
                 </ListingRow.Title>
                 <ListingRow.Description>
-                  {browserLocation(tab.url).host} · expires {formatRelativeTime(tab.deadline!)}
+                  {m.browser_host_expires_time(
+                    {
+                      host: browserLocation(tab.url).host,
+                      time: formatRelativeTime(tab.deadline!, undefined, locale),
+                    },
+                    { locale }
+                  )}
                 </ListingRow.Description>
               </ListingRow.Main>
               <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
-                {props.readOnly ? "View" : "Sign in"}
+                {props.readOnly
+                  ? m.browser_view({}, { locale })
+                  : m.browser_sign_in({}, { locale })}
               </Button>
             </ListingRow>
           ))}
@@ -167,10 +190,14 @@ function PendingSignIns(props: StartProps) {
   );
 }
 function EngineNotice(props: StartProps) {
+  const locale = useLocale();
+
   if (props.readOnly)
     return (
       <Alert variant="info">
-        <AlertTitle>All profiles is read-only. Choose a profile to open tabs.</AlertTitle>
+        <AlertTitle>
+          {m.browser_all_profiles_is_read_only_choose_a_profile({}, { locale })}
+        </AlertTitle>
         {props.profileAction ?? (
           <Button
             variant="secondary"
@@ -178,7 +205,7 @@ function EngineNotice(props: StartProps) {
             className="justify-self-start"
             onClick={props.onChoose}
           >
-            Choose profile
+            {m.browser_choose_profile({}, { locale })}
           </Button>
         )}
       </Alert>
@@ -189,14 +216,14 @@ function EngineNotice(props: StartProps) {
     return (
       <Alert variant="destructive">
         <AlertCircle />
-        <AlertTitle>Browser is unavailable</AlertTitle>
+        <AlertTitle>{m.browser_browser_is_unavailable({}, { locale })}</AlertTitle>
         <AlertDescription>{props.error}</AlertDescription>
         <div className="flex gap-2">
           <Button size="sm" variant="secondary" onClick={props.onRetry}>
-            Retry
+            {m.browser_retry({}, { locale })}
           </Button>
           <Button size="sm" variant="ghost" onClick={props.onSettings}>
-            Open settings
+            {m.browser_open_settings({}, { locale })}
           </Button>
         </div>
       </Alert>
@@ -205,7 +232,11 @@ function EngineNotice(props: StartProps) {
     return (
       <Alert role="status">
         <EngineProgress {...props.installing} />
-        {props.queued && <AlertDescription>Opens when the browser is ready.</AlertDescription>}
+        {props.queued && (
+          <AlertDescription>
+            {m.browser_opens_when_the_browser_is_ready({}, { locale })}
+          </AlertDescription>
+        )}
       </Alert>
     );
   return null;
@@ -221,33 +252,35 @@ function StartResults({
   first: boolean;
   onClear: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {props.listError && (
         <Alert variant="destructive">
           <AlertCircle />
-          <AlertTitle>Tabs could not load.</AlertTitle>
+          <AlertTitle>{m.browser_tabs_could_not_load({}, { locale })}</AlertTitle>
           <Button
             className="justify-self-start"
             size="sm"
             variant="secondary"
             onClick={props.onReload}
           >
-            Retry
+            {m.browser_retry({}, { locale })}
           </Button>
         </Alert>
       )}
       {props.loading ? (
-        <ListGroup label="Open tabs">
+        <ListGroup label={m.browser_open_tabs({}, { locale })}>
           <ListingRowSkeleton count={3} />
         </ListGroup>
       ) : tabs.length > 0 ? (
         <BrowserStartTabs {...props} tabs={tabs} />
       ) : props.tabs.length > 0 ? (
         <div className="flex items-center gap-2 px-4 text-small-body text-muted-foreground">
-          No matching tabs
+          {m.browser_no_matching_tabs({}, { locale })}
           <Button size="sm" variant="ghost" onClick={onClear}>
-            Clear filters
+            {m.browser_clear_filters({}, { locale })}
           </Button>
         </div>
       ) : (
@@ -256,7 +289,7 @@ function StartResults({
         !props.error &&
         !props.installing && (
           <p className="text-center text-small-body text-muted-foreground">
-            Open a page, or let an agent open one. Tabs stay here until you close them.
+            {m.browser_open_a_page_or_let_an_agent_open({}, { locale })}
           </p>
         )
       )}

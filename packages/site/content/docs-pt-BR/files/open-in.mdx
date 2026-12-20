@@ -1,0 +1,49 @@
+---
+title: "Abrir em outro app"
+description: "Envie um arquivo do visualizador ou da conversa para um editor instalado, para o comando de editor configurado ou para o Finder."
+---
+
+No app desktop, o cabeçalho do visualizador de arquivos tem um botão **Abrir em**. Ele abre o arquivo em um editor instalado na linha que você está lendo ou o mostra no Finder. A aba do navegador não tem o botão Abrir em, pois uma página não pode iniciar programas no computador.
+
+## Escolha um aplicativo
+
+O botão tem duas partes. A parte principal, como **Abrir em Cursor**, abre o arquivo com a opção atual. A seta **Escolher aplicativo** abre o menu.
+
+| Item                                                                                               | Função                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Abrir em Editor configurado** ou **Abrir em** seguido do primeiro editor detectado               | Abre o arquivo com [`[desktop] editor_command`](/docs/configuration/config-toml#desktop), se definido, ou no primeiro editor instalado. Se nenhum estiver disponível, a opção **Escolha um editor em Configurações** abre as Configurações.                                                        |
+| **Abrir em ▸**                                                                                     | Lista os demais editores instalados, entre eles Cursor, VS Code, VS Code Insiders, Windsurf, Zed, Sublime Text, IntelliJ IDEA, WebStorm, GoLand, PyCharm, Xcode, Android Studio e Fleet. **Atualizar lista** detecta os editores de novo. **Configurações do editor…** abre Configurações › Geral. |
+| **Mostrar no Finder** (macOS), **Mostrar na pasta** (Linux) ou **Mostrar no Explorador** (Windows) | Mostra o arquivo na pasta sem abri-lo.                                                                                                                                                                                                                                                             |
+| **Copiar caminho**                                                                                 | Copia o caminho relativo ao projeto.                                                                                                                                                                                                                                                               |
+
+O app considera um editor instalado quando encontra o comando no `PATH` do shell de login ou, no macOS, quando encontra o pacote do aplicativo.
+
+A parte principal do botão mostra o ícone da marca do editor, quando disponível, ou um ícone genérico de editor. Editores cuja linha de comando aceita um número de linha abrem o arquivo na linha atual. O Fleet abre o arquivo sem indicar a linha.
+
+Quando a abertura funciona, o destino passa a ser a opção principal em todos os arquivos e janelas. Até lá, a opção principal é o editor configurado, se houver, depois o primeiro editor detectado e, por fim, o Finder.
+
+## Clique com Cmd em um caminho na conversa
+
+Um clique simples em um caminho de arquivo na mensagem do assistente abre o arquivo no app Arquivos do projeto. No app desktop, pressione <kbd>Cmd</kbd> no macOS ou <kbd>Ctrl</kbd> no Windows e Linux enquanto clica. O caminho abre diretamente no último destino usado em Abrir em. Até você escolher um destino, o app usa o comando de editor configurado ou, se estiver vazio, o editor de texto do sistema. A dica do caminho mostra “Abrir em Arquivos” e identifica o destino, por exemplo, “⌘ + clique abre no Cursor”.
+
+Em uma aba do navegador, clicar com uma tecla modificadora abre o app Arquivos como um clique simples.
+
+## Verificações de segurança
+
+O app desktop toma todas as decisões de abertura. A página fornece apenas o caminho e a linha.
+
+- Para um arquivo fora do projeto ou da worktree da sessão, o app pergunta **Abrir arquivo fora deste workspace?** Ele mostra o caminho completo e a mensagem “O arquivo está fora do workspace da sessão.”
+- Para um arquivo de credenciais dentro do projeto, como `.env` ou uma chave privada, o app pergunta **Abrir um arquivo que pode conter credenciais?** A mensagem informa “Ele pode conter credenciais, como chaves ou tokens.” Os arquivos `.env.example`, `.env.sample` e `.env.template` abrem sem confirmação.
+- **Cancelar** não abre nada.
+- O app inicia os programas diretamente com argumentos fixos, sem passar por um shell. Assim, o nome de um arquivo não pode injetar um comando.
+- Se o arquivo não existir, você verá “Arquivo não encontrado” seguido de `<path>`. Se o editor configurado não iniciar, a notificação mostrará “Não foi possível abrir o editor. Confira o comando do editor em Configurações.” e um link para Configurações. Se um editor tiver sido desinstalado desde a última detecção, o app mostrará uma mensagem como “Cursor não está mais disponível” e atualizará a lista.
+
+## Onde encontrar Abrir em
+
+- No cabeçalho do visualizador, para o arquivo aberto.
+- No estado **Fora deste projeto**, para abrir um caminho que o visualizador não lê.
+- Na árvore de arquivos, clique com o botão direito em uma linha ou pressione <kbd>Shift</kbd>+<kbd>F10</kbd> nela para abrir o mesmo menu. Pastas abrem sem número de linha.
+- No botão **Abrir pasta em…** do cabeçalho da árvore, para a raiz do projeto ou da worktree. Como a raiz não tem caminho para copiar, o menu não oferece **Copiar caminho**.
+- No cabeçalho de um arquivo alterado, no painel **Alterações** da sessão, **Mais ações** abre o mesmo menu com **Abrir em Arquivos** como primeira opção. Os editores abrem o arquivo na primeira linha alterada. Arquivos excluídos não têm esse menu.
+
+Em uma aba do navegador, o menu de cada linha da árvore mantém apenas **Copiar caminho**. Os cabeçalhos de Alterações não têm o menu **Mais ações**.

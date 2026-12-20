@@ -1,0 +1,4 @@
+{
+    "title": "Clientes",
+    "pages": ["index", "list", "register", "unregister"]
+}

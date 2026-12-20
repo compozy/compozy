@@ -23,9 +23,10 @@ const (
 	workspaceResolutionCWD             = "cwd"
 	workspaceEnvName                   = "COMPOZY_WORKSPACE"
 	workspaceFlagName                  = "workspace"
+	workspaceFlagRequiresScope         = "cli: --workspace requires --scope workspace"
 )
 
-var errWorkspaceReferenceRequired = errors.New("cli: workspace reference is required")
+var errWorkspaceReferenceRequired = cliErrorf("cli: workspace reference is required")
 
 type workspaceLookupClient interface {
 	GetWorkspaceRegistration(context.Context, string) (WorkspaceRecord, error)
@@ -52,18 +53,25 @@ type workspaceResolutionError struct {
 }
 
 func (e *workspaceResolutionError) Error() string {
+	return e.message(OutputJSON)
+}
+
+func (e *workspaceResolutionError) message(format OutputFormat) string {
 	if e == nil {
 		return ""
 	}
-	message := fmt.Sprintf(
+	message := fmt.Sprintf(format.label(
 		"cli: workspace resolution failed after trying positional ref, --workspace, %s, "+
 			"session identity, and cwd discovery at %q; register the directory with "+
-			"`compozy workspace add %q` or pass --workspace <id|name|path>",
+			"`compozy workspace add %q` or pass --workspace <id|name|path>"),
 		workspaceEnvName,
 		e.CWD,
 		e.CWD,
 	)
 	if e.Cause != nil {
+		if format == OutputHuman {
+			return message + ": " + humanCLIErrorText(e.Cause)
+		}
 		return message + ": " + e.Cause.Error()
 	}
 	return message
@@ -91,7 +99,7 @@ func resolveCommandWorkspace(
 	request workspaceResolutionRequest,
 ) (workspaceResolution, error) {
 	if client == nil {
-		return workspaceResolution{}, errors.New("cli: workspace lookup client is required")
+		return workspaceResolution{}, cliErrorf("cli: workspace lookup client is required")
 	}
 	if commandWorkspaceFlagIsBlank(cmd, request.FlagRef) {
 		return workspaceResolution{}, errWorkspaceReferenceRequired
@@ -251,7 +259,7 @@ func resolveWorkspaceFlagOverride(
 ) (string, error) {
 	workspaceRef, err := commandWorkspaceFlag(cmd)
 	if err != nil {
-		return "", fmt.Errorf("parse workspace override: %w", err)
+		return "", wrapCLIError("parse workspace override", err)
 	}
 	if required {
 		resolution, err := resolveCommandWorkspace(
@@ -262,7 +270,7 @@ func resolveWorkspaceFlagOverride(
 			workspaceResolutionRequest{FlagRef: workspaceRef},
 		)
 		if err != nil {
-			return "", fmt.Errorf("resolve workspace override: %w", err)
+			return "", wrapCLIError("resolve workspace override", err)
 		}
 		return resolution.ID, nil
 	}
@@ -274,7 +282,7 @@ func resolveWorkspaceFlagOverride(
 		workspaceRef,
 	)
 	if err != nil {
-		return "", fmt.Errorf("resolve workspace override: %w", err)
+		return "", wrapCLIError("resolve workspace override", err)
 	}
 	return workspace, nil
 }
@@ -336,7 +344,7 @@ func resolveCommandWorkspaceRoot(
 		return "", err
 	}
 	if resolution.Root == "" {
-		return "", fmt.Errorf("cli: resolved workspace %q has no root directory", resolution.ID)
+		return "", cliErrorf("cli: resolved workspace %q has no root directory", resolution.ID)
 	}
 	return resolution.Root, nil
 }
@@ -359,15 +367,11 @@ func resolveWorkspaceCandidate(
 	}
 	registration, err := client.GetWorkspaceRegistration(ctx, trimmed)
 	if err != nil {
-		return workspaceResolution{}, fmt.Errorf("cli: resolve workspace %q from %s: %w", trimmed, source, err)
+		return workspaceResolution{}, workspaceCandidateError(trimmed, source, err)
 	}
 	id := strings.TrimSpace(registration.ID)
 	if id == "" {
-		return workspaceResolution{}, fmt.Errorf(
-			"cli: resolve workspace %q from %s: missing workspace id",
-			trimmed,
-			source,
-		)
+		return workspaceResolution{}, workspaceCandidateError(trimmed, source, nil)
 	}
 	resolution := workspaceResolution{
 		ID:     id,
@@ -377,6 +381,42 @@ func resolveWorkspaceCandidate(
 	}
 	recordWorkspaceResolution(cmd, resolution)
 	return resolution, nil
+}
+
+func workspaceCandidateError(ref, source string, cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		origin := source
+		if format == OutputHuman && usePortuguese() {
+			if label, found := portugueseOutput()["workspace_source."+source]; found {
+				origin = label
+			}
+		}
+		message := fmt.Sprintf(format.label("cli: resolve workspace %q from %s"), ref, origin)
+		if cause == nil {
+			return message + ": " + format.label("missing workspace id")
+		}
+		if format == OutputHuman {
+			return message + ": " + humanCLIErrorText(cause)
+		}
+		return message + ": " + cause.Error()
+	}}
+}
+
+func humanWorkspaceErrorText(err error) (string, bool) {
+	if resolution, ok := errors.AsType[*workspaceResolutionError](err); ok && resolution.Error() == err.Error() {
+		return resolution.message(OutputHuman), true
+	}
+	if path, ok := errors.AsType[*workspacePathNotRegisteredError](
+		err,
+	); ok && path != nil &&
+		path.Error() == err.Error() {
+		return fmt.Sprintf(humanLabel("cli: workspace path %q is not registered"), path.path), true
+	}
+	unavailable := agentidentity.ErrIdentityLookupUnavailable
+	if errors.Is(err, unavailable) && err.Error() == unavailable.Error() {
+		return humanLabel(err.Error()), true
+	}
+	return "", false
 }
 
 func workspaceRefFromSessionIdentity(
@@ -391,8 +431,8 @@ func workspaceRefFromSessionIdentity(
 	}
 	sessionClient, ok := client.(agentSessionClient)
 	if !ok {
-		return "", "", fmt.Errorf(
-			"cli: workspace session identity lookup is unavailable: %w",
+		return "", "", wrapCLIError(
+			"cli: workspace session identity lookup is unavailable",
 			agentidentity.ErrIdentityLookupUnavailable,
 		)
 	}

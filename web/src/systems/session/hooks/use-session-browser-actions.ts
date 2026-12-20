@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
@@ -19,6 +21,8 @@ export function useSessionBrowserActions({
   windowId,
   readOnly,
 }: SessionBrowserProps & { windowId: string }) {
+  const locale = useLocale();
+
   const { coordinator } = useOsShell();
   const peer = useDesktop(state => {
     const source = state.windows[windowId];
@@ -35,7 +39,9 @@ export function useSessionBrowserActions({
       })?.id ?? null
     );
   });
-  const label = peer ? "Close Browser split" : "Open Browser split";
+  const label = peer
+    ? m.session_actions_close_browser_split({}, { locale })
+    : m.session_actions_open_browser_split({}, { locale });
   const canOperate = !useProfileReadScopeParams().all_profiles && !readOnly;
   const openBrowser = useOpenSessionBrowser(scope);
   const [showPicker, setShowPicker] = useState(false);

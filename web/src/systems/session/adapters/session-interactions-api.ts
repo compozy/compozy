@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -41,12 +43,15 @@ export async function fetchSessionInteractions(
     throwSessionRequestError(
       response,
       error,
-      `Failed to fetch interactions for session "${id}"`,
+      m.session_api_failed_to_fetch_interactions_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
-  return requireResponseData(data, response, `Failed to fetch interactions for session "${id}"`)
-    .interactions;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_interactions_for_session_id({ id }, { locale: getLocale() })
+  ).interactions;
 }
 
 /** A session's waiting asks and, for a main session, those of every session it started. */
@@ -67,8 +72,16 @@ export async function fetchSessionPendingWithDescendants(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch requests for session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_requests_for_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to fetch requests for session "${id}"`)
-    .interactions;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_requests_for_session_id({ id }, { locale: getLocale() })
+  ).interactions;
 }

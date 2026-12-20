@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"mime/multipart"
@@ -22,7 +21,7 @@ func (c *daemonClient) UploadSessionAttachment(
 	filePath string,
 ) (record SessionAttachmentRecord, err error) {
 	if strings.TrimSpace(filePath) == "" {
-		return SessionAttachmentRecord{}, errors.New("cli: attachment file path is required")
+		return SessionAttachmentRecord{}, cliErrorf("cli: attachment file path is required")
 	}
 
 	path, err := c.sessionScopedPath(ctx, id, "/attachments")
@@ -50,7 +49,7 @@ func (c *daemonClient) UploadSessionAttachment(
 	if response == nil {
 		return SessionAttachmentRecord{}, cleanupSessionAttachmentUpload(
 			filePath,
-			errors.New("cli: session attachment upload returned no response"),
+			cliErrorf("cli: session attachment upload returned no response"),
 			bodyErr,
 			nil,
 		)
@@ -168,21 +167,21 @@ func sessionAttachmentMultipart(
 ) (body *sessionAttachmentMultipartBody, contentType string, err error) {
 	file, err := os.Open(filePath)
 	if err != nil {
-		return nil, "", fmt.Errorf("cli: open session attachment %q: %w", filePath, err)
+		return nil, "", wrapCLIError("cli: open session attachment %q", err, filePath)
 	}
 
 	info, err := file.Stat()
 	if err != nil {
 		closeErr := file.Close()
 		return nil, "", errors.Join(
-			fmt.Errorf("cli: stat session attachment %q: %w", filePath, err),
+			wrapCLIError("cli: stat session attachment %q", err, filePath),
 			wrapSessionAttachmentFileCloseError(filePath, closeErr),
 		)
 	}
 	if !info.Mode().IsRegular() {
 		closeErr := file.Close()
 		return nil, "", errors.Join(
-			fmt.Errorf("cli: session attachment %q is not a regular file", filePath),
+			cliErrorf("cli: session attachment %q is not a regular file", filePath),
 			wrapSessionAttachmentFileCloseError(filePath, closeErr),
 		)
 	}
@@ -190,7 +189,7 @@ func sessionAttachmentMultipart(
 	if strings.TrimSpace(name) == "" || name == "." || name == string(filepath.Separator) {
 		closeErr := file.Close()
 		return nil, "", errors.Join(
-			fmt.Errorf("cli: session attachment %q has no file name", filePath),
+			cliErrorf("cli: session attachment %q has no file name", filePath),
 			wrapSessionAttachmentFileCloseError(filePath, closeErr),
 		)
 	}
@@ -207,7 +206,7 @@ func sessionAttachmentMultipart(
 		writerCloseErr := pipeWriter.Close()
 		fileCloseErr := file.Close()
 		return nil, "", errors.Join(
-			fmt.Errorf("cli: set session attachment multipart boundary: %w", err),
+			wrapCLIError("cli: set session attachment multipart boundary", err),
 			readerCloseErr,
 			writerCloseErr,
 			wrapSessionAttachmentFileCloseError(filePath, fileCloseErr),
@@ -233,7 +232,7 @@ type sessionAttachmentByteCounter struct {
 
 func (c *sessionAttachmentByteCounter) Write(data []byte) (int, error) {
 	if int64(len(data)) > math.MaxInt64-c.bytes {
-		return 0, errors.New("cli: session attachment multipart length overflows int64")
+		return 0, cliErrorf("cli: session attachment multipart length overflows int64")
 	}
 	c.bytes += int64(len(data))
 	return len(data), nil
@@ -241,13 +240,13 @@ func (c *sessionAttachmentByteCounter) Write(data []byte) (int, error) {
 
 func sessionAttachmentMultipartMetadata(name string, fileBytes int64) (string, int64, error) {
 	if fileBytes < 0 {
-		return "", 0, fmt.Errorf("cli: session attachment has negative size %d", fileBytes)
+		return "", 0, cliErrorf("cli: session attachment has negative size %d", fileBytes)
 	}
 	counter := &sessionAttachmentByteCounter{}
 	writer := multipart.NewWriter(counter)
 	if _, err := writer.CreateFormFile("file", name); err != nil {
 		return "", 0, errors.Join(
-			fmt.Errorf("cli: size session attachment multipart field: %w", err),
+			wrapCLIError("cli: size session attachment multipart field", err),
 			wrapSessionAttachmentMultipartCloseError(writer.Close()),
 		)
 	}
@@ -255,7 +254,7 @@ func sessionAttachmentMultipartMetadata(name string, fileBytes int64) (string, i
 		return "", 0, wrapSessionAttachmentMultipartCloseError(err)
 	}
 	if fileBytes > math.MaxInt64-counter.bytes {
-		return "", 0, errors.New("cli: session attachment multipart length overflows int64")
+		return "", 0, cliErrorf("cli: session attachment multipart length overflows int64")
 	}
 	return writer.Boundary(), counter.bytes + fileBytes, nil
 }
@@ -269,7 +268,7 @@ func writeSessionAttachmentMultipart(
 	part, err := writer.CreateFormFile("file", name)
 	if err != nil {
 		return errors.Join(
-			fmt.Errorf("cli: create session attachment multipart field: %w", err),
+			wrapCLIError("cli: create session attachment multipart field", err),
 			wrapSessionAttachmentMultipartCloseError(writer.Close()),
 			wrapSessionAttachmentFileCloseError(filePath, file.Close()),
 		)
@@ -286,40 +285,40 @@ func wrapSessionAttachmentReadError(filePath string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: read session attachment %q: %w", filePath, err)
+	return wrapCLIError("cli: read session attachment %q", err, filePath)
 }
 
 func wrapSessionAttachmentMultipartCloseError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: close session attachment multipart writer: %w", err)
+	return wrapCLIError("cli: close session attachment multipart writer", err)
 }
 
 func wrapSessionAttachmentFileCloseError(filePath string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: close session attachment %q: %w", filePath, err)
+	return wrapCLIError("cli: close session attachment %q", err, filePath)
 }
 
 func wrapSessionAttachmentBodyError(filePath string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: close session attachment upload %q: %w", filePath, err)
+	return wrapCLIError("cli: close session attachment upload %q", err, filePath)
 }
 
 func wrapSessionAttachmentResponseCloseError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: close failed attachment upload response: %w", err)
+	return wrapCLIError("cli: close failed attachment upload response", err)
 }
 
 func wrapSessionAttachmentResponseDrainError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: drain failed attachment upload response: %w", err)
+	return wrapCLIError("cli: drain failed attachment upload response", err)
 }

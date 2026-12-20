@@ -122,7 +122,7 @@ func ClassifyDeclared(
 		}
 		return Classification{
 			State:   ProviderAuthStateAuthenticated,
-			Message: "Required Compozy-managed provider credentials are present.",
+			Message: "Required CompozyOS-managed provider credentials are present.",
 		}, nil
 	}
 	nativeCLI, err := NativeCLIStatus(ctx, provider, env)
@@ -217,7 +217,7 @@ func ClassifyProbeResultContext(
 }
 
 func unknownProbeMessage(outcome ProbeOutcome) string {
-	message := "Provider auth probe completed but Compozy could not classify the result."
+	message := "Provider auth probe completed but CompozyOS could not classify the result."
 	detail := strings.TrimSpace(outcome.Stderr)
 	if detail == "" {
 		detail = strings.TrimSpace(outcome.Stdout)
@@ -383,9 +383,9 @@ func missingCredentialClassification(missing CredentialStatus) Classification {
 	if target == "" {
 		target = strings.TrimSpace(missing.Name)
 	}
-	message := "Required Compozy-managed provider credential is unresolved."
+	message := "Required CompozyOS-managed provider credential is unresolved."
 	if target != "" {
-		message = fmt.Sprintf("Required Compozy-managed provider credential %q is unresolved.", target)
+		message = fmt.Sprintf("Required CompozyOS-managed provider credential %q is unresolved.", target)
 	}
 	return Classification{
 		State:   ProviderAuthStateMissingCredential,

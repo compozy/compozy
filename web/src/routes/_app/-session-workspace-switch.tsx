@@ -1,10 +1,11 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useLocation } from "@tanstack/react-router";
 import { useLayoutEffect } from "react";
 
 import { confirmSessionWorkspaceSwitch } from "./-session-workspace-switch-action";
 import { useOsShell } from "@/systems/os";
 import { type SessionOwnerDialogState, SessionWorkspaceSwitchDialog } from "@/systems/session";
-import { DESTINATION_COPY } from "@/systems/workspace";
+import { destinationCopy } from "@/systems/workspace";
 
 interface SessionWorkspaceSwitchRouteDecisionProps {
   open: boolean;
@@ -23,6 +24,7 @@ export function SessionWorkspaceSwitchRouteDecision({
   onReenter,
   onDecline,
 }: SessionWorkspaceSwitchRouteDecisionProps) {
+  const locale = useLocale();
   const { coordinator } = useOsShell();
   const location = useLocation();
   const pathname = location.pathname;
@@ -39,7 +41,7 @@ export function SessionWorkspaceSwitchRouteDecision({
     <SessionWorkspaceSwitchDialog
       open={open}
       isUser={ownerIsUser}
-      workspaceName={ownerIsUser ? DESTINATION_COPY.user : owner.workspaceName}
+      workspaceName={ownerIsUser ? destinationCopy(locale).user : owner.workspaceName}
       onConfirm={() => {
         confirmSessionWorkspaceSwitch(owner, onReenter);
       }}

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useCallback } from "react";
 
@@ -31,9 +34,11 @@ export interface InspectorCommandInvocation {
   runUnlisted: () => void;
 }
 
-function receiptLabel(advertised: boolean, turnId: string): string {
-  if (!advertised) return "Sent (not advertised)";
-  return turnId ? `Accepted · turn ${turnId}` : "Accepted";
+function receiptLabel(advertised: boolean, turnId: string, locale: Locale): string {
+  if (!advertised) return m.session_actions_sent_not_advertised_2({}, { locale });
+  return turnId
+    ? m.session_actions_accepted_turn_turn_id({ turn_id: turnId }, { locale })
+    : m.session_actions_accepted({}, { locale });
 }
 
 /** The bare command name of a canonical token: "/deploy" reads as "deploy". */
@@ -91,6 +96,8 @@ export function useInspectorCommandInvocation(
   sessionId: string,
   catalog?: SessionCommandsResponse
 ): InspectorCommandInvocation {
+  const locale = useLocale();
+
   const invoke = useInvokeSessionCommand(workspaceId, sessionId);
   const { mutateAsync } = invoke;
   const store = useStore(sessionInspectorCommandInvocationLogic);
@@ -117,7 +124,7 @@ export function useInspectorCommandInvocation(
         .then(receipt => {
           store.trigger.invocationAccepted({
             token,
-            receipt: receiptLabel(receipt.advertised, receipt.turn_id),
+            receipt: receiptLabel(receipt.advertised, receipt.turn_id, locale),
           });
         })
         .catch((error: unknown) => {
@@ -131,7 +138,7 @@ export function useInspectorCommandInvocation(
           });
         });
     },
-    [mutateAsync, store]
+    [mutateAsync, store, locale]
   );
 
   const run = useCallback(

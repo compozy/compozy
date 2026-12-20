@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { SessionPanelApiError } from "../adapters/session-panels-api";
 import type { PanelViewFrame } from "../types";
 
@@ -29,7 +30,7 @@ export type PanelPhase =
 
 export interface PanelFailure {
   code: string;
-  message: string;
+  message?: string;
   details: Record<string, unknown>;
 }
 
@@ -110,7 +111,7 @@ export const panelSessionTransitions = {
     context: PanelSessionContext,
     event: { frame: PanelViewFrame; missing?: readonly string[] }
   ): PanelSessionContext => {
-    const outcome = applyPanelFrame(null, event.frame);
+    const outcome = applyPanelFrame(null, event.frame, getLocale());
     if (outcome.kind !== "applied") {
       return {
         ...context,
@@ -158,7 +159,7 @@ export const panelSessionTransitions = {
     event: { frame: PanelViewFrame }
   ): PanelSessionContext => {
     if (context.phase !== "open" && context.phase !== "missing") return context;
-    const outcome = applyPanelFrame(context.snapshot, event.frame);
+    const outcome = applyPanelFrame(context.snapshot, event.frame, getLocale());
     if (outcome.kind === "resync") {
       // Keep the last good tree; ask once until a full tree arrives.
       return askedForFullTree(context);
@@ -215,8 +216,7 @@ export function panelFailure(error: unknown): PanelFailure {
   }
   return {
     code: "unavailable",
-    message:
-      error instanceof Error && error.message !== "" ? error.message : "The panel is unavailable.",
+    ...(error instanceof Error && error.message ? { message: error.message } : {}),
     details: {},
   };
 }

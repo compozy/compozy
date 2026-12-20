@@ -1,4 +1,7 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_download";
+import { sitePath } from "@/lib/site-locale";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** One clear action for this machine, with the app itself right underneath. */
 import { Button, Logo, Tabs, TabsList, TabsTrigger, cn } from "@compozy/ui";
@@ -34,8 +37,6 @@ const PLATFORMS: ReadonlyArray<
 const LINK =
   "cursor-pointer bg-transparent p-0 text-[14px] text-fg underline decoration-fg/30 underline-offset-4 transition-colors hover:decoration-fg";
 
-const DOWNLOAD_PAGE_URL = "https://compozy.com/download";
-
 function Alternate({
   release,
   choice,
@@ -45,17 +46,22 @@ function Alternate({
   choice: Choice;
   onArch: (arch: MacArch) => void;
 }) {
+  const locale = useSiteLocale();
   const { platform, arch } = choice;
   if (platform === "macos") {
     return (
       <Small className="text-[14px]">
-        {arch === "arm64" ? "On an Intel Mac? " : "On Apple silicon? "}
+        {arch === "arm64"
+          ? m.site_download_intel({}, { locale })
+          : m.site_download_silicon({}, { locale })}
         <button
           type="button"
           className={LINK}
           onClick={() => onArch(arch === "arm64" ? "x64" : "arm64")}
         >
-          {arch === "arm64" ? "Get the Intel build" : "Get the Apple silicon build"}
+          {arch === "arm64"
+            ? m.site_download_build_intel({}, { locale })
+            : m.site_download_build_apple({}, { locale })}
         </button>
       </Small>
     );
@@ -63,18 +69,18 @@ function Alternate({
   if (platform === "linux") {
     return (
       <Small className="text-[14px]">
-        Prefer a package?{" "}
+        {m.site_download_package({}, { locale })}{" "}
         <a className={LINK} href={linuxDebItem(release).href}>
-          Get the deb
+          {m.site_download_deb({}, { locale })}
         </a>
       </Small>
     );
   }
   return (
     <Small className="text-[14px]">
-      Prefer the command line?{" "}
+      {m.site_download_cli({}, { locale })}{" "}
       <a className={LINK} href={windowsCommandItem(release).href}>
-        Get the Windows ZIP
+        {m.site_download_zip({}, { locale })}
       </a>
     </Small>
   );
@@ -103,15 +109,16 @@ function Picker({
   );
 }
 
-const COPY_LINK = {
-  idle: { label: "Copy the download link", Glyph: Copy },
-  copied: { label: "Link copied", Glyph: Check },
-  failed: { label: "Couldn't copy the link", Glyph: TriangleAlert },
-} as const;
-
 function CopyLink() {
-  const { state, copy } = useCopyFeedback(DOWNLOAD_PAGE_URL);
-  const { label, Glyph } = COPY_LINK[state];
+  const locale = useSiteLocale();
+  const copyLink = {
+    idle: { label: m.site_download_copy({}, { locale }), Glyph: Copy },
+    copied: { label: m.site_download_copied({}, { locale }), Glyph: Check },
+    failed: { label: m.site_download_copy_failed({}, { locale }), Glyph: TriangleAlert },
+  } as const;
+
+  const { state, copy } = useCopyFeedback("https://compozy.com" + sitePath("/download", locale));
+  const { label, Glyph } = copyLink[state];
   return (
     <Button
       size="cta-lg"
@@ -136,13 +143,12 @@ interface HeroProps {
 }
 
 function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
+  const locale = useSiteLocale();
   if (mode === "mobile") {
     return (
       <div className="mt-10 flex flex-col items-center gap-4">
         <CopyLink />
-        <Small className="text-[14px]">
-          CompozyOS runs on your computer. Open this page there to download it.
-        </Small>
+        <Small className="text-[14px]">{m.site_download_mobile({}, { locale })}</Small>
       </div>
     );
   }
@@ -150,13 +156,13 @@ function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
     return (
       <div className="mt-10 flex flex-col items-center gap-4">
         <PrimaryCta icon={ExternalLink} href={release.releaseUrl}>
-          Open the latest release
+          {m.site_download_latest_open({}, { locale })}
         </PrimaryCta>
-        <Small className="text-[14px]">Every package is listed on GitHub.</Small>
+        <Small className="text-[14px]">{m.site_download_github({}, { locale })}</Small>
       </div>
     );
   }
-  const offer = offerFor(release, choice);
+  const offer = offerFor(release, choice, locale);
   const windowsDesktopUnavailable = choice.platform === "windows" && !hasWindowsDesktop(release);
   const facts = [
     offer.item.name,
@@ -173,7 +179,7 @@ function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
       </PrimaryCta>
       <p className="m-0 font-mono text-[13px] text-muted-foreground">{facts.join(" · ")}</p>
       {windowsDesktopUnavailable ? (
-        <Small className="text-[14px]">Windows desktop app coming soon.</Small>
+        <Small className="text-[14px]">{m.site_download_coming({}, { locale })}</Small>
       ) : (
         <Alternate release={release} choice={choice} onArch={onArch} />
       )}
@@ -182,6 +188,7 @@ function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
 }
 
 export function DownloadHero(props: HeroProps) {
+  const locale = useSiteLocale();
   return (
     <section className="relative overflow-x-clip pb-40 md:pb-44">
       <Plate
@@ -198,12 +205,12 @@ export function DownloadHero(props: HeroProps) {
       >
         <Logo variant="symbol" className="size-[64px]" />
         <div className="mt-6 [&_h1]:md:text-[72px] [&_h1]:md:leading-[1.02]">
-          <H1>Download CompozyOS</H1>
+          <H1>{m.site_download_title({}, { locale })}</H1>
         </div>
         <Lead className="mt-5 max-w-[600px] md:text-[19px]">
           {hasWindowsDesktop(props.release)
-            ? "The desktop app for macOS, Linux, and Windows, with the runtime included."
-            : "Get the desktop app with the runtime included, or install the compozy command."}
+            ? m.site_download_desktop({}, { locale })
+            : m.site_download_standalone({}, { locale })}
         </Lead>
         <Actions {...props} />
       </div>

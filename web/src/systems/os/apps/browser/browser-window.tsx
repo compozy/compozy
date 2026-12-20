@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { Button, Empty, Spinner } from "@compozy/ui";
 import { FolderOpen } from "@compozy/ui/icons";
 import { hashKey } from "@tanstack/react-query";
@@ -43,37 +45,40 @@ function BrowserTabProjectPicker({
   scope: Pick<BrowserScope, "computerId" | "profile">;
   tabId: string;
 }) {
+  const locale = useLocale();
+
   const picker = useBrowserTabProjectPicker(scope, tabId);
   const { workspace, selected, options, select, retryProjects, retryTabs } = picker;
-  if (picker.loadingProjects) return <Spinner aria-label="Loading projects" />;
+  if (picker.loadingProjects)
+    return <Spinner aria-label={m.shell_apps_loading_projects({}, { locale })} />;
   if (workspace) {
     return <BrowserTabBinding key={workspace} windowId={windowId} workspace={workspace} />;
   }
-  if (picker.findingTab) return <Spinner aria-label="Finding tab" />;
+  if (picker.findingTab) return <Spinner aria-label={m.shell_apps_finding_tab({}, { locale })} />;
   if (retryProjects) {
     return (
       <Empty
         icon={FolderOpen}
-        title="Could not load projects"
-        action={<Button onClick={retryProjects}>Retry</Button>}
+        title={m.shell_apps_could_not_load_projects({}, { locale })}
+        action={<Button onClick={retryProjects}>{m.shell_apps_retry({}, { locale })}</Button>}
       />
     );
   }
   return (
     <Empty
       icon={FolderOpen}
-      title="Choose the project or User for this tab"
+      title={m.shell_apps_choose_the_project_or_user_for_this_tab({}, { locale })}
       description={
         retryTabs
-          ? "Could not load tabs here."
+          ? m.shell_apps_could_not_load_tabs_here({}, { locale })
           : selected
-            ? "This tab was not found here. Choose another project or User."
+            ? m.shell_apps_this_tab_was_not_found_here_choose_another({}, { locale })
             : undefined
       }
       action={
         <div className="flex items-center gap-2">
           <WorkspaceCommandSelect value={selected || null} workspaces={options} onChange={select} />
-          {retryTabs && <Button onClick={retryTabs}>Retry</Button>}
+          {retryTabs && <Button onClick={retryTabs}>{m.shell_apps_retry({}, { locale })}</Button>}
         </div>
       }
     />
@@ -81,27 +86,35 @@ function BrowserTabProjectPicker({
 }
 
 function BrowserTabBinding({ windowId, workspace }: { windowId: string; workspace: string }) {
+  const locale = useLocale();
+
   const { failed, retry } = useBrowserTabBinding(windowId, workspace);
-  if (!failed) return <Spinner aria-label="Opening tab" />;
+  if (!failed) return <Spinner aria-label={m.shell_apps_opening_tab({}, { locale })} />;
   return (
     <Empty
       icon={FolderOpen}
-      title="Could not open this tab"
-      action={<Button onClick={retry}>Retry</Button>}
+      title={m.shell_apps_could_not_open_this_tab({}, { locale })}
+      action={<Button onClick={retry}>{m.shell_apps_retry({}, { locale })}</Button>}
     />
   );
 }
 
 function BrowserProjectPicker() {
+  const locale = useLocale();
+
   const { isLoading, isError, refetch, workspaces, setActiveWorkspaceId } = useActiveWorkspace();
-  if (isLoading) return <Spinner aria-label="Loading projects" />;
+  if (isLoading) return <Spinner aria-label={m.shell_apps_loading_projects({}, { locale })} />;
   return (
     <Empty
       icon={FolderOpen}
-      title={isError ? "Could not load projects" : "Choose a project to use Browser"}
+      title={
+        isError
+          ? m.shell_apps_could_not_load_projects({}, { locale })
+          : m.shell_apps_choose_a_project_to_use_browser({}, { locale })
+      }
       action={
         isError ? (
-          <Button onClick={() => void refetch()}>Retry</Button>
+          <Button onClick={() => void refetch()}>{m.shell_apps_retry({}, { locale })}</Button>
         ) : (
           <WorkspaceCommandSelect
             value={null}

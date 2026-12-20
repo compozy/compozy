@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import type { UseQueryResult } from "@tanstack/react-query";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
@@ -156,19 +157,22 @@ export function buildTogetherFlatGateState(input: {
   return { gateBySpec, offlineDeniedSpecs, unblockedCursors };
 }
 
-export function evaluateTogetherFlatActiveFailed(input: {
-  scope: DataScope | null;
-  shelf: SessionListShelf;
-  enabled: boolean;
-  hasLabelConstraints: boolean;
-  sources: readonly ComputerSessionsSource[];
-  querySpecs: readonly TogetherFlatSourceSpec[];
-  slots: readonly TogetherFlatPageSlot[];
-  queries: readonly UseQueryResult<SessionCatalogPageResponse>[];
-  gateBySpec: ReadonlyMap<string, { headHash: string; entry: LabeledCatalogGateEntry | null }>;
-  offlineDeniedSpecs: ReadonlySet<string>;
-  unlabeledDenialStore: UnlabeledCatalogDenialStore | null;
-}): Record<string, TogetherLabelSpecFailure> {
+export function evaluateTogetherFlatActiveFailed(
+  input: {
+    scope: DataScope | null;
+    shelf: SessionListShelf;
+    enabled: boolean;
+    hasLabelConstraints: boolean;
+    sources: readonly ComputerSessionsSource[];
+    querySpecs: readonly TogetherFlatSourceSpec[];
+    slots: readonly TogetherFlatPageSlot[];
+    queries: readonly UseQueryResult<SessionCatalogPageResponse>[];
+    gateBySpec: ReadonlyMap<string, { headHash: string; entry: LabeledCatalogGateEntry | null }>;
+    offlineDeniedSpecs: ReadonlySet<string>;
+    unlabeledDenialStore: UnlabeledCatalogDenialStore | null;
+  },
+  locale: Locale
+): Record<string, TogetherLabelSpecFailure> {
   const {
     scope,
     shelf,
@@ -200,7 +204,7 @@ export function evaluateTogetherFlatActiveFailed(input: {
       if (slot.source.read !== "ok" || slot.emptyRemoteMatch) continue;
       if (slot.specKey in activeFailed) continue;
       if (!enabled && !query?.isError) continue;
-      if (!isFailedTogetherLabelSlot(slot.filters, query)) continue;
+      if (!isFailedTogetherLabelSlot(slot.filters, query, locale)) continue;
       activeFailed[slot.specKey] = {
         kind: isDeniedLabelReadError(query?.error) ? "denied" : "error",
       };
@@ -267,15 +271,18 @@ export function computeNextTogetherCursors(input: {
   return nextBySource;
 }
 
-export function mergeTogetherFlatSelection(input: {
-  hasLabelConstraints: boolean;
-  frontiersKnown: boolean;
-  sortGroup: SessionLabelViewState["sortGroup"] | undefined;
-  entries: ReturnType<typeof buildTogetherFlatPages>["entries"];
-  labelSortFacet: SharedLabelFacet | undefined;
-  querySpecs: readonly TogetherFlatSourceSpec[];
-  sort: SessionListSort;
-}) {
+export function mergeTogetherFlatSelection(
+  input: {
+    hasLabelConstraints: boolean;
+    frontiersKnown: boolean;
+    sortGroup: SessionLabelViewState["sortGroup"] | undefined;
+    entries: ReturnType<typeof buildTogetherFlatPages>["entries"];
+    labelSortFacet: SharedLabelFacet | undefined;
+    querySpecs: readonly TogetherFlatSourceSpec[];
+    sort: SessionListSort;
+  },
+  locale: Locale
+) {
   const {
     hasLabelConstraints,
     frontiersKnown,
@@ -292,7 +299,7 @@ export function mergeTogetherFlatSelection(input: {
           facet: labelSortFacet,
           sourceOrder: querySpecs.map(spec => spec.specKey),
         })
-      : mergeTogetherThreadUnits(entries, sort);
+      : mergeTogetherThreadUnits(entries, sort, locale);
   }
-  return mergeTogetherFlatRows(entries, sort);
+  return mergeTogetherFlatRows(entries, sort, locale);
 }

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -130,24 +129,28 @@ func confirmSupportBundleCreation(cmd *cobra.Command, yes bool) (bool, error) {
 		return false, err
 	}
 	if mode != OutputHuman {
-		return false, errors.New("cli: support bundle creation requires --yes for structured output")
+		return false, cliErrorf("cli: support bundle creation requires --yes for structured output")
 	}
 	input := cmd.InOrStdin()
 	if !supportBundleInputIsTerminal(input) {
-		return false, errors.New("cli: support bundle creation requires --yes when stdin is not interactive")
+		return false, cliErrorf("cli: support bundle creation requires --yes when stdin is not interactive")
 	}
-	message := "Support bundles include redacted config, log tail, provider metadata, " +
+	return readSupportBundleConsent(input, cmd.ErrOrStderr())
+}
+
+func readSupportBundleConsent(input io.Reader, output io.Writer) (bool, error) {
+	const message = "Support bundles include redacted config, log tail, provider metadata, " +
 		"event summaries, and status artifacts. Create support bundle? [y/N] "
-	if _, err := fmt.Fprint(cmd.ErrOrStderr(), message); err != nil {
-		return false, fmt.Errorf("cli: write support bundle consent prompt: %w", err)
+	if _, err := fmt.Fprint(output, humanLabel(message)); err != nil {
+		return false, wrapCLIError("cli: write support bundle consent prompt", err)
 	}
 	line, err := bufio.NewReader(input).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return false, fmt.Errorf("cli: read support bundle consent: %w", err)
+		return false, wrapCLIError("cli: read support bundle consent", err)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
-	if answer != "y" && answer != yesFlagName {
-		return false, errors.New("cli: support bundle creation declined")
+	if !promptYes(answer) {
+		return false, cliErrorf("cli: support bundle creation declined")
 	}
 	return true, nil
 }
@@ -174,23 +177,23 @@ func supportBundleInputIsTerminal(input io.Reader) bool {
 
 func resolveInheritedOutputFormat(cmd *cobra.Command) (OutputFormat, error) {
 	if cmd == nil {
-		return "", errors.New("cli: command is required")
+		return "", cliErrorf("cli: command is required")
 	}
 	root := cmd.Root()
 	if root == nil {
-		return "", errors.New("cli: root command is required")
+		return "", cliErrorf("cli: root command is required")
 	}
 	flags := root.PersistentFlags()
 	value, err := flags.GetString(outputFlagName)
 	if err != nil {
-		return "", fmt.Errorf("cli: read inherited output flag: %w", err)
+		return "", wrapCLIError("cli: read inherited output flag", err)
 	}
 	jsonEnabled, err := flags.GetBool(jsonFlagName)
 	if err == nil && jsonEnabled {
 		outputFlag := flags.Lookup(outputFlagName)
 		normalized := OutputFormat(strings.ToLower(strings.TrimSpace(value)))
 		if outputFlag != nil && outputFlag.Changed && normalized != "" && normalized != OutputJSON {
-			return "", errors.New("cli: --json cannot be combined with a non-json output format")
+			return "", cliErrorf("cli: --json cannot be combined with a non-json output format")
 		}
 		return OutputJSON, nil
 	}
@@ -204,7 +207,7 @@ func resolveInheritedOutputFormat(cmd *cobra.Command) (OutputFormat, error) {
 	case OutputToon:
 		return OutputToon, nil
 	default:
-		return "", fmt.Errorf("cli: invalid output format %q", value)
+		return "", cliErrorf("cli: invalid output format %q", value)
 	}
 }
 
@@ -219,7 +222,7 @@ func waitForSupportBundle(
 	}
 	operationID = strings.TrimSpace(operationID)
 	if operationID == "" {
-		return SupportBundleOperationRecord{}, errors.New("cli: support bundle operation id is required")
+		return SupportBundleOperationRecord{}, cliErrorf("cli: support bundle operation id is required")
 	}
 	return pollUntil(
 		ctx,
@@ -236,8 +239,10 @@ func waitForSupportBundle(
 			case supportStatusCompleted:
 				return operation, true, nil
 			case supportStatusFailed:
-				reason := cmp.Or(strings.TrimSpace(operation.FailureReason), "support bundle creation failed")
-				return operation, true, errors.New("cli: " + reason)
+				if reason := strings.TrimSpace(operation.FailureReason); reason != "" {
+					return operation, true, errors.New("cli: " + reason)
+				}
+				return operation, true, cliErrorf("cli: support bundle creation failed")
 			default:
 				return SupportBundleOperationRecord{}, false, nil
 			}
@@ -265,14 +270,14 @@ func resolveSupportBundleOutputPath(
 	}
 	resolved, err := filepath.Abs(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve support bundle output path: %w", err)
+		return "", wrapCLIError("cli: resolve support bundle output path", err)
 	}
 	info, err := os.Stat(resolved)
 	if err == nil && info.IsDir() {
 		return filepath.Join(resolved, fileName), nil
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("cli: inspect support bundle output path: %w", err)
+		return "", wrapCLIError("cli: inspect support bundle output path", err)
 	}
 	return resolved, nil
 }
@@ -284,26 +289,26 @@ func downloadSupportBundle(
 	path string,
 ) (err error) {
 	if strings.TrimSpace(path) == "" {
-		return errors.New("cli: support bundle output path is required")
+		return cliErrorf("cli: support bundle output path is required")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("cli: create support bundle output directory: %w", err)
+		return wrapCLIError("cli: create support bundle output directory", err)
 	}
 	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("cli: support bundle output already exists: %s", path)
+		return cliErrorf("cli: support bundle output already exists: %s", path)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("cli: inspect support bundle output: %w", err)
+		return wrapCLIError("cli: inspect support bundle output", err)
 	}
 
 	tmpPath := path + ".tmp-" + strings.TrimSpace(operationID)
 	file, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("cli: create support bundle temp file: %w", err)
+		return wrapCLIError("cli: create support bundle temp file", err)
 	}
 	committed := false
 	defer func() {
 		if closeErr := file.Close(); closeErr != nil {
-			closeErr = fmt.Errorf("cli: close support bundle temp file: %w", closeErr)
+			closeErr = wrapCLIError("cli: close support bundle temp file", closeErr)
 			if err == nil {
 				err = closeErr
 			} else {
@@ -312,7 +317,7 @@ func downloadSupportBundle(
 		}
 		if !committed {
 			if removeErr := os.Remove(tmpPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-				removeErr = fmt.Errorf("cli: remove support bundle temp file: %w", removeErr)
+				removeErr = wrapCLIError("cli: remove support bundle temp file", removeErr)
 				if err == nil {
 					err = removeErr
 				} else {
@@ -326,10 +331,10 @@ func downloadSupportBundle(
 		return err
 	}
 	if err := file.Sync(); err != nil {
-		return fmt.Errorf("cli: sync support bundle temp file: %w", err)
+		return wrapCLIError("cli: sync support bundle temp file", err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("cli: move support bundle into place: %w", err)
+		return wrapCLIError("cli: move support bundle into place", err)
 	}
 	committed = true
 	return nil
@@ -342,15 +347,15 @@ func supportBundleResultBundle(result supportBundleResult) outputBundle {
 		human: func() (string, error) {
 			rows := []keyValue{
 				{Label: authoredContextOperationValue, Value: stringOrDash(operation.OperationID)},
-				{Label: supportStatusValue, Value: stringOrDash(operation.Status)},
+				{Label: supportStatusValue, Value: stringOrDash(humanState("support.", operation.Status))},
 				{Label: automationPathValue, Value: stringOrDash(result.Path)},
-				{Label: "Size", Value: fmt.Sprintf("%d", operation.SizeBytes)},
-				{Label: "Created", Value: stringOrDash(formatTime(operation.CreatedAt))},
+				{Label: "Size", Value: humanNumber(operation.SizeBytes)},
+				{Label: "Created", Value: stringOrDash(humanTime(operation.CreatedAt))},
 			}
 			if operation.CompletedAt != nil {
 				rows = append(rows, keyValue{
 					Label: cliCompletedValue,
-					Value: stringOrDash(formatTime(*operation.CompletedAt)),
+					Value: stringOrDash(humanTime(*operation.CompletedAt)),
 				})
 			}
 			return renderHumanSection("Support bundle", rows), nil

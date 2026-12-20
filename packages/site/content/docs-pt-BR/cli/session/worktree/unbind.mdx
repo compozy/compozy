@@ -1,0 +1,45 @@
+---
+title: "compozy session worktree unbind"
+description: "Usar a raiz do workspace na mesma conversa"
+---
+
+## compozy session worktree unbind
+
+Usar a raiz do workspace na mesma conversa
+
+```
+compozy session worktree unbind <session> [flags]
+```
+
+### Opções
+
+```
+      --expected-worktree string   ID esperado da worktree atual (vazio para a raiz do workspace)
+  -h, --help                       ajuda para unbind
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session worktree unbind <session> -o json
+```

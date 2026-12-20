@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { FileText } from "@compozy/ui/icons";
 
 import { Eyebrow } from "@compozy/ui";
@@ -42,13 +44,15 @@ interface RenderedPromptProps {
 
 /** The prompt with variables substituted (missing flagged) over the tinted source. */
 export function RenderedPrompt({ rendered, templateTokens }: RenderedPromptProps) {
+  const locale = useLocale();
+
   return (
-    <PreviewCard icon={FileText} label="Prompt the agent receives">
+    <PreviewCard icon={FileText} label={m.automation_prompt_the_agent_receives({}, { locale })}>
       <div className="text-small-body leading-relaxed whitespace-pre-wrap text-fg">
         <RenderedTokens tokens={rendered} />
       </div>
       <div className="mt-2.5 border-t border-line-soft pt-2.5">
-        <Eyebrow className="text-faint">Template</Eyebrow>
+        <Eyebrow className="text-faint">{m.automation_template({}, { locale })}</Eyebrow>
         <p className="mt-1.5 font-mono text-mono-id leading-relaxed whitespace-pre-wrap text-subtle">
           {templateTokens.map(token =>
             token.type === "var" ? (

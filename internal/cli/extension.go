@@ -238,10 +238,10 @@ func runExtensionInstall(
 	item, err := executeExtensionInstallPlanWithPrompts(cmd, deps, plan)
 	if err != nil {
 		if len(item.InstallDependenciesInstalled) > 0 {
-			_, writeErr := fmt.Fprintf(cmd.ErrOrStderr(), "Installed dependencies first: %s.\n",
+			_, writeErr := fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, "Installed dependencies first: %s.\n"),
 				strings.Join(item.InstallDependenciesInstalled, ", "))
 			if writeErr != nil {
-				return errors.Join(err, fmt.Errorf("cli: write partial extension install notice: %w", writeErr))
+				return errors.Join(err, wrapCLIError("cli: write partial extension install notice", writeErr))
 			}
 		}
 		return err
@@ -326,10 +326,10 @@ func newExtensionUpdateCommand(deps commandDeps) *cobra.Command {
 		Short: "Check for or install extension updates",
 		Args: func(_ *cobra.Command, args []string) error {
 			if updateAll && len(args) > 0 {
-				return errors.New("cli: update accepts either an extension name or --all, not both")
+				return cliErrorf("cli: update accepts either an extension name or --all, not both")
 			}
 			if !updateAll && len(args) != 1 {
-				return errors.New("cli: update requires an extension name unless --all is set")
+				return cliErrorf("cli: update requires an extension name unless --all is set")
 			}
 			return nil
 		},

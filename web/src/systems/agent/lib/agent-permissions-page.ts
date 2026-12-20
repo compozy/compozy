@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { permissionRulesEqual, invalidPermissionRule } from "./agent-permission-rules";
 import type { AgentSessionApproval, AgentSettingsDraft } from "./agent-settings-draft";
 
@@ -17,11 +19,15 @@ export function permissionsPageChanges(
 export function permissionsPageBlocked(
   draft: AgentSettingsDraft,
   saveBlocked: boolean,
-  saveBlockedCaption: string | undefined
+  saveBlockedCaption: string | undefined,
+  locale: Locale = getLocale()
 ): string | undefined {
-  if (invalidPermissionRule(draft.permissionRules)) return "Fix the exception first";
+  if (invalidPermissionRule(draft.permissionRules, locale))
+    return m.agent_editors_fix_the_exception_first({}, { locale });
   if (!saveBlocked) return undefined;
-  return draft.permissions === null ? "Pick a level first" : saveBlockedCaption;
+  return draft.permissions === null
+    ? m.agent_editors_pick_a_level_first({}, { locale })
+    : saveBlockedCaption;
 }
 
 /** `children` is what an unset reach already means, so picking it over an unset baseline is no change. */

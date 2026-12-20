@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * Assembly of the frame-consumer pipeline behind one live terminal connection.
  *
@@ -45,7 +47,10 @@ export interface TerminalFrameConsumers {
   resync: TerminalResync;
 }
 
-export function createTerminalFrameConsumers(host: TerminalConsumerHost): TerminalFrameConsumers {
+export function createTerminalFrameConsumers(
+  host: TerminalConsumerHost,
+  locale: Locale
+): TerminalFrameConsumers {
   const gapBuffer = new TerminalGapBuffer({
     write: bytes => host.write(bytes),
     commit: seqEnd => host.commit(seqEnd),
@@ -83,7 +88,8 @@ export function createTerminalFrameConsumers(host: TerminalConsumerHost): Termin
     isStopped: () => host.isStopped(),
     commit: seqEnd => host.commit(seqEnd),
     onReplayComplete: () => host.onReplayComplete(),
-    reportError: cause => host.reportError(cause, "The terminal could not render its output."),
+    reportError: cause =>
+      host.reportError(cause, m.terminal_the_terminal_could_not_render_its_output({}, { locale })),
     reconnect: () => host.reconnectFromCommitted(),
   });
   const redactedInput = new TerminalRedactedInputConsumer({
@@ -100,7 +106,10 @@ export function createTerminalFrameConsumers(host: TerminalConsumerHost): Termin
     commit: seqEnd => host.commit(seqEnd),
     onReplayComplete: () => host.onReplayComplete(),
     reportError: cause =>
-      host.reportError(cause, "The terminal could not render a redacted input marker."),
+      host.reportError(
+        cause,
+        m.terminal_the_terminal_could_not_render_a_redacted_input({}, { locale })
+      ),
     reconnect: () => host.reconnectFromCommitted(),
   });
   return { emulator, output, redactedInput, resync };

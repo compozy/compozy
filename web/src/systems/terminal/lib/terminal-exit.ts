@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * What an exited terminal still says about itself.
  *
@@ -32,7 +34,8 @@ const MINUTE_MS = 60_000;
 export function terminalRetentionNote(
   terminal: TerminalInfo,
   retentionMs: number | undefined,
-  now: number
+  now: number,
+  locale = getLocale()
 ): string | undefined {
   if (retentionMs === undefined || retentionMs <= 0) return undefined;
   const endedAt = terminal.exit?.at ? Date.parse(terminal.exit.at) : Number.NaN;
@@ -40,6 +43,6 @@ export function terminalRetentionNote(
   const remaining = endedAt + retentionMs - now;
   if (remaining <= 0) return undefined;
   const minutes = Math.ceil(remaining / MINUTE_MS);
-  if (minutes === 1) return "readable for 1 more minute";
-  return `readable for ${minutes} more minutes`;
+  if (minutes === 1) return m.terminal_readable_for_1_more_minute({}, { locale });
+  return m.terminal_readable_for_minutes_more_minutes({ minutes }, { locale });
 }

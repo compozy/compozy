@@ -4,7 +4,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"syscall"
 	"time"
@@ -15,7 +14,7 @@ import (
 func prepareCancellableMCPAuthInput(file *os.File) (*os.File, func() error, error) {
 	rawConnection, err := file.SyscallConn()
 	if err != nil {
-		return nil, nil, fmt.Errorf("cli: access MCP authorization input descriptor: %w", err)
+		return nil, nil, wrapCLIError("cli: access MCP authorization input descriptor", err)
 	}
 
 	originalFlags := 0
@@ -43,14 +42,14 @@ func prepareCancellableMCPAuthInput(file *os.File) (*os.File, func() error, erro
 	duplicate := os.NewFile(uintptr(duplicateFD), file.Name()+"-cancellable")
 	if duplicate == nil {
 		return nil, nil, errors.Join(
-			errors.New("cli: create cancellable MCP authorization input file"),
+			cliErrorf("cli: create cancellable MCP authorization input file"),
 			restoreMCPAuthInputFlags(rawConnection, originalFlags),
 			closeMCPAuthInputDescriptor(duplicateFD),
 		)
 	}
 	if err := duplicate.SetReadDeadline(time.Time{}); err != nil {
 		return nil, nil, errors.Join(
-			fmt.Errorf("cli: initialize cancellable MCP authorization input deadline: %w", err),
+			wrapCLIError("cli: initialize cancellable MCP authorization input deadline", err),
 			wrapMCPAuthInputDescriptorError("close duplicate", duplicate.Close()),
 			restoreMCPAuthInputFlags(rawConnection, originalFlags),
 		)
@@ -87,5 +86,5 @@ func wrapMCPAuthInputDescriptorError(action string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: %s MCP authorization input descriptor: %w", action, err)
+	return &cliContextError{label: "cli: " + action + " MCP authorization input descriptor", cause: err}
 }

@@ -11,12 +11,13 @@ import { DownloadHero } from "@/components/download/download-hero";
 import { AllDownloads } from "@/components/download/sections";
 import { ASSET } from "@/components/landing/assets";
 import {
-  COMPARE_CHECKED_ON,
+  comparisonDate,
   COMPARE_COLUMNS,
-  COMPARE_ROWS,
+  comparisonRows,
   COMPARE_SOURCES,
-  INSTALL_STEPS,
+  installSteps,
 } from "@/components/landing/content";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { SiteMotionProvider } from "@/components/site/motion-provider";
 import { InstallCommand } from "@/components/site/primitives";
 import {
@@ -37,6 +38,9 @@ import {
   VERIFIED_INSTALLER_COMMAND,
 } from "@/lib/release/install-commands";
 
+const COMPARE_CHECKED_ON = comparisonDate("en");
+const COMPARE_ROWS = comparisonRows("en");
+const INSTALL_STEPS = installSteps("en");
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -79,6 +83,24 @@ function ctaHref(name: string) {
 }
 
 describe("Hero", () => {
+  it("links the translated hero to Portuguese routes and preserves the installer", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <Hero locale="pt-BR" />
+      </LocaleProvider>
+    );
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "O centro de controle autônomo dos seus agentes.",
+      })
+    ).toBeDefined();
+    expect(ctaHref("Baixar para macOS")).toBe("/pt-BR/download");
+    expect(
+      screen.getByRole("link", { name: /Abrir a documentação do runtime/ }).getAttribute("href")
+    ).toBe("/pt-BR/docs");
+    expect(screen.getByText(VERIFIED_INSTALLER_COMMAND)).toBeDefined();
+  });
   it("ships the COPY.md Hero Lock verbatim with the download and docs actions", () => {
     const lock = heroLock();
     render(<Hero />);

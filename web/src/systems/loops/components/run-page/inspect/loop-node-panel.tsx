@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { ArrowUpRight, CircleSlash } from "@compozy/ui/icons";
 
@@ -91,6 +93,8 @@ function LoopNodeLinkRow({
 }
 
 export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanelProps) {
+  const locale = useLocale();
+
   // The panel is where one step is read in full, so the child it started is
   // shown open here rather than behind the disclosure the step list keeps shut.
   const childRuns = panel.links.flatMap(link =>
@@ -102,7 +106,7 @@ export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanel
         <div className="flex flex-wrap items-center gap-2">
           <LoopNodeStateChip chip={panel.chip} />
           <span className="font-mono text-mono-id text-faint">
-            round {panel.generation} · {panel.kindLabel}
+            {m.loops_round_2({}, { locale })} {panel.generation} · {panel.kindLabel}
           </span>
           {panel.attemptLabel ? (
             <span
@@ -118,7 +122,7 @@ export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanel
 
         {panel.neverMaterialized ? (
           <p className="text-small-body text-muted-foreground" data-testid="loop-node-panel-never">
-            This step hasn&apos;t started yet, so there&apos;s nothing to open.
+            {m.loops_this_step_hasnt_started_yet_so_theres_nothing({}, { locale })}
           </p>
         ) : null}
 
@@ -126,7 +130,9 @@ export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanel
           <div className="flex flex-col gap-1" data-testid="loop-node-panel-cancellation">
             <span className="text-small-body text-fg-strong">{panel.cancellation.label}</span>
             {panel.cancellation.actorLabel ? (
-              <span className="text-form-hint text-subtle">by {panel.cancellation.actorLabel}</span>
+              <span className="text-form-hint text-subtle">
+                {m.loops_by({}, { locale })} {panel.cancellation.actorLabel}
+              </span>
             ) : null}
             {panel.cancellation.cause ? (
               <span className="text-form-hint text-subtle">{panel.cancellation.cause}</span>
@@ -135,17 +141,17 @@ export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanel
         ) : null}
 
         {panel.nextRetryAt ? (
-          <PropertyRow label="Next retry" mono>
+          <PropertyRow label={m.loops_next_retry({}, { locale })} mono>
             <Time iso={panel.nextRetryAt} />
           </PropertyRow>
         ) : null}
         {panel.startedAt ? (
-          <PropertyRow label="Started" mono>
+          <PropertyRow label={m.loops_started({}, { locale })} mono>
             <Time iso={panel.startedAt} />
           </PropertyRow>
         ) : null}
         {panel.endedAt ? (
-          <PropertyRow label="Ended" mono>
+          <PropertyRow label={m.loops_ended({}, { locale })} mono>
             <Time iso={panel.endedAt} />
           </PropertyRow>
         ) : null}
@@ -161,7 +167,7 @@ export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanel
                 const content = (
                   <>
                     <span className="font-mono text-mono-id text-subtle">
-                      Attempt {attempt.attempt}
+                      {m.loops_attempt_2({}, { locale })} {attempt.attempt}
                     </span>
                     <LoopNodeStateChip chip={attempt.chip} />
                     {attempt.failureLabel ? (

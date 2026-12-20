@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -36,12 +39,13 @@ export async function renderFrame(
   try {
     if (signal.aborted || !canvas.isConnected) return;
     const context = canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error("Canvas unavailable.");
+    if (!context) throw new Error(m.browser_canvas_unavailable({}, { locale: getLocale() }));
     const box = display ? { width: display.cssWidth, height: display.cssHeight } : viewport;
     // Older daemons omit zoom. Keep the chosen value with this raster until the next paint.
     const page = viewport.zoom ? viewport : { ...viewport, zoom: tabZoom };
     const { width, height, frame } = browserCanvasSize(box, page, display?.dpr ?? 1);
-    if (!width || !height) throw new Error("The browser viewport has no size.");
+    if (!width || !height)
+      throw new Error(m.browser_the_browser_viewport_has_no_size({}, { locale: getLocale() }));
     // Commit CSS bounds and backing pixels in the same paint, after decode.
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
@@ -78,6 +82,8 @@ export function useHeadlessBrowserSurface({
   onPopup,
   onReveal,
 }: BrowserSurfaceProps) {
+  const locale = useLocale();
+
   const canvas = useRef<HTMLCanvasElement>(null);
   const keyboard = useRef<HTMLTextAreaElement>(null);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
@@ -162,7 +168,7 @@ export function useHeadlessBrowserSurface({
         onPageEvent(event);
         break;
       case "error":
-        toast.error(browserStreamError(event.message || event.code));
+        toast.error(browserStreamError(event.message || event.code, locale));
         break;
     }
   }

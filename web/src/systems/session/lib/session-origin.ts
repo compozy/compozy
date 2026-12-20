@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionPayload } from "../types";
 import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
 
@@ -41,7 +43,8 @@ export function sessionOriginKind(session: SessionPayload): SessionOriginKind | 
  */
 export function sessionOriginView(
   session: SessionPayload,
-  parent: SessionOriginParent | null | undefined
+  parent: SessionOriginParent | null | undefined,
+  locale: Locale = getLocale()
 ): SessionOriginView | null {
   const kind = sessionOriginKind(session);
   const parentSessionId = session.lineage?.parent_session_id?.trim() ?? "";
@@ -54,7 +57,11 @@ export function sessionOriginView(
   return {
     kind,
     parentSessionId,
-    verb: replacement ? "Switched from" : kind === "continue" ? "Continued from" : "Forked from",
+    verb: replacement
+      ? m.transcript_status_switched_from({}, { locale })
+      : kind === "continue"
+        ? m.transcript_status_continued_from({}, { locale })
+        : m.transcript_status_forked_from({}, { locale }),
     pillSubject: kind === "continue" && originAgent !== "" ? originAgent : titleSubject,
     dividerSubject: replacement ? originAgent || titleSubject : titleSubject,
     ...(replacement ? { replacement: true } : {}),
@@ -76,15 +83,19 @@ export function subagentParentSessionId(session: SessionPayload): string | null 
 }
 
 /** Inspector Origin row: `continue · from claude` / `fork · through msg_…` / `fork`. */
-export function sessionOriginLedgerValue(session: SessionPayload): string | null {
+export function sessionOriginLedgerValue(session: SessionPayload, locale: Locale): string | null {
   const kind = sessionOriginKind(session);
   if (kind === "continue") {
     const agent = session.lineage?.origin_agent_name?.trim();
-    return agent ? `continue · from ${humanizeAgentSlug(agent)}` : "continue";
+    return agent
+      ? m.transcript_status_continue_from_value({ value: humanizeAgentSlug(agent) }, { locale })
+      : m.transcript_status_continue({}, { locale });
   }
   if (kind === "fork") {
     const message = session.lineage?.origin_message_id?.trim();
-    return message ? `fork · through ${message}` : "fork";
+    return message
+      ? m.transcript_status_fork_through_message({ message }, { locale })
+      : m.transcript_status_fork({}, { locale });
   }
   return null;
 }
@@ -96,26 +107,29 @@ export interface SessionSeedView {
 }
 
 /** Inspector Seed line from the child's read model; the client never infers it. */
-export function sessionSeedView(session: SessionPayload): SessionSeedView | null {
+export function sessionSeedView(session: SessionPayload, locale: Locale): SessionSeedView | null {
   const derivation = session.derivation;
   if (!derivation || sessionOriginKind(session) === null) return null;
   if (derivation.seed !== "native_fork") {
     // The clone was attempted at fork time and refused: the carried context runs.
     const attemptError = derivation.native_fork_error?.trim() ?? "";
     return attemptError
-      ? { label: "native clone · failed — carried context used", detail: attemptError }
-      : { label: "replay", detail: null };
+      ? {
+          label: m.transcript_status_native_clone_failed_carried_context_used({}, { locale }),
+          detail: attemptError,
+        }
+      : { label: m.transcript_status_replay({}, { locale }), detail: null };
   }
   switch (derivation.native_state) {
     case "loaded":
-      return { label: "native clone · loaded", detail: null };
+      return { label: m.transcript_status_native_clone_loaded({}, { locale }), detail: null };
     case "failed":
       return {
-        label: "native clone · failed — carried context used",
+        label: m.transcript_status_native_clone_failed_carried_context_used({}, { locale }),
         detail: derivation.native_fork_error?.trim() || null,
       };
     default:
-      return { label: "native clone · pending", detail: null };
+      return { label: m.transcript_status_native_clone_pending({}, { locale }), detail: null };
   }
 }
 

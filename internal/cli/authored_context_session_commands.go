@@ -1,11 +1,8 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"io"
 	"os"
-
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -111,35 +108,35 @@ func addAuthoredBodyFlags(cmd *cobra.Command, input *authoredBodyInput) {
 
 func readAuthoredBody(cmd *cobra.Command, input authoredBodyInput, required bool) (string, error) {
 	if cmd.Flags().Changed("file") && input.stdin {
-		return "", errors.New("cli: --file and --stdin cannot be combined")
+		return "", cliErrorf("cli: --file and --stdin cannot be combined")
 	}
 	if input.stdin {
 		body, err := io.ReadAll(cmd.InOrStdin())
 		if err != nil {
-			return "", fmt.Errorf("cli: read authored body from stdin: %w", err)
+			return "", wrapCLIError("cli: read authored body from stdin", err)
 		}
 		return string(body), nil
 	}
 	if cmd.Flags().Changed("file") {
 		path := strings.TrimSpace(input.file)
 		if path == "" {
-			return "", errors.New("cli: --file cannot be empty")
+			return "", cliErrorf("cli: --file cannot be empty")
 		}
 		body, err := os.ReadFile(path)
 		if err != nil {
-			return "", fmt.Errorf("cli: read authored body file: %w", err)
+			return "", wrapCLIError("cli: read authored body file", err)
 		}
 		return string(body), nil
 	}
 	if required {
-		return "", errors.New("cli: provide authored body with --file or --stdin")
+		return "", cliErrorf("cli: provide authored body with --file or --stdin")
 	}
 	return "", nil
 }
 
 func changedStringFlag(cmd *cobra.Command, name string, value string) (string, error) {
 	if !cmd.Flags().Changed(name) {
-		return "", fmt.Errorf("cli: --%s is required", name)
+		return "", cliErrorf("cli: --%s is required", name)
 	}
 	return strings.TrimSpace(value), nil
 }
@@ -155,7 +152,7 @@ func optionalExpectedDigestFlag(cmd *cobra.Command, expectedDigest string, ifMat
 	expectedChanged := cmd.Flags().Changed("expected-digest")
 	ifMatchChanged := cmd.Flags().Changed("if-match")
 	if expectedChanged && ifMatchChanged {
-		return "", errors.New("cli: use only one of --expected-digest or --if-match")
+		return "", cliErrorf("cli: use only one of --expected-digest or --if-match")
 	}
 	if ifMatchChanged {
 		return strings.TrimSpace(ifMatchDigest), nil
@@ -172,7 +169,7 @@ func changedExpectedDigestFlag(cmd *cobra.Command, expectedDigest string, ifMatc
 		return "", err
 	}
 	if !cmd.Flags().Changed("expected-digest") && !cmd.Flags().Changed("if-match") {
-		return "", errors.New("cli: --expected-digest or --if-match is required")
+		return "", cliErrorf("cli: --expected-digest or --if-match is required")
 	}
 	return digest, nil
 }
@@ -183,7 +180,7 @@ func changedNonEmptyStringFlag(cmd *cobra.Command, name string, value string) (s
 		return "", err
 	}
 	if trimmed == "" {
-		return "", fmt.Errorf("cli: --%s cannot be empty", name)
+		return "", cliErrorf("cli: --%s cannot be empty", name)
 	}
 	return trimmed, nil
 }

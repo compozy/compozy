@@ -134,18 +134,18 @@ func doctorBundle(result DoctorRecord) outputBundle {
 			rows := make([][]string, 0, len(result.Items))
 			for _, item := range result.Items {
 				rows = append(rows, []string{
-					item.Severity,
-					item.Category,
+					humanLabel(item.Severity),
+					humanLabel(item.Category),
 					item.Code,
 					item.Title,
 					firstNonEmptyString(item.SuggestedCommand, "-"),
 				})
 			}
 			header := renderHumanSection("Doctor", []keyValue{
-				{Label: daemonStatusValue, Value: result.Status},
-				{Label: "Generated", Value: formatTime(result.GeneratedAt)},
-				{Label: cliDurationValue, Value: fmt.Sprintf("%dms", result.DurationMS)},
-				{Label: "Items", Value: strconv.Itoa(result.Summary.Total)},
+				{Label: daemonStatusValue, Value: humanRuntimeState(result.Status)},
+				{Label: "Generated", Value: humanTime(result.GeneratedAt)},
+				{Label: cliDurationValue, Value: humanNumber(result.DurationMS) + "ms"},
+				{Label: "Items", Value: OutputHuman.count(result.Summary.Total)},
 			})
 			table := renderHumanTable(
 				"Diagnostics",
@@ -164,24 +164,40 @@ func doctorBundle(result DoctorRecord) outputBundle {
 	}
 }
 
+func statusSessionCount(sessions contract.SessionAggregatePayload) string {
+	label := "%s active / %s total"
+	if usePortuguese() && sessions.Active == 1 {
+		label = "%s active session / %s total"
+	}
+	return fmt.Sprintf(humanLabel(label), OutputHuman.count(sessions.Active), OutputHuman.count(sessions.Total))
+}
+
+func statusAttentionLabel(count int) string {
+	label := "%s loop executions"
+	if usePortuguese() && count == 1 {
+		label = "%s loop execution"
+	}
+	return fmt.Sprintf(humanLabel(label), OutputHuman.count(count))
+}
+
 func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 	daemonRows := []keyValue{
-		{Label: daemonStatusValue, Value: stringOrDash(status.Daemon.Status)},
+		{Label: daemonStatusValue, Value: stringOrDash(humanRuntimeState(status.Daemon.Status))},
 		{Label: cliPIDValue, Value: intOrDash(status.Daemon.PID)},
-		{Label: daemonStartedValue, Value: stringOrDash(formatTime(status.Daemon.StartedAt))},
+		{Label: daemonStartedValue, Value: stringOrDash(humanTime(status.Daemon.StartedAt))},
 		{Label: cliUptimeValue, Value: stringOrDash(formatAge(now, status.Daemon.StartedAt))},
 		{Label: "Socket", Value: stringOrDash(status.Daemon.Socket)},
 		{Label: "HTTP", Value: statusHTTPAddress(status)},
-		{Label: "Sessions", Value: fmt.Sprintf("%d active / %d total", status.Sessions.Active, status.Sessions.Total)},
-		{Label: "Health", Value: stringOrDash(status.Health.Status)},
-		{Label: "Subprocess Health", Value: stringOrDash(status.SubprocessHealth.Status)},
+		{Label: "Sessions", Value: statusSessionCount(status.Sessions)},
+		{Label: "Health", Value: stringOrDash(humanRuntimeState(status.Health.Status))},
+		{Label: "Subprocess Health", Value: stringOrDash(humanRuntimeState(status.SubprocessHealth.Status))},
 		{
 			Label: "Needs Attention",
-			Value: fmt.Sprintf("%d loop executions", statusNeedsAttentionExecutions(status.LoopExecutions)),
+			Value: statusAttentionLabel(statusNeedsAttentionExecutions(status.LoopExecutions)),
 		},
-		{Label: "Config", Value: stringOrDash(status.Config.Status)},
+		{Label: "Config", Value: stringOrDash(humanRuntimeState(status.Config.Status))},
 		{Label: "OTel", Value: statusOTelLine(status.OTel)},
-		{Label: "Log Tail", Value: stringOrDash(status.LogTail.Status)},
+		{Label: "Log Tail", Value: stringOrDash(humanRuntimeState(status.LogTail.Status))},
 	}
 	sections := []string{renderHumanSection(cliRuntimeValue, daemonRows)}
 	if len(status.Providers) > 0 {
@@ -189,12 +205,12 @@ func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 		for _, provider := range status.Providers {
 			defaultValue := ""
 			if provider.Default {
-				defaultValue = yesFlagName
+				defaultValue = humanLabel(yesFlagName)
 			}
 			rows = append(rows, []string{
 				provider.Name,
-				provider.State,
-				provider.Mode,
+				humanRuntimeState(provider.State),
+				humanRuntimeState(provider.Mode),
 				defaultValue,
 				firstNonEmptyString(provider.Message, "-"),
 			})
@@ -210,9 +226,9 @@ func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 		for _, server := range status.MCPServers {
 			rows = append(rows, []string{
 				server.Name,
-				server.RuntimeStatus,
-				server.State,
-				strconv.Itoa(server.ToolCount),
+				humanRuntimeState(server.RuntimeStatus),
+				humanRuntimeState(server.State),
+				OutputHuman.count(server.ToolCount),
 				firstNonEmptyString(server.Reason, "-"),
 			})
 		}
@@ -269,13 +285,13 @@ func statusOTelLine(otel *contract.OTelStatusPayload) string {
 	case otel == nil:
 		return "--"
 	case otel.State == statusOTelDisabled:
-		return statusOTelDisabled
+		return humanRuntimeState(statusOTelDisabled)
 	case otel.State == statusOTelInactive:
-		return "inactive (observability.enabled = false)"
+		return humanLabel("inactive (observability.enabled = false)")
 	}
 	line := fmt.Sprintf(
-		"%s · %s → %s · traces %s, metrics %s · sample %s",
-		otel.State,
+		humanLabel("%s · %s → %s · traces %s, metrics %s · sample %s"),
+		humanRuntimeState(otel.State),
 		otel.Protocol,
 		otel.EndpointHost,
 		statusOTelSignal(otel.Traces),
@@ -283,7 +299,7 @@ func statusOTelLine(otel *contract.OTelStatusPayload) string {
 		statusOTelSampleRatio(otel.SampleRatio),
 	)
 	if otel.ForwardToProviders {
-		line += " · forwarding to providers"
+		line += humanLabel(" · forwarding to providers")
 	}
 	return line
 }
@@ -291,13 +307,17 @@ func statusOTelLine(otel *contract.OTelStatusPayload) string {
 func statusOTelSignal(signal contract.OTelSignalStatusPayload) string {
 	switch {
 	case !signal.Enabled:
-		return cliOffValue
+		return humanLabel(cliOffValue)
 	case signal.LastErrorClass != "" && signal.FailedExports > 0:
-		return fmt.Sprintf("%s (%d failed)", signal.LastErrorClass, signal.FailedExports)
+		label := "%s (%s failed)"
+		if signal.FailedExports == 1 && usePortuguese() {
+			label = "%s (%s export failed)"
+		}
+		return fmt.Sprintf(humanLabel(label), signal.LastErrorClass, humanNumber(signal.FailedExports))
 	case signal.LastErrorClass != "":
 		return signal.LastErrorClass
 	case signal.LastExportAt.IsZero():
-		return statusOTelPending
+		return humanLabel(statusOTelPending)
 	default:
 		return "ok"
 	}
@@ -308,6 +328,9 @@ func statusOTelSampleRatio(ratio float64) string {
 	formatted := strconv.FormatFloat(ratio, 'f', -1, 64)
 	if !strings.Contains(formatted, ".") {
 		formatted += ".0"
+	}
+	if usePortuguese() {
+		return strings.Replace(formatted, ".", ",", 1)
 	}
 	return formatted
 }

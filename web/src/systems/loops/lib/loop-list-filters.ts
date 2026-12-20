@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { Filter, FilterFieldsConfig } from "@compozy/ui";
 
 import { LOOP_RUN_STATUSES } from "@/generated/loop-enums";
@@ -25,14 +27,15 @@ export interface LoopFilterHandlers {
  * for `canceled` on a roster with no canceled run must reach the truthful empty state
  * instead of the option silently disappearing.
  */
-export function loopStatusFilterOptions(): LoopStatusFilterOption[] {
-  return LOOP_RUN_STATUSES.map(value => ({ value, label: loopStatusLabel(value) }));
+export function loopStatusFilterOptions(locale = getLocale()): LoopStatusFilterOption[] {
+  return LOOP_RUN_STATUSES.map(value => ({ value, label: loopStatusLabel(value, locale) }));
 }
 
 /** Server-faceted categories and the full kind/status vocabularies. */
 export function buildLoopFilterFields(
   categories: readonly string[],
-  selectedCategory: string | null
+  selectedCategory: string | null,
+  locale = getLocale()
 ): FilterFieldsConfig<string> {
   const categoryOptions = [
     ...new Set([...categories, ...(selectedCategory ? [selectedCategory] : [])]),
@@ -40,20 +43,25 @@ export function buildLoopFilterFields(
   return [
     {
       key: "kind",
-      label: "Kind",
+      label: m.loops_kind({}, { locale }),
       type: "select",
       options: [
-        { value: "read-only", label: "Built-in" },
-        { value: "workspace", label: "Custom" },
+        { value: "read-only", label: m.loops_built_in({}, { locale }) },
+        { value: "workspace", label: m.loops_custom({}, { locale }) },
       ],
     },
     {
       key: "category",
-      label: "Category",
+      label: m.loops_category({}, { locale }),
       type: "select",
       options: categoryOptions.map(value => ({ value, label: value })),
     },
-    { key: "status", label: "Status", type: "select", options: loopStatusFilterOptions() },
+    {
+      key: "status",
+      label: m.loops_status({}, { locale }),
+      type: "select",
+      options: loopStatusFilterOptions(locale),
+    },
   ];
 }
 
@@ -115,19 +123,24 @@ function isLoopRunOriginFilter(value: unknown): value is LoopRunOriginFilter {
  * generated status vocabulary and no counts — filtering for a status the loaded
  * window lacks must reach the truthful empty state, never a hidden option (SD-007).
  */
-export function buildLoopRunFilterFields(): FilterFieldsConfig<string> {
+export function buildLoopRunFilterFields(locale = getLocale()): FilterFieldsConfig<string> {
   return [
     {
       key: "origin",
-      label: "Origin",
+      label: m.loops_origin({}, { locale }),
       type: "select",
       options: [
-        { value: "catalog", label: "Catalog" },
-        { value: "session", label: "Session" },
+        { value: "catalog", label: m.loops_catalog({}, { locale }) },
+        { value: "session", label: m.loops_session({}, { locale }) },
       ],
     },
-    { key: "origin_session", label: "Session id", type: "text" },
-    { key: "outcome", label: "Outcome", type: "select", options: loopStatusFilterOptions() },
+    { key: "origin_session", label: m.loops_session_id({}, { locale }), type: "text" },
+    {
+      key: "outcome",
+      label: m.loops_outcome({}, { locale }),
+      type: "select",
+      options: loopStatusFilterOptions(locale),
+    },
   ];
 }
 

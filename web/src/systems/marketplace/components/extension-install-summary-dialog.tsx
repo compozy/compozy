@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -45,8 +48,10 @@ type SummaryDialogProps = {
  * through the owning controller, which retries the already-scoped request.
  */
 export function ExtensionInstallSummaryDialog(props: SummaryDialogProps) {
+  const locale = useLocale();
+
   const { open, pending, onConfirm, onOpenChange } = props;
-  const model = summaryDialogModel(props);
+  const model = summaryDialogModel(props, locale);
   const { name, definitions, actionLabel } = model;
   const form = useExtensionInputForm(definitions, name);
   const hasInputs = definitions.length > 0;
@@ -79,7 +84,7 @@ export function ExtensionInstallSummaryDialog(props: SummaryDialogProps) {
             {hasInputs ? <ExtensionInputFields disabled={pending} form={form} /> : null}
             {definitions.some(input => input.type === "secret") ? (
               <p className="text-form-hint text-muted-foreground">
-                Secrets are stored in your vault. You can change them later from Installed.
+                {m.marketplace_secrets_are_stored_in_your_vault_you_can({}, { locale })}
               </p>
             ) : null}
             {model.destination}
@@ -92,7 +97,7 @@ export function ExtensionInstallSummaryDialog(props: SummaryDialogProps) {
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.marketplace_cancel({}, { locale })}
             </Button>
             <Button
               data-testid="extension-install-summary-confirm"
@@ -109,14 +114,17 @@ export function ExtensionInstallSummaryDialog(props: SummaryDialogProps) {
   );
 }
 
-function summaryDialogModel(props: SummaryDialogProps) {
+function summaryDialogModel(props: SummaryDialogProps, locale = getLocale()) {
   if (props.action === "update")
     return {
       name: props.name,
       definitions: props.definitions,
-      actionLabel: "Update",
-      pendingLabel: "Updating…",
-      description: "Provide the required inputs to update this extension.",
+      actionLabel: m.marketplace_update({}, { locale }),
+      pendingLabel: m.marketplace_updating({}, { locale }),
+      description: m.marketplace_provide_the_required_inputs_to_update_this_extension(
+        {},
+        { locale }
+      ),
       preview: null,
       dependencies: [],
       blockedDependencies: 0,
@@ -127,8 +135,8 @@ function summaryDialogModel(props: SummaryDialogProps) {
     name: props.preview.name,
     definitions: props.preview.inputs,
     // Catalog review confirms Add: install and turn on in one step.
-    actionLabel: "Add",
-    pendingLabel: "Adding…",
+    actionLabel: m.marketplace_add({}, { locale }),
+    pendingLabel: m.marketplace_adding({}, { locale }),
     description: props.entry.description,
     preview:
       props.preview.declared_profiles.length > 0 || props.preview.placements.length > 0
@@ -138,12 +146,14 @@ function summaryDialogModel(props: SummaryDialogProps) {
     blockedDependencies: blockedExtensionDependencies(props.preview).length,
     destination: (
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-small-body">
-        <dt className="text-muted-foreground">Installs in</dt>
+        <dt className="text-muted-foreground">{m.marketplace_installs_in({}, { locale })}</dt>
         <dd
           className="wrap-anywhere font-medium text-fg"
           data-testid="extension-install-destination"
         >
-          {props.destination.scope === "workspace" ? "This project" : "All projects"}
+          {props.destination.scope === "workspace"
+            ? m.marketplace_this_project({}, { locale })
+            : m.marketplace_all_projects({}, { locale })}
           {" · "}
           {props.destination.profile}
         </dd>
@@ -151,7 +161,7 @@ function summaryDialogModel(props: SummaryDialogProps) {
     ),
     trust: (
       <span className="me-auto text-form-hint text-muted-foreground">
-        {marketplaceTrustSentence(props.entry)}
+        {marketplaceTrustSentence(props.entry, locale)}
       </span>
     ),
   };

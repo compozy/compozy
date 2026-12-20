@@ -42,7 +42,7 @@ import { resolveDesktopPaths } from "./home";
 import { DesktopLogger } from "./logging/desktop-logger";
 import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher } from "./state/app-state";
-import { publicSafeText } from "./state/public-safe-text";
+import { desktopFailure } from "./boot/desktop-failure";
 import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
@@ -57,6 +57,7 @@ import { UpdateTransitionClient } from "./update/transition-client";
 import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
 import { operatorQuit, updateRestart } from "./window/unload-prompt";
+import { DesktopLocale } from "./window/desktop-locale";
 import { WindowTheme } from "./window/window-theme";
 import type { WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions } from "./window/security";
@@ -185,8 +186,23 @@ async function start(): Promise<void> {
     nativeTheme,
     path: join(paths.home, "desktop-theme.json"),
   });
-  await windowTheme.load();
+  const menu = () => installApplicationMenu(() => product, commandLineTool?.install);
+  const locale = new DesktopLocale(join(paths.home, "desktop-locale.json"), menu);
+  await Promise.all([windowTheme.load(), locale.load(app.getPreferredSystemLanguages())]);
   const resources = resourcePaths();
+  if (process.platform === "linux" && app.isPackaged) {
+    try {
+      await registerLinuxDesktop(
+        process.env.APPIMAGE || process.execPath,
+        app.getVersion(),
+        process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+        resources.icon,
+        error => logger.error("install Linux desktop icon", error)
+      );
+    } catch (error) {
+      logger.error("register Linux desktop URI handler", error);
+    }
+  }
   const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
   const shortcutPolicy = new GlobalShortcutPolicy({
     globalShortcut: shortcutRuntime,
@@ -206,6 +222,7 @@ async function start(): Promise<void> {
   productBridge = new ProductBridgeController({
     ipcMain,
     shortcuts: shortcutPolicy,
+    locale,
     theme: windowTheme,
     directories: electronDirectoryDialog,
     files: createElectronFileOpener({
@@ -246,7 +263,7 @@ async function start(): Promise<void> {
     });
   }
   showBootWindow();
-  installApplicationMenu(() => product, commandLineTool?.install);
+  menu();
   await statePublisher.publish({ state: "resolving" });
 
   const controlHandler = createControlHandler(statePublisher, {
@@ -367,14 +384,9 @@ async function start(): Promise<void> {
         },
         onLoadFailure: async error => {
           if (bootstrapAbort.signal.aborted) return;
-          await statePublisher.publish({
-            state: "error",
-            error: {
-              code: "load_deadline_exceeded",
-              safe_message: publicSafeText(error.message, "The product window did not load."),
-              log_path: paths.desktopLog,
-            },
-          });
+          await statePublisher.publish(
+            desktopFailure("load_deadline_exceeded", paths.desktopLog, error)
+          );
           showBootWindow();
         },
         onError: error => logger.error("product window", error),
@@ -388,17 +400,9 @@ async function start(): Promise<void> {
       logger.error("bootstrap runtime", error);
       const terminal = statePublisher.snapshot();
       if (terminal.state !== "error" && terminal.state !== "skew") {
-        await statePublisher.publish({
-          state: "error",
-          error: {
-            code: "boot_window_failed",
-            safe_message: publicSafeText(
-              error instanceof Error ? error.message : error,
-              "CompozyOS could not start."
-            ),
-            log_path: paths.bootstrapLog,
-          },
-        });
+        await statePublisher.publish(
+          desktopFailure("boot_window_failed", paths.bootstrapLog, error)
+        );
       }
       showBootWindow();
     }
@@ -465,19 +469,6 @@ if (!app.requestSingleInstanceLock()) {
       void trimOversizedDiskCache(session.defaultSession).catch(error => {
         logger.error("trim desktop HTTP cache", error);
       });
-      if (process.platform === "linux" && app.isPackaged) {
-        try {
-          await registerLinuxDesktop(
-            process.env.APPIMAGE || process.execPath,
-            app.getVersion(),
-            process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-            resourcePaths().icon,
-            error => logger.error("install Linux desktop icon", error)
-          );
-        } catch (error) {
-          logger.error("register Linux desktop URI handler", error);
-        }
-      }
       await start();
     })
     .catch(error => {

@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
 import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
@@ -110,8 +112,10 @@ export interface BrowserWireOptions {
   onStatus: (state: BrowserStreamState, reason?: string) => void;
 }
 
-export function browserStreamError(message?: string) {
-  return message && !/agent:|sess-/i.test(message) ? message : "Browser action failed.";
+export function browserStreamError(message?: string, locale: Locale = getLocale()) {
+  return message && !/agent:|sess-/i.test(message)
+    ? message
+    : m.browser_browser_action_failed({}, { locale });
 }
 
 function parseEvent(data: string): BrowserWireEvent | undefined {
@@ -311,7 +315,7 @@ export class BrowserWireClient {
         return;
       }
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
-        onStatus("error", browserStreamError(error.message));
+        onStatus("error", browserStreamError(error.message, getLocale()));
         if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
       } else this.reconnect(signal);
     }
@@ -366,7 +370,10 @@ export class BrowserWireClient {
             if (!paint.aborted && !signal.aborted) {
               this.painted = false;
               this.watch();
-              onStatus("degraded", "The last frame could not be displayed.");
+              onStatus(
+                "degraded",
+                m.browser_the_last_frame_could_not_be_displayed({}, { locale: getLocale() })
+              );
             }
           } finally {
             outstanding--;
@@ -428,11 +435,14 @@ export class BrowserWireClient {
           event.code !== "browser_stale_ref" &&
           (event.code !== "browser_display_failed" || !this.painted)
         ) {
-          onStatus("degraded", browserStreamError(event.message || event.code));
+          onStatus("degraded", browserStreamError(event.message || event.code, getLocale()));
         }
         onEvent(event);
       } catch {
-        onStatus("degraded", "The browser sent an invalid message.");
+        onStatus(
+          "degraded",
+          m.browser_the_browser_sent_an_invalid_message({}, { locale: getLocale() })
+        );
       }
     };
   }

@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, ChevronRight } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -34,14 +37,19 @@ const RECENT_WINDOW_MS = 60 * 60 * 1000;
 
 // The separator marks the first loud event older than the recent window. It only
 // reads "Earlier today" when that event is still on the local calendar day.
-function earlierSeparatorLabel(timestamp: string | undefined): string {
+function earlierSeparatorLabel(
+  timestamp: string | undefined,
+  locale: Locale = getLocale()
+): string {
   const at = Date.parse(timestamp ?? "");
   if (Number.isNaN(at)) {
-    return "Earlier";
+    return m.dashboard_earlier({}, { locale });
   }
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
-  return at < startOfToday.getTime() ? "Earlier" : "Earlier today";
+  return at < startOfToday.getTime()
+    ? m.dashboard_earlier({}, { locale })
+    : m.dashboard_earlier_today({}, { locale });
 }
 
 function partitionActivity(events: HomeActivityEvent[]): {
@@ -118,6 +126,8 @@ export function HomeActivityFeed({
   errorMessage,
   onOpenAll,
 }: HomeActivityFeedProps) {
+  const locale = useLocale();
+
   const { loud, quiet } = partitionActivity(events);
   const loudVisible = loud.slice(0, LOUD_EVENT_LIMIT);
 
@@ -126,12 +136,12 @@ export function HomeActivityFeed({
     const at = Date.parse(event.timestamp);
     return !Number.isNaN(at) && now - at > RECENT_WINDOW_MS;
   });
-  const separatorLabel = earlierSeparatorLabel(loudVisible[separatorIndex]?.timestamp);
+  const separatorLabel = earlierSeparatorLabel(loudVisible[separatorIndex]?.timestamp, locale);
 
   // The feed has not answered yet: its loading shape, never "no recent activity".
   if (status === "loading" && events.length === 0) {
     return (
-      <SkeletonRegion label="Loading activity">
+      <SkeletonRegion label={m.dashboard_loading_activity({}, { locale })}>
         <HomeActivityFeedSkeleton />
       </SkeletonRegion>
     );
@@ -142,11 +152,11 @@ export function HomeActivityFeed({
       bodyClassName="flex flex-1 flex-col"
       className="flex min-h-full flex-col"
       data-slot="home-activity"
-      label="Activity"
+      label={m.dashboard_activity({}, { locale })}
       right={
         onOpenAll ? (
           <Button onClick={onOpenAll} size="sm" type="button" variant="ghost">
-            See everything
+            {m.dashboard_see_everything({}, { locale })}
           </Button>
         ) : undefined
       }
@@ -154,12 +164,15 @@ export function HomeActivityFeed({
       <Panel bodyClassName="flex flex-1 flex-col p-0" className="flex-1 overflow-hidden">
         {status === "error" ? (
           <Empty
-            description={errorMessage ?? "Try again in a moment."}
+            description={errorMessage ?? m.dashboard_try_again_in_a_moment({}, { locale })}
             icon={AlertTriangle}
-            title="Couldn't load activity"
+            title={m.dashboard_couldnt_load_activity({}, { locale })}
           />
         ) : loudVisible.length === 0 && quiet.length === 0 ? (
-          <Empty description="Events land here as agents work." title="No recent activity" />
+          <Empty
+            description={m.dashboard_events_land_here_as_agents_work({}, { locale })}
+            title={m.dashboard_no_recent_activity({}, { locale })}
+          />
         ) : (
           <div className="flex flex-1 flex-col divide-y divide-line-soft">
             {loudVisible.map((event, index) => (
@@ -180,8 +193,13 @@ export function HomeActivityFeed({
                     aria-hidden="true"
                     className="size-3.5 shrink-0 text-subtle app-motion-safe:transition-transform duration-base rtl:rotate-180 group-data-[panel-open]:rotate-90 rtl:group-data-[panel-open]:rotate-90"
                   />
-                  {quiet.length} quieter event{quiet.length === 1 ? "" : "s"} — tool calls and
-                  config reads
+                  {quiet.length === 1
+                    ? m.dashboard_one_quiet({}, { locale })
+                    : m.dashboard_many_quiet(
+                        { count: quiet.length.toLocaleString(locale) },
+                        { locale }
+                      )}
+                  {m.dashboard_tool_calls_and_config_reads({}, { locale })}
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                   <div className="divide-y divide-line-soft border-t border-line-soft">

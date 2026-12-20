@@ -1,0 +1,374 @@
+---
+title: "Use skills das suas outras ferramentas"
+description: "Examine as pastas de skills que suas outras ferramentas de agentes já usam, consulte a origem de cada skill e compartilhe uma skill do CompozyOS sem copiar arquivos."
+---
+
+Muitas máquinas que executam o CompozyOS já têm skills em uma biblioteca `~/.agents/skills` compartilhada por várias ferramentas, em uma pasta `~/.claude/skills` do Claude Code ou em um diretório da equipe versionado no repositório. Ao concluir este guia, o CompozyOS lerá essas pastas e mostrará a origem de cada skill. Suas outras ferramentas também poderão acessar uma skill do CompozyOS por um link que você solicitou.
+
+Reserve cerca de dez minutos. Nenhuma etapa copia ou move arquivos.
+
+## Antes de começar
+
+- O daemon deve estar em execução nesta máquina (`compozy status`).
+- Você precisa de um workspace registrado. Os exemplos usam um workspace chamado `acme-api`. Substitua esse nome pelo nome do seu workspace.
+- É preciso ter pelo menos uma skill. Os exemplos usam `~/.agents/skills` e `~/.claude/skills`. Qualquer diretório com um arquivo `<name>/SKILL.md` serve.
+
+As contagens e os caminhos das saídas a seguir são da máquina do exemplo. Observe o formato, pois os valores vão mudar na sua máquina.
+
+## Etapa 1. Consulte o que o CompozyOS já lê
+
+A convenção universal `.agents/skills` vem ativada por padrão. Assim, uma instalação nova costuma encontrar skills antes mesmo da primeira configuração.
+
+```bash
+compozy skill list
+```
+
+| NOME          | FONTE     | ORIGEM   | DESCRIÇÃO                                                   |
+| ------------- | --------- | -------- | ----------------------------------------------------------- |
+| `compozy`     | `bundled` | —        | Operar sessões e tarefas do CompozyOS                       |
+| `frontend-qa` | `user`    | `agents` | Auditar interfaces web com a lista de verificação da equipe |
+| `git-hygiene` | `user`    | `agents` | Manter branches, commits e PRs organizados                  |
+
+As duas colunas mostram informações distintas. `SOURCE` indica a camada selecionada pela ordem de precedência, como `bundled`, `user`, `workspace` ou outra das [oito camadas](/docs/skills#source-hierarchy). `ORIGIN` identifica a convenção de pastas de onde veio a cópia selecionada. As pastas do próprio CompozyOS não têm rótulo de origem. `agents` indica que a skill fica em um diretório `.agents/skills`.
+
+## Etapa 2. Consulte as pastas dessas skills
+
+`compozy skill list` mostra as skills. `compozy skill sources` mostra os diretórios que o CompozyOS examinou para encontrá-las, conforme as medições do daemon nesta execução.
+
+```bash
+compozy skill sources
+```
+
+| FONTE     | ESTADO      | CAMINHO NO WORKSPACE | CAMINHO GLOBAL     | SKILLS | OBSERVAÇÕES |
+| --------- | ----------- | -------------------- | ------------------ | ------ | ----------- |
+| `compozy` | `always on` | —                    | —                  | 12     | —           |
+| `agents`  | `enabled`   | `.agents/skills`     | `~/.agents/skills` | 2      | —           |
+| `claude`  | `disabled`  | `.claude/skills`     | `~/.claude/skills` | —      | —           |
+
+```text
+scope: user · overrides: none
+```
+
+O CompozyOS sempre examina as próprias pastas. Como os caminhos delas não são configuráveis, as células correspondentes ficam vazias. `claude` é uma convenção conhecida que está desativada no exemplo. Por isso, a linha não tem contagens.
+
+O formato estruturado inclui o diagnóstico completo de cada raiz que o terminal resume. A saída a seguir mostra apenas uma fonte.
+
+```bash
+compozy skill sources -o json
+```
+
+```json
+{
+  "scope": "user",
+  "sources": [
+    {
+      "slug": "agents",
+      "label": "Agents",
+      "kind": "preset",
+      "enabled": true,
+      "always_on": false,
+      "default": true,
+      "workspace_path": ".agents/skills",
+      "global_path": "~/.agents/skills",
+      "roots": [
+        {
+          "root_id": "root_9f31...",
+          "path": "/Users/ana/.agents/skills",
+          "exists": true,
+          "readable": true,
+          "scanned_count": 2,
+          "skill_count": 2,
+          "truncated": false,
+          "skipped_links": [],
+          "collisions": [],
+          "verification": { "blocked": 0, "warned": 0 },
+          "native_readers": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+`scanned_count` indica quantos arquivos candidatos a `SKILL.md` existem na raiz. `skill_count` indica quantos foram selecionados para o catálogo. Definições ocultadas, links rejeitados ou falhas de verificação podem explicar a diferença. Consulte `collisions`, `skipped_links` e `verification` para identificar a causa. `native_readers` lista as CLIs de agentes que leem esse diretório diretamente. A lista é específica de cada raiz. As raízes da convenção do Claude Code listam `["claude"]`. As da convenção Agents listam `[]` porque nenhum provider lê `.agents/skills` de forma nativa. Assim, o CompozyOS inclui essas skills para todos os providers.
+
+Um diretório inexistente retorna `"exists": false`. Um diretório existente que o sistema não consegue ler retorna `"readable": false` sem as contagens. O CompozyOS não informa zero porque não pode confirmar esse valor.
+
+## Etapa 3. Ative outra convenção
+
+Adicione a convenção do Claude Code. A alteração entra em vigor imediatamente, sem reiniciar o daemon.
+
+```bash
+compozy config set skills.sources agents,claude -o json
+```
+
+```json
+{
+  "path": "skills.sources",
+  "value": ["agents", "claude"],
+  "scope": "user",
+  "target": "/Users/ana/.compozy/config.toml",
+  "lifecycle": "live",
+  "applied": true
+}
+```
+
+As listas aceitam uma string com itens separados por vírgulas ou um array JSON (`'["agents","claude"]'`). Consulte o valor com `compozy config get skills.sources` ou execute `compozy skill sources` novamente. A linha `claude` muda para `enabled` e exibe uma contagem.
+
+As skills da nova pasta aparecem no catálogo na próxima busca, com o rótulo de origem. A espera máxima é de um intervalo `skills.poll_interval`, de três segundos por padrão.
+
+```bash
+compozy skill list --source user
+```
+
+```text
+NAME         SOURCE  ORIGIN  DESCRIPTION
+frontend-qa  user    agents  Audit web UIs against the team checklist
+git-hygiene  user    agents  Keep branches, commits, and PRs clean
+pdf-tools    user    claude  Split, merge, and OCR PDF files
+```
+
+O CompozyOS recusa nomes desconhecidos antes de gravar qualquer dado. A mensagem de erro lista as opções válidas.
+
+```bash
+compozy config set skills.sources agnets
+```
+
+```text
+Error: unknown skill source preset "agnets" (did you mean "agents"?) · valid: agents, claude
+```
+
+A chave `sources` aceita apenas as convenções compatíveis com o CompozyOS, `agents` e `claude`. Adicionar outra convenção exige uma mudança no runtime. Extensões não podem registrar convenções próprias.
+
+## Etapa 4. Adicione um diretório próprio
+
+Informe outros diretórios de skills em `skills.custom_sources`. O CompozyOS examina cada caminho exatamente como informado.
+
+```bash
+compozy config set skills.custom_sources '~/team-skills' -o json
+```
+
+```json
+{
+  "path": "skills.custom_sources",
+  "value": ["~/team-skills"],
+  "scope": "user",
+  "target": "/Users/ana/.compozy/config.toml",
+  "lifecycle": "live",
+  "applied": true
+}
+```
+
+O CompozyOS não acrescenta o sufixo `.compozy/skills`. Informe o diretório que contém diretamente as pastas de skills. O nome de exibição da fonte personalizada vem do próprio diretório. Assim, `~/team-skills` aparece como `team-skills`.
+
+Se dois diretórios personalizados tiverem o mesmo nome final, o CompozyOS acrescenta um hash curto e estável aos nomes de origem repetidos. Consulte os rótulos resolvidos em `compozy skill sources -o json`. Evite deduzi-los a partir do caminho.
+
+Caminhos absolutos e caminhos com `~/` funcionam em qualquer escopo. Um caminho relativo a um projeto só faz sentido dentro dele. Por isso, a tentativa de gravá-lo no escopo de usuário retorna `invalid_source_path`. Se o diretório de uma fonte personalizada já pertencer a outra fonte, o sistema retorna `duplicate_skill_source` e indica a fonte responsável.
+
+## Etapa 5. Altere um projeto sem afetar os demais
+
+Cada camada de configuração trata cada chave separadamente. Defina uma lista própria para `acme-api`.
+
+```bash
+compozy config set --scope workspace --workspace acme-api skills.sources '["agents"]' -o json
+```
+
+Agora o workspace substitui `sources` e continua a herdar `custom_sources`. A última linha de `compozy skill sources` confirma essa configuração.
+
+```bash
+compozy skill sources --workspace acme-api
+```
+
+| FONTE         | ESTADO      | CAMINHO NO WORKSPACE | CAMINHO GLOBAL           | SKILLS | OBSERVAÇÕES |
+| ------------- | ----------- | -------------------- | ------------------------ | ------ | ----------- |
+| `compozy`     | `always on` | —                    | —                        | 9      | —           |
+| `agents`      | `enabled`   | `.agents/skills`     | `~/.agents/skills`       | 3      | —           |
+| `claude`      | `disabled`  | `.claude/skills`     | `~/.claude/skills`       | —      | —           |
+| `team-skills` | `enabled`   | —                    | `/Users/ana/team-skills` | 47     | `truncated` |
+
+```text
+scope: workspace (acme-api) · overrides: sources · inherits: custom_sources
+```
+
+`truncated` indica que a raiz atingiu o limite de 20.000 entradas no sistema de arquivos ou 300 candidatos a `SKILL.md`. As contagens só incluem a parte examinada. Restrinja a fonte a um diretório menor para remover o indicador.
+
+Remova a definição local da chave para voltar a herdar o valor da camada anterior.
+
+```bash
+compozy config unset --scope workspace --workspace acme-api skills.sources -o json
+```
+
+Quatro camadas podem definir essas chaves, na ordem usuário, perfil pessoal, workspace e perfil nomeado do workspace. Omitir a chave mantém a herança. Gravar uma lista substitui a lista herdada. Gravar uma lista vazia desativa a busca nas fontes configuradas para a chave. As camadas de perfil definidas pelo repositório em `<workspace>/.compozy/profiles/<name>/` são somente para leitura na CLI. Faça as alterações no arquivo.
+
+Para alterar a camada de um perfil pessoal, selecione o perfil exato.
+
+```bash
+compozy --profile marketing config set skills.sources agents,claude --scope profile -o json
+```
+
+As consultas usam a mesma seleção de perfil. Nenhum comando combina os catálogos de skills de todos os perfis.
+
+## Etapa 6. Disponibilize uma skill do CompozyOS para outras ferramentas
+
+No sentido inverso, o CompozyOS cria um link. A skill original permanece na pasta do CompozyOS e as outras ferramentas a encontram na convenção que já usam.
+
+A operação aceita os dois tipos de responsável permitidos. Para uma skill do usuário, o sistema cria o link na raiz do provider no nível do usuário.
+
+```bash
+compozy skill expose personal-notes --to claude
+```
+
+```text
+exposed personal-notes → /Users/ana/.claude/skills/personal-notes
+```
+
+Para uma skill do workspace, o link fica na raiz do provider desse workspace.
+
+```bash
+compozy skill expose review-checklist --to agents
+```
+
+```text
+exposed review-checklist → /repo/.agents/skills/review-checklist
+```
+
+Todas as ferramentas que leem `.agents/skills` agora listam `review-checklist`. Como elas acessam a skill por um link, basta editar o arquivo original.
+
+Uma nova execução preserva o estado atual e informa que nada mudou.
+
+```text
+already exposed: review-checklist → /repo/.agents/skills/review-checklist (no change)
+```
+
+Você também pode disponibilizar outra skill no momento da criação. Para usar vários destinos, informe uma lista separada por vírgulas em `--expose` ou `--to`.
+
+```bash
+compozy skill create release-summary --expose agents
+```
+
+```text
+created .compozy/skills/release-summary/SKILL.md
+exposed release-summary → /repo/.agents/skills/release-summary
+```
+
+`compozy skill info` mostra onde a skill está disponível e se cada link ainda funciona.
+
+```bash
+compozy skill info review-checklist
+```
+
+```text
+NAME         review-checklist
+SOURCE       workspace
+DIR          /repo/.compozy/skills/review-checklist
+EXPOSED TO   agents → /repo/.agents/skills/review-checklist (healthy)
+```
+
+Se o CompozyOS não encontrar um link que criou, ele informa `missing`. Se o link deixar de apontar para a skill, informa `broken`. Se outro item ocupar o caminho, informa `foreign conflict` e mantém esse item intacto.
+
+<OperatorNote>
+  Os destinos permitidos são as convenções ativadas `agents` e `claude`. Fontes personalizadas não
+  podem ser destinos. Elas usam caminhos locais da máquina. Um diretório compartilhado da equipe
+  acabaria com links inválidos nas outras máquinas.
+</OperatorNote>
+
+## Etapa 7. Entenda as recusas
+
+O sistema verifica todos os destinos antes de começar a gravar. Se uma gravação posterior falhar, o CompozyOS desfaz as anteriores e informa em `cleanup_error` do destino o que não conseguiu reverter. Veja o caso de um destino desativado.
+
+```bash
+compozy skill expose review-checklist --to claude
+```
+
+```text
+Error: expose failed (1 target)
+  claude  expose_target_disabled — expose target "claude" is disabled; enabled targets: agents
+```
+
+Veja o caso de uma skill de perfil pessoal ou de repositório.
+
+```bash
+compozy --profile marketing skill expose launch-notes --to agents
+```
+
+```text
+Error: expose failed (1 target)
+  agents  profile_skill_not_exposable — profile-owned skills cannot be exposed into shared provider roots
+```
+
+Todos os perfis da máquina compartilham as pastas dos providers. Disponibilizar uma skill privada de um perfil daria acesso a outros perfis. Por isso, o CompozyOS recusa a operação sem gravar dados. Para compartilhar essa skill, mova-a primeiro para a camada de usuário ou de workspace.
+
+Com vários destinos, a operação deve funcionar em todos. Se a verificação prévia detectar um conflito, os destinos aprovados nessa verificação aparecem como não aplicados, pois nenhuma gravação começou.
+
+```bash
+compozy skill expose review-checklist --to agents,claude
+```
+
+```text
+Error: expose failed (1 of 2 targets)
+  agents  expose_not_applied — exposure was not applied because target "claude" failed preflight
+  claude  expose_name_conflict — occupied by /repo/.claude/skills/review-checklist
+```
+
+Se o sistema de arquivos falhar após a gravação de um destino, o CompozyOS remove o link já criado e informa `rolled_back` para esse destino. O indicador `rolled_back` no nível superior só é verdadeiro quando ocorre essa compensação.
+
+`-o json` retorna o mesmo envelope da API. `error.code` é sempre `expose_failed`. Os códigos por destino em `results[]` fornecem os detalhes.
+
+## Etapa 8. Remova o link
+
+```bash
+compozy skill unexpose review-checklist --to agents
+```
+
+```text
+unexposed review-checklist ← /repo/.agents/skills/review-checklist
+```
+
+A remoção é idempotente. O CompozyOS nunca remove um link que não criou. Se o link não constar do registro de propriedade, a operação retorna `expose_foreign_link`. Ao remover a skill, o CompozyOS primeiro limpa todos os links registrados. Se um link passar a pertencer a outro responsável ou a limpeza falhar, a remoção para com o erro `skill_remove_blocked`, que permite nova tentativa. A skill e o registro de propriedade ficam preservados para reparo.
+
+## Verificação
+
+```bash
+compozy skill where frontend-qa
+```
+
+```text
+WINNER   /repo/.compozy/skills/frontend-qa (workspace · compozy)
+ALSO     /repo/.agents/skills/frontend-qa (workspace · agents · shadowed — invoke as agents:frontend-qa)
+         ~/.agents/skills/frontend-qa (user · agents · shadowed)
+LINKS    /repo/.claude/skills/frontend-qa → /repo/.compozy/skills/frontend-qa (exposure · healthy)
+```
+
+Uma única tela mostra a cópia prioritária, as cópias ocultadas, como acessar cada uma delas e os links que pertencem ao CompozyOS. A sessão pode acessar skills de mesmo nome. `/frontend-qa` executa a cópia prioritária e `/agents:frontend-qa` executa a cópia ocultada.
+
+Se faltar uma skill no prompt de uma sessão, verifique se a CLI do agente dessa sessão já lê a pasta diretamente. O CompozyOS omite essas skills do catálogo incluído apenas nessa sessão. Elas continuam no seletor, em todas as listas e em todas as leituras explícitas. Consulte [Skills que o provider já lê](/docs/skills#skills-your-provider-already-reads).
+
+## Limites do recurso
+
+- A descoberta não baixa arquivos. A configuração de fontes lê pastas locais. Para obter novos recursos empacotados, use a [instalação de extensões](/docs/extensions/install).
+- Não há sincronização. Nenhum processo copia arquivos entre pastas em segundo plano, em nenhuma direção.
+- A disponibilização cria um link. Se o sistema de arquivos não puder criá-lo, a operação falha com `expose_link_unsupported` e mantém uma única cópia do conteúdo.
+- Apenas skills participam da descoberta nessas pastas. As definições de agentes ficam de fora. `skills.extra_sources` em `AGENT.md` continua sendo um campo inválido.
+
+## Próximos passos
+
+- Para entender a precedência, as origens e a chamada com nome qualificado, consulte [Visão geral das skills](/docs/skills).
+- Para consultar as duas chaves, os valores padrão e a validação, acesse [`[skills]` em config.toml](/docs/configuration/config-toml#skills).
+- Para consultar todos os caminhos envolvidos, acesse [Locais dos arquivos](/docs/configuration/file-locations#skill-files).
+- Para consultar as flags exatas e a saída estruturada, acesse [`compozy skill`](/docs/cli/skill).
+
+## Se algo der errado
+
+| Sintoma                                                                            | Primeira verificação            | Onde buscar mais informações                                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Uma pasta ativada não fornece nenhuma skill                                        | `compozy skill sources -o json` | Consulte `exists`, `readable` e `truncated` nessa raiz                                           |
+| Uma skill é carregada, mas outra cópia é executada                                 | `compozy skill where <name>`    | [Procedência e auditoria de definições ocultadas](/docs/skills#provenance-and-shadow-audit)      |
+| O sistema recusa o nome de uma fonte                                               | A lista `valid` no erro         | `unknown_skill_source` só aceita `agents` e `claude`                                             |
+| O sistema recusa um caminho personalizado                                          | O código de erro                | `invalid_source_path` (escopo) ou `duplicate_skill_source` (sobreposição)                        |
+| O sistema recusa um destino de disponibilização                                    | O código de erro do destino     | `expose_target_disabled` ou `expose_target_invalid`                                              |
+| Outro destino falha na verificação prévia                                          | O código de erro do destino     | `expose_not_applied`. Nenhum link ou registro de propriedade foi gravado                         |
+| O destino de disponibilização já está ocupado                                      | `occupied_by` no resultado      | `expose_name_conflict` ou `expose_foreign_link`. O CompozyOS mantém o item intacto               |
+| Não é possível disponibilizar uma skill que não pertence a um perfil               | `compozy skill info <name>`     | `skill_not_exposable` também abrange skills integradas e skills sem diretório acessível em disco |
+| O sistema recusa a disponibilização de uma skill de perfil                         | `compozy skill info <name>`     | Mova a skill para a camada de usuário ou de workspace                                            |
+| O sistema recusa uma gravação no workspace para uma chave que não configura fontes | O valor de `field` no erro      | `workspace_scope_field_forbidden`. Só é possível gravar essas duas chaves nesse local            |
+| Uma skill está ausente apenas no prompt de uma sessão                              | A CLI do agente dessa sessão    | [Skills que o provider já lê](/docs/skills#skills-your-provider-already-reads)                   |

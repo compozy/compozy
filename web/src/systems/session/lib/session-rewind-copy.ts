@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 /**
  * Plain-language operator copy, eligibility, and error mapping helpers for
  * session checkpoint rewind (`COPY.md`, `_dx.md`, `_uiux.md`).
@@ -19,29 +21,31 @@ export { ineligibleRewindMessage, shortCommitSha } from "./session-rewind-view-c
  */
 export function sessionRewindRefusal(
   session: Pick<SessionPayload, "archived_at" | "computer_move" | "lineage" | "type">,
-  options: { hasLiveGoal?: boolean } = {}
+  options: { hasLiveGoal?: boolean } = {},
+  locale: Locale
 ): string | null {
   if (session.archived_at !== null) {
-    return "Unarchive this session before rewinding.";
+    return m.session_management_unarchive_this_session_before_rewinding({}, { locale });
   }
   if (sessionMoveIsSealed(session.computer_move)) {
-    return "This session moved to another computer.";
+    return m.session_management_this_session_moved_to_another_computer({}, { locale });
   }
   if (
     (session.type ?? "user") !== "user" ||
     session.lineage?.kind === "spawn" ||
     options.hasLiveGoal === true
   ) {
-    return "Managed sessions cannot be rewound.";
+    return m.session_management_managed_sessions_cannot_be_rewound({}, { locale });
   }
   return null;
 }
 
 export function canRewindSession(
   session: Pick<SessionPayload, "archived_at" | "computer_move" | "lineage" | "type">,
-  options: { hasLiveGoal?: boolean } = {}
+  options: { hasLiveGoal?: boolean } = {},
+  locale: Locale
 ): boolean {
-  return sessionRewindRefusal(session, options) === null;
+  return sessionRewindRefusal(session, options, locale) === null;
 }
 
 /**
@@ -54,17 +58,21 @@ export function parseRewindCommand(text: string): { query: string } | null {
 }
 
 /** Compact relative age label for checkpoint rows (`just now`, `2m ago`, `3h ago`, `2d ago`). */
-export function formatCheckpointRelativeTime(isoTimestamp: string, nowMs = Date.now()): string {
+export function formatCheckpointRelativeTime(
+  isoTimestamp: string,
+  nowMs = Date.now(),
+  locale: Locale
+): string {
   const parsed = Date.parse(isoTimestamp);
   if (Number.isNaN(parsed)) return "";
   const diffSeconds = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (diffSeconds < 45) return "just now";
+  if (diffSeconds < 45) return m.session_management_just_now({}, { locale });
   const minutes = Math.floor(diffSeconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return m.session_management_minutes_m_ago({ minutes }, { locale });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return m.session_management_hours_h_ago({ hours }, { locale });
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return m.session_management_days_d_ago({ days }, { locale });
 }
 
 const FILE_ONLY_FALLBACK_CODES: ReadonlySet<string> = new Set([
@@ -90,7 +98,8 @@ function nonBlankDetail(
 /** Maps a preview or commit failure into a structured dialog alert state. */
 export function mapRewindErrorToState(
   error: unknown,
-  options: { attemptLocked: boolean; mode: "files" | "conversation" }
+  options: { attemptLocked: boolean; mode: "files" | "conversation" },
+  locale: Locale
 ): SessionRewindErrorState {
   if (error instanceof SessionApiError) {
     const isNotFound = isSessionNotFoundRewindError(error);
@@ -102,10 +111,10 @@ export function mapRewindErrorToState(
     if (attemptLocked) {
       return {
         code,
-        title: "Rewind outcome unconfirmed",
+        title: m.session_management_rewind_outcome_unconfirmed({}, { locale }),
         description:
           error.message ||
-          "Could not confirm whether the rewind completed. Try again to check the original request.",
+          m.session_management_could_not_confirm_whether_the_rewind_completed_try({}, { locale }),
         canSwitchToConversationOnly: false,
         attemptLocked: true,
         blocksConfirm: true,
@@ -121,8 +130,8 @@ export function mapRewindErrorToState(
       case "session_not_found":
         return {
           code,
-          title: "Session not found",
-          description: "This session is no longer available.",
+          title: m.session_management_session_not_found({}, { locale }),
+          description: m.session_management_this_session_is_no_longer_available({}, { locale }),
           canSwitchToConversationOnly: false,
           attemptLocked: false,
           blocksConfirm: true,
@@ -130,8 +139,10 @@ export function mapRewindErrorToState(
       case "rewind_target_not_found":
         return {
           code,
-          title: "Checkpoint no longer available",
-          description: error.message || "Checkpoint message not found in this session.",
+          title: m.session_management_checkpoint_no_longer_available({}, { locale }),
+          description:
+            error.message ||
+            m.session_management_checkpoint_message_not_found_in_this_session({}, { locale }),
           canSwitchToConversationOnly: false,
           attemptLocked: false,
           blocksConfirm: true,
@@ -143,13 +154,19 @@ export function mapRewindErrorToState(
         return {
           code,
           title: isRecoveryDrift
-            ? "Checkout recovery state changed"
-            : "Workspace files changed since the preview",
+            ? m.session_management_checkout_recovery_state_changed({}, { locale })
+            : m.session_management_workspace_files_changed_since_the_preview({}, { locale }),
           description:
             error.message ||
             (isRecoveryDrift
-              ? "Interrupted file recovery records changed for this checkout. Re-inspect the checkout and acknowledge again."
-              : "Workspace files changed since the preview. Refresh the preview and confirm again."),
+              ? m.session_management_interrupted_file_recovery_records_changed_for_this_checkout(
+                  {},
+                  { locale }
+                )
+              : m.session_management_workspace_files_changed_since_the_preview_refresh_the(
+                  {},
+                  { locale }
+                )),
           canSwitchToConversationOnly: options.mode === "files",
           attemptLocked: false,
           ...(isRecoveryDrift ? { canRecoverCheckout: true } : {}),
@@ -161,8 +178,10 @@ export function mapRewindErrorToState(
       case "rewind_fence_conflict":
         return {
           code,
-          title: "The conversation changed",
-          description: error.message || "The conversation changed. Refresh and try again.",
+          title: m.session_management_the_conversation_changed({}, { locale }),
+          description:
+            error.message ||
+            m.session_management_the_conversation_changed_refresh_and_try_again({}, { locale }),
           canSwitchToConversationOnly: false,
           attemptLocked: false,
           blocksConfirm: true,
@@ -170,10 +189,10 @@ export function mapRewindErrorToState(
       case "rewind_stop_timeout":
         return {
           code,
-          title: "The active turn did not stop in time",
+          title: m.session_management_the_active_turn_did_not_stop_in_time({}, { locale }),
           description:
             error.message ||
-            "The active turn did not stop in time. Wait for it to settle and try again.",
+            m.session_management_the_active_turn_did_not_stop_in_time_2({}, { locale }),
           canSwitchToConversationOnly: false,
           attemptLocked: false,
           blocksConfirm: true,
@@ -183,10 +202,10 @@ export function mapRewindErrorToState(
         const recoveryToken = nonBlankDetail(error.details, "recovery_token");
         return {
           code,
-          title: "Previous file restore needs recovery",
+          title: m.session_management_previous_file_restore_needs_recovery({}, { locale }),
           description:
             error.message ||
-            "A previous file restore did not finish recovering. Inspect the checkout before restoring files again.",
+            m.session_management_a_previous_file_restore_did_not_finish_recovering({}, { locale }),
           canSwitchToConversationOnly: options.mode === "files",
           attemptLocked: false,
           canRecoverCheckout: true,
@@ -200,10 +219,13 @@ export function mapRewindErrorToState(
         const recoveryToken = nonBlankDetail(error.details, "recovery_token");
         return {
           code,
-          title: "Checkout recovery state changed",
+          title: m.session_management_checkout_recovery_state_changed({}, { locale }),
           description:
             error.message ||
-            "Interrupted file recovery records changed for this checkout. Re-inspect the checkout and acknowledge again.",
+            m.session_management_interrupted_file_recovery_records_changed_for_this_checkout(
+              {},
+              { locale }
+            ),
           canSwitchToConversationOnly: options.mode === "files",
           attemptLocked: false,
           canRecoverCheckout: true,
@@ -216,12 +238,20 @@ export function mapRewindErrorToState(
         const rolledBack = error.details?.rolled_back === "true";
         return {
           code,
-          title: rolledBack ? "Could not restore workspace files" : "Rewind outcome unconfirmed",
+          title: rolledBack
+            ? m.session_management_could_not_restore_workspace_files({}, { locale })
+            : m.session_management_rewind_outcome_unconfirmed({}, { locale }),
           description:
             error.message ||
             (rolledBack
-              ? "Could not restore workspace files from the checkpoint snapshot. No conversation changes were committed."
-              : "Could not confirm whether workspace files were restored. Try again to check the original request."),
+              ? m.session_management_could_not_restore_workspace_files_from_the_checkpoint(
+                  {},
+                  { locale }
+                )
+              : m.session_management_could_not_confirm_whether_workspace_files_were_restored(
+                  {},
+                  { locale }
+                )),
           canSwitchToConversationOnly,
           attemptLocked: !rolledBack && options.attemptLocked,
           canRecoverCheckout: !rolledBack,
@@ -231,10 +261,13 @@ export function mapRewindErrorToState(
       case "rewind_shared_workspace":
         return {
           code,
-          title: "Another session shares this checkout",
+          title: m.session_management_another_session_shares_this_checkout({}, { locale }),
           description:
             error.message ||
-            "File restore requires an isolated checkout. Another session shares this checkout. Rewind conversation only instead.",
+            m.session_management_file_restore_requires_an_isolated_checkout_another_session(
+              {},
+              { locale }
+            ),
           canSwitchToConversationOnly: options.mode === "files",
           attemptLocked: false,
           blocksConfirm: true,
@@ -242,12 +275,17 @@ export function mapRewindErrorToState(
       default:
         return {
           code,
-          title: attemptLocked ? "Rewind status unconfirmed" : "Couldn't rewind this session",
+          title: attemptLocked
+            ? m.session_management_rewind_status_unconfirmed({}, { locale })
+            : m.session_management_couldnt_rewind_this_session({}, { locale }),
           description:
             error.message ||
             (attemptLocked
-              ? "The connection was interrupted before confirmation arrived. Try again to check the same rewind request."
-              : "Refresh the preview and try again."),
+              ? m.session_management_the_connection_was_interrupted_before_confirmation_arrived_try(
+                  {},
+                  { locale }
+                )
+              : m.session_management_refresh_the_preview_and_try_again({}, { locale })),
           canSwitchToConversationOnly,
           attemptLocked,
           blocksConfirm: true,
@@ -257,13 +295,18 @@ export function mapRewindErrorToState(
 
   return {
     code: "network_error",
-    title: options.attemptLocked ? "Rewind status unconfirmed" : "Couldn't reach this session",
+    title: options.attemptLocked
+      ? m.session_management_rewind_status_unconfirmed({}, { locale })
+      : m.session_management_couldnt_reach_this_session({}, { locale }),
     description:
       error instanceof Error && error.message
         ? error.message
         : options.attemptLocked
-          ? "The connection was interrupted before confirmation arrived. Try again to check the same rewind request."
-          : "Check your connection and try again.",
+          ? m.session_management_the_connection_was_interrupted_before_confirmation_arrived_try(
+              {},
+              { locale }
+            )
+          : m.session_management_check_your_connection_and_try_again({}, { locale }),
     canSwitchToConversationOnly: false,
     attemptLocked: options.attemptLocked,
     blocksConfirm: true,

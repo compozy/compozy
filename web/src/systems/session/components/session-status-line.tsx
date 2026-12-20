@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, TriangleAlert } from "@compozy/ui/icons";
 import type * as React from "react";
 
@@ -35,20 +38,28 @@ export interface SessionStatusMove {
   onAction?: () => void;
 }
 
-const MOVE_WORDS: Record<SessionStatusMove["phase"], (target: string) => string> = {
-  "after-turn": target => `Moves to ${target} after this turn`,
-  review: target => `Move to ${target} needs your review`,
-  moving: target => `Moving to ${target}…`,
-  waiting: target => `Waiting for ${target} to start the session`,
-};
+const MOVE_WORDS = (
+  locale: Locale
+): Record<SessionStatusMove["phase"], (target: string) => string> => ({
+  "after-turn": target => m.transcript_moves_to_target_after_this_turn({ target }, { locale }),
+  review: target => m.transcript_move_to_target_needs_your_review({ target }, { locale }),
+  moving: target => m.transcript_moving_to_target({ target }, { locale }),
+  waiting: target => m.transcript_waiting_for_target_to_start_the_session({ target }, { locale }),
+});
 
-const MOVE_ACTION: Partial<Record<SessionStatusMove["phase"], string>> = {
-  "after-turn": "Cancel",
-  review: "Review",
-};
+const MOVE_ACTION = (locale: Locale): Partial<Record<SessionStatusMove["phase"], string>> => ({
+  get "after-turn"() {
+    return m.transcript_cancel({}, { locale });
+  },
+  get review() {
+    return m.transcript_review({}, { locale });
+  },
+});
 
 function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
-  const action = MOVE_ACTION[move.phase];
+  const locale = useLocale();
+
+  const action = MOVE_ACTION(locale)[move.phase];
   const isReview = move.phase === "review";
   const hasAction = action !== undefined && move.onAction !== undefined;
   return (
@@ -71,7 +82,7 @@ function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
           isReview ? SESSION_TONE_WORD_CLASS.attn : "text-fg-2"
         )}
       >
-        {MOVE_WORDS[move.phase](move.targetName)}
+        {MOVE_WORDS(locale)[move.phase](move.targetName)}
       </span>
       {hasAction ? (
         <Button
@@ -112,9 +123,11 @@ export function SessionStatusLine({
   movedTo = null,
   ...props
 }: SessionStatusLineProps) {
+  const locale = useLocale();
+
   const badge = sessionBadgeOf(session);
   const waitingOn = sessionWaitingOn(session);
-  const signal = sessionBadgeSignal(badge, waitingOn);
+  const signal = sessionBadgeSignal(badge, waitingOn, locale);
   const archived = session.archived_at !== null && !movedTo;
   // A moved copy is sealed: it has no runtime, so "Moved to {name}" is its whole state (S8).
   const hasRuntime = !movedTo;
@@ -134,14 +147,16 @@ export function SessionStatusLine({
           <span
             data-testid="session-status-badge"
             data-badge={signal.label}
-            className={cn("text-eyebrow", sessionBadgeWordClass(badge, waitingOn))}
+            className={cn("text-eyebrow", sessionBadgeWordClass(badge, waitingOn, locale))}
           >
             {signal.displayLabel}
           </span>
         </span>
       ) : null}
       {hasRuntime && !showState ? (
-        <span className="sr-only">Session status: {signal.displayLabel}</span>
+        <span className="sr-only">
+          {m.transcript_session_status({}, { locale })} {signal.displayLabel}
+        </span>
       ) : null}
       {origin ? (
         <SessionOriginPill
@@ -157,12 +172,14 @@ export function SessionStatusLine({
           data-testid="session-status-moved"
         >
           <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
-          <span className="truncate">Moved to {movedTo}</span>
+          <span className="truncate">
+            {m.transcript_moved_to({}, { locale })} {movedTo}
+          </span>
         </span>
       ) : null}
       {archived ? (
         <span data-testid="session-status-archived" className="text-eyebrow text-subtle">
-          Archived
+          {m.transcript_archived({}, { locale })}
         </span>
       ) : null}
     </span>

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -82,7 +81,7 @@ func runAppDiagnoseCommand(cmd *cobra.Command, deps commandDeps, options appDiag
 	}
 	homePaths, err := deps.resolveHome()
 	if err != nil {
-		return fmt.Errorf("app diagnose: resolve home: %w", err)
+		return wrapCLIError("app diagnose: resolve home", err)
 	}
 	report, live, err := resolveAppDiagnosticReport(cmd.Context(), deps, homePaths)
 	if err != nil {
@@ -117,10 +116,10 @@ func runAppDiagnoseCommand(cmd *cobra.Command, deps commandDeps, options appDiag
 func validateAppDiagnoseOptions(cmd *cobra.Command, options appDiagnoseOptions) error {
 	if !options.bundle {
 		if options.yes {
-			return errors.New("app diagnose: --yes requires --bundle")
+			return cliErrorf("app diagnose: --yes requires --bundle")
 		}
 		if cmd.Flags().Changed(appDiagnosticBundleOutputFlag) {
-			return errors.New("app diagnose: --bundle-output requires --bundle")
+			return cliErrorf("app diagnose: --bundle-output requires --bundle")
 		}
 		return nil
 	}
@@ -132,7 +131,7 @@ func validateAppDiagnoseOptions(cmd *cobra.Command, options appDiagnoseOptions) 
 		)
 	}
 	if cmd.Flags().Changed(appDiagnosticBundleOutputFlag) && strings.TrimSpace(options.bundleOutput) == "" {
-		return errors.New("app diagnose: --bundle-output must be a file path")
+		return cliErrorf("app diagnose: --bundle-output must be a file path")
 	}
 	return nil
 }
@@ -184,7 +183,7 @@ func readLocalAppDiagnosticReport(homePaths compozyconfig.HomePaths) (appDiagnos
 	}
 	report, err := validateAppDiagnosticReport(record.DiagnosticReport)
 	if err != nil {
-		return appDiagnosticReport{}, fmt.Errorf("app diagnose: validate saved diagnostic report: %w", err)
+		return appDiagnosticReport{}, wrapCLIError("app diagnose: validate saved diagnostic report", err)
 	}
 	return report, nil
 }
@@ -192,18 +191,18 @@ func readLocalAppDiagnosticReport(homePaths compozyconfig.HomePaths) (appDiagnos
 func decodeAppDiagnosticReport(value any) (appDiagnosticReport, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
-		return appDiagnosticReport{}, fmt.Errorf("app diagnose: encode app control report: %w", err)
+		return appDiagnosticReport{}, wrapCLIError("app diagnose: encode app control report", err)
 	}
 	return validateAppDiagnosticReport(raw)
 }
 
 func validateAppDiagnosticReport(raw []byte) (appDiagnosticReport, error) {
 	if err := validateAppStateJSON(raw); err != nil {
-		return appDiagnosticReport{}, fmt.Errorf("app diagnose: validate report schema: %w", err)
+		return appDiagnosticReport{}, wrapCLIError("app diagnose: validate report schema", err)
 	}
 	var report appDiagnosticReport
 	if err := json.Unmarshal(raw, &report); err != nil {
-		return appDiagnosticReport{}, fmt.Errorf("app diagnose: decode report: %w", err)
+		return appDiagnosticReport{}, wrapCLIError("app diagnose: decode report", err)
 	}
 	if report.CurrentError != nil {
 		report.CurrentError.SafeMessage = diagnosticspkg.RedactAndBound(
@@ -216,10 +215,10 @@ func validateAppDiagnosticReport(raw []byte) (appDiagnosticReport, error) {
 	}
 	sanitized, err := json.Marshal(report)
 	if err != nil {
-		return appDiagnosticReport{}, fmt.Errorf("app diagnose: encode sanitized report: %w", err)
+		return appDiagnosticReport{}, wrapCLIError("app diagnose: encode sanitized report", err)
 	}
 	if err := validateAppStateJSON(sanitized); err != nil {
-		return appDiagnosticReport{}, fmt.Errorf("app diagnose: validate sanitized report schema: %w", err)
+		return appDiagnosticReport{}, wrapCLIError("app diagnose: validate sanitized report schema", err)
 	}
 	return report, nil
 }
@@ -233,19 +232,19 @@ func appDiagnosticReportOutput(report appDiagnosticReport) outputBundle {
 		human: func() (string, error) {
 			rows := []keyValue{
 				{Label: "Boot", Value: report.BootID},
-				{Label: cliOutputStateValue, Value: report.BootPhase},
+				{Label: cliOutputStateValue, Value: humanState("app_state.", report.BootPhase)},
 				{Label: versionValue, Value: report.AppVersion},
 			}
 			if report.RuntimeVersion != nil {
 				rows = append(rows, keyValue{Label: "Runtime version", Value: *report.RuntimeVersion})
 			}
 			if report.RuntimeOwned != nil {
-				rows = append(rows, keyValue{Label: "Runtime owned", Value: strconv.FormatBool(*report.RuntimeOwned)})
+				rows = append(rows, keyValue{Label: "Runtime owned", Value: humanBool(*report.RuntimeOwned)})
 			}
 			if report.CurrentError != nil {
 				rows = append(rows,
 					keyValue{Label: "Error code", Value: report.CurrentError.Code},
-					keyValue{Label: automationErrorValue, Value: report.CurrentError.SafeMessage},
+					keyValue{Label: automationErrorValue, Value: humanAppErrorMessage(report.CurrentError.SafeMessage)},
 				)
 			}
 			return renderHumanSection("Desktop diagnostics", rows), nil
@@ -269,7 +268,7 @@ func appDiagnosticBundleOutput(result appDiagnosticBundleResult) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSection("Desktop diagnostic bundle", []keyValue{
 				{Label: automationPathValue, Value: result.Bundle.Path},
-				{Label: "Size", Value: strconv.FormatInt(result.Bundle.Bytes, 10)},
+				{Label: "Size", Value: humanNumber(result.Bundle.Bytes)},
 			}), nil
 		},
 		toon: func() (string, error) {

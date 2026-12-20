@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Eyebrow } from "@compozy/ui";
 
 import { ownerFromRow, ProfileOwnerTag } from "@/systems/profiles";
@@ -24,6 +26,8 @@ export interface HomeProfileShareProps {
  * glyph, where it is identity rather than a scale.
  */
 export function HomeProfileShare({ profiles, windowDays }: HomeProfileShareProps) {
+  const locale = useLocale();
+
   if (profiles.length === 0) return null;
   const total = profiles.reduce((sum, entry) => sum + entry.tokens, 0);
   return (
@@ -33,9 +37,11 @@ export function HomeProfileShare({ profiles, windowDays }: HomeProfileShareProps
       data-testid="home-profile-share"
     >
       <div className="mb-2.5 flex items-center justify-between gap-3">
-        <Eyebrow className="text-subtle">Per-profile share</Eyebrow>
+        <Eyebrow className="text-subtle">{m.dashboard_per_profile_share({}, { locale })}</Eyebrow>
         <span className="text-eyebrow text-muted-foreground">
-          all profiles · last {windowDays} days
+          {m.dashboard_all_profiles_last({}, { locale })}
+          {windowDays}
+          {m.dashboard_days({}, { locale })}
         </span>
       </div>
       <div className="flex flex-col gap-2">
@@ -44,7 +50,7 @@ export function HomeProfileShare({ profiles, windowDays }: HomeProfileShareProps
             <div className="flex items-center justify-between gap-3">
               <ProfileOwnerTag owner={ownerFromRow(entry)} />
               <span className="text-eyebrow tabular-nums text-subtle">
-                {formatHomeTokens(entry.tokens)}
+                {formatHomeTokens(entry.tokens, locale)}
               </span>
             </div>
             <span

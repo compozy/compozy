@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { PillTone } from "@compozy/ui";
 
 import type {
@@ -50,15 +52,24 @@ export interface SettingsProductUpdateView {
 /** What the menubar renders: nothing, an offer, live work, or a failure to look at. */
 export type ProductUpdateIndicatorState = "hidden" | "available" | "updating" | "failed";
 
-const HOLDER_SURFACE_LABEL: Record<SettingsUpdateHolder["surface"], string> = {
-  cli: "the command line",
+const HOLDER_SURFACE_LABEL = (locale: Locale): Record<SettingsUpdateHolder["surface"], string> => ({
+  get cli() {
+    return m.settings_forms_the_command_line({}, { locale });
+  },
   daemon: "CompozyOS",
-  web: "another browser window",
-  shell: "the desktop app",
-};
+  get web() {
+    return m.settings_forms_another_browser_window({}, { locale });
+  },
+  get shell() {
+    return m.settings_forms_the_desktop_app({}, { locale });
+  },
+});
 
-export function settingsUpdateHolderLabel(holder: SettingsUpdateHolder): string {
-  return HOLDER_SURFACE_LABEL[holder.surface];
+export function settingsUpdateHolderLabel(
+  holder: SettingsUpdateHolder,
+  locale: Locale = getLocale()
+): string {
+  return HOLDER_SURFACE_LABEL(locale)[holder.surface];
 }
 
 /**
@@ -105,44 +116,57 @@ function productStatus(
   return snapshot.aggregate;
 }
 
-function productDescription(input: {
-  status: SettingsUpdateStatusKind;
-  snapshot: SettingsUpdateStatus;
-  tracks: SettingsUpdateTrackView[];
-  targets: SettingsUpdateTargetSet | null;
-  recommendation: string | null;
-}): string | null {
+function productDescription(
+  input: {
+    status: SettingsUpdateStatusKind;
+    snapshot: SettingsUpdateStatus;
+    tracks: SettingsUpdateTrackView[];
+    targets: SettingsUpdateTargetSet | null;
+    recommendation: string | null;
+  },
+  locale: Locale = getLocale()
+): string | null {
   const { status, snapshot, tracks } = input;
   switch (status) {
     case "available":
       if (!input.recommendation) return null;
       return input.targets
-        ? "Update installs what it can here; do the rest by hand with:"
-        : "Update with your package manager to get the new version.";
+        ? m.settings_forms_update_installs_what_it_can_here_do_the({}, { locale })
+        : m.settings_forms_update_with_your_package_manager_to_get_the({}, { locale });
     case "staged":
-      return "The update finishes the next time you open the CompozyOS app.";
+      return m.settings_forms_the_update_finishes_the_next_time_you_open({}, { locale });
     case "blocked": {
       const holder = snapshot.operation?.holder;
       return holder
-        ? `An update is already running from ${settingsUpdateHolderLabel(holder)}.`
-        : "An update is already running.";
+        ? m.settings_forms_an_update_is_already_running_from_settings_update(
+            {
+              settings_update_holder_label: String(settingsUpdateHolderLabel(holder, locale)),
+            },
+            { locale }
+          )
+        : m.settings_forms_an_update_is_already_running({}, { locale });
     }
     case "failed": {
       const restored = tracks.find(track => track.restoredVersion)?.restoredVersion;
       return restored
-        ? `The update didn't finish, so CompozyOS went back to ${restored}.`
-        : "The update didn't finish.";
+        ? m.settings_forms_the_update_didnt_finish_so_compozyos_went_back({ restored }, { locale })
+        : m.settings_forms_the_update_didnt_finish({}, { locale });
     }
     default:
       // An install this surface cannot update (unsupported platform, managed
       // runtime) still owes the user its manual path.
-      return input.recommendation ? "Update this install manually with:" : null;
+      return input.recommendation
+        ? m.settings_forms_update_this_install_manually_with({}, { locale })
+        : null;
   }
 }
 
 /** Folds the daemon's per-track snapshot into the one update the user sees. */
-export function settingsProductUpdate(snapshot: SettingsUpdateStatus): SettingsProductUpdateView {
-  const tracks = settingsUpdateTracks(snapshot);
+export function settingsProductUpdate(
+  snapshot: SettingsUpdateStatus,
+  locale: Locale = getLocale()
+): SettingsProductUpdateView {
+  const tracks = settingsUpdateTracks(snapshot, locale);
   const targets = settingsUpdateApplicableTargets(tracks);
   const status = productStatus(snapshot, targets);
   const currentVersion = snapshot.runtime.current_version;
@@ -153,11 +177,11 @@ export function settingsProductUpdate(snapshot: SettingsUpdateStatus): SettingsP
   return {
     status,
     tone: settingsUpdateStatusTone(status),
-    statusLabel: settingsUpdateStatusLabel(status),
+    statusLabel: settingsUpdateStatusLabel(status, locale),
     currentVersion,
     latestVersion: pendingVersion(tracks, currentVersion),
     releaseUrl: tracks.find(track => track.releaseUrl)?.releaseUrl ?? null,
-    description: productDescription({ status, snapshot, tracks, targets, recommendation }),
+    description: productDescription({ status, snapshot, tracks, targets, recommendation }, locale),
     recommendation,
     targets,
     updating: operation !== null && (operation.holder !== null || live !== null),
@@ -175,11 +199,12 @@ export function settingsProductUpdate(snapshot: SettingsUpdateStatus): SettingsP
  */
 export function settingsUpdateIndicatorState(
   snapshot: SettingsUpdateStatus | undefined,
-  applying: boolean
+  applying: boolean,
+  locale: Locale = getLocale()
 ): ProductUpdateIndicatorState {
   if (applying) return "updating";
   if (!snapshot) return "hidden";
-  const product = settingsProductUpdate(snapshot);
+  const product = settingsProductUpdate(snapshot, locale);
   if (product.updating) return "updating";
   if (product.status === "available") return "available";
   if (product.status === "failed") return "failed";

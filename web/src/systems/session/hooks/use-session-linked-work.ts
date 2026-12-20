@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,6 +42,8 @@ export function useSessionLinkMutations(
   profile: string,
   computerIdOverride?: ComputerId
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const currentComputerId = useCurrentComputerId();
   const computerId = normalizeComputerId(computerIdOverride ?? currentComputerId);
@@ -67,7 +71,9 @@ export function useSessionLinkMutations(
         computerId
       ),
     onError: (_error, item) => {
-      toast.error(`Couldn't refresh ${linkShortName(item)}.`);
+      toast.error(
+        m.session_actions_couldnt_refresh_value({ value: linkShortName(item, locale) }, { locale })
+      );
     },
     onSuccess: settle,
   });
@@ -95,31 +101,41 @@ export function useSessionLinkMutations(
     },
     onError: (_error, item, context) => {
       if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
-      toast.error(`Couldn't unlink ${linkShortName(item)}.`);
+      toast.error(
+        m.session_actions_couldnt_unlink_value({ value: linkShortName(item, locale) }, { locale })
+      );
     },
     onSuccess: (response, item) => {
       queryClient.setQueryData(queryKey, response);
-      toast.message(`Unlinked ${linkShortName(item)}`, {
-        description: linkUnlinkedNote(item),
-        action: {
-          label: "Undo",
-          // A toast outlives a session switch, so Undo stays on the session it came from.
-          onClick: () => {
-            addSessionWorkLink(
-              workspaceId,
-              sessionId,
-              profile,
-              linkRequest(item),
-              undefined,
-              computerId
-            )
-              .then(settle)
-              .catch(() => {
-                toast.error(`Couldn't link ${linkShortName(item)} again.`);
-              });
+      toast.message(
+        m.session_actions_unlinked_value({ value: linkShortName(item, locale) }, { locale }),
+        {
+          description: linkUnlinkedNote(item, locale),
+          action: {
+            label: m.session_actions_undo({}, { locale }),
+            // A toast outlives a session switch, so Undo stays on the session it came from.
+            onClick: () => {
+              addSessionWorkLink(
+                workspaceId,
+                sessionId,
+                profile,
+                linkRequest(item),
+                undefined,
+                computerId
+              )
+                .then(settle)
+                .catch(() => {
+                  toast.error(
+                    m.session_actions_couldnt_link_value_again(
+                      { value: linkShortName(item, locale) },
+                      { locale }
+                    )
+                  );
+                });
+            },
           },
-        },
-      });
+        }
+      );
     },
     // A snapshot predates the unlinks after it, so only the daemon's list can settle a burst.
     onSettled: reread,
@@ -157,6 +173,8 @@ export function useSessionLinkedWork({
   enabled,
   read = true,
 }: UseSessionLinkedWorkInput): SessionLinkedWorkModel {
+  const locale = useLocale();
+
   const [clipped, setClipped] = useState(false);
   const currentComputerId = useCurrentComputerId();
   const computerId = normalizeComputerId(
@@ -180,7 +198,7 @@ export function useSessionLinkedWork({
   return {
     items,
     lead: list.data ? leadLink(list.data.items) : (summary?.lead ?? null),
-    count: list.data || !summary ? linkCount(items) : summaryLinkCount(summary),
+    count: list.data || !summary ? linkCount(items, locale) : summaryLinkCount(summary),
     // Only what the person asked for: background rereads must not spin the chip every minute.
     refreshing: refresh.isPending,
     clipped,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Repeat2 } from "@compozy/ui/icons";
 
 import { Empty } from "@compozy/ui";
@@ -12,13 +14,14 @@ import { LoopConfigureDialog } from "@/systems/loops";
  * closing or saving returns to the loop detail. Structural edits route to the fork editor.
  */
 export function LoopConfigureLocation({ name }: { name: string }) {
+  const locale = useLocale();
   const { close, configQuery, loopQuery, openEditor, scope, workspaceId } =
     useLoopConfigureLocation(name);
 
   if (workspaceId === "") {
     return (
       <LoopUnboundState
-        description="Open this Loop from the Loops catalog."
+        description={m.shell_apps_open_this_loop_from_the_loops_catalog({}, { locale })}
         scope={scope}
         testId="loop-configure-no-workspace"
       />
@@ -47,13 +50,15 @@ export function LoopConfigureLocation({ name }: { name: string }) {
   // it down and discarding the operator's in-progress edits (R-001, round 2).
   if (loopQuery.isLoadingError || !loopQuery.data || configQuery.isLoadingError) {
     const message =
-      loopQuery.error?.message ?? configQuery.error?.message ?? `Loop ${name} not found.`;
+      loopQuery.error?.message ??
+      configQuery.error?.message ??
+      m.shell_apps_loop_not_found({ name }, { locale });
     return (
       <ConfigureState
         description={message}
         icon={AlertCircle}
         testId="loop-configure-error"
-        title="Couldn't open this Loop"
+        title={m.shell_apps_couldnt_open_this_loop({}, { locale })}
       />
     );
   }
@@ -61,10 +66,10 @@ export function LoopConfigureLocation({ name }: { name: string }) {
   if (!configQuery.effectiveConfig) {
     return (
       <ConfigureState
-        description="Couldn't load this Loop's settings. Try again in a moment."
+        description={m.shell_apps_couldnt_load_this_loops_settings_try_again_in({}, { locale })}
         icon={AlertCircle}
         testId="loop-configure-effective-error"
-        title="Couldn't load settings"
+        title={m.shell_apps_couldnt_load_settings({}, { locale })}
       />
     );
   }

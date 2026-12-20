@@ -69,7 +69,7 @@ func panelMessageArgs(id string, q panelMessageQuery) []any {
 	for _, filter := range q.filters {
 		category, value, _ := strings.Cut(filter, ":")
 		switch category {
-		case "member":
+		case roleMember:
 			authors = append(authors, value)
 		case "kind":
 			kinds = append(kinds, value)

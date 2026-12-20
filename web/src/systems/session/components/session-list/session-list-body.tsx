@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_sidebar";
 import type { ReactNode } from "react";
 
 import { cn } from "@compozy/ui";
@@ -53,10 +56,15 @@ type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout
  * Say what is empty AND for whom: an operator in Marketing needs to know the
  * list is empty in Marketing, not on the machine (US-009.EC-3).
  */
-function emptySessionListMessage(filtering: boolean, view: SessionListViewModel): string | null {
+function emptySessionListMessage(
+  filtering: boolean,
+  view: SessionListViewModel,
+  locale: Locale
+): string | null {
   if (sessionListHasPriorityRows(view)) return null;
-  if (filtering) return `${emptyForScope("matching sessions", view.scopeLabel)}.`;
-  return `${emptyForScope(sessionListShelfNoun(view.shelf), view.scopeLabel)}.`;
+  if (filtering)
+    return `${emptyForScope(m.session_sidebar_matching_sessions({}, { locale }), view.scopeLabel, locale)}.`;
+  return `${emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.`;
 }
 
 export interface SessionListSingleBodyProps {
@@ -128,6 +136,8 @@ function SessionListGroupedBody(props: SessionListSingleBodyProps) {
 }
 
 function SessionListSectionsBody(props: SessionListSingleBodyProps) {
+  const locale = useLocale();
+
   const { view, folders, pinnedSection, embedded = false } = props;
   const { layout, sections } = folders;
   if (!sections || !layout) return null;
@@ -163,7 +173,7 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
         selection={rowSelection}
         sessionActions={props.sessionActions}
         testIdPrefix={props.testIdPrefix}
-        emptyMessage={emptySessionListMessage(props.filtering, view)}
+        emptyMessage={emptySessionListMessage(props.filtering, view, locale)}
       />
       {view.catalog && !view.partitions ? (
         <SessionListCatalogNavigation catalog={view.catalog} />
@@ -173,6 +183,8 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
 }
 
 function SessionListFlatBody(props: SessionListSingleBodyProps) {
+  const locale = useLocale();
+
   const { view, pinnedSection, embedded = false, readOnly = false } = props;
   if (view.catalog?.loading) return <SessionListSkeleton showLocation={Boolean(view.badgeOf)} />;
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
@@ -199,7 +211,7 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
           readOnly={readOnly}
           sessionActions={props.sessionActions}
           testIdPrefix={props.testIdPrefix}
-          emptyMessage={emptySessionListMessage(props.normalizedFilter !== "", view)}
+          emptyMessage={emptySessionListMessage(props.normalizedFilter !== "", view, locale)}
         />
       </SessionListBadgeContext>
       {view.catalog ? <SessionListCatalogNavigation catalog={view.catalog} /> : null}
@@ -432,6 +444,8 @@ function SessionListMultiComputerContent(
  * and Together (`F6`) without duplicating list primitives.
  */
 export function SessionListMultiComputerBody(props: SessionListMultiComputerBodyProps) {
+  const locale = useLocale();
+
   const {
     pinnedSection,
     sources,
@@ -444,7 +458,7 @@ export function SessionListMultiComputerBody(props: SessionListMultiComputerBody
   } = props;
   const separate = scopedSource === null && computersLayout === "separate";
   const together = scopedSource === null && computersLayout === "together";
-  const emptyMessage = emptySessionListMessage(filtering, view);
+  const emptyMessage = emptySessionListMessage(filtering, view, locale);
   const togetherLabelHealth = together
     ? summarizeLabelSourceHealth({
         labelSources: view.labelSources,

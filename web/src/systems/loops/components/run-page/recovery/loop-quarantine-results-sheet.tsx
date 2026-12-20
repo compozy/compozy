@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Eyebrow,
@@ -27,37 +30,68 @@ interface LoopQuarantineResultsSheetProps {
   onRetryAfterAmend?: (report: BulkQuarantineReport) => void;
 }
 
-function reportTitle(report: BulkQuarantineReport): string {
+function reportTitle(report: BulkQuarantineReport, locale = getLocale()): string {
   if (report.action === "requeue") {
     return report.failed === 0 && report.skipped === 0
-      ? `Retried ${report.succeeded} ${report.succeeded === 1 ? "step" : "steps"}`
-      : `Retried ${report.succeeded}, ${report.failed + report.skipped} didn't run`;
+      ? m.loops_retried_succeeded_value(
+          {
+            succeeded: report.succeeded,
+            value:
+              report.succeeded === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }),
+          },
+          { locale }
+        )
+      : m.loops_retried_succeeded_value_didnt_run(
+          { succeeded: report.succeeded, value: report.failed + report.skipped },
+          { locale }
+        );
   }
   if (report.action === "cancel") {
     return report.failed === 0 && report.skipped === 0
-      ? `Canceled ${report.succeeded} ${report.succeeded === 1 ? "step" : "steps"}`
-      : `Canceled ${report.succeeded}, ${report.failed + report.skipped} left`;
+      ? m.loops_canceled_succeeded_value(
+          {
+            succeeded: report.succeeded,
+            value:
+              report.succeeded === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }),
+          },
+          { locale }
+        )
+      : m.loops_canceled_succeeded_value_left(
+          { succeeded: report.succeeded, value: report.failed + report.skipped },
+          { locale }
+        );
   }
   return report.failed === 0
-    ? `Updated ${report.succeeded} ${report.succeeded === 1 ? "step" : "steps"}`
-    : `Updated ${report.succeeded}, ${report.failed} didn't save`;
+    ? m.loops_updated_succeeded_value(
+        {
+          succeeded: report.succeeded,
+          value:
+            report.succeeded === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }),
+        },
+        { locale }
+      )
+    : m.loops_updated_succeeded_failed_didnt_save(
+        { succeeded: report.succeeded, failed: report.failed },
+        { locale }
+      );
 }
 
-function repeatLabel(report: BulkQuarantineReport): string {
+function repeatLabel(report: BulkQuarantineReport, locale = getLocale()): string {
   const count = report.failed;
-  if (report.action === "requeue") return `Retry the ${count} left`;
-  if (report.action === "cancel") return `Cancel the ${count} left`;
-  return `Change the ${count} left`;
+  if (report.action === "requeue") return m.loops_retry_the_count_left({ count }, { locale });
+  if (report.action === "cancel") return m.loops_cancel_the_count_left({ count }, { locale });
+  return m.loops_change_the_count_left({ count }, { locale });
 }
 
 function resolveRetryAfterLabel(
   report: BulkQuarantineReport,
-  remainingUnchanged: number
+  remainingUnchanged: number,
+  locale = getLocale()
 ): string | null {
   if (report.action !== "amend" || report.succeeded <= 0) return null;
   return remainingUnchanged > 0 || report.failed > 0
-    ? `Retry the ${report.succeeded} changed…`
-    : "Retry all…";
+    ? m.loops_retry_the_succeeded_changed({ succeeded: report.succeeded }, { locale })
+    : m.loops_retry_all({}, { locale });
 }
 
 function outcomeGlyph(outcome: BulkResultRow["outcome"]): "failed" | "attention" | "done" {
@@ -66,17 +100,22 @@ function outcomeGlyph(outcome: BulkResultRow["outcome"]): "failed" | "attention"
   return "done";
 }
 
-function outcomeBadge(outcome: BulkResultRow["outcome"]): {
+function outcomeBadge(
+  outcome: BulkResultRow["outcome"],
+  locale = getLocale()
+): {
   label: string;
   tone: "destructive" | "warning" | "success";
 } {
-  if (outcome === "failed") return { label: "Failed", tone: "destructive" };
-  if (outcome === "skipped") return { label: "Skipped", tone: "warning" };
-  return { label: "Done", tone: "success" };
+  if (outcome === "failed") return { label: m.loops_failed_2({}, { locale }), tone: "destructive" };
+  if (outcome === "skipped") return { label: m.loops_skipped_2({}, { locale }), tone: "warning" };
+  return { label: m.loops_done({}, { locale }), tone: "success" };
 }
 
 function QuarantineResultRow({ row }: { row: BulkResultRow }) {
-  const badge = outcomeBadge(row.outcome);
+  const locale = useLocale();
+
+  const badge = outcomeBadge(row.outcome, locale);
   return (
     <ListingRow
       data-outcome={row.outcome}
@@ -114,18 +153,23 @@ function QuarantineResultsBody({
   onRepeatFailed: (report: BulkQuarantineReport) => void;
   onRetryAfterAmend?: (report: BulkQuarantineReport) => void;
 }) {
-  const retryAfterLabel = resolveRetryAfterLabel(report, remainingUnchanged);
+  const locale = useLocale();
+
+  const retryAfterLabel = resolveRetryAfterLabel(report, remainingUnchanged, locale);
   const hasFailures = report.failed > 0;
 
   return (
     <>
       <SheetHeader className="gap-1.5 border-b border-line px-5 py-4">
         <Eyebrow className={hasFailures ? "text-attn" : "text-muted-foreground"}>
-          Bulk results
+          {m.loops_bulk_results({}, { locale })}
         </Eyebrow>
-        <SheetTitle>{reportTitle(report)}</SheetTitle>
+        <SheetTitle>{reportTitle(report, locale)}</SheetTitle>
         <SheetDescription>
-          {`${report.succeeded} done · ${report.skipped} skipped · ${report.failed} failed`}
+          {m.loops_succeeded_done_skipped_skipped_failed_failed(
+            { succeeded: report.succeeded, skipped: report.skipped, failed: report.failed },
+            { locale }
+          )}
         </SheetDescription>
       </SheetHeader>
       <ScrollArea className="min-h-0 flex-1">
@@ -142,7 +186,7 @@ function QuarantineResultsBody({
           type="button"
           variant="ghost"
         >
-          Done
+          {m.loops_done({}, { locale })}
         </Button>
         {retryAfterLabel && onRetryAfterAmend ? (
           <Button
@@ -163,7 +207,7 @@ function QuarantineResultsBody({
             type="button"
             variant="primary"
           >
-            {repeatLabel(report)}
+            {repeatLabel(report, locale)}
           </Button>
         ) : null}
       </SheetFooter>

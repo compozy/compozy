@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -68,11 +67,10 @@ func newExtensionExecCommand(deps commandDeps) *cobra.Command {
 				return writeExtensionExecHelp(cmd, descriptor)
 			}
 			if err := projectedFlags.Parse(projectedArgv); err != nil {
-				return fmt.Errorf("cli: parse command %q flags: %w", descriptor.Verb, err)
+				return wrapCLIError("cli: parse command %q flags", err, descriptor.Verb)
 			}
 			if projectedFlags.NArg() != 0 {
-				return fmt.Errorf(
-					"cli: command %q received unexpected arguments: %s",
+				return cliErrorf("cli: command %q received unexpected arguments: %s",
 					descriptor.Verb,
 					strings.Join(projectedFlags.Args(), " "),
 				)
@@ -80,7 +78,7 @@ func newExtensionExecCommand(deps commandDeps) *cobra.Command {
 			rawInput := ""
 			if host.inputSet {
 				if strings.TrimSpace(host.input) == "" {
-					return errors.New("cli: --input requires a non-empty JSON document")
+					return cliErrorf("cli: --input requires a non-empty JSON document")
 				}
 				rawInput = host.input
 			}
@@ -112,7 +110,7 @@ func newExtensionExecCommand(deps commandDeps) *cobra.Command {
 
 func parseExtensionExecArgs(args []string) (string, extensionExecHostFlags, []string, error) {
 	if len(args) == 0 || strings.TrimSpace(args[0]) == "" || strings.HasPrefix(args[0], "-") {
-		return "", extensionExecHostFlags{}, nil, errors.New("cli: exec requires an extension name before flags")
+		return "", extensionExecHostFlags{}, nil, cliErrorf("cli: exec requires an extension name before flags")
 	}
 	extensionName := strings.TrimSpace(args[0])
 	host := extensionExecHostFlags{}
@@ -133,7 +131,7 @@ func parseExtensionExecArgs(args []string) (string, extensionExecHostFlags, []st
 			if !hasInline {
 				index++
 				if index >= len(args) {
-					return "", extensionExecHostFlags{}, nil, fmt.Errorf("cli: %s requires a value", name)
+					return "", extensionExecHostFlags{}, nil, cliErrorf("cli: %s requires a value", name)
 				}
 				value = args[index]
 			}
@@ -146,7 +144,7 @@ func parseExtensionExecArgs(args []string) (string, extensionExecHostFlags, []st
 			if hasInline {
 				parsed, parseErr := parseCommandBoolean(inline)
 				if parseErr != nil {
-					return "", extensionExecHostFlags{}, nil, fmt.Errorf("cli: %s: %w", jsonFlagArg, parseErr)
+					return "", extensionExecHostFlags{}, nil, wrapCLIError("cli: %s", parseErr, jsonFlagArg)
 				}
 				host.json = parsed
 			}
@@ -163,7 +161,7 @@ func parseExtensionExecArgs(args []string) (string, extensionExecHostFlags, []st
 		}
 	}
 	if strings.TrimSpace(host.command) == "" {
-		return "", extensionExecHostFlags{}, nil, errors.New("cli: exec requires --cmd <path>")
+		return "", extensionExecHostFlags{}, nil, cliErrorf("cli: exec requires --cmd <path>")
 	}
 	return extensionName, host, projected, nil
 }
@@ -187,7 +185,7 @@ func setExtensionExecHostValue(host *extensionExecHostFlags, name, value string)
 	case extensionExecApprovalTokenArg:
 		host.approvalToken = strings.TrimSpace(value)
 	default:
-		return fmt.Errorf("cli: unknown exec host flag %q", name)
+		return cliErrorf("cli: unknown exec host flag %q", name)
 	}
 	return nil
 }
@@ -195,12 +193,12 @@ func setExtensionExecHostValue(host *extensionExecHostFlags, name, value string)
 func applyExtensionExecOutputFlags(cmd *cobra.Command, host extensionExecHostFlags) error {
 	if host.outputSet {
 		if err := cmd.Flags().Set(outputFlagName, host.output); err != nil {
-			return fmt.Errorf("cli: set output format: %w", err)
+			return wrapCLIError("cli: set output format", err)
 		}
 	}
 	if host.jsonSet {
 		if err := cmd.Flags().Set(jsonFlagName, fmt.Sprintf("%t", host.json)); err != nil {
-			return fmt.Errorf("cli: set json output: %w", err)
+			return wrapCLIError("cli: set json output", err)
 		}
 	}
 	return nil
@@ -222,18 +220,24 @@ func selectExtensionCommand(
 			continue
 		}
 		leaves := commandPathsWithPrefix(catalog.Commands, extensionName, path+"/")
-		return contract.ExtensionCommandPayload{}, fmt.Errorf(
+		return contract.ExtensionCommandPayload{}, cliErrorf(
 			"cli: command path %q is a group and is not executable; available leaves: %s",
 			path,
 			strings.Join(leaves, ", "),
 		)
 	}
 	available := commandPathsWithPrefix(catalog.Commands, extensionName, "")
-	message := fmt.Sprintf("cli: unknown command path %q; available commands: %s", path, strings.Join(available, ", "))
+	paths := strings.Join(available, ", ")
 	if suggestion := closestCommandPath(path, available); suggestion != "" {
-		message += fmt.Sprintf("; did you mean %q?", suggestion)
+		return contract.ExtensionCommandPayload{}, cliErrorf(
+			"cli: unknown command path %q; available commands: %s; did you mean %q?", path, paths, suggestion,
+		)
 	}
-	return contract.ExtensionCommandPayload{}, errors.New(message)
+	return contract.ExtensionCommandPayload{}, cliErrorf(
+		"cli: unknown command path %q; available commands: %s",
+		path,
+		paths,
+	)
 }
 
 func commandPathsWithPrefix(
@@ -284,13 +288,13 @@ func writeExtensionExecHelp(cmd *cobra.Command, descriptor contract.ExtensionCom
 	var help strings.Builder
 	fmt.Fprintf(
 		&help,
-		"Usage: compozy extension exec %s --cmd %s [flags]\n\n%s\n",
+		humanLabel("Usage: compozy extension exec %s --cmd %s [flags]\n\n%s\n"),
 		descriptor.Extension,
 		descriptor.Verb,
 		descriptor.Summary,
 	)
 	if len(descriptor.Flags) > 0 {
-		help.WriteString("\nProjected flags:\n")
+		help.WriteString(humanLabel("\nProjected flags:\n"))
 		for _, flag := range descriptor.Flags {
 			fmt.Fprintf(&help, "  --%s  %s\n", flag.Name, commandFlagHelp(flag))
 		}

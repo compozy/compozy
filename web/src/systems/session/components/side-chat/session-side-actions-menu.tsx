@@ -1,3 +1,6 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import * as m from "@compozy/i18n/messages/session_side";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -9,7 +12,7 @@ import {
 import { Archive, ArrowUpRight, Ellipsis, Pencil, Square, Trash2 } from "@compozy/ui/icons";
 
 import type { SessionSideItem } from "../../adapters/session-side-api";
-import { SIDE_CHAT_COPY, sideChatTitle } from "../../lib/session-side";
+import { sideChatTitle } from "../../lib/session-side";
 import { sideChatStoppable } from "../../lib/session-side-signal";
 import type { SessionSideHeaderModel } from "./session-side-header-model";
 
@@ -24,12 +27,17 @@ export function SessionSideActionsMenu({
   side: SessionSideItem;
   model: SessionSideHeaderModel;
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label={`Actions for ${sideChatTitle(side)}`}
+            aria-label={m.session_side_actions_for_name(
+              { name: sideChatTitle(side, locale) },
+              { locale }
+            )}
             className="data-[popup-open]:bg-selected"
             data-testid="side-chat-actions"
             size="icon-sm"
@@ -46,22 +54,22 @@ export function SessionSideActionsMenu({
           onClick={() => model.onRenameStart(side.id)}
         >
           <Pencil aria-hidden="true" />
-          {SIDE_CHAT_COPY.rename}
+          {sideMessages.composer_states_side_rename({}, { locale })}
         </DropdownMenuItem>
         {sideChatStoppable(side) ? (
           <DropdownMenuItem data-testid="side-chat-stop" onClick={() => model.onStop(side.id)}>
             <Square aria-hidden="true" />
-            {SIDE_CHAT_COPY.stop}
+            {sideMessages.composer_states_stop({}, { locale })}
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem data-testid="side-chat-promote" onClick={() => model.onPromote(side.id)}>
           <ArrowUpRight aria-hidden="true" />
-          {SIDE_CHAT_COPY.promote}
+          {sideMessages.composer_states_side_promote({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem data-testid="side-chat-close" onClick={() => model.onClose(side.id)}>
           <Archive aria-hidden="true" />
-          {SIDE_CHAT_COPY.close}
+          {sideMessages.composer_states_side_close({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuItem
           data-testid="side-chat-delete"
@@ -69,7 +77,7 @@ export function SessionSideActionsMenu({
           variant="destructive"
         >
           <Trash2 aria-hidden="true" />
-          {SIDE_CHAT_COPY.delete}
+          {sideMessages.composer_states_delete({}, { locale })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

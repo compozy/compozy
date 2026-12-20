@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import {
@@ -15,11 +18,11 @@ import { cn } from "@/lib/utils";
 import type { FileViewerMode } from "../lib/file-preview";
 import { formatFileSize } from "../lib/format-file-size";
 
-const MODE_LABELS: Record<FileViewerMode, string> = {
-  source: "Source",
-  preview: "Preview",
-  split: "Split",
-};
+const modeLabelsForLocale = (locale: Locale): Record<FileViewerMode, string> => ({
+  source: m.files_source({}, { locale }),
+  preview: m.files_preview({}, { locale }),
+  split: m.files_split({}, { locale }),
+});
 
 /** Source / Preview / Split, for files with a rendered form (Cmd/Ctrl+Shift+V flips the first two). */
 function FileViewerModeToggle({
@@ -29,10 +32,12 @@ function FileViewerModeToggle({
   mode: FileViewerMode;
   onModeChange: (mode: FileViewerMode) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <ToggleGroup
       size="sm"
-      aria-label="View"
+      aria-label={m.files_view({}, { locale })}
       value={[mode]}
       onValueChange={value => {
         const next = value[0];
@@ -40,9 +45,9 @@ function FileViewerModeToggle({
       }}
       data-testid="file-viewer-mode"
     >
-      {(Object.keys(MODE_LABELS) as FileViewerMode[]).map(value => (
+      {(Object.keys(modeLabelsForLocale(locale)) as FileViewerMode[]).map(value => (
         <ToggleGroupItem key={value} value={value} data-testid={`file-viewer-mode-${value}`}>
-          {MODE_LABELS[value]}
+          {modeLabelsForLocale(locale)[value]}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
@@ -110,6 +115,8 @@ export function FileViewerHeader({
   mode,
   onModeChange,
 }: FileViewerHeaderProps) {
+  const locale = useLocale();
+
   const slash = path.lastIndexOf("/");
   const directory = slash < 0 ? "" : path.slice(0, slash + 1);
   const name = slash < 0 ? path : path.slice(slash + 1);
@@ -125,7 +132,7 @@ export function FileViewerHeader({
         </p>
         {size !== undefined ? (
           <span dir="ltr" className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {formatFileSize(size)}
+            {formatFileSize(size, locale)}
           </span>
         ) : null}
       </div>
@@ -133,16 +140,24 @@ export function FileViewerHeader({
         <FileViewerModeToggle mode={mode} onModeChange={onModeChange} />
       ) : null}
       <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        <HeaderAction label="Copy path" testId="file-viewer-copy-path" onClick={onCopyPath}>
+        <HeaderAction
+          label={m.files_copy_path({}, { locale })}
+          testId="file-viewer-copy-path"
+          onClick={onCopyPath}
+        >
           <Copy aria-hidden className="size-3.5" />
         </HeaderAction>
         {onRevealInTree ? (
-          <HeaderAction label="Reveal in tree" testId="file-viewer-reveal" onClick={onRevealInTree}>
+          <HeaderAction
+            label={m.files_reveal_in_tree({}, { locale })}
+            testId="file-viewer-reveal"
+            onClick={onRevealInTree}
+          >
             <FolderTree aria-hidden className="size-3.5" />
           </HeaderAction>
         ) : null}
         <HeaderAction
-          label="Refresh"
+          label={m.files_refresh({}, { locale })}
           testId="file-viewer-refresh"
           disabled={refreshing}
           onClick={onRefresh}

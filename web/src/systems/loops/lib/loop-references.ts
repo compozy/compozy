@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { EditorEdge, EditorNode } from "./codec";
 import type { LoopDefinition } from "../types";
 
@@ -55,11 +57,16 @@ export function buildReferenceNamespace(
     edges?: readonly EditorEdge[];
     currentNodeId?: string;
     inFanoutBranch?: boolean;
-  } = { nodes: [] }
+  } = { nodes: [] },
+  locale = getLocale()
 ): LoopReferenceSuggestion[] {
   const suggestions: LoopReferenceSuggestion[] = [];
   for (const name of inputNames(definition)) {
-    suggestions.push({ path: `inputs.${name}`, kind: "input", detail: "declared loop input" });
+    suggestions.push({
+      path: `inputs.${name}`,
+      kind: "input",
+      detail: m.loops_declared_loop_input({}, { locale }),
+    });
   }
   const ancestors =
     options.edges && options.currentNodeId
@@ -72,20 +79,27 @@ export function buildReferenceNamespace(
     suggestions.push({
       path: `nodes.${node.id}.output`,
       kind: "node-output",
-      detail: `${node.data.kind || node.data.nodeClass || "node"} output`,
+      detail: m.loops_value_output(
+        { value: node.data.kind || node.data.nodeClass || "node" },
+        { locale }
+      ),
     });
     suggestions.push({
       path: `nodes.${node.id}.status`,
       kind: "node-status",
-      detail: "per-node terminal status",
+      detail: m.loops_per_node_terminal_status({}, { locale }),
     });
   }
   if (options.inFanoutBranch) {
-    suggestions.push({ path: "item", kind: "fanout", detail: "the fanned unit (fan-out branch)" });
+    suggestions.push({
+      path: "item",
+      kind: "fanout",
+      detail: m.loops_the_fanned_unit_fan_out_branch({}, { locale }),
+    });
     suggestions.push({
       path: "index",
       kind: "fanout",
-      detail: "the fanned index (fan-out branch)",
+      detail: m.loops_the_fanned_index_fan_out_branch({}, { locale }),
     });
   }
   const TRIGGER_START_KINDS = new Set(["trigger", "webhook", "schedule"]);
@@ -93,9 +107,17 @@ export function buildReferenceNamespace(
     TRIGGER_START_KINDS.has(binding.kind)
   );
   if (hasTriggerStart) {
-    suggestions.push({ path: "trigger", kind: "trigger", detail: "the activation payload" });
+    suggestions.push({
+      path: "trigger",
+      kind: "trigger",
+      detail: m.loops_the_activation_payload({}, { locale }),
+    });
   }
-  suggestions.push({ path: "generation", kind: "generation", detail: "current generation number" });
+  suggestions.push({
+    path: "generation",
+    kind: "generation",
+    detail: m.loops_current_generation_number({}, { locale }),
+  });
   return suggestions;
 }
 

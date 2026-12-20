@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -29,13 +30,15 @@ function Harness({
   validationErrors?: Record<string, string | null>;
 }) {
   const [draft, setDraft] = useState<Partial<TerminalSettingsConfig> | null>(initial);
+  const [errors, setErrors] = useState(validationErrors);
   if (draft === null) return null;
   return (
     <UIProvider reducedMotion="never" skipAnimations>
       <TerminalSettingsSections
         draft={draft}
         setDraft={setDraft}
-        validationErrors={validationErrors}
+        onValidationError={(key, message) => setErrors(current => ({ ...current, [key]: message }))}
+        validationErrors={errors}
       />
     </UIProvider>
   );
@@ -101,6 +104,29 @@ describe("TerminalSettingsSections", () => {
     expect(screen.getByTestId("settings-terminal-exit-retention-row")).not.toHaveTextContent(
       "must be a duration"
     );
+  });
+
+  it("Should translate a shell validation error and preserve the command while editing", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const shell = screen.getByTestId("settings-terminal-default-shell");
+    await user.type(shell, "relative/bash");
+    const row = screen.getByTestId("settings-terminal-default-shell-row");
+    expect(row).toHaveTextContent("Enter a command name or an absolute path.");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(shell).toHaveValue("relative/bash");
+      expect(row).toHaveTextContent("Digite o nome de um comando ou um caminho absoluto.");
+      await user.clear(shell);
+      expect(row).not.toHaveTextContent("caminho absoluto");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should write an edited value back into the draft", async () => {

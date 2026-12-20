@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import {
   Button,
   Dialog,
@@ -21,6 +23,8 @@ interface BrowserPdfDialogProps {
 }
 
 export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdfDialogProps) {
+  const locale = useLocale();
+
   const { data: preview, isPending, isError } = useBrowserPdf(scope, tabId, document.id);
   return (
     <Dialog
@@ -31,7 +35,9 @@ export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdf
     >
       <DialogContent className="flex h-[85dvh] flex-col sm:max-w-5xl">
         <DialogHeader className="flex-row items-center gap-3 pr-8">
-          <DialogDescription className="sr-only">PDF preview</DialogDescription>
+          <DialogDescription className="sr-only">
+            {m.browser_pdf_preview({}, { locale })}
+          </DialogDescription>
           <DialogTitle className="min-w-0 flex-1 truncate">{document.name}</DialogTitle>
           {preview && (
             <Button
@@ -39,14 +45,14 @@ export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdf
               variant="outline"
               onClick={() => saveBrowserFile(preview, document.name)}
             >
-              Save
+              {m.browser_save({}, { locale })}
             </Button>
           )}
         </DialogHeader>
         {isPending && <Spinner className="m-auto" />}
         {isError && (
           <p role="alert" className="m-auto text-small-body text-muted-foreground">
-            The PDF could not load. Open it again from the page.
+            {m.browser_the_pdf_could_not_load_open_it_again({}, { locale })}
           </p>
         )}
         {preview && (
@@ -56,7 +62,7 @@ export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdf
             workerFactory={createPdfWorker}
             fallback={
               <p role="alert" className="m-auto text-small-body text-muted-foreground">
-                The PDF preview failed. Save the file to open it in another app.
+                {m.browser_the_pdf_preview_failed_save_the_file_to({}, { locale })}
               </p>
             }
           />

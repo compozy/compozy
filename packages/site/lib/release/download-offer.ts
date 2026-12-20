@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_download";
+import type { Locale } from "@compozy/i18n";
 /** What the download page offers a visitor: one primary file per platform/arch, and every package grouped. */
 import {
   COMMAND_TARGETS,
@@ -87,17 +89,35 @@ export function hasWindowsDesktop(release: DesktopRelease): boolean {
 const MAC_TARGET: Record<MacArch, DesktopTargetId> = { arm64: "mac-arm64", x64: "mac-x64" };
 
 /** The primary button: the release's real file for this platform and architecture. */
-export function offerFor(release: DesktopRelease, { platform, arch }: Choice): Offer {
+export function offerFor(
+  release: DesktopRelease,
+  { platform, arch }: Choice,
+  locale: Locale = "en"
+): Offer {
   if (platform === "linux")
-    return { cta: "Download for Linux", item: desktopItem(release, "linux-appimage") };
+    return {
+      cta: m.site_download_for_linux({}, { locale }),
+      item: desktopItem(release, "linux-appimage"),
+    };
   if (platform === "windows") {
     if (hasWindowsDesktop(release)) {
-      return { cta: "Download for Windows", item: desktopItem(release, "windows-x64") };
+      return {
+        cta: m.site_download_for_windows({}, { locale }),
+        item: desktopItem(release, "windows-x64"),
+      };
     }
     const item = windowsCommandItem(release);
-    return { cta: item.fileName ? "Get the Windows ZIP" : "Open the latest release", item };
+    return {
+      cta: item.fileName
+        ? m.site_download_zip({}, { locale })
+        : m.site_download_latest_open({}, { locale }),
+      item,
+    };
   }
-  return { cta: "Download for macOS", item: desktopItem(release, MAC_TARGET[arch]) };
+  return {
+    cta: m.site_download_for_mac({}, { locale }),
+    item: desktopItem(release, MAC_TARGET[arch]),
+  };
 }
 
 export function linuxDebItem(release: DesktopRelease): DownloadItem {
@@ -117,21 +137,21 @@ const DESKTOP_GROUPS: ReadonlyArray<readonly [string, readonly DesktopTargetId[]
 ];
 
 /** Desktop apps for every supported OS. When the release is unavailable every row opens it on GitHub. */
-export function desktopGroups(release: DesktopRelease): DownloadGroup[] {
+export function desktopGroups(release: DesktopRelease, locale: Locale = "en"): DownloadGroup[] {
   return DESKTOP_GROUPS.filter(([label]) => label !== "Windows" || hasWindowsDesktop(release)).map(
     ([label, ids]) => ({
       label,
-      note: "Desktop app",
+      note: m.site_download_app({}, { locale }),
       items: ids.map(id => desktopItem(release, id)),
     })
   );
 }
 
 /** Command-line packages per OS; a ready release lists only the files it published. */
-export function commandGroups(release: DesktopRelease): DownloadGroup[] {
+export function commandGroups(release: DesktopRelease, locale: Locale = "en"): DownloadGroup[] {
   return (["macOS", "Linux", "Windows"] as const).map(os => ({
     label: os,
-    note: "Command only",
+    note: m.site_download_command_only({}, { locale }),
     items:
       release.status === "ready"
         ? release.commandPackages.flatMap(({ target, file }) =>

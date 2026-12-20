@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	providerModelLabelPrefix    = "provider_model."
 	providerModelsErrorValue    = "Error"
 	providerModelsModelValue    = "Model"
 	providerModelsAvailableKey  = "available"
@@ -88,7 +89,7 @@ func newProviderModelsSetCommand(deps commandDeps) *cobra.Command {
 			providerID := strings.TrimSpace(args[0])
 			modelID := strings.TrimSpace(args[1])
 			if providerID == "" || modelID == "" {
-				return fmt.Errorf("provider and model ids cannot be blank")
+				return cliErrorf("provider and model ids cannot be blank")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -213,58 +214,51 @@ func providerModelListBundle(record ProviderModelListRecord) outputBundle {
 			cliSourcesKey,
 			"refreshed_at",
 		},
-		func(model ProviderModelRecord) []string {
-			return []string{
-				model.ProviderID,
-				model.ModelID,
-				providerModelBoolString(model.Curated),
-				providerModelBoolString(model.Hidden),
-				providerModelBoolString(model.Deprecated),
-				providerModelBoolString(model.Featured),
-				providerModelEffortString(model.DefaultReasoningEffort),
-				providerModelNullableBoolString(model.Available),
-				model.AvailabilityState,
-				providerModelBoolString(model.Stale),
-				providerModelSourceSummary(model.Sources),
-				model.RefreshedAt,
-			}
-		},
-		func(model ProviderModelRecord) []string {
-			return []string{
-				model.ProviderID,
-				model.ModelID,
-				providerModelBoolString(model.Curated),
-				providerModelBoolString(model.Hidden),
-				providerModelBoolString(model.Deprecated),
-				providerModelBoolString(model.Featured),
-				providerModelEffortString(model.DefaultReasoningEffort),
-				providerModelNullableBoolString(model.Available),
-				model.AvailabilityState,
-				providerModelBoolString(model.Stale),
-				providerModelSourceSummary(model.Sources),
-				model.RefreshedAt,
-			}
-		},
+		OutputHuman.providerModelRow,
+		OutputToon.providerModelRow,
 	)
+}
+
+func (format OutputFormat) providerModelRow(model ProviderModelRecord) []string {
+	refreshed := model.RefreshedAt
+	state := model.AvailabilityState
+	if format == OutputHuman {
+		refreshed = humanRFC3339(refreshed)
+		state = humanState(providerModelLabelPrefix, state)
+	}
+	return []string{
+		model.ProviderID,
+		model.ModelID,
+		format.label(providerModelBoolString(model.Curated)),
+		format.label(providerModelBoolString(model.Hidden)),
+		format.label(providerModelBoolString(model.Deprecated)),
+		format.label(providerModelBoolString(model.Featured)),
+		format.label(providerModelEffortString(model.DefaultReasoningEffort)),
+		format.label(providerModelNullableBoolString(model.Available)),
+		state,
+		format.label(providerModelBoolString(model.Stale)),
+		providerModelSourceSummary(model.Sources),
+		refreshed,
+	}
 }
 
 func providerModelCurationBundle(record *ProviderModelCurationRecord) outputBundle {
 	model := record.Model
-	rows := []keyValue{
-		{Label: agentKernelProviderValue, Value: model.ProviderID},
-		{Label: providerModelsModelValue, Value: model.ModelID},
-		{Label: "Curated", Value: providerModelBoolString(model.Curated)},
-		{Label: "Hidden", Value: providerModelBoolString(model.Hidden)},
-		{Label: "Deprecated", Value: providerModelBoolString(model.Deprecated)},
-		{Label: "Featured", Value: providerModelBoolString(model.Featured)},
-		{Label: "Default Effort", Value: providerModelEffortString(model.DefaultReasoningEffort)},
-		{Label: cliAppliedValue, Value: providerModelBoolString(record.Apply.Applied)},
-		{Label: cliLifecycleValue, Value: string(record.Apply.Lifecycle)},
-		{Label: cliActiveGenerationValue, Value: fmt.Sprintf("%d", record.Apply.ActiveGeneration)},
-	}
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: agentKernelProviderValue, Value: model.ProviderID},
+				{Label: providerModelsModelValue, Value: model.ModelID},
+				{Label: "Curated", Value: humanBool(model.Curated)},
+				{Label: "Hidden", Value: humanBool(model.Hidden)},
+				{Label: "Deprecated", Value: humanBool(model.Deprecated)},
+				{Label: "Featured", Value: humanBool(model.Featured)},
+				{Label: "Default Effort", Value: humanLabel(providerModelEffortString(model.DefaultReasoningEffort))},
+				{Label: cliAppliedValue, Value: humanBool(record.Apply.Applied)},
+				{Label: cliLifecycleValue, Value: humanState("settings_apply.", string(record.Apply.Lifecycle))},
+				{Label: cliActiveGenerationValue, Value: fmt.Sprintf("%d", record.Apply.ActiveGeneration)},
+			}
 			return renderHumanSection("Provider Model Curation", rows), nil
 		},
 		toon: func() (string, error) {
@@ -338,49 +332,63 @@ func providerModelSourceStatusBundle(
 			"last_error",
 			"failure_reason",
 		},
-		providerModelSourceStatusHumanRow,
-		providerModelSourceStatusRow,
+		OutputHuman.providerModelSourceRow,
+		OutputToon.providerModelSourceRow,
 	)
 }
 
-func providerModelSourceStatusRow(source ProviderModelSourceStatusRecord) []string {
+func (format OutputFormat) providerModelSourceRow(source ProviderModelSourceStatusRecord) []string {
+	if format == OutputHuman {
+		source.LastError = format.providerModelRefreshMessage(source)
+		source.SourceKind = humanState(providerModelLabelPrefix, source.SourceKind)
+		source.RefreshState = humanState(providerModelLabelPrefix, source.RefreshState)
+		source.FailureReason = humanState(providerModelLabelPrefix, source.FailureReason)
+	}
 	return []string{
 		source.ProviderID,
 		source.SourceID,
 		source.SourceKind,
 		source.RefreshState,
-		fmt.Sprintf("%d", source.RowCount),
-		providerModelBoolString(source.Stale),
+		format.count(source.RowCount),
+		format.label(providerModelBoolString(source.Stale)),
 		source.LastError,
 		source.FailureReason,
 	}
 }
 
-func providerModelSourceStatusHumanRow(source ProviderModelSourceStatusRecord) []string {
-	return providerModelSourceStatusRow(providerModelSourceStatusHumanSource(source))
+func (format OutputFormat) providerModelRefreshMessage(source ProviderModelSourceStatusRecord) string {
+	message, guidance := providerModelRefreshGuidance(source)
+	if guidance {
+		return format.label(message)
+	}
+	return message
 }
 
-func providerModelSourceStatusHumanSource(source ProviderModelSourceStatusRecord) ProviderModelSourceStatusRecord {
+// providerModelRefreshGuidance returns the English refresh guidance for a source.
+// It reports false when it keeps the raw daemon error.
+func providerModelRefreshGuidance(source ProviderModelSourceStatusRecord) (string, bool) {
 	switch source.FailureReason {
 	case "auth_required":
-		source.LastError = "Sign in to update the model list."
+		return "Sign in to update the model list.", true
 	case "timeout":
-		source.LastError = "The model list took too long to update. Try refreshing again."
-	default:
-		if source.RefreshState == string(modelcatalog.RefreshStateFailed) {
-			source.LastError = "Could not update the model list. Try refreshing again."
-		}
+		return "The model list took too long to update. Try refreshing again.", true
 	}
-	return source
+	if source.RefreshState == string(modelcatalog.RefreshStateFailed) {
+		return "Could not update the model list. Try refreshing again.", true
+	}
+	return source.LastError, false
 }
 
 func optionalProviderArg() cobra.PositionalArgs {
 	return func(_ *cobra.Command, args []string) error {
 		if len(args) > 1 {
-			return fmt.Errorf("accepts at most 1 arg(s), received %d", len(args))
+			count := len(args)
+			return &cliContextError{render: func(format OutputFormat) string {
+				return fmt.Sprintf(format.label("accepts at most 1 arg(s), received %s"), format.count(count))
+			}}
 		}
 		if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
-			return fmt.Errorf("provider id cannot be blank")
+			return cliErrorf("provider id cannot be blank")
 		}
 		return nil
 	}

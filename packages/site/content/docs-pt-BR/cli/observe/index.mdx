@@ -1,0 +1,41 @@
+---
+title: "compozy observe"
+description: "Inspecionar os modelos de leitura de observabilidade do runtime"
+---
+
+## compozy observe
+
+Inspecionar os modelos de leitura de observabilidade do runtime
+
+### Opções
+
+```
+  -h, --help   ajuda para observe
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                | Descrição                                                                      |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| [compozy observe activity](/docs/cli/observe/activity) | Mostrar decisões diárias sobre permissões por agente                           |
+| [compozy observe overview](/docs/cli/observe/overview) | Mostrar o resumo inicial da atividade dos agentes, das pendências e dos custos |

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
@@ -96,6 +97,8 @@ export function useSessionListContextThreads(
     revealed?: SessionPayload | null;
   }
 ) {
+  const locale = useLocale();
+
   const listed = useSubagentContextSessions(
     sessions,
     options.revealed ?? null,
@@ -103,5 +106,5 @@ export function useSessionListContextThreads(
     options.shelf === "archive",
     options.filtering === true
   );
-  return { listed, threads: buildSessionListThreads(listed, "") };
+  return { listed, threads: buildSessionListThreads(listed, "", undefined, locale) };
 }

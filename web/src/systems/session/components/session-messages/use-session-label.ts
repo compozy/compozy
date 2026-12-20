@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
@@ -47,6 +50,8 @@ export function useSessionLabel({
   agentName,
   titleAtSend = null,
 }: SessionLabelInput): SessionLabel {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const owner = useQuery({
     ...sessionOwnerOptions(sessionId, computerId),
@@ -79,7 +84,8 @@ export function useSessionLabel({
     { data: detail.data, error: labelRead.error, isError: labelRead.isError },
     sessionId,
     titleAtSend || null,
-    agentLabelOf
+    agentLabelOf,
+    locale
   );
   return {
     sessionId,
@@ -91,7 +97,8 @@ export function useSessionLabel({
     workspaceName: sessionLabelWorkspaceName(
       crossWorkspace,
       userDestination,
-      workspace.data?.workspace.name ?? owner.data?.workspace_name
+      workspace.data?.workspace.name ?? owner.data?.workspace_name,
+      locale
     ),
   };
 }
@@ -136,11 +143,12 @@ function sessionLabelTitle(
   detail: SessionDetailRead,
   sessionId: string,
   recorded: string | null,
-  agentLabelOf: SessionAgentLabelOf
+  agentLabelOf: SessionAgentLabelOf,
+  locale: Locale
 ): { title: string | null; pending: boolean } {
   if (detail.error instanceof SessionNotFoundError) return { title: null, pending: false };
   if (detail.data)
-    return { title: getSessionDisplayTitle(detail.data, agentLabelOf), pending: false };
+    return { title: getSessionDisplayTitle(detail.data, agentLabelOf, locale), pending: false };
   if (detail.isError) return { title: recorded ?? sessionId, pending: false };
   return { title: recorded, pending: recorded === null };
 }
@@ -154,8 +162,9 @@ function ownerWorkspaceSelector(owner: { workspace_id?: string } | undefined): s
 function sessionLabelWorkspaceName(
   crossWorkspace: boolean,
   user: boolean,
-  name: string | undefined
+  name: string | undefined,
+  locale: Locale
 ): string | null {
   if (!crossWorkspace) return null;
-  return user ? "User" : (name ?? null);
+  return user ? m.transcript_messages_user({}, { locale }) : (name ?? null);
 }

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_chat";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { useStore } from "@xstate/store-react";
 import type { ReactNode } from "react";
@@ -100,10 +103,11 @@ interface SessionThreadProps extends Omit<
 
 function inactivePlaceholder(
   sessionState: SessionState | undefined,
-  startupFailed: boolean
+  startupFailed: boolean,
+  locale: Locale
 ): string | undefined {
-  if (sessionState === "starting") return "Session is starting…";
-  if (startupFailed) return "Session failed to start";
+  if (sessionState === "starting") return m.web_chat_session_is_starting({}, { locale });
+  if (startupFailed) return m.web_chat_session_failed_to_start({}, { locale });
   return undefined;
 }
 
@@ -196,6 +200,8 @@ export function SessionThread({
   renderEmptyState,
   autoFocus = false,
 }: SessionThreadProps) {
+  const locale = useLocale();
+
   const thread = useSessionThreadState({
     acpSessionId,
     canPrompt,
@@ -331,7 +337,11 @@ export function SessionThread({
                       unconfirmedSends={unconfirmedSends}
                       onRetryUnconfirmedSend={onRetryUnconfirmedSend}
                       onDiscardUnconfirmedSend={onDiscardUnconfirmedSend}
-                      inactivePlaceholder={inactivePlaceholder(sessionState, thread.startupFailed)}
+                      inactivePlaceholder={inactivePlaceholder(
+                        sessionState,
+                        thread.startupFailed,
+                        locale
+                      )}
                       runtimeControl={runtimeControl}
                       environmentControl={environmentControl}
                       contextControl={contextControl}

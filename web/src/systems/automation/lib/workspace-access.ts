@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 import type { AutomationJob, AutomationTrigger } from "../types";
 
 type WorkspaceBoundAutomation = Pick<AutomationJob | AutomationTrigger, "scope" | "workspace_id">;
@@ -24,17 +26,18 @@ export function automationMatchesActiveWorkspace(
   );
 }
 
-export const AUTOMATION_ELSEWHERE_MESSAGE =
-  "This automation belongs to another project. Switch to it to open this page.";
+export const AUTOMATION_ELSEWHERE_MESSAGE = (locale = getLocale()) =>
+  m.automation_this_automation_belongs_to_another_project_switch_to({}, { locale });
 
 /** A definition owned by another project than the selected one; null when it is readable here. */
 export function automationWorkspaceAccessError(
   item: WorkspaceBoundAutomation | null | undefined,
   activeWorkspaceId: string | null | undefined,
-  workspaceLoading: boolean
+  workspaceLoading: boolean,
+  locale = getLocale()
 ): Error | null {
   if (workspaceLoading || !item || automationMatchesActiveWorkspace(item, activeWorkspaceId)) {
     return null;
   }
-  return new Error(AUTOMATION_ELSEWHERE_MESSAGE);
+  return new Error(AUTOMATION_ELSEWHERE_MESSAGE(locale));
 }

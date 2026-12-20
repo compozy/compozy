@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -117,9 +119,14 @@ export function StageTrack({
   defaultSelectedStageId = null,
   defaultSelectedLoopId = null,
   onSelect,
-  ariaLabel = "Stage progress",
+  ariaLabel: providedAriaLabel,
   className,
 }: StageTrackProps) {
+  const locale = useLocale();
+  const ariaLabel =
+    providedAriaLabel === undefined
+      ? m.ui_controls_stage_progress({}, { locale })
+      : providedAriaLabel;
   const [selection, setSelection] = useState<Selection>(() =>
     initialSelection(defaultSelectedLoopId, defaultSelectedStageId)
   );

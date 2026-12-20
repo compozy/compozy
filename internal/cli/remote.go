@@ -47,7 +47,7 @@ func remoteVerb(deps commandDeps, use, short string, arguments cobra.PositionalA
 		}
 		return nil
 	}}
-	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return newCLIUsageError(err.Error()) })
+	cmd.SetFlagErrorFunc(commandFlagUsageError)
 	return cmd
 }
 
@@ -66,7 +66,11 @@ func newRemoteLinkCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return fmt.Sprintf("Linked as %s (%s). Remote access is on.", result.Name, result.ComputerID), nil
+				return fmt.Sprintf(
+					humanLabel("Linked as %s (%s). Remote access is on."),
+					result.Name,
+					result.ComputerID,
+				), nil
 			}})
 		})
 	cmd.Flags().BoolVar(&tokenStdin, "token-stdin", false, "Read a single-use link token from standard input")
@@ -81,7 +85,9 @@ func linkRemoteWithToken(cmd *cobra.Command, client remoteCommandClient) (contra
 	}
 	token := strings.TrimSpace(string(raw))
 	if token == "" || len(raw) > maxToken || strings.ContainsAny(token, " \t\r\n") {
-		return contract.RemoteLinkResponse{}, errors.New("a single link token is required on standard input")
+		return contract.RemoteLinkResponse{}, errors.New(
+			commandLabel(cmd, "a single link token is required on standard input"),
+		)
 	}
 	return client.LinkRemote(cmd.Context(), contract.RemoteLinkRequest{LinkToken: token})
 }
@@ -121,7 +127,7 @@ func linkRemoteInteractively(
 
 func printRemoteActivation(cmd *cobra.Command, attempt contract.RemoteLinkResponse) error {
 	if !validAccountBrowserURL(attempt.VerificationURI) {
-		return errors.New("invalid activation URL")
+		return errors.New(commandLabel(cmd, "invalid activation URL"))
 	}
 	mode, err := resolveOutputFormat(cmd)
 	if err != nil {
@@ -131,7 +137,7 @@ func printRemoteActivation(cmd *cobra.Command, attempt contract.RemoteLinkRespon
 	if mode != OutputHuman {
 		writer = cmd.ErrOrStderr()
 	}
-	_, err = fmt.Fprintf(writer, "Open %s and enter code %s\n", attempt.VerificationURI, attempt.UserCode)
+	_, err = fmt.Fprintf(writer, mode.label("Open %s and enter code %s\n"), attempt.VerificationURI, attempt.UserCode)
 	return err
 }
 
@@ -142,13 +148,13 @@ func runRemoteStatus(cmd *cobra.Command, client remoteCommandClient, _ []string)
 	}
 	return writeCommandOutput(cmd, outputBundle{jsonValue: status, human: func() (string, error) {
 		if status.ComputerID == "" {
-			return "This computer is not linked. Run compozy remote link.", nil
+			return humanLabel("This computer is not linked. Run compozy remote link."), nil
 		}
 		if !status.Enabled {
-			return fmt.Sprintf("Remote access is off. Linked as %s.", status.ComputerID), nil
+			return fmt.Sprintf(humanLabel("Remote access is off. Linked as %s."), status.ComputerID), nil
 		}
-		return fmt.Sprintf("Remote access is on. Linked as %s.\nListener   %s\nControl    %s",
-			status.ComputerID, status.Listener, status.ControlLink), nil
+		return fmt.Sprintf(humanLabel("Remote access is on. Linked as %s.\nListener   %s\nControl    %s"),
+			status.ComputerID, status.Listener, humanRuntimeState(status.ControlLink)), nil
 	}})
 }
 
@@ -160,9 +166,9 @@ func changeRemoteEnabled(enabled bool) func(*cobra.Command, remoteCommandClient,
 		}
 		return writeCommandOutput(cmd, outputBundle{jsonValue: status, human: func() (string, error) {
 			if status.Enabled {
-				return "Remote access is on.", nil
+				return humanLabel("Remote access is on."), nil
 			}
-			return "Remote access is off.", nil
+			return humanLabel("Remote access is off."), nil
 		}})
 	}
 }
@@ -174,7 +180,7 @@ func runRemoteUnlink(cmd *cobra.Command, client remoteCommandClient, _ []string)
 	return writeCommandOutput(
 		cmd,
 		outputBundle{jsonValue: map[string]bool{"unlinked": true}, human: func() (string, error) {
-			return "This computer was unlinked.", nil
+			return humanLabel("This computer was unlinked."), nil
 		}},
 	)
 }

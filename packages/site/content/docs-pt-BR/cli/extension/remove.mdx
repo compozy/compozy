@@ -1,0 +1,48 @@
+---
+title: "compozy extension remove"
+description: "Remover uma extensão instalada do disco e do registro"
+---
+
+## compozy extension remove
+
+Remover uma extensão instalada do disco e do registro
+
+```
+compozy extension remove <name> [flags]
+```
+
+### Opções
+
+```
+      --force              Experimental. Continuar mesmo se uma extensão instalada ainda depender desta. A dependente indicará unmet_dependencies. Não há efeito em cascata
+      --global             Remover a instalação global publicada
+  -h, --help               ajuda para remove
+      --permanent          Remover permanentemente uma extensão integrada. Ela só volta após restauração (apenas global)
+      --workspace string   Substituir contexto do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy extension remove <name> -o json
+```

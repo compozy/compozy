@@ -84,7 +84,7 @@ func newComputerSetupCommand(deps commandDeps) *cobra.Command {
 					return err
 				}
 				return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-					return "Setup cancelled.", nil //nolint:misspell // Public wording.
+					return humanLabel("Setup cancelled."), nil //nolint:misspell // Public wording.
 				}})
 			}),
 	)
@@ -102,7 +102,7 @@ func computerSetupVerb(
 			}
 			setups, ok := client.(computerSetupClient)
 			if !ok {
-				return errors.New("daemon client does not support SSH setups")
+				return errors.New(commandLabel(cmd, "daemon client does not support SSH setups"))
 			}
 			if err := run(cmd, setups, args[0]); err != nil {
 				return accountExecutionError{err}
@@ -117,7 +117,10 @@ func waitComputerSetup(cmd *cobra.Command, client computerSetupClient, id string
 	for err == nil {
 		if status.State != sshsetup.StepDone && status.State != sshsetup.Canceled &&
 			status.Step != "" && status.Step != previous {
-			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), computerSetupStep(status.Step)); err != nil {
+			if _, err := fmt.Fprintln(
+				cmd.ErrOrStderr(),
+				commandLabel(cmd, computerSetupStep(status.Step)),
+			); err != nil {
 				return err
 			}
 			previous = status.Step
@@ -125,7 +128,7 @@ func waitComputerSetup(cmd *cobra.Command, client computerSetupClient, id string
 		switch status.State {
 		case sshsetup.StepDone:
 			if status.ComputerID == nil {
-				return errors.New("setup finished without a computer ID")
+				return errors.New(commandLabel(cmd, "setup finished without a computer ID"))
 			}
 			item, err := client.GetComputer(cmd.Context(), *status.ComputerID)
 			if err != nil {
@@ -135,9 +138,12 @@ func waitComputerSetup(cmd *cobra.Command, client computerSetupClient, id string
 		case sshsetup.Failed:
 			if status.Error == nil {
 				if status.Step != "" {
-					return fmt.Errorf("SSH setup failed during %s", status.Step)
+					return fmt.Errorf(
+						commandLabel(cmd, "SSH setup failed during %s"),
+						humanSetupStage(cmd, status.Step),
+					)
 				}
-				return errors.New("SSH setup failed")
+				return errors.New(commandLabel(cmd, "SSH setup failed"))
 			}
 			return &daemonAPIError{statusCode: http.StatusUnprocessableEntity, payload: *status.Error}
 		case sshsetup.Canceled:
@@ -155,11 +161,22 @@ func waitComputerSetup(cmd *cobra.Command, client computerSetupClient, id string
 }
 
 func computerSetupStatusLine(status contract.ComputerSetupStatus) string {
-	line := fmt.Sprintf("%s  %s  %s", status.SetupID, status.Step, status.State)
+	step := status.Step
+	if usePortuguese() {
+		step = humanLabel(computerSetupStep(step))
+	}
+	line := fmt.Sprintf("%s  %s  %s", status.SetupID, step, humanLabel(status.State))
 	if status.Error != nil {
 		line += "\n" + status.Error.Error
 	}
 	return line
+}
+
+func humanSetupStage(cmd *cobra.Command, step string) string {
+	if localizedCommand(cmd) {
+		return humanLabel(computerSetupStep(step))
+	}
+	return step
 }
 
 func computerSetupStep(step string) string {
@@ -191,20 +208,20 @@ func answerComputerSetup(cmd *cobra.Command, client computerSetupClient, id stri
 	}
 	return writeCommandOutput(cmd, outputBundle{
 		jsonValue: map[string]bool{"answered": true},
-		human:     func() (string, error) { return "Answered SSH setup prompt.", nil },
+		human:     func() (string, error) { return humanLabel("Answered SSH setup prompt."), nil },
 	})
 }
 
 func answerSetupPrompt(cmd *cobra.Command, client computerSetupClient, status contract.ComputerSetupStatus) error {
 	if status.Prompt == nil {
-		return errors.New("this setup is not waiting for an answer")
+		return errors.New(commandLabel(cmd, "this setup is not waiting for an answer"))
 	}
 	tty, ok := cmd.InOrStdin().(*os.File)
 	if !ok || !term.IsTerminal(int(tty.Fd())) {
-		return fmt.Errorf("%s: answer the SSH prompt from the app or a terminal", status.SetupID)
+		return fmt.Errorf(commandLabel(cmd, "%s: answer the SSH prompt from the app or a terminal"), status.SetupID)
 	}
 	if status.Prompt.Kind == sshsetup.TrustHost {
-		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Host key %s for %s — trust it? [y/N] ",
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, "Host key %s for %s — trust it? [y/N] "),
 			status.Prompt.Fingerprint, status.Prompt.Host); err != nil {
 			return err
 		}
@@ -212,12 +229,13 @@ func answerSetupPrompt(cmd *cobra.Command, client computerSetupClient, status co
 		if err != nil {
 			return err
 		}
-		accept := strings.EqualFold(strings.TrimSpace(text), "y")
+		answer := strings.TrimSpace(text)
+		accept := strings.EqualFold(answer, "y") || (localizedCommand(cmd) && strings.EqualFold(answer, "s"))
 		return client.AnswerComputerSetup(cmd.Context(), status.SetupID, contract.ComputerSetupAnswer{
 			Kind: sshsetup.TrustHost, Accept: &accept,
 		})
 	}
-	if _, err := fmt.Fprint(cmd.ErrOrStderr(), "SSH password or code: "); err != nil {
+	if _, err := fmt.Fprint(cmd.ErrOrStderr(), commandLabel(cmd, "SSH password or code: ")); err != nil {
 		return err
 	}
 	secret, err := term.ReadPassword(int(tty.Fd()))

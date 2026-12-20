@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, type ComputerPayload } from "@/systems/computers";
 
@@ -30,12 +32,13 @@ export function activePeerIds(
 
 export function deriveSettingsOwnerAccess(
   selectedComputer: ComputerId,
-  selectedRemote: ComputerPayload | undefined
+  selectedRemote: ComputerPayload | undefined,
+  locale: Locale
 ) {
   const isRemoteSelected = selectedComputer !== LOCAL_COMPUTER_ID;
   const computerName = isRemoteSelected
     ? (selectedRemote?.name ?? selectedComputer)
-    : "This computer";
+    : m.session_list_this_computer({}, { locale });
   const remoteDenied =
     isRemoteSelected &&
     selectedRemote !== undefined &&
@@ -108,7 +111,8 @@ export function buildSettingsDraftEdit(
     revision: string;
     groups: readonly SessionLabelGroupPayload[];
     labels: readonly SessionLabelPayload[];
-  }
+  },
+  locale: Locale
 ): { ok: true; request: SessionLabelCatalogEditRequest } | { ok: false; error: string } {
   if (draft.kind === "delete") {
     return {
@@ -121,7 +125,7 @@ export function buildSettingsDraftEdit(
     };
   }
   if (draft.kind === "group") {
-    const validation = validateGroupDraft(draft.value, catalog.groups);
+    const validation = validateGroupDraft(draft.value, catalog.groups, locale);
     if (validation) return { ok: false, error: validation };
     return {
       ok: true,
@@ -141,7 +145,7 @@ export function buildSettingsDraftEdit(
           },
     };
   }
-  const validation = validateLabelDraft(draft.value, catalog.labels);
+  const validation = validateLabelDraft(draft.value, catalog.labels, locale);
   if (validation) return { ok: false, error: validation };
   return {
     ok: true,
@@ -283,7 +287,10 @@ export function deriveSettingsCatalogState(input: {
   };
 }
 
-export function classifySettingsApiError(err: unknown): {
+export function classifySettingsApiError(
+  err: unknown,
+  locale: Locale
+): {
   stale?: boolean;
   conflict?: { count: number; sessionIds: readonly string[] };
   message: string;
@@ -292,7 +299,10 @@ export function classifySettingsApiError(err: unknown): {
     if (err.labelCode === "session_label_stale") {
       return {
         stale: true,
-        message: "Labels changed in another window. Reload before editing.",
+        message: m.session_list_labels_changed_in_another_window_reload_before_editing(
+          {},
+          { locale }
+        ),
       };
     }
     if (err.labelCode === "session_label_conflict" && err.conflictCount > 0) {
@@ -303,28 +313,49 @@ export function classifySettingsApiError(err: unknown): {
     }
     return { message: err.message };
   }
-  return { message: err instanceof Error ? err.message : "Failed to update labels." };
+  return {
+    message:
+      err instanceof Error ? err.message : m.session_list_failed_to_update_labels({}, { locale }),
+  };
 }
 
 export function describeMovedGroupOrderError(
   orderErr: unknown,
   movingName: string,
   targetGroupId: string | null,
-  groups: readonly SessionLabelGroupPayload[]
+  groups: readonly SessionLabelGroupPayload[],
+  locale: Locale
 ): { stale: boolean; message: string } {
   const targetGroupName =
     targetGroupId === null
-      ? "Ungrouped"
-      : (groups.find(g => g.id === targetGroupId)?.name ?? "the target group");
+      ? m.session_list_ungrouped({}, { locale })
+      : (groups.find(g => g.id === targetGroupId)?.name ??
+        m.session_list_the_target_group({}, { locale }));
   if (orderErr instanceof SessionLabelApiError && orderErr.labelCode === "session_label_stale") {
     return {
       stale: true,
-      message: `Moved “${movingName}” to ${targetGroupName}, but labels changed before saving its new order. Reload before editing.`,
+      message: m.session_list_moved_moving_name_to_target_group_name_but(
+        {
+          moving_name: movingName,
+          target_group_name: targetGroupName,
+        },
+        { locale }
+      ),
     };
   }
-  const reason = orderErr instanceof Error ? orderErr.message : "Failed to save label order.";
+  const reason =
+    orderErr instanceof Error
+      ? orderErr.message
+      : m.session_list_failed_to_save_label_order({}, { locale });
   return {
     stale: false,
-    message: `Moved “${movingName}” to ${targetGroupName}, but couldn’t save its new order: ${reason}`,
+    message: m.session_list_moved_moving_name_to_target_group_name_but_2(
+      {
+        moving_name: movingName,
+        target_group_name: targetGroupName,
+        reason,
+      },
+      { locale }
+    ),
   };
 }

@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/agent";
 import type { ReactNode } from "react";
 
 import { CommandEmpty, CommandItem, CommandList, CommandSelectGroup, Eyebrow } from "@compozy/ui";
@@ -13,15 +16,16 @@ import {
 import { agentIdentityOf } from "../lib/agent-identity";
 import type { AgentPayload } from "../types";
 
-const ROOT_GROUP_HEADING = "Agents";
-
 interface AgentCategoryGroup {
   key: string;
   heading: string;
   agents: AgentPayload[];
 }
 
-function collectGroups(nodes: AgentCategoryNode[]): AgentCategoryGroup[] {
+function collectGroups(
+  nodes: AgentCategoryNode[],
+  locale: Locale = getLocale()
+): AgentCategoryGroup[] {
   const groups: AgentCategoryGroup[] = [];
   const rootAgents: AgentPayload[] = [];
 
@@ -45,7 +49,11 @@ function collectGroups(nodes: AgentCategoryNode[]): AgentCategoryGroup[] {
     else rootAgents.push(node.agent);
   }
   if (rootAgents.length > 0) {
-    groups.unshift({ key: "agents:root", heading: ROOT_GROUP_HEADING, agents: rootAgents });
+    groups.unshift({
+      key: "agents:root",
+      heading: m.agent_agents({}, { locale }),
+      agents: rootAgents,
+    });
   }
   return groups;
 }
@@ -71,13 +79,19 @@ export function AgentCommandList({
   agents,
   isSelected,
   onSelect,
-  emptyState = "No agents match your search.",
+  emptyState: emptyStateProp,
   itemTestId,
   leadingItems,
   loading = false,
   showProvider = true,
 }: AgentCommandListProps) {
-  const groups = collectGroups(buildAgentCategoryTree(agents));
+  const locale = useLocale();
+  const emptyState =
+    emptyStateProp === undefined
+      ? m.agent_no_agents_match_your_search({}, { locale })
+      : emptyStateProp;
+
+  const groups = collectGroups(buildAgentCategoryTree(agents), locale);
 
   if (loading && groups.length === 0) {
     // A listbox may hold only options, so the busy region follows the list instead of sitting in

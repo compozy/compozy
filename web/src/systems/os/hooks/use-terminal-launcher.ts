@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -32,8 +34,6 @@ import {
 import { useDesktop } from "./use-desktop";
 import { useOpenTarget } from "./use-open-target";
 
-const OPEN_FAILURE = "Couldn't open the terminal. Try again.";
-
 function terminalOpenTarget(terminal: TerminalInfo) {
   return {
     app: "terminal" as const,
@@ -57,6 +57,8 @@ export function useTerminalProjectDestinations(
   checkouts: ReturnType<typeof terminalWorktreeCheckouts>;
   loading: boolean;
 } {
+  const locale = useLocale();
+
   const workspace = useActiveWorkspace();
   const profile = useProfileReadScope();
   const reads = enabled && projectId !== null;
@@ -68,7 +70,8 @@ export function useTerminalProjectDestinations(
     destinations: terminalLauncherProjectDestinations(
       project,
       worktrees.data?.worktrees,
-      profile.destination
+      profile.destination,
+      locale
     ),
     checkouts: terminalWorktreeCheckouts(project.id, worktrees.data?.worktrees),
     loading: worktrees.isLoading === true,
@@ -88,6 +91,7 @@ export function useTerminalLauncher({
   enabled: boolean;
   onOpened: () => void;
 }) {
+  const locale = useLocale();
   const workspace = useActiveWorkspace();
   const profile = useProfileReadScope();
   const dataScope = workspace.dataScope;
@@ -118,7 +122,8 @@ export function useTerminalLauncher({
       ? terminalLauncherDestinations(
           workspace.workspaces,
           worktrees.data?.worktrees,
-          profile.destination
+          profile.destination,
+          locale
         )
       : projectDestinations;
   const create = useMutation({
@@ -149,11 +154,18 @@ export function useTerminalLauncher({
           exact: true,
         }),
       ]);
-      openItem(terminalOpenTarget(terminal), OPEN_FAILURE);
+      openItem(
+        terminalOpenTarget(terminal),
+        m.shell_commands_couldnt_open_the_terminal_try_again({}, { locale })
+      );
       onOpened();
     },
     onError: error =>
-      toast.error(error instanceof Error ? error.message : "Failed to open terminal"),
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : m.shell_commands_failed_to_open_terminal({}, { locale })
+      ),
   });
   return {
     destinations,
@@ -165,13 +177,18 @@ export function useTerminalLauncher({
     projectNames: new Map(workspace.workspaces.map(item => [item.id, item.name])),
     readOnly: profile.aggregate,
     busy: create.isPending || viewer === null,
-    runningError: catalog.error ? "Couldn't load running terminals." : null,
+    runningError: catalog.error
+      ? m.shell_commands_couldnt_load_running_terminals({}, { locale })
+      : null,
     onOpenNew: (destination: TerminalLauncherDestination) => {
       if (viewer === null || create.isPending) return;
       create.mutate({ destination, identity: viewer });
     },
     onAttach: (terminal: TerminalInfo) => {
-      openItem(terminalOpenTarget(terminal), OPEN_FAILURE);
+      openItem(
+        terminalOpenTarget(terminal),
+        m.shell_commands_couldnt_open_the_terminal_try_again({}, { locale })
+      );
       onOpened();
     },
   };

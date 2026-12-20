@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { getLocale } from "@compozy/i18n";
 /**
  * Pure layout model for `TrendChart`: values, ink, geometry, path shapes, the limit line,
  * direct end labels, and tooltip rows. Kept out of the component so rendering stays declarative.
@@ -189,10 +191,14 @@ export function tooltipLead(
 }
 
 /** Accessible name for an inspectable plot: the empty text, or the keyboard hint. */
-export function plotAriaLabel(label: string, emptyText: string, empty: boolean, unit: string) {
-  return empty
-    ? `${label}: ${emptyText}`
-    : `${label}. Use the left and right arrow keys to inspect ${unit}.`;
+export function plotAriaLabel(
+  label: string,
+  emptyText: string,
+  empty: boolean,
+  unit: string,
+  locale = getLocale()
+) {
+  return empty ? `${label}: ${emptyText}` : m.ui_content_inspect_plot({ label, unit }, { locale });
 }
 
 /** Tooltip anchor at one index: plot X in percent, the flip side, and the x label. */

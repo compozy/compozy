@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -77,19 +76,19 @@ func runConfirmComputerMove(cmd *cobra.Command, client computerMoveClient, id st
 			return err
 		}
 		if move.PendingReason != "writers_changed" || move.Writers == nil {
-			return errors.New("this move is not waiting for writer confirmation")
+			return cliErrorf("this move is not waiting for writer confirmation")
 		}
 		input := contract.ConfirmComputerMoveRequest{
 			WritersRevision: move.Writers.Revision, ConfirmedWriters: make([]string, 0, len(move.Writers.Current)),
 		}
-		fmt.Fprintf(out, "Writers (revision %d)\n", input.WritersRevision)
+		fmt.Fprintf(out, commandLabel(cmd, "Writers (revision %d)\n"), input.WritersRevision)
 		for _, writer := range move.Writers.Current {
-			fmt.Fprintf(out, "Stops     %s · %s\n", writer.Name, writer.Command)
+			fmt.Fprintf(out, commandLabel(cmd, "Stops     %s · %s\n"), writer.Name, writer.Command)
 			input.ConfirmedWriters = append(input.ConfirmedWriters, writer.ID)
 		}
 		if !yes {
-			fmt.Fprint(out, "Confirm these writers? [y/N] ")
-			if err := readMoveConfirmation(reader, "writer confirmation declined"); err != nil {
+			fmt.Fprint(out, commandLabel(cmd, "Confirm these writers? [y/N] "))
+			if err := readMoveConfirmation(reader, commandLabel(cmd, "writer confirmation declined")); err != nil {
 				return err
 			}
 		}
@@ -127,7 +126,7 @@ func newComputerMoveDismissCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: result,
-				human:     func() (string, error) { return "Move request dismissed.", nil },
+				human:     func() (string, error) { return humanLabel("Move request dismissed."), nil },
 			})
 		},
 	}

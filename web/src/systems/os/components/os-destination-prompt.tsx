@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import { useDesktop } from "../hooks/use-desktop";
@@ -19,6 +21,7 @@ export function OsDestinationPrompt({
   windowId: string | null;
   testId: string;
 }) {
+  const locale = useLocale();
   const paletteShortcutLabel = useDesktop(state =>
     shortcutActionLabel(
       state.windowManagerConfig?.effectiveShortcuts,
@@ -43,11 +46,11 @@ export function OsDestinationPrompt({
         size="sm"
         variant="secondary"
       >
-        Choose a destination
+        {m.shell_choose_a_destination({}, { locale })}
       </Button>
       {paletteShortcutLabel ? (
         <p className="text-small-body text-subtle">
-          or press <OsShortcutChords label={paletteShortcutLabel} />
+          {m.shell_or_press({}, { locale })} <OsShortcutChords label={paletteShortcutLabel} />
         </p>
       ) : null}
     </div>

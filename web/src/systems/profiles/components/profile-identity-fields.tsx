@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Field,
   FieldError,
@@ -13,7 +15,7 @@ import { useThemePreference } from "@/systems/theme";
 import type { ProfileIconCatalogViewModel } from "../hooks/use-profile-icon-catalog";
 import {
   PROFILE_EMOJIBASE_URL,
-  PROFILE_IDENTITY_SWATCHES,
+  profileIdentitySwatches,
   PROFILE_SPRITE_URL,
 } from "../lib/profile-identity";
 import { ProfileGlyph } from "./profile-glyph";
@@ -47,6 +49,7 @@ export type ProfileIdentityFieldsProps = ProfileIdentityFieldsBaseProps &
 
 /** Name plus the symbol picker — the shared identity half of create and edit. */
 export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
+  const locale = useLocale();
   const {
     name,
     color,
@@ -55,7 +58,7 @@ export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
     symbol,
     onSymbolChange,
     nameError = null,
-    nameLabel = "Name",
+    nameLabel = m.profiles_name({}, { locale }),
     testIdPrefix,
     catalog,
   } = props;
@@ -68,7 +71,7 @@ export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
           <div className="flex items-center gap-2.5">
             <ProfileGlyph
               size="lg"
-              name={name || "New profile"}
+              name={name || m.profiles_new_profile({}, { locale })}
               color={color}
               {...(symbol.kind === "emoji" ? { emoji: symbol.value } : { icon: symbol.value })}
             />
@@ -76,7 +79,7 @@ export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
               id={`${testIdPrefix}-name`}
               value={name}
               onChange={event => props.onNameChange(event.target.value)}
-              placeholder="Profile name"
+              placeholder={m.profiles_profile_name({}, { locale })}
               aria-invalid={nameError !== null}
               aria-describedby={nameError !== null ? `${testIdPrefix}-name-error` : undefined}
               data-testid={`${testIdPrefix}-name-input`}
@@ -97,7 +100,7 @@ export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
         iconsLoading={catalog.loading}
         spriteUrl={PROFILE_SPRITE_URL}
         emojibaseUrl={PROFILE_EMOJIBASE_URL}
-        swatches={PROFILE_IDENTITY_SWATCHES}
+        swatches={profileIdentitySwatches(locale)}
         surface={identitySurfaceFor(resolvedTheme)}
         data-testid={`${testIdPrefix}-symbol-picker`}
       />

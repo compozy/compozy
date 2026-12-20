@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   automationSuggestionsSource,
   compareAutomationViews,
@@ -59,6 +60,7 @@ export function summarizeLoadedAutomations(
 
 /** `/automations` view-model: two list queries (minus `start`), merged, sorted and counted. */
 export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
+  const locale = useLocale();
   const page = useAutomationPageBase(search);
   const profile = useProfileReadScope();
 
@@ -74,16 +76,20 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
   // All projects: every row names its project (User for automations without one).
   const allProjects = page.dataScope?.kind === "all";
   const toView = (entity: AutomationJob | AutomationTrigger) =>
-    toAutomationView(entity, {
-      timeZone: page.timeZone,
-      workspaceName: id => workspaceNames.get(id),
-      agentLabel: name => identityOf(name, entity).label,
-      computerOf: item => ("event" in item ? undefined : jobsQuery.computerByJobId.get(item.id)),
-      ...(profile.aggregate ? { ownerOf: profile.ownerOf } : {}),
-      ...(allProjects
-        ? { projectOf: item => workspaceBadgeIdentity(item.workspace_id, workspaceNames) }
-        : {}),
-    });
+    toAutomationView(
+      entity,
+      {
+        timeZone: page.timeZone,
+        workspaceName: id => workspaceNames.get(id),
+        agentLabel: name => identityOf(name, entity).label,
+        computerOf: item => ("event" in item ? undefined : jobsQuery.computerByJobId.get(item.id)),
+        ...(profile.aggregate ? { ownerOf: profile.ownerOf } : {}),
+        ...(allProjects
+          ? { projectOf: item => workspaceBadgeIdentity(item.workspace_id, workspaceNames, locale) }
+          : {}),
+      },
+      locale
+    );
   // Footer truth ("M on · next run in X") spans both loaded lists, whatever the view.
   const loaded = mergeAutomationViews(jobsQuery.jobs, loadedTriggers, toView);
   const items = loaded.filter(view => (view.kind === "job" ? showJobs : showTriggers));
@@ -91,6 +97,7 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
   const triggers = showTriggers ? loadedTriggers : [];
 
   const unavailableMessage = automationUnavailableMessage(
+    locale,
     page.automationRuntime,
     jobsQuery.error,
     lists.triggersError
@@ -161,7 +168,7 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
     /** All projects: the project each suggestion belongs to. */
     suggestionProject: allProjects
       ? (suggestion: AutomationSuggestion) =>
-          workspaceBadgeIdentity(suggestion.workspace_id, workspaceNames)
+          workspaceBadgeIdentity(suggestion.workspace_id, workspaceNames, locale)
       : undefined,
     isFetchingMore: lists.isFetchingMore,
     isLoading,

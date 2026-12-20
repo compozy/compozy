@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Plug } from "@compozy/ui/icons";
 
 import { Marker } from "@compozy/ui";
@@ -13,17 +15,23 @@ export interface SessionMCPReloadMarkerProps {
  * says the message wasn't sent: it stays in the composer, and sending it again retries.
  */
 export function SessionMCPReloadMarker({ reload }: SessionMCPReloadMarkerProps) {
+  const locale = useLocale();
+
   if (reload.outcome === "failed") {
     return (
       <Marker icon={<AlertCircle />} role="alert" tone="warning" data-testid="session-mcp-reload">
-        <b>Couldn't start {reload.runtime ?? "the coding agent"} with the new MCP servers</b> · your
-        message wasn't sent
+        <b>
+          {m.transcript_couldnt_start({}, { locale })}{" "}
+          {reload.runtime ?? m.transcript_the_coding_agent({}, { locale })}{" "}
+          {m.transcript_with_the_new_mcp_servers({}, { locale })}
+        </b>{" "}
+        {m.transcript_your_message_wasnt_sent({}, { locale })}
       </Marker>
     );
   }
   return (
     <Marker icon={<Plug />} role="status" tone="neutral" data-testid="session-mcp-reload">
-      <b>MCP servers updated</b> · {mcpReloadDetail(reload)}
+      <b>{m.transcript_mcp_servers_updated({}, { locale })}</b> · {mcpReloadDetail(reload, locale)}
     </Marker>
   );
 }

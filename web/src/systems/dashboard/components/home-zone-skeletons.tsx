@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment } from "react";
 
 import { Metric, MetricGrid, Panel, Section, Skeleton, SkeletonText } from "@compozy/ui";
@@ -38,24 +40,28 @@ import {
  * places the sparkline beside its value.
  */
 export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWindow }) {
+  const locale = useLocale();
+
   return (
     <MetricGrid aria-hidden="true" columns={4}>
-      {[HOME_KPI_LABELS.workingNow, HOME_KPI_LABELS.needsYou, HOME_KPI_LABELS.finishedToday].map(
-        label => (
-          <div className="min-w-0 rounded-lg" key={label}>
-            <Metric
-              className="animate-skeleton-reveal h-full"
-              label={label}
-              subtext={<SkeletonText className="w-28" />}
-              value={<SkeletonText className="w-12" />}
-            />
-          </div>
-        )
-      )}
+      {[
+        HOME_KPI_LABELS.workingNow({}, { locale }),
+        HOME_KPI_LABELS.needsYou({}, { locale }),
+        HOME_KPI_LABELS.finishedToday({}, { locale }),
+      ].map(label => (
+        <div className="min-w-0 rounded-lg" key={label}>
+          <Metric
+            className="animate-skeleton-reveal h-full"
+            label={label}
+            subtext={<SkeletonText className="w-28" />}
+            value={<SkeletonText className="w-12" />}
+          />
+        </div>
+      ))}
       <div className="min-w-0 rounded-lg">
         <Metric
           className="animate-skeleton-reveal h-full"
-          label={homeUsageLabel(usageWindow)}
+          label={homeUsageLabel(usageWindow, locale)}
           subtext={<SkeletonText className="w-32" />}
           detail={
             <Skeleton className="w-16 rounded-xs" style={{ height: HOME_KPI_SPARKLINE_HEIGHT }} />
@@ -94,12 +100,14 @@ const LOADING_RUN_CARDS = ["first", "second"] as const;
  * so nothing interactive sits in the loading region, and it carries no count it cannot know.
  */
 export function HomeWorkingNowSkeleton() {
+  const locale = useLocale();
+
   return (
     <Section
       aria-hidden="true"
       bodyClassName="flex flex-1 flex-col gap-2.5"
       className="flex min-h-full flex-col"
-      label="Working now"
+      label={m.dashboard_working_now({}, { locale })}
       right={<Skeleton className="h-button-sm w-28" />}
     >
       <Panel bodyClassName="p-0" className="animate-skeleton-reveal overflow-hidden">
@@ -119,11 +127,17 @@ export function HomeWorkingNowSkeleton() {
  * window carries.
  */
 export function HomePulseHeatmapSkeleton() {
+  const locale = useLocale();
+
   return (
     <Section
       aria-hidden="true"
-      label="When agents were busy"
-      right={<span className="text-eyebrow text-muted-foreground">Last 14 days</span>}
+      label={m.dashboard_when_agents_were_busy({}, { locale })}
+      right={
+        <span className="text-eyebrow text-muted-foreground">
+          {m.dashboard_last_14_days_9({}, { locale })}
+        </span>
+      }
     >
       <Panel bodyClassName="p-0" className="animate-skeleton-reveal">
         <div className="overflow-x-auto px-4 pt-4 pb-1.5">
@@ -134,7 +148,7 @@ export function HomePulseHeatmapSkeleton() {
             {HOME_PULSE_WEEKDAY_ROWS.map(weekday => (
               <Fragment key={weekday}>
                 <span className="self-center font-mono text-micro text-faint">
-                  {HOME_PULSE_WEEKDAY_LABELS[weekday]}
+                  {HOME_PULSE_WEEKDAY_LABELS[weekday]?.({}, { locale })}
                 </span>
                 <Skeleton className="col-span-24 h-[var(--size-home-pulse-cell)] rounded-xs" />
               </Fragment>
@@ -152,13 +166,19 @@ export function HomePulseHeatmapSkeleton() {
 
 /** The run outcomes chart: the real heading and panel, with headline, chart and legend as blocks. */
 export function HomeOutcomesChartSkeleton() {
+  const locale = useLocale();
+
   return (
     <Section
       aria-hidden="true"
       bodyClassName="flex flex-1 flex-col"
       className="flex min-h-full flex-col"
-      label="How work ended"
-      right={<span className="text-eyebrow text-muted-foreground">Last 14 days</span>}
+      label={m.dashboard_how_work_ended({}, { locale })}
+      right={
+        <span className="text-eyebrow text-muted-foreground">
+          {m.dashboard_last_14_days_9({}, { locale })}
+        </span>
+      }
     >
       <Panel bodyClassName="flex flex-1 flex-col gap-3" className="animate-skeleton-reveal flex-1">
         <div className={HOME_OUTCOMES_HEADLINE_CLASS}>
@@ -182,12 +202,14 @@ export function HomeOutcomesChartSkeleton() {
  * blocks and a block where the window switch goes.
  */
 export function HomeUsageChartSkeleton() {
+  const locale = useLocale();
+
   return (
     <Section
       aria-hidden="true"
       bodyClassName="flex flex-1 flex-col"
       className="flex min-h-full flex-col"
-      label="Usage & cost"
+      label={m.dashboard_usage_cost({}, { locale })}
       right={<Skeleton className="h-5 w-28 rounded-pill" />}
     >
       <Panel bodyClassName="flex flex-1 flex-col gap-3" className="animate-skeleton-reveal flex-1">
@@ -236,13 +258,19 @@ function HomeAgentRowSkeleton() {
 
 /** The agents zone: the real heading, column heads and panel, with rows of blocks and a footer block. */
 export function HomeAgentsPanelSkeleton() {
+  const locale = useLocale();
+
   return (
     <Section
       aria-hidden="true"
       bodyClassName="flex flex-1 flex-col"
       className="flex min-h-full flex-col"
-      label="Agents"
-      right={<span className="text-eyebrow text-muted-foreground">runtime · all time</span>}
+      label={m.dashboard_agents({}, { locale })}
+      right={
+        <span className="text-eyebrow text-muted-foreground">
+          {m.dashboard_runtime_all_time({}, { locale })}
+        </span>
+      }
     >
       <Panel
         bodyClassName="flex flex-1 flex-col p-0"
@@ -273,12 +301,14 @@ const LOADING_EVENTS = [
 
 /** The activity feed: the real heading and panel, with rows of blocks in the live row's grid. */
 export function HomeActivityFeedSkeleton() {
+  const locale = useLocale();
+
   return (
     <Section
       aria-hidden="true"
       bodyClassName="flex flex-1 flex-col"
       className="flex min-h-full flex-col"
-      label="Activity"
+      label={m.dashboard_activity({}, { locale })}
     >
       <Panel
         bodyClassName="flex flex-1 flex-col p-0"

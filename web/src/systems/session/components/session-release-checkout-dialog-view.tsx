@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { CheckCircle2, File, FileDiff, FolderGit2, TriangleAlert } from "@compozy/ui/icons";
 
 import {
@@ -76,6 +78,8 @@ function FileList({
   maxHeightClassName?: string;
   testId?: string;
 }) {
+  const locale = useLocale();
+
   const shown = files.slice(0, MAX_FILES);
   const more = files.length - shown.length;
   const Icon = kind === "ignored" ? File : FileDiff;
@@ -101,7 +105,9 @@ function FileList({
           );
         })}
         {more > 0 ? (
-          <li className="px-3 py-1.5 text-meta text-muted-foreground">and {more} more</li>
+          <li className="px-3 py-1.5 text-meta text-muted-foreground">
+            {m.session_moves_and({}, { locale })} {more} {m.session_moves_more({}, { locale })}
+          </li>
         ) : null}
       </ul>
     </ScrollArea>
@@ -133,6 +139,8 @@ function SectionHeading({
 }
 
 function Body(props: SessionReleaseCheckoutDialogViewProps) {
+  const locale = useLocale();
+
   const { state, differingFiles, ignoredCount = 0, targetName } = props;
   const ignoredItems = props.ignoredItems ?? [];
   const regenerable = props.regenerableFolders ?? [];
@@ -143,7 +151,9 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
       {state === "stale" ? (
         <Alert data-testid="session-release-stale" role="status" variant="warning">
           <TriangleAlert aria-hidden="true" />
-          <AlertDescription>The worktree changed. Review it again.</AlertDescription>
+          <AlertDescription>
+            {m.session_moves_the_worktree_changed_review_it_again({}, { locale })}
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -173,7 +183,10 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
       {state === "clean" ? (
         <div className="flex items-center gap-2.5 rounded-md border border-line-soft bg-sunken/50 px-3 py-2.5 text-small-body text-muted-foreground">
           <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success" />
-          <span>Nothing is lost. Every tracked file exists on {targetName}.</span>
+          <span>
+            {m.session_moves_nothing_is_lost_every_tracked_file_exists_on({}, { locale })}{" "}
+            {targetName}.
+          </span>
         </div>
       ) : null}
 
@@ -182,9 +195,12 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
           <SectionHeading
             count={differingFiles.length}
             countTone="warning"
-            helpContent="Files changed here after the move. Removing this worktree deletes them permanently."
-            helpLabel="About files not on target"
-            title={`Not on ${targetName}`}
+            helpContent={m.session_moves_files_changed_here_after_the_move_removing_this(
+              {},
+              { locale }
+            )}
+            helpLabel={m.session_moves_about_files_not_on_target({}, { locale })}
+            title={m.session_moves_not_on_target_name({ target_name: targetName }, { locale })}
           />
           <FileList files={differingFiles} />
         </section>
@@ -194,9 +210,12 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
         <section className="flex flex-col gap-2">
           <SectionHeading
             count={ignoredCount}
-            helpContent="Ignored files are never copied during a move and are removed with this worktree."
-            helpLabel="About ignored files"
-            title="Ignored files"
+            helpContent={m.session_moves_ignored_files_are_never_copied_during_a_move(
+              {},
+              { locale }
+            )}
+            helpLabel={m.session_moves_about_ignored_files({}, { locale })}
+            title={m.session_moves_ignored_files({}, { locale })}
           />
           {ignoredItems.length > 0 ? (
             <FileList
@@ -211,7 +230,7 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
 
       {regenerable.length > 0 && state !== "loading" ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-3 text-meta text-muted-foreground">
-          <span>Also removes</span>
+          <span>{m.session_moves_also_removes({}, { locale })}</span>
           {regenerable.map(folder => (
             <code
               className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-mono-id text-fg-2"
@@ -220,8 +239,8 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
               {folder}
             </code>
           ))}
-          <HelpTip label="About build folders">
-            The project setup can create these folders again.
+          <HelpTip label={m.session_moves_about_build_folders({}, { locale })}>
+            {m.session_moves_the_project_setup_can_create_these_folders_again({}, { locale })}
           </HelpTip>
         </div>
       ) : null}
@@ -237,6 +256,8 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
  * after a short pause.
  */
 export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDialogViewProps) {
+  const locale = useLocale();
+
   const { state, pending, previewDigest } = props;
   const armed = useReleaseConfirmArmed(state === "stale" ? previewDigest : null);
   const blocked =
@@ -247,19 +268,19 @@ export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDi
     state === "error";
   const error =
     state === "in-use" && props.inUseBy
-      ? `${props.inUseBy} uses this worktree.`
+      ? m.session_moves_in_use_by_uses_this_worktree({ in_use_by: props.inUseBy }, { locale })
       : state === "error"
-        ? (props.error ?? "Couldn't read the worktree.")
+        ? (props.error ?? m.session_moves_couldnt_read_the_worktree({}, { locale }))
         : null;
   return (
     <ConfirmDialog
       body={<Body {...props} />}
-      cancelLabel="Keep worktree"
+      cancelLabel={m.session_moves_keep_worktree({}, { locale })}
       confirmButtonProps={{
         disabled: blocked || pending,
         "data-testid": "session-release-confirm",
       }}
-      confirmLabel="Remove worktree"
+      confirmLabel={m.session_moves_remove_worktree({}, { locale })}
       contentProps={{
         initialFocus: undefined,
         className: "max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg",
@@ -274,7 +295,7 @@ export function SessionReleaseCheckoutDialogView(props: SessionReleaseCheckoutDi
       }}
       onOpenChange={props.onOpenChange}
       open={props.open}
-      title="Remove the kept worktree?"
+      title={m.session_moves_remove_the_kept_worktree({}, { locale })}
       tone="destructive"
     />
   );

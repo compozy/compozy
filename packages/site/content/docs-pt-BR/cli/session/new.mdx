@@ -1,0 +1,73 @@
+---
+title: "compozy session new"
+description: "Criar uma nova sessão"
+---
+
+## compozy session new
+
+Criar uma nova sessão
+
+```
+compozy session new [flags]
+```
+
+### Exemplos
+
+```
+  # Iniciar uma sessão no workspace atual com o agente padrão configurado
+  compozy session new
+
+  # Iniciar uma sessão nomeada para um workspace registrado e um agente específicos
+  compozy session new --workspace checkout-api --agent reviewer --name review-api
+
+  # Registrar automaticamente um caminho absoluto de workspace antes de criar a sessão
+  compozy session new --cwd "$PWD" --agent reviewer
+
+  # Iniciar uma sessão em uma pasta de sessões
+  compozy session new --agent reviewer --folder sfold-1234
+
+  # Iniciar uma sessão de recuperação para uma sessão pai que falhou
+  compozy session new --agent codex --parent sess_01J9R2K7M4T1 --lineage-kind recovery
+```
+
+### Opções
+
+```
+      --agent string                               Nome da definição do agente (padrão da configuração se omitido)
+      --cwd string                                 Diretório absoluto do workspace a registrar automaticamente
+      --folder string                              Criar a sessão no fim desta pasta de sessões
+  -h, --help                                       ajuda para new
+      --lineage-kind string                        Relação com --parent: provenance (padrão) ou recovery
+      --name string                                Rótulo opcional da sessão
+      --new-worktree string[="__compozy_auto__"]   Criar uma worktree antes de iniciar. O nome é opcional
+      --parent string                              Registrar uma sessão pai do mesmo workspace como origem da criação
+      --user                                       Criar uma sessão no escopo do usuário
+      --workspace string                           Substituir workspace (ID, nome ou caminho)
+      --worktree string                            Iniciar em uma worktree existente e pronta
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session new -o json
+```

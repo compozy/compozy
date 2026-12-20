@@ -1,9 +1,12 @@
 "use client";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
+import * as m from "@compozy/i18n/messages/site_landing";
+import type { Locale } from "@compozy/i18n";
 
 /** Three supervision details as panels that open in turn; pointing at one takes over from the timer. */
 import { cn } from "@compozy/ui";
 import { Bookmark, GitPullRequest, Hand } from "@compozy/ui/icons";
-import { m } from "motion/react";
+import { m as motion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import Image from "next/image";
@@ -12,7 +15,9 @@ import { ASSET } from "@/components/landing/assets";
 import type { Icon } from "@/components/site/primitives";
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
 
-const DETAIL_PANELS: ReadonlyArray<{
+const panelsFor = (
+  locale: Locale
+): ReadonlyArray<{
   icon: Icon;
   src: string;
   /** The capture's pixel size: it sits at its own aspect, so the box is known before it loads. */
@@ -21,15 +26,15 @@ const DETAIL_PANELS: ReadonlyArray<{
   art: string;
   alt: string;
   text: string;
-}> = [
+}> => [
   {
     icon: Hand,
     src: ASSET.cropApproval,
     width: 1240,
     height: 815,
     art: ASSET.ucGate,
-    alt: "A tool call waiting for Don't allow, Always allow or Allow once",
-    text: "Approve a tool call in one click, from the session or the bell.",
+    alt: m.site_landing_permission_alt({}, { locale }),
+    text: m.site_landing_permission({}, { locale }),
   },
   {
     icon: Bookmark,
@@ -37,8 +42,8 @@ const DETAIL_PANELS: ReadonlyArray<{
     width: 1400,
     height: 885,
     art: ASSET.ucBrief,
-    alt: "The Move to Later dialog with a reason and a reminder date",
-    text: "Park a session for later, with a reason and a date.",
+    alt: m.site_landing_move_alt({}, { locale }),
+    text: m.site_landing_move({}, { locale }),
   },
   {
     icon: GitPullRequest,
@@ -46,13 +51,15 @@ const DETAIL_PANELS: ReadonlyArray<{
     width: 615,
     height: 515,
     art: ASSET.plateBranch,
-    alt: "The In review column with each session's pull request",
-    text: "A pull request moves its session to In review on its own.",
+    alt: m.site_landing_review_alt({}, { locale }),
+    text: m.site_landing_review({}, { locale }),
   },
 ];
 const DETAIL_STEP_MS = 5200;
 
+const panels = { en: panelsFor("en"), "pt-BR": panelsFor("pt-BR") };
 export function DetailPanels() {
+  const DETAIL_PANELS = panels[useSiteLocale()];
   const reduced = useReducedMotionSafe();
   const [active, setActive] = useState(0);
   const [held, setHeld] = useState(false);
@@ -63,7 +70,7 @@ export function DetailPanels() {
       DETAIL_STEP_MS
     );
     return () => window.clearInterval(timer);
-  }, [reduced, held]);
+  }, [reduced, held, DETAIL_PANELS.length]);
   return (
     <div
       className="flex flex-col gap-4 lg:h-[640px] lg:flex-row"
@@ -130,7 +137,7 @@ export function DetailPanels() {
               </p>
             </div>
             {on && !held && !reduced ? (
-              <m.span
+              <motion.span
                 key={active}
                 aria-hidden
                 className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-[linear-gradient(90deg,#1f87fc,#1df0d7)]"

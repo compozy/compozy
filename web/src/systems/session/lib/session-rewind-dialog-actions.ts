@@ -1,7 +1,7 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 import { toast } from "@compozy/ui";
-
 import type { ComputerId } from "@/lib/computer-scope";
-
 import { SessionApiError } from "../adapters/session-api-errors";
 import {
   isAuthoritativeRewindRefusal,
@@ -19,16 +19,16 @@ import { mapRewindErrorToState } from "./session-rewind-copy";
 import {
   buildLockedRequest,
   canRestoreFilesForPreview,
-  defaultModeForPreview,
   previewVersionKey,
   showRewindReceiptToast,
-  toViewPreview,
 } from "./session-rewind-dialog-helpers";
-import type {
-  RewindMode,
-  SessionRewindErrorState,
-  SessionRewindPreview,
-} from "./session-rewind-types";
+import type { RewindMode, SessionRewindErrorState } from "./session-rewind-types";
+import { type DerivedDialogSnapshot } from "./session-rewind-dialog-snapshot";
+
+export {
+  type DerivedDialogSnapshot,
+  resolveDialogSnapshot,
+} from "./session-rewind-dialog-snapshot";
 
 export interface UnresolvedRewindAttempt {
   target: SessionRewindTarget;
@@ -71,20 +71,6 @@ export interface UnresolvedController {
   setActive: (next: UnresolvedRewindAttempt | null) => void;
 }
 
-export interface DerivedDialogSnapshot {
-  rawPreview: SessionRewindPreviewResponse | null;
-  effectiveTarget: SessionRewindTarget;
-  matchingPagination: FilePaginationState | null;
-  effectiveExtraFiles: SessionRewindRestoredFile[];
-  combinedFileCount: number;
-  effectiveAllFilesLoaded: boolean;
-  effectiveMode: RewindMode;
-  viewPreview: SessionRewindPreview | null;
-  activeError: SessionRewindErrorState | null;
-  recoveryCheckoutRoot: string;
-  recoveryToken: string;
-}
-
 interface RewindSubmitInput {
   target: SessionRewindTarget;
   request: SessionRewindRequest;
@@ -122,99 +108,28 @@ export interface RewindDialogActionDeps {
   setLoadingRemainingFiles: (loading: boolean) => void;
 }
 
-function nonBlankString(value: string | undefined): string {
-  return typeof value === "string" && value.trim().length > 0 ? value : "";
-}
-
-export function resolveDialogSnapshot({
-  activeUnresolved,
-  target,
-  previewData,
-  previewIsError,
-  previewError,
-  selectedMode,
-  submitError,
-  pagination,
-}: {
-  activeUnresolved: UnresolvedRewindAttempt | null;
-  target: SessionRewindTarget;
-  previewData: SessionRewindPreviewResponse | undefined;
-  previewIsError: boolean;
-  previewError: unknown;
-  selectedMode: RewindMode | null;
-  submitError: SessionRewindErrorState | null;
-  pagination: FilePaginationState | null;
-}): DerivedDialogSnapshot {
-  const rawPreview = activeUnresolved?.preview ?? previewData ?? null;
-  const effectiveTarget = activeUnresolved?.target ?? target;
-  const currentVersionKey = rawPreview ? previewVersionKey(rawPreview) : null;
-  const matchingPagination =
-    activeUnresolved === null &&
-    currentVersionKey !== null &&
-    pagination !== null &&
-    pagination.versionKey === currentVersionKey
-      ? pagination
-      : null;
-  const effectiveExtraFiles = activeUnresolved
-    ? activeUnresolved.extraFiles
-    : (matchingPagination?.extraFiles ?? []);
-  const combinedFileCount = (rawPreview?.files_to_restore.length ?? 0) + effectiveExtraFiles.length;
-  const effectiveAllFilesLoaded =
-    activeUnresolved !== null ||
-    (rawPreview !== null &&
-      (!rawPreview.files_truncated ||
-        (matchingPagination?.allFilesLoaded === true &&
-          combinedFileCount >= rawPreview.total_files_to_restore)));
-  const filesEligibleForCurrentPreview = rawPreview ? canRestoreFilesForPreview(rawPreview) : false;
-  const resolvedFreshMode: RewindMode =
-    selectedMode === "files" && rawPreview !== null && !filesEligibleForCurrentPreview
-      ? "conversation"
-      : (selectedMode ?? (rawPreview ? defaultModeForPreview(rawPreview) : "conversation"));
-  const effectiveMode: RewindMode = activeUnresolved?.mode ?? resolvedFreshMode;
-  const viewPreview = rawPreview
-    ? toViewPreview(rawPreview, effectiveTarget, effectiveExtraFiles)
-    : null;
-  const activeError: SessionRewindErrorState | null =
-    activeUnresolved?.error ??
-    submitError ??
-    (previewIsError
-      ? mapRewindErrorToState(previewError, { attemptLocked: false, mode: effectiveMode })
-      : null);
-  // Only use the daemon's explicit, caller-authorized recovery target & token — never guess or
-  // trim paths, and never mix an error's recovery details with a stale preview's token (`CR-006`, `ARCH-2`).
-  const useErrorRecovery = activeError?.canRecoverCheckout === true && !activeError.attemptLocked;
-  const recoveryCheckoutRoot = useErrorRecovery
-    ? nonBlankString(activeError.recoveryCheckoutRoot)
-    : nonBlankString(rawPreview?.recovery_checkout_root);
-  const recoveryToken = useErrorRecovery
-    ? nonBlankString(activeError.recoveryToken)
-    : nonBlankString(rawPreview?.recovery_token);
-
-  return {
-    rawPreview,
-    effectiveTarget,
-    matchingPagination,
-    effectiveExtraFiles,
-    combinedFileCount,
-    effectiveAllFilesLoaded,
-    effectiveMode,
-    viewPreview,
-    activeError,
-    recoveryCheckoutRoot,
-    recoveryToken,
-  };
-}
-
-function showRecoveryAcknowledgedToast(result: RecoverCheckoutRewindResponse): void {
+function showRecoveryAcknowledgedToast(
+  result: RecoverCheckoutRewindResponse,
+  locale: Locale
+): void {
   const pendingCleanup = result.pending_cleanup_refs ?? 0;
   if (pendingCleanup > 0) {
-    const refWord = pendingCleanup === 1 ? "ref" : "refs";
+    const refWord =
+      pendingCleanup === 1
+        ? m.session_management_ref({}, { locale })
+        : m.session_management_refs({}, { locale });
     toast.success(
-      `Checkout recovery acknowledged (${pendingCleanup} safety ${refWord} pending cleanup)`
+      m.session_management_checkout_recovery_acknowledged_pending_cleanup_safety_ref_word(
+        {
+          pending_cleanup: pendingCleanup,
+          ref_word: refWord,
+        },
+        { locale }
+      )
     );
     return;
   }
-  toast.success("Checkout recovery acknowledged");
+  toast.success(m.session_management_checkout_recovery_acknowledged({}, { locale }));
 }
 
 async function loadPreviewFilePages({
@@ -257,7 +172,10 @@ async function loadPreviewFilePages({
         return {
           planChanged: true,
           error: new SessionApiError(
-            "Workspace files changed since the preview. Refresh the preview and confirm again.",
+            m.session_management_workspace_files_changed_since_the_preview_refresh_the(
+              {},
+              { locale: getLocale() }
+            ),
             409,
             sessionId,
             { code: "rewind_plan_changed" }
@@ -322,10 +240,14 @@ async function runLoadRemainingFiles(deps: RewindDialogActionDeps): Promise<void
       }
       deps.errorState.setOwnedError(
         opOwner,
-        mapRewindErrorToState(outcome.error, {
-          attemptLocked: false,
-          mode: deps.snap.effectiveMode,
-        })
+        mapRewindErrorToState(
+          outcome.error,
+          {
+            attemptLocked: false,
+            mode: deps.snap.effectiveMode,
+          },
+          getLocale()
+        )
       );
     }
   } finally {
@@ -353,16 +275,20 @@ async function runRewindSubmit(
     notifySessionRewindCommitted(deps.params.sessionId);
     deps.resetRuntime?.();
     deps.params.onOpenChange(false);
-    showRewindReceiptToast(result, attempt.preview);
+    showRewindReceiptToast(result, attempt.preview, getLocale());
     deps.params.onRewound?.(result);
   } catch (error) {
     const authoritative = isAuthoritativeRewindRefusal(error, {
       hasLockedAttempt: hadLockedAttempt,
     });
-    const mapped = mapRewindErrorToState(error, {
-      attemptLocked: !authoritative,
-      mode: attempt.mode,
-    });
+    const mapped = mapRewindErrorToState(
+      error,
+      {
+        attemptLocked: !authoritative,
+        mode: attempt.mode,
+      },
+      getLocale()
+    );
     if (authoritative) {
       deps.unresolved.setActive(null);
       deps.errorState.setOwnedError(opOwner, mapped);
@@ -391,14 +317,18 @@ async function runCheckoutRecovery(deps: RewindDialogActionDeps): Promise<void> 
   const opOwner = deps.errorState.claimOwner();
   try {
     const result = await deps.recoverCheckout({ checkoutRoot: root, recoveryToken: token });
-    showRecoveryAcknowledgedToast(result);
+    showRecoveryAcknowledgedToast(result, getLocale());
     deps.errorState.clearOwnedError(opOwner);
     deps.setPagination(null);
     void deps.refetchPreview();
   } catch (error) {
     deps.errorState.setOwnedError(
       opOwner,
-      mapRewindErrorToState(error, { attemptLocked: false, mode: deps.snap.effectiveMode })
+      mapRewindErrorToState(
+        error,
+        { attemptLocked: false, mode: deps.snap.effectiveMode },
+        getLocale()
+      )
     );
     if (
       error instanceof SessionApiError &&

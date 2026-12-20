@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   ChevronRight,
@@ -21,26 +24,27 @@ import {
   DropdownMenuTrigger,
   ListingRow,
   Pill,
-  StateGlyph,
   Switch,
 } from "@compozy/ui";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
   type ComputerFixture,
   type ComputerRouteFixture,
 } from "../mocks/remote-computers-fixtures";
 import { ComputerLoadMeter } from "./computer-load-meter";
+import { ComputerPermissionsPanel } from "./computer-permissions-panel";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { ComputerStatusChip } from "./computer-status-chip";
 
 type ExpandedDisclosure = "routes" | "permissions" | null;
 
-const ROUTE_KIND_LABEL: Record<ComputerRouteFixture["kind"], string> = {
+const ROUTE_KIND_LABEL = (locale: Locale): Record<ComputerRouteFixture["kind"], string> => ({
   direct: "LAN",
   ssh: "SSH",
-  cloud: "Hosted route",
-};
+  get cloud() {
+    return m.computers_hosted_route({}, { locale });
+  },
+});
 
 export interface ComputerRowProps {
   computer: ComputerFixture;
@@ -58,13 +62,13 @@ export interface ComputerRowProps {
   onUpgrade?: () => void;
 }
 
-function primaryRouteText(computer: ComputerFixture): string | null {
+function primaryRouteText(computer: ComputerFixture, locale: Locale = getLocale()): string | null {
   if (computer.routeInUse) return computer.routeInUse.label;
   if (computer.status === "connecting" && computer.routes[0]) {
     return computer.routes[0].label;
   }
   if (computer.status === "incompatible" && computer.sshTarget) {
-    return `via SSH ${computer.sshTarget}`;
+    return m.computers_via_ssh_ssh_target({ ssh_target: computer.sshTarget }, { locale });
   }
   if (computer.status === "disabled" && computer.routes[0]) {
     return computer.routes[0].label;
@@ -79,6 +83,8 @@ function ComputerRoutesPanel({
   computer: ComputerFixture;
   onRemoveRoute?: (computer: ComputerFixture, routeId: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className="border-t border-line-soft bg-sunken/70 px-4 py-3 @xl/computer:ps-16"
@@ -86,7 +92,7 @@ function ComputerRoutesPanel({
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="eyebrow text-subtle">
-          Routes in priority order — switches automatically
+          {m.computers_routes_in_priority_order_switches_automatically({}, { locale })}
         </span>
       </div>
       <ol className="flex flex-col divide-y divide-line-soft">
@@ -100,24 +106,24 @@ function ComputerRoutesPanel({
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="w-4 text-eyebrow text-faint tabular-nums">{idx + 1}.</span>
                 <span className="text-small-body font-medium text-fg">
-                  {ROUTE_KIND_LABEL[route.kind]}
+                  {ROUTE_KIND_LABEL(locale)[route.kind]}
                 </span>
                 <span className="min-w-0 wrap-anywhere font-mono text-mono-id text-muted-foreground">
                   {route.address}
                 </span>
                 {route.inUse ? (
                   <Pill size="xs" tone="success">
-                    In use
+                    {m.computers_in_use({}, { locale })}
                   </Pill>
                 ) : null}
                 {route.learned ? (
                   <Pill size="xs" tone="neutral">
-                    Learned
+                    {m.computers_learned({}, { locale })}
                   </Pill>
                 ) : null}
                 {route.identityMismatch ? (
                   <Pill size="xs" tone="warning">
-                    Different computer at this address
+                    {m.computers_different_computer_at_this_address({}, { locale })}
                   </Pill>
                 ) : null}
               </div>
@@ -128,42 +134,13 @@ function ComputerRoutesPanel({
                   type="button"
                   variant="ghost"
                 >
-                  Remove
+                  {m.computers_remove({}, { locale })}
                 </Button>
               ) : null}
             </li>
           );
         })}
       </ol>
-    </div>
-  );
-}
-
-function ComputerPermissionsPanel({ computer }: { computer: ComputerFixture }) {
-  const granted = new Set(computer.scopes);
-  return (
-    <div
-      className="border-t border-line-soft bg-sunken/70 px-4 py-3 @xl/computer:ps-16"
-      data-slot="computer-permissions-disclosure"
-    >
-      <div className="grid grid-cols-1 gap-x-6 gap-y-2 @lg/computer:grid-cols-2 @3xl/computer:grid-cols-3">
-        {DISPLAYED_REMOTE_SCOPES.map(item => {
-          const allowed = granted.has(item.scope);
-          return (
-            <div className="flex items-center gap-2 text-meta" key={item.scope}>
-              <StateGlyph size="sm" state={allowed ? "done" : "stopped"} />
-              <span className={allowed ? "text-fg" : "text-muted-foreground"}>{item.label}</span>
-              <span className="ms-auto shrink-0 text-eyebrow text-muted-foreground @lg/computer:ms-0">
-                {allowed ? "Allowed" : "Not granted"}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <p className="mt-2.5 wrap-anywhere text-eyebrow text-muted-foreground">
-        These permissions apply to this device on {computer.name}. Controls for missing permissions
-        stay hidden in remote sessions.
-      </p>
     </div>
   );
 }
@@ -175,6 +152,8 @@ function InlineStatusNotice({
   computer: ComputerFixture;
   onOpenDetails?: ComputerRowProps["onOpenDetails"];
 }) {
+  const locale = useLocale();
+
   if (computer.status === "offline" && computer.diagnosis) {
     return (
       <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-meta text-muted-foreground">
@@ -183,8 +162,11 @@ function InlineStatusNotice({
           <>
             <ListingRow.MetaDot />
             <span className="tabular-nums">
-              retrying in {computer.diagnosis.retryInSeconds}s
-              {computer.diagnosis.attempt ? ` (attempt ${computer.diagnosis.attempt})` : ""}
+              {m.computers_retrying_in_9({}, { locale })}
+              {computer.diagnosis.retryInSeconds}s
+              {computer.diagnosis.attempt
+                ? m.computers_attempt_attempt_9({ attempt: computer.diagnosis.attempt }, { locale })
+                : ""}
             </span>
           </>
         ) : null}
@@ -194,7 +176,7 @@ function InlineStatusNotice({
           onClick={() => onOpenDetails?.(computer, "status")}
           type="button"
         >
-          Details ›
+          {m.computers_details({}, { locale })}
         </button>
       </div>
     );
@@ -225,7 +207,10 @@ function InlineStatusNotice({
     return (
       <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-meta text-warning">
         <span>
-          {computer.name} runs CompozyOS {computer.version}. Update it to connect.
+          {m.computers_update_to_connect(
+            { computer: computer.name, version: computer.version },
+            { locale }
+          )}
         </span>
         <ListingRow.MetaDot />
         <button
@@ -233,7 +218,7 @@ function InlineStatusNotice({
           onClick={() => onOpenDetails?.(computer, "update")}
           type="button"
         >
-          Details ›
+          {m.computers_details({}, { locale })}
         </button>
       </div>
     );
@@ -337,9 +322,14 @@ function ComputerRowMetadata({
   openDisclosure: ExpandedDisclosure;
   toggleDisclosure: (next: Exclude<ExpandedDisclosure, null>) => void;
 }) {
-  const routeText = primaryRouteText(computer);
+  const locale = useLocale();
+
+  const routeText = primaryRouteText(computer, locale);
   const showLoad = computer.status === "connected" || computer.status === "needs_attention";
-  const routesLabel = computer.routes.length === 1 ? "1 route" : `${computer.routes.length} routes`;
+  const routesLabel =
+    computer.routes.length === 1
+      ? m.computers_1_route({}, { locale })
+      : m.computers_length_routes({ length: computer.routes.length }, { locale });
   return (
     <ListingRow.Meta className="mt-1">
       {routeText ? (
@@ -364,7 +354,7 @@ function ComputerRowMetadata({
       {routeText || showLoad || computer.routes.length > 0 ? <ListingRow.MetaDot /> : null}
       <ComputerDisclosureTrigger
         expanded={openDisclosure === "permissions"}
-        label="Permissions"
+        label={m.computers_permissions({}, { locale })}
         onToggle={() => toggleDisclosure("permissions")}
       />
     </ListingRow.Meta>
@@ -382,12 +372,14 @@ function ComputerRowActions({
   ComputerRowProps,
   "computer" | "onOpenDetails" | "onRemove" | "onRename" | "onToggleEnabled" | "onUpgrade"
 >) {
+  const locale = useLocale();
+
   return (
     <ListingRow.Trail className="gap-2.5">
       {computer.status === "needs_pro" ? (
         <Button onClick={onUpgrade} size="xs" type="button" variant="secondary">
           <Sparkles aria-hidden="true" />
-          Upgrade
+          {m.computers_upgrade({}, { locale })}
         </Button>
       ) : null}
       {computer.status === "incompatible" && computer.originKind === "ssh" ? (
@@ -398,11 +390,11 @@ function ComputerRowActions({
           variant="secondary"
         >
           <RefreshCw aria-hidden="true" />
-          Update
+          {m.computers_update({}, { locale })}
         </Button>
       ) : null}
       <Switch
-        aria-label={`Enable ${computer.name}`}
+        aria-label={m.computers_enable_name({ name: computer.name }, { locale })}
         checked={computer.enabled && computer.status !== "needs_pro"}
         disabled={computer.status === "needs_pro"}
         onCheckedChange={next => onToggleEnabled?.(computer, next)}
@@ -412,7 +404,7 @@ function ComputerRowActions({
         <DropdownMenuTrigger
           render={
             <Button
-              aria-label={`Actions for ${computer.name}`}
+              aria-label={m.computers_actions_for_name({ name: computer.name }, { locale })}
               size="icon-sm"
               type="button"
               variant="ghost"
@@ -424,26 +416,26 @@ function ComputerRowActions({
         <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuItem onClick={() => onOpenDetails?.(computer, "status")}>
             <SlidersHorizontal aria-hidden="true" />
-            Details
+            {m.computers_details_9({}, { locale })}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => onOpenDetails?.(computer, "providers")}>
             <Wrench aria-hidden="true" />
-            Providers
+            {m.computers_providers({}, { locale })}
           </DropdownMenuItem>
           {computer.status === "incompatible" ? (
             <DropdownMenuItem onClick={() => onOpenDetails?.(computer, "update")}>
               <RefreshCw aria-hidden="true" />
-              Update
+              {m.computers_update({}, { locale })}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem onClick={() => onRename?.(computer)}>
             <Pencil aria-hidden="true" />
-            Rename
+            {m.computers_rename({}, { locale })}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => onRemove?.(computer)} variant="destructive">
             <Trash2 aria-hidden="true" />
-            Remove
+            {m.computers_remove({}, { locale })}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

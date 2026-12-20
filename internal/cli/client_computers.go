@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -55,7 +54,7 @@ func computerClientFromDeps(deps commandDeps) (computerCommandClient, error) {
 	}
 	computers, ok := client.(computerCommandClient)
 	if !ok {
-		return nil, errors.New("daemon client does not support computer commands")
+		return nil, cliErrorf("daemon client does not support computer commands")
 	}
 	return computers, nil
 }

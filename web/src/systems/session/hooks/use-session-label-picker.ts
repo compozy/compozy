@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -49,6 +51,8 @@ export function useSessionLabelPicker({
   onClose,
   onApplied,
 }: UseSessionLabelPickerOptions) {
+  const locale = useLocale();
+
   const first = targets[0];
   const bulk = targets.length > 1;
   const resolvedComputer = normalizeComputerId(computerId);
@@ -144,17 +148,20 @@ export function useSessionLabelPicker({
         initialCatalog.data.revision !== freshRoot.data.catalog_revision
           ? await catalog.refetch()
           : initialCatalog;
-      const reconciled = reconcileRetrySnapshot({
-        expectedRootId: first.id,
-        root: freshRoot.data,
-        rootFailed: freshRoot.isError,
-        rootError: freshRoot.error,
-        catalog: freshCatalog.data,
-        catalogFailed: freshCatalog.isError,
-        catalogError: freshCatalog.error,
-        edits,
-        fallbackAttachedLabels: first.session_labels ?? [],
-      });
+      const reconciled = reconcileRetrySnapshot(
+        {
+          expectedRootId: first.id,
+          root: freshRoot.data,
+          rootFailed: freshRoot.isError,
+          rootError: freshRoot.error,
+          catalog: freshCatalog.data,
+          catalogFailed: freshCatalog.isError,
+          catalogError: freshCatalog.error,
+          edits,
+          fallbackAttachedLabels: first.session_labels ?? [],
+        },
+        locale
+      );
       if (!reconciled.ok) {
         setApplyFailure({
           message: reconciled.message,
@@ -206,7 +213,8 @@ export function useSessionLabelPicker({
         effectiveEdits,
         effectiveGroups,
         effectiveLabels,
-        beforeSet
+        beforeSet,
+        locale
       );
       if (msg) {
         setAnnouncement(msg);
@@ -219,7 +227,10 @@ export function useSessionLabelPicker({
         void singleRootQuery.refetch();
         void catalog.refetch();
       }
-      const message = err instanceof Error ? err.message : "Failed to update session labels.";
+      const message =
+        err instanceof Error
+          ? err.message
+          : m.session_actions_failed_to_update_session_labels_2({}, { locale });
       setApplyFailure({
         message,
         retryPatch: edits,
@@ -268,7 +279,16 @@ export function useSessionLabelPicker({
         : { succeededIds: [], failures: [] };
     const allFailures = [...preFailures, ...outcome.failures];
     if (allFailures.length === 0) {
-      const msg = `Updated labels on ${outcome.succeededIds.length} ${outcome.succeededIds.length === 1 ? "session" : "sessions"}.`;
+      const msg = m.session_actions_updated_labels_on_count_unit(
+        {
+          count: outcome.succeededIds.length,
+          unit:
+            outcome.succeededIds.length === 1
+              ? m.session_actions_session({}, { locale })
+              : m.session_actions_sessions({}, { locale }),
+        },
+        { locale }
+      );
       setAnnouncement(msg);
       onApplied?.(msg);
       setPendingChanges([]);
@@ -279,13 +299,18 @@ export function useSessionLabelPicker({
       setBulkFailures(allFailures);
       setBulkRetryChanges(changesToApply);
       setPendingChanges([]);
-      setAnnouncement(`${outcome.succeededIds.length} updated, ${allFailures.length} failed.`);
+      setAnnouncement(
+        m.session_actions_length_updated_length1_failed(
+          { length: outcome.succeededIds.length, length1: allFailures.length },
+          { locale }
+        )
+      );
     }
   };
 
   const handleQuickCreate = async () => {
     if (!draft || !first) return;
-    const validationError = validateLabelDraft(draft, catalog.labels);
+    const validationError = validateLabelDraft(draft, catalog.labels, locale);
     if (validationError) {
       setDraftError(validationError);
       return;
@@ -324,7 +349,13 @@ export function useSessionLabelPicker({
         void singleRootQuery.refetch();
       }
       setApplyFailure({
-        message: `${result.createdLabel.name} was created, but could not be applied to ${getSessionDisplayTitle(first)}.`,
+        message: m.session_actions_name_was_created_but_could_not_be_applied(
+          {
+            name: result.createdLabel.name,
+            detail1: getSessionDisplayTitle(first, undefined, locale),
+          },
+          { locale }
+        ),
         retryCatalogRevision: result.newCatalogRevision ?? undefined,
         retryPatch: [{ label: result.createdLabel, add: true }],
       });
@@ -336,25 +367,31 @@ export function useSessionLabelPicker({
         revision: result.applied.revision,
         baseUpdatedAt: singleRootQuery.dataUpdatedAt,
       });
-      const msg = `${result.createdLabel.name} created and added.`;
+      const msg = m.session_actions_name_created_and_added(
+        { name: result.createdLabel.name },
+        { locale }
+      );
       setAnnouncement(msg);
       onApplied?.(msg);
     }
   };
 
-  const { mixedOwners, visibleLabels, canQuickCreate, groupedSections } = derivePickerVisibility({
-    targets,
-    resolvedComputer,
-    resolvedProfile,
-    bulk,
-    query,
-    allLabels,
-    catalogLabels: catalog.labels,
-    catalogGroups: catalog.groups,
-    unsupported: catalog.unsupported,
-    forbidden: catalog.forbidden,
-    memberCount,
-  });
+  const { mixedOwners, visibleLabels, canQuickCreate, groupedSections } = derivePickerVisibility(
+    {
+      targets,
+      resolvedComputer,
+      resolvedProfile,
+      bulk,
+      query,
+      allLabels,
+      catalogLabels: catalog.labels,
+      catalogGroups: catalog.groups,
+      unsupported: catalog.unsupported,
+      forbidden: catalog.forbidden,
+      memberCount,
+    },
+    locale
+  );
 
   const beginQuickCreate = () => {
     setDraftError("");

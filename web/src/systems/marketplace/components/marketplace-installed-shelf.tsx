@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
@@ -21,13 +23,24 @@ interface MarketplaceInstalledShelfProps {
  * pending updates. The whole line is the one door to the Installed view; at zero it is absent.
  */
 function MarketplaceInstalledShelf({ items, updates, query }: MarketplaceInstalledShelfProps) {
+  const locale = useLocale();
+
   if (items.length === 0) return null;
   const visible = items.slice(0, SHELF_LOGO_LIMIT);
   const overflow = items.length - visible.length;
-  const updatesLabel = `${updates} ${updates === 1 ? "update" : "updates"} available`;
+  const updatesLabel =
+    updates === 1
+      ? m.marketplace_updates_update_available({ updates }, { locale })
+      : m.marketplace_updates_updates_available({ updates }, { locale });
   return (
     <Link
-      aria-label={`${items.length} installed${updates > 0 ? `, ${updatesLabel}` : ""}. Open Installed`}
+      aria-label={m.marketplace_count_installed_value_open_installed(
+        {
+          count: items.length.toLocaleString(locale),
+          value: updates > 0 ? `, ${updatesLabel}` : "",
+        },
+        { locale }
+      )}
       className="-mx-1 @container/shelf flex min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1.5 py-1 rounded-md px-1 text-fg transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none"
       data-testid="marketplace-installed-shelf"
       search={{ q: query || undefined }}
@@ -53,9 +66,11 @@ function MarketplaceInstalledShelf({ items, updates, query }: MarketplaceInstall
           className="font-mono text-mono-id font-semibold text-fg tabular-nums"
           data-testid="marketplace-installed-shelf-count"
         >
-          {items.length}
+          {items.length.toLocaleString(locale)}
         </span>
-        installed
+        {items.length === 1
+          ? m.marketplace_installed_one({}, { locale })
+          : m.marketplace_installed({}, { locale })}
         <ChevronRight aria-hidden="true" className="size-3.5 text-subtle rtl:rotate-180" />
       </span>
       {updates > 0 ? (

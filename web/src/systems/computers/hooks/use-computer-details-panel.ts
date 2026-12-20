@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/computers";
 import { useEffect, useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -26,6 +28,8 @@ export function useComputerDetailsPanel({
   onToggleScope,
   onOpenChange,
 }: UseComputerDetailsPanelInput) {
+  const locale = useLocale();
+
   const showUpdateTab = computer.status === "incompatible";
   const resolvedInitialTab: ComputerDetailsTabId =
     initialTab === "update" && !showUpdateTab ? "status" : initialTab;
@@ -90,7 +94,7 @@ export function useComputerDetailsPanel({
     if (!moved) return;
     current.splice(targetIndex, 0, moved);
     setRoutesState({ computerId: computer.id, source: computer.routes, routes: current });
-    toast.message("Updated route priority order.");
+    toast.message(m.computers_updated_route_priority_order({}, { locale }));
   };
 
   const handleRemoveRoute = (routeId: string) => {
@@ -100,7 +104,7 @@ export function useComputerDetailsPanel({
     }
     const next = routes.filter(item => item.id !== routeId);
     setRoutesState({ computerId: computer.id, source: computer.routes, routes: next });
-    toast.message(`Removed learned route from ${computer.name}.`);
+    toast.message(m.computers_removed_learned_route_from_name({ name: computer.name }, { locale }));
   };
 
   const handleToggleScope = (scope: RemoteScope, next: boolean) => {

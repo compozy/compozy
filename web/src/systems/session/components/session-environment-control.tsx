@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { Ref } from "react";
 import {
@@ -40,6 +42,8 @@ export function SessionEnvironmentControl({
   sessionTitle,
   ref,
 }: SessionEnvironmentControlProps & { ref?: Ref<SessionEnvironmentControlHandle> }) {
+  const locale = useLocale();
+
   const scopedComputerId = useCurrentComputerId(computerId);
   const control = useSessionEnvironmentControl({
     ref,
@@ -60,14 +64,16 @@ export function SessionEnvironmentControl({
               disabled={!binding.bindingAvailable || control.bindingPending}
               onClick={control.openBinding}
             >
-              {binding.bound ? "Change worktree…" : "Use worktree…"}
+              {binding.bound
+                ? m.session_dialogs_change_worktree({}, { locale })
+                : m.session_dialogs_use_worktree({}, { locale })}
             </DropdownMenuItem>
             {binding.bound ? (
               <DropdownMenuItem
                 disabled={!binding.bindingAvailable || control.bindingPending}
                 onClick={control.selectWorkspaceRoot}
               >
-                Use workspace root
+                {m.session_dialogs_use_workspace_root({}, { locale })}
               </DropdownMenuItem>
             ) : null}
             {binding.bindingUnavailableReason ? (
@@ -81,7 +87,7 @@ export function SessionEnvironmentControl({
               onClick={control.open}
               title={binding.forkUnavailableReason}
             >
-              Fork into a worktree…
+              {m.session_dialogs_fork_into_a_worktree({}, { locale })}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -89,7 +95,7 @@ export function SessionEnvironmentControl({
               onClick={() => requestSessionLinkDialog(sessionId, scopedComputerId)}
             >
               <Icon as={Link2} size="sm" />
-              Link a pull request or branch…
+              {m.session_dialogs_link_a_pull_request_or_branch({}, { locale })}
             </DropdownMenuItem>
           </>
         }

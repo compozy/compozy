@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -39,9 +42,9 @@ export interface RuntimeModelCatalog {
   providerIssues: Record<string, string>;
 }
 
-function describeCatalogError(error: unknown): string {
+function describeCatalogError(error: unknown, locale: Locale = getLocale()): string {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "Failed to load provider models.";
+  return m.web_core_failed_to_load_provider_models({}, { locale });
 }
 
 /**
@@ -63,6 +66,8 @@ export function useRuntimeModelCatalog(
     computerId?: ComputerId;
   } = {}
 ): RuntimeModelCatalog {
+  const locale = useLocale();
+
   const { enabled = true, includeStale = true, computerId, profile, workspaceId } = options;
   const scope = profile || workspaceId ? { profile, workspaceId } : undefined;
   const query = useQuery(
@@ -76,8 +81,8 @@ export function useRuntimeModelCatalog(
   // projections on unrelated shell renders and wakes their consumers.
   const payloads = query.data?.models;
   const projection = useMemo(
-    () => projectRuntimeModels(providers, payloads),
-    [providers, payloads]
+    () => projectRuntimeModels(providers, payloads, locale),
+    [providers, payloads, locale]
   );
   const missingAllowedProvider = query.isSuccess && projection.missingAllowedProvider;
   const initialRefresh = useInitialModelCatalogRefresh({
@@ -106,8 +111,8 @@ export function useRuntimeModelCatalog(
       ? failureSources
       : (sourceStatus.data?.sources ?? refreshMutation.data?.sources ?? failureSources);
   const { displayedSources, providerIssues } = useMemo(
-    () => projectProviderIssues(projection.allowed, projection.payloadsByProvider, sources),
-    [projection, sources]
+    () => projectProviderIssues(projection.allowed, projection.payloadsByProvider, sources, locale),
+    [projection, sources, locale]
   );
 
   return {
@@ -115,18 +120,19 @@ export function useRuntimeModelCatalog(
     payloadsByProvider: projection.payloadsByProvider,
     loading: query.isLoading,
     loaded: query.isSuccess,
-    error: query.error ? describeCatalogError(query.error) : null,
+    error: query.error ? describeCatalogError(query.error, locale) : null,
     stale: projection.stale,
     refresh,
     refreshing: refreshMutation.isPending || initialRefresh.isFetching,
     providerIssues,
-    refreshError: modelRefreshErrorMessage(refreshFailure, displayedSources),
+    refreshError: modelRefreshErrorMessage(refreshFailure, displayedSources, locale),
   };
 }
 
 function projectRuntimeModels(
   providers: readonly RuntimeCatalogProvider[],
-  payloads: readonly ProviderModelPayload[] | undefined
+  payloads: readonly ProviderModelPayload[] | undefined,
+  locale: Locale = getLocale()
 ) {
   // Ordered allow-list: preserves the surface's provider order and carries each
   // provider's auth state so rows for a signed-out provider render disabled.
@@ -148,7 +154,7 @@ function projectRuntimeModels(
   for (const [providerId, needsAuth] of allowed) {
     const bucket = payloadsByProvider[providerId];
     if (!bucket) continue;
-    models.push(...toRuntimeModelOptions(bucket, { providerNeedsAuth: needsAuth }));
+    models.push(...toRuntimeModelOptions(bucket, { providerNeedsAuth: needsAuth }, locale));
   }
 
   const stale = Object.values(payloadsByProvider).some(bucket => bucket.some(model => model.stale));
@@ -161,12 +167,13 @@ function projectRuntimeModels(
 function projectProviderIssues(
   allowed: ReadonlyMap<string, boolean>,
   payloadsByProvider: Readonly<Record<string, ProviderModelPayload[]>>,
-  sources: readonly ProviderModelSourceStatus[]
+  sources: readonly ProviderModelSourceStatus[],
+  locale: Locale = getLocale()
 ) {
   const providerIssues: Record<string, string> = {};
   const displayedSources = sources.filter(source => allowed.has(source.provider_id));
   for (const source of displayedSources) {
-    const message = modelSourceFailureMessage(source);
+    const message = modelSourceFailureMessage(source, locale);
     if (
       message &&
       (!providerIssues[source.provider_id] || source.failure_reason === "auth_required")

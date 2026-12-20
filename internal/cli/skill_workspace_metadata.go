@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"maps"
@@ -19,19 +18,19 @@ func normalizeSkillName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	switch {
 	case trimmed == "":
-		return "", errors.New("skill name is required")
+		return "", cliErrorf("skill name is required")
 	case trimmed == ".", trimmed == "..":
-		return "", errors.New("skill name must not be a relative path segment")
+		return "", cliErrorf("skill name must not be a relative path segment")
 	case filepath.IsAbs(trimmed):
-		return "", errors.New("skill name must be relative")
+		return "", cliErrorf("skill name must be relative")
 	case strings.Contains(trimmed, "/"), strings.Contains(trimmed, `\`):
-		return "", errors.New("skill name must not include path separators")
+		return "", cliErrorf("skill name must not include path separators")
 	case strings.HasPrefix(trimmed, "."):
-		return "", errors.New("skill name must not be hidden")
+		return "", cliErrorf("skill name must not be hidden")
 	case trimmed == nodeModulesDirectoryName:
-		return "", fmt.Errorf("skill name must not use reserved directory %s", nodeModulesDirectoryName)
+		return "", cliErrorf("skill name must not use reserved directory %s", nodeModulesDirectoryName)
 	case !validSkillNamePattern.MatchString(trimmed):
-		return "", errors.New("skill name must contain only letters, numbers, dots, underscores, and hyphens")
+		return "", cliErrorf("skill name must contain only letters, numbers, dots, underscores, and hyphens")
 	default:
 		return trimmed, nil
 	}
@@ -41,21 +40,21 @@ func normalizeSkillGroup(group string) (string, error) {
 	trimmed := strings.TrimSpace(group)
 	switch {
 	case trimmed == "":
-		return "", errors.New("skill group is required")
+		return "", cliErrorf("skill group is required")
 	case filepath.IsAbs(trimmed):
-		return "", errors.New("skill group must be relative")
+		return "", cliErrorf("skill group must be relative")
 	case strings.Contains(trimmed, `\`):
-		return "", errors.New("skill group must use forward slash separators")
+		return "", cliErrorf("skill group must use forward slash separators")
 	}
 
 	segments := strings.Split(trimmed, "/")
 	for index, segment := range segments {
 		if segment == "" {
-			return "", errors.New("skill group must not contain empty segments")
+			return "", cliErrorf("skill group must not contain empty segments")
 		}
 		normalized, err := normalizeSkillName(segment)
 		if err != nil {
-			return "", fmt.Errorf("skill group segment %q: %w", segment, err)
+			return "", wrapCLIError("skill group segment %q", err, segment)
 		}
 		segments[index] = normalized
 	}

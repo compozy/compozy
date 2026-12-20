@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -58,23 +61,24 @@ const groupsByMessages = new WeakMap<object, ReadonlyMap<string, SessionInboundG
 
 // A message the transcript renders no row for: status-only assistant shells and
 // synthetic wakes with no visible status. Cached per message object.
-function isSilentMessage(message: ThreadMessageLike): boolean {
+function isSilentMessage(message: ThreadMessageLike, locale: Locale): boolean {
   const cached = silentByMessage.get(message);
   if (cached !== undefined) return cached;
   const silent =
     message.role !== "user" &&
-    sessionMessageWake(message.metadata) === null &&
-    (message.role !== "assistant" || deriveSessionRows(toTimelineParts(message)).length === 0);
+    sessionMessageWake(message.metadata, locale) === null &&
+    (message.role !== "assistant" ||
+      deriveSessionRows(toTimelineParts(message), {}, locale).length === 0);
   silentByMessage.set(message, silent);
   return silent;
 }
 
 const EMPTY_INBOUND_GROUPS: ReadonlyMap<string, SessionInboundGroupMember> = new Map();
 
-function inboundGroupMembers(messages: readonly ThreadMessageLike[]) {
+function inboundGroupMembers(messages: readonly ThreadMessageLike[], locale: Locale) {
   const cached = groupsByMessages.get(messages);
   if (cached) return cached;
-  const raw = sessionInboundGroups(messages, isSilentMessage);
+  const raw = sessionInboundGroups(messages, message => isSilentMessage(message, locale));
   const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : raw;
   groupsByMessages.set(messages, members);
   return members;
@@ -92,11 +96,12 @@ export function SessionInboundGroupsProvider({
   onJump?: (threadMessageId: string) => void;
   children: ReactNode;
 }) {
+  const locale = useLocale();
   const [store] = useState(() => inboundGroupLogic.createStore(undefined));
   // Read the same snapshot as MessageById. The readonly thread publishes new
   // props in an effect. Grouping the incoming props earlier hides the previous
   // card for a commit before its replacement is available.
-  const members = useAuiState(state => inboundGroupMembers(state.thread.messages));
+  const members = useAuiState(state => inboundGroupMembers(state.thread.messages, locale));
   const jump: SessionMessageJump | null = onJump
     ? threadMessageId => {
         const member = members.get(threadMessageId);
@@ -122,6 +127,8 @@ function InboundGroupToggle({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   const context = useSessionRuntimeRenderContext();
   const sender = useSessionLabel({
     sessionId: group.sender.sessionId,
@@ -130,8 +137,13 @@ function InboundGroupToggle({
     agentName: group.sender.agentName,
     titleAtSend: group.sender.titleAtSend,
   });
-  const count = `${group.memberIds.length} messages`;
-  const label = sender.pending ? count : `${sender.title ?? "A deleted session"} · ${count}`;
+  const count = (group.memberIds.length === 1 ? m.web_chat_message_one : m.web_chat_message_many)(
+    { count: group.memberIds.length.toLocaleString(locale) },
+    { locale }
+  );
+  const label = sender.pending
+    ? count
+    : `${sender.title ?? m.web_chat_a_deleted_session({}, { locale })} · ${count}`;
   return (
     <div className="flex min-w-0 pt-1">
       <TranscriptDisclosure
@@ -140,7 +152,11 @@ function InboundGroupToggle({
         expanded={expanded}
         onToggle={onToggle}
         label={label}
-        aria-label={expanded ? `${label}, showing all` : `${label}, showing the latest`}
+        aria-label={
+          expanded
+            ? m.web_chat_label_showing_all({ label }, { locale })
+            : m.web_chat_label_showing_the_latest({ label }, { locale })
+        }
         data-testid="session-inbound-group-toggle"
         data-count={group.memberIds.length}
         className="max-w-full"

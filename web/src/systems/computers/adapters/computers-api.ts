@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
 import {
   apiClient,
   apiClientFor,
@@ -7,12 +9,10 @@ import {
   requireResponseData,
   type ComputerId,
 } from "@/lib/api-client";
-import { createStreamEventSource } from "@/lib/ticketed-event-source";
 
 import type {
   AddComputerRequest,
   AvailableComputersResponse,
-  ComputerChangePayload,
   ComputerListResponse,
   ComputerPayload,
   ComputerPlacementRequest,
@@ -67,9 +67,17 @@ function throwComputersError(fallback: string, response: Response, error: unknow
 export async function fetchComputers(signal?: AbortSignal): Promise<ComputerListResponse> {
   const { data, error, response } = await apiClient.GET("/api/computers", { signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to fetch computers", response, error);
+    throwComputersError(
+      m.computers_failed_to_fetch_computers({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to fetch computers");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_fetch_computers({}, { locale: getLocale() })
+  );
 }
 
 export async function fetchComputer(id: string, signal?: AbortSignal): Promise<ComputerPayload> {
@@ -78,9 +86,17 @@ export async function fetchComputer(id: string, signal?: AbortSignal): Promise<C
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to fetch computer "${id}"`, response, error);
+    throwComputersError(
+      m.computers_failed_to_fetch_computer_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, `Failed to fetch computer "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_fetch_computer_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function patchComputer(
@@ -94,9 +110,17 @@ export async function patchComputer(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to update computer "${id}"`, response, error);
+    throwComputersError(
+      m.computers_failed_to_update_computer_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, `Failed to update computer "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_update_computer_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function patchLocalComputer(
@@ -108,9 +132,17 @@ export async function patchLocalComputer(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to update local computer settings", response, error);
+    throwComputersError(
+      m.computers_failed_to_update_local_computer_settings({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to update local computer settings");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_update_local_computer_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function previewComputerPlacement(
@@ -122,9 +154,17 @@ export async function previewComputerPlacement(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to preview Auto placement", response, error);
+    throwComputersError(
+      m.computers_failed_to_preview_auto_placement({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to preview Auto placement");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_preview_auto_placement({}, { locale: getLocale() })
+  );
 }
 
 export async function fetchHostResources(
@@ -135,9 +175,17 @@ export async function fetchHostResources(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to read host resources", response, error);
+    throwComputersError(
+      m.computers_failed_to_read_host_resources({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to read host resources");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_read_host_resources({}, { locale: getLocale() })
+  );
 }
 
 export async function fetchAvailableComputers(
@@ -145,9 +193,17 @@ export async function fetchAvailableComputers(
 ): Promise<AvailableComputersResponse> {
   const { data, error, response } = await apiClient.GET("/api/computers/available", { signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to fetch available computers", response, error);
+    throwComputersError(
+      m.computers_failed_to_fetch_available_computers({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to fetch available computers");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_fetch_available_computers({}, { locale: getLocale() })
+  );
 }
 
 export async function addAccountComputer(
@@ -162,11 +218,25 @@ export async function addAccountComputer(
   };
   const { data, error, response } = await apiClient.POST("/api/computers", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to add computer", response, error);
+    throwComputersError(
+      m.computers_failed_to_add_computer({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  const resolved = requireResponseData(data, response, "Failed to add computer");
+  const resolved = requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_add_computer({}, { locale: getLocale() })
+  );
   if (!("id" in resolved)) {
-    throw new ComputersApiError("Unexpected setup response when adding account computer", 500);
+    throw new ComputersApiError(
+      m.computers_unexpected_setup_response_when_adding_account_computer(
+        {},
+        { locale: getLocale() }
+      ),
+      500
+    );
   }
   return resolved;
 }
@@ -193,11 +263,22 @@ export async function startSSHComputerSetup(
   };
   const { data, error, response } = await apiClient.POST("/api/computers", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to start SSH setup", response, error);
+    throwComputersError(
+      m.computers_failed_to_start_ssh_setup({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  const resolved = requireResponseData(data, response, "Failed to start SSH setup");
+  const resolved = requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_start_ssh_setup({}, { locale: getLocale() })
+  );
   if (!("setup_id" in resolved)) {
-    throw new ComputersApiError("Unexpected computer response when starting SSH setup", 500);
+    throw new ComputersApiError(
+      m.computers_unexpected_computer_response_when_starting_ssh_setup({}, { locale: getLocale() }),
+      500
+    );
   }
   return resolved;
 }
@@ -218,9 +299,17 @@ export async function removeComputer(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to remove computer "${id}"`, response, error);
+    throwComputersError(
+      m.computers_failed_to_remove_computer_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, `Failed to remove computer "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_remove_computer_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function removeComputerRoute(
@@ -233,7 +322,11 @@ export async function removeComputerRoute(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to remove route "${routeId}"`, response, error);
+    throwComputersError(
+      m.computers_failed_to_remove_route_route_id({ route_id: routeId }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -242,9 +335,17 @@ export async function fetchComputerSSHHosts(
 ): Promise<ComputerSSHHostsResponse> {
   const { data, error, response } = await apiClient.GET("/api/computers/ssh-hosts", { signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to discover SSH hosts", response, error);
+    throwComputersError(
+      m.computers_failed_to_discover_ssh_hosts({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to discover SSH hosts");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_discover_ssh_hosts({}, { locale: getLocale() })
+  );
 }
 
 export async function fetchComputerSetupStatus(
@@ -260,9 +361,17 @@ export async function fetchComputerSetupStatus(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to read SSH setup status", response, error);
+    throwComputersError(
+      m.computers_failed_to_read_ssh_setup_status({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to read SSH setup status");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_read_ssh_setup_status({}, { locale: getLocale() })
+  );
 }
 
 export async function answerComputerSetup(
@@ -276,7 +385,11 @@ export async function answerComputerSetup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to answer SSH setup prompt", response, error);
+    throwComputersError(
+      m.computers_failed_to_answer_ssh_setup_prompt({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -289,9 +402,17 @@ export async function cancelComputerSetup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to cancel SSH setup", response, error);
+    throwComputersError(
+      m.computers_failed_to_cancel_ssh_setup({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to cancel SSH setup");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_cancel_ssh_setup({}, { locale: getLocale() })
+  );
 }
 
 export async function startComputerUpdate(
@@ -303,93 +424,21 @@ export async function startComputerUpdate(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to update computer "${id}"`, response, error);
+    throwComputersError(
+      m.computers_failed_to_update_computer_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, `Failed to update computer "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_update_computer_id({ id }, { locale: getLocale() })
+  );
 }
 
-export interface ComputersStreamHandlers {
-  onComputerChanged?: (change: ComputerChangePayload) => void;
-  onComputerSetup?: (change: ComputerChangePayload) => void;
-  onReset?: () => void;
-  onError?: () => void;
-}
-
-function unwrapComputerEventData(raw: string): ComputerChangePayload {
-  try {
-    const parsed = JSON.parse(raw) as ComputerChangePayload | { data?: ComputerChangePayload };
-    if (parsed && typeof parsed === "object" && "data" in parsed && parsed.data) {
-      return parsed.data;
-    }
-    return parsed as ComputerChangePayload;
-  } catch {
-    return {};
-  }
-}
-
-export function openComputersStream(
-  handlers: ComputersStreamHandlers,
-  options: { url?: string } = {}
-): () => void {
-  if (typeof EventSource === "undefined") {
-    return () => undefined;
-  }
-  const source = new EventSource(options.url ?? "/api/computers/stream");
-  const onChanged = (event: MessageEvent<string>) => {
-    handlers.onComputerChanged?.(unwrapComputerEventData(event.data));
-  };
-  const onSetup = (event: MessageEvent<string>) => {
-    handlers.onComputerSetup?.(unwrapComputerEventData(event.data));
-  };
-  const onReset = () => {
-    handlers.onReset?.();
-  };
-  const onError = () => {
-    handlers.onError?.();
-  };
-  source.addEventListener("computer.changed", onChanged);
-  source.addEventListener("computer.setup", onSetup);
-  source.addEventListener("stream_reset", onReset);
-  source.addEventListener("error", onError);
-  return () => {
-    source.removeEventListener("computer.changed", onChanged);
-    source.removeEventListener("computer.setup", onSetup);
-    source.removeEventListener("stream_reset", onReset);
-    source.removeEventListener("error", onError);
-    source.close();
-  };
-}
-
-/** Only registry reads may resume after a terminal closure. Setup prompts must stay on their own stream. */
-export function openComputerRegistryStream(
-  handlers: Pick<ComputersStreamHandlers, "onComputerChanged" | "onReset">
-): () => void {
-  if (typeof EventSource === "undefined") return () => undefined;
-  const source = createStreamEventSource("/api/computers/stream", {
-    resumeWithLastEventId: true,
-    retryClosedEventSource: true,
-  });
-  let hasCursor = false;
-  let interrupted = false;
-  source.onopen = () => {
-    // Without Last-Event-ID the server sends neither replay nor a reset after a gap.
-    if (interrupted && !hasCursor) handlers.onReset?.();
-    interrupted = false;
-  };
-  source.onerror = () => {
-    interrupted = true;
-  };
-  const onFrame = (event: Event) => {
-    if (!(event instanceof MessageEvent)) return;
-    hasCursor = Boolean(event.lastEventId);
-    if (event.type === "stream_reset") handlers.onReset?.();
-    if (event.type === "computer.changed" && typeof event.data === "string") {
-      handlers.onComputerChanged?.(unwrapComputerEventData(event.data));
-    }
-  };
-  source.addEventListener("computer.changed", onFrame);
-  // Setup frames advance the shared cursor without initiating any setup action.
-  source.addEventListener("computer.setup", onFrame);
-  source.addEventListener("stream_reset", onFrame);
-  return () => source.close();
-}
+export {
+  openComputersStream,
+  openComputerRegistryStream,
+  type ComputersStreamHandlers,
+} from "./computers-stream";

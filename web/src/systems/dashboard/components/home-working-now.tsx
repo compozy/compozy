@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle, ChevronRight, Repeat2 } from "@compozy/ui/icons";
 
@@ -42,6 +45,8 @@ export interface HomeWorkingNowProps {
 }
 
 function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds: number }) {
+  const locale = useLocale();
+
   // An unnamed session falls back to its agent, which reads by label, never by slug.
   const { label } = useAgentIdentityView(card.agentName, card.agentScope);
   const title = card.title === card.agentName ? label : card.title;
@@ -77,7 +82,7 @@ function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeco
         </p>
       </div>
       <span className="text-meta tabular-nums text-muted-foreground">
-        {formatHomeDurationSeconds(ticked, "clock")}
+        {formatHomeDurationSeconds(ticked, "clock", locale)}
       </span>
     </div>
   );
@@ -98,6 +103,8 @@ function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeco
 }
 
 function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds: number }) {
+  const locale = useLocale();
+
   const ticked =
     card.elapsedBaseSeconds + Math.max(0, nowSeconds - Math.floor(card.baseAtMs / 1000));
   const stepsTotal = card.stepsTotal ?? 0;
@@ -139,7 +146,7 @@ function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds
           </span>
         ) : null}
         <span className="text-meta tabular-nums text-muted-foreground">
-          {formatHomeDurationSeconds(ticked, "clock")}
+          {formatHomeDurationSeconds(ticked, "clock", locale)}
         </span>
       </span>
     </div>
@@ -176,6 +183,8 @@ function HomeWorkingColumn({
   viewAllTo: "/sessions" | "/loop-runs";
   nowSeconds: number;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {showHead ? (
@@ -189,7 +198,8 @@ function HomeWorkingColumn({
         foot={
           total > items.length ? (
             <Button nativeButton={false} render={<Link to={viewAllTo} />} size="sm" variant="link">
-              View all {total}
+              {m.dashboard_view_all({}, { locale })}
+              {total}
               <ChevronRight aria-hidden="true" />
             </Button>
           ) : undefined
@@ -210,14 +220,18 @@ function HomeWorkingColumn({
 }
 
 function HomeWorkingNowEmpty({ onStartSession }: { onStartSession: () => void }) {
+  const locale = useLocale();
+
   return (
     <Surface
       className="flex flex-wrap items-center justify-between gap-3"
       data-slot="home-working-now-empty"
     >
-      <p className="text-small-body text-subtle">No agents working right now.</p>
+      <p className="text-small-body text-subtle">
+        {m.dashboard_no_agents_working_right_now({}, { locale })}
+      </p>
       <Button onClick={onStartSession} size="sm" variant="neutral">
-        Start a session
+        {m.dashboard_start_a_session({}, { locale })}
       </Button>
     </Surface>
   );
@@ -226,18 +240,23 @@ function HomeWorkingNowEmpty({ onStartSession }: { onStartSession: () => void })
 // A source failed while another returned cards: the list is shown but flagged
 // incomplete so a dropped session or Loop is never passed off as "all of it".
 function HomeWorkingNowPartialNote() {
+  const locale = useLocale();
+
   return (
     <div
       className="flex items-center gap-2 px-1 text-small-body text-warning"
       data-slot="home-working-now-partial"
     >
       <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
-      <span>Some live work could not be loaded — this list may be incomplete.</span>
+      <span>{m.dashboard_some_live_work_could_not_be_loaded_this({}, { locale })}</span>
     </div>
   );
 }
 
-function resolveWorkingNowGroups(props: HomeWorkingNowProps): {
+function resolveWorkingNowGroups(
+  props: HomeWorkingNowProps,
+  locale: Locale = getLocale()
+): {
   sessions: HomeRunCardModel[];
   loops: HomeRunCardModel[];
   sessionTotal: number;
@@ -259,7 +278,9 @@ function resolveWorkingNowGroups(props: HomeWorkingNowProps): {
     loopTotal,
     both,
     headerLinkTo: loopsOnly ? "/loop-runs" : "/sessions",
-    headerLinkLabel: loopsOnly ? "Open Loop runs" : "Open sessions",
+    headerLinkLabel: loopsOnly
+      ? m.dashboard_open_loop_runs({}, { locale })
+      : m.dashboard_open_sessions({}, { locale }),
   };
 }
 
@@ -286,13 +307,15 @@ function HomeWorkingNowBody({
   nowSeconds: number;
   onStartSession: () => void;
 }) {
+  const locale = useLocale();
+
   if (status === "error") {
     return (
       <Empty
         data-slot="home-working-now-error"
-        description={errorMessage ?? "Try again in a moment."}
+        description={errorMessage ?? m.dashboard_try_again_in_a_moment({}, { locale })}
         icon={AlertTriangle}
-        title="Couldn't load live work"
+        title={m.dashboard_couldnt_load_live_work({}, { locale })}
       />
     );
   }
@@ -306,7 +329,7 @@ function HomeWorkingNowBody({
         {sessions.length > 0 ? (
           <HomeWorkingColumn
             items={sessions}
-            label="Sessions"
+            label={m.dashboard_sessions({}, { locale })}
             nowSeconds={nowSeconds}
             showHead={both}
             total={sessionTotal}
@@ -334,15 +357,17 @@ function HomeWorkingNowBody({
  * side by side when both are active, and take full width when only one runs.
  */
 export function HomeWorkingNow(props: HomeWorkingNowProps) {
+  const locale = useLocale();
+
   const { cards, total, status, errorMessage, liveEnabled = true } = props;
   const nowSeconds = useElapsedNowSeconds(liveEnabled);
   const sessionCreate = useSessionCreateActions();
-  const groups = resolveWorkingNowGroups(props);
+  const groups = resolveWorkingNowGroups(props, locale);
 
   // Its own read is still out: the zone in its loading shape, not a count of zero.
   if (status === "loading" && cards.length === 0) {
     return (
-      <SkeletonRegion label="Loading live work">
+      <SkeletonRegion label={m.dashboard_loading_live_work({}, { locale })}>
         <HomeWorkingNowSkeleton />
       </SkeletonRegion>
     );
@@ -353,7 +378,7 @@ export function HomeWorkingNow(props: HomeWorkingNowProps) {
       bodyClassName="flex flex-1 flex-col gap-2.5"
       className="flex min-h-full flex-col"
       count={total}
-      label="Working now"
+      label={m.dashboard_working_now({}, { locale })}
       right={
         <Button
           nativeButton={false}

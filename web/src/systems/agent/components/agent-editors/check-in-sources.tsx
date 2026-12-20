@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** S1: the file's sources, each with its row menu, the approvals they wait for, and "+ Add source". */
 import { Plus } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -35,11 +37,13 @@ interface RowControlsProps {
 }
 
 function RowControls({ model, source, title, status, editable, onEdit }: RowControlsProps) {
+  const locale = useLocale();
+
   const { sources: actions } = model;
   const enable =
     status === "unavailable" && source.kind ? (
       <Button onClick={actions.openExtensions} size="sm" type="button" variant="link">
-        Turn it on
+        {m.agent_editors_turn_it_on({}, { locale })}
       </Button>
     ) : null;
   return (
@@ -48,15 +52,17 @@ function RowControls({ model, source, title, status, editable, onEdit }: RowCont
       {editable ? (
         <DropdownMenu>
           <DropdownMenuTrigger
-            aria-label={`More for ${title}`}
+            aria-label={m.agent_editors_more_for_title({ title }, { locale })}
             render={<Button size="icon-sm" type="button" variant="quiet" />}
           >
             <TopbarOverflowIcon aria-hidden="true" className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onEdit}>Edit</DropdownMenuItem>
+            <DropdownMenuItem onClick={onEdit}>
+              {m.agent_editors_edit({}, { locale })}
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={() => actions.remove(source.id)} variant="destructive">
-              Remove
+              {m.agent_editors_remove({}, { locale })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -75,6 +81,8 @@ export function CheckInSources({
   disabled: boolean;
   agentLabel: string;
 }) {
+  const locale = useLocale();
+
   const { settings, instance, catalog, readOnly } = model;
   // `null` closed, `""` adding, otherwise the id of the source being edited.
   const [editing, setEditing] = useState<string | null>(null);
@@ -87,9 +95,16 @@ export function CheckInSources({
   const waiting = readOnly ? 0 : checkInScriptsAwaitingApproval(settings.sources, catalog).length;
   return (
     <SettingRow
-      title="Sources"
+      title={m.agent_editors_sources({}, { locale })}
       value={
-        waiting > 0 ? `${waiting} ${waiting === 1 ? "needs" : "need"} your approval` : undefined
+        waiting > 0
+          ? (waiting === 1
+              ? m.agent_editors_waiting_approval_one
+              : m.agent_editors_waiting_approval_many)(
+              { count: waiting.toLocaleString(locale) },
+              { locale }
+            )
+          : undefined
       }
     >
       <CheckInScriptApprovals agentLabel={agentLabel} model={model} />
@@ -114,7 +129,14 @@ export function CheckInSources({
                 key={source.id}
                 params={checkInSourceParams(source)}
                 script={Boolean(source.script)}
-                status={checkInSourceStatus(source, state, now, script, catalog?.scripts_enabled)}
+                status={checkInSourceStatus(
+                  source,
+                  state,
+                  now,
+                  script,
+                  catalog?.scripts_enabled,
+                  locale
+                )}
                 title={title}
               />
             );
@@ -125,7 +147,7 @@ export function CheckInSources({
         <div className="pt-2">
           <Button onClick={() => setEditing("")} size="sm" type="button" variant="quiet">
             <Plus aria-hidden="true" data-icon="inline-start" />
-            Add source
+            {m.agent_editors_add_source({}, { locale })}
           </Button>
         </div>
       ) : null}

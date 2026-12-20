@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { ClockAlert, Puzzle, SearchX, Store } from "@compozy/ui/icons";
 
 import { Button, Empty, Skeleton, SkeletonRegion, Spinner, Time } from "@compozy/ui";
@@ -38,6 +40,8 @@ function MarketplaceResults({
   page,
   query,
 }: MarketplaceResultsProps) {
+  const locale = useLocale();
+
   const shelf = page.isInstalledLoading ? (
     <MarketplaceInstalledShelfSkeleton />
   ) : (
@@ -82,13 +86,13 @@ function MarketplaceResults({
           <Empty
             action={
               <Button onClick={onClearSearch} size="sm" type="button" variant="secondary">
-                Clear search
+                {m.marketplace_clear_search({}, { locale })}
               </Button>
             }
             data-testid="marketplace-query-empty"
-            description="Try a different word."
+            description={m.marketplace_try_a_different_word({}, { locale })}
             icon={SearchX}
-            title={`No results for "${query}"`}
+            title={m.marketplace_no_results_for_query({ query }, { locale })}
           />
         ) : (
           <Empty
@@ -96,18 +100,21 @@ function MarketplaceResults({
               <>
                 <Button onClick={onAddMarketplace} size="sm" type="button">
                   <Store aria-hidden="true" />
-                  Add plugin marketplace…
+                  {m.marketplace_add_plugin_marketplace({}, { locale })}
                 </Button>
                 <Button onClick={onInstallFromGitHub} size="sm" type="button" variant="ghost">
                   <GithubLogo aria-hidden="true" className="size-3.5" />
-                  Install from GitHub…
+                  {m.marketplace_install_from_github({}, { locale })}
                 </Button>
               </>
             }
             data-testid="marketplace-empty"
-            description="No extensions are available from your sources. Add a plugin marketplace to list its plugins here, or install one directly from GitHub."
+            description={m.marketplace_no_extensions_are_available_from_your_sources_add(
+              {},
+              { locale }
+            )}
             icon={Puzzle}
-            title="No extensions yet"
+            title={m.marketplace_no_extensions_yet({}, { locale })}
           />
         )}
       </>
@@ -153,8 +160,10 @@ const SECTION_SKELETONS = ["section-skeleton-1", "section-skeleton-2", "section-
 
 /** Loading: three sections of six rows on the home, one result grid under a search. */
 function MarketplaceResultsSkeleton({ searching }: { searching: boolean }) {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading marketplace entries">
+    <SkeletonRegion label={m.marketplace_loading_marketplace_entries({}, { locale })}>
       {searching ? (
         <MarketplaceGridPlaceholder count={8} />
       ) : (
@@ -174,6 +183,8 @@ function MarketplaceResultsSkeleton({ searching }: { searching: boolean }) {
 /** The last projection the daemon could load, under one 12px line that says so — never a banner. */
 /** Attribute failed refreshes and cached timestamps to the degraded sources reported by the daemon. */
 function MarketplaceStaleLine({ page }: { page: MarketplacePageModel }) {
+  const locale = useLocale();
+
   const degraded = page.sources.filter(source => source.state === "degraded");
   const failed = degraded.length > 0 || Boolean(page.diagnostic);
   const lastRead = (failed ? degraded : page.sources)
@@ -196,16 +207,19 @@ function MarketplaceStaleLine({ page }: { page: MarketplacePageModel }) {
         {failed ? (
           <>
             {degraded.length > 0
-              ? `Could not refresh ${degraded.map(source => source.name).join(", ")}.`
-              : "Could not refresh the catalog."}
+              ? m.marketplace_could_not_refresh_value_2(
+                  { value: degraded.map(source => source.name).join(", ") },
+                  { locale }
+                )
+              : m.marketplace_could_not_refresh_the_catalog({}, { locale })}
             {degraded.some(source => source.count > 0) ? (
               <>
                 {" "}
-                Showing cached entries
+                {m.marketplace_showing_cached_entries({}, { locale })}
                 {lastRead ? (
                   <>
                     {" "}
-                    from <Time iso={lastRead} />
+                    {m.marketplace_from({}, { locale })} <Time iso={lastRead} />
                   </>
                 ) : null}
                 .
@@ -214,7 +228,8 @@ function MarketplaceStaleLine({ page }: { page: MarketplacePageModel }) {
           </>
         ) : (
           <>
-            Refreshing the catalog from {lastRead ? <Time iso={lastRead} /> : "the last refresh"}…
+            {m.marketplace_refreshing_the_catalog_from({}, { locale })}{" "}
+            {lastRead ? <Time iso={lastRead} /> : m.marketplace_the_last_refresh({}, { locale })}…
           </>
         )}
       </span>
@@ -226,7 +241,7 @@ function MarketplaceStaleLine({ page }: { page: MarketplacePageModel }) {
           type="button"
           variant="ghost"
         >
-          Retry
+          {m.marketplace_retry({}, { locale })}
         </Button>
       ) : null}
     </p>
@@ -234,17 +249,19 @@ function MarketplaceStaleLine({ page }: { page: MarketplacePageModel }) {
 }
 
 function MarketplaceContinuation({ page }: { page: MarketplacePageModel }) {
+  const locale = useLocale();
+
   if (page.catalogError) {
     const restarting = isMarketplaceCursorStale(page.catalogError);
     return (
       <div className="flex items-center justify-center gap-3 py-3" role="alert">
         <span className="text-small-body text-destructive">
           {restarting
-            ? "The catalog changed while loading; showing the last complete catalog."
-            : "The catalog could not be refreshed."}
+            ? m.marketplace_the_catalog_changed_while_loading_showing_the_last({}, { locale })
+            : m.marketplace_the_catalog_could_not_be_refreshed({}, { locale })}
         </span>
         <Button onClick={() => void page.refresh()} size="sm" type="button" variant="secondary">
-          Retry
+          {m.marketplace_retry({}, { locale })}
         </Button>
       </div>
     );

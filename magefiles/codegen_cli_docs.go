@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	cliDocsOutputDir = "packages/site/content/docs/cli"
-	cliDocsCheckPath = "scripts/check-cli-docs.sh"
+	cliDocsOutputDir     = "packages/site/content/docs/cli"
+	cliDocsPortugueseDir = "packages/site/content/docs-pt-BR/cli"
+	cliDocsCheckPath     = "scripts/check-cli-docs.sh"
 )
 
 // CLIDocs regenerates the CLI reference from the live Cobra command tree.
@@ -27,7 +28,21 @@ func CLIDocs() error {
 	); err != nil {
 		return fmt.Errorf("generate CLI docs: %w", err)
 	}
-	if err := runCommandInDir(ctx, ".", "bunx", "oxfmt", cliDocsOutputDir); err != nil {
+	if err := runCommandInDir(
+		ctx,
+		".",
+		"go",
+		"run",
+		"./cmd/compozy",
+		"doc",
+		"--language",
+		"pt-BR",
+		"--output-dir",
+		cliDocsPortugueseDir,
+	); err != nil {
+		return fmt.Errorf("generate Portuguese CLI docs: %w", err)
+	}
+	if err := runCommandInDir(ctx, ".", "bunx", "oxfmt", cliDocsOutputDir, cliDocsPortugueseDir); err != nil {
 		return fmt.Errorf("format CLI docs: %w", err)
 	}
 	return nil

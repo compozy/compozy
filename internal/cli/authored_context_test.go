@@ -29,6 +29,49 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestAgentSoulLanguage(t *testing.T) {
+	t.Run("Should translate known SOUL.md diagnostics and keep field names and unknown messages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := AgentSoulMutationRecord{
+			Soul: AgentSoulRecord{
+				AgentName: "active", SourcePath: "pending/SOUL.md", Valid: false, ValidationStatus: "invalid",
+				Diagnostics: []contract.AuthoredContextDiagnosticPayload{
+					{
+						Code:     "forbidden_field",
+						Field:    "tools",
+						Severity: "error",
+						Message:  "SOUL.md frontmatter field \"tools\" belongs to AGENT.md",
+					},
+					{
+						Code:     "oversized_body",
+						Severity: "error",
+						Message:  "SOUL.md body exceeds agents.soul.max_body_bytes (1024)",
+					},
+					{Code: "external", Severity: "warning", Message: "waiting"},
+				},
+			},
+			Revision: AgentSoulRevisionRecord{ID: "pending", Action: "rollback", CreatedAt: fixedTestNow},
+		}
+		bundle := agentSoulMutationBundle(&record)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"pending/SOUL.md", "inválida", "o campo \"tools\" do frontmatter de SOUL.md pertence a AGENT.md",
+			"agents.soul.max_body_bytes (1.024)", "restauração", "03/04/2026 12:00:00 +00:00", "aviso", "external", "waiting",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "rollback") || !strings.Contains(toon, "2026-04-03T12:00:00Z") {
+			t.Fatalf("revision TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
 func TestAgentSoulCommands(t *testing.T) {
 	t.Run("Should inspect soul as json and human with workspace scope", func(t *testing.T) {
 		t.Parallel()
@@ -256,6 +299,58 @@ func TestAgentSoulCommands(t *testing.T) {
 	})
 }
 
+func TestHeartbeatPolicyLanguage(t *testing.T) {
+	t.Run(
+		"Should translate heartbeat validation and wake outcomes without translating policy content",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			policy := AgentHeartbeatRecord{
+				AgentName: "pending", Summary: "waiting", Digest: "active", Enabled: true, ValidationStatus: "invalid",
+				Diagnostics: []contract.AuthoredContextDiagnosticPayload{
+					{
+						Code:    "heartbeat_invalid_field_type",
+						Field:   "preferences",
+						Message: "HEARTBEAT.md frontmatter field \"preferences.active_hours\"[1].start must be a string",
+					},
+					{Code: "heartbeat_invalid_time_window", Message: "time window start \"25:08\" must use HH:MM"},
+					{
+						Code:    "heartbeat_source_ref_invalid",
+						Message: "heartbeat_source_ref_invalid: source \"pending\": invalid source declaration",
+					},
+					{
+						Code:    "heartbeat_check_ins_invalid",
+						Message: "heartbeat_check_ins_invalid: max_tool_calls 20 exceeds daemon limit 10",
+					},
+				},
+			}
+			got, err := agentHeartbeatBundle(&policy).human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				"pending", "waiting", "active", "inválida", "\"preferences.active_hours\"[1].start deve ser uma string",
+				"heartbeat_source_ref_invalid: fonte \"pending\": declaração de fonte inválida",
+				"o início \"25:08\" do intervalo deve usar o formato HH:MM", "max_tool_calls com valor 20 excede o limite do daemon de 10",
+			} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in %q", want, got)
+				}
+			}
+			bundle := agentHeartbeatWakeBundle(
+				AgentHeartbeatWakeDecisionRecord{WakeEventID: "pending", Result: "skipped", Reason: "quiet_window"},
+			)
+			text, err := bundle.human()
+			if err != nil || !strings.Contains(text, "ignorada") || !strings.Contains(text, "horário de silêncio") {
+				t.Fatalf("human = %q, error = %v", text, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "pending,skipped,quiet_window") {
+				t.Fatalf("TOON = %q, error = %v", toon, err)
+			}
+		},
+	)
+}
+
 func TestAgentHeartbeatCommands(t *testing.T) {
 	t.Run("Should return heartbeat status json with session health", func(t *testing.T) {
 		t.Parallel()
@@ -457,6 +552,59 @@ func TestAgentHeartbeatCommands(t *testing.T) {
 	})
 }
 
+func TestSessionHealthLanguage(t *testing.T) {
+	t.Run("Should localize session health and wake events without changing wire values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := SessionStatusRecord{
+			SessionID:           "pending",
+			AgentName:           "healthy",
+			State:               "idle",
+			Health:              "stale",
+			Verified:            new(true),
+			IneligibilityReason: "session_health_stale",
+			Attention:           "ended_early",
+			UpdatedAt:           fixedTestNow,
+			Diagnostics:         core.MissingWorkspaceDiagnostics("ws-test"),
+			WakeState: &contract.HeartbeatWakeStatePayload{
+				LastResult:     "coalesced",
+				LastReason:     "cooldown_active",
+				CoalescedCount: 1234,
+			},
+		}
+		bundle := sessionStatusBundle(record)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"pending", "healthy", "ociosa", "desatualizada", "turno encerrado antes do previsto",
+			"dados de integridade da sessão desatualizados", "03/04/2026 12:00:00 +00:00",
+			"workspace_root_missing: A pasta do workspace", "agrupada", "intervalo de espera em vigor", "1.234",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "session_health_stale") ||
+			!strings.Contains(toon, "The workspace folder is missing.") {
+			t.Fatalf("TOON status = %q, error = %v", toon, err)
+		}
+		events := wakeEventsTable([]contract.HeartbeatWakeEventPayload{
+			{
+				ID:        "pending",
+				Source:    "scheduler",
+				Result:    "skipped",
+				Reason:    "outside_active_days",
+				CreatedAt: fixedTestNow,
+			},
+		})
+		if !strings.Contains(events, "agendador") || !strings.Contains(events, "fora dos dias de atividade") {
+			t.Fatalf("events = %q", events)
+		}
+	})
+}
+
 func TestSessionAuthoredContextCommands(t *testing.T) {
 	t.Run("Should return session health and inspect json with closed enum values", func(t *testing.T) {
 		t.Parallel()
@@ -602,6 +750,70 @@ func (c *memoryHTTPClient) AgentMemory(
 	body any,
 ) (json.RawMessage, error) {
 	return c.transport.AgentMemory(ctx, name, query, operation, body)
+}
+
+func TestAuthoredInputLanguage(t *testing.T) {
+	t.Run("Should localize file and rollback errors without changing flag names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		for _, tc := range []struct {
+			args                []string
+			english, portuguese string
+		}{
+			{
+				[]string{"soul", "validate", "coder", "--stdin", "--file", "SOUL.md"},
+				"--file and --stdin cannot be combined", "não combine --file com --stdin",
+			},
+			{
+				[]string{
+					"heartbeat", "rollback", "coder", "--revision-id", "rev1",
+					"--target-digest", "pending", "--expected-digest", "old",
+				},
+				"exactly one of --revision-id or --target-digest", "apenas uma das opções --revision-id ou --target-digest",
+			},
+			{
+				[]string{
+					"heartbeat", "rollback", "coder", "--revision-id", "rev1",
+					"--expected-digest", "old", "--if-match", "other",
+				},
+				"use only one of --expected-digest or --if-match", "apenas uma das opções --expected-digest ou --if-match",
+			},
+		} {
+			_, _, err := executeRootCommand(t, deps, append([]string{"agent"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.english) {
+				t.Fatalf("error for %v = %v", tc.args, err)
+			}
+			if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, tc.portuguese) {
+				t.Fatalf("human error for %v = %q", tc.args, got)
+			}
+		}
+	})
+}
+
+func TestAgentMemoryLanguage(t *testing.T) {
+	t.Run("Should localize memory sizes and preserve authored content and TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		raw := json.RawMessage(`{"content":"pending\n","digest":"active",` +
+			`"budget":{"lines":1200,"max_lines":2000,"bytes":1536,"max_bytes":65536}}`)
+		bundle := agentMemoryBundle(loopInspectKey, raw)
+		got, err := bundle.human()
+		if err != nil || got != "pending\nLimite: 1.200 de 2.000 linhas · 1,5 de 64 KiB\nDigest: active" {
+			t.Fatalf("memory = %q, error = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || toon != "pending\nBudget: 1200 of 2000 lines · 1.5 of 64 KiB\nDigest: active" {
+			t.Fatalf("memory TOON = %q, error = %v", toon, err)
+		}
+		saved := agentMemoryBundle(agentMemoryAddOperation, raw)
+		message, err := saved.human()
+		if err != nil || message != "Memória do agente salva." {
+			t.Fatalf("saved = %q, error = %v", message, err)
+		}
+		original, err := saved.toon()
+		if err != nil || original != "Saved agent memory." {
+			t.Fatalf("TOON saved = %q, error = %v", original, err)
+		}
+	})
 }
 
 func TestAgentMemoryCommands(t *testing.T) {
@@ -950,6 +1162,57 @@ func TestHeartbeatScriptApprovalRuntime(t *testing.T) {
 				"source_approval_operator_only: only the operator can approve or revoke source scripts",
 			) {
 			t.Fatalf("agent approval=%v", err)
+		}
+	})
+}
+
+func TestHeartbeatSourceLanguage(t *testing.T) {
+	t.Run("Should localize catalog limits and preserve script names and fingerprints", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		script := contract.HeartbeatSourceScriptPayload{
+			Name: "active", SHA256: "sha256:abc", LineCount: 1, LastModified: new(fixedTestNow), Executable: true,
+		}
+		catalog := contract.HeartbeatSourceCatalogPayload{
+			ScriptsEnabled: true, Scripts: []contract.HeartbeatSourceScriptPayload{script},
+			Limits: contract.HeartbeatSourceLimitsPayload{MaxPerAgent: 1, MaxItems: 1000},
+		}
+		text, err := heartbeatSourceCatalogText(catalog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"active", "APROVADO", "sim", "não", "1 fonte, 1.000 itens por verificação"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %q", want, text)
+			}
+		}
+		if got := heartbeatScriptApprovalText(
+			script.Name,
+			script.SHA256,
+			false,
+		); got != "Script active aprovado (sha256:abc)\n" {
+			t.Fatalf("approval = %q", got)
+		}
+	})
+
+	t.Run("Should accept Portuguese confirmation only with the matching human prompt", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := newRootCommand(newTestDeps(t, &stubClient{}))
+		if err := cmd.ParseFlags(nil); err != nil {
+			t.Fatal(err)
+		}
+		var stderr strings.Builder
+		cmd.SetErr(&stderr)
+		cmd.SetIn(strings.NewReader("S\n"))
+		ok, err := confirmHeartbeatAuthority(cmd, contract.HeartbeatAuthorityPayload{Digest: "active"}, false)
+		if err != nil || !ok || !strings.Contains(stderr.String(), "Aprovar estas permissões de check-in? [s/N]") ||
+			!strings.Contains(stderr.String(), "active") {
+			t.Fatalf("approval = %t, %v, %q", ok, err, stderr.String())
+		}
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSON)); err != nil {
+			t.Fatal(err)
+		}
+		if heartbeatApprovalAnswer(cmd, "s") || !heartbeatApprovalAnswer(cmd, "y") {
+			t.Fatal("machine confirmation changed")
 		}
 	})
 }

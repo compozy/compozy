@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * AffectUI `tool-activity-clean.tsx` dot-grid heatmap port. Each series is a row and each label
  * is a column. A cell's ink weight is `0.28 + 0.72 * (value / row peak)` of `--color-viz-cell`,
@@ -142,6 +144,7 @@ export function HeatmapChart({
   emptyText,
   className,
 }: HeatmapChartProps) {
+  const locale = useLocale();
   const columns = labels.length;
   const rows = series.length;
   const cursor = useHeatmapCursor(rows, columns);
@@ -182,7 +185,7 @@ export function HeatmapChart({
       data-variant="heatmap"
     >
       <div
-        aria-label={`${label}. Use the arrow keys to inspect cells.`}
+        aria-label={m.ui_content_use_the_arrow_keys_to_inspect_cells({ label }, { locale })}
         className="relative grid grid-cols-[minmax(68px,auto)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-xs outline-none focus-visible:shadow-focus-ring"
         onBlur={cursor.clear}
         onKeyDown={cursor.onKeyDown}

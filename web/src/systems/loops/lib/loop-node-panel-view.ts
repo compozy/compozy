@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopRosterAttempt, LoopRosterNode } from "../types";
 import { executionDisplayStatus, executionStatusChip } from "./loop-execution-view";
 import { type LoopGraph, type LoopGraphNode } from "./loop-graph";
@@ -70,28 +72,28 @@ export interface LoopNodePanelModel {
   neverMaterialized: boolean;
 }
 
-const FAILURE_LABELS: Record<string, string> = {
-  tool_error: "tool error",
-  timeout: "timed out",
-  model_refusal: "the model refused",
-  invalid_output: "invalid output",
+const failureLabelsForLocale = (locale = getLocale()): Record<string, string> => ({
+  tool_error: m.loops_tool_error({}, { locale }),
+  timeout: m.loops_timed_out({}, { locale }),
+  model_refusal: m.loops_the_model_refused({}, { locale }),
+  invalid_output: m.loops_invalid_output({}, { locale }),
   canceled: "canceled",
-  budget_exceeded: "budget exceeded",
-};
+  budget_exceeded: m.loops_budget_exceeded({}, { locale }),
+});
 
-function failureLabel(attempt: LoopRosterAttempt): string | null {
+function failureLabel(attempt: LoopRosterAttempt, locale = getLocale()): string | null {
   const raw = attempt.failure_class?.trim();
   if (!raw) return null;
   // An unmapped class still reads better as spaced words than as a wire value.
-  return FAILURE_LABELS[raw] ?? raw.replaceAll("_", " ");
+  return failureLabelsForLocale(locale)[raw] ?? raw.replaceAll("_", " ");
 }
 
-const CANCELLATION_LABELS: Record<string, string> = {
-  strategy: "Canceled by the loop's strategy",
-  operator: "Canceled by an operator",
-  run_terminal: "Canceled when the run ended",
-  drained: "Canceled when its siblings settled",
-};
+const cancellationLabelsForLocale = (locale = getLocale()): Record<string, string> => ({
+  strategy: m.loops_canceled_by_the_loops_strategy({}, { locale }),
+  operator: m.loops_canceled_by_an_operator({}, { locale }),
+  run_terminal: m.loops_canceled_when_the_run_ended({}, { locale }),
+  drained: m.loops_canceled_when_its_siblings_settled({}, { locale }),
+});
 
 /**
  * Reason codes the runtime writes for its own cancellations.
@@ -112,7 +114,10 @@ const RUNTIME_CANCELLATION_CAUSES = new Set(["canceled_by_strategy", "canceled_n
  * opening anything. Sharing this builder keeps the runtime-reason suppression
  * above from having to be remembered twice.
  */
-export function buildNodeCancellationView(node: LoopRosterNode): LoopNodeCancellationView | null {
+export function buildNodeCancellationView(
+  node: LoopRosterNode,
+  locale = getLocale()
+): LoopNodeCancellationView | null {
   const cancellation = node.cancellation;
   if (!cancellation) return null;
   const actorRef = cancellation.actor_ref?.trim();
@@ -120,7 +125,9 @@ export function buildNodeCancellationView(node: LoopRosterNode): LoopNodeCancell
   const cause = cancellation.cause?.trim() ?? "";
   return {
     disposition: cancellation.disposition,
-    label: CANCELLATION_LABELS[cancellation.disposition] ?? "Canceled",
+    label:
+      cancellationLabelsForLocale(locale)[cancellation.disposition] ??
+      m.loops_canceled_3({}, { locale }),
     actorLabel: actorRef ? actorRef : actorKind || null,
     cause: cause && !RUNTIME_CANCELLATION_CAUSES.has(cause) ? cause : null,
   };
@@ -129,13 +136,15 @@ export function buildNodeCancellationView(node: LoopRosterNode): LoopNodeCancell
 /** The panel lists up to 4 attempts; the attempts sheet holds the full history. */
 const PANEL_ATTEMPTS_LIMIT = 4;
 
-function attemptLinkLabel(node: LoopRosterNode): string {
+function attemptLinkLabel(node: LoopRosterNode, locale = getLocale()): string {
   const total = Math.max(node.attempt, node.attempts.length);
-  if (total <= 1) return "View attempt";
-  return total > PANEL_ATTEMPTS_LIMIT ? `View all ${total} attempts` : "View attempts";
+  if (total <= 1) return m.loops_view_attempt({}, { locale });
+  return total > PANEL_ATTEMPTS_LIMIT
+    ? m.loops_view_all_total_attempts({ total }, { locale })
+    : m.loops_view_attempts({}, { locale });
 }
 
-function attemptRows(node: LoopRosterNode): LoopNodeAttemptRow[] {
+function attemptRows(node: LoopRosterNode, locale = getLocale()): LoopNodeAttemptRow[] {
   return [...node.attempts]
     .sort((left, right) => right.attempt - left.attempt)
     .slice(0, PANEL_ATTEMPTS_LIMIT)
@@ -144,22 +153,26 @@ function attemptRows(node: LoopRosterNode): LoopNodeAttemptRow[] {
       attempt: attempt.attempt,
       chip:
         attempt.state === "completed" || attempt.state === "superseded"
-          ? executionStatusChip(executionDisplayStatus(attempt.state, false))
-          : loopRosterStateChip(attempt.state),
-      failureLabel: failureLabel(attempt),
+          ? executionStatusChip(executionDisplayStatus(attempt.state, false), locale)
+          : loopRosterStateChip(attempt.state, locale),
+      failureLabel: failureLabel(attempt, locale),
       startedAt: attempt.started_at,
       endedAt: attempt.ended_at ?? null,
     }));
 }
 
-function attemptLabel(node: LoopRosterNode, authored: LoopGraphNode | undefined): string | null {
+function attemptLabel(
+  node: LoopRosterNode,
+  authored: LoopGraphNode | undefined,
+  locale = getLocale()
+): string | null {
   if (node.attempt <= 1) return null;
   const ceiling = authored?.retryMaxAttempts;
   // "of 3" may only be said when an author wrote the 3. The run payload carries
   // no ceiling, so inventing a denominator would be inventing a policy.
   return ceiling === undefined
-    ? `attempt ${node.attempt}`
-    : `attempt ${node.attempt} of ${ceiling}`;
+    ? m.loops_attempt_attempt({ attempt: node.attempt }, { locale })
+    : m.loops_attempt_attempt_of_ceiling({ attempt: node.attempt, ceiling }, { locale });
 }
 
 export interface BuildNodePanelInput {
@@ -169,11 +182,10 @@ export interface BuildNodePanelInput {
   prunedSessionIds?: ReadonlySet<string>;
 }
 
-export function buildNodePanel({
-  node,
-  graph,
-  prunedSessionIds,
-}: BuildNodePanelInput): LoopNodePanelModel {
+export function buildNodePanel(
+  { node, graph, prunedSessionIds }: BuildNodePanelInput,
+  locale = getLocale()
+): LoopNodePanelModel {
   const authored = graph?.nodes.find(entry => entry.id === node.node_id);
   const neverMaterialized = isNeverMaterializedRosterState(node.state);
   const links: LoopNodeLink[] = [];
@@ -187,30 +199,38 @@ export function buildNodePanel({
       // The link survives the run: "open session" works during and after
       // (US-015.AC-1). Only retention takes it away, and then it says so.
       if (prunedSessionIds?.has(sessionId)) {
-        degradedLinks.push({ kind: "session", note: "Session no longer available" });
+        degradedLinks.push({
+          kind: "session",
+          note: m.loops_session_no_longer_available({}, { locale }),
+        });
       } else {
-        links.push({ kind: "session", label: "Open session", id: sessionId });
+        links.push({ kind: "session", label: m.loops_open_session({}, { locale }), id: sessionId });
       }
     }
     if (latestExecutionId) {
-      links.push({ kind: "record", label: attemptLinkLabel(node), id: latestExecutionId });
+      links.push({ kind: "record", label: attemptLinkLabel(node, locale), id: latestExecutionId });
     }
     const childRunId = node.child_loop_run_id?.trim();
-    if (childRunId) links.push({ kind: "child-run", label: "View child run", id: childRunId });
+    if (childRunId)
+      links.push({
+        kind: "child-run",
+        label: m.loops_view_child_run({}, { locale }),
+        id: childRunId,
+      });
   }
 
   return {
     nodeId: node.node_id,
     itemIndex: node.item_index,
     generation: node.generation,
-    kindLabel: loopDagKindLabel(authored),
-    chip: loopRosterStateChip(node.state),
-    attemptLabel: attemptLabel(node, authored),
+    kindLabel: loopDagKindLabel(authored, locale),
+    chip: loopRosterStateChip(node.state, locale),
+    attemptLabel: attemptLabel(node, authored, locale),
     nextRetryAt: node.next_retry_at ?? null,
     startedAt: neverMaterialized ? null : (node.started_at ?? null),
     endedAt: neverMaterialized ? null : (node.ended_at ?? null),
-    attempts: neverMaterialized ? [] : attemptRows(node),
-    cancellation: buildNodeCancellationView(node),
+    attempts: neverMaterialized ? [] : attemptRows(node, locale),
+    cancellation: buildNodeCancellationView(node, locale),
     links,
     degradedLinks,
     latestExecutionId,

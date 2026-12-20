@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleAlertIcon, GitMergeIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -25,6 +27,8 @@ interface CellProps {
 }
 
 function Cell({ field, label, children, tone, unknown, detached }: CellProps) {
+  const locale = useLocale();
+
   return (
     <div
       className={cn(
@@ -42,7 +46,7 @@ function Cell({ field, label, children, tone, unknown, detached }: CellProps) {
         <Eyebrow>{label}</Eyebrow>
       </dt>
       <dd
-        aria-label={unknown ? "not read" : undefined}
+        aria-label={unknown ? m.workspace_not_read({}, { locale }) : undefined}
         className={cn(
           "flex min-h-4.5 flex-wrap items-center wrap-anywhere gap-1.5 text-small-body font-medium text-fg",
           tone === "destructive" && "text-destructive",
@@ -59,52 +63,67 @@ function Cell({ field, label, children, tone, unknown, detached }: CellProps) {
 }
 
 function BranchCell({ status }: { status: WorktreeStatusPayload["status"] }) {
+  const locale = useLocale();
+
   if (status.detached === true && status.head_sha) {
     return (
-      <Cell detached field="branch" label="Branch">
-        <span className="text-muted-foreground">pinned at </span>
+      <Cell detached field="branch" label={m.workspace_branch({}, { locale })}>
+        <span className="text-muted-foreground">{m.workspace_pinned_at({}, { locale })}</span>
         <MonoId dir="ltr" preserveCase size="sm" value={status.head_sha.slice(0, 7)} />
       </Cell>
     );
   }
   if (!status.branch) {
     return (
-      <Cell field="branch" label="Branch" unknown>
+      <Cell field="branch" label={m.workspace_branch({}, { locale })} unknown>
         —
       </Cell>
     );
   }
   return (
-    <Cell field="branch" label="Branch">
-      <MonoId dir="ltr" copy copyLabel="Copy branch" preserveCase size="sm" value={status.branch} />
+    <Cell field="branch" label={m.workspace_branch({}, { locale })}>
+      <MonoId
+        dir="ltr"
+        copy
+        copyLabel={m.workspace_copy_branch({}, { locale })}
+        preserveCase
+        size="sm"
+        value={status.branch}
+      />
     </Cell>
   );
 }
 
 function DirtyCell({ status }: { status: WorktreeStatusPayload["status"] }) {
+  const locale = useLocale();
+
   if (status.dirty_files == null) {
     return (
-      <Cell field="dirty" label="Dirty" unknown>
+      <Cell field="dirty" label={m.workspace_dirty({}, { locale })} unknown>
         —
       </Cell>
     );
   }
   if (status.dirty_files === 0) {
     return (
-      <Cell field="dirty" label="Dirty" tone="neutral">
-        <span className="font-normal text-muted-foreground">clean</span>
+      <Cell field="dirty" label={m.workspace_dirty({}, { locale })} tone="neutral">
+        <span className="font-normal text-muted-foreground">
+          {m.workspace_clean({}, { locale })}
+        </span>
       </Cell>
     );
   }
   const hasCounts = status.insertions != null || status.deletions != null;
   return (
-    <Cell field="dirty" label="Dirty" tone="warning">
+    <Cell field="dirty" label={m.workspace_dirty({}, { locale })} tone="warning">
       {hasCounts ? (
         <WorktreeDirtySignal deletions={status.deletions} dirty insertions={status.insertions} />
       ) : (
-        <span>uncommitted</span>
+        <span>{m.workspace_uncommitted({}, { locale })}</span>
       )}
-      <span dir="ltr" className="text-eyebrow text-subtle">{`${status.dirty_files} files`}</span>
+      <span dir="ltr" className="text-eyebrow text-subtle">
+        {m.workspace_dirty_files_files({ dirty_files: status.dirty_files }, { locale })}
+      </span>
     </Cell>
   );
 }
@@ -118,6 +137,8 @@ function PrCell({
   forgeStatus: WorktreeStatusPayload["forge"] | undefined;
   staleLabel?: string;
 }) {
+  const locale = useLocale();
+
   const label = forge.request_noun;
   if (!forgeStatus?.pr_state) {
     return (
@@ -131,14 +152,16 @@ function PrCell({
     return (
       <Cell field="pr" label={label} tone="success">
         <GitMergeIcon aria-hidden="true" className="size-3.5" />
-        <span>{`Merged on ${forge.provider}`}</span>
+        <span>{m.workspace_merged_on_provider({ provider: forge.provider }, { locale })}</span>
         {number ? (
           <span dir="ltr" className="text-eyebrow text-subtle">
             {number}
           </span>
         ) : null}
         {staleLabel ? (
-          <span className="text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
+          <span className="text-form-hint text-subtle">
+            {m.workspace_as_of_stale_label_9({ stale_label: staleLabel }, { locale })}
+          </span>
         ) : null}
       </Cell>
     );
@@ -152,7 +175,9 @@ function PrCell({
       ) : null}
       <span className="text-muted-foreground">{forgeStatus.pr_state}</span>
       {staleLabel ? (
-        <span className="text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
+        <span className="text-form-hint text-subtle">
+          {m.workspace_as_of_stale_label_9({ stale_label: staleLabel }, { locale })}
+        </span>
       ) : null}
     </Cell>
   );
@@ -173,6 +198,8 @@ export function WorktreeStatusStrip({
   forge,
   staleLabel,
 }: WorktreeStatusStripProps) {
+  const locale = useLocale();
+
   const showAheadBehind = status.has_upstream === true;
   const aheadBehindUnknown = status.ahead == null && status.behind == null;
 
@@ -185,18 +212,20 @@ export function WorktreeStatusStrip({
       <DirtyCell status={status} />
       {showAheadBehind ? (
         aheadBehindUnknown ? (
-          <Cell field="ahead-behind" label="Ahead / behind" unknown>
+          <Cell field="ahead-behind" label={m.workspace_ahead_behind({}, { locale })} unknown>
             —
           </Cell>
         ) : (
           <Cell
             field="ahead-behind"
-            label="Ahead / behind"
+            label={m.workspace_ahead_behind({}, { locale })}
             tone={(status.behind ?? 0) > 0 ? "warning" : undefined}
           >
             <WorktreeAheadBehindSignal ahead={status.ahead} behind={status.behind} />
             {staleLabel ? (
-              <span className="text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
+              <span className="text-form-hint text-subtle">
+                {m.workspace_as_of_stale_label_9({ stale_label: staleLabel }, { locale })}
+              </span>
             ) : null}
           </Cell>
         )
@@ -214,14 +243,14 @@ export function WorktreeStatusStrip({
           role="status"
         >
           <dt>
-            <Eyebrow>Status</Eyebrow>
+            <Eyebrow>{m.workspace_status({}, { locale })}</Eyebrow>
           </dt>
           <dd
             className="flex min-h-4.5 flex-wrap items-center wrap-anywhere gap-1.5 text-small-body font-medium text-destructive"
             data-slot="worktree-status-value"
           >
             <CircleAlertIcon aria-hidden="true" className="size-3.5" />
-            <span>read failed</span>
+            <span>{m.workspace_read_failed({}, { locale })}</span>
             <span className="text-form-hint wrap-anywhere text-subtle">{status.read_error}</span>
           </dd>
         </div>

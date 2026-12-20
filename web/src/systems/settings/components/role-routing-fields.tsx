@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import { Button } from "@compozy/ui";
@@ -34,6 +36,8 @@ export function RoleRoutingFields({
   onRuntimeChange,
   onClearRuntime,
 }: RoleRoutingFieldsProps) {
+  const locale = useLocale();
+
   const runtimeLabelId = `${useId().replace(/:/g, "")}-runtime-label`;
   const noProviders = !options.loading && options.providers.length === 0;
 
@@ -41,19 +45,19 @@ export function RoleRoutingFields({
     <>
       <SettingsFieldRow
         data-testid={`${testId}-agent`}
-        label="Agent"
-        help="Route to a catalog agent, or keep the role default."
+        label={m.settings_providers_agent({}, { locale })}
+        help={m.settings_providers_route_to_a_catalog_agent_or_keep_the({}, { locale })}
         description={
           <RoleEffectiveHint
             effective={vm.effective.agent ?? null}
-            emptyLabel="Decided when the role runs."
+            emptyLabel={m.settings_providers_decided_when_the_role_runs({}, { locale })}
           />
         }
         control={
           <AgentCommandSelect
             agents={options.agents}
             value={vm.agent || null}
-            clearLabel="Role default"
+            clearLabel={m.settings_providers_role_default({}, { locale })}
             disabled={disabled}
             className="w-64"
             triggerTestId={`${testId}-agent-select`}
@@ -63,18 +67,21 @@ export function RoleRoutingFields({
       />
       <SettingsFieldRow
         data-testid={`${testId}-runtime`}
-        label={<span id={runtimeLabelId}>Model</span>}
-        helpLabel="About model"
-        help="Provider, model and reasoning effort for this role."
+        label={<span id={runtimeLabelId}>{m.settings_providers_model({}, { locale })}</span>}
+        helpLabel={m.settings_providers_about_model({}, { locale })}
+        help={m.settings_providers_provider_model_and_reasoning_effort_for_this_role(
+          {},
+          { locale }
+        )}
         description={
           noProviders ? (
             <span className="mt-0.5 block text-form-hint text-warning">
-              No providers configured yet.
+              {m.settings_providers_no_providers_configured_yet({}, { locale })}
             </span>
           ) : (
             <RoleEffectiveHint
               effective={vm.routeSummary}
-              emptyLabel="Decided when the role runs."
+              emptyLabel={m.settings_providers_decided_when_the_role_runs({}, { locale })}
             />
           )
         }
@@ -89,7 +96,7 @@ export function RoleRoutingFields({
                 data-testid={`${testId}-runtime-clear`}
                 onClick={onClearRuntime}
               >
-                Clear override
+                {m.settings_providers_clear_override({}, { locale })}
               </Button>
             ) : null}
             <RoleRuntimeSelector

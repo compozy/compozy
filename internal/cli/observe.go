@@ -22,6 +22,7 @@ const (
 	observeLabelCompleted  = "completed"
 	observeLabelFailed     = "failed"
 	observeCostUnknown     = "unknown"
+	overviewLabelPrefix    = "overview."
 )
 
 func newObserveCommand(deps commandDeps) *cobra.Command {
@@ -51,7 +52,7 @@ func newObserveOverviewCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed("usage-window") {
 				if err := observe.ValidateUsageWindowDays(usageWindow); err != nil {
-					return fmt.Errorf("--usage-window must be 7, 30, or 90")
+					return cliErrorf("--usage-window must be 7, 30, or 90")
 				}
 			}
 			client, err := clientFromDeps(deps)
@@ -132,40 +133,46 @@ func observeOverviewBundle(overview *contract.ObserveOverviewPayload) outputBund
 func renderObserveOverviewHuman(overview *contract.ObserveOverviewPayload) string {
 	sections := []string{
 		renderHumanSection("Needs you", []keyValue{
-			{Label: "total", Value: fmt.Sprintf("%d", overview.Attention.Total)},
-			{Label: observeApprovalsLabel, Value: fmt.Sprintf("%d", overview.Attention.ByKind[attentionKindApproval])},
-			{Label: "needs input", Value: fmt.Sprintf("%d", overview.Attention.ByKind[attentionKindNeedsInput])},
-			{Label: "failures", Value: fmt.Sprintf("%d", overview.Attention.ByKind[attentionKindFailure])},
+			{Label: "total", Value: OutputHuman.count(overview.Attention.Total)},
+			{Label: observeApprovalsLabel, Value: OutputHuman.count(overview.Attention.ByKind[attentionKindApproval])},
+			{Label: "needs input", Value: OutputHuman.count(overview.Attention.ByKind[attentionKindNeedsInput])},
+			{Label: "failures", Value: OutputHuman.count(overview.Attention.ByKind[attentionKindFailure])},
 		}),
 		renderHumanSection("Today", []keyValue{
-			{Label: "runs completed", Value: fmt.Sprintf("%d", overview.Today.RunsCompleted)},
-			{Label: "runs failed", Value: fmt.Sprintf("%d", overview.Today.RunsFailed)},
-			{Label: "sessions finished", Value: fmt.Sprintf("%d", overview.Today.SessionsFinished)},
+			{Label: "runs completed", Value: OutputHuman.count(overview.Today.RunsCompleted)},
+			{Label: "runs failed", Value: OutputHuman.count(overview.Today.RunsFailed)},
+			{Label: "sessions finished", Value: OutputHuman.count(overview.Today.SessionsFinished)},
 		}),
 		renderHumanSection(
-			fmt.Sprintf("Outcomes · last %d days", overview.Outcomes.WindowDays),
+			humanQuantity(int64(overview.Outcomes.WindowDays), "Outcomes · last day", "Outcomes · last %s days"),
 			[]keyValue{
-				{Label: observeLabelCompleted, Value: fmt.Sprintf("%d", overview.Outcomes.Completed)},
-				{Label: observeLabelFailed, Value: fmt.Sprintf("%d", overview.Outcomes.Failed)},
-				{Label: cliCanceledKey, Value: fmt.Sprintf("%d", overview.Outcomes.Canceled)},
+				{
+					Label: humanState(overviewLabelPrefix, observeLabelCompleted),
+					Value: OutputHuman.count(overview.Outcomes.Completed),
+				},
+				{
+					Label: humanState(overviewLabelPrefix, observeLabelFailed),
+					Value: OutputHuman.count(overview.Outcomes.Failed),
+				},
+				{
+					Label: humanState(overviewLabelPrefix, cliCanceledKey),
+					Value: OutputHuman.count(overview.Outcomes.Canceled),
+				},
 				{Label: "success", Value: fmt.Sprintf("%.0f%%", overview.Outcomes.SuccessPct)},
 			},
 		),
 		renderHumanSection("Usage", renderOverviewUsageRows(&overview.Usage)),
 		renderHumanSection(
-			fmt.Sprintf("Pulse · last %d days", overview.Pulse.WindowDays),
+			humanQuantity(int64(overview.Pulse.WindowDays), "Pulse · last day", "Pulse · last %s days"),
 			renderOverviewPulseRows(&overview.Pulse),
 		),
 		renderHumanSection("System", []keyValue{
-
 			{
 				Label: "hooks today",
-				Value: fmt.Sprintf(
-					"%d runs · %d failed",
-					overview.System.HookRunsToday, overview.System.HookFailuresToday,
-				),
+				Value: humanQuantity(int64(overview.System.HookRunsToday), "1 run", "%s runs") + " · " +
+					humanQuantity(int64(overview.System.HookFailuresToday), "1 failed", "%s failed"),
 			},
-			{Label: "retention", Value: fmt.Sprintf("%d days", overview.System.RetentionDays)},
+			{Label: "retention", Value: humanQuantity(int64(overview.System.RetentionDays), "1 day", "%s days")},
 		}),
 	}
 	return strings.Join(sections, "\n")
@@ -173,14 +180,14 @@ func renderObserveOverviewHuman(overview *contract.ObserveOverviewPayload) strin
 
 func renderOverviewUsageRows(usage *contract.OverviewUsagePayload) []keyValue {
 	rows := []keyValue{
-		{Label: observeWindowLabel, Value: fmt.Sprintf("%dd", usage.WindowDays)},
-		{Label: observeTokensLabel, Value: fmt.Sprintf("%d", usage.TotalTokens)},
+		{Label: humanState(overviewLabelPrefix, observeWindowLabel), Value: fmt.Sprintf("%dd", usage.WindowDays)},
+		{Label: observeTokensLabel, Value: humanNumber(usage.TotalTokens)},
 		{Label: "cost", Value: renderOverviewCost(usage)},
 	}
 	if usage.Truncated {
 		rows = append(rows, keyValue{
 			Label: "retention",
-			Value: fmt.Sprintf("bounded to %d days", usage.RetentionDays),
+			Value: humanQuantity(int64(usage.RetentionDays), "bounded to 1 day", "bounded to %s days"),
 		})
 	}
 	return rows
@@ -192,10 +199,10 @@ func renderOverviewPulseRows(pulse *contract.OverviewPulsePayload) []keyValue {
 		rows = append(rows, keyValue{
 			Label: "busiest hour",
 			Value: fmt.Sprintf(
-				"%s %02d:00 · %d events",
+				"%s %02d:00 · %s",
 				overviewWeekdayLabel(pulse.Busiest.Weekday),
 				pulse.Busiest.Hour,
-				pulse.Busiest.Events,
+				humanQuantity(int64(pulse.Busiest.Events), "1 event", "%s events"),
 			),
 		})
 	}
@@ -206,12 +213,12 @@ func renderOverviewPulseRows(pulse *contract.OverviewPulsePayload) []keyValue {
 				"%s · %s · %s",
 				pulse.LongestSession.AgentName,
 				formatOverviewDuration(pulse.LongestSession.DurationSeconds),
-				pulse.LongestSession.Date,
+				humanDateOnly(pulse.LongestSession.Date),
 			),
 		})
 	}
 	if len(rows) == 0 {
-		rows = append(rows, keyValue{Label: "activity", Value: "no events in window"})
+		rows = append(rows, keyValue{Label: "activity", Value: humanLabel("no events in window")})
 	}
 	return rows
 }
@@ -225,11 +232,15 @@ const (
 func renderOverviewCost(usage *contract.OverviewUsagePayload) string {
 	if usage.EstimatedCost == nil {
 		if usage.CostStatus != "" {
-			return usage.CostStatus
+			return humanLabel(usage.CostStatus)
 		}
-		return observeCostUnknown
+		return humanLabel(observeCostUnknown)
 	}
-	return fmt.Sprintf("%.2f %s (%s)", *usage.EstimatedCost, usage.CostCurrency, usage.CostStatus)
+	amount := fmt.Sprintf("%.2f", *usage.EstimatedCost)
+	if usePortuguese() {
+		amount = portugueseAmount(amount)
+	}
+	return fmt.Sprintf("%s %s (%s)", amount, usage.CostCurrency, humanLabel(usage.CostStatus))
 }
 
 func formatOverviewDuration(seconds int64) string {
@@ -248,5 +259,5 @@ func overviewWeekdayLabel(weekday int) string {
 	if weekday < 0 || weekday >= len(labels) {
 		return "?"
 	}
-	return labels[weekday]
+	return humanLabel(labels[weekday])
 }

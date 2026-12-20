@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Spinner } from "@compozy/ui";
 
 import type { TerminalStreamStatus } from "../lib/terminal-protocol-client";
@@ -10,15 +13,17 @@ import type { TerminalStreamStatus } from "../lib/terminal-protocol-client";
  * waiting is not allowed to look like output — and it says nothing at all once
  * the stream is connected.
  */
-const STATUS_COPY: Partial<Record<TerminalStreamStatus, string>> = {
-  connecting: "Connecting…",
-  reconnecting: "Reconnecting…",
+const statusCopyForLocale = (locale: Locale): Partial<Record<TerminalStreamStatus, string>> => ({
+  connecting: m.terminal_connecting({}, { locale }),
+  reconnecting: m.terminal_reconnecting({}, { locale }),
   // The screen is being rebuilt from the server after skipped output.
-  resyncing: "Catching up…",
-};
+  resyncing: m.terminal_catching_up({}, { locale }),
+});
 
 export function TerminalConnectingLine({ status }: { status: TerminalStreamStatus }) {
-  const label = STATUS_COPY[status];
+  const locale = useLocale();
+
+  const label = statusCopyForLocale(locale)[status];
   if (!label) return null;
   return (
     <div

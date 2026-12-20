@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 
@@ -115,6 +116,8 @@ export function SessionListSections({
   testIdPrefix,
   emptyMessage,
 }: SessionListSectionsProps) {
+  const locale = useLocale();
+
   // Rows the expanded `Needs you` tab shows leave the sections, so no row renders twice.
   const sections = sectionsWithoutExcluded(servedSections, use(SessionListExcludedRowKeysContext));
   const folderIds = sections.folders.map(section => section.folder.id);
@@ -192,7 +195,9 @@ export function SessionListSections({
               page?.countOnly ? (page.working ?? 0) : countRunningThreadSessions(section.threads)
             }
             needsYou={
-              page?.countOnly ? (page.needsYou ?? 0) : countNeedsYouThreadSessions(section.threads)
+              page?.countOnly
+                ? (page.needsYou ?? 0)
+                : countNeedsYouThreadSessions(section.threads, locale)
             }
             expanded={page ? !page.countOnly : filtering || !collapsedFolders.has(folder.id)}
             onToggle={() => onToggleFolder(folder.id)}
@@ -305,6 +310,8 @@ function SectionThreads({
   folderId: string | null;
   roots: ReadonlyMap<string, SessionPayload>;
 }) {
+  const locale = useLocale();
+
   const ids = threads.flatMap(thread =>
     sessionHasOwnPlacement(thread.session) ? [thread.session.id] : []
   );
@@ -326,7 +333,7 @@ function SectionThreads({
           id,
           container,
           undefined,
-          sessionRowNestTarget(roots, session, sessionActions.onAdopt),
+          sessionRowNestTarget(roots, session, sessionActions.onAdopt, locale),
           true,
           rowComputerId
         ),
@@ -351,7 +358,7 @@ function SectionThreads({
         id,
         container,
         selectionDrag,
-        sessionRowNestTarget(roots, session, sessionActions.onAdopt),
+        sessionRowNestTarget(roots, session, sessionActions.onAdopt, locale),
         !ownPlacement,
         rowComputerId
       ),

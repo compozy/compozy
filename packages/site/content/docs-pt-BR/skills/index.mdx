@@ -1,0 +1,319 @@
+---
+title: "Visão geral das skills"
+description: "Como o CompozyOS descobre skills, determina a precedência, inclui o catálogo no prompt e conecta skills a servidores MCP."
+---
+
+Skills são conjuntos de instruções reutilizáveis para agentes do CompozyOS. Uma skill é um diretório com um arquivo `SKILL.md`, arquivos de recursos opcionais e uma configuração MCP auxiliar opcional. O CompozyOS carrega os metadados durante a execução e inclui um catálogo compacto no prompt inicial. O agente só precisa ler o conteúdo completo da skill quando necessário.
+
+<OperatorNote>
+  O carregamento começa pelos metadados. O prompt inicial recebe nomes e descrições, sem incluir o corpo de cada `SKILL.md`. Os agentes resolvem o ID canônico `compozy__skill_view` no ambiente ativo. Se ainda não souberem o nome exato, resolvem primeiro o ID canônico `compozy__skill_search`. Depois, chamam a referência de ferramenta retornada. Os operadores leem o mesmo conteúdo com `compozy skill view <name>`.
+</OperatorNote>
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/skills/sources"
+    label="Fontes"
+    title="Use skills das suas outras ferramentas"
+    description="Ative as convenções de pastas que outras ferramentas de agentes já usam, consulte a origem de cada skill e disponibilize uma skill do CompozyOS nessas ferramentas."
+    meta="Passo a passo"
+  />
+  <RouteRow
+    href="/docs/skills/skill-md"
+    label="Formato"
+    title="Schema e criação de SKILL.md"
+    description="Consulte o frontmatter YAML, as convenções do corpo, os arquivos MCP auxiliares e os recursos locais da skill."
+    meta="Criação"
+  />
+  <RouteRow
+    href="/docs/extensions/install"
+    label="Distribuição"
+    title="Instale skills incluídas em extensões"
+    description="Instale recursos versionados de extensões. Em seguida, consulte e gerencie as skills incluídas no ambiente local."
+    meta="Distribuição"
+  />
+  <RouteRow
+    href="/docs/skills/bundled"
+    label="Integrada"
+    title="A skill incluída no binário do CompozyOS"
+    description="Consulte a skill integrada `compozy`, as referências e as instruções que ela inclui conforme o contexto."
+    meta="Nativa"
+  />
+</RouteList>
+
+## Conteúdo de uma skill
+
+```text
+<scope>/skills/marketing/
+  campaign-brief/
+    SKILL.md
+    mcp.json
+    references/
+      review-template.md
+```
+
+`SKILL.md` começa com um frontmatter YAML seguido de instruções em Markdown. O frontmatter informa ao CompozyOS o nome, a descrição, a versão e os metadados opcionais específicos do CompozyOS. O corpo em Markdown orienta os procedimentos do agente. Os arquivos de recursos ficam junto à skill. Dentro de uma sessão, leia-os sob demanda com a referência retornada para o ID canônico `compozy__skill_view` e a entrada `file`. Na CLI do operador, use `compozy skill view <name> --file <path>`.
+
+O runtime não inclui o corpo completo das skills nas respostas de listagem e detalhes. Isso mantém leves os prompts, as APIs e a interface web. As instruções completas continuam disponíveis para leitura explícita.
+
+## Agrupamento de diretórios de skills
+
+Diretórios abaixo da raiz de busca podem servir apenas para organizar as skills. Um grupo pode ficar vazio e dispensa um arquivo `SKILL.md`. O CompozyOS descobre todos os arquivos `SKILL.md` elegíveis abaixo da raiz. Assim, os grupos podem ter quantos níveis o workspace precisar.
+
+```text
+<workspace>/.compozy/skills/
+  marketing/                  # group only; no SKILL.md required
+    campaign-brief/
+      SKILL.md
+  engineering/
+    reviews/
+      api-review/
+        SKILL.md
+```
+
+O campo `name` do frontmatter identifica a skill e define sua chave de catálogo, independentemente do caminho do diretório. Os grupos não criam namespaces nem alteram o nome usado em `compozy__skill_view` nas sessões gerenciadas ou nos comandos `compozy skill view` e `compozy skill where` do operador. Para declarações com o mesmo `name`, valem as regras usuais de precedência das fontes e de auditoria de definições ocultadas.
+
+Use `--group` para criar a estrutura de uma skill de workspace dentro de um grupo.
+
+```bash
+compozy skill create campaign-brief --group marketing
+```
+
+`--group` aceita um caminho relativo com segmentos separados por barras, como `marketing/content`. Cada segmento deve ser um nome válido de diretório visível. O sistema rejeita caminhos absolutos, segmentos que saem do diretório e diretórios ocultos.
+
+## Hierarquia de fontes
+
+O CompozyOS resolve oito camadas de skills no sistema de arquivos. Quando há um único agente efetivo, a última camada vem do diretório `skills/` da definição selecionada. Se o mesmo nome estiver visível em mais de uma camada, as linhas posteriores têm precedência sobre as anteriores.
+
+| Precedência | Camada              | Diretório ou responsável                                                              | Observações                                                                                                              |
+| ----------- | ------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 1           | `bundled`           | Compilada a partir de `skills/<group>/.../<name>/SKILL.md`                            | Menor precedência. Os grupos opcionais não alteram a identidade.                                                         |
+| 2           | `marketplace`       | `$COMPOZY_HOME/skills/<group>/.../<name>` com `.compozy-meta.json` no diretório final | Skills adquiridas anteriormente mantêm a origem registrada. A verificação de hash durante o carregamento deve ter êxito. |
+| 3           | `user`              | `$COMPOZY_HOME/skills/...` e as raízes de fontes configuradas no nível do usuário     | Suas skills, compartilhadas entre todos os perfis e workspaces.                                                          |
+| 4           | `profile`           | `$COMPOZY_HOME/profiles/<name>/skills/...` e suas raízes configuradas                 | Restritas a um perfil pessoal.                                                                                           |
+| 5           | `additional`        | `<additional-dir>/.compozy/skills/...`                                                | Skills de raízes adicionais registradas no workspace.                                                                    |
+| 6           | `workspace`         | `<workspace>/.compozy/skills/...` e as raízes configuradas para o workspace           | Skills do próprio projeto.                                                                                               |
+| 7           | `workspace_profile` | `<workspace>/.compozy/profiles/<name>/skills/...` e suas raízes de fontes             | Só entram em vigor quando o perfil está ativo. São definidas pelo repositório e permitem apenas leitura.                 |
+| 8           | `agent_local`       | `<effective-agent-root>/skills/<group>/.../<name>`                                    | Última camada, exclusiva da definição de agente selecionada.                                                             |
+
+O CompozyOS só resolve as skills locais do agente no diretório `AGENT.md` selecionado após escolher a definição efetiva para o escopo. Essa camada apenas substitui ou amplia o conjunto base já resolvido, sem criar outro modo de uso de skills.
+
+## Onde o CompozyOS procura
+
+O CompozyOS sempre examina suas próprias pastas de skills. Duas chaves de configuração permitem incluir outras pastas.
+
+- `skills.sources` identifica as convenções de pastas que outras ferramentas de agentes já usam. O CompozyOS aceita apenas os nomes da tabela interna. `agents` (`.agents/skills` e `~/.agents/skills`) vem ativado por padrão. `claude` (`.claude/skills` e `~/.claude/skills`) vem desativado por padrão. O sistema rejeita outros nomes.
+- `skills.custom_sources` define diretórios extras para examinar exatamente como informados, sem acrescentar o sufixo `.compozy/skills`. Caminhos absolutos ou com `~/` funcionam em qualquer escopo. Caminhos relativos ao workspace exigem o escopo de workspace.
+
+As duas chaves seguem as quatro camadas de configuração de `config.toml`, na ordem usuário, perfil pessoal, workspace e perfil nomeado do workspace. Cada camada trata as chaves de forma independente. Uma chave ausente herda o valor anterior. Uma lista substitui a anterior. Uma lista vazia desativa a busca nos diretórios configurados para a chave. As mudanças nas duas chaves entram em vigor sem reiniciar o daemon.
+
+Cada skill ocupa um diretório com um arquivo `SKILL.md`. Dentro de uma raiz de fontes, o CompozyOS segue links simbólicos de primeiro nível e identifica cada skill pelo caminho real resolvido. Assim, uma skill física acessível por vários caminhos é carregada uma única vez. O sistema ignora links sem destino, circulares ou que apontam para fora dos locais confiáveis e informa o problema por entrada.
+
+Extensões não podem registrar novas convenções de pastas. O CompozyOS nunca copia o conteúdo de uma skill entre pastas. Consulte o passo a passo em [Use skills das suas outras ferramentas](/docs/skills/sources).
+
+Se diretórios personalizados tiverem o mesmo nome final, o CompozyOS acrescenta um hash curto e determinístico aos rótulos de origem repetidos. Use os rótulos fornecidos por `compozy skill sources -o json`. Os clientes nunca os recriam a partir dos caminhos.
+
+## Identificação da origem
+
+Cada skill tem dois atributos independentes. A **camada** indica o nível de precedência selecionado. A **origem** indica a convenção de pastas ou o diretório personalizado da cópia selecionada. Skills nas pastas do próprio CompozyOS não têm rótulo de origem. As outras têm o rótulo `agents`, `claude` ou o nome do diretório personalizado de origem.
+
+A origem aparece onde você seleciona ou gerencia uma skill. Consulte a coluna `ORIGIN` de `compozy skill list`, o campo `origin` em `GET /api/skills` e `GET /api/skills/{name}`, o mesmo campo em `compozy__skill_list`, `compozy__skill_search` e `compozy__skill_view`, as linhas do seletor `/` da sessão e Configurações → Skills.
+
+## Mesmo nome, fontes diferentes
+
+Quando duas skills visíveis têm o mesmo nome, a precedência determina qual delas o sistema executa por padrão. As demais ficam registradas como definições ocultadas. A sessão ainda pode chamar todas as cópias elegíveis. O token simples `/<name>` seleciona a cópia prioritária. Para as outras, use o token qualificado `/<origin>:<name>`. Quando duas raízes têm o mesmo nome de origem, o token qualificado recebe um sufixo curto e determinístico (`<origin>-<hash>:<name>`) para evitar ambiguidades.
+
+`compozy skill where <name>` mostra a definição prioritária, cada definição ocultada com sua camada e origem e a forma qualificada de usar cada uma.
+
+## Skills que o provider já lê
+
+Quando a CLI de um agente já lê uma convenção de pastas, o CompozyOS pode evitar incluir as mesmas skills duas vezes. Se o provider da sessão ler uma fonte ativada de forma nativa e a cópia prioritária estiver em uma pasta do próprio provider, o CompozyOS a omite do catálogo incluído no prompt da sessão.
+
+| Provider | Origem lida de forma nativa |
+| -------- | --------------------------- |
+| `claude` | `claude`                    |
+
+A skill continua disponível no seletor, em todas as listas e em todas as interfaces de gerenciamento. Uma chamada explícita sempre entrega a skill. Os demais providers recebem o catálogo completo. Nenhum provider lê a origem `agents` (`.agents/skills`) de forma nativa. Por isso, o CompozyOS inclui essas skills para todos os providers.
+
+## Um perfil por vez
+
+Os catálogos de skills, os diagnósticos de fontes e as configurações de skills sempre se referem a um único perfil. É o perfil resolvido para o comando ou aquele ao qual a sessão foi vinculada na criação. As skills são recursos organizados em camadas, sem atribuição de trabalho a um responsável. Por isso, não há uma consulta conjunta entre perfis. Os agentes leem o perfil vinculado à sessão e não podem solicitar outro.
+
+Para ler ou alterar as configurações de fontes, os operadores selecionam explicitamente um perfil pessoal com `--profile <name>` e `--scope profile`. Os perfis nomeados de workspace são camadas de leitura definidas pelo repositório e selecionadas pelo mesmo nome de perfil ativo.
+
+## Interfaces públicas
+
+As interfaces do operador e da API resolvem o mesmo conjunto efetivo de skills.
+
+- Na CLI, use `compozy skill list|info|view|enable|disable --for-agent <name> [--workspace <ref>]`
+- Por HTTP ou UDS, use `GET /api/skills?for_agent=<name>&workspace=<path-or-id>`
+- As operações de conteúdo, consulta de definições ocultadas, ativação e desativação via HTTP/UDS mantêm os parâmetros opcionais de consulta `for_agent` e `workspace`. Já `GET /api/skills/{name}` recebe a consulta canônica `workspace_id`.
+- Fontes e disponibilização de skills usam `compozy skill sources|expose|unexpose`, `GET|PATCH /api/settings/skills` e `POST /api/skills/{name}/expose|unexpose`. As rotas de disponibilização recebem o valor canônico de `workspace_id` no corpo da requisição. A CLI aceita um ID, nome ou caminho em `--workspace` e resolve o valor antes de continuar.
+
+Se você omitir `for_agent`, o CompozyOS retorna o conjunto base efetivo do contexto global ou de workspace selecionado. Se você informar `for_agent`, o CompozyOS sobrepõe a árvore `skills/` do agente selecionado e aplica os marcadores de exclusão lógica `skills.disabled` desse agente antes de retornar o resultado.
+
+As respostas de gerenciamento mantêm as skills habilitadas que ainda não atendem aos requisitos para inclusão no catálogo do prompt. O campo `activation.active` tem o valor `false` e `activation.reasons` indica os requisitos de `metadata.compozy.when` não atendidos. A CLI e a interface de Skills mostram o estado de ativação no runtime separadamente do controle administrativo de habilitação.
+
+Extensões publicadas e ativadas podem registrar skills globais do runtime no registro ativo. Vínculos de desenvolvimento ativos só podem registrá-las no workspace vinculado. Essas camadas não usam o sistema de arquivos. A documentação as descreve como parte do registro do runtime, fora das raízes de busca.
+
+## Procedência e auditoria de definições ocultadas
+
+Os resultados completos de listagem e busca nativas de skills (`result_view: "full"`), as respostas de detalhes e as respostas de listagem e detalhes via HTTP/UDS incluem `provenance.precedence_tier`. Esse campo indica a camada selecionada para a skill entre `bundled`, `marketplace`, `user`, `profile`, `additional`, `workspace`, `workspace_profile` e `agent_local`. O campo separado `origin` identifica a convenção de pastas ou o diretório personalizado de origem. Os metadados do marketplace permanecem em `slug`, `registry`, `version` e `installed_at`. As skills fornecidas por extensões também podem incluir `installed_from_extension` para que o operador identifique a extensão responsável.
+
+Se mais de uma declaração usar o mesmo nome de skill, o CompozyOS mantém a ordem normal de precedência e registra as demais declarações em `provenance.shadowed_by`. Operadores e agentes podem consultar o resultado completo da resolução pelas interfaces a seguir.
+
+| Interface | Operação                                                                                                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI       | `compozy skill where <name> [--workspace <ref>] [--for-agent <name>]`                                                                              |
+| HTTP/UDS  | `GET /api/skills/{name}/shadows?workspace=<ref>&for_agent=<name>`                                                                                  |
+| Web       | Os detalhes da skill mostram a camada selecionada, os campos de origem da instalação e os caminhos de todas as definições, inclusive as ocultadas. |
+
+A resposta da consulta de definições ocultadas mostra primeiro a definição selecionada com `resolved_to_winner: true`. As de menor precedência continuam visíveis com `resolved_to_winner: false`. O CompozyOS também registra um evento canônico `skill.shadowed` sempre que a reconciliação detecta que uma definição oculta outra. Isso inclui a inicialização do daemon, a resolução do workspace, as sobreposições locais do agente e as atualizações de extensões ou recursos.
+
+## Fluxo de resolução
+
+<Mermaid
+  chart={`flowchart TD
+Boot[Inicialização do daemon] --> Bundled[Carregar skills integradas]
+Boot --> Global[Carregar skills globais do usuário]
+Global --> Marketplace[Classificar skills do marketplace por .compozy-meta.json]
+Bundled --> Registry[Registro global de skills]
+Marketplace --> Registry
+Boot --> Sources[Resolver raízes de fontes configuradas]
+Sources --> Registry
+Session[Início da sessão] --> Workspace[Resolver o snapshot do workspace]
+Workspace --> Roots[Descobrir diretórios de skills do workspace, das fontes e de raízes adicionais]
+Registry --> Merge[Combinar por nome de skill]
+Roots --> Merge
+Merge --> Agent[Sobrepor skills locais do agente]
+Agent --> Filter[Omitir skills que o provider lê de forma nativa]
+Filter --> Catalog[Criar catálogo available-skills]
+Catalog --> Prompt[Acrescentar catálogo após o prompt do agente]
+Agent --> MCP[Resolver servidores MCP das skills]
+MCP --> StartOpts[Incorporar às opções de início do ACP]`}
+  caption="Na inicialização, o CompozyOS carrega as skills do usuário e as raízes de fontes configuradas. Para cada sessão, resolve as skills do workspace, das fontes e das raízes adicionais. Se houver um agente selecionado, sobrepõe as skills locais dele. Omite as skills que o provider já lê, acrescenta apenas um catálogo compacto ao prompt e resolve os servidores MCP para o início da sessão."
+/>
+
+Na inicialização, o daemon prepara o registro do usuário.
+
+1. Carrega as skills integradas.
+2. Carrega as skills de `$COMPOZY_HOME/skills/` e de todas as raízes de usuário determinadas pelos valores efetivos de `skills.sources` e `skills.custom_sources`.
+3. Inicia o monitor de arquivos se `skills.enabled` for verdadeiro. Alterações na configuração de fontes entram em vigor imediatamente. O daemon resolve e examina as raízes novamente sem precisar reiniciar.
+
+O início da sessão leva o workspace em consideração.
+
+1. Resolve o snapshot do workspace e o perfil da sessão.
+2. Identifica `<workspace>/.compozy/skills/`, as raízes de fontes do projeto, os diretórios personalizados e as raízes adicionais registradas.
+3. Sobrepõe as skills visíveis no workspace ao registro do usuário, na ordem das oito camadas.
+4. Resolve a definição `AGENT.md` prioritária. Se ela tiver um diretório `skills/`, sobrepõe as skills dele por último.
+5. Aplica os marcadores de exclusão lógica do agente definidos em `skills.disabled` de `AGENT.md`.
+6. Avalia `metadata.compozy.when` com base na plataforma atual, nos recursos declarados do agente e nas ferramentas disponíveis para chamada na sessão.
+7. Cria o catálogo do prompt com as skills habilitadas e ativas e omite as que o provider da sessão já lê de forma nativa.
+8. Resolve os servidores MCP declarados pelas skills habilitadas selecionadas. A ativação para inclusão no catálogo não condiciona o início do MCP.
+
+## Inclusão no prompt
+
+O catálogo do prompt tem o formato a seguir.
+
+```xml
+<available-skills>
+  <skill name="compozy">Agent guide for operating CompozyOS. Use when working with CompozyOS sessions, agents, native tools, skills, tasks, Loops...</skill>
+</available-skills>
+
+Resolve canonical `compozy__skill_view` through the active harness, then call the returned tool
+reference with `{ "name": "compozy" }` to load full instructions for any skill.
+Use the returned tool reference for canonical `compozy__skill_view` with
+`{ "name": "compozy", "file": "references/tasks-and-orchestration.md" }` to read a specific skill resource file.
+```
+
+Sessões gerenciadas não recorrem à CLI nem à leitura direta de arquivos. Se a política negar `compozy__skill_view`, a skill fica indisponível na sessão. Operadores ainda podem usar `compozy skill view <name>` no próprio shell.
+
+Na presença de `COMPOZY_SESSION_ID` ou `COMPOZY_AGENT`, os comandos `compozy skill` param antes da resolução local ou de uma solicitação ao daemon e indicam as ferramentas nativas de skills. Esse comportamento evita o uso acidental de um caminho sem suporte. Ele não isola código que remove variáveis de ambiente ou abre diretamente o socket do operador do mesmo usuário.
+
+Se o catálogo resolvido para a sessão não mudar, os prompts do runtime evitam repetir o catálogo completo a cada turno. O primeiro prompt e as alterações posteriores do catálogo incluem o bloco `<current-available-skills>` inteiro. Nos demais turnos, um marcador compacto de conteúdo inalterado mantém o bloco anterior em vigor e orienta os agentes a consultar o ID canônico `compozy__skill_view` para ler as instruções completas.
+
+Detalhes importantes
+
+| Comportamento            | Implementação atual                                                                                                              |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Corpo completo no prompt | O catálogo não inclui o corpo. A leitura ocorre sob demanda.                                                                     |
+| Tamanho da descrição     | O catálogo do prompt limita as descrições a 200 pontos de código Unicode.                                                        |
+| Skills desabilitadas     | O catálogo as omite.                                                                                                             |
+| Skills inativas          | As interfaces de gerenciamento mostram as skills e os motivos da inatividade. Os catálogos de início e de turno atual as omitem. |
+| Ordem do catálogo        | Após a resolução, a lista segue a ordem alfabética dos nomes das skills.                                                         |
+| Posição no prompt        | O catálogo de skills vem após o prompt de `AGENT.md`.                                                                            |
+
+O catálogo do prompt omite skills desabilitadas e aquelas que não atendem aos critérios de ativação. A ativação filtra as opções oferecidas. A leitura explícita continua disponível e as interfaces de gerenciamento mantêm as skills inativas com os motivos estruturados. A resolução de MCP e hooks ainda percorre a lista de skills resolvidas. Desabilitar uma skill ou limitar sua ativação não garante a interrupção completa de MCP ou hooks no runtime.
+
+## Relação com o MCP
+
+As skills podem declarar servidores MCP em dois locais.
+
+1. `metadata.compozy.mcp_servers` dentro de `SKILL.md`.
+2. Um arquivo auxiliar `mcp.json` da própria skill ao lado de `SKILL.md`.
+
+O arquivo auxiliar aceita `mcpServers` ou `mcp_servers`. Os nomes dos servidores são as chaves do mapa. As definições desse arquivo substituem servidores de mesmo nome do frontmatter.
+
+Ao iniciar a sessão, o CompozyOS combina os servidores MCP na ordem a seguir.
+
+1. Servidores MCP da configuração de nível superior
+2. Servidores MCP do provider
+3. Servidores MCP do agente
+4. Servidores MCP das skills
+
+O CompozyOS bloqueia servidores MCP incorporados a skills instaladas pelo Marketplace. A antiga lista de permissões MCP não pode ativá-los. O conteúdo e a procedência das skills continuam disponíveis. Servidores MCP configurados manualmente ou fornecidos por extensões preservam a configuração e as credenciais existentes.
+
+## Recarregamento e tratamento de falhas
+
+| Caso                                 | Comportamento                                                                                                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `skills.enabled = false`             | O sistema não conecta o registro, o provider de catálogo, o resolvedor MCP de skills, o monitor de arquivos nem os hooks de skills.                                                                    |
+| Edição de skill global               | O monitor verifica os metadados no intervalo de `skills.poll_interval`, cujo padrão é `3s`, e atualiza as skills alteradas. Para árvores sem mudanças, reutiliza a descoberta anterior.                |
+| Edição de skill do workspace         | O cache de skills do workspace usa snapshots de arquivos e passa por nova verificação quando o sistema resolve o workspace. As entradas expiram após 10 minutos.                                       |
+| Edição de skill local do agente      | O sistema reavalia as skills locais do agente quando muda o arquivo `AGENT.md` selecionado ou sua árvore `skills/`. Se o estado local for inválido, a resolução é bloqueada para esse agente.          |
+| Alteração da configuração das fontes | `skills.sources` e `skills.custom_sources` entram em vigor imediatamente. O daemon resolve e examina as raízes novamente sem reiniciar.                                                                |
+| Diretório global ausente             | O sistema o considera vazio.                                                                                                                                                                           |
+| Diretório de origem ausente          | O sistema indica que a raiz está ausente. Se o diretório existir e o CompozyOS não conseguir lê-lo, a resposta inclui `readable: false` e omite as contagens. A resposta nunca indica zero nesse caso. |
+| Profundidade da busca                | Não há profundidade fixa. O CompozyOS descobre arquivos `SKILL.md` elegíveis em qualquer nível abaixo de cada diretório examinado.                                                                     |
+| Limite da busca                      | A busca em cada raiz para ao atingir 20.000 entradas do sistema de arquivos ou 300 candidatos a `SKILL.md`, o que ocorrer primeiro. O sistema marca o resultado da raiz como truncado.                 |
+| Problema crítico na verificação      | O sistema bloqueia o carregamento da skill.                                                                                                                                                            |
+| Hash divergente no marketplace       | O sistema bloqueia o carregamento da skill do marketplace.                                                                                                                                             |
+
+## Procedência das skills instaladas
+
+Skills já instaladas a partir de um registro mantêm o arquivo auxiliar `.compozy-meta.json`. Esse arquivo registra `hash`, `registry`, `slug`, `version` e `installed_at`. O CompozyOS verifica o hash do diretório instalado ao carregar a skill e bloqueia o carregamento em caso de divergência. A verificação normal de conteúdo também se aplica. As operações locais de listagem, consulta, leitura e disponibilização de skills continuam funcionando sem contato com o ClawHub. O arquivo auxiliar comprova a procedência do conteúdo instalado e não habilita a aquisição remota.
+
+Os comandos independentes de busca, instalação, atualização e remoção pelo registro foram descontinuados. Para obter novas skills empacotadas, use extensões e gerencie o pacote pelo ciclo de vida da extensão. As declarações de hooks de skills já instaladas continuam sujeitas à lista de permissões de hooks configurada. As declarações MCP incorporadas permanecem bloqueadas.
+
+## Páginas relacionadas
+
+- A página [Use skills das suas outras ferramentas](/docs/skills/sources) mostra como configurar fontes, identificar rótulos de origem e disponibilizar uma skill para outra ferramenta.
+- A página [Formato do SKILL.md](/docs/skills/skill-md) descreve o formato e o schema do arquivo.
+- A página [Instalação de extensões](/docs/extensions/install) explica como obter skills empacotadas.
+- A página [Skill integrada](/docs/skills/bundled) descreve a skill `compozy` incluída no binário do CompozyOS.
+- A página [Definições de agente](/docs/agents/definitions) explica como os agentes se conectam a servidores MCP de skills no início da sessão.
+- A página [Criação de sessões](/docs/agents/spawning) acompanha o fluxo de inicialização do ACP que recebe os servidores MCP das skills.
+
+## Como revisar uma proposta de skill
+
+Um agente sempre ativo pode propor um procedimento reutilizável com `compozy__agent_skill_propose` (experimental). A proposta permanece inativa até que você aprove o conteúdo exato. Ela aparece como um relatório de proposta. Cada instância pode ter até cinco revisões pendentes.
+
+Use a CLI do operador para examinar a proposta e registrar sua decisão.
+
+```bash
+compozy agent skill review list --workspace my-project
+compozy agent skill review show <review-id>
+compozy agent skill review approve <review-id> --expected-digest <reviewed-digest>
+```
+
+Examine **Execução automática** e os arquivos propostos, nessa ordem. Para recusar o conteúdo, use `reject` no lugar de `approve`. Mudanças no conteúdo exigem uma nova decisão. Um agente não pode aprovar a própria proposta, mesmo com a permissão Aprovar tudo. Reenviar uma proposta rejeitada mantém a rejeição até que o conteúdo mude.
+
+Um agente também pode propor uma alteração em uma skill já instalada para ele (`mode: "edit"`). A alteração afeta apenas os arquivos indicados. Todos os demais arquivos instalados permanecem intactos, inclusive binários e executáveis. `show` mostra o digest da instalação em `Base:`, a seção Execução automática da alteração e da skill instalada, a quantidade de arquivos modificados, adicionados e removidos e o diff de cada arquivo alterado. A CLI e o visualizador web sinalizam os arquivos modificados quando a ocultação de texto sensível na versão instalada pode esconder mudanças no diff. A edição aceita até 64 arquivos e 1 MiB de conteúdo. A aprovação exige o mesmo destino de instalação revisado e uma skill que ainda corresponda à versão base. Se o destino mudou de lugar ou a skill mudou, a aprovação falha com `skill_review_base_stale`. Nesse caso, só é possível rejeitar a proposta.
+
+Para desfazer a aprovação mais recente de uma skill, execute `compozy agent skill review revert <review-id>
+--expected-digest <reviewed-digest>`. Ao desfazer a criação de uma skill, o sistema a remove. Ao desfazer uma edição, restaura os arquivos anteriores exatamente como estavam, inclusive as permissões. Só é possível reverter a aprovação mais recente de uma skill e apenas se os arquivos instalados ainda corresponderem à versão aprovada. Caso contrário, a reversão falha com `skill_review_revert_conflict` e um motivo (`superseded`, `changed_on_disk`, `legacy` ou `target_unavailable`). Se a raiz local do agente mudar de lugar ou faltar o histórico de instalação, o destino fica indisponível. Os detalhes da revisão indicam se é possível reverter a aprovação no momento.
+
+A configuração `skill_auto_approve` de cada instância tem o valor padrão `false`, inclusive em instâncias existentes. Use `compozy agent instance skill-auto-approve on <agent>` ou o controle **Aprovar skills automaticamente** na área do agente para ativá-la. Só um operador pode ativar a opção. O agente pode desativá-la. A aprovação automática exige que a lição tenha nível de confiança `high` e que a skill resultante não execute nada automaticamente. Isso exclui hooks, servidores MCP e scripts, inclusive os arquivos mantidos da skill instalada. Além disso, o nome deve estar livre no catálogo ou a edição deve corresponder a uma skill inalterada que a instância instalou. A instância também deve ter menos de três aprovações automáticas no dia atual (UTC). As demais propostas ficam pendentes com o motivo em `auto_approve_skipped`. Use `compozy agent skill review list --decided-via auto_approve` para listar as aprovações automáticas. Você pode reverter qualquer uma delas.
+
+A aprovação instala as skills de workspace em `.compozy/skills/`. As skills do escopo de usuário ficam junto à definição do agente responsável, no diretório `skills/` dele. A skill instalada segue o processo normal de descoberta e ativação. A criação direta de arquivos e a instalação pelo marketplace mantêm o comportamento atual.

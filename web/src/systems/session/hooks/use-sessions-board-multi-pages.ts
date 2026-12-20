@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
@@ -131,6 +132,8 @@ export function useMultiComputerBoardShelf(
   labelView?: SessionLabelViewState,
   labelSources?: LabelSourcesLookup
 ): SessionsBoardShelf | undefined {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const gateStore = useLabeledCatalogGateStore(queryClient);
   const unlabeledDenialStore = useUnlabeledCatalogDenialStore(queryClient, enabled);
@@ -181,19 +184,22 @@ export function useMultiComputerBoardShelf(
       enabled: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
     })),
   });
-  const paging = reconcileBoardPagingAndChains({
-    slotEntries: buildMultiBoardShelfSlotEntries(slots, enabled, scope),
-    queries: queries.map(q => ({
-      data: q.data,
-      isError: q.isError,
-      isFetching: q.isFetching,
-      error: q.error,
-    })),
-    previousFailed: activePaging.failed,
-    previousCursors: activeCursors,
-    gateStore,
-    unlabeledDenialStore,
-  });
+  const paging = reconcileBoardPagingAndChains(
+    {
+      slotEntries: buildMultiBoardShelfSlotEntries(slots, enabled, scope),
+      queries: queries.map(q => ({
+        data: q.data,
+        isError: q.isError,
+        isFetching: q.isFetching,
+        error: q.error,
+      })),
+      previousFailed: activePaging.failed,
+      previousCursors: activeCursors,
+      gateStore,
+      unlabeledDenialStore,
+    },
+    locale
+  );
   if (paging.changed && pagingState.resetKey === resetKey) {
     setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
   }
@@ -207,35 +213,41 @@ export function useMultiComputerBoardShelf(
     restartingHeads: recoveryActive ? buildGatedBoardHeads(headEntries, restartingKeys) : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
-        applyBoardLabelRetryResult({
-          prev,
-          capturedResetKey: resetKey,
-          key: entry.key,
-          filters: entry.filters,
-          result: { isError: false, data },
-        })
+        applyBoardLabelRetryResult(
+          {
+            prev,
+            capturedResetKey: resetKey,
+            key: entry.key,
+            filters: entry.filters,
+            result: { isError: false, data },
+          },
+          locale
+        )
       );
     },
   });
 
   if (!enabled) return undefined;
 
-  return assembleMultiBoardShelfResult({
-    sources,
-    answered,
-    scope,
-    shared,
-    localLens,
-    shelf,
-    slots,
-    queries,
-    effectiveFailed,
-    restartingKeys,
-    queryClient,
-    gateStore,
-    resetKey,
-    setPagingState,
-    labelView,
-    labelSources,
-  });
+  return assembleMultiBoardShelfResult(
+    {
+      sources,
+      answered,
+      scope,
+      shared,
+      localLens,
+      shelf,
+      slots,
+      queries,
+      effectiveFailed,
+      restartingKeys,
+      queryClient,
+      gateStore,
+      resetKey,
+      setPagingState,
+      labelView,
+      labelSources,
+    },
+    locale
+  );
 }

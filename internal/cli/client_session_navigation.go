@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -54,7 +53,7 @@ func (c *daemonClient) sessionReadPath(ctx context.Context, id, suffix string) (
 	}
 	record, err := c.GetSessionForRouting(ctx, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve session %q history owner: %w", sessionID, err)
+		return "", wrapCLIError("cli: resolve session %q history owner", err, sessionID)
 	}
 	base := "/api"
 	if workspaceID := strings.TrimSpace(record.WorkspaceID); workspaceID != "" {

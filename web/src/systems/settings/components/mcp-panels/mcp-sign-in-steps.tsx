@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, CircleCheck } from "@compozy/ui/icons";
 import { type ReactNode, useState } from "react";
 
@@ -52,53 +55,72 @@ function OpenAgain({ label, onOpenAgain }: { label: string; onOpenAgain?: () => 
   );
 }
 
-function automaticSteps(stage: MCPSignInStage, onOpenAgain?: () => void): Step[] {
+function automaticSteps(
+  stage: MCPSignInStage,
+  onOpenAgain?: () => void,
+  locale: Locale = getLocale()
+): Step[] {
   const starting = stage === "starting";
   return [
     starting
-      ? { status: "current", title: "Opening the sign-in page…" }
+      ? { status: "current", title: m.settings_mcp_opening_the_sign_in_page({}, { locale }) }
       : {
           status: "done",
-          title: "Sign-in page opened",
-          action: <OpenAgain label="Open again" onOpenAgain={onOpenAgain} />,
+          title: m.settings_mcp_sign_in_page_opened({}, { locale }),
+          action: (
+            <OpenAgain
+              label={m.settings_mcp_open_again({}, { locale })}
+              onOpenAgain={onOpenAgain}
+            />
+          ),
         },
     {
       status: starting ? "todo" : "current",
-      title: "Sign in and allow access",
-      caption: starting ? undefined : "Finish it in your browser",
+      title: m.settings_mcp_sign_in_and_allow_access({}, { locale }),
+      caption: starting ? undefined : m.settings_mcp_finish_it_in_your_browser({}, { locale }),
     },
-    { status: "todo", title: "Back here by itself", caption: "No need to copy anything" },
+    {
+      status: "todo",
+      title: m.settings_mcp_back_here_by_itself({}, { locale }),
+      caption: m.settings_mcp_no_need_to_copy_anything({}, { locale }),
+    },
   ];
 }
 
-function manualSteps(stage: MCPSignInStage, onOpenAgain?: () => void): Step[] {
+function manualSteps(
+  stage: MCPSignInStage,
+  onOpenAgain?: () => void,
+  locale: Locale = getLocale()
+): Step[] {
   if (stage === "starting") {
     return [
-      { status: "current", title: "Getting a sign-in link…" },
-      { status: "todo", title: "Sign in on the other computer" },
-      { status: "todo", title: "Paste the address it lands on" },
+      { status: "current", title: m.settings_mcp_getting_a_sign_in_link({}, { locale }) },
+      { status: "todo", title: m.settings_mcp_sign_in_on_the_other_computer({}, { locale }) },
+      { status: "todo", title: m.settings_mcp_paste_the_address_it_lands_on({}, { locale }) },
     ];
   }
   const finishing = stage === "finishing";
   return [
     {
       status: "done",
-      title: "Sign-in link ready",
-      action: <OpenAgain label="Open link" onOpenAgain={onOpenAgain} />,
+      title: m.settings_mcp_sign_in_link_ready({}, { locale }),
+      action: (
+        <OpenAgain label={m.settings_mcp_open_link({}, { locale })} onOpenAgain={onOpenAgain} />
+      ),
     },
     finishing
-      ? { status: "done", title: "Signed in on the other computer" }
+      ? { status: "done", title: m.settings_mcp_signed_in_on_the_other_computer({}, { locale }) }
       : {
           status: "current",
-          title: "Sign in on the other computer",
-          caption: "Copy the link and open it there",
+          title: m.settings_mcp_sign_in_on_the_other_computer({}, { locale }),
+          caption: m.settings_mcp_copy_the_link_and_open_it_there({}, { locale }),
         },
     finishing
-      ? { status: "current", title: "Finishing sign-in…" }
+      ? { status: "current", title: m.settings_mcp_finishing_sign_in({}, { locale }) }
       : {
           status: "todo",
-          title: "Paste the address it lands on",
-          caption: "Below, when it's there",
+          title: m.settings_mcp_paste_the_address_it_lands_on({}, { locale }),
+          caption: m.settings_mcp_below_when_its_there({}, { locale }),
         },
   ];
 }
@@ -117,8 +139,12 @@ export function MCPSignInSteps({
   /** Reopens the sign-in page; absent until the page has an address. */
   onOpenAgain?: () => void;
 }) {
+  const locale = useLocale();
+
   const steps =
-    variant === "manual" ? manualSteps(stage, onOpenAgain) : automaticSteps(stage, onOpenAgain);
+    variant === "manual"
+      ? manualSteps(stage, onOpenAgain, locale)
+      : automaticSteps(stage, onOpenAgain, locale);
   return (
     <ol className="flex flex-col" data-testid="mcp-sign-in-steps" data-variant={variant}>
       {steps.map((step, index) => (
@@ -183,6 +209,8 @@ export function MCPSignInPasteFallback({
   onRequest,
   onSubmit,
 }: MCPSignInPasteFallbackProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(accepting || preparing);
   const [value, setValue] = useState("");
   const ready = accepting && isAbsoluteMCPRedirectURL(value);
@@ -190,18 +218,18 @@ export function MCPSignInPasteFallback({
     <Disclosure
       open={open}
       onOpenChange={setOpen}
-      label="Signing in on another computer?"
+      label={m.settings_mcp_signing_in_on_another_computer({}, { locale })}
       triggerProps={{ "data-testid": "mcp-sign-in-paste-toggle" }}
     >
       {accepting || preparing ? (
         <div className="flex flex-col gap-2" data-testid="mcp-sign-in-paste">
           <p className="text-meta text-muted-foreground">
-            When the browser lands on a page that doesn't load, copy its address and paste it here.
+            {m.settings_mcp_when_the_browser_lands_on_a_page_that({}, { locale })}
           </p>
           <Textarea
             variant="mono"
             rows={2}
-            aria-label="Address after sign-in"
+            aria-label={m.settings_mcp_address_after_sign_in({}, { locale })}
             placeholder="http://127.0.0.1:…/callback?code=…"
             value={value}
             disabled={!accepting || finishing}
@@ -218,14 +246,15 @@ export function MCPSignInPasteFallback({
             data-testid="mcp-sign-in-paste-submit"
           >
             {finishing || preparing ? <Spinner className="size-3.5" /> : null}
-            {finishing ? "Finishing…" : "Finish sign-in"}
+            {finishing
+              ? m.settings_mcp_finishing({}, { locale })
+              : m.settings_mcp_finish_sign_in({}, { locale })}
           </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-2" data-testid="mcp-sign-in-paste">
           <p className="text-meta text-muted-foreground">
-            Get a link to open on the other computer, then paste back the address its browser lands
-            on.
+            {m.settings_mcp_get_a_link_to_open_on_the_other({}, { locale })}
           </p>
           <Button
             type="button"
@@ -235,7 +264,7 @@ export function MCPSignInPasteFallback({
             onClick={onRequest}
             data-testid="mcp-sign-in-manual-start"
           >
-            Get a sign-in link
+            {m.settings_mcp_get_a_sign_in_link({}, { locale })}
           </Button>
         </div>
       )}

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { PillTone } from "@compozy/ui";
 
 import type {
@@ -7,6 +9,7 @@ import type {
   SettingsUpdateTarget,
   SettingsUpdateTargetSet,
 } from "../types";
+import { localizedAppUpdateTrack } from "./update-app-messages";
 import { updatePhasePercent, updateUiPhase, type UpdateUiPhase } from "./update-phase-map";
 
 export type SettingsUpdateView =
@@ -67,29 +70,54 @@ const STATUS_TONES: Record<SettingsUpdateStatusKind, PillTone> = {
   canceled: "neutral",
 };
 
-const STATUS_LABELS: Record<SettingsUpdateStatusKind, string> = {
-  "up-to-date": "Up to date",
-  updated: "Updated",
-  available: "Update available",
-  accepted: "Starting",
-  applying: "Updating",
-  staged: "Staged",
-  blocked: "Blocked",
-  failed: "Update failed",
-  unsupported: "Unsupported",
-  canceled: "Canceled",
-};
+const STATUS_LABELS = (locale: Locale): Record<SettingsUpdateStatusKind, string> => ({
+  get "up-to-date"() {
+    return m.settings_forms_up_to_date({}, { locale });
+  },
+  get updated() {
+    return m.settings_forms_updated_9({}, { locale });
+  },
+  get available() {
+    return m.settings_forms_update_available({}, { locale });
+  },
+  get accepted() {
+    return m.settings_forms_starting_9({}, { locale });
+  },
+  get applying() {
+    return m.settings_forms_updating({}, { locale });
+  },
+  get staged() {
+    return m.settings_forms_staged({}, { locale });
+  },
+  get blocked() {
+    return m.settings_forms_blocked({}, { locale });
+  },
+  get failed() {
+    return m.settings_forms_update_failed({}, { locale });
+  },
+  get unsupported() {
+    return m.settings_forms_unsupported({}, { locale });
+  },
+  get canceled() {
+    return m.settings_forms_canceled({}, { locale });
+  },
+});
 
 export function settingsUpdateStatusTone(status: SettingsUpdateStatusKind): PillTone {
   return STATUS_TONES[status];
 }
 
-export function settingsUpdateStatusLabel(status: SettingsUpdateStatusKind): string {
-  return STATUS_LABELS[status];
+export function settingsUpdateStatusLabel(
+  status: SettingsUpdateStatusKind,
+  locale: Locale = getLocale()
+): string {
+  return STATUS_LABELS(locale)[status];
 }
 
-function updateErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Update check failed";
+function updateErrorMessage(error: unknown, locale: Locale = getLocale()): string {
+  return error instanceof Error
+    ? error.message
+    : m.settings_forms_update_check_failed({}, { locale });
 }
 
 function text(value: string | undefined | null): string | null {
@@ -97,24 +125,30 @@ function text(value: string | undefined | null): string | null {
   return trimmed ? trimmed : null;
 }
 
-export function settingsUpdateView(input: {
-  isLoading: boolean;
-  isError: boolean;
-  error: unknown;
-  data?: SettingsUpdateStatus;
-}): SettingsUpdateView {
+export function settingsUpdateView(
+  input: {
+    isLoading: boolean;
+    isError: boolean;
+    error: unknown;
+    data?: SettingsUpdateStatus;
+  },
+  locale: Locale = getLocale()
+): SettingsUpdateView {
   if (input.data) {
     return {
       kind: "snapshot",
       snapshot: input.data,
-      refreshError: input.isError ? updateErrorMessage(input.error) : null,
+      refreshError: input.isError ? updateErrorMessage(input.error, locale) : null,
     };
   }
   if (input.isLoading) return { kind: "checking" };
   if (input.isError) {
-    return { kind: "error", message: updateErrorMessage(input.error) };
+    return { kind: "error", message: updateErrorMessage(input.error, locale) };
   }
-  return { kind: "unavailable", message: "Update status is unavailable." };
+  return {
+    kind: "unavailable",
+    message: m.settings_forms_update_status_is_unavailable({}, { locale }),
+  };
 }
 
 /**
@@ -201,15 +235,18 @@ interface SettingsUpdateTrackSource {
   last_error?: string;
 }
 
-function buildTrackView(input: {
-  id: SettingsUpdateTarget;
-  label: string;
-  source: SettingsUpdateTrackSource;
-  managed: boolean;
-  recommendation: string | null;
-  restoredVersion: string | null;
-  operation: SettingsUpdateOperation | null;
-}): SettingsUpdateTrackView {
+function buildTrackView(
+  input: {
+    id: SettingsUpdateTarget;
+    label: string;
+    source: SettingsUpdateTrackSource;
+    managed: boolean;
+    recommendation: string | null;
+    restoredVersion: string | null;
+    operation: SettingsUpdateOperation | null;
+  },
+  locale: Locale = getLocale()
+): SettingsUpdateTrackView {
   const latestVersion = text(input.source.latest_version);
   const canApply = canApplyTrack({
     target: input.id,
@@ -224,7 +261,7 @@ function buildTrackView(input: {
     label: input.label,
     status: input.source.status,
     tone: settingsUpdateStatusTone(input.source.status),
-    statusLabel: settingsUpdateStatusLabel(input.source.status),
+    statusLabel: settingsUpdateStatusLabel(input.source.status, locale),
     currentVersion: input.source.current_version,
     latestVersion,
     releaseUrl: text(input.source.release_url),
@@ -248,32 +285,41 @@ function buildTrackView(input: {
  * exists exactly when a desktop app is installed on this host, so an absent app
  * yields a single-track section rather than an empty row.
  */
-export function settingsUpdateTracks(snapshot: SettingsUpdateStatus): SettingsUpdateTrackView[] {
+export function settingsUpdateTracks(
+  snapshot: SettingsUpdateStatus,
+  locale: Locale = getLocale()
+): SettingsUpdateTrackView[] {
   const operation = snapshot.operation ?? null;
   const runtime = snapshot.runtime;
   const tracks: SettingsUpdateTrackView[] = [
-    buildTrackView({
-      id: "runtime",
-      label: "Runtime",
-      source: runtime,
-      managed: runtime.managed,
-      recommendation: text(runtime.recommendation),
-      restoredVersion: text(runtime.restored_version),
-      operation,
-    }),
+    buildTrackView(
+      {
+        id: "runtime",
+        label: m.settings_forms_runtime({}, { locale }),
+        source: runtime,
+        managed: runtime.managed,
+        recommendation: text(runtime.recommendation),
+        restoredVersion: text(runtime.restored_version),
+        operation,
+      },
+      locale
+    ),
   ];
   const app = snapshot.app;
   if (app) {
     tracks.push(
-      buildTrackView({
-        id: "app",
-        label: "App",
-        source: app,
-        managed: false,
-        recommendation: null,
-        restoredVersion: null,
-        operation,
-      })
+      buildTrackView(
+        {
+          id: "app",
+          label: m.settings_forms_app({}, { locale }),
+          source: localizedAppUpdateTrack(app, locale),
+          managed: false,
+          recommendation: null,
+          restoredVersion: null,
+          operation,
+        },
+        locale
+      )
     );
   }
   return tracks;

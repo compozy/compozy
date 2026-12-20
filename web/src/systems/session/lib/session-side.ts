@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/composer_states";
 import { createClientId } from "@/lib/client-id";
 
 import type { SessionSideItem } from "../adapters/session-side-api";
@@ -9,84 +11,216 @@ import type { SessionPayload } from "../types";
  */
 
 /** Product copy for the side chat surfaces; `COPY.md` §Side Chat Terms owns these words. */
-export const SIDE_CHAT_COPY = {
-  toggle: "Side chats",
-  newSideChat: "New side chat",
-  closeSideChat: "Close side chat",
-  closedSideChats: "Closed side chats",
-  noClosedSideChats: "No closed side chats yet.",
-  hide: "Hide side chats",
-  untitled: "Side chat",
-  draft: "Draft",
-  discardDraft: "Discard draft",
-  switcherLabel: "Open side chats",
-  switcherFilter: "Filter by title or agent…",
-  switcherEmpty: "No matching side chats.",
-  noOpenSideChats: "No open side chats",
-  askAboutSelection: "Ask about your selection",
-  draftHint: "Only this side chat receives your question. Choose an agent and model below.",
-  draftKeptHint: "Your draft, files and agent selection stay in this side chat.",
-  rename: "Rename",
-  renameLabel: "Rename side chat",
-  renameInvalid: "Use 1 to 64 characters.",
-  renameFailed: "Couldn't rename the side chat.",
-  stop: "Stop",
-  stopFailed: "Couldn't stop the side chat.",
-  promote: "Promote to session",
-  promoted: "Promoted to session",
-  promoteFailed: "Couldn't promote the side chat.",
-  openSession: "Open session",
-  close: "Close",
-  reopen: "Reopen",
-  reopenFailed: "Couldn't reopen the side chat.",
-  delete: "Delete",
-  deleteConfirm: "Delete side chat",
-  deleteConfirmAgain: "Confirm delete",
-  deleteFailed: "Couldn't delete the side chat.",
-  deleteGone: "This side chat was already promoted or is not a side chat.",
-  deleteChanged: "This side chat changed. Check the details and confirm again.",
-  deleteRereadFailed: "Couldn't load the side chat's changes. Close this and try again.",
-  deleteCleanupFailed: "The side chat was deleted, but some cleanup failed.",
-  deleteRestoreFailed:
-    "Some files could not be restored. The side chat was not deleted. Check the files before you try again.",
-  deleteUndo: "You can’t undo this action.",
-  deleteUndoHint: "Your main session and other side chats stay unchanged.",
-  deleteSubagentHint:
-    "This includes archived subagents and those from earlier agents in this side chat. Active subagents stop first.",
-  questionLabel: "Side chat question",
-  replyLabel: "Side chat reply",
-  questionPlaceholder: "Ask a side question. The session keeps working.",
-  send: "Ask",
-  attach: "Attach files",
-  opening: "Opening the side chat…",
-  openFailed: "Couldn't open the side chat.",
-  retry: "Retry",
-  closeConfirmTitle: "Stop this side chat and close it?",
-  closeConfirmBody: "It's still answering. Closing stops it and removes it from the side chats.",
-  closeConfirm: "Stop and close",
-  closeFailed: "Couldn't close the side chat.",
-  stoppedNote: "This side chat stopped. Sending a message resumes it.",
-  deleteLine: "Also deletes its side chats.",
-  listFailed: "Couldn't load side chats.",
-  nested: "Side chats can't open side chats.",
-  unsupported: "Side chats are available on your own sessions.",
-  askInSideChat: "Ask in side chat",
-  sendToMain: "Send to main",
-  addedToMain: "Added to main composer",
-  backTo: "Back to",
-  stopSubagent: "Stop subagent",
-  openSubagent: "Open subagent as session",
-  readOnly: "Read-only",
-  readOnlyHint:
-    "You can follow this subagent’s activity here. The agent that started it controls the work.",
-} as const;
+export const sideChatCopy = (locale: Locale) =>
+  ({
+    get toggle() {
+      return m.composer_states_side_toggle({}, { locale });
+    },
+    get newSideChat() {
+      return m.composer_states_new_side_chat({}, { locale });
+    },
+    get closeSideChat() {
+      return m.composer_states_side_close_side_chat({}, { locale });
+    },
+    get closedSideChats() {
+      return m.composer_states_side_closed_side_chats({}, { locale });
+    },
+    get noClosedSideChats() {
+      return m.composer_states_side_no_closed_side_chats({}, { locale });
+    },
+    get hide() {
+      return m.composer_states_side_hide({}, { locale });
+    },
+    get untitled() {
+      return m.composer_states_side_untitled({}, { locale });
+    },
+    get draft() {
+      return m.composer_states_draft({}, { locale });
+    },
+    get discardDraft() {
+      return m.composer_states_side_discard_draft({}, { locale });
+    },
+    get switcherLabel() {
+      return m.composer_states_side_switcher_label({}, { locale });
+    },
+    get switcherFilter() {
+      return m.composer_states_side_switcher_filter({}, { locale });
+    },
+    get switcherEmpty() {
+      return m.composer_states_side_switcher_empty({}, { locale });
+    },
+    get noOpenSideChats() {
+      return m.composer_states_side_no_open_side_chats({}, { locale });
+    },
+    get askAboutSelection() {
+      return m.composer_states_side_ask_about_selection({}, { locale });
+    },
+    get draftHint() {
+      return m.composer_states_side_draft_hint({}, { locale });
+    },
+    get draftKeptHint() {
+      return m.composer_states_side_draft_kept_hint({}, { locale });
+    },
+    get rename() {
+      return m.composer_states_side_rename({}, { locale });
+    },
+    get renameLabel() {
+      return m.composer_states_side_rename_label({}, { locale });
+    },
+    get renameInvalid() {
+      return m.composer_states_side_rename_invalid({}, { locale });
+    },
+    get renameFailed() {
+      return m.composer_states_side_rename_failed({}, { locale });
+    },
+    get stop() {
+      return m.composer_states_stop({}, { locale });
+    },
+    get stopFailed() {
+      return m.composer_states_side_stop_failed({}, { locale });
+    },
+    get promote() {
+      return m.composer_states_side_promote({}, { locale });
+    },
+    get promoted() {
+      return m.composer_states_side_promoted({}, { locale });
+    },
+    get promoteFailed() {
+      return m.composer_states_side_promote_failed({}, { locale });
+    },
+    get openSession() {
+      return m.composer_states_open_session({}, { locale });
+    },
+    get close() {
+      return m.composer_states_side_close({}, { locale });
+    },
+    get reopen() {
+      return m.composer_states_side_reopen({}, { locale });
+    },
+    get reopenFailed() {
+      return m.composer_states_side_reopen_failed({}, { locale });
+    },
+    get delete() {
+      return m.composer_states_delete({}, { locale });
+    },
+    get deleteConfirm() {
+      return m.composer_states_side_delete_confirm({}, { locale });
+    },
+    get deleteConfirmAgain() {
+      return m.composer_states_side_delete_confirm_again({}, { locale });
+    },
+    get deleteFailed() {
+      return m.composer_states_side_delete_failed({}, { locale });
+    },
+    get deleteGone() {
+      return m.composer_states_side_delete_gone({}, { locale });
+    },
+    get deleteChanged() {
+      return m.composer_states_side_delete_changed({}, { locale });
+    },
+    get deleteRereadFailed() {
+      return m.composer_states_side_delete_reread_failed({}, { locale });
+    },
+    get deleteCleanupFailed() {
+      return m.composer_states_side_delete_cleanup_failed({}, { locale });
+    },
+    get deleteRestoreFailed() {
+      return m.composer_states_side_delete_restore_failed({}, { locale });
+    },
+    get deleteUndo() {
+      return m.composer_states_side_delete_undo({}, { locale });
+    },
+    get deleteUndoHint() {
+      return m.composer_states_side_delete_undo_hint({}, { locale });
+    },
+    get deleteSubagentHint() {
+      return m.composer_states_side_delete_subagent_hint({}, { locale });
+    },
+    get questionLabel() {
+      return m.composer_states_side_question_label({}, { locale });
+    },
+    get replyLabel() {
+      return m.composer_states_side_reply_label({}, { locale });
+    },
+    get questionPlaceholder() {
+      return m.composer_states_side_question_placeholder({}, { locale });
+    },
+    get send() {
+      return m.composer_states_side_send({}, { locale });
+    },
+    get attach() {
+      return m.composer_states_side_attach({}, { locale });
+    },
+    get opening() {
+      return m.composer_states_side_opening({}, { locale });
+    },
+    get openFailed() {
+      return m.composer_states_side_open_failed({}, { locale });
+    },
+    get retry() {
+      return m.composer_states_side_retry({}, { locale });
+    },
+    get closeConfirmTitle() {
+      return m.composer_states_side_close_confirm_title({}, { locale });
+    },
+    get closeConfirmBody() {
+      return m.composer_states_side_close_confirm_body({}, { locale });
+    },
+    get closeConfirm() {
+      return m.composer_states_side_close_confirm({}, { locale });
+    },
+    get closeFailed() {
+      return m.composer_states_side_close_failed({}, { locale });
+    },
+    get stoppedNote() {
+      return m.composer_states_side_stopped_note({}, { locale });
+    },
+    get deleteLine() {
+      return m.composer_states_side_delete_line({}, { locale });
+    },
+    get listFailed() {
+      return m.composer_states_side_list_failed({}, { locale });
+    },
+    get nested() {
+      return m.composer_states_side_nested({}, { locale });
+    },
+    get unsupported() {
+      return m.composer_states_side_unsupported({}, { locale });
+    },
+    get askInSideChat() {
+      return m.composer_states_side_ask_in_side_chat({}, { locale });
+    },
+    get sendToMain() {
+      return m.composer_states_side_send_to_main({}, { locale });
+    },
+    get addedToMain() {
+      return m.composer_states_side_added_to_main({}, { locale });
+    },
+    get backTo() {
+      return m.composer_states_side_back_to({}, { locale });
+    },
+    get stopSubagent() {
+      return m.composer_states_side_stop_subagent({}, { locale });
+    },
+    get openSubagent() {
+      return m.composer_states_side_open_subagent({}, { locale });
+    },
+    get readOnly() {
+      return m.composer_states_side_read_only({}, { locale });
+    },
+    get readOnlyHint() {
+      return m.composer_states_side_read_only_hint({}, { locale });
+    },
+  }) as const;
 
-/** The head toggle of the side chats panel, as `SessionPanelToggle` props. */
-export const SIDE_CHAT_PANEL_TOGGLE = {
-  icon: "messages-square",
-  name: SIDE_CHAT_COPY.toggle,
-  testId: "session-side-toggle",
-} as const;
+/** The head toggle of the side chats panel, as SessionPanelToggle props. */
+export function sideChatPanelToggle(locale: Locale) {
+  return {
+    icon: "messages-square",
+    name: sideChatCopy(locale).toggle,
+    testId: "session-side-toggle",
+  } as const;
+}
 
 /** A side chat title is 1 to 64 characters (`_uiux.md` S1 inline rename). */
 export const SIDE_CHAT_TITLE_MAX = 64;
@@ -104,18 +238,24 @@ export function isSideChatSession(session: Pick<SessionPayload, "lineage">): boo
  * `/side` availability (`internal/session/side_ingress.go`): a side chat can't nest one, and only
  * a user session that no agent spawned can hold them.
  */
-export function sideChatHostRefusal(
-  session: Pick<SessionPayload, "lineage" | "type">
-): string | null {
-  if (isSideChatSession(session)) return SIDE_CHAT_COPY.nested;
+function sideChatHostRefusalKey(session: Pick<SessionPayload, "lineage" | "type">) {
+  if (isSideChatSession(session)) return "nested";
   if ((session.type ?? "user") !== "user" || session.lineage?.kind === "spawn") {
-    return SIDE_CHAT_COPY.unsupported;
+    return "unsupported";
   }
   return null;
 }
 
+export function sideChatHostRefusal(
+  session: Pick<SessionPayload, "lineage" | "type">,
+  locale: Locale = getLocale()
+): string | null {
+  const key = sideChatHostRefusalKey(session);
+  return key === null ? null : sideChatCopy(locale)[key];
+}
+
 export function canHostSideChats(session: Pick<SessionPayload, "lineage" | "type">): boolean {
-  return sideChatHostRefusal(session) === null;
+  return sideChatHostRefusalKey(session) === null;
 }
 
 /**
@@ -128,15 +268,18 @@ export function parseSideCommand(text: string): { message: string } | null {
   return { message: (match[1] ?? "").trim() };
 }
 
-export function sideChatTitle(side: Pick<SessionSideItem, "name">): string {
-  return side.name.trim() || SIDE_CHAT_COPY.untitled;
+export function sideChatTitle(
+  side: Pick<SessionSideItem, "name">,
+  locale: Locale = getLocale()
+): string {
+  return side.name.trim() || sideChatCopy(locale).untitled;
 }
 
 /** A valid rename title, or the reason it is refused. */
-export function sideChatTitleError(title: string): string | null {
+export function sideChatTitleError(title: string, locale: Locale = getLocale()): string | null {
   const trimmed = title.trim();
   return trimmed.length === 0 || trimmed.length > SIDE_CHAT_TITLE_MAX
-    ? SIDE_CHAT_COPY.renameInvalid
+    ? sideChatCopy(locale).renameInvalid
     : null;
 }
 
@@ -161,8 +304,8 @@ export function newSideDraftId(): string {
 }
 
 /** The switcher title of a draft: its question without quote marks, else "New side chat". */
-export function sideDraftTitle(text: string): string {
-  return text.replace(/^>\s*/gm, "").trim() || SIDE_CHAT_COPY.newSideChat;
+export function sideDraftTitle(text: string, locale: Locale = getLocale()): string {
+  return text.replace(/^>\s*/gm, "").trim() || sideChatCopy(locale).newSideChat;
 }
 
 /**

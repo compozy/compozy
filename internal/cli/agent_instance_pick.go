@@ -2,11 +2,11 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -53,21 +53,24 @@ func newAgentInstanceProposalCommand(deps commandDeps, verb, short string) *cobr
 			if verb == proposalPick {
 				return proposalInputError(
 					agentinstance.ErrProposalPickOperatorOnly,
-					"only the operator can pick a proposal",
+					commandLabel(cmd, "only the operator can pick a proposal"),
 				)
 			}
 			return proposalInputError(
 				agentinstance.ErrDispositionOperatorOnly,
-				"only the operator can change a proposal",
+				commandLabel(cmd, "only the operator can change a proposal"),
 			)
 		}
 		index, err := strconv.Atoi(args[2])
 		if err != nil || index < 1 {
-			return proposalInputError(agentinstance.ErrProposalRange, "use a positive 1-based index")
+			return proposalInputError(agentinstance.ErrProposalRange, commandLabel(cmd, "use a positive 1-based index"))
 		}
 		if verb == proposalSnooze {
 			if _, err := time.Parse(time.RFC3339Nano, until); err != nil {
-				return proposalInputError(agentinstance.ErrInvalidSnoozeTime, "specify --until with an RFC3339 time")
+				return proposalInputError(
+					agentinstance.ErrInvalidSnoozeTime,
+					commandLabel(cmd, "specify --until with an RFC3339 time"),
+				)
 			}
 		}
 		base, err := clientFromDeps(deps)
@@ -76,7 +79,7 @@ func newAgentInstanceProposalCommand(deps commandDeps, verb, short string) *cobr
 		}
 		client, ok := base.(agentInstanceProposalClient)
 		if !ok {
-			return errors.New("agent instance proposals unavailable")
+			return cliErrorf("agent instance proposals unavailable")
 		}
 		query, err := options.query(cmd, deps, base, configShowKey)
 		var id string
@@ -113,7 +116,15 @@ func runProposalCommand(
 		if err := client.changeInstanceProposal(cmd.Context(), id, report, verb, request, &response); err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, response, fmt.Sprintf("Picked proposal %d (%s)\n", index, response.Pick.State))
+		return writeInstanceOutput(
+			cmd,
+			response,
+			fmt.Sprintf(
+				humanLabel("Picked proposal %s (%s)\n"),
+				OutputHuman.count(index),
+				humanLabel(response.Pick.State),
+			),
+		)
 	case proposalUnsnooze:
 		var response contract.AgentInstanceUnsnoozeResponse
 		if err := client.changeInstanceProposal(cmd.Context(), id, report, verb, request, &response); err != nil {
@@ -122,7 +133,11 @@ func runProposalCommand(
 		return writeInstanceOutput(
 			cmd,
 			response,
-			fmt.Sprintf("Proposal %d snooze cleared: %t\n", index, response.Cleared),
+			fmt.Sprintf(
+				humanLabel("Proposal %s snooze cleared: %s\n"),
+				OutputHuman.count(index),
+				humanBool(response.Cleared),
+			),
 		)
 	default:
 		var body any = request
@@ -134,14 +149,57 @@ func runProposalCommand(
 			return err
 		}
 		state := proposalDispositionText(response.Disposition)
-		return writeInstanceOutput(cmd, response, fmt.Sprintf("Proposal %d %s\n", index, state))
+		return writeInstanceOutput(
+			cmd,
+			response,
+			fmt.Sprintf(humanLabel("Proposal %s %s\n"), OutputHuman.count(index), state),
+		)
 	}
 }
 
 func proposalDispositionText(d agentinstance.ProposalDisposition) string {
-	state := string(d.State)
+	state := humanLabel(string(d.State))
 	if d.SnoozedUntil != nil {
-		state += " until " + d.SnoozedUntil.Format(time.RFC3339Nano)
+		state += humanLabel(" until ") + humanRFC3339(d.SnoozedUntil.Format(time.RFC3339Nano))
 	}
 	return state
+}
+
+func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
+	var text strings.Builder
+	for _, report := range result.Reports {
+		fmt.Fprintf(&text, "%s\t%s\t%s\n", report.ID, humanLabel(report.Kind), humanLabel(report.State))
+		for index, proposal := range report.Proposals {
+			state := humanLabel("waiting")
+			for _, d := range report.Dispositions {
+				if d.ProposalIndex == index {
+					state = proposalDispositionText(d)
+				}
+			}
+			for _, pick := range report.Picks {
+				if pick.ProposalIndex == index {
+					state = humanLabel(pick.State)
+				}
+			}
+			fmt.Fprintf(
+				&text,
+				humanLabel("  %s %s [%s; auto_accept_status=%s]\n"),
+				OutputHuman.count(index+1),
+				proposal.Title,
+				state,
+				humanState("auto_accept.", string(proposal.AutoAcceptStatus)),
+			)
+		}
+		fmt.Fprintf(
+			&text,
+			humanLabel("  tools: %s (%s, %s, %s) %s\n"),
+			humanNumber(report.ToolCalls.Total),
+			humanQuantity(report.ToolCalls.WritesDone, "1 write done", "%s writes done"),
+			humanQuantity(report.ToolCalls.WritesMaybe, "1 write maybe", "%s writes maybe"),
+			humanQuantity(report.ToolCalls.Denied, "1 denied", "%s denied"),
+			humanQuantity(report.ToolCalls.Errors, "1 error", "%s errors"),
+		)
+		text.WriteString(readAuditText(report.ReadAudit, nil))
+	}
+	return text.String()
 }

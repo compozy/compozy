@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, WifiOff } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -30,15 +32,19 @@ const RUNTIME_RECOVERY_FAILURE_KINDS = new Set<SessionFailurePayload["kind"]>([
  * composer below is the call to action when this surface permits input.
  */
 function ThreadEmpty({ agentName }: { agentName: string }) {
+  const locale = useLocale();
+
   const readOnly = useSessionThreadReadOnly();
   return (
     <div className={STATE_PANE_FRAME}>
       <p className="max-w-md text-center text-small-body text-muted-foreground">
         {readOnly ? (
-          "No messages in this history."
+          m.web_chat_no_messages_in_this_history({}, { locale })
         ) : (
           <>
-            Send <AgentIdentityLabel name={agentName} /> a message to get started.
+            {m.web_chat_send({}, { locale })}
+            <AgentIdentityLabel name={agentName} />
+            {m.web_chat_a_message_to_get_started({}, { locale })}
           </>
         )}
       </p>
@@ -47,17 +53,19 @@ function ThreadEmpty({ agentName }: { agentName: string }) {
 }
 
 function ThreadStarting({ agentName }: { agentName: string }) {
+  const locale = useLocale();
+
   const { label } = useAgentIdentityView(agentName);
   return (
     <Empty
       aria-live="polite"
       className={STATE_PANE_FRAME}
       data-testid="thread-session-starting"
-      description="Your session is saved. You can type once it's ready."
+      description={m.web_chat_your_session_is_saved_you_can_type_once({}, { locale })}
       icon={<Spinner aria-hidden="true" className="size-3.75 text-info" />}
       role="status"
       size="compact"
-      title={`Getting ${label} ready…`}
+      title={m.web_chat_getting_label_ready({ label }, { locale })}
     />
   );
 }
@@ -69,8 +77,10 @@ function ThreadStartupFailure({
   agentName: string;
   failure: SessionFailurePayload;
 }) {
+  const locale = useLocale();
+
   const { label } = useAgentIdentityView(agentName);
-  const detail = failure.summary?.trim() || "The agent didn't start.";
+  const detail = failure.summary?.trim() || m.web_chat_the_agent_didnt_start({}, { locale });
   return (
     <Empty
       action={
@@ -87,7 +97,7 @@ function ThreadStartupFailure({
             size="sm"
             variant="secondary"
           >
-            Check agent settings
+            {m.web_chat_check_agent_settings({}, { locale })}
           </Button>
         ) : null
       }
@@ -97,7 +107,7 @@ function ThreadStartupFailure({
       icon={AlertCircle}
       role="alert"
       size="compact"
-      title={`${label} couldn't start`}
+      title={m.web_chat_label_couldnt_start({ label }, { locale })}
     />
   );
 }
@@ -107,6 +117,8 @@ function ThreadStartupFailure({
  * detail stays behind "Details"; the recovery action refetches the transcript.
  */
 function ThreadError({ error, onRetry }: { error: Error | null; onRetry: () => void }) {
+  const locale = useLocale();
+
   const detail = formatMessageError(error);
   return (
     <Empty
@@ -118,17 +130,17 @@ function ThreadError({ error, onRetry }: { error: Error | null; onRetry: () => v
           onClick={onRetry}
           data-testid="thread-transcript-error-retry"
         >
-          Try again
+          {m.web_chat_try_again({}, { locale })}
         </Button>
       }
       cause={detail ? <span data-testid="thread-transcript-error-detail">{detail}</span> : null}
       className={STATE_PANE_FRAME}
       data-testid="thread-transcript-error"
-      description="Your history is saved. Try again in a moment."
+      description={m.web_chat_your_history_is_saved_try_again_in_a({}, { locale })}
       icon={AlertCircle}
       role="alert"
       size="compact"
-      title="Couldn't load this conversation"
+      title={m.web_chat_couldnt_load_this_conversation({}, { locale })}
     />
   );
 }
@@ -139,6 +151,8 @@ function ThreadError({ error, onRetry }: { error: Error | null; onRetry: () => v
  * poses as an empty session. Nothing is lost: the history is saved.
  */
 function ThreadSyncFailed({ attempts, onRetry }: { attempts: number; onRetry: () => void }) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
@@ -149,16 +163,19 @@ function ThreadSyncFailed({ attempts, onRetry }: { attempts: number; onRetry: ()
           variant="secondary"
           data-testid="thread-transcript-sync-failed-retry"
         >
-          Try again
+          {m.web_chat_try_again({}, { locale })}
         </Button>
       }
       className={STATE_PANE_FRAME}
       data-testid="thread-transcript-sync-failed"
-      description={`Couldn't connect after ${attempts} tries. Your history is saved.`}
+      description={m.web_chat_couldnt_connect_after_attempts_tries_your_history_is(
+        { attempts },
+        { locale }
+      )}
       icon={WifiOff}
       role="alert"
       size="compact"
-      title="This conversation didn't sync"
+      title={m.web_chat_this_conversation_didnt_sync({}, { locale })}
     />
   );
 }

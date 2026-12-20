@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const attachmentApiMocks = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ vi.mock("../../adapters/session-attachment-api", async importOriginal => ({
   uploadSessionAttachment: attachmentApiMocks.uploadSessionAttachment,
 }));
 
+import { SessionAttachmentApiError } from "../../adapters/session-attachment-api";
 import { attachmentsFromPromptMessageParts } from "../../lib/attachment-kinds";
 import type { SessionAttachment } from "../../types";
 import { SessionAttachmentAdapter } from "../use-session-attachment-adapter";
@@ -41,6 +43,32 @@ describe("SessionAttachmentAdapter upload removal", () => {
     attachmentApiMocks.deleteSessionAttachment.mockReset();
     attachmentApiMocks.uploadSessionAttachment.mockReset();
   });
+
+  it.each([
+    { status: 413, message: "File exceeds the server upload limit" },
+    { status: 415, message: "PNG, JPEG, WebP, PDF, Markdown, or text" },
+    { status: 503, message: "Couldn't save" },
+  ])(
+    "Should preserve the upload status for HTTP $status in Portuguese",
+    async ({ status, message }) => {
+      const previous = getLocalePreference();
+      try {
+        setLocalePreference("pt-BR");
+        attachmentApiMocks.uploadSessionAttachment.mockRejectedValue(
+          new SessionAttachmentApiError("Upload failed", status)
+        );
+        const adapter = new SessionAttachmentAdapter({ workspaceId: "ws-a", sessionId: "sess-a" });
+        const iterator = adapter.add({ file: pngFile() });
+        await iterator.next();
+        await expect(iterator.next()).resolves.toMatchObject({
+          value: { status: { type: "incomplete", reason: "error", message } },
+        });
+        await iterator.next();
+      } finally {
+        setLocalePreference(previous);
+      }
+    }
+  );
 
   it.each([false, true])(
     "Should remove an uploading tile before next generator read=%s",

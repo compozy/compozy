@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { ScrollText, SearchX } from "@compozy/ui/icons";
 
 import { Button, Empty } from "@compozy/ui";
@@ -18,6 +20,8 @@ export function TerminalJournalEmpty({
   onClearFilters: () => void;
   onOpenTerminal?: () => void;
 }) {
+  const locale = useLocale();
+
   if (!filtered) {
     return (
       <Empty
@@ -29,39 +33,48 @@ export function TerminalJournalEmpty({
               size="sm"
               type="button"
             >
-              Open a terminal
+              {m.terminal_open_a_terminal({}, { locale })}
             </Button>
           ) : undefined
         }
         className="px-6"
         data-testid="terminal-journal-empty"
-        description="Commands from every terminal in this project land here — who ran them, where, and how they ended."
+        description={m.terminal_commands_from_every_terminal_in_this_project_land({}, { locale })}
         icon={ScrollText}
-        title="Nothing has run here yet"
+        title={m.terminal_nothing_has_run_here_yet({}, { locale })}
       />
     );
   }
   const title =
     examinedCount === undefined
-      ? "No matches in the rows loaded"
-      : `No matches in the ${examinedCount} ${examinedCount === 1 ? "row" : "rows"} loaded`;
+      ? m.terminal_no_matches_in_the_rows_loaded({}, { locale })
+      : m.terminal_no_matches_in_the_examinedcount_value_loaded(
+          {
+            examinedCount: examinedCount.toLocaleString(locale),
+            value:
+              examinedCount === 1
+                ? m.terminal_row({}, { locale })
+                : m.terminal_rows({}, { locale }),
+          },
+          { locale }
+        );
   return (
     <Empty
       action={
         <>
           {hasMore ? (
             <Button onClick={onLoadMore} size="sm" type="button" variant="secondary">
-              Load older rows
+              {m.terminal_load_older_rows({}, { locale })}
             </Button>
           ) : null}
           <Button onClick={onClearFilters} size="sm" type="button" variant="ghost">
-            Clear filters
+            {m.terminal_clear_filters({}, { locale })}
           </Button>
         </>
       }
       className="px-6"
       data-testid="terminal-journal-filtered-empty"
-      description="Older rows load on demand, so a match may still be further back."
+      description={m.terminal_older_rows_load_on_demand_so_a_match({}, { locale })}
       icon={SearchX}
       title={title}
     />

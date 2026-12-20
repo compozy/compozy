@@ -1,3 +1,4 @@
+import type { Locale, LocalePreference } from "@compozy/i18n";
 import { z } from "zod";
 
 import type { ThemePreference } from "@/systems/theme";
@@ -76,6 +77,10 @@ interface DesktopBrowserBridge {
 
 export interface CompozyShellBridge {
   readonly browser?: DesktopBrowserBridge;
+  readonly locale?: {
+    get(): Promise<LocalePreference | null>;
+    set(preference: LocalePreference, locale: Locale): Promise<void>;
+  };
   readonly platform: string;
   on<Event extends keyof DesktopShellEventMap>(
     event: Event,

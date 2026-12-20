@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { ListPlus } from "@compozy/ui/icons";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
@@ -34,6 +36,8 @@ export function SessionQueueEditingRow({
   onSave,
   onCancel,
 }: SessionQueueEditingRowProps) {
+  const locale = useLocale();
+
   const rowRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -70,12 +74,12 @@ export function SessionQueueEditingRow({
           <SessionQueuedHeld reason={prompt.heldReason} />
         ) : (
           <span data-testid="composer-queued-state" className="text-micro text-subtle">
-            {saving ? "Saving…" : "Editing"}
+            {saving ? m.composer_saving({}, { locale }) : m.composer_editing({}, { locale })}
           </span>
         )}
       </div>
       <Textarea
-        aria-label="Queued message"
+        aria-label={m.composer_queued_message({}, { locale })}
         autoFocus
         data-testid="composer-queued-editor"
         disabled={saving}
@@ -95,7 +99,7 @@ export function SessionQueueEditingRow({
           disabled={saving}
           data-testid="composer-queued-edit-cancel"
         >
-          Cancel
+          {m.composer_cancel({}, { locale })}
         </Button>
         <Button
           type="button"
@@ -106,7 +110,7 @@ export function SessionQueueEditingRow({
           data-testid="composer-queued-edit-save"
         >
           {saving ? <Spinner className="size-3" /> : null}
-          Save
+          {m.composer_save({}, { locale })}
         </Button>
       </div>
     </div>

@@ -1,5 +1,7 @@
 "use client";
+import { useLocale } from "@compozy/i18n/react";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
 import * as React from "react";
 
 import { colorsFor, type OwnerKind } from "../../lib/owner-palette";
@@ -19,11 +21,11 @@ const SIZE_TEXT: Record<OwnerAvatarSize, string> = {
   lg: "text-form-label",
 };
 
-const ROLE_LABEL: Record<OwnerKind, string> = {
-  agent: "Agent",
-  human: "Human",
-  system: "System",
-};
+const ROLE_LABEL = {
+  agent: m.ui_controls_agent,
+  human: m.ui_controls_human,
+  system: m.ui_controls_system,
+} satisfies Record<OwnerKind, () => string>;
 
 function deriveMonogram(name: string): string {
   const trimmed = name.trim();
@@ -67,8 +69,9 @@ function OwnerAvatar({
   style,
   ...props
 }: OwnerAvatarProps) {
+  const locale = useLocale();
   const { bg, fg } = colorsFor(ownerKind, ownerId);
-  const role = roleLabel ?? ROLE_LABEL[ownerKind];
+  const role = roleLabel ?? ROLE_LABEL[ownerKind]({}, { locale });
   const displayName = name?.trim() || ownerId;
   const initials = monogram ?? deriveMonogram(displayName);
   return (

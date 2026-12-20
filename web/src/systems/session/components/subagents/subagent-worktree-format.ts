@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_subagents";
 // Worktree facts of an isolated subagent (`_uiux.md` S5, DESIGN-NOTES §Geometry,
 // §Signal, §Copy, Gap 8). Truthful UI: a fact the daemon has not observed is
 // absent, never zero; "PR status unknown" is never "No pull request".
@@ -46,25 +48,28 @@ export function subagentPullRequestLabel(pr: SubagentPullRequestView): string {
   return `#${pr.number}`;
 }
 
-export function subagentPullRequestAriaLabel(pr: SubagentPullRequestView): string {
-  return `Pull request #${pr.number}, ${pr.state}`;
+export function subagentPullRequestAriaLabel(pr: SubagentPullRequestView, locale: Locale): string {
+  return m.session_subagents_pull_request_number_state(
+    { number: pr.number, state: pr.state },
+    { locale }
+  );
 }
 
-export const SUBAGENT_PR_UNKNOWN = "PR status unknown";
-export const SUBAGENT_PR_NONE = "No pull request";
+export const getSubagentPrUnknown = m.session_subagents_pr_status_unknown;
+export const getSubagentPrNone = m.session_subagents_no_pull_request;
 
 export type SubagentWorktreeFact =
-  | { label: "Worktree" | "Branch"; kind: "mono"; value: string }
-  | { label: "Base"; kind: "base"; ref: string; sha: string | null }
+  | { label: string; kind: "mono"; value: string }
+  | { label: string; kind: "base"; ref: string; sha: string | null }
   | {
-      label: "Commits";
+      label: string;
       kind: "commits";
       ahead: string | null;
       changes: { text: string; dirty: boolean } | null;
     }
-  | { label: "PR"; kind: "pull-request"; pr: SubagentPullRequestView }
-  | { label: "PR"; kind: "pull-request-note"; text: string }
-  | { label: "Observed"; kind: "observed"; iso: string };
+  | { label: string; kind: "pull-request"; pr: SubagentPullRequestView }
+  | { label: string; kind: "pull-request-note"; text: string }
+  | { label: string; kind: "observed"; iso: string };
 
 const SHA = /^[0-9a-f]{7,40}$/i;
 const shortSha = (sha: string) => sha.slice(0, SHORT_SHA_CHARS);
@@ -74,42 +79,72 @@ const shortSha = (sha: string) => sha.slice(0, SHORT_SHA_CHARS);
  * (`origin/main · 4be1c9d`); the short sha alone when no ref was requested
  * (the daemon then records the parent's HEAD sha as `base_ref`).
  */
-function baseFact(worktree: SubagentWorktreeView): SubagentWorktreeFact {
+function baseFact(worktree: SubagentWorktreeView, locale: Locale): SubagentWorktreeFact {
   const ref = worktree.base_ref.trim();
   const sha = worktree.base_sha;
   const refIsSha = SHA.test(ref) && (sha === null || sha.startsWith(ref));
-  if (refIsSha) return { label: "Base", kind: "base", ref: shortSha(ref), sha: null };
-  return { label: "Base", kind: "base", ref, sha: sha === null ? null : shortSha(sha) };
+  if (refIsSha)
+    return {
+      label: m.session_subagents_base({}, { locale }),
+      kind: "base",
+      ref: shortSha(ref),
+      sha: null,
+    };
+  return {
+    label: m.session_subagents_base({}, { locale }),
+    kind: "base",
+    ref,
+    sha: sha === null ? null : shortSha(sha),
+  };
 }
 
-function commitsFact(worktree: SubagentWorktreeView): SubagentWorktreeFact | null {
+function commitsFact(worktree: SubagentWorktreeView, locale: Locale): SubagentWorktreeFact | null {
   const { commits_ahead: ahead, dirty_files: dirty } = worktree;
   if (ahead === null && dirty === null) return null;
   return {
-    label: "Commits",
+    label: m.session_subagents_commits({}, { locale }),
     kind: "commits",
-    ahead: ahead === null ? null : `${ahead} ahead`,
+    ahead: ahead === null ? null : m.session_subagents_ahead_ahead({ ahead }, { locale }),
     changes:
       dirty === null
         ? null
         : dirty === 0
-          ? { text: "clean", dirty: false }
-          : { text: `${dirty} changed`, dirty: true },
+          ? { text: m.session_subagents_clean({}, { locale }), dirty: false }
+          : { text: m.session_subagents_dirty_changed({ dirty }, { locale }), dirty: true },
   };
 }
 
-function pullRequestFact(worktree: SubagentWorktreeView): SubagentWorktreeFact | null {
+function pullRequestFact(
+  worktree: SubagentWorktreeView,
+  locale: Locale
+): SubagentWorktreeFact | null {
   switch (worktree.pull_request_status) {
     case null:
       return null;
     case "unknown":
-      return { label: "PR", kind: "pull-request-note", text: SUBAGENT_PR_UNKNOWN };
+      return {
+        label: m.session_subagents_pr({}, { locale }),
+        kind: "pull-request-note",
+        text: getSubagentPrUnknown({}, { locale }),
+      };
     case "none":
-      return { label: "PR", kind: "pull-request-note", text: SUBAGENT_PR_NONE };
+      return {
+        label: m.session_subagents_pr({}, { locale }),
+        kind: "pull-request-note",
+        text: getSubagentPrNone({}, { locale }),
+      };
     default:
       return worktree.pull_request
-        ? { label: "PR", kind: "pull-request", pr: worktree.pull_request }
-        : { label: "PR", kind: "pull-request-note", text: SUBAGENT_PR_UNKNOWN };
+        ? {
+            label: m.session_subagents_pr({}, { locale }),
+            kind: "pull-request",
+            pr: worktree.pull_request,
+          }
+        : {
+            label: m.session_subagents_pr({}, { locale }),
+            kind: "pull-request-note",
+            text: getSubagentPrUnknown({}, { locale }),
+          };
   }
 }
 
@@ -117,16 +152,23 @@ function pullRequestFact(worktree: SubagentWorktreeView): SubagentWorktreeFact |
  * Hover fact rows in board order: Worktree · Branch · Base, then the settle
  * snapshot (Commits · PR · Observed) only for what was actually observed.
  */
-export function subagentWorktreeFacts(worktree: SubagentWorktreeView): SubagentWorktreeFact[] {
+export function subagentWorktreeFacts(
+  worktree: SubagentWorktreeView,
+  locale: Locale = getLocale()
+): SubagentWorktreeFact[] {
   const facts: (SubagentWorktreeFact | null)[] = [
-    { label: "Worktree", kind: "mono", value: worktree.name },
-    { label: "Branch", kind: "mono", value: worktree.branch },
-    baseFact(worktree),
-    commitsFact(worktree),
-    pullRequestFact(worktree),
+    { label: m.session_subagents_worktree({}, { locale }), kind: "mono", value: worktree.name },
+    { label: m.session_subagents_branch({}, { locale }), kind: "mono", value: worktree.branch },
+    baseFact(worktree, locale),
+    commitsFact(worktree, locale),
+    pullRequestFact(worktree, locale),
     worktree.observed_at === null
       ? null
-      : { label: "Observed", kind: "observed", iso: worktree.observed_at },
+      : {
+          label: m.session_subagents_observed({}, { locale }),
+          kind: "observed",
+          iso: worktree.observed_at,
+        },
   ];
   return facts.filter((fact): fact is SubagentWorktreeFact => fact !== null);
 }

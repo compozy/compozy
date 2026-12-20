@@ -2,7 +2,8 @@
 // Invariant: Always-on comes first and only when an agent is always-on; both views show the same groups.
 // Boundary IN: `AgentTeamPage` from a member list. Boundary OUT: the query, owned by the OS hook.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { formatISO } from "date-fns";
 import { http, HttpResponse } from "msw";
@@ -261,6 +262,25 @@ describe("AgentTeamPage", () => {
       false
     );
   });
+  it("Should keep the same team sections when their display language changes", () => {
+    const previous = getLocalePreference();
+    renderPage();
+    const alwaysOn = screen.getByTestId("agents-section-always-on");
+    const onDemand = screen.getByTestId("agents-section-on-demand");
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(within(alwaysOn).getByText("Sempre ativo")).toBeVisible();
+      expect(within(onDemand).getByText("Sob demanda")).toBeVisible();
+      expect(screen.getAllByTestId(/^agents-section-/)).toEqual([alwaysOn, onDemand]);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should show Always-on first, with one card per agent", () => {
     renderPage();
     const sections = screen.getAllByTestId(/^agents-section-/);

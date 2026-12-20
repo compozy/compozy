@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import { Clock3, Pause, Radio, Webhook } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
@@ -41,6 +43,8 @@ export function AutomationDetailHead({
   className,
   ...props
 }: AutomationDetailHeadProps) {
+  const locale = useLocale();
+
   const StartIcon = START_ICONS[view.start];
   return (
     <div
@@ -70,7 +74,7 @@ export function AutomationDetailHead({
               data-testid="automation-pause-line"
             >
               <Pause aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-              {view.retiredNote ?? automationPauseLine(view.start)}
+              {view.retiredNote ?? automationPauseLine(view.start, locale)}
             </p>
           )}
         </div>
@@ -91,7 +95,7 @@ export function AutomationDetailHead({
       >
         <span className="inline-flex items-center gap-1.5 text-muted-foreground">
           <StartIcon aria-hidden="true" className="size-3.5 text-subtle" />
-          {automationStartWord(view.start)}
+          {automationStartWord(view.start, locale)}
         </span>
         <DotSeparator />
         <LocationText view={view} />
@@ -99,7 +103,7 @@ export function AutomationDetailHead({
         <SubheadTime lastRanAt={lastRanAt} view={view} />
         <DotSeparator />
         <span>
-          Updated <Time className="text-fg-2" iso={updatedAt} />
+          {m.automation_updated({}, { locale })} <Time className="text-fg-2" iso={updatedAt} />
         </span>
       </div>
     </div>
@@ -108,7 +112,9 @@ export function AutomationDetailHead({
 
 /** `Project **checkout-api**` or `User`. */
 function LocationText({ view }: { view: AutomationView }) {
-  const { lead, name } = automationLocationSegments(view);
+  const locale = useLocale();
+
+  const { lead, name } = automationLocationSegments(view, locale);
   return (
     <span>
       {lead}
@@ -124,20 +130,23 @@ function LocationText({ view }: { view: AutomationView }) {
 
 /** Schedules say when they run next; events say when they last ran. */
 function SubheadTime({ view, lastRanAt }: { view: AutomationView; lastRanAt: string | null }) {
+  const locale = useLocale();
+
   if (view.start === "schedule") {
     return view.enabled && view.nextRunAt ? (
       <span>
-        Next run <Time className="text-fg-2" iso={view.nextRunAt} />
+        {m.automation_next_run_2({}, { locale })}{" "}
+        <Time className="text-fg-2" iso={view.nextRunAt} />
       </span>
     ) : (
-      <span>No next run</span>
+      <span>{m.automation_no_next_run({}, { locale })}</span>
     );
   }
   return lastRanAt ? (
     <span>
-      Last ran <Time className="text-fg-2" iso={lastRanAt} />
+      {m.automation_last_ran({}, { locale })} <Time className="text-fg-2" iso={lastRanAt} />
     </span>
   ) : (
-    <span>Never ran</span>
+    <span>{m.automation_never_ran({}, { locale })}</span>
   );
 }

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * Reads over the sanitized pending-interaction projection the daemon embeds on
  * every session payload. These are the only source of a needs-you *reason* on
@@ -87,12 +89,15 @@ export function pendingPermissionCount(session: SessionPayload): number {
  * sanitized title. Returns null when the daemon reports no pending content, so
  * callers fall back to the state word instead of guessing.
  */
-export function pendingInteractionReason(session: SessionPayload): string | null {
+export function pendingInteractionReason(
+  session: SessionPayload,
+  locale: Locale = getLocale()
+): string | null {
   const rows = pendingInteractions(session).filter(interactionBlocksAgent);
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];
-  const rewritten = terminalAttentionReason(preferred?.title, preferred?.tool_id);
+  const rewritten = terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
   if (rewritten) return rewritten;
   const title = preferred?.title?.trim();
   return title ? title : null;
@@ -103,11 +108,17 @@ export function pendingInteractionReason(session: SessionPayload): string | null
  * hides a pending question on the row, so the row names how many are waiting
  * behind it. Null when nothing is masked.
  */
-export function maskedAttentionNote(session: SessionPayload, badge: string): string | null {
+export function maskedAttentionNote(
+  session: SessionPayload,
+  badge: string,
+  locale: Locale
+): string | null {
   if (badge !== "waiting-for-auth") return null;
   const questions = pendingClarifyCount(session);
   if (questions === 0) return null;
-  return questions === 1 ? "+1 question" : `+${questions} questions`;
+  return questions === 1
+    ? m.transcript_status_1_question({}, { locale })
+    : m.transcript_status_questions_questions({ questions }, { locale });
 }
 
 const EMPTY_INTERACTIONS: ReadonlyMap<string, SessionInteractionRecord> = new Map();

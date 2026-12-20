@@ -1,0 +1,121 @@
+---
+title: Referência da API
+description: Referência de HTTP e SSE do daemon do CompozyOS por tag. Cada build do site usa o contrato OpenAPI oficial.
+---
+
+O daemon do CompozyOS oferece uma única interface HTTP em `/api`. Cada build do site gera esta referência a partir de `openapi/compozy.json`.
+Ela corresponde ao daemon compilado a partir deste checkout. Um daemon implantado separadamente pode expor outra revisão do contrato.
+
+<OperatorNote label="Como a referência acompanha o contrato">
+  O gerador cria cada página de endpoints a partir de `openapi/compozy.json`. O comando `make
+  codegen` reescreve esse arquivo com base no contrato HTTP em Go. No CI, `make codegen-check`
+  detecta divergências no contrato gerado.
+</OperatorNote>
+
+A CLI e a API HTTP operam sobre o mesmo estado do daemon. Consulte a [referência da CLI](/docs/cli) para ver exemplos completos.
+Use as páginas por tag para consultar corpos de solicitações, esquemas de resposta, códigos de status ou formatos de eventos SSE.
+
+Solicitações canceladas pelo cliente usam o status HTTP `499`, inclusive quando o cancelamento ocorre durante a confirmação de uma transação de leitura.
+O log de acesso registra esses casos no nível WARN. Os logs de erros do servidor os excluem.
+Prazos de solicitação excedidos e falhas no banco de dados mantêm os respectivos códigos de erro do servidor.
+O cliente TypeScript trata `499` como erro definitivo do cliente. Um stream encerrado pelo próprio sinal de cancelamento termina sem aviso.
+
+## Por onde começar
+
+### Automatizar o trabalho com sessões
+
+1. [Sessões](/docs/api/sessions) — crie, conecte, inspecione e pare sessões. A página gerada especifica os métodos, caminhos e esquemas.
+2. [Prompts da sessão](/docs/api/session-prompts) e [histórico da sessão](/docs/api/session-history) — envie prompts e respostas. Depois, leia transcrições, eventos e streams.
+3. [Agentes](/docs/api/agents) — liste e inspecione as definições efetivas de agentes.
+
+### Visualizar e confirmar o retrocesso de uma sessão
+
+Use os mesmos caminhos em HTTP e UDS. Comece com `/api/workspaces/{workspace_id}/sessions/{session_id}`.
+Use `@user` para o escopo do usuário, `?profile=<name>` para selecionar um perfil e o prefixo `/c/{computer_id}` para um computador remoto.
+Consulte os [escopos remotos](/docs/computers/remote-host) antes de solicitar arquivos.
+
+1. Envie `GET …/checkpoints?q=dark-mode&limit=50`. A busca considera o prompt inteiro antes da paginação.
+   Envie `next_cursor` como `cursor` com a mesma consulta. O limite máximo é 200.
+   Reinicie em caso de `invalid_cursor` ou `checkpoint_cursor_stale`. Uma sessão com acesso de leitura pode retornar `200` com `rewind_eligible: false`.
+   Verifique `rewind_ineligible_reason` antes de continuar.
+2. Envie `POST …/rewind/preview` com `{"message_id":"msg-019a0003"}`. Examine `discarded_turns`, `discarded_messages`, `pending_inputs` e `active_turn_id`.
+   Uma resposta `200` ainda pode excluir arquivos. Verifique `file_restore_eligible` e `file_restore_ineligible_reason`.
+   Para restaurar arquivos, leia todas as páginas de `files_to_restore`. Use `files_next_cursor` como `files_cursor`.
+   O valor padrão de `files_limit` é 200 e o máximo é 500.
+3. Envie `POST …/rewind` com os valores confirmados. O exemplo a seguir para o turno observado e restaura arquivos.
+   Substitua as coordenadas, os IDs e o digest do exemplo pelos valores da prévia.
+
+```json
+{
+  "message_id": "msg-019a0003",
+  "idempotency_key": "idem-019a9999",
+  "expected_epoch": 0,
+  "expected_generation": 12,
+  "expected_max_sequence": 148,
+  "stop_if_running": true,
+  "expected_turn_id": "turn-019a0004",
+  "restore_files": true,
+  "expected_restore_plan_digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+}
+```
+
+Copie `transcript_epoch`, `generation` e `max_sequence` da prévia para as três coordenadas obrigatórias `expected_*`.
+As duas ações opcionais usam false por padrão. Para parar um turno ativo, copie `active_turn_id` para `expected_turn_id`.
+Para restaurar arquivos, copie `restore_plan_digest` para `expected_restore_plan_digest`. Omita as opções que não usar e os valores correspondentes.
+Se faltar a confirmação de parada de um turno ativo, o daemon retornará `400 rewind_expected_turn_required`.
+Se faltar a confirmação de restauração dos arquivos, retornará `400 rewind_plan_digest_required`.
+
+Leia `session` e `rewind` na resposta. Se perder a resposta, reenvie a mesma solicitação com a mesma chave.
+Em caso de `409 rewind_fence_conflict` ou `409 rewind_plan_changed`, gere outra prévia e confirme novamente.
+Com coordenadas atuais, um destino arquivado ou ausente retorna `404 rewind_target_not_found`.
+Um destino incompleto ou que não corresponda a uma mensagem de usuário retorna `400 rewind_target_invalid`.
+Consulte [checkpoints da sessão](/docs/sessions/checkpoints) para saber como proteger arquivos, repetir tentativas e recuperar o estado como operador.
+
+Em caso de `409 rewind_recovery_incomplete`, inspecione o checkout e o snapshot fixado.
+Use `recovery_checkout_root` e `recovery_token` da prévia ou dos detalhes da recusa.
+Um operador pode enviar `checkout_root`, `recovery_token` e `acknowledge: true` para `POST /api/workspaces/{workspace_id}/checkpoints/recover`.
+Inspecione `acknowledged_recovery_ids` e `pending_cleanup_refs`. Se os registros mudarem, `409 rewind_plan_changed` exigirá outra inspeção.
+
+### Usar rótulos de sessão
+
+Consulte `GET /api/session-labels` para o perfil selecionado e envie uma edição com `expected_revision` para `POST /api/session-labels/edits`.
+Definições arquivadas usam `archived=true` com um cursor separado. Identifique o proprietário com `include_labels=true` na lista de sessões.
+Apenas a raiz exibida contém `session_labels` e `label_revision`.
+
+Consulte `GET /api/workspaces/{workspace_id}/sessions/{session_id}/labels` nessa raiz.
+Envie `revision` como `expected_revision` e mantenha `catalog_revision` inalterado em um `PATCH` no mesmo caminho.
+Forneça os arrays `add`, `remove` ou ambos, ou um único `clear_group`.
+Use `@user` para o escopo do usuário. Uma sessão filha retorna 409.
+Uma edição desatualizada também retorna 409 com `session_label_stale`. Leia o estado atual antes de tentar novamente.
+
+Use `label_view=threads` para paginar conversas inteiras. Nos grupos de seleção única e múltipla, `label_group_by` conta conversas distintas por valor.
+As listas e facetas retornam essas contagens em `label_buckets`. Uma conversa pode aparecer em vários grupos de resultados.
+Use o total da página para contar conversas distintas. Use `label_bucket=none` para conversas sem valor no grupo.
+Mantenha a ordem dos parâmetros `label_sort_order` e o `label_catalog_revision` da origem em todas as páginas.
+Inicie outra leitura quando o catálogo de origem mudar. Consulte os [esquemas de organização de sessões](/docs/api/session-organization) e o [exemplo da CLI](/docs/sessions#label-a-session-thread).
+
+### Criar painéis operacionais
+
+1. [Observabilidade](/docs/api/observe) — visão geral da tela inicial, métricas em tempo real e busca em eventos com dados sensíveis ocultos.
+2. [Loops](/docs/api/loops) — definições, execuções, tentativas de execução, paginação de resultados e recuperação em lote de nós em quarentena.
+
+### Integrar a configuração do runtime
+
+1. [Configurações](/docs/api/settings) — leia e altere as configurações do daemon.
+2. [Vault](/docs/api/vault) — liste metadados, grave novas referências e exclua referências. O texto dos segredos nunca sai do daemon.
+3. [Computadores remotos](/docs/computers/remote-host) — confira a conectividade, gerencie dispositivos e configure a entrada de webhooks.
+4. [Workspaces](/docs/api/workspaces), [worktrees](/docs/api/worktrees) e [skills](/docs/api/skills) — registre raízes de projeto, gerencie checkouts vinculados e inspecione recursos de agentes.
+
+### Gerenciar o estado desejado de recursos extensíveis
+
+1. [Recursos](/docs/api/resources) — leia e altere os objetos de estado desejado.
+2. [Automação](/docs/api/automation) — consulte sugestões, tarefas, gatilhos e execuções do workspace.
+3. [Marketplace](/docs/api/marketplace) — descubra servidores MCP, extensões e skills com o estado de instalação do escopo selecionado.
+4. [Extensões](/docs/api/extensions) — instale, atualize, remova, ative, desative e inspecione extensões. Leia relatórios de procedência e confiança.
+
+<OperatorNote>
+  As respostas de leitura do Vault contêm apenas `ref`, `namespace`, `kind`, `present`, `created_at`
+  e `updated_at`. Solicitações de gravação aceitam `secret_value`. Nenhuma resposta HTTP, UDS, da
+  CLI ou da web retorna esse valor. Use UDS para automações locais de agentes quando o listener HTTP
+  do daemon aceitar conexões fora do loopback.
+</OperatorNote>

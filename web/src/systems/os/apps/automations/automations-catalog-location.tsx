@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, Zap } from "@compozy/ui/icons";
 
 import { Button, ListingPage, useTopbarSlot } from "@compozy/ui";
@@ -23,6 +25,7 @@ import {
 } from "./automations-catalog-sections";
 
 export function AutomationsCatalogLocation({ search }: { search: AutomationsRouteSearch }) {
+  const locale = useLocale();
   const page = useAutomationsPage(search);
   const firstRun = page.firstRun;
   const unavailable = page.unavailableMessage !== null;
@@ -39,7 +42,7 @@ export function AutomationsCatalogLocation({ search }: { search: AutomationsRout
         variant="secondary"
       >
         <Plus aria-hidden="true" data-icon="inline-start" />
-        New automation
+        {m.shell_apps_new_automation({}, { locale })}
       </Button>
     ),
     // Search, filters and the view toggle are static controls: they stay while the list loads, so
@@ -103,7 +106,7 @@ export function AutomationsCatalogLocation({ search }: { search: AutomationsRout
       </ListingPage>
 
       <AutomationDeleteAction
-        consequence="Past runs stay."
+        consequence={m.shell_apps_past_runs_stay({}, { locale })}
         hideTrigger
         isPending={page.deletePending}
         name={page.deleteTarget?.name ?? ""}

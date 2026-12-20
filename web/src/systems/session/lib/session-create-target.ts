@@ -1,6 +1,8 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   USER_SCOPE_SELECTOR,
   type FocusedDataScope,
   type WorkspacePayload,
@@ -36,14 +38,15 @@ export interface SessionTargetOption {
  * zero projects still leave one target.
  */
 export function sessionProjectOptions(
-  workspaces: readonly Pick<WorkspacePayload, "id" | "name">[]
+  workspaces: readonly Pick<WorkspacePayload, "id" | "name">[],
+  locale: Locale
 ): SessionTargetOption[] {
   return [
     ...workspaces.map(workspace => ({
       value: workspace.id,
       label: workspace.name,
     })),
-    { value: USER_SCOPE_SELECTOR, label: DESTINATION_COPY.user },
+    { value: USER_SCOPE_SELECTOR, label: destinationCopy(locale).user },
   ];
 }
 
@@ -100,6 +103,12 @@ export function writeLastSessionProject(value: string): void {
 }
 
 /** "Session started in {project} · {profile}" — names both axes the operator may have aggregated. */
-export function sessionStartedToast(projectLabel: string, profile: string): string {
-  return `Session started in ${projectLabel} · ${profile}`;
+export function sessionStartedToast(projectLabel: string, profile: string, locale: Locale): string {
+  return m.session_status_session_started_in_project_label_profile(
+    {
+      project_label: projectLabel,
+      profile,
+    },
+    { locale }
+  );
 }

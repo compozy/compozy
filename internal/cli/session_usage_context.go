@@ -15,17 +15,17 @@ func sessionContextHuman(value contract.SessionContextPayload) string {
 		value.ClearedBy == nil {
 		return ""
 	}
-	rows := []keyValue{{Label: authoredContextStateValue, Value: string(value.State)}}
+	rows := []keyValue{{Label: authoredContextStateValue, Value: humanLabel(string(value.State))}}
 	if value.ClearedBy != nil {
 		rows = append(rows, keyValue{
 			Label: "Cleared By",
-			Value: fmt.Sprintf("%s · seq %d", value.ClearedBy.CompactionID, value.ClearedBy.Sequence),
+			Value: fmt.Sprintf(humanLabel("%s · seq %d"), value.ClearedBy.CompactionID, value.ClearedBy.Sequence),
 		})
 	}
 	if value.Used != nil {
-		used := formatInt64Ptr(value.Used)
+		used := humanTokenCount(value.Used)
 		if value.Size != nil {
-			used += " / " + formatInt64Ptr(value.Size)
+			used += " / " + humanTokenCount(value.Size)
 		}
 		if value.Ratio != nil {
 			used += fmt.Sprintf(" (%.0f%%)", *value.Ratio*100)
@@ -33,7 +33,7 @@ func sessionContextHuman(value contract.SessionContextPayload) string {
 		rows = append(rows, keyValue{Label: "Used", Value: used})
 	}
 	if value.SizeSource != "" {
-		rows = append(rows, keyValue{Label: "Window Source", Value: value.SizeSource})
+		rows = append(rows, keyValue{Label: "Window Source", Value: humanLabel(value.SizeSource)})
 	}
 	if value.ReportedAt != nil {
 		rows = append(
@@ -41,55 +41,65 @@ func sessionContextHuman(value contract.SessionContextPayload) string {
 			keyValue{
 				Label: "Reported",
 				Value: fmt.Sprintf(
-					"%s · seq %s · %s",
+					humanLabel("%s · seq %s · %s"),
 					value.ReportedTurnID,
 					formatInt64Ptr(value.Sequence),
-					value.ReportedAt.Format("2006-01-02 15:04:05"),
+					value.ReportedAt.Format(humanLabel("2006-01-02 15:04:05")),
 				),
 			},
 		)
 	}
 	if value.Stale != nil && *value.Stale {
-		rows = append(rows, keyValue{Label: "Freshness", Value: "stale · as of " + value.ReportedTurnID})
+		rows = append(rows, keyValue{Label: "Freshness", Value: humanLabel("stale · as of ") + value.ReportedTurnID})
 	}
 	if value.Injected != nil {
 		rows = append(
 			rows,
 			keyValue{
 				Label: "CompozyOS Sent",
-				Value: fmt.Sprintf("≈ %d (%s)", value.Injected.Tokens, value.Injected.Estimate),
+				Value: fmt.Sprintf(
+					"≈ %s (%s)",
+					humanNumber(value.Injected.Tokens),
+					humanLabel(value.Injected.Estimate),
+				),
 			},
 		)
 		for _, row := range value.Injected.Rows {
-			rows = append(rows, keyValue{Label: "  " + cmp.Or(row.Label, row.Key), Value: sessionContextRowHuman(row)})
+			rows = append(
+				rows,
+				keyValue{Label: "  " + humanLabel(cmp.Or(row.Label, row.Key)), Value: sessionContextRowHuman(row)},
+			)
 		}
 	}
 	return renderHumanSection("Context", rows)
 }
 
 func sessionContextRowHuman(row contract.SessionContextRowPayload) string {
-	quantity := fmt.Sprintf("%d B", row.Bytes)
+	quantity := humanNumber(row.Bytes) + " B"
 	if row.Tokens != nil {
-		quantity = "≈ " + formatInt64Ptr(row.Tokens)
+		quantity = "≈ " + humanTokenCount(row.Tokens)
 	}
 	pieces := []string{quantity, row.DeliveredTurnID}
 	if row.OwnerKind == "startup_opaque" {
-		pieces = append(pieces, "included in the startup prompt")
+		pieces = append(pieces, humanLabel("included in the startup prompt"))
 	}
 	if row.Name != "" {
 		pieces = append(pieces, row.Name)
 	}
 	if row.Kind == "binary" {
-		pieces = append(pieces, "binary, no estimate")
+		pieces = append(pieces, humanLabel("binary, no estimate"))
 	}
 	if row.Delivery != "" {
-		pieces = append(pieces, row.Delivery)
+		pieces = append(pieces, humanLabel(row.Delivery))
 	}
 	if row.Unchanged {
-		pieces = append(pieces, "unchanged since "+row.DeliveredTurnID+" (last seen "+row.LastSeenTurnID+")")
+		pieces = append(
+			pieces,
+			fmt.Sprintf(humanLabel("unchanged since %s (last seen %s)"), row.DeliveredTurnID, row.LastSeenTurnID),
+		)
 	}
 	if row.Stale {
-		pieces = append(pieces, "may have been summarized")
+		pieces = append(pieces, humanLabel("may have been summarized"))
 	}
 	return strings.Join(pieces, " · ")
 }

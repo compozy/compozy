@@ -1,0 +1,56 @@
+---
+title: "compozy hooks list"
+description: "Listar hooks efetivos na ordem do pipeline"
+---
+
+## compozy hooks list
+
+Listar hooks efetivos na ordem do pipeline
+
+### Sinopse
+
+Liste os hooks efetivos na ordem do pipeline.
+
+O daemon aplica cada hook da configuração do usuário a cada workspace registrado. Sem --workspace, a tabela
+mostra o hook uma vez, na menor posição. JSON, JSONL e TOON mantêm todas as entradas por escopo.
+
+```
+compozy hooks list [flags]
+```
+
+### Opções
+
+```
+      --agent string       Filtrar por nome do agente
+      --event string       Filtrar por evento de hook
+  -h, --help               ajuda para list
+      --mode string        Filtrar por modo do hook
+      --source string      Filtrar por origem do hook
+      --workspace string   Substituir filtro de workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy hooks list -o json
+```

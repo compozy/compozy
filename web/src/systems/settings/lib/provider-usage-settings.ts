@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
 import type { SettingsProviderUsageSection } from "../types";
 import { parsePositiveDurationMilliseconds } from "./terminal-settings-duration";
 
@@ -5,18 +6,39 @@ export type ProviderUsageSettingsConfig = SettingsProviderUsageSection["config"]
 
 export interface ProviderUsageIntervalOption {
   value: string;
-  label: string;
+  label: typeof m.settings_providers_every_minute;
 }
 
 /** The refresh cadences the section offers; the daemon accepts 1m–1h. */
 export const PROVIDER_USAGE_INTERVAL_OPTIONS: readonly ProviderUsageIntervalOption[] = [
-  { value: "1m", label: "Every minute" },
-  { value: "2m", label: "Every 2 minutes" },
-  { value: "5m", label: "Every 5 minutes" },
-  { value: "10m", label: "Every 10 minutes" },
-  { value: "15m", label: "Every 15 minutes" },
-  { value: "30m", label: "Every 30 minutes" },
-  { value: "1h", label: "Every hour" },
+  {
+    value: "1m",
+    label: m.settings_providers_every_minute,
+  },
+  {
+    value: "2m",
+    label: m.settings_providers_every_2_minutes,
+  },
+  {
+    value: "5m",
+    label: m.settings_providers_every_5_minutes,
+  },
+  {
+    value: "10m",
+    label: m.settings_providers_every_10_minutes,
+  },
+  {
+    value: "15m",
+    label: m.settings_providers_every_15_minutes,
+  },
+  {
+    value: "30m",
+    label: m.settings_providers_every_30_minutes,
+  },
+  {
+    value: "1h",
+    label: m.settings_providers_every_hour,
+  },
 ];
 
 /** Canonical provider IDs with a v1 usage collector, in provider catalog order. */

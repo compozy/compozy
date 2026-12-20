@@ -1,0 +1,31 @@
+---
+title: Transferência de trabalho entre agentes
+description: Use sessões persistentes, subagentes e Loops com várias etapas para passar o trabalho de um agente a outro.
+---
+
+Para transferir trabalho entre agentes sem copiar prompts entre terminais, continue uma sessão, delegue a um subagente ou use um Loop. O daemon do CompozyOS mantém a conversa, o diff e o histórico de execução para o próximo agente partir do estado registrado.
+
+## Continuar uma sessão com outro agente
+
+Transfira a conversa para outro agente ou runtime mantendo a sessão original intacta.
+
+```bash
+compozy session continue <session-id> --agent reviewer --prompt "Review the diff and list blocking issues." -o json
+```
+
+Na interface web, use o seletor de agentes do campo de mensagem ou **Continuar com outro agente…** na sessão. Os agentes podem delegar a transferência com `compozy__session_continue` ou iniciar um auxiliar com limites definidos. Veja [Criação segura de sessões](/docs/sessions/safe-spawn) e [Subagentes](/docs/sessions/subagents).
+
+## Preservar as evidências da transferência
+
+Guarde o ID da sessão, o pull request ou a branch vinculada, o resumo do diff (`compozy session changes`) e o histórico da sessão (`compozy session history`). Para interagir com outras sessões, envie uma mensagem com `compozy session prompt` ou `compozy__session_prompt`. Consulte [Orquestração de sessões](/docs/sessions/orchestration).
+
+## Coordenar uma entrega em várias etapas com um Loop
+
+Use um [Loop](/docs/loops) quando a transferência exigir etapas determinísticas, pontos de verificação, novas tentativas e um histórico de execução.
+
+```bash
+compozy loop run --name <loop-name> --workspace project -o json
+compozy loop executions --run-id <run-id> -o json
+```
+
+Consulte [Execuções e recuperação de Loops](/docs/loops/executions) para inspecionar tentativas, ler resultados paginados e recuperar nós em quarentena.

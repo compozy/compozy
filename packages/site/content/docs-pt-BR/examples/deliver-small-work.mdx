@@ -1,0 +1,111 @@
+---
+title: Entrega de pequenas tarefas com o orquestrador
+description: Mantenha um orquestrador sempre ativo no workspace. Descreva uma pequena mudança e deixe que ele registre, distribua e verifique o trabalho.
+maturity: shipped
+---
+
+## O que você vai criar
+
+Um agente sempre ativo no projeto que recebe pequenas solicitações. Você descreve a mudança e o `orchestrator` registra o pedido, inicia uma sessão de `code_implementer` em um worktree próprio, verifica o resultado e informa o que fez. Um worktree é uma cópia separada do projeto em uma branch própria. Assim, o checkout principal permanece limpo.
+
+Use esse fluxo para corrigir um bug ou implementar uma funcionalidade pequena. Para trabalhos maiores, escreva uma spec e siga [Entrega de uma spec](/docs/examples/deliver-a-spec).
+
+## Antes de começar
+
+- O CompozyOS está instalado e o daemon está em execução.
+- Seu projeto está registrado como workspace. Neste guia, ele se chama `acme`.
+- A extensão `spec-cycle` que acompanha o CompozyOS está ativa. Esse é o padrão. Use o comando abaixo para confirmar.
+
+```bash
+compozy extension status spec-cycle
+```
+
+## O artefato
+
+O orquestrador mantém um arquivo por workspace, `.compozy/work-log.md`, para que as tarefas aceitas também fiquem registradas fora da conversa. O próprio orquestrador escreve o arquivo.
+
+```markdown title=".compozy/work-log.md"
+# Work log
+
+- [~] wl-20261102-01 | 2026-11-02T13:10:00Z | Fix login redirect | session: sess-1f2e | worktree: wl-20261102-01
+- [ ] wl-20261102-02 | 2026-11-02T14:00:00Z | Add CSV export | source: chat
+- [x] wl-20261101-07 | 2026-11-01T09:00:00Z | Bump parser | evidence: commit 91ab3f2
+```
+
+`[ ]` indica uma tarefa aceita, `[~]` indica uma tarefa encaminhada para execução e `[x]` indica uma tarefa encerrada com evidências.
+
+## Como executar
+
+### Etapa 1. Configure o Git para ignorar o registro de trabalho
+
+O registro de trabalho contém dados locais. Adicione-o ao `.gitignore` do projeto.
+
+```text title=".gitignore"
+.compozy/work-log.md
+```
+
+### Etapa 2. Crie o orquestrador
+
+```bash
+compozy agent instance create orchestrator --workspace acme
+```
+
+```text
+Orchestrator is always-on in acme
+Main session: sess-77ab
+```
+
+Copie o ID da sessão que aparece na saída. As próximas etapas usam `sess-77ab` como exemplo. O seu ID será diferente.
+
+### Etapa 3. Solicite a mudança
+
+```bash
+compozy session prompt sess-77ab "Fix the login redirect on expired sessions"
+```
+
+```text
+Accepted wl-20261102-01. Worktree wl-20261102-01, session sess-1f2e. I'll report when it is verified.
+```
+
+### Etapa 4. Confirme o registro da tarefa
+
+```bash
+cat .compozy/work-log.md
+```
+
+A entrada agora mostra `[~]` e identifica a sessão e o worktree. Quando o orquestrador verificar o resultado, a entrada mostrará `[x]` e indicará as evidências.
+
+## Como funciona
+
+- **Responsável pelo registro.** Somente o orquestrador edita o registro de trabalho. Execute um por workspace. Instâncias de usuário e instâncias globais não usam esse registro.
+- **Acompanhamento de pendências.** Se uma entrada permanecer em `[ ]` por mais de 30 minutos, o próximo heartbeat do orquestrador a detectará. O orquestrador informa a pendência ou propõe encaminhar ou encerrar a tarefa. O heartbeat apenas lê e informa. Você decide o próximo passo. Essa fonte aparece como **Trabalho que nunca começou** na página de Heartbeat do agente e como `work_log` em [`HEARTBEAT.md`](/docs/agents/heartbeat).
+- **Controle de repetições.** Se a entrada pendente continuar igual, ela só poderá gerar outra chamada ao modelo após o intervalo `max_interval`.
+- **Limpeza.** O sistema remove entradas encerradas há mais de 7 dias. O heartbeat lê apenas os primeiros 64 KiB do arquivo e avisa quando o registro excede esse limite.
+
+## Problemas comuns
+
+| O que aparece                                | O que significa                                      | O que fazer                                                                  |
+| -------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `work:log-truncated` em um heartbeat         | O registro excede 64 KiB.                            | Encerre as tarefas concluídas para que as entradas abertas caibam no limite. |
+| `work:more` em um heartbeat                  | Há mais de 9 entradas antigas pendentes.             | Peça ao orquestrador para revisar essas entradas.                            |
+| Aviso do daemon `work_log: ignored line <n>` | Uma linha não segue o formato.                       | Corrija essa linha. As linhas válidas continuam contando.                    |
+| O orquestrador recomenda escrever uma spec.  | A solicitação excede o escopo de uma pequena tarefa. | Siga [Entrega de uma spec](/docs/examples/deliver-a-spec).                   |
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/examples/deliver-a-spec"
+    label="Exemplo"
+    title="Entrega de uma spec"
+    description="Coordene trabalhos maiores com um único agente, partes isoladas e uma branch de integração."
+    meta="spec_conductor"
+  />
+  <GuideCard
+    href="/docs/agents/heartbeat"
+    label="Conceito"
+    title="HEARTBEAT.md"
+    description="Escolha o que o agente consulta entre turnos e com que frequência."
+    meta="Heartbeat"
+  />
+</GuideGrid>

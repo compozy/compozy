@@ -1,0 +1,237 @@
+---
+title: "Locais dos arquivos"
+description: "Consulte todos os caminhos globais e de workspaces, agentes, skills, bancos de dados, logs, sockets e extensões do CompozyOS."
+---
+
+O CompozyOS usa um diretório de dados por usuário e diretórios `.compozy/` opcionais para o perfil pessoal e o workspace local. O diretório padrão do usuário é `~/.compozy`. Para alterá-lo, use `COMPOZY_HOME`.
+
+## Referência rápida
+
+| Caminho                                                                            | Escopo                        | Finalidade                                                                                                                     |
+| ---------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `$COMPOZY_HOME`                                                                    | Global                        | Raiz do diretório de dados do CompozyOS. O padrão é `~/.compozy`.                                                              |
+| `$COMPOZY_HOME/config.toml`                                                        | Global                        | Configuração global do runtime.                                                                                                |
+| `$COMPOZY_HOME/mcp.json`                                                           | Global                        | Arquivo auxiliar global do MCP no nível superior.                                                                              |
+| `$COMPOZY_HOME/profiles/<name>/config.toml`                                        | Perfil pessoal                | Camada de configuração do perfil, carregada após a configuração do usuário.                                                    |
+| `$COMPOZY_HOME/profiles/<name>/mcp.json`                                           | MCP do perfil pessoal         | Arquivo auxiliar do MCP do perfil, carregado na etapa do perfil pessoal.                                                       |
+| `$COMPOZY_HOME/profiles/<name>/agents/<agent>/AGENT.md`                            | Agente do perfil pessoal      | Definição de agente do perfil.                                                                                                 |
+| `$COMPOZY_HOME/profiles/<name>/skills/<group>/.../<skill>/SKILL.md`                | Skill do perfil pessoal       | Definição de skill do perfil. Os diretórios de agrupamento são opcionais.                                                      |
+| `$COMPOZY_HOME/profiles/<name>/.agents/skills/<group>/.../<skill>/SKILL.md`        | Perfil (`agents`)             | Raiz da convenção Agents no perfil. Os diretórios de agrupamento são opcionais.                                                |
+| `$COMPOZY_HOME/profiles/<name>/.claude/skills/<group>/.../<skill>/SKILL.md`        | Perfil (`claude`)             | Raiz da convenção Claude no perfil. Os diretórios de agrupamento são opcionais.                                                |
+| `$COMPOZY_HOME/compozy.db`                                                         | Global                        | Catálogo global em SQLite.                                                                                                     |
+| `$COMPOZY_HOME/compozy.db.telemetry.db`                                            | Global                        | Resumos de eventos de várias sessões. Preserve este arquivo e os arquivos auxiliares `-wal` e `-shm` junto com o banco global. |
+| `$COMPOZY_HOME/daemon.sock`                                                        | Global                        | Socket de domínio Unix padrão.                                                                                                 |
+| `$COMPOZY_HOME/daemon.lock`                                                        | Global                        | Arquivo de bloqueio do daemon.                                                                                                 |
+| `$COMPOZY_HOME/daemon.json`                                                        | Global                        | Metadados de descoberta do daemon.                                                                                             |
+| `$COMPOZY_HOME/logs/compozy.log`                                                   | Global                        | Arquivo de log estruturado do daemon.                                                                                          |
+| `$COMPOZY_HOME/support-bundles/`                                                   | Global                        | Pacotes de suporte criados pelo daemon e arquivos baixados pelas operações.                                                    |
+| `$COMPOZY_HOME/providers/<provider>/`                                              | Provider                      | Diretório isolado do provedor quando `home_policy` está definido.                                                              |
+| `$COMPOZY_HOME/sessions/<session-id>/events.db`                                    | Sessão                        | Banco de eventos da sessão enquanto ela está ativa.                                                                            |
+| `$COMPOZY_HOME/sessions/<session-id>/meta.json`                                    | Sessão                        | Metadados da sessão.                                                                                                           |
+| `$COMPOZY_HOME/agents/<name>/AGENT.md`                                             | Agente global                 | Definição de agente disponível para todo o usuário.                                                                            |
+| `$COMPOZY_HOME/agents/<name>/skills/<group>/.../<skill>/SKILL.md`                  | Skill de agente global        | Camada local de skills do agente global. Os diretórios de agrupamento são opcionais.                                           |
+| `$COMPOZY_HOME/skills/<group>/.../<name>/SKILL.md`                                 | Skill global                  | Definição de skill do usuário ou do marketplace. Os diretórios de agrupamento são opcionais.                                   |
+| `~/.agents/skills/<group>/.../<name>/SKILL.md`                                     | Skill do usuário (`agents`)   | Convenção universal, incluída na busca por padrão. O CompozyOS a disponibiliza para todos os provedores.                       |
+| `~/.claude/skills/<group>/.../<name>/SKILL.md`                                     | Skill do usuário (`claude`)   | Convenção do Claude Code, incluída na busca quando `skills.sources` contém `claude`.                                           |
+| `<custom-source>/<group>/.../<name>/SKILL.md`                                      | Raiz de skills configurada    | Qualquer diretório listado em `skills.custom_sources`. Os diretórios de agrupamento são opcionais.                             |
+| `<workspace>/.env`                                                                 | Workspace                     | Arquivo dotenv opcional, carregado antes da configuração do workspace.                                                         |
+| `<workspace>/.compozy/config.toml`                                                 | Workspace                     | Camada de configuração do workspace.                                                                                           |
+| `<workspace>/.compozy/mcp.json`                                                    | Workspace                     | Arquivo auxiliar do MCP no nível superior do workspace.                                                                        |
+| `<workspace>/.compozy/profiles/<name>/config.toml`                                 | Perfil do workspace           | Camada de configuração nomeada, somente leitura, vinculada ao nome do perfil ativo.                                            |
+| `<workspace>/.compozy/profiles/<name>/mcp.json`                                    | MCP do perfil do workspace    | Camada de MCP nomeada, somente leitura, vinculada ao nome do perfil ativo.                                                     |
+| `<workspace>/.compozy/profiles/<name>/agents/<agent>/AGENT.md`                     | Agente do perfil do workspace | Definição de agente do perfil nomeado.                                                                                         |
+| `<workspace>/.compozy/profiles/<name>/skills/<group>/.../<skill>/SKILL.md`         | Skill do perfil do workspace  | Definição de skill do perfil nomeado. Os diretórios de agrupamento são opcionais.                                              |
+| `<workspace>/.compozy/profiles/<name>/.agents/skills/<group>/.../<skill>/SKILL.md` | Perfil (`agents`)             | Raiz da convenção Agents no perfil nomeado do workspace. Os diretórios de agrupamento são opcionais.                           |
+| `<workspace>/.compozy/profiles/<name>/.claude/skills/<group>/.../<skill>/SKILL.md` | Perfil (`claude`)             | Raiz da convenção Claude no perfil nomeado do workspace. Os diretórios de agrupamento são opcionais.                           |
+| `<workspace>/.compozy/workspace.toml`                                              | Identidade do workspace       | ULID estável do workspace.                                                                                                     |
+| `<workspace>/.compozy/agents/<name>/AGENT.md`                                      | Agente do workspace           | Definição de agente local do workspace.                                                                                        |
+| `<workspace>/.compozy/agents/<name>/skills/<group>/.../<skill>/SKILL.md`           | Skill de agente do workspace  | Camada local de skills desse agente do workspace. Os diretórios de agrupamento são opcionais.                                  |
+| `<workspace>/.compozy/skills/<group>/.../<name>/SKILL.md`                          | Skill do workspace            | Definição de skill local do workspace. Os diretórios de agrupamento são opcionais.                                             |
+| `<workspace>/.agents/skills/<group>/.../<name>/SKILL.md`                           | Workspace (`agents`)          | Convenção universal no projeto. O CompozyOS a disponibiliza para todos os provedores.                                          |
+| `<workspace>/.claude/skills/<group>/.../<name>/SKILL.md`                           | Workspace (`claude`)          | Convenção do Claude Code no projeto, incluída na busca quando `claude` está ativo.                                             |
+
+A descoberta de recursos começa pelo perfil mais específico. A ordem é perfil nomeado do workspace, base do workspace, perfil pessoal e usuário. O perfil nomeado do workspace só entra em vigor se o nome do diretório coincidir com o perfil ativo. Os demais diretórios permanecem inativos.
+
+## Diretório global de dados
+
+| Caminho                           | Criado na preparação do diretório de dados | Descrição                                                                                                                           |
+| --------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME`                   | sim                                        | Raiz do diretório de dados. O padrão é `~/.compozy`. `COMPOZY_HOME` pode substituir esse valor.                                     |
+| `$COMPOZY_HOME/config.toml`       | não                                        | Arquivo TOML de configuração global.                                                                                                |
+| `$COMPOZY_HOME/mcp.json`          | não                                        | Arquivo auxiliar global do MCP que o carregador geral de configuração lê após o TOML global.                                        |
+| `$COMPOZY_HOME/agents/`           | sim                                        | Definições globais de agentes.                                                                                                      |
+| `$COMPOZY_HOME/skills/`           | sim                                        | Skills globais do usuário e do marketplace.                                                                                         |
+| `$COMPOZY_HOME/profiles/`         | sim                                        | Diretório pai dos arquivos de configuração, MCP, agentes e skills de cada perfil.                                                   |
+| `$COMPOZY_HOME/profiles/default/` | sim                                        | Diretório do perfil permanente `default`.                                                                                           |
+| `$COMPOZY_HOME/providers/`        | não                                        | Diretório pai dos diretórios isolados opcionais dos provedores. A inicialização ou autenticação de um provedor cria esse diretório. |
+| `$COMPOZY_HOME/sessions/`         | sim                                        | Diretório pai dos dados de cada sessão.                                                                                             |
+| `$COMPOZY_HOME/logs/`             | sim                                        | Diretório pai dos logs do daemon.                                                                                                   |
+| `$COMPOZY_HOME/extensions/`       | não                                        | Raiz das extensões gerenciadas instaladas. A instalação de uma extensão gerenciada cria esse diretório.                             |
+| `$COMPOZY_HOME/support-bundles/`  | não                                        | O daemon cria o diretório ao gerar um pacote de suporte. A CLI também pode criá-lo ao baixar um pacote.                             |
+
+`EnsureHomeLayout` cria a raiz, `agents`, `skills`, `loops`, `profiles`, o diretório do perfil `default` e os diretórios `sessions` e `logs`. Cada funcionalidade cria os próprios arquivos.
+
+## Arquivos de perfil
+
+| Caminho                                                             | Escopo                        | Descrição                                                        |
+| ------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------- |
+| `$COMPOZY_HOME/profiles/<name>/config.toml`                         | Perfil pessoal                | Camada de configuração pessoal com permissão de gravação.        |
+| `$COMPOZY_HOME/profiles/<name>/mcp.json`                            | MCP do perfil pessoal         | Arquivo auxiliar pessoal do MCP com permissão de gravação.       |
+| `$COMPOZY_HOME/profiles/<name>/agents/<agent>/AGENT.md`             | Agente do perfil pessoal      | Definição de agente do perfil.                                   |
+| `$COMPOZY_HOME/profiles/<name>/skills/<group>/.../<skill>/SKILL.md` | Skill do perfil pessoal       | Definição de skill do perfil.                                    |
+| `<workspace>/.compozy/profiles/<name>/config.toml`                  | Perfil nomeado do workspace   | Camada de configuração definida no repositório, somente leitura. |
+| `<workspace>/.compozy/profiles/<name>/mcp.json`                     | MCP do perfil do workspace    | Camada de MCP definida no repositório, somente leitura.          |
+| `<workspace>/.compozy/profiles/<name>/agents/<agent>/AGENT.md`      | Agente do perfil do workspace | Agente de perfil definido no repositório.                        |
+| `<workspace>/.compozy/profiles/<name>/skills/.../<skill>/SKILL.md`  | Skill do perfil do workspace  | Skill de perfil definida no repositório.                         |
+
+Se o nome do diretório não constar no catálogo de perfis, o CompozyOS ignora os arquivos `config.toml` e `mcp.json` desse perfil e informa `config_profile_layer_orphaned`. Ao criar o perfil com esse nome, o CompozyOS passa a usar os arquivos.
+
+[Perfis](/docs/profiles) explica os recursos que pertencem a cada perfil. As pastas no repositório preservam a separação dos contextos em cada cópia de trabalho.
+
+## Arquivos globais do runtime
+
+| Caminho                                 | Formato                | Descrição                                                                                                                                                                                     |
+| --------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/compozy.db`              | SQLite                 | Banco do catálogo global de sessões, registros de workspaces, registros de extensões e estado das automações. O SQLite pode criar os arquivos auxiliares `compozy.db-wal` e `compozy.db-shm`. |
+| `$COMPOZY_HOME/compozy.db.telemetry.db` | SQLite                 | Resumos de eventos de várias sessões. O SQLite pode criar os arquivos auxiliares `compozy.db.telemetry.db-wal` e `compozy.db.telemetry.db-shm`.                                               |
+| `$COMPOZY_HOME/daemon.sock`             | Socket de domínio Unix | Socket padrão da CLI e da API via UDS. `[daemon].socket` pode indicar outro local.                                                                                                            |
+| `$COMPOZY_HOME/daemon.lock`             | Arquivo de bloqueio    | Bloqueio do processo do daemon.                                                                                                                                                               |
+| `$COMPOZY_HOME/daemon.json`             | JSON                   | Arquivo de descoberta com o PID do daemon, a porta HTTP e a hora de início.                                                                                                                   |
+| `$COMPOZY_HOME/logs/compozy.log`        | arquivo de log         | Caminho do log estruturado do daemon na estrutura do diretório de dados.                                                                                                                      |
+| `$COMPOZY_HOME/support-bundles/`        | diretório              | Pacotes de suporte com dados sensíveis ocultos, criados por `compozy support bundle` ou `POST /api/support/bundles`.                                                                          |
+
+## Arquivos do diretório de dados do provedor
+
+Quando um provedor define `home_policy = "isolated"`, o CompozyOS cria um diretório de dados privado para o provedor em `$COMPOZY_HOME/providers/<provider>`, com permissões `0700`. O ambiente de inicialização aponta `HOME`, `PROVIDER_HOME`, os diretórios XDG e variáveis conhecidas de cada provedor, como `CLAUDE_CONFIG_DIR`, `CODEX_HOME` e `OPENCODE_CONFIG_DIR`, para esse diretório. O CompozyOS nunca copia credenciais do diretório do operador para um diretório isolado de provedor.
+
+O padrão `home_policy = "operator"` dispensa esse diretório e permite que as CLIs ACP nativas usem a autenticação e o estado da sessão existentes.
+
+## Arquivos de sessão
+
+Cada sessão tem um diretório próprio em `$COMPOZY_HOME/sessions/<session-id>/`.
+
+```text
+~/.compozy/sessions/<session-id>/
+  events.db
+  meta.json
+```
+
+| Caminho                                         | Formato | Descrição                                                                                                                  |
+| ----------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/sessions/<session-id>/events.db` | SQLite  | Banco de eventos da sessão com eventos ACP, turnos, uso de tokens, decisões de permissão e histórico de execução de hooks. |
+| `$COMPOZY_HOME/sessions/<session-id>/meta.json` | JSON    | Metadados de acesso rápido usados na listagem e na reconciliação de sessões.                                               |
+
+O registro oficial da sessão fica em `events.db`, que só aceita novas entradas. Use `compozy session events` e `compozy session history` para consultá-lo. Evite abrir o arquivo diretamente.
+
+## Arquivos de agentes
+
+| Caminho                                                                        | Escopo                                | Descrição                                                                                |
+| ------------------------------------------------------------------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/agents/<name>/AGENT.md`                                         | Global                                | Agente disponível em todos os workspaces.                                                |
+| `$COMPOZY_HOME/agents/<name>/mcp.json`                                         | Agente global                         | Arquivo auxiliar opcional do MCP local do agente.                                        |
+| `$COMPOZY_HOME/agents/<name>/skills/<group>/.../<skill>/SKILL.md`              | Skill de agente global                | Camada local de skills usada quando a resolução seleciona este agente global.            |
+| `<workspace>/.compozy/agents/<name>/AGENT.md`                                  | Workspace                             | Agente disponível para sessões nesse workspace.                                          |
+| `<workspace>/.compozy/agents/<name>/mcp.json`                                  | Agente do workspace                   | Arquivo auxiliar opcional do MCP local do agente.                                        |
+| `<workspace>/.compozy/agents/<name>/skills/<group>/.../<skill>/SKILL.md`       | Skill de agente do workspace          | Camada local de skills usada quando a resolução seleciona este agente do workspace.      |
+| `<additional-root>/.compozy/agents/<name>/AGENT.md`                            | Raiz adicional                        | Agente disponível quando o workspace tem essa raiz adicional registrada.                 |
+| `<additional-root>/.compozy/agents/<name>/skills/<group>/.../<skill>/SKILL.md` | Skill de agente de uma raiz adicional | Camada local de skills usada quando a resolução seleciona este agente da raiz adicional. |
+
+A descoberta de agentes começa na raiz do workspace, passa pelas raízes adicionais na ordem de registro e termina no diretório global. Vale o primeiro agente encontrado com cada nome.
+
+## Arquivos de skills
+
+| Caminho                                                         | Escopo                                 | Descrição                                                                   |
+| --------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/skills/<group>/.../<name>/SKILL.md`              | Usuário global ou marketplace          | Skill disponível para todo o usuário ou instalada pelo marketplace.         |
+| `$COMPOZY_HOME/skills/<group>/.../<name>/mcp.json`              | Arquivo auxiliar da skill              | Arquivo auxiliar opcional do MCP no diretório final da skill.               |
+| `$COMPOZY_HOME/skills/<group>/.../<name>/.compozy-meta.json`    | Arquivo auxiliar do marketplace        | Metadados de procedência gerenciados no diretório final da skill instalada. |
+| `<workspace>/.compozy/skills/<group>/.../<name>/SKILL.md`       | Workspace                              | Skill local do workspace.                                                   |
+| `<workspace>/.compozy/skills/<group>/.../<name>/mcp.json`       | Arquivo auxiliar da skill do workspace | Arquivo auxiliar opcional do MCP no diretório final da skill.               |
+| `<additional-root>/.compozy/skills/<group>/.../<name>/SKILL.md` | Raiz adicional                         | Skill disponível quando o workspace tem essa raiz adicional registrada.     |
+
+A configuração pode habilitar a busca em mais dois tipos de diretório de skills. `skills.sources` define as convenções de pastas de outras ferramentas de agentes. `skills.custom_sources` define diretórios personalizados.
+
+| Caminho                                                                              | Origem                              | Condição de busca                                                             |
+| ------------------------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------- |
+| `~/.agents/skills/<group>/.../<name>/SKILL.md`                                       | predefinição `agents`, usuário      | `skills.sources` contém `agents`, como ocorre por padrão.                     |
+| `<workspace>/.agents/skills/<group>/.../<name>/SKILL.md`                             | predefinição `agents`, projeto      | Mesma chave, resolvida para o workspace.                                      |
+| `~/.claude/skills/<group>/.../<name>/SKILL.md`                                       | predefinição `claude`, usuário      | `skills.sources` contém `claude`.                                             |
+| `<workspace>/.claude/skills/<group>/.../<name>/SKILL.md`                             | predefinição `claude`, projeto      | Mesma chave, resolvida para o workspace.                                      |
+| `$COMPOZY_HOME/profiles/<profile>/.agents/skills/<group>/.../<name>/SKILL.md`        | predefinição `agents`, perfil       | Mesma chave, resolvida para um perfil pessoal.                                |
+| `$COMPOZY_HOME/profiles/<profile>/.claude/skills/<group>/.../<name>/SKILL.md`        | predefinição `claude`, perfil       | Mesma chave, resolvida para um perfil pessoal.                                |
+| `<workspace>/.compozy/profiles/<profile>/.agents/skills/<group>/.../<name>/SKILL.md` | `agents`, perfil nomeado            | Camada de perfil do workspace somente leitura, selecionada pelo perfil ativo. |
+| `<workspace>/.compozy/profiles/<profile>/.claude/skills/<group>/.../<name>/SKILL.md` | `claude`, perfil nomeado            | Camada de perfil do workspace somente leitura, selecionada pelo perfil ativo. |
+| `<custom-source>/<name>/SKILL.md`                                                    | fonte personalizada                 | A camada ativa lista o diretório em `skills.custom_sources`.                  |
+| `~/.agents/skills/<name>` → `$COMPOZY_HOME/skills/<name>`                            | link de compartilhamento do usuário | Você disponibilizou uma skill do usuário para `agents`.                       |
+| `<workspace>/.agents/skills/<name>` → `<workspace>/.compozy/skills/<name>`           | link de compartilhamento            | Você executou `compozy skill expose <name> --to agents`.                      |
+
+As raízes predefinidas usam caminhos fixos conhecidos pelo CompozyOS. As raízes personalizadas usam exatamente os diretórios indicados, sem acrescentar o sufixo `.compozy/skills`. Uma fonte personalizada usa o nome do próprio diretório para exibição. Os links de compartilhamento são os únicos arquivos que o CompozyOS grava fora das próprias pastas. Ele só os cria quando você solicita.
+
+A ordem das camadas de skills no sistema de arquivos é a seguinte. Primeiro vêm as skills integradas, depois as do marketplace, do usuário, do perfil pessoal, da raiz adicional, do workspace e do perfil nomeado do workspace. Por último, o CompozyOS sobrepõe o diretório `skills/` do agente selecionado. Extensões ativas também podem registrar skills do runtime no registro em uso. Como essas camadas não vêm de caminhos do sistema de arquivos, [Visão geral das skills](/docs/skills) as documenta separadamente.
+
+Todos os segmentos `<group>/.../` acima são opcionais e servem para organização. O CompozyOS encontra diretórios finais de skills em qualquer profundidade. O campo `name` no cabeçalho de cada skill continua a identificá-la durante a resolução.
+
+## Arquivos do workspace
+
+```text
+my-project/
+  .env
+  .agents/
+    skills/                 # scanned when skills.sources includes "agents"
+  .claude/
+    skills/                 # scanned when skills.sources includes "claude"
+  .compozy/
+    workspace.toml
+    config.toml
+    mcp.json
+    agents/
+    skills/
+```
+
+| Caminho                               | Descrição                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `<workspace>/.env`                    | Arquivo dotenv opcional, carregado antes de resolver os caminhos de dados quando a configuração inclui a raiz de um workspace. |
+| `<workspace>/.compozy/workspace.toml` | Identidade estável do workspace (ULID).                                                                                        |
+| `<workspace>/.compozy/config.toml`    | Camada TOML do workspace. O sistema a carrega após a configuração global.                                                      |
+| `<workspace>/.compozy/mcp.json`       | Arquivo auxiliar do MCP do workspace. O sistema o carrega após o TOML do workspace.                                            |
+| `<workspace>/.compozy/agents/`        | Definições de agentes do workspace.                                                                                            |
+| `<workspace>/.compozy/skills/`        | Definições de skills do workspace.                                                                                             |
+| `<workspace>/.agents/`                | Convenção universal de ferramentas de agentes, incluída na busca quando `skills.sources` ativa `agents`.                       |
+| `<workspace>/.claude/`                | Convenção do Claude Code, incluída na busca quando `skills.sources` ativa `claude`.                                            |
+
+O CompozyOS carrega `.compozy/config.toml` apenas para a raiz principal do workspace identificado. As raízes adicionais servem para descobrir agentes e skills e não acrescentam camadas de configuração.
+
+## Arquivos de extensões
+
+| Caminho                                               | Formato              | Descrição                                                             |
+| ----------------------------------------------------- | -------------------- | --------------------------------------------------------------------- |
+| `$COMPOZY_HOME/extensions/<name>/`                    | diretório            | Raiz das extensões gerenciadas instaladas.                            |
+| `$COMPOZY_HOME/extensions/.compozy-extension-stage-*` | diretório temporário | Diretório de preparação usado na instalação de extensões gerenciadas. |
+
+O banco global armazena os registros das extensões. Não há um arquivo de configuração separado para o usuário editar.
+
+## Substituições de caminhos
+
+| Configuração                  | O que afeta                                     | Observações                                                                                                                                          |
+| ----------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_HOME`                | Todos os caminhos do diretório global de dados. | O sistema resolve esse valor antes de carregar a configuração global. O arquivo `.env` do workspace pode defini-lo na leitura da configuração local. |
+| `[daemon].socket`             | Caminho do socket do daemon.                    | O daemon expande `~`. Na inicialização, resolve o caminho final do socket como caminho absoluto.                                                     |
+| `[http].host` e `[http].port` | Endereço de escuta do HTTP e do SSE.            | Essas opções determinam os endereços dos endpoints do navegador e da API. Elas não representam caminhos de arquivos.                                 |
+
+## Casos especiais
+
+| Caso                                                 | Comportamento                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.toml` ausente                                | O sistema considera o arquivo ausente e mantém os padrões integrados.                                                                                                                                                                                                              |
+| `mcp.json` ausente                                   | O sistema o considera ausente.                                                                                                                                                                                                                                                     |
+| Chave TOML desconhecida                              | Falha ao carregar a configuração.                                                                                                                                                                                                                                                  |
+| Configuração descontinuada de memória ou compactação | A versão v0.6.1 rejeita a opção e preserva o arquivo. Execute primeiro a v0.6.0 para arquivar os valores sem perdas. Depois, remova as declarações restantes. Consulte [Arquivamento das configurações descontinuadas](/docs/configuration/config-toml#archived-retired-settings). |
+| Campo JSON desconhecido em `mcp.json`                | Falha na leitura do arquivo auxiliar.                                                                                                                                                                                                                                              |
+| Configuração de inicialização do daemon              | Ao iniciar, o daemon lê as opções de inicialização na configuração do diretório de dados. O carregador geral aplica os arquivos auxiliares do MCP ao resolver sessões e o runtime.                                                                                                 |
+| Expansão de `~`                                      | Disponível para `daemon.socket`. O sistema resolve os caminhos de dados a partir de `COMPOZY_HOME` ou do diretório pessoal do usuário do sistema operacional.                                                                                                                      |
+
+## Páginas relacionadas
+
+- [config.toml](/docs/configuration/config-toml) documenta o esquema dos arquivos de configuração globais e do workspace.
+- [mcp.json](/docs/configuration/mcp-json) documenta os arquivos auxiliares JSON.
+- [Resolução de workspaces](/docs/workspaces/resolver) explica como o CompozyOS encontra a raiz principal do workspace.

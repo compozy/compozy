@@ -1,0 +1,59 @@
+---
+title: "compozy workspace info"
+description: "Mostrar um workspace com detalhes efetivos"
+---
+
+## compozy workspace info
+
+Mostrar um workspace com detalhes efetivos
+
+```
+compozy workspace info [name-or-id] [flags]
+```
+
+### Exemplos
+
+```
+  # Mostrar caminhos, agentes e skills de um workspace pelo nome
+  compozy workspace info checkout-api
+
+  # Identificar o diretório atual como workspace
+  compozy workspace info
+
+  # Emitir detalhes efetivos do workspace em JSON
+  compozy workspace info ws_1234 -o json
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+  -h, --help               ajuda para info
+      --workspace string   Substituir o contexto do workspace (ID, nome ou caminho) se não houver referência posicional
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy workspace info [name-or-id] -o json
+```

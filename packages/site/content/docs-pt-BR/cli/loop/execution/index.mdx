@@ -1,0 +1,41 @@
+---
+title: "compozy loop execution"
+description: "Inspecionar uma execução de Loop"
+---
+
+## compozy loop execution
+
+Inspecionar uma execução de Loop
+
+### Opções
+
+```
+  -h, --help   ajuda para execution
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------- |
+| [compozy loop execution result](/docs/cli/loop/execution/result) | Ler ou salvar o resultado de uma execução de Loop |
+| [compozy loop execution show](/docs/cli/loop/execution/show)     | Inspecionar uma execução de Loop                  |

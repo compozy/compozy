@@ -1,0 +1,21 @@
+{
+    "extension_native_forge_github_open_pr": "Abrir PR",
+    "extension_native_forge_github_view_pr": "Ver PR",
+    "extension_native_forge_github_issues": "Novas issues do GitHub",
+    "extension_native_forge_github_issues_description": "Issues abertas criadas desde a última verificação, com os pull requests abertos vinculados a elas.",
+    "extension_native_forge_github_issues_repo": "Repositório",
+    "extension_native_forge_github_issues_labels": "Etiquetas",
+    "extension_native_forge_github_issues_exclude_labels": "Excluir etiquetas",
+    "extension_native_forge_github_issues_assignee": "Responsável",
+    "extension_native_forge_github_issues_assignee_description": "Login do GitHub para filtrar ou none para issues sem responsável.",
+    "extension_native_forge_github_issues_exclude_assignee": "Excluir responsável",
+    "extension_native_forge_github_issues_exclude_assignee_description": "Ignore as issues atribuídas a este login do GitHub.",
+    "extension_native_forge_github_issues_backfill": "Período retroativo",
+    "extension_native_open_design_lint_artifact": "Verificar o artefato de design",
+    "extension_native_spec_cycle_attach": "Vincular pasta da spec",
+    "extension_native_spec_cycle_panel_read": "Ler painel do Spec Cycle",
+    "extension_native_forge_github_description": "Provedor nativo de pull requests do GitHub e fonte de novas issues para check-ins.",
+    "extension_native_open_design_description": "Crie interfaces, sites, slides e documentos visuais em HTML no workspace ou como protótipos com a biblioteca de componentes do projeto. Use orientações de design selecionadas e regras de lint derivadas do OpenDesign.",
+    "extension_native_spec_cycle_description": "Criação de specs e entrega conduzida por agentes em worktrees isoladas.",
+    "extension_native_swarm_description": "Coordene sessões de membros identificados por nome para atingir um objetivo comum."
+}

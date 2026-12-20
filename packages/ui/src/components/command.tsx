@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
 
@@ -19,8 +21,8 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
 }
 
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title: providedTitle,
+  description: providedDescription,
   children,
   className,
   showCloseButton = false,
@@ -32,6 +34,12 @@ function CommandDialog({
   showCloseButton?: boolean;
   children: React.ReactNode;
 }) {
+  const locale = useLocale();
+  const title = providedTitle === undefined ? m.ui_command_palette({}, { locale }) : providedTitle;
+  const description =
+    providedDescription === undefined
+      ? m.ui_search_for_a_command_to_run({}, { locale })
+      : providedDescription;
   return (
     <Dialog {...props}>
       <DialogContent

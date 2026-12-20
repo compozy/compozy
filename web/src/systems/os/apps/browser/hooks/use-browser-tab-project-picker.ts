@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
@@ -31,10 +33,15 @@ function cachedTabWorkspace(
 }
 
 export function useBrowserTabProjectPicker(scope: TabLocation, tabId: string) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const all = useWindowDataWorkspace()?.kind === "all";
   const projects = useWorkspaces({ computerId: scope.computerId, enabled: all });
-  const options = [...(projects.data ?? []), { id: USER_SCOPE_SELECTOR, name: "User" }];
+  const options = [
+    ...(projects.data ?? []),
+    { id: USER_SCOPE_SELECTOR, name: m.shell_apps_user({}, { locale }) },
+  ];
   const [selected, select] = useState("");
   // Only inspect the chosen list. A detail GET could wake a dormant tab.
   const pages = useBrowserTabs({ ...scope, workspaceId: selected }, Boolean(selected));

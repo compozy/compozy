@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/computers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -83,6 +85,8 @@ export function useLiveAddComputer({
   onRequestRemoveById,
   onPlanRequired,
 }: UseLiveAddComputerInput) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
 
   const [method, setMethod] = useState<AddComputerMethod>("ssh");
@@ -323,22 +327,32 @@ export function useLiveAddComputer({
         step: "connect",
         prompt: null,
         error: {
-          error: err instanceof Error ? err.message : "Failed to start SSH setup.",
+          error:
+            err instanceof Error
+              ? err.message
+              : m.computers_failed_to_start_ssh_setup_9({}, { locale }),
         },
       });
     }
-  }, [draft, sshSuggestions, syncSetupStatus]);
+  }, [draft, sshSuggestions, syncSetupStatus, locale]);
 
   const handleTrustHost = useCallback(async () => {
     if (!setupId) return;
     try {
       await answerComputerSetup(setupId, { kind: "trust_host", accept: true });
-      toast.success(`Trusted ${draft.name || draft.host} and continued setup.`);
+      toast.success(
+        m.computers_trusted_value_and_continued_setup(
+          { value: String(draft.name || draft.host) },
+          { locale }
+        )
+      );
       await syncSetupStatus(setupId);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to trust host key.");
+      toast.error(
+        err instanceof Error ? err.message : m.computers_failed_to_trust_host_key({}, { locale })
+      );
     }
-  }, [setupId, draft.name, draft.host, syncSetupStatus]);
+  }, [setupId, draft.name, draft.host, syncSetupStatus, locale]);
 
   const handleDeclineHost = useCallback(async () => {
     if (!setupId) {
@@ -351,8 +365,8 @@ export function useLiveAddComputer({
       // Ignore error on decline; reset local dialog view.
     }
     resetSetup();
-    toast.message("Setup cancelled. Host key was not trusted.");
-  }, [setupId, resetSetup]);
+    toast.message(m.computers_setup_cancelled_host_key_was_not_trusted({}, { locale }));
+  }, [setupId, resetSetup, locale]);
 
   const handleSubmitSecret = useCallback(
     async (secret: string) => {
@@ -362,10 +376,12 @@ export function useLiveAddComputer({
         await answerComputerSetup(setupId, { kind: "secret", value: secret });
         await syncSetupStatus(setupId);
       } catch (err) {
-        setSecretError(err instanceof Error ? err.message : "SSH authentication failed.");
+        setSecretError(
+          err instanceof Error ? err.message : m.computers_ssh_authentication_failed({}, { locale })
+        );
       }
     },
-    [setupId, syncSetupStatus]
+    [setupId, syncSetupStatus, locale]
   );
 
   const handleConfirmCancel = useCallback(async () => {
@@ -375,14 +391,16 @@ export function useLiveAddComputer({
       } catch (err) {
         if (err instanceof ComputersApiError && err.code === "computer_setup_linked") {
           void syncSetupStatus(setupId);
-          toast.message("This computer is already linked. Remove it instead.");
+          toast.message(
+            m.computers_this_computer_is_already_linked_remove_it_instead({}, { locale })
+          );
           return;
         }
       }
     }
     resetSetup();
-    toast.message("Setup cancelled.");
-  }, [setupId, resetSetup, syncSetupStatus]);
+    toast.message(m.computers_setup_cancelled({}, { locale }));
+  }, [setupId, resetSetup, syncSetupStatus, locale]);
 
   const handleAddAccountComputer = useCallback(
     async (computer: AccountUnaddedComputerFixture) => {
@@ -392,7 +410,9 @@ export function useLiveAddComputer({
           current.includes(computer.id) ? current : [...current, computer.id]
         );
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
-        toast.success(`Added ${computer.name} to your computers.`);
+        toast.success(
+          m.computers_added_name_to_your_computers({ name: computer.name }, { locale })
+        );
       } catch (err) {
         if (
           err instanceof ComputersApiError &&
@@ -400,16 +420,23 @@ export function useLiveAddComputer({
         ) {
           toast.error(
             err.code === "plan_required"
-              ? "This computer can only be reached through the hosted route (Pro)."
-              : "Free includes 1 remote computer. Upgrade to Pro for unlimited computers."
+              ? m.computers_this_computer_can_only_be_reached_through_the_hosted_route_pro(
+                  {},
+                  { locale }
+                )
+              : m.computers_free_includes_1_remote_computer_upgrade_to_pro({}, { locale })
           );
           onPlanRequired?.();
           return;
         }
-        toast.error(err instanceof Error ? err.message : `Failed to add ${computer.name}.`);
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : m.computers_failed_to_add_name({ name: computer.name }, { locale })
+        );
       }
     },
-    [onPlanRequired, queryClient]
+    [onPlanRequired, queryClient, locale]
   );
 
   const handleRemoveLinked = useCallback(() => {

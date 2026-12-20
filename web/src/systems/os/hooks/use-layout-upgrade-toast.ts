@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useState } from "react";
 
 import type { OsAttentionSections, OsLayoutUpgradeAttentionRow } from "../lib/attention-model";
@@ -5,7 +7,6 @@ import type { PresentAttentionToast } from "../lib/attention-toast-request";
 import { takeUntoldLayoutUpgrades } from "../lib/layout-upgrade-toasts";
 
 /** The bell's own copy for a conversion with no counts, which also stands for several at once. */
-const COALESCED_BODY = "Floating and minimized windows are tabs now.";
 
 export interface LayoutUpgradeToastOptions {
   sections: OsAttentionSections;
@@ -49,7 +50,9 @@ export function useLayoutUpgradeToast({
       kind: "layout-upgrade",
       id: `layout-upgrade:${shown.map(occurrenceOf).join(",")}`,
       title: first.title,
-      body: single ? first.reason : COALESCED_BODY,
+      body: single
+        ? first.reason
+        : m.shell_commands_floating_and_minimized_windows_are_tabs_now({}, { locale: getLocale() }),
       meta: [...new Set(shown.map(row => row.workspaceLabel))].join(" · "),
       onActivate: onOpenBell,
     });

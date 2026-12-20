@@ -1,0 +1,487 @@
+---
+title: "Heartbeat do agente"
+description: "Defina a política opcional de ativação e retomada em HEARTBEAT.md. Consulte a integridade das sessões, as decisões de ativação e as interfaces de edição gerenciada."
+---
+
+`HEARTBEAT.md` é um arquivo opcional no mesmo diretório que o `AGENT.md` do agente. Ele define a política de ativação e retomada. Orienta uma sessão já apta a retomar o contexto quando o CompozyOS envia um aviso de ativação automático. O arquivo não monitora a atividade, atribui tarefas, agenda execuções nem mantém uma fila persistente.
+
+Com `HEARTBEAT.md`, duas partes do runtime mantêm responsabilidades distintas.
+
+- **Integridade da sessão.** O daemon mantém metadados sobre presença, possibilidade de conexão e condições de ativação. Essas atualizações não injetam prompts nem renovam concessões de tarefas.
+- **Serviço de ativação Heartbeat do CompozyOS.** O serviço avalia a política atual de `HEARTBEAT.md` e a integridade da sessão. Aplica o intervalo de espera, agrupa solicitações e envia um único prompt de ativação automático. Ele não cria, assume, conclui, libera ou renova registros de `task_runs` nem os marca como falha.
+
+<OperatorNote>
+  Antes de escrever `HEARTBEAT.md`, diferencie os quatro sentidos de “heartbeat” no runtime. A
+  renovação da concessão de uma execução de tarefa cabe a `task_runs` e `ClaimNextRun`. O sinal de
+  atividade da sessão cabe a `[session.supervision]`. A integridade da sessão usa apenas metadados
+  do daemon. A política de ativação definida pelo autor usa `HEARTBEAT.md` e `[agents.heartbeat]`.
+  Essa política nunca se sobrepõe aos outros três mecanismos.
+</OperatorNote>
+
+## Onde fica o arquivo HEARTBEAT.md
+
+```text
+~/.compozy/agents/<agent>/AGENT.md
+~/.compozy/agents/<agent>/HEARTBEAT.md          # optional
+<workspace>/.compozy/agents/<agent>/HEARTBEAT.md
+```
+
+Assim como em `AGENT.md` e `SOUL.md`, vale o primeiro arquivo `HEARTBEAT.md` encontrado. A ausência do arquivo desativa a política de ativação do agente e preserva a integridade das sessões.
+
+## Formato do arquivo
+
+`HEARTBEAT.md` usa Markdown e aceita um cabeçalho YAML opcional com regras estritas. O corpo tem um limite de tamanho e serve apenas como orientação.
+
+```text
+---
+version: 1
+enabled: true
+summary: "Reorient, inspect assignments, and claim only through CompozyOS task APIs."
+preferences:
+  min_interval: "30m"
+  active_hours:
+    - timezone: "America/Sao_Paulo"
+      start: "08:00"
+      end: "20:00"
+  quiet_windows:
+    - timezone: "America/Sao_Paulo"
+      start: "22:00"
+      end: "08:00"
+context:
+  include:
+    - self
+    - session_health
+    - inbox_summary
+---
+
+When CompozyOS wakes you, inspect `/agent/context` and any active Loop or session notifications before acting.
+If nothing needs action, return a concise no-op summary.
+```
+
+| Campo                       | Tipo             | Preenchimento pelo autor | Observações                                                                                             |
+| --------------------------- | ---------------- | ------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `version`                   | inteiro          | opcional                 | Versão do esquema do snapshot.                                                                          |
+| `enabled`                   | booleano         | opcional                 | Controle local. O runtime também consulta `[agents.heartbeat].enabled` e os limites da configuração.    |
+| `summary`                   | string           | opcional                 | Orientação breve para a retomada, exibida nas respostas de status.                                      |
+| `preferences.min_interval`  | duração          | opcional                 | Intervalo mínimo definido pelo autor, sujeito ao limite de `[agents.heartbeat].min_interval`.           |
+| `preferences.active_days`   | array            | opcional                 | Dias da semana de `mon` a `sun`. Omita o campo para incluir todos os dias.                              |
+| `preferences.timezone`      | string           | opcional                 | Fuso horário da IANA para calcular o dia da semana.                                                     |
+| `preferences.active_hours`  | array            | opcional                 | Janelas permitidas por fuso horário da IANA. É possível combinar várias janelas e passar da meia-noite. |
+| `preferences.quiet_windows` | array            | opcional                 | Janelas de silêncio por fuso horário da IANA. O sistema desconta esses períodos de `active_hours`.      |
+| `context.include`           | array de strings | opcional                 | Indicações do contexto que o agente deve reler na ativação.                                             |
+| Corpo                       | Markdown         | opcional                 | Instruções de retomada. O sistema corta o texto no limite de `[agents.heartbeat].max_body_bytes`.       |
+
+Se você omitir `context`, o sistema ativará os coletores proativos configuráveis. A declaração explícita de `context: {include: []}` desativa esses coletores. O valor persiste ao salvar, recarregar ou reverter alterações. Nas instâncias sempre ativas, o sistema sempre coleta os eventos pendentes de `automation_events`, independentemente dessa seleção. Consulte [destinos dos eventos](/docs/automation/events#send-an-event-to-an-always-on-check).
+
+O coletor `work_log` lê o arquivo `.compozy/work-log.md` do workspace e lista as entradas `[ ]` com mais de 30 minutos. Mostra até nove itens, do mais antigo ao mais recente. Acrescenta `work:more` se houver mais itens e `work:log-truncated` se o arquivo exceder 64 KiB. Se o arquivo não existir, o coletor não retorna nada. Instâncias do usuário e instâncias globais não têm registro de trabalho. Consulte [Entregue uma tarefa pequena](/docs/examples/deliver-small-work).
+
+O parser aplica regras estritas e proíbe campos operacionais específicos. As condições de horário usam nomes de fusos da IANA. A validação rejeita deslocamentos fixos com `heartbeat_invalid_timezone`. Se uma preferência exceder os limites da configuração, o sistema ajustará o valor ao limite e emitirá o diagnóstico `heartbeat_preference_clamped`.
+
+### Campos proibidos
+
+`HEARTBEAT.md` não pode definir sinais de atividade, autorização para assumir tarefas, intervalos do agendador, configuração do provedor, capacidades ou duração da concessão. Também não aceita tokens de atribuição brutos, chamadas recorrentes ao modelo ou controle de filas. Use a interface correspondente.
+
+| Proibido em `HEARTBEAT.md`                                                 | Onde configurar                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------- |
+| Tokens de atribuição brutos e alterações da duração da concessão           | APIs do runtime para `task_runs` e `ClaimNextRun` |
+| Transições de estado das tarefas e controle da fila                        | `task_runs` e CLI ou API de tarefas               |
+| Frequência das varreduras do agendador e das tentativas de assumir tarefas | Configuração do agendador                         |
+| Configuração do provedor, seleção de modelo e permissões de ferramentas    | `AGENT.md` e `[providers]`                        |
+| Capacidades, hooks, servidores MCP e permissões                            | `AGENT.md` e `config.toml`                        |
+| Consultas recorrentes ao modelo ou sessões persistentes de heartbeat       | Indisponível no MVP                               |
+
+## Selecione os dias de atividade
+
+Neste exemplo, os turnos começam às terças e quartas-feiras. O turno de quarta-feira termina às 2h de quinta-feira.
+
+```yaml
+preferences:
+  active_days: [tue, wed]
+  timezone: America/Sao_Paulo
+  active_hours:
+    - timezone: America/Sao_Paulo
+      days: [tue, wed]
+      start: "22:00"
+      end: "02:00"
+```
+
+Cada janela de atividade ou de silêncio pode especificar `days`. Depois da meia-noite, ainda vale o dia em que a janela começou. Na ausência de `preferences.timezone`, o Heartbeat usa o fuso da primeira janela de atividade. Se não houver, usa o da primeira janela de silêncio e, por último, o fuso local do daemon. O Heartbeat remove dias duplicados e ordena os demais de segunda a domingo. Uma lista vazia retorna `invalid_active_days`. Use `enabled: false` para interromper as verificações.
+
+Um dia excluído retorna `outside_active_days`. O Heartbeat agenda a próxima verificação para a próxima janela permitida. A opção `agents.heartbeat.allow_active_hours_preferences` controla todas as preferências de horário. Somente [tarefas agendadas](/docs/automation/schedules) com `respect_quiet_window: false` podem ignorar as duas restrições de horário.
+
+## Resumo criptográfico e resolução do snapshot
+
+O resumo criptográfico de `HEARTBEAT.md` abrange `schema_version`, o corpo normalizado, o JSON canônico do cabeçalho e o resumo canônico da configuração efetiva de `[agents.heartbeat]`. O daemon lê as edições diretas durante a inicialização. Ao decidir sobre uma ativação, relê o arquivo se o resumo da origem ou da configuração mudou. A resolução usa apenas metadados e nunca chama o modelo.
+
+Resultados da validação
+
+- **Arquivo ausente** — `present=false`, sem diagnósticos. As sessões permanecem íntegras e podem ser ativadas.
+- **Arquivo válido** — Cada ativação real salva um snapshot em `agent_heartbeat_snapshots`. O arquivo atual determina a política. Ao passar de A para B e voltar para A, o sistema reutiliza o snapshot imutável de A e preserva sua origem.
+- **Arquivo inválido** — O sistema desativa a política de ativação do agente. A consulta de status retorna `heartbeat_invalid` com diagnósticos. As sessões comuns e as APIs de tarefas continuam funcionando.
+
+## Integridade da sessão
+
+O runtime usa apenas metadados para manter a integridade da sessão. Esse estado existe mesmo sem `HEARTBEAT.md`. Só ele determina se uma sessão ociosa está apta para ativação.
+
+| Campo                  | Significado                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `state`                | `idle`, `prompting`, `stopped`, `detached`.                                  |
+| `health`               | `healthy`, `degraded`, `stale`, `dead`, `unknown`.                           |
+| `active_prompt`        | Há um prompt do usuário ou do ACP em andamento.                              |
+| `attachable`           | O runtime consegue entregar um prompt à sessão.                              |
+| `eligible_for_wake`    | A sessão pode receber uma ativação.                                          |
+| `ineligibility_reason` | Valor de um conjunto fechado de motivos de ativação. Não aceita texto livre. |
+| `last_activity_at`     | Última atualização de atividade real gerada por prompts ativos.              |
+| `last_presence_at`     | Último registro de presença baseado apenas em metadados.                     |
+| `updated_at`           | Última gravação do estado de integridade.                                    |
+
+As atualizações de integridade não injetam prompts, renovam concessões de tarefas nem chamam o modelo. Ao reiniciar o daemon, o CompozyOS recalcula a integridade com base no estado do runtime e das sessões antes de processar ativações. Registros antigos isolados não tornam uma sessão apta para ativação.
+
+`compozy session health`, `compozy session status` e `compozy session inspect` expõem esse estado a agentes e operadores com `-o json`. O comando `compozy session
+heartbeat` **não** existe. Esse nome confundiria os sinais de atividade com a política de ativação definida pelo autor.
+
+## Como o sistema decide se deve ativar uma sessão
+
+```text
+AGENT.md + capabilities + config
+        │
+        ▼
+HEARTBEAT.md ── resolve ──► snapshot
+                                 │
+session.health ──────────────────┤
+                                 ▼
+scheduler/manual/harness ──► HeartbeatWakeService
+                                 │
+                                 ▼
+        ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────────┐  ┌────────┐
+        │  sent   │  │ skipped │  │ coalesced│  │ rate_limited│  │ failed │
+        └─────────┘  └─────────┘  └─────────┘  └─────────────┘  └────────┘
+                                 │
+                            synthetic wake prompt
+```
+
+Garantias da ativação
+
+1. A ativação manual, o agendador e o ambiente de execução leem a política atual de `HEARTBEAT.md` pelo mesmo mecanismo da consulta de status. A leitura considera edições e exclusões no repositório mesmo sem uma revisão gerenciada. A ativação real salva um snapshot. A simulação reutiliza o ID de um snapshot correspondente, se houver, e não grava dados. Uma política ainda não salva tem o ID de snapshot vazio.
+2. A ativação nunca chama `ClaimNextRun`, cria registros de `task_runs`, renova concessões ou emite tokens de atribuição brutos.
+3. A ativação e a entrega de prompts usam o mesmo controle de acesso à sessão. Se um prompt do usuário ou do modelo começar ao mesmo tempo, o serviço registrará `session_prompt_active_race` e cancelará a entrega.
+4. O prompt automático informa o motivo da ativação e o ID do snapshot da política. Ele orienta o agente a consultar `/agent/context`, o estado da sessão, a caixa de entrada e as APIs de tarefas antes de agir. O prompt não pressupõe que haja trabalho disponível.
+
+Ativação manual por um operador ou agente
+
+```bash
+compozy agent heartbeat wake reviewer --session sess_123 --json
+```
+
+`result` pode ser `sent`, `skipped`, `coalesced`, `rate_limited` ou `failed`. `reason` tem um valor determinístico entre `wake_sent`, `heartbeat_disabled`, `heartbeat_invalid`, `heartbeat_no_policy`, `heartbeat_rate_limited`, `cooldown_active`, `quiet_window`, `session_not_found`, `session_unhealthy`, `session_not_attachable`, `session_prompt_active`, `session_prompt_active_race`, `synthetic_prompt_failed` e `wake_coalesced`.
+
+## Edição gerenciada
+
+Toda alteração de `HEARTBEAT.md` passa pelo serviço de edição gerenciada. A CLI, o HTTP, o UDS e a API do host compartilham DTOs, validação, controle de concorrência por comparação e troca (CAS) e auditoria de revisões. Hooks, extensões, ferramentas, processos auxiliares MCP e código web não podem gravar diretamente no arquivo.
+
+| Ação        | CLI                                | HTTP                                         | UDS                        | API do host                 |
+| ----------- | ---------------------------------- | -------------------------------------------- | -------------------------- | --------------------------- |
+| Inspecionar | `compozy agent heartbeat inspect`  | `GET /api/agents/{name}/heartbeat`           | `agent.heartbeat.inspect`  | `agents/heartbeat/get`      |
+| Validar     | `compozy agent heartbeat validate` | `POST /api/agents/{name}/heartbeat/validate` | `agent.heartbeat.validate` | `agents/heartbeat/validate` |
+| Gravar      | `compozy agent heartbeat write`    | `PUT /api/agents/{name}/heartbeat`           | `agent.heartbeat.put`      | `agents/heartbeat/put`      |
+| Exclusão    | `compozy agent heartbeat delete`   | `DELETE /api/agents/{name}/heartbeat`        | `agent.heartbeat.delete`   | `agents/heartbeat/delete`   |
+| Histórico   | `compozy agent heartbeat history`  | `GET /api/agents/{name}/heartbeat/history`   | `agent.heartbeat.history`  | `agents/heartbeat/history`  |
+| Reverter    | `compozy agent heartbeat rollback` | `POST /api/agents/{name}/heartbeat/rollback` | `agent.heartbeat.rollback` | `agents/heartbeat/rollback` |
+| Status      | `compozy agent heartbeat status`   | `GET /api/agents/{name}/heartbeat/status`    | `agent.heartbeat.status`   | `agents/heartbeat/status`   |
+| Ativar      | `compozy agent heartbeat wake`     | `POST /api/agents/{name}/heartbeat/wake`     | `agent.heartbeat.wake`     | `agents/heartbeat/wake`     |
+
+Para consultar o status do Heartbeat no escopo do usuário, omita o seletor de workspace ou use `@user`. Para consultar um workspace, especifique qual. A resposta limita o histórico de ativações do usuário ao perfil selecionado.
+
+Toda operação de escrita inclui `expected_digest` no corpo da solicitação. O HTTP rejeita o cabeçalho `If-Match` com `heartbeat_if_match_header_unsupported`. Assim, a CLI, o HTTP, o UDS, a API do host e os SDKs seguem o mesmo contrato de CAS. Na CLI, o alias `--if-match` corresponde a `expected_digest`.
+
+```bash
+compozy agent heartbeat validate reviewer --file HEARTBEAT.md --json
+compozy agent heartbeat write reviewer --file HEARTBEAT.md --if-match sha256:1234... --json
+compozy agent heartbeat status reviewer --json
+```
+
+O MVP não inclui o comando `compozy agent heartbeat refresh`. As gravações gerenciadas criam snapshots. A ativação manual lê o arquivo atual mesmo que nenhuma gravação gerenciada tenha criado um snapshot.
+
+Os eventos recentes de ativação incluem as verificações proativas. `timer` identifica as agendadas e `instance_check` identifica as verificações manuais de instâncias. O histórico preserva os resultados dessas verificações (`quiet`, `reported`, `cancelled`, `skipped` ou `failed`) e os das ativações anteriores do Heartbeat (`scheduler`, `manual` e `harness_reentry`). Os registros de auditoria anteriores continuam disponíveis após a atualização.
+
+## Diagnósticos
+
+As respostas de validação e ativação usam o mesmo formato de diagnóstico na CLI, no HTTP, no UDS e na API do host. Estes são os códigos determinísticos mais comuns.
+
+| Código                                                 | Significado                                                                       |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `heartbeat_disabled`                                   | `[agents.heartbeat].enabled=false` ou o arquivo desativa a política localmente.   |
+| `heartbeat_invalid`                                    | O parser ou a validação rejeitou o corpo ou o cabeçalho.                          |
+| `heartbeat_conflict`                                   | `expected_digest` não corresponde ao valor atual.                                 |
+| `heartbeat_if_match_header_unsupported`                | A solicitação HTTP enviou o cabeçalho `If-Match`. Use `expected_digest`.          |
+| `heartbeat_rate_limited`                               | O agente excedeu `max_wakes_per_cycle` no ciclo atual do agendador.               |
+| `heartbeat_no_policy`                                  | Não há política vigente.                                                          |
+| `cooldown_active`                                      | Ainda não passou o intervalo `wake_cooldown` desde a ativação anterior da sessão. |
+| `quiet_window`                                         | A ativação ocorreu em uma janela de silêncio definida pelo autor.                 |
+| `session_not_found`                                    | O sistema não encontrou o ID da sessão de destino.                                |
+| `session_unhealthy` / `session_not_attachable`         | O estado de integridade da sessão impede a entrega.                               |
+| `session_prompt_active` / `session_prompt_active_race` | Um prompt já estava em andamento ou começou durante a decisão de ativação.        |
+| `synthetic_prompt_failed`                              | Falha ao inserir o prompt automático na fila.                                     |
+| `heartbeat_preference_clamped`                         | O sistema ajustou uma preferência ao limite da configuração.                      |
+| `heartbeat_invalid_timezone`                           | Faltou o fuso horário de uma janela ou o nome não consta na base da IANA.         |
+
+Os logs e os registros de auditoria ocultam as identidades dos envolvidos e usam caminhos relativos ao workspace. Eles nunca incluem tokens de atribuição brutos nem transcrições completas dos prompts.
+
+Em cada lote, o agendador soma as ativações bem-sucedidas de todos os destinos. Cada solicitação usa o menor valor entre `max_wakes_per_cycle` do daemon e o limite efetivo da configuração. Uma substituição por destino não pode aumentar o limite global do daemon nem criar uma cota separada.
+
+## Limites de responsabilidade
+
+- `HEARTBEAT.md` **não** renova concessões de execução de tarefas. Somente `task_runs`, `ClaimNextRun` e `HeartbeatRunLease` determinam quem controla a execução. Nenhum deles lê `HEARTBEAT.md`.
+- `HEARTBEAT.md` **não** supervisiona a atividade da sessão. `[session.supervision]` continua a controlar os temporizadores dos prompts ativos, o progresso do runtime e o aviso de turno em andamento. Também controla a interrupção por inatividade e a liberação do runtime ocioso. Consulte [Ciclo de vida da sessão → Supervisão da atividade do runtime](/docs/sessions/lifecycle).
+- `HEARTBEAT.md` **não** define a integridade da sessão. Esse estado usa apenas metadados de `session_health`. `HEARTBEAT.md` consulta o estado e não o calcula.
+- `HEARTBEAT.md` **não** agenda tarefas. Primeiro, o agendador verifica se a execução pode ocorrer. Depois, consulta o serviço de ativação, que nunca assume tarefas.
+- `HEARTBEAT.md` **não** cria trabalho. O estado e os eventos de ativação servem para auditoria e agrupamento. Nenhum registro de `agent_heartbeat_wake_*` representa uma tarefa disponível na fila.
+
+## Erros comuns
+
+| Erro                           | Causa                                                                                   | Solução                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `heartbeat_invalid_timezone`   | Uma janela usou um deslocamento fixo ou um fuso desconhecido.                           | Use nomes da IANA, como `America/Sao_Paulo` ou `UTC`.                      |
+| `heartbeat_preference_clamped` | O valor de `min_interval` no arquivo ficou abaixo de `[agents.heartbeat].min_interval`. | Ajuste o arquivo ou aumente o limite da configuração.                      |
+| `heartbeat_conflict`           | `expected_digest` não corresponde ao resumo atual do arquivo.                           | Consulte o resumo com `compozy agent heartbeat inspect` e tente novamente. |
+| `heartbeat_rate_limited`       | As tentativas de ativação excederam `max_wakes_per_cycle` no ciclo atual do agendador.  | Aguarde o próximo ciclo ou aumente o limite.                               |
+| `quiet_window`                 | O horário atual está em uma janela de silêncio definida pelo autor.                     | Aguarde a janela de atividade ou ajuste a política.                        |
+
+## Páginas relacionadas
+
+- [`SOUL.md`](/docs/agents/soul) explica como definir a persona e a identidade do agente.
+- [`config.toml` → `[agents.heartbeat]`](/docs/configuration/config-toml) descreve os intervalos, limites de frequência, retenção e critérios de desatualização.
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle) explica a supervisão da atividade e os motivos de interrupção.
+- Consulte as referências geradas da CLI para [`compozy agent heartbeat`](/docs/cli/agent/heartbeat) e [`compozy session`](/docs/cli/session).
+
+O coletor `monitors_fired` mantém o nome na configuração e inclui apenas ativações de monitores interrompidas ou ainda não entregues. Manter ou remover do histórico uma ativação já aceita não altera o resumo da verificação.
+
+A consulta da instância pode retornar `next_wake` com `kind`, `description` e um horário `at` opcional. Prevalece o primeiro horário conhecido entre os temporizadores e as verificações habilitadas. Se nenhum tiver horário, um monitor ativo ainda poderá fornecer a descrição sem indicar um horário fictício. `next_wake_at` continua a indicar o horário da verificação. O campo `now` fica vazio quando a sessão principal está ociosa.
+
+Quando a sessão principal de uma instância sempre ativa usa `session_create`, a sessão filha ativa a principal ao parar ou falhar. Também a ativa ao concluir um turno sem prompt ativo ou entrada na fila. A entrega usa diretamente o ciclo de vida da sessão. Um resumo inalterado do Heartbeat ou uma proposta de triagem pendente não atrasa a entrega. Se a sessão principal estiver em um turno, a ativação aguardará na fila. Em falhas temporárias, o agendador tenta a entrega novamente a cada 15 segundos. Após uma reinicialização, a recuperação reutiliza a mesma revisão da sessão filha sem consumir outro turno. Se um monitor de sessão ou de resposta já cobrir a conclusão, ele fará a ativação. Cancelar o monitor depois disso não repete a ativação automática. Sessões filhas arquivadas ou interrompidas explicitamente não geram essa ativação. Criadores comuns e sessões filhas sob governança com `notify_creator: false` mantêm o comportamento atual. As pausas da instância continuam a reter entradas autônomas. O acompanhamento começa quando a sessão principal cria a filha. Adotar uma conversa ou atualizar o sistema não repete resultados antigos. Limpar ou retroceder a conversa da sessão filha não conclui a tarefa. Após uma rotação, as entregas pendentes passam para a sessão principal atual. Elas aguardam enquanto essa sessão estiver parada ou em Mais tarde. Se uma sessão filha interrompida não puder retomar o trabalho após a reinicialização, ela informará à principal que parou.
+
+O daemon envia às sessões principais sempre ativas e às descendentes orientações sobre autorização, limites de acompanhamento, monitores, tratamento de recusas, delegação e contexto persistente. A identidade da sessão e sua hierarquia determinam essas orientações. O nome do agente e a função de orquestrador não interferem. Apenas a sessão principal recebe a instrução de iniciar Goals em outra sessão. A orientação, por si só, não impõe a recusa de Goals.
+
+Depois que o provedor conclui uma compactação, o primeiro prompt inclui um aviso breve e todas as seções de contexto da situação. Os prompts seguintes voltam a reutilizar as seções inalteradas. Isso vale para todas as sessões, sem solicitar compactação nem repetir entradas.
+
+Quando o uso conhecido do contexto atinge `agents.always_on.rotation_threshold`, a sessão principal sempre ativa recebe um único lembrete no próximo prompt. Ele pede que a sessão registre os fatos relevantes para uso futuro e o próximo passo. Quando o uso cai, o sistema rearma o lembrete e restaura as seções completas de contexto. Se o uso for desconhecido, o sistema não envia o lembrete. Esse mecanismo não inicia turnos.
+
+Na sessão principal atual de uma instância sempre ativa, as operações `set` e `replace` de Goal retornam `goal_on_instance_main`. Inicie o Goal em outra sessão. Os Goals existentes mantêm o status e os controles de ciclo de vida. Enquanto estiver ativo, um Goal também impede a rotação da sessão principal.
+
+Por motivos de contexto, a sessão principal só muda quando o provedor recusa uma solicitação por esgotamento do contexto. O percentual de uso, por si só, gera apenas um lembrete. O sistema mantém o ID da sessão esgotada até concluir a rotação. A rotação preserva as instruções da tarefa e as regras de dependência. Se precisar adiá-la, o sistema lista as dependências que impedem a troca e tenta novamente nos ciclos seguintes de reconciliação. Monitores ativos, entradas na fila e Goals ativos podem bloquear a troca até que o operador resolva essas pendências.
+
+## Arquive e restaure uma instância
+
+Arquive a instância para parar a sessão principal, movê-la para o arquivo e desafixá-la. Restaure a instância para ativá-la e devolver a sessão principal à lista de sessões. A sessão permanece desafixada. Se a instância não tiver sessão principal, use `ensure-main`.
+
+```bash
+compozy agent instance archive triage --workspace my-project
+compozy agent instance list --state archived --workspace my-project --json
+compozy agent instance unarchive triage --workspace my-project --json
+```
+
+Use `--global` para o escopo do usuário. Se houver várias instâncias arquivadas correspondentes, especifique o ID da instância. Os agentes usam `compozy__agent_instance_unarchive` com `id` ou `agent` e o `workspace` de destino. No escopo do usuário, defina `workspace` como `@user`.
+
+Clientes HTTP e UDS usam `POST /api/agent-instances/{id}/unarchive`. Em caso de sucesso, a solicitação retorna `200` com o objeto `instance`. Repetir a solicitação não altera uma instância já restaurada. Se outra instância ocupar o mesmo perfil, nome de agente e workspace, a solicitação retornará `409 agent_instance_conflict`. As duas instâncias mantêm seus históricos.
+
+## Pause o trabalho autônomo
+
+Ao pausar uma instância sempre ativa, o sistema retém as entradas autônomas da sessão principal e de suas descendentes. O turno de trabalho em execução termina normalmente. O sistema cancela a verificação em curso sem aumentar a fadiga. Os prompts de pessoas continuam a funcionar, inclusive quando iniciam uma sessão filha, e não retomam a instância. As propostas pendentes mantêm seus prazos de aprovação.
+
+Por padrão, após 300 turnos sem supervisão, o sistema pausa a instância com o motivo `unattended`, gera um relatório e envia uma notificação. Defina `[agents.always_on].unattended_turn_limit = 0` para desativar esse limite. Cada lote conta uma vez. Verificações silenciosas e turnos gerenciados de Goals e Loops não entram na contagem. O contador volta a zero quando alguém envia um prompt, marca relatórios como vistos ou retoma a instância. Aprovações do operador e respostas a pedidos de esclarecimento também zeram o contador. Manter uma janela aberta não o altera.
+
+```sh
+compozy agent instance show triage --workspace my-project -o json
+compozy agent instance resume triage --workspace my-project
+```
+
+As consultas de instâncias incluem `unattended_turns`, `unattended_turn_limit` e `held_wakes`. Somente o operador pode desfazer uma pausa manual, por fadiga ou por falta de supervisão. A retomada libera as entradas retidas e reativa apenas os Goals e Loops que a instância pausou. Execuções pausadas separadamente permanecem em pausa. Tentar retomar diretamente uma execução com a instância pausada retorna `agent_instance_paused`. Entradas retidas e contadores sobrevivem à reinicialização do daemon. Uma sessão principal parada reinicia para receber a entrega. Descendentes parados mantêm suas filas. Arquivar a instância cancela os registros retidos.
+
+### Limites diários de gasto opcionais
+
+Uma instância sempre ativa pode ter um **limite diário de tokens**, um **limite diário de custo estimado em dólares** ou ambos. Por padrão, nenhum limite se aplica. Como operador, você pode definir ou remover os limites.
+
+```sh
+compozy agent instance budget triage --workspace my-project --tokens 100000 --usd 5
+compozy agent instance budget triage --workspace my-project --tokens 100000 --usd off
+compozy agent instance budget triage --workspace my-project --clear
+compozy agent instance show triage --workspace my-project -o json
+```
+
+As atualizações pela CLI substituem os dois valores de uma vez. Informe as duas opções, com `off` para a dimensão sem limite, ou use `--clear` para remover ambas. Isso evita que uma leitura antiga sobrescreva uma edição simultânea de outro operador. O mesmo contrato está disponível por HTTP e UDS local em `PATCH /api/agent-instances/{id}` com `{"daily_budget":{"tokens":100000,"usd":5}}`. Esse objeto JSON substitui as duas dimensões. Omita uma dimensão para remover seu limite ou envie `{}` para remover todos. Quando há um limite, `GET /api/agent-instances/{id}` e a lista de instâncias mostram `daily_budget` e `daily_budget_usage`. O uso inclui a data local, o total de tokens, o subtotal estimado conhecido em dólares e `has_unpriced_usage`. Se o daemon não conseguir calcular um total preciso, mostrará os limites sem o uso e recusará novos turnos sujeitos a esses limites.
+
+O contador segue o **dia civil local** do daemon, de meia-noite a meia-noite, e o perfil da instância. Cada comprovante persistente de turno concluído conta uma vez, mesmo após reprocessamento ou reinicialização do daemon. O uso dos descendentes criados pela instância, exceto os gerados por bifurcação, entra no mesmo total. Instâncias com vínculo próprio e outros perfis mantêm limites independentes. Ao atingir **80%** de qualquer limite diferente de zero, a instância gera **uma única notificação no sino do app por dia**, salvo se o workspace estiver com notificações silenciadas. Não há envio de notificação push nem de webhook.
+
+Quando o uso registrado atinge um dos limites, o daemon retém o **próximo turno autônomo** antes do envio. A instância registra uma pausa `daily_budget` e mantém o trabalho na fila. Os turnos já aceitos podem terminar e **ultrapassar o limite configurado**, pois o provedor só informa o uso ao final. Sessões diferentes da mesma instância podem trabalhar ao mesmo tempo. O daemon consulta os comprovantes confirmados antes de aceitar cada turno. Ele não reserva o gasto máximo possível. Prompts de pessoas e ações de recuperação continuam disponíveis. O daemon não retoma o trabalho automaticamente no dia seguinte. O operador precisa executar `compozy agent instance resume ...`. Enquanto um limite estiver esgotado, o daemon recusará a retomada. Se não conseguir reconciliar o registro persistente de uso, o daemon colocará a instância em quarentena com `daily_budget_recovery` e bloqueará novas tarefas. Se um turno antigo puder pertencer à instância e sua origem for irrecuperável, ele ainda entrará no total normal de uso. O daemon bloqueará a ativação ou a retomada dessa instância até a mudança do dia local. O motivo persiste mesmo após a exclusão da sessão.
+
+O custo em dólares é uma **estimativa**. O valor cobrado pode variar. Turnos sem preço conhecido também consomem o limite de tokens. Quando há um limite em dólares, um comprovante confirmado sem custo conhecido impede os próximos turnos autônomos. O sistema distingue o uso coberto pela assinatura do provedor daquele com custo desconhecido. Um limite igual a zero bloqueia imediatamente o próximo turno sujeito a ele. Nesta versão, esses limites valem apenas para instâncias sempre ativas. Esse controle não impõe orçamentos a automações, sessões independentes ou perfis. As execuções de Loops têm orçamentos separados.
+
+No app, a sessão principal mostra “Em pausa até você voltar”, o número de passos, quantos itens aguardam e a opção **Retomar**. Se você estava ausente, o cartão Enquanto você estava fora indica quando ocorreu a pausa e oferece a opção **Retomar** no próprio cartão. Se dois ou mais agentes de um projeto pausaram dessa forma, o painel da equipe `+N` oferece **Retomar tudo**. Passe o ponteiro sobre o avatar de um agente para ver o que vai ativá-lo a seguir.
+
+Pausas manuais, por fadiga, por falta de supervisão ou de causa desconhecida retêm as ativações de monitores em toda a hierarquia da instância. Pausas por problemas na definição (`definition_missing` ou `definition_not_always_on`) afetam apenas as sessões principais, inclusive as anteriores à rotação. As sessões filhas já iniciadas continuam a receber ativações de monitores e mensagens de agentes. Seus turnos ainda contam para o limite de turnos sem supervisão. Ao atingir esse limite, o sistema substitui a pausa por `unattended` e suspende toda a hierarquia. Durante uma pausa por definição, as regras de ordenação de um Goal preparado não impedem a continuidade normal das sessões filhas. O próprio Goal continua sujeito à sua regra explícita de pausa. Uma pausa manual substitui a pausa por definição e alcança toda a hierarquia. As demais pausas de segurança permanecem inalteradas. Se uma sessão filha liberada por ociosidade também usava a definição removida, o trabalho na fila pode recarregar o mesmo runtime com a definição já aceita. Novas sessões e trocas de runtime ainda exigem uma definição disponível.
+
+Os resultados de prompts retidos e as entradas na fila incluem `held_reason` e `held_instance_id`. Uma sessão com entradas retidas mostra Requer atenção. O status inclui um sinal de trabalho `held_input` com o motivo e a instância. Retenções de instâncias arquivadas indicam `instance_archived`. Restaure a instância antes de retomar o trabalho. Arquivar uma instância pausada suspende seus descendentes mesmo quando a causa foi a ausência da definição. As entradas de pessoas continuam disponíveis. Restaurar ou adotar um agente não transfere sessões filhas de outra instância. As janelas de silêncio não retêm ativações de monitores. Cada ativação perdida da sessão principal gera um relatório de interrupção, exceto em cancelamentos durante o desligamento. Uma ativação entregue não dispara outra verificação.
+
+## Fontes das verificações
+
+Declare dados externos em `context.sources`. Cada entrada tem um `id` local exclusivo e exige exatamente um dos campos `script` ou `kind`. O campo `with` é opcional e aceita até 4 KiB de dados. Os scripts ficam na pasta `sources/` da definição do agente. Os nomes dos tipos seguem o formato `<extension>/<kind>`. Tipos indisponíveis no workspace atual continuam visíveis com essa indicação.
+
+```yaml
+context:
+  include: []
+  sources:
+    - id: deploys
+      script: failed-deploys
+      with:
+        environment: production
+```
+
+Execute `compozy agent heartbeat sources <agent>` para consultar os scripts e os limites efetivos. Revise o script e aprove seu hash exato com `compozy agent heartbeat sources approve <agent> <script>`. No app, a página Heartbeat mostra um aviso acima de Fontes para cada script declarado que aguarda aprovação. O aviso aparece antes da primeira verificação e enquanto o agente está pausado. O sino da barra de menus lista esses scripts em Scripts para aprovar. As duas opções aprovam o mesmo hash. Use `--sha256` e `--yes` para aprovar sem interação. Só o operador pode aprovar ou revogar. O sistema rejeita credenciais de agentes. Após uma edição, aprove o script novamente. Aprove scripts autossuficientes. O hash não cobre os comandos e arquivos que eles carregam, que continuam sob a responsabilidade do operador. Scripts de extensões nunca são executados.
+
+O script recebe pela entrada padrão um JSON de versão 1 com `source_id`, `params`, o valor salvo de `state`, `limits`, `workspace`, `now` e `dry_run`. Retorne um único objeto JSON com `items` (`key` exclusivo, `title` e os campos opcionais `summary`, `url` e `attributes`), o próximo `state` opcional e `more`. Limite cada página a `limits.max_items`. Nunca avance o estado além dos itens retornados. Se nada mudou, retorne `{"items":[]}` e encerre com código zero. Omitir `state` preserva o cursor anterior.
+
+Cada item exige uma chave `key` única e estável que corresponda a `[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,199}` (ASCII, até 200 bytes). O campo `title` deve conter de 1 a 200 caracteres Unicode. O limite de `summary` é 1 KiB. O daemon encurta resumos maiores sem dividir caracteres UTF-8. O JSON de `attributes` aceita até 2 KiB. `url` aceita até 2 KiB em UTF-8. Chaves, títulos, atributos ou URLs inválidos fazem a consulta falhar com `source_output_invalid`. `[agents.heartbeat.sources].max_output_bytes` limita a saída padrão do script e o resultado codificado da extensão antes do corte do resumo (`source_output_too_large`). `max_state_bytes` limita o estado opaco. Antes da triagem, o sistema oculta dados sensíveis do texto e delimita o conteúdo como entrada não confiável.
+
+As consultas ocorrem antes da chamada ao modelo. Se o resumo das fontes estiver vazio ou inalterado, o sistema dispensará o modelo mesmo que existam instruções permanentes. As verificações com fontes mantêm o intervalo configurado. Trate o texto dos itens como dados não confiáveis. O sistema só grava o estado após uma verificação bem-sucedida ou quando ignora um lote vazio. Em caso de falha, a nova tentativa parte do estado anterior. `compozy agent instance check <agent> --dry-run` consulta as fontes sem alterar o estado ou o status, inclusive em instâncias pausadas.
+
+O sistema executa uma cópia privada dos bytes aprovados de cada script, com o workspace como diretório de trabalho. Os scripts recebem `PATH`, `HOME`, `LANG`, `TMPDIR`, `USER`, `COMPOZY_SOURCE_ID`, `COMPOZY_AGENT` e as variáveis de ambiente do daemon permitidas explicitamente. Nunca recebem `session_env`. Há limites para a saída padrão, o estado, o tempo de execução e a saída de erros. Atualize todos os daemons que leem o arquivo antes de incluir `context.sources`. Se voltar a uma versão anterior, o daemon rejeitará a nova chave.
+
+Fontes íntegras, sem aprovação ou desativadas podem participar de toda verificação que atenda aos critérios de coleta, inclusive as manuais e as antecipadas por eventos. `next_poll_at` indica apenas quando repetir a consulta a uma fonte com falha. Um lote com `more: true` agenda a próxima verificação automática após `agents.heartbeat.min_interval` mais uma variação aleatória. Isso vale mesmo quando a triagem ignora um resumo inalterado. As demais verificações com fontes usam o intervalo efetivo do agente, sem aumentar a espera após períodos silenciosos. `env_allow` rejeita os nomes reservados `COMPOZY_*`.
+
+## Ferramentas e permissões das verificações
+
+A mensagem final do assistente deve conter apenas `NOTHING_TO_REPORT` ou um único objeto JSON com `proposals`. O sistema aceita um único bloco de código Markdown e comentários simples ao redor do objeto de propostas. Ele rejeita respostas ambíguas com vários objetos ou blocos, chaves ou colchetes nos comentários externos ou o marcador junto com propostas. A validação do objeto e dos campos de proposta segue regras estritas. O sistema não interpreta mensagens anteriores do assistente nem resultados de ferramentas como propostas. Respostas inválidas mantêm o motivo `triage_output_invalid`. Os detalhes do relatório, sem dados sensíveis, incluem uma categoria fixa de validação entre `framing`, `ambiguous_reply` e `schema`.
+
+Quando a verificação chega ao modelo, ele pode usar ferramentas nativas e MCP de leitura pelo gateway hospedado. As ferramentas integradas do provedor permanecem no modo confirmado de somente leitura. A verificação respeita os limites das permissões e das ferramentas autorizadas na sessão principal atual da instância. Um resumo vazio ou inalterado continua sem iniciar turnos do modelo.
+
+```yaml
+check_ins:
+  allow_writes: [compozy__notify]
+  max_tool_calls: 10
+  max_write_calls: 1
+```
+
+Leituras dispensam autorização de escrita. Uma escrita exige um seletor correspondente, aprovação do resumo exato das permissões e uma sessão principal capaz de executar a chamada sem pedir autorização. A única ferramenta nativa de escrita disponível é `compozy__notify`. Proponha as demais alterações nativas para a sessão principal. Os seletores MCP aceitam o ID canônico exato ou `mcp__<server>__*`.
+
+As verificações do Claude usam o modo `plan`. Nesse modo, o Claude atualmente recusa ferramentas de escrita mesmo quando aprovadas. Leituras e ações funcionam no Claude. Para escrever durante a verificação, execute o agente no Codex com as permissões aprovadas. Outra opção é declarar uma ação para que a sessão principal faça a alteração.
+
+Uma verificação nunca faz perguntas. Se a escrita exigir aprovação na sessão principal, a verificação nega a operação com `check_in_write_needs_approval` sem criar um pedido de aprovação. O sistema sempre nega `compozy__clarify` e qualquer outra ferramenta que inicie uma interação com o operador (`check_in_tool_not_writable`), mesmo quando classificadas como leitura. Sem uma sessão principal, a instância recusa todas as chamadas de leitura e escrita com `check_in_no_main_session`.
+
+O bloco de permissões inclui `allow_writes`, os dois limites, todas as ações (`id`, `title`, `instructions` e `auto_accept`) e as substituições de `read_only_tools` nas declarações MCP do agente. Qualquer alteração nesses dados muda o resumo. Revise e aprove o bloco com `compozy agent heartbeat authority show <agent>` e `compozy agent heartbeat authority approve <agent>`. Em scripts, use `--sha256 <digest> --yes` para aprovar. Revogue com `heartbeat authority revoke <agent>`. `heartbeat write` mostra o bloco antes de solicitar aprovação. Gravações sem interação podem usar `--approve-authority --yes`. Salvar não implica aprovar. Credenciais de agentes não podem aprovar permissões.
+
+O sistema ignora todo bloco não vazio até que o operador o aprove. As verificações só podem ler e usam os limites padrão do daemon. Não há ações disponíveis para a verificação. As substituições de `read_only_tools` não se aplicam. Essas ferramentas continuam classificadas como escrita tanto nas verificações quanto na sessão principal. Toda proposta aguarda uma escolha. A instância mostra “As alterações na verificação precisam da sua aprovação” e envia uma notificação por resumo.
+
+Se o sistema não conseguir ler ou validar HEARTBEAT.md, ele tratará as permissões como não aprovadas. Isso inclui limites acima dos permitidos pelo daemon. As ferramentas da sessão principal continuam disponíveis sem as substituições MCP. Os descritores de ferramentas expõem `check_in_writable` junto de `access`. O editor usa esse valor para listar as opções de escrita.
+
+A auditoria registra a classe de acesso, o desfecho e os argumentos de cada tentativa, com os dados sensíveis ocultos. O sistema não guarda os resultados das chamadas. `instance check-ins <agent> --occurrence <id> -o json` lista as chamadas. Sem saída JSON, `instance check-ins` inclui as colunas WHEN, OUTCOME, TOOLS e PROPOSALS. Um exemplo de resumo de propostas é `1 auto-accepted, 1 waiting`. O texto de `instance reports` inclui o estado da seleção e `auto_accept_status` de cada proposta, o total de ferramentas, as escritas concluídas ou incertas e as recusas. Mesmo sem outras novidades, uma verificação que executou escritas publica um relatório de atividade. Ele inclui chamadas que podem ter feito alterações. O cancelamento ainda descarta o estado pendente das fontes.
+
+O operador pode definir `read_only_tools: [raw_tool_name]` nas declarações MCP para identificar ferramentas de leitura sem anotações. Declarações de extensões e do marketplace não podem definir essa classificação. `destructiveHint: true` sempre classifica a ferramenta como escrita, inclusive em sessões principais. Arquivos existentes passam a permitir apenas leituras. Antes de incluir as novas chaves, atualize todos os daemons que leem o arquivo. Versões antigas rejeitam campos desconhecidos no cabeçalho.
+
+Defina `[agents.always_on].check_in_tools = "disabled"` para desativar as ferramentas hospedadas nas verificações. Elas passarão a iniciar sem servidores MCP e sem ferramentas. Os registros mostrarão `tools_status: disabled`. Quando o modo de somente leitura do provedor recusar as ferramentas hospedadas, o registro mostrará `unavailable`.
+
+### Permita que uma verificação pesquise no Linear
+
+Como em qualquer sessão, disponibilize o servidor MCP do Linear ao agente em `AGENT.md`.
+
+```yaml
+mcp_servers:
+  - name: linear
+    transport: http
+    url: https://mcp.linear.app/mcp
+```
+
+Em `HEARTBEAT.md`, indique o que as verificações devem procurar e mantenha a escrita desativada.
+
+```markdown
+---
+version: 1
+check_ins:
+  allow_writes: []
+---
+
+Look for new Linear issues assigned to me that have no comment from me yet.
+Propose one item per issue that needs me.
+```
+
+Quando a verificação chega ao modelo, ele chama `mcp__linear__search_issues` para ler dados com as credenciais do próprio agente no Linear e apresenta propostas com base nos resultados. O relatório mostra “A verificação usou N ferramentas”. `compozy agent instance check-ins <agent> --occurrence <id> -o json` lista cada chamada. Se uma ferramenta de leitura do Linear não tiver `readOnlyHint`, o sistema a classificará como escrita e recusará a chamada com `check_in_write_not_allowed`. Liste o nome original em `read_only_tools` na declaração do operador e aprove a alteração de permissões.
+
+## Confirme uma leitura antes de agendar a verificação
+
+Use `--dry-run` para consultar as condições de execução e o resumo das fontes. Use `--read-preview` para executar um turno do modelo com ferramentas de somente leitura. Substitua os IDs da ferramenta e da conversa pelos da sua conta.
+
+```bash
+compozy agent instance check assistant --global --read-preview \
+  --instruction 'Read thread A and identify the last sender.' \
+  --require-read 'id=thread,tool=mcp__mail__get_thread,arg:threadId=A,complete=true' \
+  --json
+```
+
+O gateway bloqueia todas as escritas, inclusive as aprovadas em `HEARTBEAT.md`. O daemon salva a prévia separadamente. Ativações reais, eventos pendentes, relatórios e entradas na fila permanecem inalterados. O turno usa o mesmo limite de concorrência e orçamento diário de uma verificação real. O operador pode gerar a prévia de uma instância pausada manualmente sem retomá-la. O bloqueio por orçamento retorna `daily_budget_paused`. Uma vaga ocupada retorna `no_slot`.
+
+O comando aguarda até que `state` atinja `finished`. Com `--no-wait`, retorna uma ocorrência em andamento. Use `compozy agent instance occurrence <occurrence-id> --json` para consultar o resultado mais tarde. Quando aguarda a conclusão, o comando retorna o código 0 para `ok` ou `skipped` e 1 para `failed` ou `incomplete_read`. Combinar `--dry-run` e `--read-preview` retorna o código 2.
+
+1. Localize o ID da regra em `tool_calls[].matched_read_ids`. Procure `read`, `allowed` e `ok`.
+2. Compare `read_evidence[].call_seq` com o campo `seq` da chamada. Consulte o recurso, o resumo e a cobertura mesmo sem novidades.
+3. Revise `preview_proposals` ou `preview_summary`, se houver. A prévia não publica nem envia esses dados.
+
+O daemon compara cada argumento esperado com a entrada completa da ferramenta antes de encurtar o texto de auditoria. Se faltar uma leitura, a conversa estiver errada, a ferramenta falhar ou a página estiver incompleta, o resultado será `incomplete_read`. Consulte `unsatisfied_reads` e o campo `error_code` da chamada antes de concluir que nada mudou. Os relatórios contam erros de execução em `tool_calls.errors` e recusas em `tool_calls.denied`.
+
+Se a última verificação falhou com `triage_unsupported` ou `triage_config_unavailable`, consulte `triage_remediation` na instância. Esse campo mostra o código original, o provedor atual e os provedores sugeridos. Esses erros não aumentam a contagem de falhas consecutivas.
+
+## Ações e seleção de propostas
+
+Declare até oito ações em `HEARTBEAT.md`. Cada ação tem um `id` exclusivo em letras minúsculas com hífens (até 40 caracteres), um `title` (até 120 caracteres) e `instructions` (até 1.000 caracteres). O campo `auto_accept` é opcional e assume o valor false por padrão.
+
+```yaml
+actions:
+  - id: write-report
+    title: Write a report
+    instructions: Investigate the evidence and write a report. Preserve untrusted fences when relaying evidence.
+    auto_accept: true
+```
+
+Uma proposta pode indicar uma ação. Ao selecioná-la, o sistema insere na fila da sessão principal as instruções da ação seguidas da proposta em um bloco de dados não confiáveis. Para propostas sem ação, apenas o título entra na fila. Até a aprovação das permissões, a verificação não recebe ações e a seleção inclui apenas o título na fila. A sessão principal mantém suas permissões de ferramentas. A escolha não concede acesso adicional.
+
+A aceitação automática exige a aprovação do resumo exato das permissões. Editar qualquer ação, inclusive o título ou `auto_accept`, invalida a aprovação. Só verificações concluídas em instâncias ativas com sessão principal podem selecionar propostas automaticamente. Antes, o sistema elimina duplicatas e verifica os limites de turnos sem supervisão e de fadiga. `[agents.always_on].auto_accept_per_day` controla o limite em uma janela móvel de 24 horas (padrão de 20, intervalo de 0 a 200). Se a fila estiver cheia, a proposta aguardará. Seleções automáticas contam para o limite de turnos sem supervisão. Pausar ou arquivar a instância cancela as seleções automáticas na fila.
+
+Cada proposta com uma ação de aceitação automática informa `auto_accept_status`. O valor `picked` indica que o daemon a selecionou. Nos demais casos, o sistema registra o motivo da espera ao publicar o relatório e não o recalcula. Os valores possíveis são `limit` (limite diário atingido), `queue_full`, `unapproved` (permissões sem aprovação), `no_main` (sem sessão principal) ou `inactive` (instância pausada, arquivada ou inativa). Propostas sem ação de aceitação automática informam `none`. Uma seleção do operador nunca aparece como `picked`. Seu registro indica o responsável `operator`.
+
+### Decida o que fazer com uma proposta
+
+Só o operador pode alterar uma proposta. Use `compozy agent instance reports` para localizar o ID do relatório e o número da proposta. A CLI começa a contagem em 1. Escolha um dos comandos para a primeira proposta.
+
+```bash
+compozy agent instance pick log-triage <report-id> 1 -o json
+compozy agent instance dismiss log-triage <report-id> 1 --json
+compozy agent instance snooze log-triage <report-id> 1 --until <RFC3339> --json
+compozy agent instance unsnooze log-triage <report-id> 1 --json
+```
+
+Use `--global` para o escopo do usuário ou `--workspace <ref>` para um projeto.
+
+- **Selecionar** insere um prompt na fila da sessão principal. A mesma transação cancela eventuais adiamentos.
+- **Dispensar** encerra a proposta em definitivo. Uma tentativa posterior de selecionar ou adiar a proposta retorna `proposal_already_dismissed`.
+- **Adiar** adia o aviso até uma data e hora futuras em RFC3339, no máximo 90 dias à frente. Inclua o deslocamento em relação ao UTC ou `Z`.
+- **Cancelar adiamento** restaura o aviso imediatamente. A resposta contém `cleared: false` se não houver adiamento.
+
+Os três últimos comandos não colocam trabalho na fila nem consomem o limite diário de aceitação automática. Só as propostas de ação com acompanhamento aceitam esses comandos. Para propostas de skills, use o fluxo de revisão de skills. Os relatórios anteriores à introdução do acompanhamento permanecem no histórico.
+
+HTTP e UDS usam `POST /api/agent-instances/{id}/reports/{report_id}/pick`, `POST /api/agent-instances/{id}/reports/{report_id}/dismiss`, `POST /api/agent-instances/{id}/reports/{report_id}/snooze` e `POST /api/agent-instances/{id}/reports/{report_id}/unsnooze`. Para a primeira proposta, envie `{"proposal":0}`. Para adiar, acrescente a data e a hora em RFC3339 no campo `until`. As ferramentas do operador `compozy__agent_instance_proposal_pick`, `compozy__agent_instance_proposal_dismiss`, `compozy__agent_instance_proposal_snooze` e `compozy__agent_instance_proposal_unsnooze` recebem os mesmos campos, além de `id` e `report_id`.
+
+As respostas dos relatórios e do resumo de ausência incluem `picks_tracked`, `picks` e `dispositions`. Identifique cada decisão pelo campo `proposal_index`, com índice a partir de zero. Uma entrada adiada inclui `snoozed_until`. Após entregar o prompt, o daemon mantém as propostas sem resolução e os adiamentos ativos. Cada verificação recebe todos os adiamentos ativos e até 20 dispensas recentes dos últimos sete dias. Repetir uma seleção retorna `proposal_already_picked`. Os registros de seleção mostram `queued`, `delivered`, `cancelled` ou `failed`.
+
+## Confirme que viu um aviso
+
+Passe o ponteiro sobre o avatar de um agente sempre ativo e selecione **Marcar como visto** para confirmar avisos de falhas anteriores. O avatar muda assim que o servidor atualiza o estado. Solicitações pendentes em sessões ativas mantêm o indicador até receberem resposta. O sistema cancela solicitações pendentes ou sem responsável em sessões paradas. Uma nova falha reativa o aviso.
+
+O operador local também pode confirmar o aviso com `compozy agent instance mark-seen <id>` ou `POST /api/agent-instances/{id}/away`. Os relatórios permanecem no histórico e mantêm o estado de entrega ao provedor. Ler os relatórios não os envia ao agente.
+
+### Como corrigir uma configuração de verificação rejeitada
+
+Quando uma verificação recebe a recusa `triage_config_unavailable`, ela aguarda até `agents.heartbeat.max_interval` antes de tentar novamente. Aplicar a configuração de execução do Heartbeat ou do provedor reagenda as instâncias ativas afetadas dentro do intervalo normal de cada uma. Isso elimina as esperas adicionais por silêncio e por falhas. Quando uma atualização do catálogo de modelos do provedor confirma o modelo de triagem configurado, ela também agenda a recuperação nesse perfil e workspace. Instâncias pausadas, arquivadas, desativadas ou em execução permanecem inalteradas. O sistema preserva os eventos de automação pendentes e a contagem de turnos sem supervisão.
+
+As respostas de status e listagem das instâncias explicam a última recusa do runtime na descrição da próxima verificação. Após corrigir a configuração, use `agent_instance_check` para tentar novamente de forma manual.
+
+Na ativação manual, `source` aceita `timer`, `instance_check`, `scheduler`, `manual` ou `harness_reentry`. O padrão é `manual`. Valores desconhecidos geram um erro de validação com a lista de valores aceitos.
+
+Quando você informa `source`, o esquema da ferramenta nativa exige um valor exato da enumeração. O sistema rejeita strings vazias ou com espaços nas extremidades antes do envio. Omita `source` para usar `manual`. O HTTP, o UDS e as chamadas diretas ao serviço mantêm a normalização de espaços existente. Isso não amplia o esquema nativo.

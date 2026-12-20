@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
@@ -27,9 +29,18 @@ export async function fetchSessionMonitors(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch monitors", sessionId);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_monitors({}, { locale: getLocale() }),
+      sessionId
+    );
   }
-  return requireResponseData(data, response, "Failed to fetch monitors");
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_monitors({}, { locale: getLocale() })
+  );
 }
 
 /** Cancels one monitor in its session's owner profile; the session is not woken. */
@@ -55,7 +66,21 @@ export async function cancelSessionMonitor(
   );
   if (apiRequestFailed(response, error)) {
     // A 404 here is a settled or unknown monitor, not a missing session.
-    throwSessionRequestError(response, error, `Failed to cancel monitor "${monitorId}"`);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_cancel_monitor_monitor_id(
+        { monitor_id: monitorId },
+        { locale: getLocale() }
+      )
+    );
   }
-  return requireResponseData(data, response, `Failed to cancel monitor "${monitorId}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_cancel_monitor_monitor_id(
+      { monitor_id: monitorId },
+      { locale: getLocale() }
+    )
+  );
 }

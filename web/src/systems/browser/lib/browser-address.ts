@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
 import { toast } from "@compozy/ui";
 export function directAddress(input: string) {
   const value = input.trim();
@@ -34,15 +36,21 @@ export function browserLocation(address: string) {
   return { href: "", host: "", path: "", port: "" };
 }
 
-export function browserPageTitle(title: string | undefined, url: string) {
+export function browserPageTitle(
+  title: string | undefined,
+  url: string,
+  locale: Locale = getLocale()
+) {
   const name = title?.trim();
-  return name && !/^https?:\/\//i.test(name) ? name : browserLocation(url).host || "Untitled page";
+  return name && !/^https?:\/\//i.test(name)
+    ? name
+    : browserLocation(url).host || m.browser_untitled_page({}, { locale });
 }
 export async function copyBrowserAddress(url: string) {
   try {
     await navigator.clipboard.writeText(url);
-    toast.success("Address copied");
+    toast.success(m.browser_address_copied({}, { locale: getLocale() }));
   } catch {
-    toast.error("Could not copy the address.");
+    toast.error(m.browser_could_not_copy_the_address({}, { locale: getLocale() }));
   }
 }

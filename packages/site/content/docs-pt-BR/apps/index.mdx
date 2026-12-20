@@ -1,0 +1,138 @@
+---
+title: Crie um app
+description: Conecte um app Node ao CompozyOS e receba a primeira resposta de um agente por streaming.
+icon: AppWindow
+---
+
+> Recurso experimental nesta versão. Os nomes e formatos podem mudar na próxima versão sem período de descontinuação. Fixe a versão exata.
+
+Use `@compozy/client` para criar seu próprio app com o daemon do CompozyOS. O daemon gerencia sessões, execução de agentes, aprovações e transcrições persistentes. O app chama métodos tipados e lê fluxos de dados. O cliente funciona em Node 18 ou posterior, Bun, Deno, navegadores e runtimes de borda, sem dependências em tempo de execução.
+
+Neste tutorial, você executa um agente no workspace atual e imprime a resposta. Você precisa do daemon do CompozyOS em execução e de um agente chamado `claude` configurado e autenticado. Se ainda não fez isso, siga [Primeiros passos](/docs/getting-started). No exemplo, substitua o nome do agente pelo que você configurou.
+
+## Instale e conecte
+
+Execute o comando no diretório do projeto que o agente deve inspecionar.
+
+<section id="sdk-install-ts">
+
+```bash
+npm install --save-exact @compozy/client
+```
+
+</section>
+
+O `package.json` e o lockfile devem registrar uma versão exata de `@compozy/client`. Use a versão do SDK correspondente à do daemon. Salve o código a seguir em `run.mjs`.
+
+<section id="sdk-run-ts">
+
+```js title="run.mjs"
+import { Compozy } from "@compozy/client";
+
+const compozy = await Compozy.connect();
+console.log(`Connected to CompozyOS ${compozy.daemon.version}`);
+const { workspace } = await compozy.workspaces.resolveWorkspace({
+  body: { path: process.cwd() },
+});
+const { session } = await compozy.sessions.createSession({
+  body: { workspace: workspace.id, agent_name: "claude" },
+});
+const reply = await compozy.prompt({
+  workspaceId: workspace.id,
+  sessionId: session.id,
+  message: "List the three largest files in this repo.",
+});
+if (reply.kind === "stream") {
+  for await (const chunk of reply.chunks) {
+    if (chunk.type === "text-delta") process.stdout.write(chunk.delta);
+  }
+} else {
+  console.log(reply.result.status, reply.result.queue_position);
+}
+```
+
+</section>
+
+Execute o script.
+
+```bash
+node run.mjs
+```
+
+A primeira linha deve informar a versão do daemon. Em seguida, aparece a resposta do agente sobre os arquivos do workspace. Os nomes e tamanhos dos arquivos dependem do projeto. A sessão e a transcrição continuam disponíveis no CompozyOS após o fim do script.
+
+No Node, Bun e Deno, a descoberta consulta `COMPOZY_URL`, depois `<COMPOZY_HOME or ~/.compozy>/daemon.json` e, por fim, `http://127.0.0.1:2123`. Selecione um daemon com `Compozy.connect({ baseUrl: "http://127.0.0.1:2123" })` ou um diretório de dados com `Compozy.connect({ home })`. Um processo local fora do navegador dispensa o token de app. Defina `COMPOZY_APP_TOKEN` ou informe `token` se quiser atribuir as chamadas ao token. [Apps de navegador exigem uma origem permitida e um token](/docs/apps/browser).
+
+## Chame outra operação
+
+Os métodos são agrupados pela tag da API e mantêm o ID da operação. Cada método recebe as opções tipadas `path`, `query`, `body` e `signal` e retorna o corpo da resposta de forma assíncrona.
+
+```ts
+const { tasks } = await compozy.tasks.listTasks({
+  query: { status: "in_progress" },
+});
+console.log(tasks);
+```
+
+O resultado esperado é um array de tarefas em andamento, que pode estar vazio. A [referência da API](/docs/api) fornece exemplos em TypeScript e Go para cada operação. Os exemplos usam o mesmo contrato gerado que os pacotes.
+
+Se usar seu próprio cliente HTTP, importe `paths`, `operations` e `components` ou auxiliares como `OperationResponse<"listTasks", 200>` de `@compozy/client`. O daemon em execução também disponibiliza o documento OpenAPI 3.0.3 da versão em `GET /api/openapi.json` pelo HTTP local e pelo UDS. O documento aceita solicitações condicionais com ETag e gzip e só está disponível no serviço de escuta local.
+
+## Acompanhe e retome uma transcrição
+
+```ts
+const controller = new AbortController();
+for await (const frame of compozy.events("streamSession", {
+  path: { workspace_id: workspace.id, session_id: session.id },
+  signal: controller.signal,
+})) {
+  console.log(frame.event, frame.id, frame.data);
+}
+```
+
+Você deve receber um `transcript_snapshot`, seguido de eventos `transcript_delta` conforme a sessão muda. Salve a sequência consumida e informe `query: { after_sequence }` em uma nova assinatura. O SDK reconecta fluxos de eventos interrompidos e tenta novamente após respostas 5xx usando `Last-Event-ID`. O intervalo começa em 500 ms e dobra até chegar a 8 segundos. Após 20 tentativas consecutivas sem sucesso, o SDK para. Receber um frame zera o contador. Uma resposta 4xx interrompe a operação imediatamente com `CompozyApiError`. Dados de evento malformados geram `CompozyStreamError`. Cancele o sinal para encerrar a assinatura.
+
+`events()` também reconecta após um encerramento normal pelo servidor. Use `controller.abort()` quando não quiser mais atualizações, inclusive após um evento `session_stopped`. Caso contrário, o cliente pode assinar novamente uma sessão encerrada. No Go, os fluxos retornam `io.EOF` quando o servidor os fecha.
+
+Um fluxo de prompt não reconecta. Se a conexão falhar, recupere o estado pela transcrição antes de enviar outro prompt. Uma `idempotencyKey` protege as novas tentativas do mesmo envio. Cancelar ou fechar qualquer um dos fluxos só interrompe a leitura. O agente continua em execução. Para cancelar o turno, chame explicitamente `sessions.cancelSessionPrompt({ path: { workspace_id, session_id } })`.
+
+## Enfileire trabalho e trate erros
+
+Use `mode: "queue"` quando a sessão puder estar ocupada. Consulte `reply.kind`. Um resultado aceito contém `status`, `delivery` e `queue_position` em vez de blocos da resposta. Os modos `interrupt` e `steer` substituem o turno ativo de acordo com as regras de admissão da sessão.
+
+```ts
+import { CompozyApiError } from "@compozy/client";
+
+try {
+  await compozy.tasks.listTasks({ query: { status: "in_progress" } });
+} catch (error) {
+  if (error instanceof CompozyApiError) {
+    console.error(error.status, error.code, error.message, error.details);
+  } else {
+    throw error;
+  }
+}
+```
+
+Falhas de conexão geram `CompozyUnavailableError`. Uma configuração de descoberta inválida gera `CompozyConfigError`. Se a versão principal ou secundária do daemon diferir, o cliente chama `onVersionMismatch` e mantém a conexão. Diferenças de patch ou de pré-lançamento não geram aviso. Uma versão de desenvolvimento vazia também não gera aviso.
+
+## Inicie um daemon privado pelo Node
+
+Instale `@compozy/cli` junto com o cliente. Em seguida, use o ponto de entrada exclusivo do Node.
+
+```ts
+import { Compozy } from "@compozy/client/node";
+
+const compozy = await Compozy.start({
+  home: "/tmp/my-app-home",
+  timeoutMs: 30000,
+});
+console.log(compozy.daemon.version);
+await compozy.close({ stopDaemon: true });
+```
+
+O cliente só deve iniciar um daemon se ainda não houver um nesse diretório de dados. `close({ stopDaemon: true })` para apenas o daemon iniciado por este cliente e aguarda a saída do processo. O método nunca para um daemon substituto com outro PID.
+
+A busca pelo binário segue a ordem `binaryPath`, `COMPOZY_BIN`, `@compozy/cli` instalado e `PATH`. O módulo `@compozy/client/node` não está disponível para bundles de navegador.
+
+Continue com uma [interface de chat conectada a um servidor](/docs/apps/chat-ui), um [app de navegador com conexão direta](/docs/apps/browser) ou o [cliente Go](/docs/apps/go).

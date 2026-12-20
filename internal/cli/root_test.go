@@ -6,6 +6,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
@@ -406,4 +408,155 @@ func TestRemovedGatewayCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExtensionOperationLanguage(t *testing.T) {
+	t.Run("Should keep dependency names, recovery flags and machine details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &extensionOperationAPIError{enabling: true, payload: contract.ExtensionOperationErrorPayload{
+			Code:  diagnosticcontract.CodeExtensionDependenciesRequired,
+			Error: "extension: dependencies required",
+			Dependencies: []contract.ExtensionDependencyPayload{
+				{Name: "active", State: "disabled"}, {Name: "waiting", State: "missing"},
+			},
+		}}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "active (desativada), waiting (ausente)") ||
+			!strings.Contains(got, "Ative primeiro: compozy extension enable active.") ||
+			!strings.Contains(got, "Instale waiting primeiro") || !strings.Contains(got, "--with-dependencies") {
+			t.Fatalf("human refusal = %q", got)
+		}
+		if !strings.Contains(err.Error(), "active (disabled), waiting (missing)") || cliExitCodeForError(err) != 2 {
+			t.Fatalf("original refusal = %v", err)
+		}
+	})
+	t.Run("Should preserve input IDs and recovery syntax in a required input response", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &extensionOperationAPIError{payload: contract.ExtensionOperationErrorPayload{
+			Code:   diagnosticcontract.CodeExtensionInputsRequired,
+			Inputs: []string{"active", "waiting"},
+		}}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Entradas obrigatórias da extensão: active, waiting") ||
+			!strings.Contains(got, "--input id=value") || !strings.Contains(got, "(extension_inputs_required)") {
+			t.Fatalf("human refusal = %q", got)
+		}
+		if !strings.HasPrefix(err.Error(), "extension inputs required: active, waiting.") {
+			t.Fatalf("original refusal = %v", err)
+		}
+	})
+}
+
+func TestRemovedGatewayLanguage(t *testing.T) {
+	t.Run("Should keep the replacement, URL and exit code", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		code, out, message := executeRootCommandWithExit(t, newTestDeps(t, &stubClient{}), "gateway", "status")
+		if code != 2 || out != "" || !strings.Contains(message, "A versão 0.8.0 removeu compozy gateway") ||
+			!strings.Contains(message, "Use compozy computer") ||
+			!strings.Contains(message, "https://compozy.com/docs/computers") {
+			t.Fatalf("gateway = %d, stdout = %q, stderr = %q", code, out, message)
+		}
+	})
+}
+
+func TestDaemonUnavailableLanguage(t *testing.T) {
+	t.Run("Should preserve the socket, request and recovery command", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := newDaemonUnavailableError("/tmp/active.sock", http.MethodGet, "/api/extensions", os.ErrNotExist)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Daemon indisponível") ||
+			!strings.Contains(got, "em /tmp/active.sock durante a solicitação GET /api/extensions.") ||
+			!strings.Contains(got, "compozy daemon start") {
+			t.Fatalf("daemon diagnostic = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError([]string{"extension", "list", "-o", "json"}, err)
+		var payload contract.ErrorPayload
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.Diagnostic == nil ||
+			payload.Diagnostic.Title != "Daemon unavailable" ||
+			payload.Diagnostic.Code != contract.CodeDaemonUnavailable {
+			t.Fatalf("daemon diagnostic JSON = %s", data)
+		}
+	})
+}
+
+func TestOpenCommandLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name  string
+		cause error
+		want  string
+	}{
+		{"Should retain the connection error", errors.New("offline"), "open: o daemon não está em execução: offline"},
+		{"Should explain an incomplete address", nil, "open: o daemon não informou um endereço HTTP válido"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			deps := newTestDeps(t, &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				return DaemonStatus{}, item.cause
+			}})
+			deps.openBrowser = func(context.Context, string) error {
+				t.Fatal("unexpected browser launch")
+				return nil
+			}
+			var stderr bytes.Buffer
+			code := executeContextWithDeps(t.Context(), deps, []string{openCommandKey}, io.Discard, &stderr)
+			if code == 0 || !strings.Contains(stderr.String(), item.want) {
+				t.Fatalf("open error = %q, exit = %d", stderr.String(), code)
+			}
+		})
+	}
+}
+
+func TestAccountGateLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	for _, item := range []struct {
+		name string
+		mode OutputFormat
+		want string
+	}{
+		{"Should localize the local deadline", OutputHuman, "sem entrar até 03/04 às 12:00. Para entrar, use "},
+		{"Should preserve the machine mode notice", OutputJSON, "without sign-in until Apr 3, 12:00. Sign in: "},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			until := time.Date(2026, time.April, 3, 12, 0, 0, 0, time.Local)
+			payload, err := json.Marshal(contract.AccountStatusResponse{
+				Gate: "grace", Grace: &contract.AccountGrace{Until: until},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, _ := newRenameDaemonClient(t, map[string]string{"GET " + contract.AccountPath: string(payload)})
+			deps := newTestDeps(t, client)
+			var stderr bytes.Buffer
+			root := &cobra.Command{Use: rootCompozyKey}
+			configureRootFlags(root)
+			cmd := &cobra.Command{Use: "list"}
+			root.AddCommand(cmd)
+			cmd.SetContext(t.Context())
+			cmd.SetErr(&stderr)
+			if err := cmd.ParseFlags([]string{"-o", string(item.mode)}); err != nil {
+				t.Fatal(err)
+			}
+			err = checkAccountGate(cmd, deps)
+			if err != nil || !strings.Contains(stderr.String(), item.want+"compozy account login\n") {
+				t.Fatalf("gate notice = %q, error = %v", stderr.String(), err)
+			}
+		})
+	}
+	t.Run("Should explain the local token restriction without changing its code", func(t *testing.T) {
+		client, _ := newRenameDaemonClient(t, map[string]string{
+			"GET " + contract.AccountPath: `{"gate":"enforced","signed_in":true,"source":"token"}`,
+		})
+		root := &cobra.Command{Use: rootCompozyKey}
+		cmd := &cobra.Command{Use: computerFlagName}
+		root.AddCommand(cmd)
+		cmd.SetContext(t.Context())
+		err := checkAccountGate(cmd, newTestDeps(t, client))
+		failure, ok := errors.AsType[*daemonAPIError](err)
+		if !ok || failure.payload.Code != "account_token_local_only" {
+			t.Fatalf("token gate error = %v", err)
+		}
+		if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, "só permitem o uso local") {
+			t.Fatalf("token notice = %q", text)
+		}
+	})
 }

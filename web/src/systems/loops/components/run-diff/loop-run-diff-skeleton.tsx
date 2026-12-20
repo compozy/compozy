@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Empty,
   ListGroupHeader,
@@ -48,21 +50,23 @@ export function LoopRunDiffBodySkeleton() {
 
 /** The pickers' real heading and mode switch over select-shaped placeholders for the runs. */
 function DiffPickersSkeleton() {
+  const locale = useLocale();
+
   return (
     <div aria-hidden="true" className="flex flex-wrap items-end gap-x-4 gap-y-3">
       <div className="flex flex-col gap-1.5">
-        <span className="eyebrow text-subtle">Compare</span>
+        <span className="eyebrow text-subtle">{m.loops_compare({}, { locale })}</span>
         <PillGroup
-          aria-label="What to compare against"
+          aria-label={m.loops_what_to_compare_against({}, { locale })}
           items={[
-            { value: "generation", label: "Round", disabled: true },
-            { value: "run", label: "Run", disabled: true },
+            { value: "generation", label: m.loops_round({}, { locale }), disabled: true },
+            { value: "run", label: m.loops_run_2({}, { locale }), disabled: true },
           ]}
           onChange={noop}
           value="generation"
         />
       </div>
-      {["Base", "Against"].map(label => (
+      {[m.loops_base({}, { locale }), m.loops_against({}, { locale })].map(label => (
         <div className="flex min-w-0 flex-col gap-1.5 @max-xl/comparison:w-full" key={label}>
           <span className="eyebrow text-subtle">{label}</span>
           <Skeleton className="h-control-compact w-full @xl/comparison:w-44" />
@@ -78,8 +82,13 @@ function DiffPickersSkeleton() {
  * comparison (which is static, so it is real).
  */
 export function LoopRunDiffPageSkeleton({ hasComparison }: { hasComparison: boolean }) {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion data-testid="loop-run-diff-loading" label="Loading comparison">
+    <SkeletonRegion
+      data-testid="loop-run-diff-loading"
+      label={m.loops_loading_comparison({}, { locale })}
+    >
       <div className={DIFF_VIEW_CLASS}>
         <DiffPickersSkeleton />
         {hasComparison ? <LoopRunDiffBodySkeleton /> : null}
@@ -88,10 +97,10 @@ export function LoopRunDiffPageSkeleton({ hasComparison }: { hasComparison: bool
         <Empty
           className="mt-4"
           data-testid="loop-run-diff-unselected"
-          description="Pick what to compare with: another round of this run, or another run of this Loop."
+          description={m.loops_pick_what_to_compare_with_another_round_of({}, { locale })}
           framed
           icon={GitCompare}
-          title="Nothing compared yet"
+          title={m.loops_nothing_compared_yet({}, { locale })}
           titleAs="h3"
         />
       )}

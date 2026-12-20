@@ -1,0 +1,57 @@
+---
+title: "compozy tool artifact read"
+description: "Ler uma página de um artefato retido"
+---
+
+## compozy tool artifact read
+
+Ler uma página de um artefato retido
+
+```
+compozy tool artifact read <artifact_uri> [flags]
+```
+
+### Exemplos
+
+```
+  # Emitir uma página em JSON estruturado
+  compozy tool artifact read compozy://tool-artifacts/art_<sha256> --workspace ws-1 -o json
+
+  # Decodificar os bytes da página diretamente em stdout
+  compozy tool artifact read compozy://tool-artifacts/art_<sha256> --workspace ws-1 --offset 32768
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para read
+      --limit int          Tamanho da página em bytes (padrão 32768, máximo de 65536)
+      --offset int         Deslocamento em bytes a partir de zero
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy tool artifact read <artifact_uri> -o json
+```

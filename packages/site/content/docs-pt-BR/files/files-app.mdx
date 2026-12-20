@@ -1,0 +1,42 @@
+---
+title: "App Arquivos"
+description: "Navegue pelos arquivos de um projeto ou de uma worktree em uma janela própria, sem abrir uma sessão."
+---
+
+O app Arquivos abre os arquivos de um projeto em uma janela própria com a árvore, o [visualizador de arquivos](/docs/files/file-viewer), Ir para arquivo, Buscar e Localizar no arquivo. Use-o para ler código, pesquisar no projeto, examinar uma worktree ou abrir um caminho que o agente mencionou.
+
+## Abra o app
+
+- No **dock**, **Arquivos** fica logo depois de **Agentes**.
+- Na **paleta de comandos**, escolha **Abrir arquivos do projeto**.
+- Na **barra lateral de sessões**, abra o menu de um projeto e escolha **Abrir arquivos**.
+- Na **conversa**, clique em um caminho na mensagem do assistente. O arquivo abre na raiz da sessão, na linha indicada pelo caminho. A raiz é a worktree da sessão ou, na ausência dela, a pasta do projeto.
+- No **painel de revisão**, escolha **Abrir em Arquivos** em um arquivo alterado para abri-lo na primeira linha alterada.
+
+A partir de uma sessão, uma nova janela de Arquivos abre como aba da janela da sessão. Cada projeto tem uma janela de Arquivos. Ao abri-la de novo por qualquer um desses caminhos, você coloca o foco na janela existente e muda a raiz e o arquivo exibidos. O dock e a paleta abrem o projeto da janela em foco. Na ausência dele, usam o último projeto acessado ou, por fim, o primeiro projeto da lista.
+
+## Escolha o projeto e a raiz
+
+O cabeçalho da janela mostra **Arquivos** e dois seletores. A aba exibe o nome do arquivo aberto ou, se não houver um, o nome do projeto.
+
+- **Projeto** lista seus projetos, exceto os arquivados.
+- **Raiz** lista a **Raiz do projeto** e cada worktree pronta do projeto com a respectiva branch. Trocar a raiz recarrega a árvore e mantém aberto o mesmo caminho de arquivo.
+
+A janela salva a raiz e o arquivo aberto de cada projeto.
+
+## Estados
+
+| Situação                      | O que você vê                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Projeto arquivado             | **Projeto arquivado** · “Desarquive o projeto para acessar os arquivos novamente.”                                |
+| Projeto removido              | **Projeto não encontrado** · “O projeto foi removido do CompozyOS.”                                               |
+| Worktree selecionada removida | **Esta worktree não está mais no disco** com **Mudar para a raiz do projeto**                                     |
+| Você ainda não tem projetos   | **Nenhum projeto ainda** · “Adicione um projeto para acessar seus arquivos.” e um botão para adicionar um projeto |
+
+Quando você remove um projeto do CompozyOS, a janela de Arquivos dele também fecha.
+
+## Leia os mesmos arquivos em um script
+
+A janela usa as rotas de arquivo no escopo do projeto, como `GET /api/workspaces/{workspace_id}/files/entries` e `GET /api/workspaces/{workspace_id}/files/content`. Para usar uma worktree como raiz, ela inclui `worktree_id`. Consulte a [referência da API de workspaces](/docs/api/workspaces).
+
+As prévias carregam os bytes do arquivo em `GET /api/workspaces/{workspace_id}/files/raw/{path}` ou, para uma worktree, em `/worktrees/{worktree_id}/files/raw/{path}`. O caminho do arquivo continua na URL. Assim, uma imagem referenciada como `./img.png` em Markdown ou HTML é carregada da mesma pasta. Essas rotas aceitam intervalos de bytes para navegar em vídeo e áudio. Elas recusam arquivos confidenciais com `403 sensitive_file`.

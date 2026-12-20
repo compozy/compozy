@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef } from "react";
 import {
   Button,
@@ -57,6 +59,8 @@ function SessionLabelSettingsContent({
   initialProfile,
   onOpenSession,
 }: SessionLabelSettingsProps) {
+  const locale = useLocale();
+
   const vm = useSessionLabelSettings({ initialComputerId, initialProfile });
   const sections: Array<SessionLabelGroupPayload | null> = [...vm.catalog.groups, null];
   const selectedRemote = vm.remoteComputers.find(computer => computer.id === vm.selectedComputer);
@@ -88,12 +92,14 @@ function SessionLabelSettingsContent({
     <SettingsPageFrame slug="labels" width="form">
       <div className="flex flex-wrap items-center gap-2" data-testid="session-label-settings-owner">
         <NativeSelect
-          aria-label="Computer"
+          aria-label={m.session_labels_computer({}, { locale })}
           value={vm.selectedComputer}
           disabled={vm.catalog.isEditing}
           onChange={event => vm.selectOwnerComputer(event.target.value)}
         >
-          <option value={LOCAL_COMPUTER_ID}>This computer</option>
+          <option value={LOCAL_COMPUTER_ID}>
+            {m.session_labels_this_computer({}, { locale })}
+          </option>
           {vm.selectedComputer !== LOCAL_COMPUTER_ID && !selectedRemote ? (
             <option value={vm.selectedComputer}>{vm.computerName}</option>
           ) : null}
@@ -105,7 +111,7 @@ function SessionLabelSettingsContent({
         </NativeSelect>
 
         <NativeSelect
-          aria-label="Profile"
+          aria-label={m.session_labels_profile({}, { locale })}
           value={vm.selectedProfile}
           disabled={vm.catalog.isEditing}
           onChange={event => vm.selectOwnerProfile(event.target.value)}
@@ -117,8 +123,8 @@ function SessionLabelSettingsContent({
           ))}
         </NativeSelect>
 
-        <HelpTip label="Where labels are available" side="bottom">
-          Labels are shared across projects in this profile. Each computer has its own labels.
+        <HelpTip label={m.session_labels_where_labels_are_available({}, { locale })} side="bottom">
+          {m.session_labels_labels_are_shared_across_projects_in_this_profile({}, { locale })}
         </HelpTip>
 
         {!effectiveReadonly && !vm.catalog.error && !isCatalogLoading ? (
@@ -133,14 +139,14 @@ function SessionLabelSettingsContent({
               }}
             >
               <Layers />
-              New group
+              {m.session_labels_new_group({}, { locale })}
             </Button>
             <Button
               disabled={vm.stale || vm.catalog.isEditing}
               onClick={() => vm.openCreateLabel(null)}
             >
               <Plus />
-              New label
+              {m.session_labels_new_label({}, { locale })}
             </Button>
           </div>
         ) : null}
@@ -151,7 +157,8 @@ function SessionLabelSettingsContent({
           role="status"
           className="rounded-md bg-surface-2 px-3 py-2 text-small-body text-subtle"
         >
-          {vm.computerName} is offline. Showing saved labels as read-only.
+          {vm.computerName}{" "}
+          {m.session_labels_is_offline_showing_saved_labels_as_read_only({}, { locale })}
         </div>
       ) : null}
 
@@ -185,12 +192,17 @@ function SessionLabelSettingsUnavailable({
   vm: SessionLabelSettingsVm;
   denied: boolean;
 }) {
+  const locale = useLocale();
+
   if (vm.catalog.unsupported) {
     return (
       <Empty
         icon={Tag}
-        title="Labels aren’t available on this computer"
-        description="Update this computer’s daemon to manage session labels."
+        title={m.session_labels_labels_arent_available_on_this_computer({}, { locale })}
+        description={m.session_labels_update_this_computers_daemon_to_manage_session_labels(
+          {},
+          { locale }
+        )}
         fill={false}
       />
     );
@@ -199,8 +211,8 @@ function SessionLabelSettingsUnavailable({
     return (
       <Empty
         icon={Tag}
-        title="You can’t manage labels for this profile"
-        description="Ask an operator with profile access to edit these labels."
+        title={m.session_labels_you_cant_manage_labels_for_this_profile({}, { locale })}
+        description={m.session_labels_ask_an_operator_with_profile_access_to_edit({}, { locale })}
         fill={false}
       />
     );
@@ -229,12 +241,12 @@ function SessionLabelSettingsUnavailable({
   return (
     <Empty
       icon={Tag}
-      title="Couldn’t load labels"
+      title={m.session_labels_couldnt_load_labels_2({}, { locale })}
       description={vm.catalog.error instanceof Error ? vm.catalog.error.message : undefined}
       fill={false}
       action={
         <Button variant="outline" onClick={() => void vm.handleReload()}>
-          Retry
+          {m.session_labels_retry({}, { locale })}
         </Button>
       }
     />
@@ -242,24 +254,29 @@ function SessionLabelSettingsUnavailable({
 }
 
 function SessionLabelSettingsNotices({ vm }: { vm: SessionLabelSettingsVm }) {
+  const locale = useLocale();
+
   return (
     <>
       {vm.activeCount >= SESSION_LABEL_MAX_ACTIVE && !vm.archivedView ? (
         <div className="flex flex-col gap-2 text-small-body text-muted-foreground">
           <Progress
-            aria-label={`${vm.activeCount} active labels`}
+            aria-label={m.session_labels_active_count_active_labels(
+              { active_count: vm.activeCount },
+              { locale }
+            )}
             value={Math.min(100, vm.activeCount)}
           />
-          {vm.activeCount} of {SESSION_LABEL_MAX_ACTIVE} active labels. Archive a label to add
-          another.
+          {vm.activeCount} {m.session_labels_of({}, { locale })} {SESSION_LABEL_MAX_ACTIVE}{" "}
+          {m.session_labels_active_labels_archive_a_label_to_add_another({}, { locale })}
         </div>
       ) : null}
 
       {vm.stale ? (
         <div role="alert" className="flex items-center gap-3 text-small-body">
-          Labels changed in another window. Reload before editing.
+          {m.session_labels_labels_changed_in_another_window_reload_before_editing({}, { locale })}
           <Button variant="outline" size="sm" onClick={() => void vm.handleReload()}>
-            Reload
+            {m.session_labels_reload({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -286,6 +303,8 @@ function SessionLabelSettingsBody({
   effectiveReadonly: boolean;
   onOpenSession?: (sessionId: string, owner: { computerId: ComputerId; profile: string }) => void;
 }) {
+  const locale = useLocale();
+
   if (hasSettingsBodyUnavailableState(vm, denied)) {
     return <SessionLabelSettingsUnavailable denied={denied} vm={vm} />;
   }
@@ -294,7 +313,7 @@ function SessionLabelSettingsBody({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ToggleGroup
-          aria-label="Show labels"
+          aria-label={m.session_labels_show_labels({}, { locale })}
           value={[vm.archivedView ? "archived" : "active"]}
           multiple={false}
           onValueChange={values => {
@@ -306,15 +325,19 @@ function SessionLabelSettingsBody({
             }
           }}
         >
-          <ToggleGroupItem value="active">Active</ToggleGroupItem>
-          <ToggleGroupItem value="archived">Archived</ToggleGroupItem>
+          <ToggleGroupItem value="active">
+            {m.session_labels_active({}, { locale })}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="archived">
+            {m.session_labels_archived({}, { locale })}
+          </ToggleGroupItem>
         </ToggleGroup>
         <SearchInput
           id="catalog-search"
-          aria-label="Search labels"
+          aria-label={m.session_labels_search_labels_2({}, { locale })}
           value={vm.query}
           onChange={vm.setQuery}
-          placeholder="Search labels…"
+          placeholder={m.session_labels_search_labels({}, { locale })}
           containerClassName="w-full min-w-0 sm:w-56"
         />
       </div>

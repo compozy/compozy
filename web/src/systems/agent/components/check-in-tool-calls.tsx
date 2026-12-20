@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** What a check-in's tools did: honest summary counts, read evidence, incomplete-read alerts, and per-call outcomes. */
 import { Check, CheckCircle2, ShieldAlert, TriangleAlert, XCircle } from "@compozy/ui/icons";
 import { useQuery } from "@tanstack/react-query";
@@ -23,7 +25,9 @@ import type { AgentInstanceReadStatus, ReadEvidence, UnsatisfiedRead } from "../
 
 /** Durable per-job or per-check read-verification pill (`Verified clean`, `Incomplete read`, `Tool error`, etc.). */
 export function JobReadStatusPill({ status }: { status: string | null | undefined }) {
-  const meta = readStatusMeta(status);
+  const locale = useLocale();
+
+  const meta = readStatusMeta(status, locale);
   if (!meta) return null;
   return (
     <Pill size="xs" tone={meta.tone}>
@@ -42,19 +46,26 @@ export function IncompleteReadAlert({
   readStatus?: AgentInstanceReadStatus | string | null;
   className?: string;
 }) {
+  const locale = useLocale();
+
   if (unsatisfied.length === 0 && readStatus !== "incomplete_read") return null;
   return (
     <Alert className={className} data-testid="incomplete-read-alert" variant="warning">
       <TriangleAlert aria-hidden="true" className="size-4" />
-      <AlertTitle>Could not verify required reads</AlertTitle>
+      <AlertTitle>{m.agent_editors_could_not_verify_required_reads({}, { locale })}</AlertTitle>
       <AlertDescription className="flex flex-col gap-1.5">
-        <p>No absence claim was made because required external reads were incomplete.</p>
+        <p>
+          {m.agent_editors_no_absence_claim_was_made_because_required_external_reads_were_incomplete(
+            {},
+            { locale }
+          )}
+        </p>
         {unsatisfied.length > 0 ? (
           <ul className="flex list-disc flex-col gap-1 ps-4 text-small-body">
             {unsatisfied.map(item => (
               <li key={`${item.read_id}:${item.reason}`}>
                 <span className="font-medium text-fg">{item.read_id}</span>
-                <span> — {unsatisfiedReadReasonLabel(item.reason)} </span>
+                <span> — {unsatisfiedReadReasonLabel(item.reason, locale)} </span>
                 <span className="font-mono text-mono-id text-subtle">({item.reason})</span>
               </li>
             ))}
@@ -73,9 +84,14 @@ export function ReadEvidenceList({
   evidence: readonly ReadEvidence[];
   className?: string;
 }) {
+  const locale = useLocale();
+
   if (evidence.length === 0) return null;
   return (
-    <ul aria-label="Read evidence" className={cn("flex flex-col gap-2", className)}>
+    <ul
+      aria-label={m.agent_editors_read_evidence({}, { locale })}
+      className={cn("flex flex-col gap-2", className)}
+    >
       {evidence.map(item => (
         <li
           className="flex flex-col gap-1 rounded-md border border-line-soft bg-sunken px-3 py-2"
@@ -89,16 +105,19 @@ export function ReadEvidenceList({
               {item.complete ? (
                 <>
                   <CheckCircle2 aria-hidden="true" className="size-3" />
-                  Complete read
+                  {m.agent_editors_complete_read({}, { locale })}
                 </>
               ) : (
-                "Partial read"
+                m.agent_editors_partial_read({}, { locale })
               )}
             </Pill>
           </div>
           {item.summary ? <p className="text-small-body text-fg-2">{item.summary}</p> : null}
           {item.baseline_ref ? (
-            <span className="text-eyebrow text-subtle">Baseline: {item.baseline_ref}</span>
+            <span className="text-eyebrow text-subtle">
+              {m.agent_editors_baseline({}, { locale })}
+              {item.baseline_ref}
+            </span>
           ) : null}
         </li>
       ))}
@@ -108,9 +127,14 @@ export function ReadEvidenceList({
 
 /** Each call: tool and server, read or change, permission decision, execution outcome, and duration. */
 export function CheckInToolCallRows({ calls }: { calls: readonly CheckInToolCall[] }) {
+  const locale = useLocale();
+
   return (
-    <ul aria-label="Tool calls" className="flex flex-col divide-y divide-line-soft">
-      {toolCallRows(calls).map(row => (
+    <ul
+      aria-label={m.agent_editors_tool_calls({}, { locale })}
+      className="flex flex-col divide-y divide-line-soft"
+    >
+      {toolCallRows(calls, locale).map(row => (
         <li className="flex flex-col gap-1 py-1.5" key={row.key}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
@@ -120,7 +144,9 @@ export function CheckInToolCallRows({ calls }: { calls: readonly CheckInToolCall
               ) : null}
             </span>
             <Pill size="xs" tone="neutral">
-              {row.access}
+              {row.access === "Read"
+                ? m.agent_editors_read({}, { locale })
+                : m.agent_editors_change({}, { locale })}
             </Pill>
             <Pill size="xs" tone={row.allowed ? "neutral" : "destructive"}>
               {row.decision}
@@ -130,7 +156,7 @@ export function CheckInToolCallRows({ calls }: { calls: readonly CheckInToolCall
                 {row.failed ? (
                   <>
                     <XCircle aria-hidden="true" className="size-3" />
-                    Failed
+                    {m.agent_editors_failed({}, { locale })}
                   </>
                 ) : (
                   <>
@@ -142,7 +168,7 @@ export function CheckInToolCallRows({ calls }: { calls: readonly CheckInToolCall
             ) : (
               <Pill size="xs" tone="warning">
                 <ShieldAlert aria-hidden="true" className="size-3" />
-                Blocked
+                {m.agent_editors_blocked({}, { locale })}
               </Pill>
             )}
             {row.effect ? (
@@ -156,12 +182,13 @@ export function CheckInToolCallRows({ calls }: { calls: readonly CheckInToolCall
           </div>
           {row.failed && row.errorCode ? (
             <p className="text-eyebrow text-destructive">
-              Error: <span className="font-mono text-mono-id">{row.errorCode}</span>
+              {m.agent_editors_error({}, { locale })}
+              <span className="font-mono text-mono-id">{row.errorCode}</span>
             </p>
           ) : null}
           {row.matchedReadIds.length > 0 ? (
             <p className="text-eyebrow text-subtle">
-              Verified required read:{" "}
+              {m.agent_editors_verified_required_read({}, { locale })}{" "}
               <span className="text-fg-2">{row.matchedReadIds.join(", ")}</span>
             </p>
           ) : null}
@@ -183,7 +210,9 @@ export function CheckInToolCallsDisclosure({
   className?: string;
   children: ReactNode;
 }) {
-  const line = toolCallLine(summary);
+  const locale = useLocale();
+
+  const line = toolCallLine(summary, locale);
   if (!line) return null;
   const hasErrors = toolCallSummaryHasErrors(summary);
   return (
@@ -206,11 +235,18 @@ function OccurrenceRows({
   occurrence: string;
   fallbackEvidence?: readonly ReadEvidence[];
 }) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const { data, isError, isPending } = useQuery(
     agentInstanceOccurrenceCheckInOptions(instance, occurrence, computerId)
   );
-  if (isPending) return <p className="text-small-body text-subtle">Loading tool calls…</p>;
+  if (isPending)
+    return (
+      <p className="text-small-body text-subtle">
+        {m.agent_editors_loading_tool_calls({}, { locale })}
+      </p>
+    );
   const evidence =
     data && data.read_evidence && data.read_evidence.length > 0
       ? data.read_evidence
@@ -219,7 +255,9 @@ function OccurrenceRows({
     return (
       <div className="flex flex-col gap-2">
         {evidence.length > 0 ? <ReadEvidenceList evidence={evidence} /> : null}
-        <p className="text-small-body text-subtle">These tool calls are no longer kept.</p>
+        <p className="text-small-body text-subtle">
+          {m.agent_editors_these_tool_calls_are_no_longer_kept({}, { locale })}
+        </p>
       </div>
     );
   }
@@ -292,7 +330,9 @@ export function ReportToolCalls({
   unsatisfiedReads?: readonly UnsatisfiedRead[];
   defaultOpen?: boolean;
 }) {
-  const line = toolCallLine(summary);
+  const locale = useLocale();
+
+  const line = toolCallLine(summary, locale);
   const unsatisfied = unsatisfiedReads ?? [];
   const evidence = readEvidence ?? [];
   const hasIncomplete = readStatus === "incomplete_read" || unsatisfied.length > 0;

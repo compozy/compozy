@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, RefreshCw } from "@compozy/ui/icons";
 
@@ -22,6 +24,7 @@ import type { MarketplaceSource } from "@/systems/marketplace";
 
 import {
   marketplaceSourceCountLabel,
+  marketplaceSourceNoun,
   marketplaceSourceDegraded,
   marketplaceSourceDegradedSentence,
   marketplaceSourceOrigin,
@@ -82,9 +85,11 @@ function MarketplaceSourceDiagnostics({
   diagnostics: MarketplaceSource["diagnostics"];
   testId: string;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-1 py-1" data-testid={`${testId}-diagnostics`}>
-      <Eyebrow>Diagnostics</Eyebrow>
+      <Eyebrow>{m.settings_forms_diagnostics({}, { locale })}</Eyebrow>
       <ul className="flex min-w-0 flex-col gap-0.5">
         {diagnostics.map(diagnostic => (
           <li
@@ -105,6 +110,8 @@ function MarketplaceSourceSummary({
   pending,
   onToggle,
 }: Pick<MarketplaceSourceRowProps, "source" | "pending" | "onToggle">) {
+  const locale = useLocale();
+
   const testId = marketplaceSourceTestId(source.name);
   const degraded = marketplaceSourceDegraded(source);
   const wasRead = marketplaceSourceWasRead(source);
@@ -129,12 +136,12 @@ function MarketplaceSourceSummary({
         <span className="min-w-0 wrap-anywhere text-body text-fg">{source.name}</span>
         {source.kind === "custom" ? (
           <Pill data-testid={`${testId}-custom`} form="hollow" size="xs">
-            custom
+            {m.settings_forms_custom({}, { locale })}
           </Pill>
         ) : null}
         {degraded ? (
           <Pill data-testid={`${testId}-degraded`} size="xs" tone="warning">
-            couldn&rsquo;t refresh
+            {m.settings_forms_couldnt_refresh({}, { locale })}
           </Pill>
         ) : null}
       </CollapsibleTrigger>
@@ -142,21 +149,24 @@ function MarketplaceSourceSummary({
         {pending ? <Spinner aria-hidden="true" className="size-3 text-subtle" /> : null}
         {!source.enabled ? (
           <span className="text-form-hint text-subtle" data-testid={`${testId}-off`}>
-            off
+            {m.settings_forms_source_off({}, { locale })}
           </span>
         ) : wasRead ? (
           <Pill data-testid={`${testId}-count`} size="xs">
-            {marketplaceSourceCountLabel(source)}
+            {marketplaceSourceCountLabel(source, locale)}
           </Pill>
         ) : null}
         {alwaysOn ? (
           <Pill data-testid={`${testId}-always-on`} size="xs">
-            always on
+            {m.settings_forms_always_on({}, { locale })}
           </Pill>
         ) : null}
         {onToggle ? (
           <Switch
-            aria-label={`List ${source.name} in the Marketplace`}
+            aria-label={m.settings_forms_list_name_in_the_marketplace(
+              { name: source.name },
+              { locale }
+            )}
             checked={source.enabled}
             data-testid={`${testId}-toggle`}
             disabled={pending}
@@ -174,8 +184,10 @@ function MarketplaceSourceDetails({
   onRefresh,
   onRemove,
 }: MarketplaceSourceRowProps) {
+  const locale = useLocale();
+
   const testId = marketplaceSourceTestId(source.name);
-  const origin = marketplaceSourceOrigin(source);
+  const origin = marketplaceSourceOrigin(source, locale);
   const degraded = marketplaceSourceDegraded(source);
   const wasRead = marketplaceSourceWasRead(source);
   const reason = marketplaceSourceReason(source);
@@ -192,22 +204,43 @@ function MarketplaceSourceDetails({
           {origin.value}
         </PropertyRow>
         {source.document_path ? (
-          <PropertyRow data-testid={`${testId}-document`} label="Document" mono>
+          <PropertyRow
+            data-testid={`${testId}-document`}
+            label={m.settings_forms_document({}, { locale })}
+            mono
+          >
             {source.owner
-              ? `${source.document_path} · owner ${source.owner}`
+              ? m.settings_forms_document_path_owner_owner(
+                  { document_path: source.document_path, owner: source.owner },
+                  { locale }
+                )
               : source.document_path}
           </PropertyRow>
         ) : null}
-        <PropertyRow data-testid={`${testId}-last-read`} label="Last read">
-          {source.last_read_at ? <Time iso={source.last_read_at} /> : "never"}
+        <PropertyRow
+          data-testid={`${testId}-last-read`}
+          label={m.settings_forms_last_read({}, { locale })}
+        >
+          {source.last_read_at ? (
+            <Time iso={source.last_read_at} />
+          ) : (
+            m.settings_forms_marketplace_never_read({}, { locale })
+          )}
         </PropertyRow>
         {wasRead ? (
-          <PropertyRow data-testid={`${testId}-plugins`} label="Plugins">
-            {marketplaceSourcePluginsLine(source)}
+          <PropertyRow
+            data-testid={`${testId}-plugins`}
+            label={m.settings_forms_plugins({}, { locale })}
+          >
+            {marketplaceSourcePluginsLine(source, locale)}
           </PropertyRow>
         ) : null}
         {degraded && reason ? (
-          <PropertyRow data-testid={`${testId}-reason`} label="Reason" mono>
+          <PropertyRow
+            data-testid={`${testId}-reason`}
+            label={m.settings_forms_reason({}, { locale })}
+            mono
+          >
             {reason}
           </PropertyRow>
         ) : null}
@@ -230,6 +263,8 @@ function MarketplaceSourceActions({
   onRefresh,
   onRemove,
 }: MarketplaceSourceRowProps) {
+  const locale = useLocale();
+
   const testId = marketplaceSourceTestId(source.name);
   const degraded = marketplaceSourceDegraded(source);
   const wasRead = marketplaceSourceWasRead(source);
@@ -245,7 +280,9 @@ function MarketplaceSourceActions({
           variant="ghost"
         >
           <RefreshCw aria-hidden="true" />
-          {degraded ? "Try again" : "Refresh now"}
+          {degraded
+            ? m.settings_forms_try_again({}, { locale })
+            : m.settings_forms_refresh_now({}, { locale })}
         </Button>
       ) : null}
       {source.enabled && wasRead && source.plugins > 0 ? (
@@ -256,7 +293,7 @@ function MarketplaceSourceActions({
           size="sm"
           variant="ghost"
         >
-          Show in Marketplace
+          {m.settings_forms_show_in_marketplace({}, { locale })}
         </Button>
       ) : null}
       {onRemove ? (
@@ -269,7 +306,7 @@ function MarketplaceSourceActions({
           type="button"
           variant="ghost"
         >
-          Remove
+          {m.settings_forms_remove({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -277,28 +314,35 @@ function MarketplaceSourceActions({
 }
 
 function MarketplaceSourceRecoveryNotice({ source }: Pick<MarketplaceSourceRowProps, "source">) {
+  const locale = useLocale();
+
   const testId = marketplaceSourceTestId(source.name);
-  const origin = marketplaceSourceOrigin(source);
+  const origin = marketplaceSourceOrigin(source, locale);
   const degraded = marketplaceSourceDegraded(source);
   const wasRead = marketplaceSourceWasRead(source);
   return (
     <>
       {degraded ? (
         <p className="text-small-body text-fg" data-testid={`${testId}-sentence`}>
-          <span className="font-medium">{marketplaceSourceDegradedSentence(source, origin)}</span>
+          <span className="font-medium">
+            {marketplaceSourceDegradedSentence(source, origin, locale)}
+          </span>
           {wasRead && source.plugins > 0 ? (
             <>
               {" "}
-              Its {marketplaceSourceCountLabel(source)} still show in the Marketplace from the last
-              read, {source.last_read_at ? <Time iso={source.last_read_at} /> : null}.
+              {m.settings_forms_its({}, { locale })}
+              {marketplaceSourceCountLabel(source, locale)}
+              {m.settings_forms_still_show_in_the_marketplace_from_the_last({}, { locale })}
+              {source.last_read_at ? <Time iso={source.last_read_at} /> : null}.
             </>
           ) : null}
         </p>
       ) : null}
       {!source.enabled && !wasRead ? (
         <p className="text-small-body text-muted-foreground" data-testid={`${testId}-sentence`}>
-          Turn it on to read its plugin list. CompozyOS will not contact this{" "}
-          {origin.kind === "feed" ? "feed" : origin.kind} until then.
+          {m.settings_forms_turn_it_on_to_read_its_plugin_list({}, { locale })}{" "}
+          {marketplaceSourceNoun(origin, locale)}
+          {m.settings_forms_until_then({}, { locale })}
         </p>
       ) : null}
     </>

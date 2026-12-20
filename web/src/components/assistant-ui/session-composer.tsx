@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { ComposerPrimitive } from "@assistant-ui/react";
 import { LexicalComposerInput } from "@assistant-ui/react-lexical";
 import { SessionComposerLinkPlugin } from "./session-composer-link-plugin";
@@ -224,6 +226,8 @@ function SessionComposerQueue() {
 }
 
 function SessionComposerEditor() {
+  const locale = useLocale();
+
   const edit = use(SessionMessageEditContext);
   const state = useSessionComposerStateContext();
   const meta = useSessionComposerMetaContext();
@@ -269,8 +273,10 @@ function SessionComposerEditor() {
                 role="status"
               >
                 <span className="min-w-0 flex-1 wrap-anywhere">
-                  <span className="font-medium text-fg">Editing message</span> · Sending replaces
-                  this message and later replies. Files and tool effects stay.
+                  <span className="font-medium text-fg">
+                    {m.web_chat_editing_message({}, { locale })}
+                  </span>
+                  {m.web_chat_sending_replaces_this_message_and_later_replies_files({}, { locale })}
                 </span>
                 <Button
                   variant="quiet"
@@ -279,7 +285,7 @@ function SessionComposerEditor() {
                   onClick={edit.cancel}
                   type="button"
                 >
-                  Cancel edit
+                  {m.web_chat_cancel_edit({}, { locale })}
                 </Button>
               </div>
             ) : null}
@@ -305,6 +311,8 @@ function SessionComposerEditor() {
 }
 
 function SessionComposerInput() {
+  const locale = useLocale();
+
   const edit = use(SessionMessageEditContext);
   const state = useSessionComposerStateContext();
   const actions = useSessionComposerActionsContext();
@@ -313,13 +321,14 @@ function SessionComposerInput() {
   return (
     <LexicalComposerInput
       autoFocus={meta.autoFocus}
-      aria-label="Session prompt"
+      aria-label={m.web_chat_session_prompt({}, { locale })}
       data-testid="composer-input"
       data-focus-target={SESSION_FOCUS_TARGET.composer}
       inert={!meta.canPrompt}
       placeholder={
         meta.canPrompt
-          ? (meta.placeholder ?? "Send a message — type / for commands, @ to mention")
+          ? (meta.placeholder ??
+            m.web_chat_send_a_message_type_for_commands_to_mention({}, { locale }))
           : meta.inactivePlaceholder
       }
       submitMode="enter"

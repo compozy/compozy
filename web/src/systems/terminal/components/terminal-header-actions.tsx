@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleStop, Ellipsis, FolderGit2, GitBranch, Plus, ScrollText } from "@compozy/ui/icons";
 
 import {
@@ -31,6 +33,8 @@ export function TerminalHeaderActions({
   onWait,
   onStopRecording,
 }: TerminalHeaderActionsProps) {
+  const locale = useLocale();
+
   if (isPipe) {
     return (
       <TerminalPipeHeaderActions leadingRule={leadingRule} onSignal={onSignal} onWait={onWait} />
@@ -46,14 +50,14 @@ export function TerminalHeaderActions({
         type="button"
         variant="ghost"
       >
-        Stop recording
+        {m.terminal_stop_recording({}, { locale })}
       </Button>
     ) : onStop ? (
       <Tooltip>
         <TooltipTrigger
           render={
             <Button
-              aria-label="Stop"
+              aria-label={m.terminal_stop({}, { locale })}
               data-testid="terminal-stop"
               onClick={onStop}
               size="icon-sm"
@@ -64,7 +68,7 @@ export function TerminalHeaderActions({
         >
           <CircleStop aria-hidden="true" className="size-3.5" />
         </TooltipTrigger>
-        <TooltipContent side="bottom">Stop</TooltipContent>
+        <TooltipContent side="bottom">{m.terminal_stop({}, { locale })}</TooltipContent>
       </Tooltip>
     ) : null;
   if (!quietAction) return null;
@@ -91,6 +95,8 @@ export function TerminalWindowVerbs({
   TerminalHeaderProps,
   "onNewTerminal" | "onNewTerminalIn" | "newTerminalWorktrees" | "onViewJournal"
 > & { leadingRule: boolean }) {
+  const locale = useLocale();
+
   if (!onNewTerminal && !onViewJournal) return null;
   return (
     <>
@@ -102,7 +108,7 @@ export function TerminalWindowVerbs({
           <TooltipTrigger
             render={
               <Button
-                aria-label="New terminal"
+                aria-label={m.terminal_new_terminal({}, { locale })}
                 data-testid="terminal-new"
                 onClick={onNewTerminal}
                 size="icon-sm"
@@ -113,7 +119,7 @@ export function TerminalWindowVerbs({
           >
             <Plus aria-hidden="true" className="size-3.5" />
           </TooltipTrigger>
-          <TooltipContent side="bottom">New terminal</TooltipContent>
+          <TooltipContent side="bottom">{m.terminal_new_terminal({}, { locale })}</TooltipContent>
         </Tooltip>
       ) : null}
       {onViewJournal ? (
@@ -121,7 +127,7 @@ export function TerminalWindowVerbs({
           <TooltipTrigger
             render={
               <Button
-                aria-label="Journal"
+                aria-label={m.terminal_journal({}, { locale })}
                 data-testid="terminal-journal-toggle"
                 onClick={onViewJournal}
                 size="icon-sm"
@@ -132,7 +138,7 @@ export function TerminalWindowVerbs({
           >
             <ScrollText aria-hidden="true" className="size-3.5" />
           </TooltipTrigger>
-          <TooltipContent side="bottom">Journal</TooltipContent>
+          <TooltipContent side="bottom">{m.terminal_journal({}, { locale })}</TooltipContent>
         </Tooltip>
       ) : null}
     </>
@@ -150,6 +156,8 @@ function TerminalNewPlaceMenu({
   onNewTerminalIn: (worktreeId: string | null) => void;
   worktrees: NonNullable<TerminalHeaderProps["newTerminalWorktrees"]>;
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <Tooltip>
@@ -158,7 +166,7 @@ function TerminalNewPlaceMenu({
             <DropdownMenuTrigger
               render={
                 <Button
-                  aria-label="New terminal"
+                  aria-label={m.terminal_new_terminal({}, { locale })}
                   data-testid="terminal-new"
                   size="icon-sm"
                   type="button"
@@ -170,12 +178,12 @@ function TerminalNewPlaceMenu({
         >
           <Plus aria-hidden="true" className="size-3.5" />
         </TooltipTrigger>
-        <TooltipContent side="bottom">New terminal</TooltipContent>
+        <TooltipContent side="bottom">{m.terminal_new_terminal({}, { locale })}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="min-w-56">
         <DropdownMenuItem data-testid="terminal-new-root" onClick={() => onNewTerminalIn(null)}>
           <FolderGit2 aria-hidden="true" />
-          <span className="truncate">Project root</span>
+          <span className="truncate">{m.terminal_project_root({}, { locale })}</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {worktrees.map(worktree => (
@@ -199,9 +207,11 @@ function TerminalPipeHeaderActions({
   onSignal,
   onWait,
 }: Pick<TerminalHeaderActionsProps, "leadingRule" | "onSignal" | "onWait">) {
+  const locale = useLocale();
+
   const wait = onWait ? (
     <Button data-testid="terminal-wait" onClick={onWait} size="sm" type="button" variant="ghost">
-      Wait
+      {m.terminal_wait({}, { locale })}
     </Button>
   ) : null;
   const overflow = onSignal ? (
@@ -209,7 +219,7 @@ function TerminalPipeHeaderActions({
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label="More actions"
+            aria-label={m.terminal_more_actions({}, { locale })}
             data-testid="terminal-pipe-overflow"
             size="icon-sm"
             type="button"
@@ -221,7 +231,7 @@ function TerminalPipeHeaderActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem data-testid="terminal-signal" onClick={onSignal}>
-          Signal
+          {m.terminal_signal({}, { locale })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

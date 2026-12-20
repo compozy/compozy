@@ -16,6 +16,7 @@ public_paths=(
   .release-notes
   .goreleaser.release-footer.md.tmpl
   docs/_memory/glossary.md
+  packages/i18n/messages
   packages/site
   web
   skills/compozy
@@ -129,7 +130,10 @@ rule_b_allowed() {
     sdk/client/* | sdk/go/client/* | openapi/compozy.json | internal/tools/builtin/testdata/native-tool-catalog.json) return 0 ;;
     docs/_memory/glossary.md | COPY.md | MIGRATION_GUIDE.md | packages/site/content/docs/migration/index.mdx) return 0 ;;
     skills/compozy/references/agent-definitions.md | packages/site/content/docs/agents/definitions.mdx) return 0 ;;
+    packages/site/content/docs-pt-BR/migration/index.mdx | packages/site/content/docs-pt-BR/agents/definitions.mdx) return 0 ;;
     internal/cli/*_test.go | extensions/*_test.go) return 0 ;;
+    # The pt-BR CLI catalog keys on daemon diagnostics verbatim, including removed-input diagnostics.
+    internal/cli/locale/output-pt-BR.json) return 0 ;;
     web/*/__tests__/* | web/*.test.*) return 0 ;;
     web/proto/review/*) return 0 ;;
     scripts/check-product-language.sh | scripts/product_language_integration_test.go) return 0 ;;

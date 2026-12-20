@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/panels";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 
@@ -13,7 +15,7 @@ import type { PanelAttachmentSource } from "./use-panel-connection";
 import { useSessionRightRegion } from "./use-session-right-region";
 
 /** The menu row reason of a panel whose extension does not run now. */
-export const UNHEALTHY_PANEL_REASON = "The extension is not running. It restarts by itself.";
+export const unhealthyPanelReason = m.panels_unhealthy_reason;
 
 export interface SessionPanelsHostInput {
   workspaceId: string;
@@ -46,6 +48,7 @@ const NO_PANELS: readonly PanelDescriptor[] = [];
  * disabled or no longer matches the session.
  */
 export function useSessionPanelsHost(input: SessionPanelsHostInput): SessionPanelsHost {
+  const locale = useLocale();
   const scope: PanelScope = {
     workspaceId: input.workspaceId,
     sessionId: input.sessionId,
@@ -81,7 +84,7 @@ export function useSessionPanelsHost(input: SessionPanelsHostInput): SessionPane
           icon: panel.icon,
           count: panel.badge?.count ?? 0,
           attention: panel.badge?.tone === PANEL_ATTENTION_TONE && panel.badge.count > 0,
-          unhealthyReason: panel.healthy ? undefined : UNHEALTHY_PANEL_REASON,
+          unhealthyReason: panel.healthy ? undefined : unhealthyPanelReason({}, { locale }),
         }))}
         onToggle={panelId => region.toggle("extension", panelId)}
         openId={openId}

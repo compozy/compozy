@@ -1,10 +1,12 @@
+import * as m from "@compozy/i18n/messages/settings_profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
 
 import {
-  PROFILE_REMOTE_MANAGEMENT_LINE,
-  PROFILE_SEPARATION_LINE,
+  profileRemoteManagementLine,
+  profileSeparationLine,
   ProfileSettingsList,
   useProfilesSettingsPage,
 } from "@/systems/profiles";
@@ -24,6 +26,7 @@ const TEST_PREFIX = "settings-page-profiles";
  * operator asks less often — the archived list — sits one disclosure deeper.
  */
 export function ProfilesSettingsPage() {
+  const locale = useLocale();
   const page = useProfilesSettingsPage();
   useSettingsTopbar();
   const lifecycleActions = {
@@ -54,7 +57,7 @@ export function ProfilesSettingsPage() {
       <div className="flex flex-col gap-4" data-testid={`${TEST_PREFIX}-content`}>
         <div className="flex items-center gap-2">
           <p className="flex-1 text-small-body text-subtle" data-testid={`${TEST_PREFIX}-line`}>
-            {page.manageable ? PROFILE_SEPARATION_LINE : PROFILE_REMOTE_MANAGEMENT_LINE}
+            {page.manageable ? profileSeparationLine(locale) : profileRemoteManagementLine(locale)}
           </p>
           {page.manageable ? (
             <Button
@@ -63,7 +66,7 @@ export function ProfilesSettingsPage() {
               data-testid="profile-create-open"
             >
               <Plus aria-hidden="true" />
-              Create profile
+              {m.settings_profiles_create({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -77,7 +80,10 @@ export function ProfilesSettingsPage() {
         {page.archived.length > 0 ? (
           <SettingsAdvancedFold
             data-testid={`${TEST_PREFIX}-archived`}
-            label={`Archived (${page.archived.length})`}
+            label={m.settings_profiles_archived(
+              { count: page.archived.length.toLocaleString(locale) },
+              { locale }
+            )}
             bare
           >
             <ProfileSettingsList

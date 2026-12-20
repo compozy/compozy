@@ -1,7 +1,9 @@
 /** Reading type for the docs: headings that anchor, numbered steps, links, and framed code. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/docs_ui";
 import { CopyIconButton, cn } from "@compozy/ui";
 import { Hash } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import {
   isValidElement,
   type ComponentProps,
@@ -15,7 +17,11 @@ import { LINE, textOf } from "@/components/docs/docs-classes";
 const SHELL = new Set(["bash", "sh", "shell", "shellscript", "zsh", "console"]);
 const PLAIN = new Set(["text", "txt", "plaintext", "plain"]);
 
-export function DocsH2({ children, id }: ComponentProps<"h2">) {
+export function DocsH2({
+  children,
+  id,
+  locale = "en",
+}: ComponentProps<"h2"> & { locale?: Locale }) {
   const text = textOf(children);
   const step = typeof children === "string" ? /^(\d+)\.\s+(.*)$/.exec(children) : null;
   return (
@@ -32,7 +38,7 @@ export function DocsH2({ children, id }: ComponentProps<"h2">) {
       {id ? (
         <a
           href={`#${id}`}
-          aria-label={`Link to ${text}`}
+          aria-label={m.docs_ui_heading({ text }, { locale })}
           className="mt-1.5 text-subtle opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
         >
           <Hash className="size-4" aria-hidden />

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/extensions";
+import { useLocale } from "@compozy/i18n/react";
 import { Boxes } from "@compozy/ui/icons";
 
 import {
@@ -29,6 +31,7 @@ interface ExtensionKitInventoryPanelProps {
 }
 
 function KitInventoryItemRow({ item }: { item: ExtensionKitItem }) {
+  const locale = useLocale();
   return (
     <ListingRow data-testid="extension-kit-inventory-item" interactive={false}>
       <ListingRow.Icon>
@@ -45,7 +48,7 @@ function KitInventoryItemRow({ item }: { item: ExtensionKitItem }) {
       <ListingRow.Trail>
         <Pill form="plain" size="sm" tone={item.live ? "success" : "neutral"}>
           <Pill.Dot />
-          {item.live ? "live" : "shipped"}
+          {item.live ? m.extensions_live({}, { locale }) : m.extensions_shipped({}, { locale })}
         </Pill>
       </ListingRow.Trail>
     </ListingRow>
@@ -64,8 +67,10 @@ function KitInventoryGroup({ group }: { group: ExtensionKitInventoryGroup }) {
 
 /** One group of placeholder rows: the group head's kind and count, then the real row layout. */
 function KitInventorySkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading kit inventory">
+    <SkeletonRegion label={m.extensions_loading_kit_inventory({}, { locale })}>
       <ListGroup count={<SkeletonText className="w-2" />} label={<SkeletonText className="w-16" />}>
         <ListingRowSkeleton count={3} trail="pill" />
       </ListGroup>
@@ -82,6 +87,8 @@ function KitInventoryContent({
 }: Omit<ExtensionKitInventoryPanelProps, "bare" | "showEmptyState"> & {
   showEmptyState: boolean;
 }) {
+  const locale = useLocale();
+
   if (isLoading) {
     return <KitInventorySkeleton />;
   }
@@ -89,11 +96,11 @@ function KitInventoryContent({
     return (
       <div className="space-y-2 px-4 py-3">
         <p className="text-small-body font-medium text-destructive">
-          Kit inventory could not be loaded
+          {m.extensions_kit_inventory_could_not_be_loaded({}, { locale })}
         </p>
         <p className="text-eyebrow wrap-anywhere text-muted-foreground">{error.message}</p>
         <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-          Retry
+          {m.extensions_retry({}, { locale })}
         </Button>
       </div>
     );
@@ -101,7 +108,7 @@ function KitInventoryContent({
   if (!items || items.length === 0) {
     return showEmptyState ? (
       <p className="px-4 py-3 text-small-body text-muted-foreground">
-        This extension ships no static kit resources.
+        {m.extensions_this_extension_ships_no_static_kit_resources({}, { locale })}
       </p>
     ) : null;
   }
@@ -121,6 +128,8 @@ function ExtensionKitInventoryPanel({
   bare = false,
   showEmptyState = true,
 }: ExtensionKitInventoryPanelProps) {
+  const locale = useLocale();
+
   const total = items?.length ?? 0;
   const body = (
     <div
@@ -138,7 +147,10 @@ function ExtensionKitInventoryPanel({
   );
   if (bare) return body;
   return (
-    <Section count={isLoading || error ? undefined : total} label="Kit inventory">
+    <Section
+      count={isLoading || error ? undefined : total}
+      label={m.extensions_kit_inventory({}, { locale })}
+    >
       {body}
     </Section>
   );

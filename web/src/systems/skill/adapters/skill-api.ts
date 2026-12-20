@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/skill";
 import {
   apiClient,
   apiRequestFailed,
@@ -62,7 +64,7 @@ function exposeFailure(verb: string, name: string, status: number, error: unknow
   const message =
     typeof body?.error.message === "string" && body.error.message.trim() !== ""
       ? body.error.message
-      : `Failed to ${verb} skill "${name}": ${status}`;
+      : `${verb === "expose" ? m.skill_failed_to_expose_skill_name({ name }, { locale: getLocale() }) : m.skill_failed_to_unexpose_skill_name({ name }, { locale: getLocale() })}: ${status}`;
   const results = Array.isArray(body?.results) ? body.results : [];
   throw new SkillExposeError(message, status, code, results, body?.rolled_back === true);
 }
@@ -81,7 +83,11 @@ export async function exposeSkill(
   if (apiRequestFailed(response, error)) {
     exposeFailure("expose", name, response.status, error);
   }
-  return requireResponseData(data, response, `Failed to expose skill "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_expose_skill_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function unexposeSkill(
@@ -98,7 +104,11 @@ export async function unexposeSkill(
   if (apiRequestFailed(response, error)) {
     exposeFailure("unexpose", name, response.status, error);
   }
-  return requireResponseData(data, response, `Failed to unexpose skill "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_unexpose_skill_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function listSkills(
@@ -112,11 +122,19 @@ export async function listSkills(
   });
   if (apiRequestFailed(response, error)) {
     throw new SkillApiError(
-      defaultApiErrorMessage("Failed to fetch skills", response, error),
+      defaultApiErrorMessage(
+        m.skill_failed_to_fetch_skills({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch skills").skills;
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_fetch_skills({}, { locale: getLocale() })
+  ).skills;
 }
 
 export async function getSkill(
@@ -135,14 +153,22 @@ export async function getSkill(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new SkillApiError(`Skill not found: ${name}`, 404);
+      throw new SkillApiError(m.skill_skill_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new SkillApiError(
-      defaultApiErrorMessage(`Failed to fetch skill "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.skill_failed_to_fetch_skill_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch skill "${name}"`).skill;
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_fetch_skill_name({ name }, { locale: getLocale() })
+  ).skill;
 }
 
 export async function getSkillContent(
@@ -160,14 +186,22 @@ export async function getSkillContent(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new SkillApiError(`Skill not found: ${name}`, 404);
+      throw new SkillApiError(m.skill_skill_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new SkillApiError(
-      defaultApiErrorMessage(`Failed to fetch skill content "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.skill_failed_to_fetch_skill_content_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch skill content "${name}"`).content;
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_fetch_skill_content_name({ name }, { locale: getLocale() })
+  ).content;
 }
 
 export async function getSkillShadows(
@@ -185,14 +219,22 @@ export async function getSkillShadows(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new SkillApiError("Skill not found: " + name, 404);
+      throw new SkillApiError(m.skill_skill_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new SkillApiError(
-      defaultApiErrorMessage('Failed to fetch skill resolution "' + name + '"', response, error),
+      defaultApiErrorMessage(
+        m.skill_failed_to_fetch_skill_resolution_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, 'Failed to fetch skill resolution "' + name + '"');
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_fetch_skill_resolution_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function enableSkill(
@@ -210,14 +252,22 @@ export async function enableSkill(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new SkillApiError(`Skill not found: ${name}`, 404);
+      throw new SkillApiError(m.skill_skill_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new SkillApiError(
-      defaultApiErrorMessage(`Failed to enable skill "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.skill_failed_to_enable_skill_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to enable skill "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_enable_skill_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function disableSkill(
@@ -235,12 +285,20 @@ export async function disableSkill(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new SkillApiError(`Skill not found: ${name}`, 404);
+      throw new SkillApiError(m.skill_skill_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new SkillApiError(
-      defaultApiErrorMessage(`Failed to disable skill "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.skill_failed_to_disable_skill_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to disable skill "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.skill_failed_to_disable_skill_name({ name }, { locale: getLocale() })
+  );
 }

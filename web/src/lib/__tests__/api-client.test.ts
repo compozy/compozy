@@ -1,14 +1,22 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   apiBaseUrl,
   apiClient,
   apiErrorMessage,
+  apiErrorDiagnosticMessage,
   apiRequestFailed,
   daemonFetch,
   defaultApiErrorMessage,
   requireResponseData,
 } from "@/lib/api-client";
+
+const catalogLoaded = vi.hoisted(() => vi.fn());
+vi.mock("@compozy/i18n/messages/daemon_errors", async importOriginal => {
+  catalogLoaded();
+  return importOriginal<typeof import("@compozy/i18n/messages/daemon_errors")>();
+});
 
 const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-00$/;
 
@@ -171,6 +179,121 @@ describe("api client trace propagation", () => {
 });
 
 describe("api client helpers", () => {
+  it("loads the catalog only on a non-English failure and preserves provider and daemon detail", async () => {
+    const previous = getLocalePreference();
+    const payload = {
+      code: "session_not_found",
+      error: "Unknown session 27",
+      diagnostic: { code: "config_invalid", title: "Configuration", message: "Wrong key" },
+    };
+    const failure = () => Response.json(payload, { status: 404 });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(failure())
+        .mockResolvedValueOnce(Response.json({}))
+        .mockImplementation(async () => failure())
+    );
+    try {
+      setLocalePreference("en");
+      await daemonFetch("/api/status");
+      setLocalePreference("pt-BR");
+      await daemonFetch("/api/status");
+      expect(catalogLoaded).not.toHaveBeenCalled();
+
+      const [typed, raw] = await Promise.all([
+        apiClient.GET("/api/status"),
+        daemonFetch("/api/status"),
+      ]);
+      expect(catalogLoaded).toHaveBeenCalledTimes(1);
+      expect(apiErrorMessage(typed.error)).toBe("Sessão não encontrada. Unknown session 27");
+      expect(await raw.json()).toEqual(payload);
+      expect(apiErrorMessage(payload)).toBe("Sessão não encontrada. Unknown session 27");
+      expect(apiErrorDiagnosticMessage(payload)).toBe(
+        "A configuração é inválida. Configuration: Wrong key"
+      );
+      expect(
+        apiErrorMessage({ code: "config_invalid", error: "The configuration is invalid." })
+      ).toBe("A configuração é inválida.");
+      expect(apiErrorMessage({ code: "config_invalid" })).toBe("A configuração é inválida.");
+      expect(apiErrorMessage({ ...payload, code: "new_error" })).toBe("Unknown session 27");
+      expect(apiErrorMessage({ ...payload, provider_error: "upstream" })).toBe(
+        "Unknown session 27"
+      );
+      expect(apiErrorDiagnosticMessage({ ...payload, provider_error: "upstream" })).toBe(
+        "Configuration: Wrong key"
+      );
+      const upstream = {
+        ...payload,
+        provider_error: { message: "Provider detail", code: "limit" },
+      };
+      expect(apiErrorMessage(upstream)).toBe("Unknown session 27");
+      expect(apiErrorDiagnosticMessage(upstream)).toBe("Configuration: Wrong key");
+      expect(upstream.provider_error.message).toBe("Provider detail");
+      setLocalePreference("en");
+      expect(apiErrorMessage(payload)).toBe("Unknown session 27");
+      expect(apiErrorDiagnosticMessage(payload)).toBe("Configuration: Wrong key");
+    } finally {
+      vi.unstubAllGlobals();
+      setLocalePreference(previous);
+    }
+  });
+
+  it("translates known refusals and keeps identifiers and external details intact", async () => {
+    const previous = getLocalePreference();
+    const refusal = { code: "agent_has_instances", error: "agent_has_instances" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(refusal, { status: 409 })));
+    try {
+      setLocalePreference("pt-BR");
+      const response = await daemonFetch("/api/agents/reviewer");
+      const payload: unknown = await response.json();
+      expect(apiErrorMessage(payload)).toBe("Este agente ainda tem instâncias.");
+      expect(
+        apiErrorMessage({ code: "computers_unavailable", error: "Computers are unavailable." })
+      ).toBe("Os computadores estão indisponíveis.");
+      expect(
+        apiErrorMessage({ code: "invalid_request", error: "Use a file limit from 1 to 500." })
+      ).toBe("Use um limite de 1 a 500 arquivos.");
+      expect(
+        apiErrorMessage({
+          code: "invalid_loop_execution_query",
+          error: "execution: validation failed: invalid execution cursor",
+        })
+      ).toBe("O cursor da execução é inválido.");
+      expect(
+        apiErrorMessage({
+          code: "source_unreachable",
+          error: "source_unreachable: github.com: ECONNRESET",
+        })
+      ).toBe("Não foi possível acessar a fonte. github.com: ECONNRESET");
+      expect(
+        apiErrorMessage({
+          error: { code: "extension_unavailable", message: "session panel service is unavailable" },
+        })
+      ).toBe("O serviço de painéis da sessão está indisponível.");
+      const nested = { code: "invalid_input", message: "limit must be a positive integer" };
+      expect(apiErrorMessage({ error: nested })).toBe(
+        "O valor de limit deve ser um número inteiro positivo."
+      );
+      expect(apiErrorMessage({ error: { ...nested, provider_error: "upstream" } })).toBeUndefined();
+      expect(
+        apiErrorMessage({
+          error: { code: "profile_invalid", message: "target_profile is required" },
+        })
+      ).toBe("Informe o perfil de destino em target_profile.");
+      expect(
+        apiErrorMessage({ error: { code: "extension_custom", message: "not our text" } })
+      ).toBeUndefined();
+      setLocalePreference("en");
+      expect(payload).toEqual(refusal);
+      expect(apiErrorMessage(payload)).toBe(refusal.error);
+    } finally {
+      vi.unstubAllGlobals();
+      setLocalePreference(previous);
+    }
+  });
+
   it("normalizes api error messages from strings and payload objects", () => {
     expect(apiErrorMessage("  daemon offline  ")).toBe("daemon offline");
     expect(apiErrorMessage({ error: "  typed payload  " })).toBe("typed payload");

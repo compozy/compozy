@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useCurrentWindowLiveDataEnabled } from "../../hooks/use-window-live-data-enabled";
@@ -57,6 +60,8 @@ export function useLoopRunDiffPage(
   runId: string,
   search: LoopRunDiffRouteSearch
 ): LoopRunDiffPageModel {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const bindingSearch = useWindowBindingSearch();
   const liveDataEnabled = useCurrentWindowLiveDataEnabled();
@@ -70,7 +75,7 @@ export function useLoopRunDiffPage(
     { limit: SIBLING_RUN_LIMIT, loop: loopName },
     liveDataEnabled && loopName !== ""
   );
-  const runOptions = siblingRunOptions(siblingsQuery.data?.runs, runId);
+  const runOptions = siblingRunOptions(siblingsQuery.data?.runs, runId, locale);
 
   const baseGeneration = resolveBaseGeneration(search, generations, run);
   const query = loopRunDiffQuery(search);
@@ -187,12 +192,16 @@ function comparisonView(
 
 function siblingRunOptions(
   runs: readonly LoopRun[] | undefined,
-  runId: string
+  runId: string,
+  locale: Locale = getLocale()
 ): LoopRunDiffRunOption[] {
   const options: LoopRunDiffRunOption[] = [];
   for (const entry of runs ?? []) {
     if (entry.id === runId) continue;
-    options.push({ id: entry.id, label: `${entry.id} · generation ${entry.generation}` });
+    options.push({
+      id: entry.id,
+      label: m.shell_apps_generation({ id: entry.id, generation: entry.generation }, { locale }),
+    });
   }
   return options;
 }

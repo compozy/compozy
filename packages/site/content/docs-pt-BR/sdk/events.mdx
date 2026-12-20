@@ -1,0 +1,86 @@
+---
+title: Eventos
+description: Acompanhe as operações de eventos enviados pelo servidor e veja como cada cliente trata a reconexão.
+---
+
+<SdkLangBar />
+
+## Assinar um stream
+
+O cliente TypeScript usa `Last-Event-ID` para reconectar streams interrompidos ou com respostas 5xx.
+O intervalo começa em 500 ms e dobra até chegar a 8 segundos.
+O cliente também se reconecta após o encerramento normal pelo servidor. Para encerrar a assinatura, cancele o sinal.
+Após 20 falhas consecutivas de reconexão, o cliente para. Cada frame recebido zera a contagem.
+Uma resposta 4xx interrompe as tentativas imediatamente. Streams em Go não se reconectam e retornam `io.EOF` quando o servidor os encerra.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+compozy.events<Id extends SseOperationId>(
+  operationId: Id,
+  options: SseOptions<Id>
+): AsyncIterable<StreamEvent<SseFrame<Id>>>
+```
+
+<SdkFields title="Opções">
+  <SdkField name="path" type="object">
+    Parâmetros de caminho da operação.
+  </SdkField>
+  <SdkField name="query" type="object">
+    Parâmetros de consulta da operação.
+  </SdkField>
+  <SdkField name="signal" type="AbortSignal">
+    Cancele o sinal para encerrar a assinatura.
+  </SdkField>
+</SdkFields>
+
+O argumento `options` é obrigatório. Passe `{}` para uma operação sem parâmetros.
+Cada frame contém `data`. Quando o servidor os envia, também inclui `event` e `id`.
+
+```ts title="Exemplo"
+const controller = new AbortController();
+for await (const frame of compozy.events("streamSession", {
+  path: { workspace_id: workspace.id, session_id: session.id },
+  signal: controller.signal,
+})) {
+  console.log(frame.event, frame.id, frame.data);
+}
+```
+
+</SdkSymbol>
+
+<SdkSymbol lang="go">
+
+```go title="Assinatura"
+func (s *Stream[T]) Next() (Frame[T], error)
+func (s *Stream[T]) Close() error
+```
+
+Cada método SSE gerado, como `StreamSession`, retorna um `*Stream[T]` com o tipo do frame.
+O método `Next()` retorna `io.EOF` quando o servidor encerra o stream. Em caso de dados malformados ou falha de conexão, retorna `*StreamError`.
+Chame `Close()` se encerrar a leitura antes do fim. Esse método pode executar enquanto `Next()` aguarda.
+
+<SdkFields title="Campos">
+  <SdkField name="Event" type="string" />
+  <SdkField name="ID" type="string" />
+  <SdkField name="Data" type="T">
+    JSON decodificado do frame.
+  </SdkField>
+</SdkFields>
+
+```go title="Exemplo"
+c, err := client.New(ctx)
+if err != nil { return err }
+
+stream, err := c.StreamSession(ctx, client.StreamSessionParams{WorkspaceID: "workspace_id", SessionID: "session_id"})
+if err != nil { return err }
+defer stream.Close()
+for {
+  frame, err := stream.Next()
+  if errors.Is(err, io.EOF) { break }
+  if err != nil { return err }
+  fmt.Println(frame.Data)
+}
+```
+
+</SdkSymbol>

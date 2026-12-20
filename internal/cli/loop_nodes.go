@@ -2,11 +2,10 @@ package cli
 
 import (
 	"cmp"
-	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -78,10 +77,10 @@ func (o *loopNodesOptions) runInventory(cmd *cobra.Command, deps commandDeps) er
 		return withCommandExitCode(2, err)
 	}
 	if o.all || o.generation != 0 {
-		return withCommandExitCode(2, errors.New("cli: --all and --generation require --run"))
+		return withCommandExitCode(2, cliErrorf("cli: --all and --generation require --run"))
 	}
 	if strings.TrimSpace(o.state) == "" {
-		return withCommandExitCode(2, errors.New("cli: --state requires --run or an inventory state"))
+		return withCommandExitCode(2, cliErrorf("cli: --state requires --run or an inventory state"))
 	}
 	if err := validateLoopPageLimit(
 		o.limit,
@@ -139,8 +138,7 @@ func validateRunRosterFlags(
 ) error {
 	state = strings.TrimSpace(state)
 	if state != "" && !stringAllowed(state, looppkg.NodeStateFilterValues()) {
-		return withCommandExitCode(2, fmt.Errorf(
-			"invalid --state %q; allowed: %s",
+		return withCommandExitCode(2, cliErrorf("invalid --state %q; allowed: %s",
 			state,
 			strings.Join(looppkg.NodeStateFilterValues(), "|"),
 		))
@@ -149,10 +147,10 @@ func validateRunRosterFlags(
 		return err
 	}
 	if generation < 0 {
-		return withCommandExitCode(2, errors.New("--generation must be nonnegative"))
+		return withCommandExitCode(2, cliErrorf("--generation must be nonnegative"))
 	}
 	if all && strings.TrimSpace(cursor) != "" {
-		return withCommandExitCode(2, errors.New("--cursor cannot be combined with --all"))
+		return withCommandExitCode(2, cliErrorf("--cursor cannot be combined with --all"))
 	}
 	return nil
 }
@@ -160,7 +158,7 @@ func validateRunRosterFlags(
 func validateInventoryNodeState(state string) error {
 	state = strings.TrimSpace(state)
 	if state == string(looppkg.NodeStateRunning) {
-		return errors.New("--state running requires --run (workspace inventory tracks exception states only)")
+		return cliErrorf("--state running requires --run (workspace inventory tracks exception states only)")
 	}
 	allowed := []string{
 		string(looppkg.NodeStateWaiting),
@@ -169,7 +167,7 @@ func validateInventoryNodeState(state string) error {
 		string(looppkg.NodeStateRetrying),
 	}
 	if state != "" && !stringAllowed(state, allowed) {
-		return fmt.Errorf("invalid --state %q; allowed: %s", state, strings.Join(allowed, "|"))
+		return cliErrorf("invalid --state %q; allowed: %s", state, strings.Join(allowed, "|"))
 	}
 	return nil
 }
@@ -259,7 +257,7 @@ func loopRunNodesOutputBundle(response contract.LoopRunNodesResponse) outputBund
 func loopRunNodeHumanRow(item looppkg.RosterNode) []string {
 	attempt := "—"
 	if item.Attempt > 0 {
-		attempt = strconv.Itoa(item.Attempt)
+		attempt = OutputHuman.count(item.Attempt)
 	}
 	duration := "—"
 	if item.StartedAt != nil && item.EndedAt != nil {
@@ -267,9 +265,9 @@ func loopRunNodeHumanRow(item looppkg.RosterNode) []string {
 	}
 	sessionID := cmp.Or(item.SessionID, "—")
 	return []string{
-		"g" + strconv.Itoa(item.Generation),
+		"g" + OutputHuman.count(item.Generation),
 		string(item.NodeID),
-		string(item.State),
+		OutputHuman.domainLabel(loopNodeStateDomain, string(item.State)),
 		attempt,
 		duration,
 		sessionID,
@@ -304,25 +302,33 @@ func loopNodesOutputBundle(response contract.LoopNodeInventoryResponse) outputBu
 			loopItemIndexKey,
 			"state_at",
 		},
-		loopNodeInventoryRow,
-		loopNodeInventoryRow,
+		OutputHuman.loopNodeInventoryRow,
+		OutputToon.loopNodeInventoryRow,
 	)
 }
 
-func loopNodeInventoryRow(item contract.LoopNodeInventoryItem) []string {
+const loopNodeStateDomain = "loop_node."
+
+func (format OutputFormat) loopNodeInventoryRow(item contract.LoopNodeInventoryItem) []string {
+	at := item.StateAt.UTC()
+	timestamp := at.Format(time.RFC3339)
+	if format == OutputHuman {
+		timestamp = humanTimestamp(at)
+	}
 	return []string{
-		string(item.State),
+		format.domainLabel(loopNodeStateDomain, string(item.State)),
 		item.LoopRunID,
 		item.LoopName,
-		strconv.Itoa(item.Generation),
+		format.count(item.Generation),
 		item.NodeID,
-		strconv.Itoa(item.ItemIndex),
-		item.StateAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		format.count(item.ItemIndex),
+		timestamp,
 	}
 }
 
 func loopMutationOutputBundle(response contract.LoopMutationResponse, verb string) outputBundle {
-	bundle := loopOutputBundle(response, "Loop "+strings.TrimSpace(response.RunID)+" "+strings.TrimSpace(verb))
+	action := OutputHuman.domainLabel("loop_action.", strings.TrimSpace(verb))
+	bundle := loopOutputBundle(response, "Loop "+strings.TrimSpace(response.RunID)+" "+action)
 	bundle.jsonl = func(cmd *cobra.Command) error {
 		return writeJSONLine(cmd, response)
 	}

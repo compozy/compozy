@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type ComponentProps } from "react";
 import { InputGroupButton, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 import type { SessionContextRingState, SessionContextView } from "../lib/session-context";
@@ -77,6 +79,8 @@ function SessionContextTooltipLine({
   className,
   ...props
 }: ComponentProps<"p"> & { row: SessionContextTooltipRow }) {
+  const locale = useLocale();
+
   switch (row.kind) {
     case "numbers":
       return (
@@ -103,7 +107,9 @@ function SessionContextTooltipLine({
     case "stale":
       return (
         <p className={cn("flex items-center", className)} {...props}>
-          <span className="text-micro text-subtle">Updated a while ago</span>
+          <span className="text-micro text-subtle">
+            {m.session_inspector_updated_a_while_ago({}, { locale })}
+          </span>
         </p>
       );
     default:
@@ -129,9 +135,11 @@ export function SessionContextControl({
   /** The Context rail is open: the trigger reads pressed and keeps its plate. */
   open?: boolean;
 }) {
+  const locale = useLocale();
+
   const tooltipId = useId();
   const [tipOpen, setTipOpen] = useState(false);
-  const view = describeSessionContextControl(context);
+  const view = describeSessionContextControl(context, locale);
   return (
     <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
       <TooltipTrigger
@@ -139,7 +147,7 @@ export function SessionContextControl({
           <InputGroupButton
             type="button"
             size="tool-icon"
-            aria-label={`${view.label}${context.stale ? ", may be out of date" : ""}`}
+            aria-label={`${view.label}${context.stale ? m.session_inspector_may_be_out_of_date({}, { locale }) : ""}`}
             aria-describedby={tipOpen ? tooltipId : undefined}
             aria-busy={context.loading}
             aria-pressed={open}

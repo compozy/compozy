@@ -1,8 +1,9 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import ChangelogPage from "@/app/changelog/page";
-import ChangelogReleaseError from "@/app/changelog/[version]/error";
-import ChangelogReleaseNotFound from "@/app/changelog/[version]/not-found";
-import ChangelogReleasePage, { generateMetadata } from "@/app/changelog/[version]/page";
+import ChangelogPage from "@/app/[locale]/changelog/page";
+import ChangelogReleaseError from "@/app/[locale]/changelog/[version]/error";
+import ChangelogReleaseNotFound from "@/app/[locale]/changelog/[version]/not-found";
+import ChangelogReleasePage, { generateMetadata } from "@/app/[locale]/changelog/[version]/page";
 import type { ChangelogRelease } from "@/lib/changelog/types";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -288,6 +289,30 @@ describe("changelog fallbacks", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the Portuguese release error and recovery actions in the route language", () => {
+    const retry = vi.fn();
+    render(
+      <LocaleProvider locale="pt-BR">
+        <ChangelogReleaseError retry={retry} />
+      </LocaleProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Não foi possível carregar as notas de versão",
+      })
+    ).toBeDefined();
+    expect(screen.getByRole("link", { name: "Versões no GitHub" }).getAttribute("href")).toBe(
+      "https://github.com/compozy/compozy/releases"
+    );
+    expect(screen.getByRole("link", { name: "Todas as versões" }).getAttribute("href")).toBe(
+      "/pt-BR/changelog"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   it("explains a missing version without a second main landmark", () => {
     const { container } = render(<ChangelogReleaseNotFound />);
 
@@ -305,6 +330,17 @@ describe("changelog fallbacks", () => {
 });
 
 describe("changelog index", () => {
+  it("keeps the GitHub destination when release data is unavailable in Portuguese", async () => {
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "unavailable",
+      error: { kind: "network", message: "GitHub could not be reached" },
+    });
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "pt-BR" }) }));
+    expect(screen.getByText("Não foi possível carregar as notas de versão")).toBeDefined();
+    expect(screen.getByRole("link", { name: "GitHub Releases" }).getAttribute("href")).toBe(
+      "https://github.com/compozy/compozy/releases"
+    );
+  });
   it("summarises each beta run with the stable release it led to", async () => {
     const stable = (version: string, publishedAt: string) =>
       release(version, { prerelease: false, channel: "stable", publishedAt });
@@ -319,7 +355,7 @@ describe("changelog index", () => {
       ],
     });
 
-    render(await ChangelogPage());
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
 
     const runs = screen.getAllByRole("region", { name: "Beta releases" });
     expect(runs.map(run => run.querySelector("p.font-medium")?.textContent)).toEqual([
@@ -344,7 +380,7 @@ describe("changelog index", () => {
     });
     const replaceState = vi.spyOn(window.history, "replaceState");
     const written = () => new URL(String(replaceState.mock.lastCall?.[2])).search;
-    render(await ChangelogPage());
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
 
     fireEvent.click(screen.getByRole("button", { name: "Include betas" }));
     expect(written()).toBe("?betas=1");
@@ -364,7 +400,7 @@ describe("changelog index", () => {
       error: { kind: "network", message: "GitHub could not be reached" },
     });
 
-    render(await ChangelogPage());
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
 
     expect(screen.getByText("The release notes couldn't be loaded")).toBeDefined();
     expect(screen.getByRole("link", { name: "GitHub Releases" }).getAttribute("href")).toBe(

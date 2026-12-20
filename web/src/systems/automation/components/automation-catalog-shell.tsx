@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Zap } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -58,6 +60,8 @@ export function AutomationCatalogShell({
   unfilteredEmptyPanel,
   children,
 }: AutomationCatalogShellProps) {
+  const locale = useLocale();
+
   const isEmpty = itemCount === 0;
 
   if (isLoading && isEmpty) {
@@ -79,13 +83,13 @@ export function AutomationCatalogShell({
               type="button"
               variant="secondary"
             >
-              Try again
+              {m.automation_try_again({}, { locale })}
             </Button>
           }
           className="max-w-sm"
           description={loadError.message}
           icon={AlertCircle}
-          title="Unable to load automations"
+          title={m.automation_unable_to_load_automations({}, { locale })}
         />
       </div>
     );
@@ -106,13 +110,13 @@ export function AutomationCatalogShell({
               type="button"
               variant="ghost"
             >
-              Clear filters
+              {m.automation_clear_filters({}, { locale })}
             </Button>
           }
           className="max-w-sm"
-          description="Try clearing search or filters."
+          description={m.automation_try_clearing_search_or_filters({}, { locale })}
           icon={Zap}
-          title="No automations match"
+          title={m.automation_no_automations_match({}, { locale })}
         />
       </div>
     );
@@ -125,8 +129,8 @@ export function AutomationCatalogShell({
         data-testid="automations-list-empty"
         icon={Zap}
         panel={unfilteredEmptyPanel}
-        support="An automation runs an agent or a Loop on a schedule, or when something happens."
-        title={emptyForScope("automations", profileScope.scopeLabel)}
+        support={m.automation_an_automation_runs_an_agent_or_a_loop({}, { locale })}
+        title={emptyForScope("automations", profileScope.scopeLabel, locale)}
       />
     );
   }
@@ -148,6 +152,8 @@ export function AutomationCatalogShell({
 }
 
 function AutomationCatalogLoadMore({ pagination }: { pagination: AutomationCatalogPagination }) {
+  const locale = useLocale();
+
   const { hasNextPage, isFetchingNextPage, isPaused, onLoadMore } = pagination;
   if (!hasNextPage || !onLoadMore) return null;
   return (
@@ -162,10 +168,10 @@ function AutomationCatalogLoadMore({ pagination }: { pagination: AutomationCatal
         variant="ghost"
       >
         {isPaused
-          ? "Waiting for connection…"
+          ? m.automation_waiting_for_connection({}, { locale })
           : isFetchingNextPage
-            ? "Loading more automations…"
-            : "Load more automations"}
+            ? m.automation_loading_more_automations({}, { locale })
+            : m.automation_load_more_automations({}, { locale })}
       </Button>
     </div>
   );

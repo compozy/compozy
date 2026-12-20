@@ -58,6 +58,7 @@ const (
 // not retain in the generated files.
 type Options struct {
 	OutputProfiles map[string]OutputProfile
+	Portuguese     bool
 }
 
 var (
@@ -107,6 +108,9 @@ func Process(ctx context.Context, srcDir, dstDir string, opts Options) error {
 		body = remapLinks(body, targets)
 		body = enrichDocument(body, in, inputs, targets, outputProfileFor(in, opts))
 
+		if opts.Portuguese {
+			body = portugueseDocument(body)
+		}
 		outRel := in.outputPath(hasChildren)
 		dst := filepath.Join(dstDir, filepath.FromSlash(outRel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -117,7 +121,7 @@ func Process(ctx context.Context, srcDir, dstDir string, opts Options) error {
 		}
 	}
 
-	return writeSubdirMetas(ctx, dstDir)
+	return writeSubdirMetas(ctx, dstDir, opts)
 }
 
 func outputProfileFor(in input, opts Options) OutputProfile {

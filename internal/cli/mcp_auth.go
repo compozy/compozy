@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -62,10 +60,10 @@ func newMCPAuthorizationCommand(deps commandDeps, use string, short string) *cob
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if opts.timeout <= 0 {
-				return errors.New("cli: MCP authorization timeout must be positive")
+				return cliErrorf("cli: MCP authorization timeout must be positive")
 			}
 			if len(opts.approvedScopes) > 0 && !opts.approveScopeEscalation {
-				return errors.New("cli: --approved-scope requires --approve-scope-escalation")
+				return cliErrorf("cli: --approved-scope requires --approve-scope-escalation")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -256,10 +254,10 @@ func (o mcpAuthCommandOptions) target(name string) (SettingsMCPAuthTarget, error
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return SettingsMCPAuthTarget{}, errors.New("cli: MCP server name is required")
+		return SettingsMCPAuthTarget{}, cliErrorf("cli: MCP server name is required")
 	}
 	if strings.Contains(name, "/") {
-		return SettingsMCPAuthTarget{}, errors.New("cli: MCP server name cannot contain a slash")
+		return SettingsMCPAuthTarget{}, cliErrorf("cli: MCP server name cannot contain a slash")
 	}
 	return SettingsMCPAuthTarget{
 		Owner:       strings.TrimSpace(o.owner),
@@ -274,22 +272,22 @@ func (o mcpAuthCommandOptions) validateScope() error {
 	switch contract.SettingsLayeredScopeKind(strings.TrimSpace(o.scope)) {
 	case contract.SettingsLayeredScopeUser:
 		if strings.TrimSpace(o.workspaceID) != "" || strings.TrimSpace(o.profile) != "" {
-			return errors.New("cli: --workspace requires --scope workspace")
+			return cliErrorf(workspaceFlagRequiresScope)
 		}
 	case contract.SettingsLayeredScopeProfile:
 		if strings.TrimSpace(o.profile) == "" || (strings.TrimSpace(o.profile) == configDefaultKey &&
 			(!o.workspaceDefaultProfile || strings.TrimSpace(o.workspaceID) == "")) {
-			return errors.New("cli: --scope profile requires an active non-default profile")
+			return cliErrorf("cli: --scope profile requires an active non-default profile")
 		}
 	case contract.SettingsLayeredScopeWorkspace:
 		if strings.TrimSpace(o.workspaceID) == "" {
-			return errors.New("cli: --scope workspace requires --workspace")
+			return cliErrorf("cli: --scope workspace requires --workspace")
 		}
 		if strings.TrimSpace(o.profile) != "" {
-			return errors.New("cli: profile identity requires --scope profile")
+			return cliErrorf("cli: profile identity requires --scope profile")
 		}
 	default:
-		return fmt.Errorf("cli: unsupported MCP auth scope %q", o.scope)
+		return cliErrorf("cli: unsupported MCP auth scope %q", o.scope)
 	}
 	return nil
 }

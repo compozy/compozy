@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
 export interface JournalRange {
   preset?: string;
   since?: string;
@@ -18,18 +20,29 @@ export function journalPreset(label: string, now = new Date()): JournalRange {
   }
   return { preset: label, since: start.toISOString(), until: undefined };
 }
-export function rangeLabel(range: JournalRange) {
-  if (range.preset) return range.preset;
-  if (!range.since && !range.until) return "Time";
+export function rangeLabel(range: JournalRange, locale: Locale = getLocale()) {
+  switch (range.preset) {
+    case "Last hour":
+      return m.browser_last_hour({}, { locale });
+    case "Today":
+      return m.browser_today({}, { locale });
+    case "Yesterday":
+      return m.browser_yesterday({}, { locale });
+    case "Last 7 days":
+      return m.browser_last_7_days({}, { locale });
+    default:
+      if (range.preset) return range.preset;
+  }
+  if (!range.since && !range.until) return m.browser_time({}, { locale });
   const format = (date: string) =>
-    new Date(date).toLocaleString(undefined, {
+    new Date(date).toLocaleString(locale, {
       month: "short",
       day: "numeric",
       hour: "numeric",
       minute: "2-digit",
     });
   return [
-    range.since ? format(range.since) : "Start",
-    range.until ? format(range.until) : "Now",
+    range.since ? format(range.since) : m.browser_start({}, { locale }),
+    range.until ? format(range.until) : m.browser_now({}, { locale }),
   ].join(" – ");
 }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Check, FileDiff, History, Info, MessagesSquare, Square } from "@compozy/ui/icons";
 
 import {
@@ -15,7 +16,7 @@ import {
 } from "@compozy/ui";
 
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
+import { sideChatPanelToggle } from "@/systems/session/lib/session-side";
 
 import type { SideChatWorkspace } from "./hooks/use-side-chat-workspace";
 import { summarizeSideChats } from "./workspace-helpers";
@@ -51,12 +52,13 @@ export function SessionActionsMenuDraft({
   workspace: SideChatWorkspace;
   viewer: boolean;
 }) {
+  const locale = useLocale();
   const stats = summarizeSideChats(workspace);
 
   return (
     <div className="flex items-center gap-1">
       <SessionPanelToggle
-        {...SIDE_CHAT_PANEL_TOGGLE}
+        {...sideChatPanelToggle(locale)}
         attention={stats.attention}
         count={stats.openCount}
         onToggle={() => workspace.setPanelOpen(prev => !prev)}

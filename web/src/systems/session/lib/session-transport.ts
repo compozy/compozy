@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * The live-view transport as the screen reads it (S4, US-018). Pure
  * derivations over the live-tail store's transport facts: the chip word, the
@@ -42,25 +44,31 @@ export interface SessionTransportHistoryReset {
  * names its cause — retention retired the history the view had — every other
  * reason states that the history changed without inventing rewind or compaction.
  */
-export function describeSessionHistoryReset(reset: SessionTransportHistoryReset): {
+export function describeSessionHistoryReset(
+  reset: SessionTransportHistoryReset,
+  locale: Locale
+): {
   lead: string;
   rest: string;
 } {
   switch (reset.reason) {
     case "cursor_expired":
       return {
-        lead: "Older history is no longer retained",
-        rest: " — showing the history that is still saved.",
+        lead: m.transcript_status_older_history_is_no_longer_retained({}, { locale }),
+        rest: m.transcript_status_showing_the_history_that_is_still_saved({}, { locale }),
       };
     case "sequence_reset":
       return {
-        lead: "The conversation history was reset while you were away",
-        rest: " — showing the current history.",
+        lead: m.transcript_status_the_conversation_history_was_reset_while_you_were({}, { locale }),
+        rest: m.transcript_status_showing_the_current_history({}, { locale }),
       };
     default:
       return {
-        lead: "The conversation history changed while you were away",
-        rest: " — showing the current history.",
+        lead: m.transcript_status_the_conversation_history_changed_while_you_were_away(
+          {},
+          { locale }
+        ),
+        rest: m.transcript_status_showing_the_current_history({}, { locale }),
       };
   }
 }

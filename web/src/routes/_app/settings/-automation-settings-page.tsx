@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Zap } from "@compozy/ui/icons";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { Link } from "@tanstack/react-router";
@@ -25,6 +28,8 @@ type AutomationConfig = SettingsAutomationSection["config"];
 type AutomationRuntime = SettingsAutomationSection["runtime"];
 
 export function AutomationSettingsPage() {
+  const locale = useLocale();
+
   const page = useSettingsAutomationPage();
   useSettingsTopbar();
   const [validationErrors, setValidationErrors] = useState<Record<string, string | null>>({});
@@ -100,7 +105,7 @@ export function AutomationSettingsPage() {
       <ManageSection runtime={runtime} />
       <SettingsAdvancedFold
         data-testid="settings-page-automation-advanced"
-        label="Advanced — limits"
+        label={m.web_routes_advanced_limits({}, { locale })}
         padded
       >
         <LimitsSection
@@ -116,9 +121,11 @@ export function AutomationSettingsPage() {
 }
 
 function AutomationRuntimeUnavailable({ runtime }: { runtime: AutomationRuntime }) {
+  const locale = useLocale();
+
   const unavailableParts = [
-    !runtime.running ? "engine stopped" : null,
-    !runtime.scheduler_running ? "scheduler stopped" : null,
+    !runtime.running ? m.web_routes_engine_stopped({}, { locale }) : null,
+    !runtime.scheduler_running ? m.web_routes_scheduler_stopped({}, { locale }) : null,
   ].filter((part): part is string => part !== null);
   const detail = unavailableParts.length > 0 ? unavailableParts.join(" · ") : undefined;
 
@@ -130,22 +137,28 @@ function AutomationRuntimeUnavailable({ runtime }: { runtime: AutomationRuntime 
       variant="warning"
     >
       <AlertCircle aria-hidden="true" />
-      <AlertTitle>Automation is off</AlertTitle>
+      <AlertTitle>{m.web_routes_automation_is_off({}, { locale })}</AlertTitle>
       <AlertDescription>
-        Turn on Run automation and restart CompozyOS. Your automations wait until then.
+        {m.web_routes_turn_on_run_automation_and_restart_compozyos_your({}, { locale })}
       </AlertDescription>
     </Alert>
   );
 }
 
 function AutomationHero({ runtime }: { runtime: AutomationRuntime }) {
+  const locale = useLocale();
+
   const running = runtime.running;
   const nextFire = runtime.next_fire;
   const lastSynced = runtime.last_synced_at;
   return (
     <SettingsHeroBoard
       data-testid="settings-page-automation-hero"
-      state={running ? "Automation is running" : "Automation is stopped"}
+      state={
+        running
+          ? m.web_routes_automation_is_running({}, { locale })
+          : m.web_routes_automation_is_stopped({}, { locale })
+      }
       tone={running ? "success" : "neutral"}
       pulse={running}
       sub={
@@ -153,13 +166,15 @@ function AutomationHero({ runtime }: { runtime: AutomationRuntime }) {
           <span>
             {nextFire ? (
               <>
-                Next run <Time iso={nextFire} mode="relative" />
+                {m.web_routes_next_run({}, { locale })}
+                <Time iso={nextFire} mode="relative" />
               </>
             ) : null}
             {nextFire && lastSynced ? " · " : null}
             {lastSynced ? (
               <>
-                Synced <Time iso={lastSynced} mode="relative" />
+                {m.web_routes_synced({}, { locale })}
+                <Time iso={lastSynced} mode="relative" />
               </>
             ) : null}
           </span>
@@ -169,27 +184,39 @@ function AutomationHero({ runtime }: { runtime: AutomationRuntime }) {
   );
 }
 
-function countLabel(count: number, singular: string): string {
-  return `${count} ${count === 1 ? singular : `${singular}s`}`;
-}
-
 /** `7 automations, 6 on · 4 scheduled, 3 on events` — schedules are jobs, events are triggers. */
-function automationsSummary(runtime: AutomationRuntime): string {
+function automationsSummary(runtime: AutomationRuntime, locale: Locale): string {
   const total = runtime.job_total + runtime.trigger_total;
   const on = runtime.job_enabled + runtime.trigger_enabled;
-  return `${countLabel(total, "automation")}, ${on} on · ${runtime.job_total} scheduled, ${runtime.trigger_total} on events`;
+  return m.web_routes_count_label_on_on_job_total_scheduled_trigger(
+    {
+      count_label: (total === 1 ? m.web_routes_automation_one : m.web_routes_automation_many)(
+        { count: total.toLocaleString(locale) },
+        { locale }
+      ),
+      on: on.toLocaleString(locale),
+      job_total: runtime.job_total.toLocaleString(locale),
+      trigger_total: runtime.trigger_total.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 function ManageSection({ runtime }: { runtime: AutomationRuntime }) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup data-testid="settings-page-automation-operational-links" title="Manage">
+    <SettingsGroup
+      data-testid="settings-page-automation-operational-links"
+      title={m.web_routes_manage({}, { locale })}
+    >
       <SettingLinkRow
         data-testid="settings-page-automation-link-automations"
-        description={automationsSummary(runtime)}
+        description={automationsSummary(runtime, locale)}
         label={
           <>
             <Zap aria-hidden="true" className="size-3.5 text-muted-foreground" />
-            Automations
+            {m.web_routes_automations({}, { locale })}
           </>
         }
         render={<Link to="/automations" />}
@@ -207,13 +234,25 @@ interface DraftSectionProps {
 function scheduleZoneDescription(
   timezone: string,
   inheritedTimezone: string,
-  hostTimezone?: string
+  hostTimezone?: string,
+  locale: Locale = getLocale()
 ): string | undefined {
   if (!timezone) {
-    return `Schedules use your CompozyOS time zone, ${inheritedTimezone}. Change it in General.`;
+    return m.web_routes_schedules_use_your_compozyos_time_zone_inherited_timezone(
+      {
+        inherited_timezone: inheritedTimezone,
+      },
+      { locale }
+    );
   }
   if (hostTimezone && timezone !== hostTimezone) {
-    return `Schedules use ${timezone}. The machine running CompozyOS uses ${hostTimezone}.`;
+    return m.web_routes_schedules_use_timezone_the_machine_running_compozyos_uses(
+      {
+        timezone,
+        host_timezone: hostTimezone,
+      },
+      { locale }
+    );
   }
   return undefined;
 }
@@ -224,13 +263,15 @@ function EngineSection({
   hostTimezone,
   inheritedTimezone,
 }: DraftSectionProps & { hostTimezone?: string; inheritedTimezone: string }) {
+  const locale = useLocale();
+
   // The daemon reports the effective zone; an inherited zone shows as no override.
   const override = draft.timezone_inherited ? "" : draft.timezone;
   return (
-    <SettingsGroup title="Engine">
+    <SettingsGroup title={m.web_routes_engine({}, { locale })}>
       <SettingsFieldRow
         data-testid="settings-page-automation-enabled"
-        label="Run automation"
+        label={m.web_routes_run_automation({}, { locale })}
         control={
           <Switch
             data-testid="settings-page-automation-enabled-switch"
@@ -246,18 +287,21 @@ function EngineSection({
       />
       <SettingsFieldRow
         data-testid="settings-page-automation-timezone"
-        label="Schedule time zone"
-        help="Scheduled automations use this time zone"
-        description={scheduleZoneDescription(override, inheritedTimezone, hostTimezone)}
+        label={m.web_routes_schedule_time_zone({}, { locale })}
+        help={m.web_routes_scheduled_automations_use_this_time_zone({}, { locale })}
+        description={scheduleZoneDescription(override, inheritedTimezone, hostTimezone, locale)}
         className="flex-wrap"
         control={
           <TimezonePicker
-            aria-label="Schedule time zone"
+            aria-label={m.web_routes_schedule_time_zone({}, { locale })}
             data-testid="settings-page-automation-timezone-picker"
             value={override}
             hostTimezone={hostTimezone}
             inheritedTimezone={inheritedTimezone}
-            inheritLabel={`Use your CompozyOS time zone (${inheritedTimezone})`}
+            inheritLabel={m.web_routes_use_your_compozyos_time_zone_inherited_timezone(
+              { inherited_timezone: inheritedTimezone },
+              { locale }
+            )}
             onChange={timezone =>
               setDraft(prev => {
                 const current = prev ?? draft;
@@ -287,14 +331,16 @@ function LimitsSection({
   validationErrors: Record<string, string | null>;
   setValidationError: (key: string) => (message: string | null) => void;
 }) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup title="Limits">
+    <SettingsGroup title={m.web_routes_limits({}, { locale })}>
       <SettingsFieldRow
         data-testid="settings-page-automation-max-concurrent"
-        label="Scheduled automations at once"
+        label={m.web_routes_scheduled_automations_at_once({}, { locale })}
         help={
           <span className="inline-flex flex-wrap items-center gap-1.5">
-            How many scheduled automations can run at the same time
+            {m.web_routes_how_many_scheduled_automations_can_run_at_the({}, { locale })}
             <SettingsProvChip>automation.max_concurrent_jobs</SettingsProvChip>
           </span>
         }
@@ -321,10 +367,10 @@ function LimitsSection({
       />
       <SettingsFieldRow
         data-testid="settings-page-automation-fire-limit-max"
-        label="Default run limit"
+        label={m.web_routes_default_run_limit({}, { locale })}
         help={
           <span className="inline-flex flex-wrap items-center gap-1.5">
-            How often a new automation can start work
+            {m.web_routes_how_often_a_new_automation_can_start_work({}, { locale })}
             <SettingsProvChip>automation.default_fire_limit</SettingsProvChip>
           </span>
         }
@@ -351,8 +397,10 @@ function LimitsSection({
                 })
               }
             />
-            <Eyebrow className="text-muted-foreground">fires</Eyebrow>
-            <span className="text-form-hint text-subtle">per</span>
+            <Eyebrow className="text-muted-foreground">
+              {m.web_routes_fires({}, { locale })}
+            </Eyebrow>
+            <span className="text-form-hint text-subtle">{m.web_routes_per({}, { locale })}</span>
             <Input
               className="w-24 font-mono"
               data-testid="settings-page-automation-fire-limit-window-input"

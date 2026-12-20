@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 
 import {
@@ -130,6 +132,7 @@ export function OsSessionsModal({
   onNewSession,
   sessionActions,
 }: OsSessionsModalProps) {
+  const locale = useLocale();
   const jumpToSession = useAttentionJump();
   const { collapsedThreadIds, subagentThreadIds, setThreadBranch } = useSessionSidebarState();
 
@@ -163,9 +166,9 @@ export function OsSessionsModal({
         data-testid="os-sessions-modal"
         className="top-[9vh] flex h-[min(var(--height-modal-md),70vh)] max-h-[70vh] w-full translate-y-0 flex-col overflow-hidden shell-wide:top-[16vh] sm:w-detail-inspector-inline sm:max-w-none"
       >
-        <DialogTitle className="sr-only">Sessions</DialogTitle>
+        <DialogTitle className="sr-only">{m.shell_sessions({}, { locale })}</DialogTitle>
         <DialogDescription className="sr-only">
-          Filter sessions and open one in the current workspace.
+          {m.shell_filter_sessions_and_open_one_in_the_current({}, { locale })}
         </DialogDescription>
         <SessionList
           view={view}
@@ -181,7 +184,7 @@ export function OsSessionsModal({
           header={visibleCount => (
             <div className="flex items-center gap-2 px-3 pt-3 pb-1.5">
               <Eyebrow className="min-w-0 flex-1 text-subtle">
-                Sessions{" "}
+                {m.shell_sessions({}, { locale })}{" "}
                 {visibleCount !== null ? (
                   <span className="ml-1 text-faint">{visibleCount}</span>
                 ) : null}
@@ -190,7 +193,7 @@ export function OsSessionsModal({
                 type="button"
                 variant="quiet"
                 size="icon-sm"
-                aria-label="Close sessions"
+                aria-label={m.shell_close_sessions({}, { locale })}
                 onClick={() => handleOpenChange(false)}
               >
                 <Icon as={X} size="sm" />

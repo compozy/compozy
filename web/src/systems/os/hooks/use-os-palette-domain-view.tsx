@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
+import { paletteSectionLabel } from "../lib/palette-section-label";
 import { useState } from "react";
 
 import { useActiveWorkspace } from "@/systems/workspace";
@@ -26,6 +29,7 @@ export function useOsPaletteDomainView(
   definition: PaletteViewDefinition,
   { query, openDomainRow }: PaletteViewControllerInput & { openDomainRow: OpenDomainRow }
 ): PaletteViewContent {
+  const locale = useLocale();
   const domainTitle = definition.domainTitle ?? definition.title;
   const [filter, setFilter] = useState("all");
   const { dataScope, runtimeWorkspaceId, workspaces } = useActiveWorkspace();
@@ -41,7 +45,7 @@ export function useOsPaletteDomainView(
   });
   const section = sections.find(candidate => candidate.title === domainTitle);
   const sourceRows = section?.rows ?? [];
-  const chips = domainChips(domainTitle, sourceRows);
+  const chips = domainChips(domainTitle, sourceRows, locale);
   const visible =
     filter === "all" ? sourceRows : sourceRows.filter(row => domainFilter(row) === filter);
   const loading = signals.loading || section?.loading === true;
@@ -57,7 +61,7 @@ export function useOsPaletteDomainView(
             image: { token: "package" },
             actions: [
               {
-                title: "Open",
+                title: m.shell_commands_open({}, { locale }),
                 primary: true,
                 action: { kind: "navigate", app: row.app, args: { row_key: row.key } },
               },
@@ -74,7 +78,14 @@ export function useOsPaletteDomainView(
           grid={grid}
           loading={loading}
           empty={{
-            title: domainEmptyMessage(domainTitle, query, filter, loading, section?.error ?? null),
+            title: domainEmptyMessage(
+              paletteSectionLabel(domainTitle, locale),
+              query,
+              filter,
+              loading,
+              section?.error ?? null,
+              locale
+            ),
           }}
           onAction={(action: CmdPaletteViewAction) => {
             const rowKey = action.action?.args?.row_key;
@@ -87,7 +98,7 @@ export function useOsPaletteDomainView(
       header: null,
       empty: null,
       note: null,
-      backHint: "back",
+      backHint: m.shell_commands_back({}, { locale }),
       resetKey: "marketplace-grid",
       onEmptyQueryBackspace: () => false,
     };
@@ -110,14 +121,30 @@ export function useOsPaletteDomainView(
       ),
     // Nothing to show yet and the read is out: the rows' shape, never a sentence about them.
     empty: loading ? (
-      <OsPaletteRowsSkeleton count={5} label={`Loading ${domainTitle.toLowerCase()}`} />
+      <OsPaletteRowsSkeleton
+        count={5}
+        label={m.shell_commands_loading_2(
+          { paletteSectionLabel: paletteSectionLabel(domainTitle, locale).toLowerCase() },
+          { locale }
+        )}
+      />
     ) : (
       <OsPaletteViewNote placement="empty">
-        {domainEmptyMessage(domainTitle, query, filter, loading, section?.error ?? null)}
+        {domainEmptyMessage(
+          paletteSectionLabel(domainTitle, locale),
+          query,
+          filter,
+          loading,
+          section?.error ?? null,
+          locale
+        )}
       </OsPaletteViewNote>
     ),
     note: null,
-    backHint: filter === "all" ? "back" : "clear filter",
+    backHint:
+      filter === "all"
+        ? m.shell_commands_back({}, { locale })
+        : m.shell_commands_clear_filter({}, { locale }),
     resetKey: filter,
     onEmptyQueryBackspace: () => {
       if (filter === "all") return false;

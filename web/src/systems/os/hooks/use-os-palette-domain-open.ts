@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef } from "react";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -33,14 +36,18 @@ interface PendingDomainOpen {
   readonly workspaceId: string;
 }
 
-function domainOpenError(row: OsPaletteDomainRow): void {
+function domainOpenError(row: OsPaletteDomainRow, locale: Locale = getLocale()): void {
   notifyUser({
-    message: `Couldn't open ${row.label}. Try again.`,
+    message: m.shell_commands_couldnt_open_try_again({ label: row.label }, { locale }),
     tone: "error",
   });
 }
 
-function openDomainRoute(coordinator: RoutingCoordinator, row: OsPaletteDomainRow): void {
+function openDomainRoute(
+  coordinator: RoutingCoordinator,
+  row: OsPaletteDomainRow,
+  locale: Locale = getLocale()
+): void {
   const instanceKey = resolveAppForPath(row.route.pathname)?.instanceKey;
   void coordinator
     .userOpen({
@@ -49,9 +56,9 @@ function openDomainRoute(coordinator: RoutingCoordinator, row: OsPaletteDomainRo
       ...(instanceKey ? { instanceKey } : {}),
     })
     .then(windowId => {
-      if (windowId === null) domainOpenError(row);
+      if (windowId === null) domainOpenError(row, locale);
     })
-    .catch(() => domainOpenError(row));
+    .catch(() => domainOpenError(row, locale));
 }
 
 /**
@@ -61,6 +68,7 @@ function openDomainRoute(coordinator: RoutingCoordinator, row: OsPaletteDomainRo
  * dashboard search route.
  */
 export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDomainRow) => void {
+  const locale = useLocale();
   const { coordinator } = useOsShell();
   const {
     activeWorkspaceId,
@@ -86,7 +94,7 @@ export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDo
       return;
     }
     pendingRef.current = null;
-    openDomainRoute(coordinator, pending.row);
+    openDomainRoute(coordinator, pending.row, getLocale());
   }, [commandAvailable, commandWorkspaceId, coordinator, runtimeWorkspaceId]);
 
   return (row: OsPaletteDomainRow) => {
@@ -103,7 +111,7 @@ export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDo
           worktreeScopeId,
         });
       } catch {
-        domainOpenError(row);
+        domainOpenError(row, locale);
       }
       return;
     }
@@ -117,18 +125,18 @@ export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDo
           route: row.route,
           ...(instanceKey ? { instanceKey } : {}),
         },
-        `Couldn't open ${row.label}. Try again.`
+        m.shell_commands_couldnt_open_try_again({ label: row.label }, { locale })
       );
       return;
     }
 
     const workspaceId = row.workspaceId?.trim();
     if (!workspaceId) {
-      openDomainRoute(coordinator, row);
+      openDomainRoute(coordinator, row, locale);
       return;
     }
     if (!registeredWorkspaces.some(workspace => workspace.id === workspaceId)) {
-      domainOpenError(row);
+      domainOpenError(row, locale);
       return;
     }
     if (dataScope?.kind === "all" && ALL_PROJECTS_IN_PLACE_APPS.has(row.app)) {
@@ -140,7 +148,7 @@ export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDo
           route: row.route,
           ...(instanceKey ? { instanceKey } : {}),
         },
-        `Couldn't open ${row.label}. Try again.`
+        m.shell_commands_couldnt_open_try_again({ label: row.label }, { locale })
       );
       return;
     }
@@ -153,6 +161,6 @@ export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDo
       if (workspaceId !== runtimeWorkspaceId?.trim()) setActiveWorkspaceId(workspaceId);
       return;
     }
-    openDomainRoute(coordinator, row);
+    openDomainRoute(coordinator, row, locale);
   };
 }

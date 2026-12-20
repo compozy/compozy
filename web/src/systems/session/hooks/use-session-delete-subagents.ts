@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -18,8 +20,7 @@ const doneIds = (results: readonly SessionBatchResult[]) =>
 type EntryTest = (entry: SubagentSelectionEntry) => boolean;
 
 /** Why a selected parent stays when one of its selected subagents did not delete. */
-export const SUBAGENT_DELETE_WITHHELD =
-  "A selected subagent of this session was not deleted. Retry to delete both.";
+export const subagentDeleteWithheld = m.session_actions_a_selected_subagent_of_this_session_was_not;
 
 interface DeleteRunOptions {
   skip?: EntryTest;
@@ -87,6 +88,8 @@ export interface SessionDeleteSubagents {
  * alone orphans its roster row).
  */
 export function useSessionDeleteSubagents(): SessionDeleteSubagents {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const store = useStore(sessionDeleteSubagentsLogic);
   const { entries, results, running } = useSelector(store, snapshot => snapshot.context);
@@ -104,15 +107,18 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     if (targets.length === 0 || latest.running) return [...latest.results];
     store.trigger.runStarted();
     try {
-      const next = await runSubagentBatch({
-        verb: "delete",
-        entries: targets,
-        previous: latest.results,
-        onProgress: publish,
-        covered,
-        goneIsDone,
-        ...(processes ? { processes } : {}),
-      });
+      const next = await runSubagentBatch(
+        {
+          verb: "delete",
+          entries: targets,
+          previous: latest.results,
+          onProgress: publish,
+          covered,
+          goneIsDone,
+          ...(processes ? { processes } : {}),
+        },
+        locale
+      );
       publish(next);
       const deleted = doneIds(next);
       const removed = targets.filter(entry => deleted.has(entry.key));
@@ -137,7 +143,12 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     const withheld = new Map(
       current().entries.flatMap(entry =>
         failed.has(entry.key) && !inFamily(entry)
-          ? [[subagentParentRowKey(entry.scope), new Error(SUBAGENT_DELETE_WITHHELD)] as const]
+          ? [
+              [
+                subagentParentRowKey(entry.scope),
+                new Error(subagentDeleteWithheld({}, { locale })),
+              ] as const,
+            ]
           : []
       )
     );

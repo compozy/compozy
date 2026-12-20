@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Empty, formatDuration } from "@compozy/ui";
 import { ChartBar, ChevronLeft, ChevronRight, Pin, PinOff } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -23,22 +26,22 @@ const SIGNAL = {
 };
 
 const LABEL = {
-  running: "Active",
-  done: "Done",
-  waiting: "Waiting",
-  attention: "Needs you",
-  failed: "Failed",
-  neutral: "Mark",
+  running: m.panels_active,
+  done: m.panels_done,
+  waiting: m.panels_waiting,
+  attention: m.panels_needs_you,
+  failed: m.panels_failed_2,
+  neutral: m.panels_mark,
 };
 
 function duration(ms: number) {
   return ms < 1000 ? `${ms}ms` : formatDuration(ms);
 }
 
-function entryText(entry: ReplayEntry) {
-  const time = replayClock(entry.at);
+function entryText(entry: ReplayEntry, locale: Locale) {
+  const time = replayClock(entry.at, locale);
   if (entry.end === undefined) return `${entry.label}, ${time}`;
-  return `${entry.label}, ${LABEL[entry.tone]}, ${time}, ${duration(entry.end - entry.at)}`;
+  return `${entry.label}, ${LABEL[entry.tone]({}, { locale })}, ${time}, ${duration(entry.end - entry.at)}`;
 }
 
 function TimelineDetail({
@@ -58,6 +61,8 @@ function TimelineDetail({
   onInspectMark: (key: string) => void;
   onSeek: (at: number) => void;
 }) {
+  const locale = useLocale();
+
   const { onOpenSession, inspectMember } = usePanelBlockHost();
   const entry = entries[index];
   if (!entry) return null;
@@ -76,7 +81,7 @@ function TimelineDetail({
         );
   return (
     <section
-      aria-label="Event details"
+      aria-label={m.panels_event_details({}, { locale })}
       className="flex min-w-0 flex-col gap-2 border-t border-line pt-3 text-meta"
     >
       <div className="flex items-center gap-2">
@@ -84,13 +89,17 @@ function TimelineDetail({
         <span className="min-w-0 truncate font-medium text-fg-strong" title={lane.title}>
           {lane.title}
         </span>
-        <span className={cn("shrink-0 text-micro", SIGNAL[entry.tone])}>{LABEL[entry.tone]}</span>
+        <span className={cn("shrink-0 text-micro", SIGNAL[entry.tone])}>
+          {LABEL[entry.tone]({}, { locale })}
+        </span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <Button
             type="button"
             size="icon-xs"
             variant="quiet"
-            aria-label={pinned ? "Unpin event" : "Pin event"}
+            aria-label={
+              pinned ? m.panels_unpin_event({}, { locale }) : m.panels_pin_event({}, { locale })
+            }
             onClick={() => onPin(pinned ? null : entry.key)}
           >
             {pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
@@ -99,7 +108,7 @@ function TimelineDetail({
             type="button"
             size="icon-xs"
             variant="quiet"
-            aria-label="Previous event"
+            aria-label={m.panels_previous_event({}, { locale })}
             disabled={!preceding}
             onClick={() => preceding && onPin(preceding.key)}
           >
@@ -112,7 +121,7 @@ function TimelineDetail({
             type="button"
             size="icon-xs"
             variant="quiet"
-            aria-label="Next event"
+            aria-label={m.panels_next_event({}, { locale })}
             disabled={!following}
             onClick={() => following && onPin(following.key)}
           >
@@ -123,15 +132,17 @@ function TimelineDetail({
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="wrap-anywhere text-fg">{entry.label}</span>
         <span className="font-mono text-micro text-muted-foreground tabular-nums">
-          {replayClock(entry.at)}
+          {replayClock(entry.at, locale)}
           {entry.end !== undefined
-            ? ` → ${replayClock(entry.end)} · ${duration(entry.end - entry.at)}`
+            ? ` → ${replayClock(entry.end, locale)} · ${duration(entry.end - entry.at)}`
             : null}
         </span>
       </div>
       {marks.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <span className="mr-1 text-micro text-muted-foreground">During this turn</span>
+          <span className="mr-1 text-micro text-muted-foreground">
+            {m.panels_during_this_turn({}, { locale })}
+          </span>
           {marks.map(mark => (
             <Button
               type="button"
@@ -139,7 +150,10 @@ function TimelineDetail({
               variant="secondary"
               className="max-w-full"
               key={mark.key}
-              aria-label={`Inspect ${mark.label} at ${replayClock(mark.at)}`}
+              aria-label={m.panels_inspect_label_at_detail1(
+                { label: mark.label, detail1: replayClock(mark.at, locale) },
+                { locale }
+              )}
               onClick={() => onInspectMark(mark.key)}
             >
               <span className="truncate">{mark.label}</span>
@@ -152,13 +166,13 @@ function TimelineDetail({
       ) : null}
       <div className="-mx-2 flex flex-wrap items-center gap-1">
         <Button type="button" size="xs" variant="quiet" onClick={() => onSeek(entry.at)}>
-          Jump here
+          {m.panels_jump_here({}, { locale })}
         </Button>
         {inspectMember ? (
           <ActivityMember member={lane} />
         ) : sessionId && onOpenSession ? (
           <Button type="button" size="xs" variant="quiet" onClick={() => onOpenSession(sessionId)}>
-            Open session
+            {m.panels_open_session({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -167,11 +181,12 @@ function TimelineDetail({
 }
 
 function TimelineAxis({ turns, range }: { turns: number; range: PanelTimelineRange }) {
+  const locale = useLocale();
   const span = range.to - range.from;
   return (
     <div className="grid grid-cols-[29%_1fr] items-center gap-2 text-micro text-subtle tabular-nums">
       <span>
-        {turns} {turns === 1 ? "turn" : "turns"}
+        {turns} {turns === 1 ? m.panels_turn_count({}, { locale }) : m.panels_turns({}, { locale })}
       </span>
       <div className="relative mr-2 h-4 font-mono">
         {TICKS.map(tick => (
@@ -184,7 +199,9 @@ function TimelineAxis({ turns, range }: { turns: number; range: PanelTimelineRan
             )}
             style={{ left: `${tick * 100}%` }}
           >
-            {span < 1000 ? `${Math.round(span * tick)}ms` : replayClock(range.from + span * tick)}
+            {span < 1000
+              ? `${Math.round(span * tick)}ms`
+              : replayClock(range.from + span * tick, locale)}
           </span>
         ))}
       </div>
@@ -209,6 +226,8 @@ export function TimelineInspector({
   cursorMs: number;
   onSeek: (ratio: number) => void;
 }) {
+  const locale = useLocale();
+
   const { tabStop, selected, pinEvent, register, navigate, focusEvent, rememberFocus } =
     usePanelTimelineFocus(entries);
   const [preview, setPreview] = useState<string | null>(null);
@@ -220,7 +239,9 @@ export function TimelineInspector({
   const turns = entries.filter(entry => entry.end !== undefined).length;
   const tones = new Set(entries.map(entry => entry.tone));
   if (lanes.length === 0 || entries.length === 0)
-    return <Empty icon={ChartBar} size="compact" title="No activity yet." />;
+    return (
+      <Empty icon={ChartBar} size="compact" title={m.panels_no_activity_yet({}, { locale })} />
+    );
   return (
     <div
       className="@container/turns flex min-w-0 flex-col gap-2"
@@ -271,7 +292,7 @@ export function TimelineInspector({
                   const mark = entry.end === undefined;
                   const elapsed = duration((entry.end ?? entry.at) - entry.at);
                   const highlighted = (selected ?? (preview ? current : undefined)) === entry;
-                  const label = `${lane.title}: ${entryText(entry)}`;
+                  const label = `${lane.title}: ${entryText(entry, locale)}`;
                   return (
                     <button
                       type="button"
@@ -354,7 +375,7 @@ export function TimelineInspector({
                 tone === "neutral" ? "size-1.5 rotate-45" : "h-1.5 w-3 rounded-xxs"
               )}
             />
-            {LABEL[tone]}
+            {LABEL[tone]({}, { locale })}
           </span>
         ))}
       </div>

@@ -1,0 +1,42 @@
+---
+title: "compozy agent heartbeat authority"
+description: "Revisar e aprovar a autorização para check-ins"
+---
+
+## compozy agent heartbeat authority
+
+Revisar e aprovar a autorização para check-ins
+
+### Opções
+
+```
+  -h, --help   ajuda para authority
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                                  | Descrição                            |
+| ---------------------------------------------------------------------------------------- | ------------------------------------ |
+| [compozy agent heartbeat authority approve](/docs/cli/agent/heartbeat/authority/approve) | Aprovar a autorização para check-ins |
+| [compozy agent heartbeat authority revoke](/docs/cli/agent/heartbeat/authority/revoke)   | Revogar a autorização para check-ins |
+| [compozy agent heartbeat authority show](/docs/cli/agent/heartbeat/authority/show)       | Mostrar a autorização para check-ins |

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { parseCron, type CronField } from "./cron-engine-parsing";
 
 const MINUTE_MS = 60_000;
@@ -9,8 +10,13 @@ function matches(field: CronField, value: number): boolean {
 }
 
 /** Compute upcoming UTC fire times using Vixie/robfig day matching semantics. */
-export function cronNext(expr: string, count: number, now: number = Date.now()): Date[] | null {
-  const parsed = parseCron(expr);
+export function cronNext(
+  expr: string,
+  count: number,
+  now: number = Date.now(),
+  locale = getLocale()
+): Date[] | null {
+  const parsed = parseCron(expr, locale);
   if (!parsed) return null;
 
   const upcoming: Date[] = [];

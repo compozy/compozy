@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useState } from "react";
 
 import { useAgentCreateDialog, useAgents } from "@/systems/agent";
@@ -52,6 +55,8 @@ export function useDesktopShellModel(
     continuityStreamsEnabled?: boolean;
   } = {}
 ) {
+  const locale = useLocale();
+
   const { data: agents } = useAgents(runtimeWorkspaceId, {
     enabled: runtimeWorkspaceId !== null,
   });
@@ -85,7 +90,7 @@ export function useDesktopShellModel(
     workspaceProviders: projectWorkspaceDetail.data?.providers ?? [],
     workspaceProvidersLoading: activeWorkspaceId !== null && projectWorkspaceDetail.isLoading,
     workspaceProvidersError: projectWorkspaceDetail.error
-      ? describeWorkspaceProviderError(projectWorkspaceDetail.error)
+      ? describeWorkspaceProviderError(projectWorkspaceDetail.error, locale)
       : null,
   });
 
@@ -130,9 +135,9 @@ export function useDesktopShellModel(
 
 export type DesktopShellModel = ReturnType<typeof useDesktopShellModel>;
 
-function describeWorkspaceProviderError(error: unknown): string {
+function describeWorkspaceProviderError(error: unknown, locale: Locale = getLocale()): string {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }
-  return "Couldn't load this project's agent providers.";
+  return m.shell_commands_couldnt_load_this_projects_agent_providers({}, { locale });
 }

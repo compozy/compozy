@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_marketplace";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The same model as the app: sections of six, View all into a category, search into one flat list. */
 import { Button, Empty, SearchInput, cn } from "@compozy/ui";
@@ -34,6 +36,7 @@ function RailItem({
   active: boolean;
   onSelect: () => void;
 }) {
+  const locale = useSiteLocale();
   return (
     <button
       type="button"
@@ -48,7 +51,9 @@ function RailItem({
     >
       <Glyph aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 truncate lg:flex-1">{label}</span>
-      <span className="font-mono text-[12px] text-subtle tabular-nums">{count}</span>
+      <span className="font-mono text-[12px] text-subtle tabular-nums">
+        {count.toLocaleString(locale)}
+      </span>
     </button>
   );
 }
@@ -60,6 +65,7 @@ function Results({
   entries: readonly MarketplaceCard[];
   showCategory: boolean;
 }) {
+  const locale = useSiteLocale();
   const [shown, setShown] = useState(PAGE);
   return (
     <>
@@ -71,7 +77,7 @@ function Results({
       {entries.length > shown ? (
         <div className="mt-8 flex justify-center">
           <Button variant="outline" onClick={() => setShown(value => value + PAGE)}>
-            Load more
+            {m.site_marketplace_load({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -92,17 +98,18 @@ export function Browser({
   onCategory: (id: MarketplaceCategoryId | null) => void;
   onQuery: (value: string) => void;
 }) {
+  const locale = useSiteLocale();
   const needle = query.trim().toLowerCase();
-  const categories = categoriesWithEntries(entries);
+  const categories = categoriesWithEntries(entries, locale);
   const scope = category ? inCategory(entries, category) : entries;
   const found = needle ? scope.filter(entry => matchesCard(entry, needle)) : scope;
   /** Browse follows Featured, which already leaves room; the filtered views follow the hero directly. */
   const browsing = !category && !needle;
   const title = needle
-    ? `Results for “${query.trim()}”`
+    ? m.site_marketplace_results({ query: query.trim() }, { locale })
     : category
-      ? categoryLabel(category)
-      : "All";
+      ? categoryLabel(category, locale)
+      : m.site_marketplace_all({}, { locale });
   return (
     <section
       id="catalog"
@@ -116,11 +123,11 @@ export function Browser({
     >
       <div className="grid gap-8 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-12">
         <nav
-          aria-label="Categories"
+          aria-label={m.site_marketplace_categories({}, { locale })}
           className="-mx-1 flex gap-1 overflow-x-auto px-1 lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0"
         >
           <RailItem
-            label="All"
+            label={m.site_marketplace_all({}, { locale })}
             count={entries.length}
             icon={ALL_ICON}
             active={category === null}
@@ -142,14 +149,21 @@ export function Browser({
             <H3>
               {title}{" "}
               <span className="site-heading-count ml-1 font-mono text-[15px] text-subtle tabular-nums">
-                {found.length}
+                {found.length.toLocaleString(locale)}
               </span>
             </H3>
             <SearchInput
               value={query}
               onChange={onQuery}
-              placeholder={category ? `Search ${categoryLabel(category)}` : "Search the catalog"}
-              aria-label="Search the catalog"
+              placeholder={
+                category
+                  ? m.site_marketplace_search_category(
+                      { category: categoryLabel(category, locale) },
+                      { locale }
+                    )
+                  : m.site_marketplace_search({}, { locale })
+              }
+              aria-label={m.site_marketplace_search({}, { locale })}
               containerClassName="h-10 w-full sm:w-[280px] [&_input]:text-[14px]"
             />
           </div>
@@ -157,8 +171,8 @@ export function Browser({
             <Empty
               framed
               icon={SearchX}
-              title={`Nothing matches “${query.trim()}”`}
-              description="Try the name of the tool or company, or browse a category."
+              title={m.site_marketplace_empty({ query: query.trim() }, { locale })}
+              description={m.site_marketplace_suggestion({}, { locale })}
             />
           ) : needle || category ? (
             <Results key={`${category}-${needle}`} entries={found} showCategory={Boolean(needle)} />
@@ -179,7 +193,8 @@ export function Browser({
                         onClick={() => onCategory(item.id)}
                         className="group/all inline-flex cursor-pointer items-center gap-1.5 bg-transparent p-0 text-[14px] text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:text-fg"
                       >
-                        View all · {item.count}
+                        {m.site_marketplace_view({}, { locale })}{" "}
+                        {item.count.toLocaleString(locale)}
                         <ArrowRight
                           aria-hidden
                           className="size-3.5 transition-transform duration-300 group-hover/all:translate-x-0.5"

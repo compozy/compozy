@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -118,7 +117,7 @@ func parseLogsActor(raw string) (string, string, error) {
 	}
 	kind, id, ok := strings.Cut(value, ":")
 	if !ok || strings.TrimSpace(kind) == "" || strings.TrimSpace(id) == "" {
-		return "", "", fmt.Errorf("cli: actor must use kind:id format")
+		return "", "", cliErrorf("cli: actor must use kind:id format")
 	}
 	return strings.TrimSpace(kind), strings.TrimSpace(id), nil
 }
@@ -144,7 +143,7 @@ func streamLogs(cmd *cobra.Command, client logsStreamClient, query LogsListQuery
 		var payload LogEventRecord
 		if len(event.Data) > 0 {
 			if err := json.Unmarshal(event.Data, &payload); err != nil {
-				return fmt.Errorf("cli: decode logs stream event: %w", err)
+				return wrapCLIError("cli: decode logs stream event", err)
 			}
 		}
 		if payload.Type == "" {
@@ -183,7 +182,7 @@ func streamLogs(cmd *cobra.Command, client logsStreamClient, query LogsListQuery
 			}
 		default:
 			if err := writeRawCommandOutput(cmd, strings.Join([]string{
-				stringOrDash(formatTime(payload.Timestamp)),
+				stringOrDash(humanTime(payload.Timestamp)),
 				stringOrDash(payload.Type),
 				stringOrDash(payload.SessionID),
 				stringOrDash(payload.AgentName),
@@ -237,7 +236,7 @@ func logsBundle(events []LogEventRecord) outputBundle {
 				stringOrDash(event.Component),
 				stringOrDash(event.Outcome),
 				stringOrDash(event.Summary),
-				stringOrDash(formatTime(event.Timestamp)),
+				stringOrDash(humanTime(event.Timestamp)),
 			}
 		},
 		func(event LogEventRecord) []string {

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Activity } from "react";
 import type { TerminalEngineLoader } from "@compozy/ui";
 
@@ -263,6 +265,8 @@ function TerminalPrimarySurfaceView({
   children: React.ReactNode;
   surface: TerminalPrimarySurface;
 }) {
+  const locale = useLocale();
+
   switch (surface.kind) {
     case "journal":
       return null;
@@ -274,7 +278,7 @@ function TerminalPrimarySurfaceView({
         />
       );
     case "resolving":
-      return <TerminalWindowSkeleton label="Opening a terminal" />;
+      return <TerminalWindowSkeleton label={m.terminal_opening_a_terminal({}, { locale })} />;
     case "empty":
       return <TerminalEmptyState onOpenTerminal={surface.onOpenTerminal} />;
     case "active":

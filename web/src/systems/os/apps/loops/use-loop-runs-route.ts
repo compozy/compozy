@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -29,6 +30,7 @@ import { useLoopWindowScope } from "./hooks/use-loop-window-scope";
  * reads one workspace, so it is offered only with a project or User in scope.
  */
 export function useLoopRunsRoute(search: LoopRunsRouteSearch) {
+  const locale = useLocale();
   // The runs listing's profile axis: owner tags under the aggregate, and the
   // profile named when nothing has run yet.
   const profile = useProfileReadScope();
@@ -130,7 +132,7 @@ export function useLoopRunsRoute(search: LoopRunsRouteSearch) {
     allProjects,
     projectFilter,
     /** Under All projects: each run's project, for its Project column. */
-    projectOf: allProjects ? (id: string) => workspaceBadgeIdentity(id, names) : undefined,
+    projectOf: allProjects ? (id: string) => workspaceBadgeIdentity(id, names, locale) : undefined,
     /** A data scope is settled: a project, User, or the All projects aggregate. */
     ready: allProjects || workspaceId !== "",
     inventoryState,

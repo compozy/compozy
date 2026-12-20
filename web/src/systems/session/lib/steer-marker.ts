@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Steer markers (VC-07): how the operator's message reached the turn, read from
 // the daemon's own transcript markers — never inferred from the bubble.
 
@@ -27,19 +29,33 @@ export interface SteerMarkerView {
   meta: string | null;
 }
 
-const META_TEXT: Record<SteerMarkerKind, string> = {
-  pending_boundary: "Steering — waiting for the active tool to finish",
-  after_turn: "Steering — queued until the turn ends",
-  injected: "Steered — delivered into the live turn",
-  pending_injection: "Steered — the agent sees it when the current tool finishes",
-  interrupt_fallback: "Steered — interrupted and replaced",
-  superseded: "Superseded by your next steer",
-  queued: "From the queue",
-};
+const META_TEXT = (locale: Locale): Record<SteerMarkerKind, string> => ({
+  get pending_boundary() {
+    return m.transcript_status_steering_waiting_for_the_active_tool_to_finish({}, { locale });
+  },
+  get after_turn() {
+    return m.transcript_status_steering_queued_until_the_turn_ends({}, { locale });
+  },
+  get injected() {
+    return m.transcript_status_steered_delivered_into_the_live_turn({}, { locale });
+  },
+  get pending_injection() {
+    return m.transcript_status_steered_the_agent_sees_it_when_the_current({}, { locale });
+  },
+  get interrupt_fallback() {
+    return m.transcript_status_steered_interrupted_and_replaced({}, { locale });
+  },
+  get superseded() {
+    return m.transcript_status_superseded_by_your_next_steer({}, { locale });
+  },
+  get queued() {
+    return m.transcript_status_from_the_queue({}, { locale });
+  },
+});
 
 /** The words of the meta line for a steer kind (VC-07). */
-export function steerMetaText(kind: SteerMarkerKind): string {
-  return META_TEXT[kind];
+export function steerMetaText(kind: SteerMarkerKind, locale: Locale): string {
+  return META_TEXT(locale)[kind];
 }
 
 /** The verb glyph of the meta line: steer, interrupt-and-replace, or the queue. */
@@ -62,7 +78,10 @@ function evidenceString(marker: TranscriptMarkerPayload, key: string): string | 
  * later steer (never removed, US-001.EC-3), and a prompt dispatched from the
  * queue with the position it held. Anything else is not a steer marker.
  */
-export function steerMarkerView(marker: TranscriptMarkerPayload): SteerMarkerView | null {
+export function steerMarkerView(
+  marker: TranscriptMarkerPayload,
+  locale: Locale
+): SteerMarkerView | null {
   let kind: SteerMarkerKind;
   let meta: string | null = null;
   switch (marker.kind) {
@@ -85,11 +104,11 @@ export function steerMarkerView(marker: TranscriptMarkerPayload): SteerMarkerVie
       // The position is shown only when the daemon recorded one; never invented.
       const position = evidenceString(marker, "queue_position");
       kind = "queued";
-      meta = position === null ? null : `was #${position}`;
+      meta = position === null ? null : m.transcript_status_was_position({ position }, { locale });
       break;
     }
     default:
       return null;
   }
-  return { kind, icon: steerMetaGlyph(kind), text: steerMetaText(kind), meta };
+  return { kind, icon: steerMetaGlyph(kind), text: steerMetaText(kind, locale), meta };
 }

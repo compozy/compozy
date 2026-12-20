@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/onboarding";
 import { OnboardingApiError } from "../adapters/onboarding-api";
 import type { FSBrowseResponse } from "../types";
 import {
@@ -11,14 +13,14 @@ import {
 export type DirectoryPathStatus = "empty" | "incomplete" | "checking" | "invalid" | "valid";
 
 export const DIRECTORY_PATH_COPY = {
-  relative: "Use an absolute path, like ~/code/app.",
-  missing: "No folder at this path.",
-  notDirectory: "This path is a file, not a folder.",
-  unreadable: "This folder can't be read. Check its permissions.",
-  alreadyProject: "This folder is already a project.",
-  home: "Your home folder can't be a project. Choose a folder inside it.",
-  homeUnavailable: "Couldn't read your home folder. Use a full path, like /code/app.",
-  browseFailed: "Couldn't open the folder dialog.",
+  relative: m.onboarding_use_an_absolute_path_like_code_app,
+  missing: m.onboarding_no_folder_at_this_path,
+  notDirectory: m.onboarding_this_path_is_a_file_not_a_folder,
+  unreadable: m.onboarding_this_folder_cant_be_read_check_its_permissions,
+  alreadyProject: m.onboarding_this_folder_is_already_a_project,
+  home: m.onboarding_your_home_folder_cant_be_a_project_choose,
+  homeUnavailable: m.onboarding_couldnt_read_your_home_folder_use_a_full,
+  browseFailed: m.onboarding_couldnt_open_the_folder_dialog,
 } as const;
 
 type FSEntry = FSBrowseResponse["entries"][number];
@@ -50,15 +52,15 @@ export function directorySuggestions({
     .map(entry => ({ value: suggestionValue(typed, entry.name, windows), label: entry.name }));
 }
 
-function browseErrorMessage(error: unknown): string {
+function browseErrorMessage(error: unknown, locale: Locale): string {
   if (error instanceof OnboardingApiError) {
-    if (error.status === 404) return DIRECTORY_PATH_COPY.missing;
-    if (error.status === 400) return DIRECTORY_PATH_COPY.notDirectory;
-    if (error.status === 403) return DIRECTORY_PATH_COPY.unreadable;
+    if (error.status === 404) return DIRECTORY_PATH_COPY.missing({}, { locale });
+    if (error.status === 400) return DIRECTORY_PATH_COPY.notDirectory({}, { locale });
+    if (error.status === 403) return DIRECTORY_PATH_COPY.unreadable({}, { locale });
   }
   return error instanceof Error && error.message.trim() !== ""
     ? error.message
-    : DIRECTORY_PATH_COPY.missing;
+    : DIRECTORY_PATH_COPY.missing({}, { locale });
 }
 
 function judgeListedFolder(
@@ -66,17 +68,18 @@ function judgeListedFolder(
   candidate: string,
   resolved: string,
   home: string | null,
-  isProject: (path: string) => boolean
+  isProject: (path: string) => boolean,
+  locale: Locale
 ): { status: DirectoryPathStatus; message: string | null } {
   if (home !== null && (candidate === normalizeDirectoryPath(home) || resolved === home)) {
     // `~/` is where browsing starts; only `~` itself reads as choosing home.
     const trailingSeparator = isWindowsPath(home) ? /[\\/]$/ : /\/$/;
     return trailingSeparator.test(typed)
       ? { status: "incomplete", message: null }
-      : { status: "invalid", message: DIRECTORY_PATH_COPY.home };
+      : { status: "invalid", message: DIRECTORY_PATH_COPY.home({}, { locale }) };
   }
   if (isProject(candidate) || isProject(resolved)) {
-    return { status: "invalid", message: DIRECTORY_PATH_COPY.alreadyProject };
+    return { status: "invalid", message: DIRECTORY_PATH_COPY.alreadyProject({}, { locale }) };
   }
   return { status: "valid", message: null };
 }
@@ -85,38 +88,41 @@ function judgeListedFolder(
  * Judges the typed folder. `validation` is the daemon's listing of the settled
  * candidate, or `null` while typing has not paused yet.
  */
-export function judgeDirectoryPath({
-  typed,
-  expanded,
-  candidate,
-  home,
-  homeUnavailable,
-  validation,
-  isProject,
-}: {
-  typed: string;
-  expanded: string;
-  candidate: string;
-  home: string | null;
-  /** The daemon's home listing failed, so `~` cannot be expanded. */
-  homeUnavailable: boolean;
-  validation: { error: unknown; resolved: string | null } | null;
-  isProject: (path: string) => boolean;
-}): { status: DirectoryPathStatus; message: string | null } {
+export function judgeDirectoryPath(
+  {
+    typed,
+    expanded,
+    candidate,
+    home,
+    homeUnavailable,
+    validation,
+    isProject,
+  }: {
+    typed: string;
+    expanded: string;
+    candidate: string;
+    home: string | null;
+    /** The daemon's home listing failed, so `~` cannot be expanded. */
+    homeUnavailable: boolean;
+    validation: { error: unknown; resolved: string | null } | null;
+    isProject: (path: string) => boolean;
+  },
+  locale: Locale
+): { status: DirectoryPathStatus; message: string | null } {
   if (typed === "") return { status: "empty", message: null };
   if (!isAbsolutePath(expanded)) {
     if (typed.startsWith("~") && home === null) {
       // `~` waits for the daemon's home, unless reading it failed.
       return homeUnavailable
-        ? { status: "invalid", message: DIRECTORY_PATH_COPY.homeUnavailable }
+        ? { status: "invalid", message: DIRECTORY_PATH_COPY.homeUnavailable({}, { locale }) }
         : { status: "checking", message: null };
     }
-    return { status: "invalid", message: DIRECTORY_PATH_COPY.relative };
+    return { status: "invalid", message: DIRECTORY_PATH_COPY.relative({}, { locale }) };
   }
   if (validation?.error)
-    return { status: "invalid", message: browseErrorMessage(validation.error) };
+    return { status: "invalid", message: browseErrorMessage(validation.error, locale) };
   if (validation?.resolved) {
-    return judgeListedFolder(typed, candidate, validation.resolved, home, isProject);
+    return judgeListedFolder(typed, candidate, validation.resolved, home, isProject, locale);
   }
   return { status: "checking", message: null };
 }

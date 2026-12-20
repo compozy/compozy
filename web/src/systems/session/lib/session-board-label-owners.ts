@@ -1,12 +1,7 @@
-import {
-  isRemoteComputerId,
-  LOCAL_COMPUTER_ID,
-  normalizeComputerId,
-  type ComputerId,
-} from "@/lib/computer-scope";
-import type { ProfileScopeParams } from "@/systems/profiles";
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
+import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { USER_SCOPE_SELECTOR, type DataScope } from "@/systems/workspace";
-
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { useSessionRootLabelsMutation } from "../hooks/use-session-label-catalog";
 import {
@@ -30,79 +25,13 @@ import {
 } from "./session-labels-model";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "./session-labels-types";
 import type { SessionPayload } from "../types";
+import { resolveBoardCardOwnerProfile } from "./session-board-label-sources";
 
-/**
- * Resolves the authorized label catalogs participating in a Kanban label-column view:
- * - Together mode includes every eligible (`ok` or `offline`) profile across all computers.
- * - A concrete local profile lens (`{ profile }`) restricts local strictly to that profile
- *   without synthesizing a missing local profile.
- * - Remote bands, peer-scoped views, and local `All profiles` include every authorized profile
- *   on that computer so distinct remote profiles (e.g. `work`) and sibling local profiles are
- *   never silently dropped (`_spec.md` §Combined reads).
- */
-export function resolveBoardLabelActiveSources(options: {
-  sources: readonly SessionLabelSourceCatalog[];
-  computerId: ComputerId;
-  lens: ProfileScopeParams;
-  together: boolean;
-}): SessionLabelSourceCatalog[] {
-  const { sources, computerId, lens, together } = options;
-  const eligible = sources.filter(
-    src => src.status === "ok" || src.status === "offline" || src.status === "loading"
-  );
-  if (together) return eligible;
-  const normalizedComputer = normalizeComputerId(computerId);
-  const forComputer = eligible.filter(
-    src => normalizeComputerId(src.computerId) === normalizedComputer
-  );
-  if (normalizedComputer === LOCAL_COMPUTER_ID && "profile" in lens && lens.profile) {
-    return forComputer.filter(src => src.profileId === lens.profile);
-  }
-  return forComputer;
-}
-
-/**
- * Computes a deterministic owner identity key for stale-profile and scope-change invalidation.
- * Includes active `(computerId, profileId)` membership (not catalog revisions) so profile/scope
- * changes invalidate stale dialogs/drags while own label writes keep focus recovery intact.
- */
-export function resolveBoardLabelOwnerKey(options: {
-  together: boolean;
-  computerId: ComputerId;
-  lens: ProfileScopeParams;
-  activeSources: readonly SessionLabelSourceCatalog[];
-}): string {
-  const { together, computerId, lens, activeSources } = options;
-  const activeProfileKeys = activeSources
-    .map(src => sourceCatalogKey(src.computerId, src.profileId))
-    .join(",");
-  if (together) return `together:${activeProfileKeys}`;
-  const normalizedComputer = normalizeComputerId(computerId);
-  const lensTag =
-    !isRemoteComputerId(normalizedComputer) && "profile" in lens && lens.profile
-      ? `profile:${lens.profile}`
-      : "all";
-  return `${normalizedComputer}:${lensTag}:${activeProfileKeys}`;
-}
-
-/**
- * Resolves a card's exact owning profile without ever synthesizing a local profile fallback
- * when multiple profiles participate or when the computer has no matching single owner.
- */
-export function resolveBoardCardOwnerProfile(
-  card: Pick<SessionPayload, "profile_name">,
-  cardComputerId: ComputerId,
-  activeSources: readonly SessionLabelSourceCatalog[]
-): string | null {
-  const explicit = card.profile_name?.trim();
-  if (explicit) return explicit;
-  const normalized = normalizeComputerId(cardComputerId);
-  const forComputer = activeSources.filter(
-    src => normalizeComputerId(src.computerId) === normalized
-  );
-  if (forComputer.length === 1) return forComputer[0]!.profileId;
-  return null;
-}
+export {
+  resolveBoardLabelActiveSources,
+  resolveBoardLabelOwnerKey,
+  resolveBoardCardOwnerProfile,
+} from "./session-board-label-sources";
 
 /**
  * Resolves the grouping facet for Kanban label columns while preserving axis identity and each
@@ -110,15 +39,18 @@ export function resolveBoardCardOwnerProfile(
  * When none of a computer's authorized profiles defines the group, returns a missing-axis facet
  * so `No {group}` renders with exact `missingAxisTotals` instead of ghost columns.
  */
-export function resolveBoardLabelFacet(options: {
-  groupRef: SessionLabelRef | null;
-  facets: readonly SharedLabelFacet[];
-  together: boolean;
-  bandComputerId: ComputerId | undefined;
-  sourceCatalog: SessionLabelSourceCatalog | undefined;
-  activeSources?: readonly SessionLabelSourceCatalog[];
-  sk: string;
-}): SharedLabelFacet | undefined {
+export function resolveBoardLabelFacet(
+  options: {
+    groupRef: SessionLabelRef | null;
+    facets: readonly SharedLabelFacet[];
+    together: boolean;
+    bandComputerId: ComputerId | undefined;
+    sourceCatalog: SessionLabelSourceCatalog | undefined;
+    activeSources?: readonly SessionLabelSourceCatalog[];
+    sk: string;
+  },
+  locale: Locale
+): SharedLabelFacet | undefined {
   const { groupRef, facets, together, bandComputerId, sourceCatalog, activeSources, sk } = options;
   if (!groupRef) return undefined;
   const sharedFacet = findFacetByGroupRef(facets, groupRef);
@@ -163,7 +95,7 @@ export function resolveBoardLabelFacet(options: {
     anchor: sharedFacet?.anchor ?? groupRef,
     group: sharedFacet?.group ?? {
       id: groupRef.id,
-      name: groupRef.fallbackGroupName ?? "Label",
+      name: groupRef.fallbackGroupName ?? m.session_list_label_2({}, { locale }),
       name_key: groupRef.fallbackGroupNameKey ?? "",
       mode: groupRef.fallbackGroupMode ?? "single",
       position: 0,
@@ -329,7 +261,15 @@ export async function runRemoteCreateConfirmation(options: {
   }
   if (card.id !== rootId || (card.workspace_id ?? "") !== workspaceId) {
     setRemoteCreate(prev =>
-      prev ? { ...prev, error: "Target session changed. Cancel and try again." } : null
+      prev
+        ? {
+            ...prev,
+            error: m.session_list_target_session_changed_cancel_and_try_again(
+              {},
+              { locale: getLocale() }
+            ),
+          }
+        : null
     );
     return;
   }
@@ -381,13 +321,22 @@ export async function runRemoteCreateConfirmation(options: {
       await refetchComputer(plan.computerId, true);
       if (!canContinue()) return;
       completeMoveSuccess(
-        `Moved to ${plan.proposedName} on ${plan.computerName}.`,
+        m.session_list_moved_to_proposed_name_on_computer_name(
+          {
+            proposed_name: plan.proposedName,
+            computer_name: plan.computerName,
+          },
+          { locale: getLocale() }
+        ),
         { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
         true
       );
     } catch (err) {
       if (!canContinue()) return;
-      const msg = err instanceof Error ? err.message : "Assignment failed. Try again.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : m.session_list_assignment_failed_try_again({}, { locale: getLocale() });
       setRemoteCreate(prev => (prev ? { ...prev, error: msg } : null));
     } finally {
       if (isStillCurrent()) updateUi({ pendingCardId: null });
@@ -426,14 +375,27 @@ export async function runRemoteCreateConfirmation(options: {
               ...prev,
               createdLabelId: result.createdLabel!.id,
               createdCatalogRevision: result.newCatalogRevision!,
-              error: `${result.createdLabel!.name} was created on ${plan.computerName}, but assigning it failed: ${result.applyError!.message}`,
+              error: m.session_list_name_was_created_on_computer_name_but_assigning(
+                {
+                  name: result.createdLabel!.name,
+                  computer_name: plan.computerName,
+                  message: result.applyError!.message,
+                },
+                { locale: getLocale() }
+              ),
             }
           : null
       );
       return;
     }
     completeMoveSuccess(
-      `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
+      m.session_list_created_proposed_name_on_computer_name_and_moved(
+        {
+          proposed_name: plan.proposedName,
+          computer_name: plan.computerName,
+        },
+        { locale: getLocale() }
+      ),
       { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
       true
     );
@@ -443,18 +405,21 @@ export async function runRemoteCreateConfirmation(options: {
 }
 
 /** Plans a Kanban label-column drop for one card using its live resolved owner catalog. */
-export function planBoardLabelDropForCard(options: {
-  card: SessionPayload;
-  column: SessionBoardLabelColumnIdentity;
-  sourceColumn?: SessionBoardLabelColumnIdentity;
-  normalizedComputer: ComputerId;
-  bandComputerId?: ComputerId;
-  facet: SharedLabelFacet | undefined;
-  activeSources: readonly SessionLabelSourceCatalog[];
-  labelSources: SessionLabelSourcesModel;
-  offline: boolean;
-  canOperate: boolean;
-}): BoardLabelDropPlan {
+export function planBoardLabelDropForCard(
+  options: {
+    card: SessionPayload;
+    column: SessionBoardLabelColumnIdentity;
+    sourceColumn?: SessionBoardLabelColumnIdentity;
+    normalizedComputer: ComputerId;
+    bandComputerId?: ComputerId;
+    facet: SharedLabelFacet | undefined;
+    activeSources: readonly SessionLabelSourceCatalog[];
+    labelSources: SessionLabelSourcesModel;
+    offline: boolean;
+    canOperate: boolean;
+  },
+  locale: Locale
+): BoardLabelDropPlan {
   const {
     card,
     column,
@@ -471,23 +436,29 @@ export function planBoardLabelDropForCard(options: {
   const cardComputer = sessionComputerOf(card, normalizedComputer);
   const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
   if (!cardProfile) {
-    return { kind: "refuse", reason: "Session profile owner is unavailable." };
+    return {
+      kind: "refuse",
+      reason: m.session_list_session_profile_owner_is_unavailable({}, { locale }),
+    };
   }
   const cardSk = sourceCatalogKey(cardComputer, cardProfile);
   const cardCatalog = labelSources.bySourceKey.get(cardSk);
   const inScope = activeSources.some(
     src => sourceCatalogKey(src.computerId, src.profileId) === cardSk
   );
-  return planBoardLabelDrop({
-    card,
-    cardComputerId: cardComputer,
-    cardProfileId: cardProfile,
-    sourceCatalog: inScope ? cardCatalog : undefined,
-    destinationGroupFacet: facet,
-    targetColumn: column,
-    sourceColumn,
-    targetBandComputerId: bandComputerId,
-    offline: offline || cardCatalog?.status === "offline",
-    canOperate: canOperate && cardCatalog?.canManage !== false,
-  });
+  return planBoardLabelDrop(
+    {
+      card,
+      cardComputerId: cardComputer,
+      cardProfileId: cardProfile,
+      sourceCatalog: inScope ? cardCatalog : undefined,
+      destinationGroupFacet: facet,
+      targetColumn: column,
+      sourceColumn,
+      targetBandComputerId: bandComputerId,
+      offline: offline || cardCatalog?.status === "offline",
+      canOperate: canOperate && cardCatalog?.canManage !== false,
+    },
+    locale
+  );
 }

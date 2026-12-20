@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type KeyboardEvent } from "react";
 
 import { Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -65,6 +67,8 @@ export function SessionMessageTrail({
   enabled = true,
   className,
 }: SessionMessageTrailProps) {
+  const locale = useLocale();
+
   const outline = useSessionTranscriptOutline({ enabled, refreshKey, sessionId, workspaceId });
   const entries = outline.data?.entries ?? [];
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -103,7 +107,7 @@ export function SessionMessageTrail({
 
   return (
     <nav
-      aria-label="Message navigation"
+      aria-label={m.transcript_message_navigation({}, { locale })}
       data-testid="session-message-trail"
       data-compressed={layout.compressed ? "true" : undefined}
       className={cn("relative w-7 shrink-0 select-none", className)}
@@ -158,9 +162,11 @@ function SessionTrailTick({
   onJump: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }) {
+  const locale = useLocale();
+
   const at = Date.parse(entry.at);
-  const source = trailMessageSource(entry);
-  const time = Number.isFinite(at) ? formatMessageTimestamp(at) : "";
+  const source = trailMessageSource(entry, locale);
+  const time = Number.isFinite(at) ? formatMessageTimestamp(at, locale) : "";
   const resolvedWidth = state === "anchor" ? Math.max(width, TRAIL_TICK_WIDTH_ANCHOR_PX) : width;
   return (
     <Tooltip>
@@ -169,7 +175,7 @@ function SessionTrailTick({
           <button
             type="button"
             aria-current={state === "anchor" ? "location" : undefined}
-            aria-label={trailTickLabel(entry, ordinal, source)}
+            aria-label={trailTickLabel(entry, ordinal, source, locale)}
             data-testid="session-trail-tick"
             data-trail-index={index}
             data-sequence={entry.sequence}
@@ -207,7 +213,7 @@ function SessionTrailTick({
           ) : null}
           <div className="font-mono text-micro text-faint tabular-nums">
             {time ? `${time} · ` : ""}
-            {ordinal} of {total}
+            {ordinal} {m.transcript_of({}, { locale })} {total}
           </div>
         </div>
       </TooltipContent>

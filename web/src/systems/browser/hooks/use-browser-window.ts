@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -174,6 +176,8 @@ function useBrowserHandoff(
   sessions: BrowserWindowAppProps["sessions"],
   driving: boolean
 ) {
+  const locale = useLocale();
+
   const [handoff, setHandoff] = useState({ owner, title: "", paused: "" });
   const title = sessions?.find(s => "agent:" + s.id === (handoff.paused || owner))?.title;
   if (handoff.owner !== owner) {
@@ -184,7 +188,7 @@ function useBrowserHandoff(
   } else if (title && handoff.title !== title) {
     setHandoff({ ...handoff, title });
   }
-  const agentName = title || (handoff.paused && handoff.title) || "Agent";
+  const agentName = title || (handoff.paused && handoff.title) || m.browser_agent({}, { locale });
   return { agentName, pausedAgent: driving && handoff.paused ? agentName : undefined };
 }
 
@@ -194,6 +198,8 @@ function useBrowserControl(
   annotating: boolean,
   refresh: () => void
 ) {
+  const locale = useLocale();
+
   const { readOnly = false, sessions, workspaceId, computerId, profile } = props;
   const scope = { workspaceId, computerId, profile };
   const client = useQueryClient();
@@ -232,7 +238,7 @@ function useBrowserControl(
     },
     onError: error => {
       if (error.name !== "AbortError")
-        toast.error("Could not change control of this tab. Try again.");
+        toast.error(m.browser_could_not_change_control_of_this_tab_try({}, { locale }));
     },
   });
   function takeControl() {
@@ -265,6 +271,8 @@ function useBrowserControl(
 }
 
 function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: string | undefined) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const id = tab.tab_id;
   const queryKey = browserKeys.tab(scope, id);
@@ -291,7 +299,8 @@ function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: s
         : await browserApi.get(scope, id, AbortSignal.timeout(3000));
       if (request !== abort.current || request?.signal.aborted || !current.loading) return;
       const generation = current.navigation_id;
-      if (!generation) throw new Error("This browser cannot stop the current navigation.");
+      if (!generation)
+        throw new Error(m.browser_this_browser_cannot_stop_the_current_navigation({}, { locale }));
       const command: BrowserNavigateRequest = {
         direction: "stop",
         navigation_id: generation,
@@ -313,7 +322,7 @@ function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: s
   const navigate = (input: string) => {
     const url = browserAddress(input, searchUrl);
     if (!url) {
-      toast.error("Enter an HTTP or HTTPS address.");
+      toast.error(m.browser_enter_an_http_or_https_address({}, { locale }));
       return;
     }
     nav.mutate({ url });
@@ -350,13 +359,15 @@ function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: s
 }
 
 function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean) {
+  const locale = useLocale();
+
   const incognito = tab.browser_profile === "incognito";
   const profiles = useBrowserProfiles(
     scope,
     !incognito && tab.browser_profile !== "default" && !readOnly
   );
   const profileName = incognito
-    ? "Incognito"
+    ? m.browser_incognito({}, { locale })
     : tab.browser_profile === "default"
       ? undefined
       : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;

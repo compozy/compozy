@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
@@ -34,6 +35,7 @@ function OsDragGhostPlate({
   dimmed: boolean;
   pointer: { x: number; y: number };
 }) {
+  const locale = useLocale();
   const sessionById = useTabSessions(tabSessionIds(members));
   const sessionOf: SessionOf = win =>
     win.app === "session" ? sessionById.get(sessionWindowLookupKey(win)) : undefined;
@@ -52,7 +54,7 @@ function OsDragGhostPlate({
       {tabSource ? (
         <GhostTitle win={lead} sessionOf={sessionOf} />
       ) : (
-        <span className="truncate">{getOsAppDescriptor(lead.app).title}</span>
+        <span className="truncate">{getOsAppDescriptor(lead.app).title(locale)}</span>
       )}
       {members.length > 1 ? (
         <span className="text-meta text-subtle tabular-nums">{members.length}</span>

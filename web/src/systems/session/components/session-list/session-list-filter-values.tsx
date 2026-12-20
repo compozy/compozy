@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 /** The marks and values the session list's Filter facets draw in their menus and chips. */
 import { KindIcon, providerKindIconRegistry, type FilterOption } from "@compozy/ui";
 
@@ -33,6 +35,8 @@ export function SessionListFilterChipValues({
   values: readonly string[];
   options: readonly FilterOption<string>[];
 }) {
+  const locale = useLocale();
+
   const picked = values.map(
     value => options.find(option => option.value === value) ?? { value, label: value }
   );
@@ -51,7 +55,9 @@ export function SessionListFilterChipValues({
         ))}
       </span>
       <span className="max-w-36 truncate">
-        {shown.length === 0 ? "Select" : shown.map(option => option.label).join(", ")}
+        {shown.length === 0
+          ? m.session_sidebar_select({}, { locale })
+          : shown.map(option => option.label).join(", ")}
       </span>
       {rest > 0 ? <span className="shrink-0 text-subtle tabular-nums">+{rest}</span> : null}
     </span>
@@ -60,8 +66,10 @@ export function SessionListFilterChipValues({
 
 /** The Model chip names its models from the catalog the picker lists. */
 export function SessionListModelChipValues({ values }: { values: readonly string[] }) {
+  const locale = useLocale();
+
   const { providers, models } = useSessionListModelCatalog();
-  const options = runtimeModelFilterOptions(providers, models, values).map(option => ({
+  const options = runtimeModelFilterOptions(providers, models, values, locale).map(option => ({
     value: option.value,
     label: option.label,
     icon: <SessionListProviderMark provider={option.provider} />,

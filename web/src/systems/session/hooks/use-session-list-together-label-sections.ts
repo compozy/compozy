@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext } from "react";
 
@@ -35,6 +36,8 @@ export function useSessionListTogetherLabelSections({
   scope: DataScope | null;
   view: SessionListViewModel;
 }) {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const { labelView, labelSources } = view;
   const groupRef = labelView?.groupBy ?? null;
@@ -70,13 +73,16 @@ export function useSessionListTogetherLabelSections({
     })),
   });
 
-  const evaluated = evaluateTogetherLabelHeadQueries({
-    sources,
-    headSpecs,
-    headQueries,
-    gateStore,
-    isHeadDenied,
-  });
+  const evaluated = evaluateTogetherLabelHeadQueries(
+    {
+      sources,
+      headSpecs,
+      headQueries,
+      gateStore,
+      isHeadDenied,
+    },
+    locale
+  );
 
   useAcceptValidatedLabeledHeads(gateStore, evaluated.acceptedHeads);
 
@@ -88,15 +94,18 @@ export function useSessionListTogetherLabelSections({
     isHeadDenied,
   });
 
-  return finalizeTogetherLabelSectionsModel({
-    groupRef,
-    facet,
-    labelSources,
-    invalidation,
-    answeredSources,
-    sourcesCount: sources.length,
-    evaluated,
-    offlineBucketCounts,
-    headQueries,
-  });
+  return finalizeTogetherLabelSectionsModel(
+    {
+      groupRef,
+      facet,
+      labelSources,
+      invalidation,
+      answeredSources,
+      sourcesCount: sources.length,
+      evaluated,
+      offlineBucketCounts,
+      headQueries,
+    },
+    locale
+  );
 }

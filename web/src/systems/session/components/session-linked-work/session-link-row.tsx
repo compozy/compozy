@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * One linked item in two lines: what it is, then how it's doing. Everything else waits on hover:
  * the tooltip carries the chip's detail, and the number gives way to the row's menu.
@@ -71,12 +74,16 @@ function Fact({ children, truncate = false }: { children: ReactNode; truncate?: 
 
 /** The worktree only when it adds something: the row's title already names a bare one. */
 function WorktreeFact({ item }: { item: SessionLinkedWorkItem }) {
+  const locale = useLocale();
+
   const { worktree_name: name, worktree_removed: removed } = item;
   if (!removed && (!name || linkTitle(item) === name)) return null;
   return (
     <Fact truncate>
       <Icon as={removed ? FolderX : FolderGit2} className="size-3 shrink-0" />
-      <span className="truncate">{removed ? "Worktree removed" : name}</span>
+      <span className="truncate">
+        {removed ? m.session_work_worktree_removed({}, { locale }) : name}
+      </span>
     </Fact>
   );
 }
@@ -89,10 +96,12 @@ function SessionLinkFacts({
   item: SessionLinkedWorkItem;
   agentLabel: string;
 }) {
-  const status = linkStatus(item);
-  const caution = linkCaution(item);
-  const source = linkSourceLabel(item, agentLabel);
-  const origin = linkOriginLabel(item);
+  const locale = useLocale();
+
+  const status = linkStatus(item, locale);
+  const caution = linkCaution(item, locale);
+  const source = linkSourceLabel(item, agentLabel, locale);
+  const origin = linkOriginLabel(item, locale);
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-subtle">
       <Pill className="shrink-0" form="plain" tone={status.tone}>
@@ -110,7 +119,7 @@ function SessionLinkFacts({
       ) : null}
       {item.runs_here ? (
         <Pill className="shrink-0" size="sm">
-          Runs here
+          {m.session_work_runs_here({}, { locale })}
         </Pill>
       ) : null}
       {source ? <Fact>{source}</Fact> : null}
@@ -127,6 +136,8 @@ function SessionLinkRowMenu({
   defaultOpen: boolean;
   actions: SessionLinkActions;
 }) {
+  const locale = useLocale();
+
   const own = actions.isOwn(item);
   const { onPrompt } = actions;
   const openWorktree = actions.worktreeAction?.(item);
@@ -134,7 +145,7 @@ function SessionLinkRowMenu({
   return (
     <DropdownMenu defaultOpen={defaultOpen}>
       <DropdownMenuTrigger
-        aria-label={`Actions for ${linkTitle(item)}`}
+        aria-label={m.session_work_actions_for_name({ name: linkTitle(item) }, { locale })}
         render={
           <Button
             className="opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast motion-reduce:transition-none group-focus-within/item:opacity-100 group-hover/item:opacity-100 data-popup-open:opacity-100"
@@ -172,8 +183,8 @@ function SessionLinkRowMenu({
   );
 }
 
-function rowIcon(item: SessionLinkedWorkItem): LucideIcon {
-  const chip = linkChip(item);
+function rowIcon(item: SessionLinkedWorkItem, locale: Locale): LucideIcon {
+  const chip = linkChip(item, locale);
   if (chip.kind === "pull-request") return PULL_REQUEST_SHAPE_ICON[chip.shape];
   return item.worktree_name ? FolderGit2 : GitBranch;
 }
@@ -182,13 +193,13 @@ const ROW_TARGET =
   "min-w-0 truncate text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring";
 
 /** The row's target: the child for a rolled-up item, else the pull request, else plain text. */
-function rowTarget(item: SessionLinkedWorkItem, actions: SessionLinkActions) {
+function rowTarget(item: SessionLinkedWorkItem, actions: SessionLinkActions, locale: Locale) {
   const title = linkTitle(item);
   const child = item.source_session_id;
   if (child) {
     return (
       <button
-        aria-label={`Open ${title} in its session`}
+        aria-label={m.session_work_open_title_in_its_session({ title }, { locale })}
         className={ROW_TARGET}
         onClick={() => actions.onOpenSession(child)}
         type="button"
@@ -221,6 +232,8 @@ export function SessionLinkRow({
   menuOpen = false,
   detailOpen = false,
 }: SessionLinkRowProps) {
+  const locale = useLocale();
+
   const number = linkNumber(item);
   return (
     <Item
@@ -232,12 +245,14 @@ export function SessionLinkRow({
       size="sm"
     >
       <ItemMedia className="size-8 rounded-md bg-surface-2 text-muted-foreground">
-        <Icon as={rowIcon(item)} className="size-4" />
+        <Icon as={rowIcon(item, locale)} className="size-4" />
       </ItemMedia>
       <ItemContent className="min-w-0 gap-1">
         <ItemTitle className="w-full">
           <Tooltip defaultOpen={detailOpen}>
-            <TooltipTrigger render={rowTarget(item, actions)}>{linkTitle(item)}</TooltipTrigger>
+            <TooltipTrigger render={rowTarget(item, actions, locale)}>
+              {linkTitle(item)}
+            </TooltipTrigger>
             <TooltipContent
               align="start"
               className={SESSION_PULL_REQUEST_DETAILS_CLASS}
@@ -245,7 +260,7 @@ export function SessionLinkRow({
               // The title sits past the icon; the details clear the popover's edge instead.
               sideOffset={72}
             >
-              <SessionPullRequestDetails model={linkChip(item)} />
+              <SessionPullRequestDetails model={linkChip(item, locale)} />
             </TooltipContent>
           </Tooltip>
         </ItemTitle>

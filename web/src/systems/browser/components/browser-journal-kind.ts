@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { getLocale, type Locale } from "@compozy/i18n";
 import type { TimelineEventProps } from "@compozy/ui";
 import {
   AlertCircle,
@@ -17,46 +19,79 @@ import {
 } from "@compozy/ui/icons";
 
 interface JournalKind {
-  label: string;
+  label: typeof m.browser_opened_the_tab;
   icon: NonNullable<TimelineEventProps["icon"]>;
   tone: NonNullable<TimelineEventProps["tone"]>;
   family: string;
 }
 
 const kinds = new Map<string, JournalKind>([
-  ["open", { label: "Opened the tab", icon: Globe, tone: "neutral", family: "navigation" }],
-  ["close", { label: "Closed the tab", icon: X, tone: "neutral", family: "tab" }],
-  ["navigate", { label: "Visited a page", icon: Globe, tone: "neutral", family: "navigation" }],
-  ["act", { label: "Used the page", icon: Hand, tone: "neutral", family: "action" }],
-  ["evaluate", { label: "Ran a script", icon: Code, tone: "neutral", family: "action" }],
-  ["get", { label: "Read the tab state", icon: Eye, tone: "neutral", family: "read" }],
-  ["snapshot", { label: "Read the page", icon: FileText, tone: "neutral", family: "read" }],
-  ["logs", { label: "Read the page logs", icon: ScrollText, tone: "neutral", family: "read" }],
-  ["wait", { label: "Waited for the page", icon: Timer, tone: "neutral", family: "wait" }],
-  ["control", { label: "Changed control", icon: Hand, tone: "info", family: "control" }],
-  ["runtime", { label: "Changed the runtime", icon: Monitor, tone: "info", family: "runtime" }],
+  ["open", { label: m.browser_opened_the_tab, icon: Globe, tone: "neutral", family: "navigation" }],
+  ["close", { label: m.browser_closed_the_tab, icon: X, tone: "neutral", family: "tab" }],
+  [
+    "navigate",
+    { label: m.browser_visited_a_page, icon: Globe, tone: "neutral", family: "navigation" },
+  ],
+  ["act", { label: m.browser_used_the_page, icon: Hand, tone: "neutral", family: "action" }],
+  ["evaluate", { label: m.browser_ran_a_script, icon: Code, tone: "neutral", family: "action" }],
+  ["get", { label: m.browser_read_the_tab_state, icon: Eye, tone: "neutral", family: "read" }],
+  ["snapshot", { label: m.browser_read_the_page, icon: FileText, tone: "neutral", family: "read" }],
+  [
+    "logs",
+    { label: m.browser_read_the_page_logs, icon: ScrollText, tone: "neutral", family: "read" },
+  ],
+  ["wait", { label: m.browser_waited_for_the_page, icon: Timer, tone: "neutral", family: "wait" }],
+  ["control", { label: m.browser_changed_control, icon: Hand, tone: "info", family: "control" }],
+  [
+    "runtime",
+    { label: m.browser_changed_the_runtime, icon: Monitor, tone: "info", family: "runtime" },
+  ],
   [
     "save_screenshot",
-    { label: "Saved a screenshot", icon: ImageIcon, tone: "neutral", family: "screenshot" },
+    { label: m.browser_saved_a_screenshot, icon: ImageIcon, tone: "neutral", family: "screenshot" },
   ],
   [
     "annotation-commit",
-    { label: "Sent an annotation", icon: MessageSquare, tone: "neutral", family: "annotation" },
+    {
+      label: m.browser_sent_an_annotation,
+      icon: MessageSquare,
+      tone: "neutral",
+      family: "annotation",
+    },
   ],
   [
     "request-login",
-    { label: "Requested sign-in", icon: KeyRound, tone: "attn", family: "sign-in" },
+    { label: m.browser_requested_sign_in, icon: KeyRound, tone: "attn", family: "sign-in" },
   ],
-  ["login-ack", { label: "Acknowledged sign-in", icon: KeyRound, tone: "attn", family: "sign-in" }],
+  [
+    "login-ack",
+    { label: m.browser_acknowledged_sign_in, icon: KeyRound, tone: "attn", family: "sign-in" },
+  ],
   [
     "login-resolve",
-    { label: "Answered the sign-in request", icon: KeyRound, tone: "attn", family: "sign-in" },
+    {
+      label: m.browser_answered_the_sign_in_request,
+      icon: KeyRound,
+      tone: "attn",
+      family: "sign-in",
+    },
   ],
-  ["error", { label: "An action failed", icon: AlertCircle, tone: "destructive", family: "error" }],
+  [
+    "error",
+    { label: m.browser_an_action_failed, icon: AlertCircle, tone: "destructive", family: "error" },
+  ],
 ]);
 
-export function browserJournalKind(kind: string): JournalKind {
-  return (
-    kinds.get(kind) ?? { label: "Other activity", icon: History, tone: "neutral", family: kind }
-  );
+export function journalFamily(kind: string) {
+  return kinds.get(kind)?.family ?? kind;
+}
+
+export function browserJournalKind(kind: string, locale: Locale = getLocale()) {
+  const item: JournalKind = kinds.get(kind) ?? {
+    label: m.browser_other_activity,
+    icon: History,
+    tone: "neutral",
+    family: kind,
+  };
+  return { ...item, label: item.label({}, { locale }) };
 }

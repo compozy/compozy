@@ -1,0 +1,192 @@
+---
+title: Monitores
+description: O agente pode iniciar uma tarefa longa ou acompanhar um pull request, encerrar o turno e retomar o trabalho quando necessário.
+---
+
+Com um monitor, o agente pode pedir para ser avisado quando uma tarefa terminar. Ele inicia um comando demorado, como um build, um deploy ou um workflow de release, registra um monitor e encerra o turno. O CompozyOS inicia outro turno na mesma sessão com o resultado quando o comando termina, exibe a linha esperada ou o prazo expira. Um monitor também pode acompanhar um pull request e acordar o agente sempre que os checks ou as revisões exigirem atenção.
+
+## Por que os agentes precisam de monitores
+
+Coding agents como Claude Code e Codex têm tarefas em segundo plano e monitores próprios. No CompozyOS, esses recursos não conseguem iniciar um novo turno. O turno só começa quando o CompozyOS envia um prompt. Por isso, mesmo quando o agente prometia avisar ao terminar, a sessão ficava ociosa e o aviso nunca chegava.
+
+O daemon do CompozyOS gerencia os monitores para que a sessão sempre receba o aviso.
+
+- Todos os agentes recebem instruções para usar monitores ao aguardar tarefas externas, como CI, deploys ou builds, mesmo que terminem no turno atual.
+- Nas sessões do Claude Code, o CompozyOS desativa as ferramentas Monitor, ScheduleWakeup e Cron e recusa comandos em segundo plano no Bash e no PowerShell. Os resultados desses comandos nunca chegariam até você. Os subagentes em segundo plano continuam funcionando porque retornam os resultados no turno que os iniciou.
+
+### Redirecionamento de esperas no shell
+
+Quando um agente espera no próprio shell, o turno permanece ocupado. A sessão parece travada e o CompozyOS não consegue supervisionar a espera. Se a sessão tem acesso a monitores, o CompozyOS recusa os comandos abaixo e indica a chamada exata que o agente deve usar.
+
+| Comando recusado                                                 | Instrução para o agente                                     |
+| ---------------------------------------------------------------- | ----------------------------------------------------------- |
+| `gh pr checks --watch`                                           | Registrar um monitor de pull request                        |
+| `gh run watch`, `watch`, `tail -f`                               | Executar o comando em um terminal e monitorar esse terminal |
+| Laços `while`, `until` ou `for` que usam `sleep` entre consultas | Executar o laço em um terminal e monitorar esse terminal    |
+| `sleep` por 5 segundos ou mais                                   | Configurar um monitor com temporizador                      |
+
+Esperas mais curtas, `gh pr checks` sem `--watch` e textos que apenas mencionam esses comandos continuam permitidos. A verificação reconhece comandos mesmo com `timeout`, `env`, `bash -c` e caminhos como `/bin/sleep`. O CompozyOS envia `gh pr checks --watch` para um terminal se o comando especificar um pull request ou outro repositório, ou depender do diretório ou do ambiente.
+
+O comportamento varia conforme o provider.
+
+- **Claude Code** — Um hook recusa o comando antes da execução.
+- **Codex e outros providers ACP** — Sem um hook, o agente depende principalmente das instruções que recebe. O CompozyOS só pode recusar uma espera quando o provider pede permissão para executar o comando ou abre um terminal pelo CompozyOS. O Codex executa os comandos permitidos pela sandbox sem essas duas etapas. Nesses casos, o CompozyOS não recusa a espera.
+- **Sessões sem as ferramentas de monitor ou terminal** — O CompozyOS permite todos os comandos porque a espera no shell é a única opção disponível.
+
+Se a própria verificação falhar, o comando será executado.
+
+## O que um monitor pode acompanhar
+
+| Tipo           | Condição de disparo                                                                                                | Limites                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `terminal`     | O processo do terminal termina (`until: exit`) ou a saída corresponde a um padrão (`until: match`).                | O valor padrão de `timeout_seconds` é 30 minutos e o máximo é 6 horas. O agente também acorda se o prazo expirar.     |
+| `timer`        | Transcorre o intervalo definido em `delay_seconds`.                                                                | De 5 segundos a 24 horas                                                                                              |
+| `pull_request` | Os checks falham ou terminam, chega uma revisão ou uma discussão pendente, ou o pull request é encerrado.          | O valor padrão de `timeout_seconds` é 6 horas e o máximo é 24 horas. Cada monitor pode acordar o agente até 64 vezes. |
+| `session`      | Uma ou todas as sessões em `target_session_ids` atingem um dos estados em `states` (`until: any` ou `until: all`). | De 1 a 32 sessões. O valor padrão de `timeout_seconds` é 2 horas e o máximo é 6 horas.                                |
+
+Cada sessão pode ter até 8 monitores ativos e cada terminal, até 4. Se você registrar novamente a mesma condição de terminal, o CompozyOS retorna o monitor ativo. A comparação considera terminal, `until`, padrão, prazo normalizado e descrição. A mesma regra vale para a mesma branch de um pull request ou a mesma condição de sessão. Repetir a chamada não gera um segundo aviso.
+
+### Como aguardar outras sessões
+
+Com um monitor do tipo `session`, o agente pode distribuir trabalho entre várias sessões, encerrar o turno e receber um único aviso quando terminarem. O aviso lista cada sessão e seu estado.
+
+- A [política de acesso ao workspace](/docs/sessions/permissions#cross-workspace-access) trata o monitoramento de cada sessão de destino como uma leitura. Uma sessão com `approve-all` pode monitorar outro projeto ou perfil.
+- O CompozyOS verifica o acesso novamente antes de enviar um aviso ou retornar um resultado armazenado. Isso inclui respostas autenticadas de listagem e cancelamento por HTTP/UDS. Os resultados respeitam o acesso de quem os consulta. Se essa pessoa perder o acesso de leitura a um destino, o resultado omite o nome e o estado observado. Nesse caso, exibe `unknown` com o motivo `access_denied`. O CompozyOS oculta segredos em nomes fora do escopo de quem faz a consulta.
+- Quando a leitura exige confirmação, **Sempre permitir** salva a permissão de leitura de `monitor_create` para o escopo de destino. Os avisos e resultados seguintes respeitam essa permissão até sua revogação ou até que a política atual negue o acesso. **Permitir uma vez** autoriza somente a chamada atual. Os próximos resultados e avisos exigem uma autorização válida.
+- As informações de propriedade do destino persistem após reinicializações. Se alguém excluir um destino acessível, o resultado ainda indicará `gone`. Quando a sessão deixa de existir, o CompozyOS verifica o acesso com base no workspace e no perfil registrados.
+- Por padrão, a sessão atende à condição se estiver ociosa, precisar de uma resposta, aprovação ou atenção, tiver parado ou tiver falhado. Use `states` para restringir ou ampliar essa lista.
+- Sessões que pararam, falharam, foram arquivadas ou excluídas sempre atendem à condição. Assim, o agente não fica à espera delas.
+- Uma sessão que aguarda tarefas próprias em segundo plano ou tem mensagens na fila ainda não está ociosa.
+- Se a reinicialização do daemon parar uma sessão e ela não for retomada, o estado será `interrupted`. Esse estado encerra uma espera do tipo `all`. Só encerra uma espera do tipo `any` se `stopped` estiver em `states`.
+- O monitor considera o estado atual de cada sessão. Se uma sessão precisava de uma resposta e a recebeu antes da verificação, ela não atende mais a essa condição.
+- Se a condição já estiver satisfeita, o monitor dispara imediatamente.
+- Use `states: ["next-idle"]` para aguardar a próxima conclusão de turno após o registro. Cada destino precisa terminar um turno e voltar ao estado ocioso. Um turno rápido entre duas verificações também conta. Escolha `idle` ou `next-idle`. As mesmas regras se aplicam às sessões que pararam ou falharam. Antes de voltar a uma versão anterior, [verifique se há registros ativos](#before-a-downgrade).
+- Quando o prazo expira, o monitor faz uma última verificação das sessões. Por isso, o aviso pode atrasar até 8 segundos.
+- O monitor de sessão persiste após a reinicialização do daemon. O daemon verifica a condição novamente ao reiniciar. A reinicialização em si não dispara o monitor.
+
+Não existe um tipo genérico de consulta periódica de estado remoto. Para tarefas que não envolvem um pull request, como um deploy, o agente executa um comando de acompanhamento com duração limitada em um terminal. Em seguida, monitora o terminal com `timeout_seconds` acima do tempo de espera previsto.
+
+Os monitores de terminal e de pull request usam o workspace e o perfil da sessão de origem. Eles não aceitam um seletor de workspace.
+
+## Exemplo de espera por um comando demorado
+
+Peça ao agente que execute uma tarefa demorada e avise quando terminar. Por exemplo, envie o pedido abaixo.
+
+> Execute `make release-check` e me avise quando terminar.
+
+1. O agente executa o comando com `compozy__terminal_exec`. A execução continua depois que a ferramenta retorna. Por isso, o resultado contém `still_running` e um `terminal_id`.
+2. O agente chama `compozy__monitor_create`.
+
+   ```json
+   {
+     "kind": "terminal",
+     "terminal_id": "term-3f9a1c2b7d10",
+     "until": "exit",
+     "description": "make release-check finishes"
+   }
+   ```
+
+   O resultado inclui um `monitor_id` (por exemplo, `mon-8c41e0a29b77`) e instrui o agente a encerrar o turno.
+
+3. O agente encerra o turno. A sessão fica ociosa e você pode continuar o trabalho em outras sessões.
+4. Quando o comando termina, a transcrição mostra o separador **Monitor disparado · make release-check finishes · Processo encerrado**. Logo depois, em um novo turno, o agente lê o código de saída e as últimas linhas do comando e informa o resultado.
+
+Se você enviar uma mensagem enquanto o agente estiver ocupado, o aviso aguardará o fim do turno atual. Se a fila de entrada da sessão estiver cheia, o CompozyOS tentará entregar o aviso por até 15 minutos. Para pull requests, as tentativas continuam enquanto o monitor existir. As alterações nesse intervalo aparecem no próximo aviso. Se você parar a sessão de propósito, o CompozyOS cancela os monitores dela. Assim, nenhum deles pode reiniciar a sessão depois.
+
+## Exemplo de acompanhamento de um pull request
+
+Peça ao agente que abra um pull request e acompanhe o processo até o fim. Por exemplo, envie o pedido abaixo.
+
+> Abra um pull request para esta branch e corrija os problemas que a CI ou os revisores encontrarem.
+
+1. O agente faz o push, abre o pull request e chama `compozy__monitor_create`.
+
+   ```json
+   {
+     "kind": "pull_request",
+     "description": "fix what CI and reviewers find on my pull request"
+   }
+   ```
+
+   O monitor acompanha a branch da sessão. Informe `branch` para acompanhar outra branch. Para um fork no GitHub, use `branch: "contributor:topic"` para especificar o proprietário do fork e a branch de origem. Uma branch sem qualificação seleciona o repositório base. O monitor recusa a branch padrão e sessões sem branch. Se o pull request ainda não existir, o monitor aguardará sua criação. O mesmo vale para uma branch reutilizada que só tenha um pull request já integrado ou fechado. Apenas um pull request que o monitor observou em aberto pode encerrar o monitor.
+
+2. O agente encerra o turno ou continua outra tarefa. O CompozyOS consulta o pull request cerca de uma vez por minuto pela [extensão de hospedagem de código](/docs/extensions), com a credencial da própria extensão. Ele nunca executa comandos nem acessa URLs que o agente forneceu.
+3. Quando algo exige atenção, um novo turno começa com os dados do pull request, o commit atual, as contagens de checks, os nomes dos checks que falharam e os revisores. A transcrição mostra um separador como **Monitor disparado · fix what CI and reviewers find on my pull request · Pull request alterado**.
+4. O agente lê os logs e as revisões, faz o push da correção e encerra o turno novamente. O monitor continua ativo e acorda o agente na próxima mudança. Você não precisa intervir.
+5. Quando alguém integra ou fecha o pull request, o monitor envia um último aviso e encerra o acompanhamento. Cabe ao agente decidir quando o trabalho terminou. Ele pode cancelar o monitor antes disso.
+
+Os eventos abaixo acordam o agente.
+
+| Mudança                                                      | Momento do aviso                                                                                             |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Um check falha                                               | Na próxima consulta, em cerca de um minuto. Falhas já presentes geram um aviso imediato.                     |
+| Todos os checks terminam                                     | Na próxima consulta, uma vez por rodada observada, inclusive na primeira consulta.                           |
+| Chega uma nova revisão ou discussão pendente no commit atual | Após 2 minutos sem atividade, com espera máxima de 5 minutos. Várias mudanças seguidas geram um único aviso. |
+| Alguém integra ou fecha o pull request                       | Na próxima consulta. Este é o último aviso.                                                                  |
+
+Os itens abaixo não acordam o agente.
+
+- Revisões e discussões que já existiam quando o monitor iniciou. Só as novas contam.
+- Um push por si só. Um novo commit reinicia a contagem de checks e descarta a atividade de revisão pendente. O monitor ignora revisões e discussões que chegam depois para o commit anterior. As discussões abertas ainda entram na contagem de cada aviso.
+- Um resumo de checks sem alterações. Um check tardio ou uma nova execução no mesmo commit pode gerar um aviso ao terminar se o monitor observou checks pendentes. Isso também ocorre se o resumo final tiver mais checks ou um resultado de falha diferente com o mesmo total. O monitor não distingue uma nova execução que começa e termina entre consultas com o mesmo resumo.
+- O texto da revisão. O aviso identifica quem revisou e qual foi o parecer. Também orienta o agente a ler as revisões na íntegra, pois os próximos passos podem aparecer somente no corpo da revisão.
+
+Se o serviço de hospedagem de código estiver inacessível, as consultas com falha nunca contam como resultados de checks. Após 15 minutos de falhas, o monitor avisa que o serviço está indisponível e continua ativo. Se apenas as revisões não carregarem, o monitor continua acompanhando os checks e informa as revisões recebidas assim que puder lê-las. O monitor respeita os limites de requisições. Sessões que acompanham o mesmo pull request compartilham uma consulta. Uma extensão que não informa revisões ainda permite acompanhar checks. Cada aviso indica o que o monitor não conseguiu observar. Pull requests de forks do GitHub exigem um seletor explícito no formato `owner:branch`.
+
+O monitor de pull request ocupa uma vaga enquanto existir. A sessão de um agente sempre ativo não passa por rotação enquanto houver um monitor desse tipo ativo.
+
+O CompozyOS trata todos os dados do serviço de hospedagem, como nomes de checks e autores, como texto não confiável, assim como a saída do terminal.
+
+## Como consultar e cancelar monitores no app
+
+Se o turno terminou, mas ainda há um monitor ativo, o app indica que a sessão ainda tem trabalho em andamento.
+
+- Na lista de sessões, um radar âmbar ocupa o lugar da marca verde de conclusão.
+- Na caixa de mensagem, o botão de radar mostra o número de monitores ativos ao lado do botão de anexos. Clique nele para ver o que cada monitor acompanha e quando dispara ou expira. O monitor pode acompanhar um temporizador, o encerramento de um processo no terminal, um padrão na saída do terminal ou um pull request.
+- Clique no **×** de um monitor para cancelá-lo. A sessão não é reativada e o comando monitorado continua em execução. Quando o monitor já disparou, ele exibe “Ativando a sessão…” e não aceita mais cancelamento.
+
+Quando o último monitor dispara ou é cancelado, o botão de radar desaparece e a linha volta a mostrar o estado normal da sessão.
+
+Você também pode fazer essas consultas por HTTP e pelo socket local.
+
+```bash
+curl http://127.0.0.1:2123/api/workspaces/<workspace>/sessions/<session>/monitors
+curl -X POST http://127.0.0.1:2123/api/workspaces/<workspace>/sessions/<session>/monitors/<monitor_id>/cancel
+```
+
+Os resultados completos das ferramentas nativas de sessão (`result_view: "full"`) e os payloads de sessão por HTTP/UDS incluem `monitor_summary.active` enquanto houver monitores ativos na sessão.
+
+## Antes de voltar a uma versão anterior
+
+Um daemon mais antigo não consegue carregar os monitores enquanto houver um registro ativo de `next-idle` no armazenamento. Outra sessão pode registrar um monitor depois que você confirmar o último cancelamento.
+
+1. Em cada sessão de origem, chame `compozy__monitor_cancel` para cada monitor `next-idle` conhecido. Se precisar do resultado, aguarde o aviso primeiro. Solicite o cancelamento mesmo que o monitor indique um estado final. O sucesso da chamada confirma que o daemon salvou o resultado ou o cancelamento. Se a chamada falhar, mantenha a versão atual e tente novamente quando o armazenamento voltar a funcionar.
+2. Feche os clientes, desative as reinicializações automáticas e pare o daemon atual. Mantenha-o desligado até concluir a troca de versão.
+3. Verifique todos os perfis no mesmo diretório base. Substitua `<home>` pelo diretório base do daemon.
+
+   ```bash
+   sqlite3 -readonly "<home>/compozy.db" "SELECT count(*) FROM session_monitors WHERE json_type(target_scopes) = 'object'"
+   ```
+
+4. Só prossiga se a consulta terminar com sucesso e retornar `0`. Se ela falhar ou encontrar um registro, mantenha a versão atual. Resolva o erro ou cancele os monitores restantes. Se o daemon reiniciar, repita a verificação com ele desligado.
+
+## Como o agente gerencia monitores
+
+- `compozy__monitor_list` mostra primeiro os monitores ativos da sessão. Depois, lista os que dispararam na última hora, ainda tentam entregar o aviso, foram cancelados ou não conseguiram entregar o aviso.
+- `compozy__monitor_cancel` impede o monitor de acordar a sessão. Para interromper o comando monitorado, use `compozy__terminal_close`.
+
+O daemon armazena os monitores e os mantém após uma reinicialização. Quando o daemon volta a funcionar, aplicam-se as regras abaixo.
+
+- O temporizador mantém o prazo original. Se o prazo venceu enquanto o daemon estava desligado, o temporizador dispara imediatamente.
+- Se um monitor já disparou, mas o aviso ainda não chegou, o daemon entrega o aviso uma única vez. O aviso informa que a saída do terminal não foi preservada.
+- Um monitor de pull request retoma o acompanhamento de onde parou. Mudanças durante a interrupção ainda acordam o agente. O daemon entrega uma única vez cada aviso pendente, sem alterações.
+- O terminal não persiste após uma reinicialização e o CompozyOS nunca executa o comando novamente. Se o terminal deixar de existir, o monitor dispara com o estado “terminal is no longer observable”.
+- O CompozyOS só retoma a sessão de origem se ela atender aos requisitos de retomada após uma reinicialização. A continuação automática deve estar ativa e a sessão não pode estar arquivada. A rota, as permissões e a política de ferramentas devem permanecer iguais. Caso contrário, o monitor aparece como `interrupted` com o motivo da interrupção e a sessão não é reativada.
+- As mesmas regras de recuperação valem quando um worker criado por outra sessão é responsável pelo monitor. Isso inclui o TTL, o limite de criação de sessões e o requisito de `auto_stop_on_parent`. A recuperação de subagentes delegados continua sob responsabilidade de um mecanismo separado.
+- Um monitor nunca retoma uma sessão que você parou de propósito. O CompozyOS cancela os monitores dessa sessão. Enquanto o CompozyOS verifica a sessão de origem após uma reinicialização, os monitores dela aparecem como ativos. Se a verificação estiver indisponível, o CompozyOS repetirá as tentativas pelo tempo de vida do monitor, por pelo menos 15 minutos, antes de exibir `interrupted`. Se você excluir uma sessão que não esteja em execução nesse intervalo, o cancelamento dos monitores ocorrerá na próxima verificação, em até cerca de 30 segundos após a exclusão.
+
+Monitores cancelados omitem `fired_at` porque o cancelamento não acorda a sessão. Nos monitores recorrentes de pull request, `last_fired_at` ainda registra os disparos anteriores.
+
+Para qualificar a branch de um pull request, use `owner:branch`, por exemplo, `acme:fix/native-tools`. Informe apenas o nome da conta do GitHub como proprietário. O CompozyOS remove os espaços nas extremidades do seletor e rejeita espaços no interior dele.
+
+Se um monitor de sessão já detectou que uma sessão filha parou antes da hora, essa ocorrência continua coberta quando o operador abre a sessão filha. Um novo turno da sessão filha gera uma ocorrência diferente. Quando vários monitores disparam, um resultado que não atende à condição não oculta o resultado de outro monitor que atende à condição.

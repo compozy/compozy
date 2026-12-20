@@ -1,9 +1,24 @@
+import type { ComputerId } from "@/lib/computer-scope";
+import type { useDeleteSession } from "./use-session-actions";
 import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import type { SessionBatchResult } from "../lib/session-batch";
 import type { SessionChildrenChoice, SessionChildrenScope } from "../lib/session-tree";
 import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type { SessionPayload } from "../types";
 import type { SessionLaterConfirmation } from "./use-session-later-actions";
+
+export type SessionLifecycleOptions = Parameters<typeof useDeleteSession>[0] & {
+  /** The host whose lifetime owns archive requests, independent of their targets. */
+  archiveRequestOwnerId?: string;
+  /** Each session this host archived, single or batched, once the daemon confirmed it. */
+  onArchiveSuccess?: (session: SessionPayload) => void | Promise<void>;
+  /** Each session this host moved to Later, single or batched, once the daemon confirmed it. */
+  onLaterSuccess?: (session: SessionPayload) => void;
+  /** Resolves which computer owns a session row; defaults to row provenance or local. */
+  computerOf?: (session: SessionPayload) => ComputerId | undefined;
+  /** Display name for a remote computer id when reporting multi-computer batch failures. */
+  computerNameOf?: (computerId: ComputerId) => string | undefined;
+};
 
 export type SessionLifecycleAction =
   | "mark-seen"

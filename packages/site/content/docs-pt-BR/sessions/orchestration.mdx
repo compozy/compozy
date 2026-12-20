@@ -1,0 +1,140 @@
+---
+title: Orquestração de sessões
+description: Aguarde mudanças de estado e coordene sessões filhas com limites e permissões pela CLI, por HTTP, por UDS e pelas ferramentas nativas.
+---
+
+O CompozyOS permite orquestrar sessões pela CLI, pelas rotas HTTP/UDS correspondentes e pelas ferramentas nativas com escopo definido. Use essas interfaces para aguardar um estado, criar sessões filhas com limites, resolver interações pendentes, cancelar um prompt ou parar uma sessão. Não é preciso consultar o catálogo repetidamente.
+
+## Como aguardar um estado
+
+`compozy session wait` retorna quando a sessão atinge um dos estados solicitados.
+
+```bash
+compozy session wait sess_1234 \
+  --until waiting-for-input,waiting-for-auth,stopped,failed \
+  --timeout 2m \
+  -o json
+```
+
+Se você omitir `--until`, os estados de destino serão `waiting-for-input`, `waiting-for-auth`, `idle`, `stopped` e `failed`. O estado `done` satisfaz a condição `idle`. Você também pode especificar `done`, `running`, `hung`, `unhealthy` e `needs-attention`. Inclua `needs-attention` para reativar quem fez a chamada quando uma parada sem confirmação exigir nova tentativa.
+
+O prazo padrão é de 5 minutos. Com `--unbounded`, a CLI continua aguardando por meio de requisições consecutivas com prazo limitado. O daemon nunca mantém uma requisição HTTP/UDS aberta por tempo indeterminado. Os resultados estruturados são `state-reached`, `timeout`, `session-gone`, `canceled` e `overflow`.
+
+| Resultado ou erro   | Código de saída da CLI |
+| ------------------- | ---------------------- |
+| Estado atingido     | `0`                    |
+| Destino inválido    | `65`                   |
+| Sessão indisponível | `69`                   |
+| Tempo esgotado      | `75`                   |
+
+HTTP e UDS usam `POST /api/workspaces/{workspace_id}/sessions/{session_id}/wait` e exigem `timeout_ms` entre 1 e 1.800.000. O fim do prazo é um resultado normal. Uma sessão excluída ou substituída retorna `410`.
+
+## Como cancelar um prompt ativo
+
+Use o comando abaixo para cancelar o prompt e manter a sessão em execução.
+
+```bash
+compozy session prompt-cancel sess_1234 -o json
+```
+
+O resultado é `canceled` com o respectivo `turn_id` ou `nothing-in-flight`. Você pode repetir o comando com segurança. Ele usa o mesmo fluxo de cancelamento de `POST /api/workspaces/{workspace_id}/sessions/{session_id}/prompt/cancel` e da ferramenta nativa. A CLI retorna `0` após um cancelamento e `66` quando não há nada para cancelar.
+
+## Mensagens entre sessões
+
+Os agentes usam `compozy__session_prompt` para enviar mensagens a outra sessão. Informe `session_id`, `message_id`, `idempotency_key` e a mensagem ou os anexos. Se a sessão de destino estiver ocupada, escolha `mode: "queue"`, `"steer"` ou `"interrupt"`. Se você omitir `mode`, vale a configuração `session.busy_input.default_mode` (`steer` por padrão). Ao tentar novamente, use os mesmos IDs de mensagem e de idempotência. Cada mensagem custa um turno inteiro ao destinatário. Envie atualizações nos marcos do trabalho. Fora da linhagem de uma instância, consulte o motivo da parada da sessão de destino e omita `mode` para reabri-la de propósito. Enquanto a sessão estiver parada, especificar `queue`, `steer` ou `interrupt` retorna `session_not_promptable`. Mensagens de instância podem entrar na fila ou ficar retidas. Isso por si só não confirma a recuperação do runtime. Se o daemon recusar um prompt na inicialização com `daemon_starting` e `retryable: true`, aguarde o daemon estar disponível e repita a chamada com os mesmos IDs. Se o destinatário estiver em uma tarefa longa, prefira `steer` para informações urgentes. Com `queue`, a mensagem aguarda o fim do turno atual, o que pode demorar. Defina `supersede: true` em uma atualização de status para manter na fila apenas a mais recente. Uma mensagem `steer` com essa opção também cancela suas mensagens anteriores na fila.
+
+O CompozyOS registra uma `origin` imutável a partir da sessão do agente remetente. As respostas da fila e dos eventos incluem `kind: "session"`, `session_id`, `workspace_id` e `hop`. Os campos `agent_name`, `title_at_send`, `notify_on_complete`, `reply_watch_id` e `in_reply_to` são opcionais. A origem persiste em todos os modos de entrega e após reinicializações do daemon. O corpo da requisição não pode definir a origem. Prompts HTTP sem cabeçalhos de identidade de agente validados pelo daemon continuam como entradas do operador sem atribuição.
+
+Por padrão, `compozy session prompt` envia uma entrada do operador. Em uma sessão gerenciada, use `--from-session auto` para enviar a mensagem com os dados de identidade `COMPOZY_SESSION_ID` e `COMPOZY_AGENT` emitidos pelo daemon. A mensagem indica a sessão de origem da mesma forma que a ferramenta nativa. O destinatário vê quem enviou a mensagem e pode responder. Use `--from-session <id>` para indicar uma sessão específica. Sem a flag, o prompt continua como entrada do operador mesmo em uma sessão gerenciada. A CLI exibe uma dica de uma linha em stderr. Em uma versão futura, o envio pela sessão será o padrão. O daemon valida a sessão indicada como qualquer identidade de agente. Essa identidade usa um cabeçalho local de confiança com o ID da sessão. Um operador local ainda pode indicar outra sessão. Um prompt da CLI com origem registrada segue as mesmas regras da ferramenta nativa para envio à própria sessão, saltos, frequência e workspace. Ele perde os recursos exclusivos do operador, como interrupção, comandos de barra e prioridade. A opção `--steer` continua enviando entradas do operador. As opções `--in-reply-to` e `--supersede` exigem uma sessão remetente. Sem `--from-session`, a CLI recusa essas opções. O HTTP e a ferramenta nativa retornam `invalid_request` quando a chamada não vem de uma sessão de agente.
+
+O provider de destino recebe uma linha de cabeçalho com o remetente e, em seguida, a mensagem. O cabeçalho não faz parte do texto armazenado. Quando não há acompanhamento de resposta, o cabeçalho orienta o destinatário a chamar `compozy__session_prompt` com o ID da sessão remetente para responder. Defina `notify_on_complete: true` para solicitar o acompanhamento de resposta em uma sessão de agente. Sem essa opção, a conclusão do trabalho do destinatário não reativa ninguém. Alterar essa flag em uma nova tentativa gera conflito. O mesmo ocorre ao reutilizar a identidade de uma mensagem de outro remetente. Renomear o remetente preserva o registro original de aceitação.
+
+Para responder a uma mensagem específica, informe o ID dela em `in_reply_to` (`--in-reply-to` na CLI). O ID integra a origem e permite vincular a resposta à mensagem original no cartão do destinatário. Uma resposta explícita nunca encerra o acompanhamento do remetente original. Uma confirmação inicial como “Recebi, vou começar” não deve cancelar a resposta automática. O acompanhamento da primeira resposta ou de seu complemento expira após `session.messaging.reply_watch_ttl` (24 horas por padrão), recebe o resultado `expired` e deixa de contar como trabalho. Defina o TTL como `"0s"` para desativar a expiração.
+
+O operador pode cancelar uma mensagem de agente na fila ou redirecioná-la para o turno atual com **Redirecionar** na linha da mensagem na interface Web. Se tentar substituir o texto, receberá HTTP 409 `input_agent_authored`.
+
+Quando o destinatário está ocupado, as entradas do operador têm prioridade. Depois vêm as mensagens de outras sessões e, por último, os avisos de respostas e subagentes. Em cada grupo vale a ordem de entrada na fila. A fila conta as entradas de operadores e agentes separadamente. Os agentes não podem ocupar as vagas do operador. O campo `queue_position` indica a posição real de envio. Uma mensagem `steer` de um agente nunca interrompe o destinatário. Se o provider não puder receber a mensagem no turno atual ou houver uma entrada do operador pendente, a mensagem aguardará na fila após essa entrada. Uma mensagem posterior do mesmo remetente mantém a anterior na fila. Use `supersede: true` para substituir explicitamente suas mensagens pendentes.
+
+O número de saltos mede a profundidade do encaminhamento. Ao encaminhar uma mensagem a uma sessão que não participa do turno atual, o valor será o maior número de saltos aceito no turno mais um. O redirecionamento também eleva esse valor antes da entrega ao provider. Uma resposta à sessão que iniciou o turno atual ou passou a participar dele por mensagem ou aviso de resposta mantém a contagem do turno. O mesmo vale para uma mensagem com `in_reply_to` que identifique uma mensagem que essa sessão enviou a você. Um aviso de resposta mantém a contagem do momento do envio. Assim, um orquestrador que chama a próxima sessão filha após cada conclusão permanece no salto 1 em todas as etapas. Uma conversa simples entre duas sessões também permanece no salto 1. Uma entrada do operador, seja um novo prompt ou um redirecionamento no turno ativo, zera a contagem para as próximas mensagens. Envios coordenados por uma extensão, como um líder de Swarm que reativa os membros, não acumulam saltos de subordinados entre rodadas. Continuam valendo os saltos externos e o limite de frequência por par de remetente e destino. O nono salto de encaminhamento retorna `message_hop_limit`. Peça ao operador que continue ou redirecione a sessão.
+
+Cada par de remetente e destino tem um limite de `session.messaging.rate_limit_messages` mensagens por `session.messaging.rate_limit_window` (30 a cada 10 minutos por padrão). A contagem usa os registros persistentes de aceitação. Ao exceder esse limite, o envio retorna `message_rate_limited` (HTTP 429) com os detalhes `limit`, `window` e `retry_after_seconds`. Apenas esse envio é recusado. As duas sessões continuam em execução. Agrupe as atualizações em menos mensagens antes de tentar novamente. Defina `rate_limit_messages = -1` para desativar o limite.
+
+Mensagens de outras sessões nunca cancelam o trabalho do destinatário. O CompozyOS entrega a mensagem de um agente com `mode: "interrupt"` como `steer`, inclusive os anexos, e informa o modo usado no resultado. Se o runtime não puder inserir a mensagem no turno ativo, ela aguarda o fim do turno. Até 8 mensagens consecutivas de outras sessões e avisos de resposta na fila podem compartilhar um turno. Cada mensagem mantém seu próprio registro na transcrição e seu acompanhamento de resposta. As entradas do operador sempre vêm primeiro e nunca são agrupadas. Envie `supersede: true` para substituir sua mensagem anterior ainda na fila do mesmo destino. Quando o turno da sessão de destino ultrapassa `session.messaging.queue_promote_after` (2 minutos por padrão) e o provider aceita redirecionamento, o CompozyOS insere as mensagens de agentes em espera e os avisos agrupados de monitores no turno ativo.
+
+Usar a própria sessão como destino na ferramenta nativa retorna `invalid_request`. Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão. Essa exceção de compatibilidade já está em vigor. O sistema ainda reproduz os comprovantes de aceitação existentes da v4 sem origem e sem um novo acompanhamento de resposta. A remoção da camada de compatibilidade na interface está prevista para a v0.5.0.
+
+A ferramenta de mensagens mantém o acesso entre workspaces. A origem inclui o workspace do remetente para que o destinatário identifique a sessão correta.
+
+## Avisos de sessões filhas com limites e permissões
+
+`compozy spawn` cria uma sessão filha com TTL obrigatório, linhagem, limites de capacidade e permissões que não podem exceder as da sessão mãe. Por padrão, o CompozyOS coloca na fila da sessão mãe um turno sintético com dados filtrados quando a filha conclui um turno, para, falha ou precisa de intervenção. Um turno cancelado da sessão filha não envia aviso de conclusão. O aviso nunca interrompe um prompt ativo da sessão mãe.
+
+Para delegar uma tarefa a outro agente, provider ou modelo durante o turno e receber a resposta sem gerenciar uma sessão filha, use [subagentes](/docs/sessions/subagents).
+
+```bash
+compozy spawn --agent researcher --ttl-seconds 3600
+compozy spawn --agent researcher --ttl-seconds 3600 --no-notify-creator
+compozy spawn --agent researcher --ttl-seconds 3600 \
+  --provider codex --model gpt-5.6-sol --reasoning-effort high --speed fast
+```
+
+O valor padrão de `notify_creator` é verdadeiro em HTTP, UDS e `compozy__session_spawn`. Defina o valor como falso para dispensar os avisos de uma sessão filha específica. Nenhuma chave em `config.toml` controla esse padrão. Quando há acompanhamento de resposta ativo para o turno ou um monitor de sessão que cobre a conclusão, esse mecanismo envia o aviso. Se houver entradas na fila, o monitor de conclusão aguarda a fila esvaziar. O aviso de conclusão solicitado ainda pode informar que o turno terminou.
+
+Você pode substituir o provider, o modelo, o esforço de raciocínio e a velocidade do runtime da sessão filha pela CLI, pela requisição HTTP/UDS ou pela ferramenta nativa. Omita essas opções para usar os padrões do agente indicado e do workspace.
+
+## Ferramentas nativas de orquestração
+
+Antes de chamar uma ferramenta, consulte o descritor atual com `compozy__tool_info`. Todos os destinos devem pertencer ao workspace de quem faz a chamada. Uma sessão não pode escolher a si mesma como destino.
+
+| Ferramenta                        | Finalidade                                                                |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| `compozy__session_wait`           | Aguardar até 30 minutos por um indicador ou estado do ciclo de vida.      |
+| `compozy__session_spawn`          | Criar uma sessão filha com TTL obrigatório e permissões mais restritas.   |
+| `compozy__session_stop`           | Parar outra sessão conforme a política de aprovação de ações destrutivas. |
+| `compozy__session_approve`        | Resolver um pedido de permissão pendente em outra sessão.                 |
+| `compozy__session_clarify_answer` | Responder ou cancelar um questionário pendente em outra sessão.           |
+| `compozy__session_prompt_cancel`  | Cancelar o prompt ativo de outra sessão sem pará-la.                      |
+
+Para uma pergunta, informe `choice` com índice a partir de 1 ou `text`. Para várias perguntas, envie `answers` na ordem original com `choice_index` a partir de 0 ou `text` em cada item. Para dispensar o questionário inteiro, envie apenas `cancel: true` junto com os IDs da sessão e da solicitação. O cancelamento não coloca uma resposta na fila.
+
+As decisões de aprovação e os esclarecimentos persistem após a reinicialização do daemon. Resolver com sucesso uma interação órfã retorna `resolved-after-restart`. Uma operação concorrente pode retornar `already-resolved`. Se a fila persistente de entrada estiver cheia, o resultado será `queue-full` e a interação continuará pendente.
+
+## Páginas relacionadas
+
+- [Criação segura de sessões](/docs/sessions/safe-spawn) explica as restrições das sessões filhas e a limpeza de recursos.
+- [Delegar a subagentes](/docs/sessions/subagents) explica como delegar com uma única chamada e receber um aviso ao final.
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle) descreve os estados persistentes da sessão e do runtime.
+- [CLI de espera por sessão](/docs/cli/session/wait) lista as flags geradas.
+- [CLI de cancelamento de prompts](/docs/cli/session/prompt-cancel) apresenta o contrato gerado do comando.
+
+## Como pedir uma resposta a outra sessão
+
+Um agente pode chamar `compozy__session_prompt` com `notify_on_complete: true` para receber uma resposta de uma sessão existente. A ferramenta retorna `reply_watch: { id, state }` com o estado persistido atual (`armed`, `fired`, `delivered` ou `abandoned`). Se houver uma falha antes do envio, repetir a chamada com a mesma mensagem e chave de idempotência reativa o mesmo acompanhamento. O remetente pode encerrar o turno. O CompozyOS envia um aviso sintético de resposta quando termina o turno que processou a mensagem. O aviso identifica a resposta como provisória e informa o trabalho pendente se o destinatário ainda tiver um monitor, um subagente ou uma sessão filha em espera, uma espera agendada ou uma resposta pendente de outra sessão que não seja a remetente. Avisos desse trabalho na fila, em envio ou em execução também contam. Se um aviso for processado após o turno que consumiu a mensagem, ainda poderá gerar um complemento mesmo que termine antes do envio da primeira resposta. Se o daemon não conseguir consultar o trabalho restante, ele envia a resposta disponível como provisória e tenta consultar novamente. O acompanhamento mantém o TTL original. Quando não houver mais trabalho em espera, o complemento trará a resposta mais recente de um aviso ou de um turno do operador. Uma mensagem de outra sessão sem relação com o pedido não encerra essa espera. Se nenhum desses turnos tiver terminado, a resposta provisória continua válida. A parada, falha ou exclusão do destinatário também gera um complemento. Quando o daemon aceita uma mensagem mais recente com acompanhamento do mesmo remetente para o mesmo destino, ela substitui o complemento pendente. Se um turno responder a várias mensagens do mesmo remetente, ele receberá um único aviso. O aviso lista os IDs das mensagens e dos acompanhamentos de resposta e inclui a resposta uma única vez.
+
+Turnos intermediários não reativam o remetente. Uma espera longa, como um monitor `pull_request` ativo até a integração do PR ou o fim do prazo, mantém o complemento pendente até a espera terminar ou o acompanhamento expirar. Se a resposta provisória atender ao pedido, use-a e continue o trabalho. Encerre o turno para aguardar o complemento apenas se ainda precisar dele.
+
+Um remetente ocupado recebe cada aviso após o turno atual. Use o acompanhamento de resposta para obter a resposta. Registre também `compozy__monitor_create` com `kind="session"` quando precisar de um aviso independente sobre o ciclo de vida ou o fim do prazo. Isso se aplica, por exemplo, ao acompanhar várias sessões ou detectar uma parada enquanto sua mensagem ainda está na fila. Mensagens na fila mantêm seus acompanhamentos mesmo quando a sessão de destino para.
+
+A espera conta como trabalho de longa duração. Enquanto a sessão consultada estiver ativa, o acompanhamento em aberto do remetente gera o sinal de trabalho `awaiting_reply`. Assim, a supervisão de inatividade não para um orquestrador que aguarda uma resposta até o acompanhamento expirar (`reply_watch_ttl`, 24 horas por padrão). Um remetente sem turno em andamento nunca para por inatividade. Se o destino parar com a mensagem na fila, a sessão remetente ociosa continua ativa e pode liberar o runtime. A resposta posterior a reativa uma vez. Se uma reinicialização do daemon ou uma falha do agente parar o remetente, a resposta retoma a sessão e entrega o aviso uma vez. Uma sessão remetente que você parou manualmente permanece parada e recebe o aviso quando você a retoma.
+
+A chamada de `compozy__session_status` com `result_view: "full"`, a resposta HTTP de status da sessão e o comando `compozy session status <id> -o json` incluem `reply_watches` enquanto os acompanhamentos estiverem em `armed` ou `fired`. Cada item identifica o acompanhamento, a sessão de destino, a mensagem, o estado e a hora de criação. A saída legível da CLI exibe a seção **Waiting for replies**. Os acompanhamentos entregues e abandonados saem da lista.
+
+Cada resposta contém a última mensagem não vazia do assistente no turno correspondente, com limite de 12.000 caracteres Unicode. Respostas truncadas incluem uma referência a `compozy__session_history`. Respostas vazias usam `(no reply text)`. Os resultados possíveis são `completed`, `failed` (com um resumo do erro), `canceled`, `dropped` (com o motivo do cancelamento, da substituição ou da falha de envio), `expired` (nenhuma resposta dentro de `reply_watch_ttl`) ou `unknown` (não foi possível ler a resposta ou confirmar a entrega da mensagem). O aviso informa o resultado. Se o destino concluir o trabalho sem outra resposta, o complemento confirma que a resposta provisória continua válida.
+
+Arquivar ou excluir a sessão remetente abandona os acompanhamentos pendentes. Cancelar ou remover um aviso de resposta da fila do remetente não gera um novo envio. A opção `notify_on_complete` pertence à ferramenta nativa para agentes. Prompts HTTP do operador não têm opção equivalente. Chamadas nativas no escopo do operador com essa opção retornam `invalid_request` com a mensagem `notify_on_complete requires an agent session`. Se a sessão de destino for arquivada ou excluída antes de processar a mensagem, os acompanhamentos pendentes terminam com `unknown` sem aguardar uma reinicialização.
+
+## O que aparece na interface Web
+
+Uma mensagem recebida que responde a outra exibe o indicador **Em resposta**. Clique nele para abrir a mensagem original. Mensagens consecutivas do mesmo remetente aparecem em um grupo com o rótulo “`{title} · N messages`”. O grupo mostra a mensagem mais recente. Expanda-o para ver todas. Um acompanhamento expirado aparece como **Sem resposta** no cartão do remetente. Na lista de sessões, uma sessão com **Requer atenção** mostra o motivo, como “Interrupção não confirmada” ou “Execução do Loop desatualizada”. Passe o cursor sobre o indicador para ver todas as causas.
+
+### Como redirecionar o turno com uma captura de tela
+
+O operador pode enviar uma imagem ou um arquivo enquanto a sessão trabalha.
+
+```bash
+compozy session prompt <session-id> "Use this screenshot." --steer --attachment ./screen.png
+```
+
+Repita `--attachment` para enviar mais arquivos. Clientes HTTP/UDS podem usar `attachments` na requisição comum de prompt com `mode: "steer"` ou na requisição protegida de `/steer`. Use os metadados que o endpoint de upload de anexos da sessão retorna. Para enviar somente anexos, deixe a mensagem vazia.
+
+Se o runtime aceitar o redirecionamento durante a execução e o tipo de conteúdo do anexo, a imagem ou o arquivo entra no turno atual. Caso contrário, o redirecionamento do operador interrompe o turno e envia um prompt substituto com os mesmos anexos. Uma mensagem de agente nunca interrompe outra sessão. Se não for possível inseri-la no turno, ela aguarda o fim dele. Redirecionar uma mensagem da fila preserva a cópia dos anexos registrada na fila. Quando o runtime selecionado recusa uma imagem ou um PDF por falta de suporte, ele também não aceita esse tipo de entrada em um prompt comum.

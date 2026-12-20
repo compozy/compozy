@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow, Spinner, cn } from "@compozy/ui";
 
 import { ONBOARDING_SUMMARY_ID, type OnboardingSummary } from "../lib/onboarding-summary";
@@ -29,6 +31,7 @@ export function OnboardingSetupFooter({
   onBack,
   onContinue,
 }: OnboardingSetupFooterProps) {
+  const locale = useLocale();
   const danger = summary.tone === "destructive";
 
   return (
@@ -53,7 +56,7 @@ export function OnboardingSetupFooter({
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {actions.canGoBack ? (
           <Button variant="ghost" size="lg" onClick={onBack} disabled={actions.busy}>
-            Back
+            {m.onboarding_back({}, { locale })}
           </Button>
         ) : null}
         <Button

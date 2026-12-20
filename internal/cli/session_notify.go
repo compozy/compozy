@@ -48,7 +48,7 @@ func agentNotifyBundle(result AgentNotifyRecord) outputBundle {
 	return outputBundle{
 		jsonValue: result,
 		human: func() (string, error) {
-			return fmt.Sprintf("OUTCOME   %s", result.Outcome), nil
+			return fmt.Sprintf(humanLabel("OUTCOME   %s"), humanLabel(result.Outcome)), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject(

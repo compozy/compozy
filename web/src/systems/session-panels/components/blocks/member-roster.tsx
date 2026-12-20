@@ -1,8 +1,15 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Empty, ToggleGroup, ToggleGroupItem } from "@compozy/ui";
 import { ArrowLeft, LayoutGrid, LayoutList, Users } from "@compozy/ui/icons";
 import type { Ref } from "react";
 import { usePanelMemberRoster } from "../../hooks/use-panel-member-roster";
-import { isRosterList, memberGroupKey, PREVIOUS_MEMBERS } from "../../lib/panel-member-roster";
+import {
+  memberGroupLabel,
+  isRosterList,
+  memberGroupKey,
+  PREVIOUS_MEMBERS,
+} from "../../lib/panel-member-roster";
 import type { PanelBlock } from "../../types";
 import { ListBlock } from "./list-block";
 import { PanelListRow } from "./list-row";
@@ -26,18 +33,22 @@ function MemberRosterToolbar({
   onFilter: (group: string) => void;
   onClear: () => void;
 }) {
+  const locale = useLocale();
+
   const legend = counts.filter(([group]) => mode === "grid" || group !== PREVIOUS_MEMBERS);
   return (
     <div className="sticky top-0 z-10 flex min-h-12 shrink-0 items-center gap-2 border-b border-line-soft bg-canvas px-4 py-2">
       <div
-        aria-label="Filter members by state"
+        aria-label={m.panels_filter_members_by_state({}, { locale })}
         ref={filterGroup}
         tabIndex={-1}
         className="flex min-w-0 flex-1 flex-wrap items-center gap-1 rounded-sm outline-none focus-visible:shadow-focus-ring"
         role="group"
       >
         {legend.length === 0 ? (
-          <span className="px-1 text-micro text-subtle">No live members</span>
+          <span className="px-1 text-micro text-subtle">
+            {m.panels_no_live_members({}, { locale })}
+          </span>
         ) : null}
         {legend.length > 0 ? (
           <Button
@@ -47,7 +58,7 @@ function MemberRosterToolbar({
             aria-pressed={filter === null}
             onClick={onClear}
           >
-            All
+            {m.panels_all({}, { locale })}
           </Button>
         ) : null}
         {legend.map(([group, count]) => {
@@ -62,14 +73,14 @@ function MemberRosterToolbar({
               onClick={() => onFilter(key)}
               type="button"
             >
-              <span className="truncate">{group}</span>
+              <span className="truncate">{memberGroupLabel(group, locale)}</span>
               <span className={cn("tabular-nums", filter !== key && "text-subtle")}>{count}</span>
             </Button>
           );
         })}
       </div>
       <ToggleGroup
-        aria-label="Member view"
+        aria-label={m.panels_member_view({}, { locale })}
         className="shrink-0"
         multiple={false}
         onValueChange={([view]) => {
@@ -78,10 +89,14 @@ function MemberRosterToolbar({
         size="sm"
         value={[mode]}
       >
-        <ToggleGroupItem aria-label="List view" value="list">
+        <ToggleGroupItem aria-label={m.panels_list_view({}, { locale })} value="list">
           <LayoutList aria-hidden="true" />
         </ToggleGroupItem>
-        <ToggleGroupItem aria-label="Grid view" disabled={counts.length === 0} value="grid">
+        <ToggleGroupItem
+          aria-label={m.panels_grid_view({}, { locale })}
+          disabled={counts.length === 0}
+          value="grid"
+        >
           <LayoutGrid aria-hidden="true" />
         </ToggleGroupItem>
       </ToggleGroup>
@@ -91,6 +106,8 @@ function MemberRosterToolbar({
 
 /** A tab whose lists set the `roster` hint draws them in either presentation. */
 export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
+  const locale = useLocale();
+
   const roster = usePanelMemberRoster(blocks);
   const { renderBlocks, lists, cells, counts, selected, view, filter, backButton, inspect, back } =
     roster;
@@ -111,12 +128,12 @@ export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
           <Empty
             action={
               <Button onClick={roster.clearFilter} size="xs" variant="secondary">
-                Show all members
+                {m.panels_show_all_members({}, { locale })}
               </Button>
             }
             icon={Users}
             size="compact"
-            title="No members match this state"
+            title={m.panels_no_members_match_this_state({}, { locale })}
           />
         ) : view === "grid" ? (
           <MemberGrid cells={cells} filter={filter} onInspect={inspect} />
@@ -154,7 +171,7 @@ export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
             type="button"
             variant="quiet"
           >
-            <ArrowLeft aria-hidden="true" /> Members
+            <ArrowLeft aria-hidden="true" /> {m.panels_members({}, { locale })}
           </Button>
           <PanelListRow
             blockId={selected.blockId}

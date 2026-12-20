@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -56,13 +54,13 @@ func newMCPServeCommand(deps commandDeps) *cobra.Command {
 func runMCPServe(ctx context.Context, deps commandDeps, opts mcpServeOptions) error {
 	transport := strings.ToLower(strings.TrimSpace(opts.Transport))
 	if transport != mcpServeTransportStdio && transport != mcpServeTransportHTTP {
-		return fmt.Errorf("cli: unsupported MCP transport %q", opts.Transport)
+		return cliErrorf("cli: unsupported MCP transport %q", opts.Transport)
 	}
 	if transport == mcpServeTransportStdio && strings.TrimSpace(opts.Listen) != "" {
-		return errors.New("cli: --listen is only valid with --transport http")
+		return cliErrorf("cli: --listen is only valid with --transport http")
 	}
 	if transport == mcpServeTransportHTTP && strings.TrimSpace(opts.Listen) == "" {
-		return errors.New("cli: --listen is required with --transport http")
+		return cliErrorf("cli: --listen is required with --transport http")
 	}
 
 	client, running, err := daemonClientIfRunning(ctx, deps)
@@ -70,11 +68,11 @@ func runMCPServe(ctx context.Context, deps commandDeps, opts mcpServeOptions) er
 		return err
 	}
 	if !running {
-		return errors.New("cli: daemon is not running")
+		return cliErrorf("cli: daemon is not running")
 	}
 	invoker, ok := client.(mcppkg.HostAPIInvoker)
 	if !ok {
-		return errors.New("cli: daemon client does not support MCP Host API relay")
+		return cliErrorf("cli: daemon client does not support MCP Host API relay")
 	}
 	resolution, err := resolveCommandWorkspace(
 		ctx,
@@ -99,11 +97,11 @@ func runMCPServe(ctx context.Context, deps commandDeps, opts mcpServeOptions) er
 	}
 	tokenEnv := strings.TrimSpace(opts.TokenEnv)
 	if tokenEnv == "" {
-		return errors.New("cli: --token-env is required with --transport http")
+		return cliErrorf("cli: --token-env is required with --transport http")
 	}
 	token := strings.TrimSpace(deps.getenv(tokenEnv))
 	if token == "" {
-		return fmt.Errorf("cli: MCP bearer token environment variable %q is empty", tokenEnv)
+		return cliErrorf("cli: MCP bearer token environment variable %q is empty", tokenEnv)
 	}
 	cleanupSecret := diagnostics.RegisterDynamicSecret(token)
 	defer cleanupSecret()

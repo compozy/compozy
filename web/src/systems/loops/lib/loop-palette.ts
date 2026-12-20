@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
 import type { LoopNodeClass } from "./loop-graph";
 
@@ -20,12 +22,12 @@ export interface PaletteGroup {
   items: PaletteItem[];
 }
 
-export const LOOP_PALETTE: PaletteGroup[] = [
+const createLoopPalette = (locale = getLocale()): PaletteGroup[] => [
   {
-    label: "Action",
+    label: m.loops_action({}, { locale }),
     items: [
       {
-        label: "Run agent",
+        label: m.loops_run_agent({}, { locale }),
         kindLabel: "run-agent",
         nodeClass: "action",
         idBase: "run_agent",
@@ -42,11 +44,11 @@ export const LOOP_PALETTE: PaletteGroup[] = [
         }),
       },
       {
-        label: "Goal",
+        label: m.loops_goal({}, { locale }),
         kindLabel: "goal",
         nodeClass: "action",
         idBase: "goal",
-        hint: "Advances one continuous agent session until an external judge approves or the limit is reached.",
+        hint: m.loops_advances_one_continuous_agent_session_until_an_external({}, { locale }),
         buildRaw: id => ({
           id,
           class: "action",
@@ -63,7 +65,7 @@ export const LOOP_PALETTE: PaletteGroup[] = [
         }),
       },
       {
-        label: "Run loop",
+        label: m.loops_run_loop({}, { locale }),
         kindLabel: "run-loop",
         nodeClass: "action",
         idBase: "run_loop",
@@ -75,28 +77,28 @@ export const LOOP_PALETTE: PaletteGroup[] = [
         }),
       },
       {
-        label: "Transform",
+        label: m.loops_transform({}, { locale }),
         kindLabel: "transform",
         nodeClass: "action",
         idBase: "transform",
         buildRaw: id => ({ id, class: "action", kind: "transform", params: { map: {} } }),
       },
       {
-        label: "Call tool…",
+        label: m.loops_call_tool({}, { locale }),
         // Intent-revealing (the seeded node has kind ""); not a literal kind like the others.
         kindLabel: "tool…",
         nodeClass: "action",
         idBase: "call_tool",
-        hint: "Adds a blank ToolID action; set the tool in the inspector.",
+        hint: m.loops_adds_a_blank_toolid_action_set_the_tool({}, { locale }),
         buildRaw: id => ({ id, class: "action", kind: "", params: {} }),
       },
     ],
   },
   {
-    label: "Control",
+    label: m.loops_control({}, { locale }),
     items: [
       {
-        label: "Fan-out",
+        label: m.loops_fan_out({}, { locale }),
         kindLabel: "fan-out",
         nodeClass: "control",
         idBase: "fan_out",
@@ -111,21 +113,21 @@ export const LOOP_PALETTE: PaletteGroup[] = [
         }),
       },
       {
-        label: "Collect",
+        label: m.loops_collect({}, { locale }),
         kindLabel: "collect",
         nodeClass: "control",
         idBase: "collect",
         buildRaw: id => ({ id, class: "control", kind: "collect" }),
       },
       {
-        label: "Branch",
+        label: m.loops_branch({}, { locale }),
         kindLabel: "branch",
         nodeClass: "control",
         idBase: "branch",
         buildRaw: id => ({ id, class: "control", kind: "branch", condition: "" }),
       },
       {
-        label: "Gate",
+        label: m.loops_gate({}, { locale }),
         kindLabel: "gate",
         nodeClass: "control",
         idBase: "gate",
@@ -139,29 +141,29 @@ export const LOOP_PALETTE: PaletteGroup[] = [
         }),
       },
       {
-        label: "Sub-loop",
+        label: m.loops_sub_loop({}, { locale }),
         kindLabel: "sub-loop",
         nodeClass: "control",
         idBase: "sub_loop",
         buildRaw: id => ({ id, class: "control", kind: "sub-loop" }),
       },
       {
-        label: "Wait",
+        label: m.loops_wait({}, { locale }),
         kindLabel: "wait",
         nodeClass: "control",
         idBase: "wait",
-        hint: "A durable timer, timestamp, or event pause. The run parks here with its clocks suspended.",
+        hint: m.loops_a_durable_timer_timestamp_or_event_pause_the({}, { locale }),
         // Seeded with exactly one discriminator — a wait declaring zero or several is
         // `wait_shape_invalid`, so a dropped node is valid-shaped from the first render.
         buildRaw: id => ({ id, class: "control", kind: "wait", params: { for: "1h" } }),
       },
       {
-        label: "Ask",
+        label: m.loops_ask({}, { locale }),
         kindLabel: "ask",
         nodeClass: "control",
         idBase: "ask",
         keywords: ["human", "question", "answer", "request", "input"],
-        hint: "Parks the run until a person answers. The answer becomes this node's output.",
+        hint: m.loops_parks_the_run_until_a_person_answers_the({}, { locale }),
 
         buildRaw: id => ({
           id,
@@ -171,37 +173,37 @@ export const LOOP_PALETTE: PaletteGroup[] = [
         }),
       },
       {
-        label: "Route",
+        label: m.loops_route({}, { locale }),
         kindLabel: "route",
         nodeClass: "control",
         idBase: "route",
         keywords: ["branch", "condition", "switch", "when", "default"],
-        hint: "Sends the run down exactly one forward branch. A default is required.",
+        hint: m.loops_sends_the_run_down_exactly_one_forward_branch({}, { locale }),
 
         buildRaw: id => ({ id, class: "control", kind: "route", routes: [], default: "" }),
       },
     ],
   },
   {
-    label: "Source",
+    label: m.loops_source({}, { locale }),
     items: [
       {
-        label: "Watch source",
+        label: m.loops_watch_source({}, { locale }),
         kindLabel: "watch-source",
         nodeClass: "source",
         idBase: "watch_source",
         buildRaw: id => ({ id, class: "source", kind: "watch-source", watch: {} }),
       },
       {
-        label: "Watch events",
+        label: m.loops_watch_events({}, { locale }),
         kindLabel: "watch-events",
         nodeClass: "source",
         idBase: "watch_events",
-        hint: "Parks the loop until a subscribed internal CompozyOS event (task status, loop terminal, …) commits, matched by a CEL filter.",
+        hint: m.loops_parks_the_loop_until_a_subscribed_internal_compozyos({}, { locale }),
         buildRaw: id => ({ id, class: "source", kind: "watch-events", events: [] }),
       },
       {
-        label: "File import",
+        label: m.loops_file_import({}, { locale }),
         kindLabel: "file-import",
         nodeClass: "source",
         idBase: "file_import",
@@ -214,7 +216,7 @@ export const LOOP_PALETTE: PaletteGroup[] = [
         }),
       },
       {
-        label: "Input",
+        label: m.loops_input({}, { locale }),
         kindLabel: "input",
         nodeClass: "source",
         idBase: "input",
@@ -228,8 +230,8 @@ export function paletteKindKey(kindLabel: string): string {
   return kindLabel === "tool…" ? "" : kindLabel;
 }
 
-export function loopPaletteItems(): PaletteItem[] {
-  return LOOP_PALETTE.flatMap(group => group.items);
+export function loopPaletteItems(locale = getLocale()): PaletteItem[] {
+  return LOOP_PALETTE(locale).flatMap(group => group.items);
 }
 
 export function filterPaletteItems(items: readonly PaletteItem[], query: string): PaletteItem[] {
@@ -254,4 +256,14 @@ export function uniqueNodeId(base: string, existing: ReadonlySet<string>): strin
   let index = 2;
   while (existing.has(`${normalized}_${index}`)) index += 1;
   return `${normalized}_${index}`;
+}
+
+const loopPaletteByLocale = new Map<string, ReturnType<typeof createLoopPalette>>();
+export function LOOP_PALETTE(locale = getLocale()) {
+  let value = loopPaletteByLocale.get(locale);
+  if (!value) {
+    value = createLoopPalette(locale);
+    loopPaletteByLocale.set(locale, value);
+  }
+  return value;
 }

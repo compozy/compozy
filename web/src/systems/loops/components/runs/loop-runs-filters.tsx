@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ListFilter } from "@compozy/ui/icons";
 
@@ -64,6 +66,8 @@ function LoopRunsFilters({
   onOutcomeChange,
   projectFilter,
 }: LoopRunsFiltersProps) {
+  const locale = useLocale();
+
   const projectField = projectFilter?.field ?? null;
   const projectChip = projectField ? projectFilterChip(projectFilter?.values ?? []) : null;
   const committedFromProps: LoopRunFilterState = { origin, originSession, outcome };
@@ -91,20 +95,20 @@ function LoopRunsFilters({
   return (
     <FiltersWithSearch<string>
       allowMultiple={false}
-      fields={[...buildLoopRunFilterFields(), ...(projectField ? [projectField] : [])]}
+      fields={[...buildLoopRunFilterFields(locale), ...(projectField ? [projectField] : [])]}
       filters={[...chips, ...(projectChip ? [projectChip] : [])]}
       onChange={handleFiltersChange}
       size="sm"
       trigger={
         <Button
-          aria-label="Add filter"
+          aria-label={m.loops_add_filter({}, { locale })}
           data-testid="loop-runs-filters-add"
           size="sm"
           type="button"
           variant="ghost"
         >
           <ListFilter aria-hidden="true" />
-          Filter
+          {m.loops_filter({}, { locale })}
         </Button>
       }
     />

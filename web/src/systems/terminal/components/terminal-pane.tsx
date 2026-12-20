@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
 import {
   TerminalView,
   type TerminalEngineLoader,
@@ -93,6 +94,8 @@ export function TerminalPane({
   requestRegion,
   compact = false,
 }: TerminalPaneProps) {
+  const locale = useLocale();
+
   // A selection is only worth acting on while it exists, so the actions appear
   // with it and leave with it — the range comes from the emulator rather than
   // from a count of newlines, so the numbers match what `--lines` would take.
@@ -109,7 +112,7 @@ export function TerminalPane({
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {pane?.gap ? <TerminalGapSeam gap={pane.gap} /> : null}
         <TerminalView
-          aria-label={terminalDisplayTitle(terminal)}
+          aria-label={terminalDisplayTitle(terminal, locale)}
           className={
             display.awaitingFirstFrame
               ? "invisible px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
@@ -149,7 +152,12 @@ export function TerminalPane({
       {display.exit ? (
         <TerminalExitBar
           exit={display.exit}
-          retentionNote={terminalRetentionNote(terminal, exitRetentionMs, display.retentionNow)}
+          retentionNote={terminalRetentionNote(
+            terminal,
+            exitRetentionMs,
+            display.retentionNow,
+            locale
+          )}
           terminal={terminal}
         />
       ) : display.showSizeVote && display.settledCols !== null && display.settledRows !== null ? (

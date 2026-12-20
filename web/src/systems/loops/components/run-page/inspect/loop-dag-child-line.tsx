@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight } from "@compozy/ui/icons";
 
 import { SkeletonText, StateGlyph } from "@compozy/ui";
@@ -15,15 +17,29 @@ import { loopStatusGlyph, loopStatusLabel } from "../../../lib/loop-formatters";
  * full row and anything the child started in turn.
  */
 export function LoopDagChildLine({ runId }: { runId: string }) {
+  const locale = useLocale();
+
   const { summary, isLoading } = useLoopChildRun(runId);
   if (!summary) {
     return isLoading ? <SkeletonText className="w-24 text-form-hint" /> : null;
   }
   const step = summary.currentStep;
-  const onStep = step?.onStepSeconds == null ? null : formatClockDuration(step.onStepSeconds);
+  const onStep =
+    step?.onStepSeconds == null ? null : formatClockDuration(step.onStepSeconds, locale);
   const spoken = step
-    ? `Child run ${summary.loopName} is at ${step.name}${step.detail}${onStep ? `, ${onStep} on this step` : ""}`
-    : `Child run ${summary.loopName}: ${loopStatusLabel(summary.status)}`;
+    ? m.loops_child_run_loopname_is_at_name_detail_value(
+        {
+          loopName: summary.loopName,
+          name: step.name,
+          detail: step.detail,
+          value: onStep ? m.loops_onstep_on_this_step({ onStep }, { locale }) : "",
+        },
+        { locale }
+      )
+    : m.loops_child_run_loopname_value(
+        { loopName: summary.loopName, value: loopStatusLabel(summary.status, locale) },
+        { locale }
+      );
   return (
     <span
       className="flex min-w-0 items-center gap-1.5 text-form-hint text-muted-foreground"
@@ -39,7 +55,12 @@ export function LoopDagChildLine({ runId }: { runId: string }) {
         state={step ? step.chip.glyph : loopStatusGlyph(summary.status)}
       />
       <span aria-hidden="true" className="min-w-0 truncate">
-        {step ? step.name : `child ${loopStatusLabel(summary.status).toLowerCase()}`}
+        {step
+          ? step.name
+          : m.loops_child_value(
+              { value: loopStatusLabel(summary.status, locale).toLowerCase() },
+              { locale }
+            )}
       </span>
       {onStep ? (
         <span

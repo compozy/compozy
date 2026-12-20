@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -73,15 +74,18 @@ export interface BoardPagingSlotEntry {
  * `next_cursor` diverges from a loaded continuation slot's request cursor, drops the stale tail
  * and seeds the refreshed `next_cursor` so the chain rebuilds without losing shifted boundary rows.
  */
-export function reconcileBoardCursorChains(options: {
-  slots: readonly Pick<
-    BoardPagingSlotEntry,
-    "key" | "cursor" | "filters" | "active" | "paused" | "labelConstrained"
-  >[];
-  queries: readonly ({ data?: SessionCatalogPageResponse; isError: boolean } | undefined)[];
-  previousCursors: Readonly<Record<string, string[]>>;
-  activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
-}): {
+export function reconcileBoardCursorChains(
+  options: {
+    slots: readonly Pick<
+      BoardPagingSlotEntry,
+      "key" | "cursor" | "filters" | "active" | "paused" | "labelConstrained"
+    >[];
+    queries: readonly ({ data?: SessionCatalogPageResponse; isError: boolean } | undefined)[];
+    previousCursors: Readonly<Record<string, string[]>>;
+    activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
+  },
+  locale: Locale
+): {
   cursors: Record<string, string[]>;
   validCountByKey: Map<string, number>;
   changed: boolean;
@@ -100,7 +104,8 @@ export function reconcileBoardCursorChains(options: {
     const page = query && (!query.isError || !slot.labelConstrained) ? query.data : undefined;
     const valid =
       page !== undefined &&
-      (!slot.labelConstrained || isValidSessionCatalogPageLabelContract(slot.filters, page));
+      (!slot.labelConstrained ||
+        isValidSessionCatalogPageLabelContract(slot.filters, page, undefined, locale));
     const list = pagesByKey.get(slot.key) ?? [];
     list.push({
       cursor: slot.cursor,
@@ -141,14 +146,17 @@ export function reconcileBoardCursorChains(options: {
  * Runs the unified failure + `LabeledCatalogGateStore` + cursor-chain reconciliation pass shared
  * by Status Together columns, Archive/Later shelves, and Kanban Label Columns (`#340`, `#417`, `#421`).
  */
-export function reconcileBoardPagingAndChains(options: {
-  slotEntries: readonly BoardPagingSlotEntry[];
-  queries: readonly BoardReconcileQueryInput[];
-  previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
-  previousCursors: Readonly<Record<string, string[]>>;
-  gateStore: LabeledCatalogGateStore | null;
-  unlabeledDenialStore?: UnlabeledCatalogDenialStore | null;
-}) {
+export function reconcileBoardPagingAndChains(
+  options: {
+    slotEntries: readonly BoardPagingSlotEntry[];
+    queries: readonly BoardReconcileQueryInput[];
+    previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
+    previousCursors: Readonly<Record<string, string[]>>;
+    gateStore: LabeledCatalogGateStore | null;
+    unlabeledDenialStore?: UnlabeledCatalogDenialStore | null;
+  },
+  locale: Locale
+) {
   const { slotEntries, queries, previousFailed, previousCursors, gateStore, unlabeledDenialStore } =
     options;
   const headEntries = slotEntries.filter(entry => entry.cursor === undefined);
@@ -157,13 +165,16 @@ export function reconcileBoardPagingAndChains(options: {
     gateStore,
     heads: headEntries,
   });
-  const reconciled = reconcileBoardLabelPagingFailures({
-    slots: slotEntries,
-    queries,
-    previousFailed,
-    previousCursors,
-    gatedKeys,
-  });
+  const reconciled = reconcileBoardLabelPagingFailures(
+    {
+      slots: slotEntries,
+      queries,
+      previousFailed,
+      previousCursors,
+      gatedKeys,
+    },
+    locale
+  );
   const effectiveMerged = mergeBoardGateStoreFailures({
     localFailed: reconciled.failed,
     gateStore,
@@ -186,12 +197,15 @@ export function reconcileBoardPagingAndChains(options: {
     }
   }
   const restartingKeys = effectiveMerged.restartingKeys;
-  const chain = reconcileBoardCursorChains({
-    slots: slotEntries,
-    queries,
-    previousCursors: cursorsAfterDenial,
-    activeFailed: effectiveFailed,
-  });
+  const chain = reconcileBoardCursorChains(
+    {
+      slots: slotEntries,
+      queries,
+      previousCursors: cursorsAfterDenial,
+      activeFailed: effectiveFailed,
+    },
+    locale
+  );
   return {
     headEntries,
     localFailed: reconciled.failed,

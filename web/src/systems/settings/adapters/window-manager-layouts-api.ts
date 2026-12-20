@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
 import {
   parseWindowManagerSettingsApply,
   parseSettingsWindowManagerSection,
@@ -49,7 +51,10 @@ export class WindowManagerLayoutsApiError extends Error {
 function workspacePath(workspaceId: string): string {
   const normalized = workspaceId.trim();
   if (normalized === "") {
-    throw new WindowManagerLayoutsApiError("Workspace ID is required.", 400);
+    throw new WindowManagerLayoutsApiError(
+      m.settings_layout_workspace_id_is_required({}, { locale: getLocale() }),
+      400
+    );
   }
   return `/api/workspaces/${encodeURIComponent(normalized)}/window-manager`;
 }
@@ -61,7 +66,10 @@ function workspacePath(workspaceId: string): string {
 function layoutUrl(workspaceId: string, profile: string, suffix: string): string {
   const normalizedProfile = profile.trim();
   if (normalizedProfile === "") {
-    throw new WindowManagerLayoutsApiError("Profile is required.", 400);
+    throw new WindowManagerLayoutsApiError(
+      m.settings_layout_profile_is_required({}, { locale: getLocale() }),
+      400
+    );
   }
   const query = new URLSearchParams({ profile: normalizedProfile });
   return `${workspacePath(workspaceId)}${suffix}?${query.toString()}`;
@@ -71,7 +79,10 @@ async function responseJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch {
-    throw new WindowManagerLayoutsApiError("CompozyOS returned invalid JSON.", response.status);
+    throw new WindowManagerLayoutsApiError(
+      m.settings_layout_compozyos_returned_invalid_json({}, { locale: getLocale() }),
+      response.status
+    );
   }
 }
 
@@ -128,7 +139,7 @@ export interface WindowManagerSettingsSaveResult {
 /** Keeps the canonical saved config available when only runtime application failed. */
 export class WindowManagerSettingsApplyError extends Error {
   constructor(public readonly result: WindowManagerSettingsSaveResult) {
-    super(windowManagerApplyMessage(result.apply));
+    super(windowManagerApplyMessage(result.apply, getLocale()));
     this.name = "WindowManagerSettingsApplyError";
   }
 }
@@ -156,7 +167,10 @@ export async function updateWindowManagerSettings(
   } catch (cause) {
     if (signal?.aborted) throw cause;
     throw new WindowManagerLayoutsApiError(
-      "Unable to reach CompozyOS. Check the connection and retry; your changes are kept.",
+      m.settings_layout_unable_to_reach_compozyos_check_the_connection_and(
+        {},
+        { locale: getLocale() }
+      ),
       0
     );
   }
@@ -164,16 +178,25 @@ export async function updateWindowManagerSettings(
   if (!response.ok) {
     const code = errorCode(body);
     const currentRevision = errorCurrentRevision(body);
-    const detail = errorMessage(body, `Unable to save settings (${response.status})`);
+    const detail = errorMessage(
+      body,
+      m.settings_layout_unable_to_save_settings_status(
+        { status: response.status },
+        { locale: getLocale() }
+      )
+    );
     const message =
       code === "settings_stale"
         ? detail
-        : `${detail}. Your changes are kept. Retry when the problem is resolved, or discard your changes.`;
+        : m.settings_layout_detail_your_changes_are_kept_retry_when_the(
+            { detail },
+            { locale: getLocale() }
+          );
     throw new WindowManagerLayoutsApiError(message, response.status, code, currentRevision);
   }
   if (body === null || typeof body !== "object") {
     throw new WindowManagerLayoutsApiError(
-      "CompozyOS returned an invalid settings result.",
+      m.settings_layout_compozyos_returned_an_invalid_settings_result({}, { locale: getLocale() }),
       response.status
     );
   }
@@ -188,7 +211,7 @@ export async function updateWindowManagerSettings(
     };
   } catch {
     throw new WindowManagerLayoutsApiError(
-      "The save result could not be verified. Reload settings before retrying; your changes are kept.",
+      m.settings_layout_the_save_result_could_not_be_verified_reload({}, { locale: getLocale() }),
       response.status
     );
   }
@@ -205,7 +228,10 @@ export async function exportWindowManagerLayout(
     signal,
   });
   return parseWindowManagerLayoutDocument(
-    await requireJson(response, "Unable to export the current layout")
+    await requireJson(
+      response,
+      m.settings_layout_unable_to_export_the_current_layout({}, { locale: getLocale() })
+    )
   );
 }
 
@@ -242,7 +268,10 @@ export async function validateWindowManagerLayout(
     }
   );
   return parseWindowManagerLayoutValidation(
-    await requireJson(response, "Unable to validate the layout")
+    await requireJson(
+      response,
+      m.settings_layout_unable_to_validate_the_layout({}, { locale: getLocale() })
+    )
   );
 }
 
@@ -289,7 +318,7 @@ export async function previewWindowManagerLayout(
     workspaceId,
     profile,
     previewRequest(workspaceId, revision, windowManagerLayoutDocumentToWire(document), clientId),
-    "Unable to preview the layout",
+    m.settings_layout_unable_to_preview_the_layout({}, { locale: getLocale() }),
     signal
   );
 }
@@ -320,11 +349,15 @@ export async function convertWindowManagerLayoutDocument(
     }
   );
   const validation = parseWindowManagerLayoutValidation(
-    await requireJson(response, "Unable to read the layout file")
+    await requireJson(
+      response,
+      m.settings_layout_unable_to_read_the_layout_file({}, { locale: getLocale() })
+    )
   );
   if (validation.valid && validation.document) return validation.document;
   throw new WindowManagerLayoutsApiError(
-    validation.diagnostics[0]?.message ?? "The layout file is not a valid layout.",
+    validation.diagnostics[0]?.message ??
+      m.settings_layout_the_layout_file_is_not_a_valid_layout({}, { locale: getLocale() }),
     422
   );
 }
@@ -354,7 +387,12 @@ export async function applyWindowManagerLayout(
     ),
     method: "PUT",
   });
-  return parseWindowManagerLayoutApply(await requireJson(response, "Unable to apply the layout"));
+  return parseWindowManagerLayoutApply(
+    await requireJson(
+      response,
+      m.settings_layout_unable_to_apply_the_layout({}, { locale: getLocale() })
+    )
+  );
 }
 
 export async function listWindowManagerLayoutProfiles(
@@ -369,7 +407,10 @@ export async function listWindowManagerLayoutProfiles(
     }
   );
   return parseWindowManagerLayoutResources(
-    await requireJson(response, "Unable to list layout profiles")
+    await requireJson(
+      response,
+      m.settings_layout_unable_to_list_layout_profiles({}, { locale: getLocale() })
+    )
   );
 }
 
@@ -406,7 +447,10 @@ export async function putWindowManagerLayoutProfile(
     }
   );
   return parseWindowManagerLayoutResource(
-    await requireJson(response, "Unable to save the layout profile")
+    await requireJson(
+      response,
+      m.settings_layout_unable_to_save_the_layout_profile({}, { locale: getLocale() })
+    )
   );
 }
 
@@ -425,5 +469,8 @@ export async function deleteWindowManagerLayoutProfile(
     }
   );
   if (response.status === 204) return;
-  await requireJson(response, "Unable to delete the layout profile");
+  await requireJson(
+    response,
+    m.settings_layout_unable_to_delete_the_layout_profile({}, { locale: getLocale() })
+  );
 }

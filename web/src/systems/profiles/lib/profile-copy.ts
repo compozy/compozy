@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { getLocale, type Locale } from "@compozy/i18n";
 /**
  * Product language for Profiles.
  *
@@ -7,16 +9,21 @@
  * every surface gives the same answer. The UI word for a workspace is
  * "project"; the runtime is "CompozyOS", never "the daemon".
  */
-export const PROFILE_BOUNDARY_ANSWER =
-  "Work is separate per profile. Project folders and machine tools are shared.";
+export function profileBoundaryAnswer(locale: Locale = getLocale()) {
+  return m.profiles_work_is_separate_per_profile_project_folders_and({}, { locale });
+}
 
-export const PROFILE_SEPARATION_LINE =
-  "Profiles keep work separate. They are not a security boundary.";
+export function profileSeparationLine(locale: Locale = getLocale()) {
+  return m.profiles_profiles_keep_work_separate_they_are_not_a({}, { locale });
+}
 
-export const PROFILE_REMOTE_MANAGEMENT_LINE = "Profiles are managed on the machine that owns them.";
+export function profileRemoteManagementLine(locale: Locale = getLocale()) {
+  return m.profiles_profiles_are_managed_on_the_machine_that_owns({}, { locale });
+}
 
-export const PROFILE_PERMANENT_LINE =
-  "default is permanent. It cannot be renamed or archived. Create a profile for work you want to label.";
+export function profilePermanentLine(locale: Locale = getLocale()) {
+  return m.profiles_default_is_permanent_it_cannot_be_renamed_or({}, { locale });
+}
 
 /**
  * Messages for the typed refusals in the developer-experience contract.
@@ -24,28 +31,52 @@ export const PROFILE_PERMANENT_LINE =
  * Only the codes a web surface can actually provoke are mapped; anything else
  * falls through to the daemon's own message rather than being guessed at.
  */
-const CODE_MESSAGES: Record<string, string> = {
-  profile_name_invalid: "Use letters, numbers, spaces, or dashes.",
-  profile_name_reserved: "That name is reserved. Pick another.",
-  profile_permanent: PROFILE_PERMANENT_LINE,
-  profile_plan_stale: "Something changed while this was open. Review the updated plan.",
-  profile_remote_management_forbidden: PROFILE_REMOTE_MANAGEMENT_LINE,
-  profile_archived: "That profile is archived. Unarchive it first.",
-  profile_not_found: "That profile no longer exists.",
-  profile_unavailable: "That profile is still finishing an earlier change.",
-};
+const CODE_MESSAGES = (locale: Locale): Record<string, string> => ({
+  get profile_name_invalid() {
+    return m.profiles_use_letters_numbers_spaces_or_dashes({}, { locale });
+  },
+  get profile_name_reserved() {
+    return m.profiles_that_name_is_reserved_pick_another({}, { locale });
+  },
+  get profile_permanent() {
+    return profilePermanentLine();
+  },
+  get profile_plan_stale() {
+    return m.profiles_something_changed_while_this_was_open_review_the({}, { locale });
+  },
+  get profile_remote_management_forbidden() {
+    return profileRemoteManagementLine();
+  },
+  get profile_archived() {
+    return m.profiles_that_profile_is_archived_unarchive_it_first({}, { locale });
+  },
+  get profile_not_found() {
+    return m.profiles_that_profile_no_longer_exists({}, { locale });
+  },
+  get profile_unavailable() {
+    return m.profiles_that_profile_is_still_finishing_an_earlier_change({}, { locale });
+  },
+});
 
 /** Inline message for a refusal, preferring our wording only where we have it. */
-export function profileErrorMessage(code: string, fallback: string): string {
-  return CODE_MESSAGES[code] ?? fallback;
+export function profileErrorMessage(
+  code: string,
+  fallback: string,
+  locale: Locale = getLocale()
+): string {
+  return CODE_MESSAGES(locale)[code] ?? fallback;
 }
 
-export const NAME_REQUIRED_MESSAGE = "Give the profile a name.";
+export function nameRequiredMessage(locale: Locale = getLocale()) {
+  return m.profiles_give_the_profile_a_name({}, { locale });
+}
 
 /** "3 items" or "Empty" — the count is data, never prose. */
-export function workItemsLabel(count: number): string {
-  if (count === 0) return "Empty";
-  return count === 1 ? "1 item" : `${count} items`;
+export function workItemsLabel(count: number, locale: Locale = getLocale()): string {
+  if (count === 0) return m.profiles_empty({}, { locale });
+  return count === 1
+    ? m.profiles_1_item({}, { locale })
+    : m.profiles_items({ count: count.toLocaleString(locale) }, { locale });
 }
 
 /**
@@ -53,10 +84,14 @@ export function workItemsLabel(count: number): string {
  * the same two words name the state in the switcher, the palette footer, and the
  * lens the runtime reports back.
  */
-export const ALL_PROFILES_LABEL = "All profiles";
+export function allProfilesLabel(locale: Locale = getLocale()) {
+  return m.profiles_all_profiles({}, { locale });
+}
 
 /** Appended to an owner tag whose profile has since been archived. */
-export const ARCHIVED_OWNER_SUFFIX = " · archived";
+export function archivedOwnerSuffix(locale: Locale = getLocale()) {
+  return m.profiles_archived_4({}, { locale });
+}
 
 /**
  * What the destination chip says when it is read rather than seen.
@@ -64,18 +99,22 @@ export const ARCHIVED_OWNER_SUFFIX = " · archived";
  * The chip renders an arrow and a name, which reads as a bare profile name out of
  * context; spoken, it has to state the relationship the arrow draws.
  */
-export function destinationChipLabel(profile: string): string {
-  return `Will be created in ${profile}`;
+export function destinationChipLabel(profile: string, locale: Locale = getLocale()): string {
+  return m.profiles_will_be_created_in({ profile }, { locale });
 }
 
 /** The confirmation after creating something while the aggregate is on. */
-export function createdInProfileToast(profile: string): string {
-  return `Created in ${profile}.`;
+export function createdInProfileToast(profile: string, locale: Locale = getLocale()): string {
+  return m.profiles_created_in({ profile }, { locale });
 }
 
 /** "No sessions in Marketing yet" — a scoped empty list answers "empty for whom". */
-export function emptyInProfile(plural: string, profile: string): string {
-  return `No ${plural} in ${profile} yet`;
+export function emptyInProfile(
+  plural: string,
+  profile: string,
+  locale: Locale = getLocale()
+): string {
+  return m.profiles_no_in_yet({ plural, profile }, { locale });
 }
 
 /**
@@ -85,20 +124,30 @@ export function emptyInProfile(plural: string, profile: string): string {
  * naming the create target would tell the operator a list is empty in `default`
  * when what is empty is the machine.
  */
-export function emptyAcrossProfiles(plural: string): string {
-  return `No ${plural} in any profile yet`;
+export function emptyAcrossProfiles(plural: string, locale: Locale = getLocale()): string {
+  return m.profiles_no_in_any_profile_yet({ plural }, { locale });
 }
 
 /** The sentence a listing's empty state should use for the scope it is showing. */
-export function emptyForScope(plural: string, scopeLabel: string | null): string {
-  return scopeLabel === null ? emptyAcrossProfiles(plural) : emptyInProfile(plural, scopeLabel);
+export function emptyForScope(
+  plural: string,
+  scopeLabel: string | null,
+  locale: Locale = getLocale()
+): string {
+  return scopeLabel === null
+    ? emptyAcrossProfiles(plural, locale)
+    : emptyInProfile(plural, scopeLabel, locale);
 }
 
 /** The deep-link banner: state the owner, then offer the move. */
-export function ownedByProfileLine(noun: string, profile: string): string {
-  return `This ${noun} belongs to ${profile}.`;
+export function ownedByProfileLine(
+  noun: string,
+  profile: string,
+  locale: Locale = getLocale()
+): string {
+  return m.profiles_this_belongs_to({ noun, profile }, { locale });
 }
 
-export function switchToProfileLabel(profile: string): string {
-  return `Switch to ${profile}`;
+export function switchToProfileLabel(profile: string, locale: Locale = getLocale()): string {
+  return m.profiles_switch_to({ profile }, { locale });
 }

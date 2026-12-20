@@ -1,0 +1,51 @@
+---
+title: "compozy session input list"
+description: "Listar entradas pendentes de uma sessão"
+---
+
+## compozy session input list
+
+Listar entradas pendentes de uma sessão
+
+```
+compozy session input list <session-id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session input list sess_1234
+```
+
+### Opções
+
+```
+      --all-profiles   Consultar todos os perfis e incluir os nomes dos responsáveis
+  -h, --help           ajuda para list
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session input list <session-id> -o json
+```

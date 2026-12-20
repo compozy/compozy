@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { InfiniteQueryObserver, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
@@ -37,6 +39,8 @@ export function useSessionListPartitions(
   computerId: ComputerId = LOCAL_COMPUTER_ID,
   minThreads = 0
 ) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const filterKey = JSON.stringify(normalizeSessionListFilters(filters));
   const containerKey = JSON.stringify(
@@ -82,7 +86,7 @@ export function useSessionListPartitions(
         minThreads,
         loadedPageCount: result.data?.pages.length ?? 0,
         rowCount: page.sessions.length,
-        threadCount: buildSessionListThreads(page.sessions, "").length,
+        threadCount: buildSessionListThreads(page.sessions, "", undefined, getLocale()).length,
         hasNextPage: result.hasNextPage,
         nextCursor: result.data?.pages.at(-1)?.page.next_cursor ?? undefined,
         isFetching: result.isFetching,
@@ -127,7 +131,8 @@ export function useSessionListPartitions(
                     startCatalogLoadMoreBatch({
                       key: partitionKey,
                       minThreads,
-                      threadCount: buildSessionListThreads(page.sessions, "").length,
+                      threadCount: buildSessionListThreads(page.sessions, "", undefined, locale)
+                        .length,
                       loadedPageCount: result.data?.pages.length ?? 0,
                       rowCount: page.sessions.length,
                       nextCursor: result.data?.pages.at(-1)?.page.next_cursor ?? undefined,
@@ -162,7 +167,18 @@ export function useSessionListPartitions(
         facets: undefined,
       },
     };
-  }, [source, results, edits, manual, enabled, debouncing, computerId, filterKey, minThreads]);
+  }, [
+    source,
+    results,
+    edits,
+    manual,
+    enabled,
+    debouncing,
+    computerId,
+    filterKey,
+    minThreads,
+    locale,
+  ]);
 }
 
 // One observer per container keeps its cursor in an infinite-query envelope,

@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import { workspaceBadgeIdentity, type DataScope, type WorkspacePayload } from "@/systems/workspace";
@@ -42,14 +43,15 @@ function defaultBandFolded(source: ComputerSessionsSource): boolean {
 function workspaceNameResolverFor(
   workspaces: readonly WorkspacePayload[],
   allProjects: boolean,
-  isRemote: boolean
+  isRemote: boolean,
+  locale: Locale
 ): (session: SessionBoardPayload) => string | null {
   if (!allProjects) return () => null;
   const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
   return (session: SessionBoardPayload) =>
     isRemote
-      ? computerWorkspaceBadgeIdentity(session.workspace_id, names, { isRemote: true }).name
-      : workspaceBadgeIdentity(session.workspace_id, names).name;
+      ? computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, { isRemote: true }).name
+      : workspaceBadgeIdentity(session.workspace_id, names, locale).name;
 }
 
 function laneFiltersForGroup(
@@ -122,6 +124,7 @@ function buildLane(input: {
 }
 
 export function buildBandLanes(input: {
+  locale: Locale;
   source: ComputerSessionsSource;
   groupBy: SessionListGroupBy;
   scope: DataScope | null;
@@ -156,9 +159,10 @@ export function buildBandLanes(input: {
       offline: source.read === "offline",
     };
     return withInstanceProjectGroups(
-      projectSessionGroups(source.facets, projectInput),
+      projectSessionGroups(source.facets, projectInput, input.locale),
       source.residentWorkspaceIds ?? [],
-      { ...projectInput, ready: source.facets !== undefined }
+      { ...projectInput, ready: source.facets !== undefined },
+      input.locale
     ).map(group =>
       buildLane({
         group,
@@ -201,6 +205,7 @@ export function buildBandLanes(input: {
 }
 
 export function buildTogetherLanes(input: {
+  locale: Locale;
   enabled: boolean;
   groupBy: SessionListGroupBy;
   sources: readonly ComputerSessionsSource[];
@@ -231,7 +236,7 @@ export function buildTogetherLanes(input: {
   if (!enabled || groupBy === "none") return null;
   const specs =
     groupBy === "project"
-      ? buildTogetherProjectGroups(sources, localLens)
+      ? buildTogetherProjectGroups(sources, localLens, input.locale)
       : buildTogetherProfileGroups(sources, scope ?? { kind: "all" });
   return specs.flatMap(group => {
     const source = sourcesById.get(group.computerId ?? LOCAL_COMPUTER_ID);
@@ -293,6 +298,7 @@ function buildBandLabelProbeFilters(input: {
 }
 
 export function buildComputerBands(input: {
+  locale: Locale;
   enabled: boolean;
   sources: readonly ComputerSessionsSource[];
   scope: DataScope | null;
@@ -367,6 +373,7 @@ export function buildComputerBands(input: {
       ...(labelProbeFilters !== undefined ? { labelProbeFilters } : {}),
       ...(labelRead ? { labelRead } : {}),
       lanes: buildBandLanes({
+        locale: input.locale,
         source,
         groupBy,
         scope,
@@ -379,14 +386,20 @@ export function buildComputerBands(input: {
         labelSources,
       }),
       boardCounts: source.facets?.facets.board,
-      workspaceNameOf: workspaceNameResolverFor(source.workspaces, allProjects, !source.isLocal),
+      workspaceNameOf: workspaceNameResolverFor(
+        source.workspaces,
+        allProjects,
+        !source.isLocal,
+        input.locale
+      ),
     };
   });
 }
 
 export function boardWorkspaceNameResolver(
   sources: readonly ComputerSessionsSource[],
-  allProjects: boolean
+  allProjects: boolean,
+  locale: Locale
 ) {
   const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>(
     sources.map(source => [
@@ -399,7 +412,7 @@ export function boardWorkspaceNameResolver(
     const computerId = session.computerId ?? LOCAL_COMPUTER_ID;
     const names = namesByComputer.get(computerId) ?? new Map<string, string>();
     return isRemoteComputerId(computerId)
-      ? computerWorkspaceBadgeIdentity(session.workspace_id, names, { isRemote: true }).name
-      : workspaceBadgeIdentity(session.workspace_id, names).name;
+      ? computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, { isRemote: true }).name
+      : workspaceBadgeIdentity(session.workspace_id, names, locale).name;
   };
 }

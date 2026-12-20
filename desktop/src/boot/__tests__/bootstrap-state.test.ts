@@ -1,7 +1,10 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_boot";
 import { describe, expect, it } from "vitest";
 
 import type { BootstrapEvent } from "../../bootstrap/bootstrap-event";
 import { bootstrapSnapshot } from "../bootstrap-state";
+import { DesktopBootError, desktopFailure } from "../desktop-failure";
 
 function failed(message: string, phase: BootstrapEvent["phase"] = "ready"): BootstrapEvent {
   return { type: "bootstrap", phase, status: "failed", message };
@@ -10,6 +13,41 @@ function failed(message: string, phase: BootstrapEvent["phase"] = "ready"): Boot
 // Invariant: typed bootstrap events map to the complete public shell state.
 // Owner: desktop boot projection. Canonical suite: bootstrap-state.test.ts.
 describe("bootstrapSnapshot", () => {
+  it("Should translate desktop failures only in the live view and preserve external details", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const deadline = new DesktopBootError(m.desktop_boot_window_timeout);
+      const timedOut = desktopFailure("load_deadline_exceeded", "desktop.log", deadline);
+      expect(timedOut.boot?.failure).toBe("A janela do app não carregou dentro do prazo.");
+      expect(timedOut.error).toEqual({
+        code: "load_deadline_exceeded",
+        safe_message: "The product window did not load before its deadline.",
+        log_path: "desktop.log",
+      });
+      const recovery = desktopFailure("runtime_recovery_failed", "runtime.log");
+      expect(recovery.boot?.failure).toBe(
+        "O CompozyOS parou de responder e não conseguiu se reconectar."
+      );
+      expect(recovery.error?.safe_message).toBe(
+        "CompozyOS stopped responding and could not reconnect."
+      );
+      const external = desktopFailure(
+        "boot_window_failed",
+        "boot.log",
+        new Error("host message token=raw")
+      );
+      expect(external.boot).toBeUndefined();
+      expect(external.error?.safe_message).toBe("host message token=[redacted]");
+      setLocalePreference("en");
+      const english = desktopFailure("load_deadline_exceeded", "desktop.log", deadline);
+      expect(english.boot).toBeUndefined();
+      expect(english.error).toEqual(timedOut.error);
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("Should keep runtime and app compatibility failures in the version-skew state", () => {
     expect(
       bootstrapSnapshot({

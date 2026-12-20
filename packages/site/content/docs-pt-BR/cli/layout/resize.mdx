@@ -1,0 +1,52 @@
+---
+title: "compozy layout resize"
+description: "Redimensionar o limite compartilhado de uma divisão"
+---
+
+## compozy layout resize
+
+Redimensionar o limite compartilhado de uma divisão
+
+```
+compozy layout resize [flags]
+```
+
+### Opções
+
+```
+      --actor-id string    Identificador opcional do autor
+      --boundary int       Limite entre filhos adjacentes a partir de zero
+      --client string      ID do cliente de apresentação conectado
+      --delta float        Peso normalizado transferido da direita para a esquerda
+  -h, --help               ajuda para resize
+      --origin string      Rótulo de origem do comando (padrão "cli")
+      --revision uint      Revisão esperada do workspace
+      --split string       ID do nó de divisão
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy layout resize -o json
+```

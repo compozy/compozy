@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveWorkspace } from "@/systems/workspace";
@@ -17,13 +18,15 @@ export interface RepairSessionParams extends SessionRepairQuery {
 }
 
 export function useRepairSession(options: UseSessionWorkspaceOptions = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { runtimeWorkspaceId } = useActiveWorkspace();
   const workspaceId = resolveWorkspaceId(options.workspaceId, runtimeWorkspaceId);
 
   return useMutation({
     mutationFn: ({ id, ...query }: RepairSessionParams) =>
-      repairSession(requireWorkspace(workspaceId), id, query),
+      repairSession(requireWorkspace(workspaceId, locale), id, query),
     onSettled: (_data, _error, params) => {
       if (workspaceId) {
         void invalidateSessionMutationQueries(queryClient, workspaceId, params.id);
@@ -39,15 +42,17 @@ interface ClearConversationSnapshot {
 }
 
 export function useClearSessionConversation(options: UseSessionWorkspaceOptions = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { runtimeWorkspaceId } = useActiveWorkspace();
   const workspaceId = resolveWorkspaceId(options.workspaceId, runtimeWorkspaceId);
 
   return useMutation({
     mutationKey: sessionKeys.clearConversation(workspaceId ?? ""),
-    mutationFn: (id: string) => clearSessionConversation(requireWorkspace(workspaceId), id),
+    mutationFn: (id: string) => clearSessionConversation(requireWorkspace(workspaceId, locale), id),
     onMutate: async (id): Promise<ClearConversationSnapshot> => {
-      const mutateWorkspaceId = requireWorkspace(workspaceId);
+      const mutateWorkspaceId = requireWorkspace(workspaceId, locale);
       await queryClient.cancelQueries({ queryKey: sessionKeys.detail(mutateWorkspaceId, id) });
       await queryClient.cancelQueries({ queryKey: sessionKeys.history(mutateWorkspaceId, id) });
       await queryClient.cancelQueries({ queryKey: sessionKeys.transcript(mutateWorkspaceId, id) });
@@ -64,21 +69,21 @@ export function useClearSessionConversation(options: UseSessionWorkspaceOptions 
       if (!snapshot) return;
 
       if (snapshot.session) {
-        const snapshotWorkspaceId = requireWorkspace(snapshot.session.workspace_id);
+        const snapshotWorkspaceId = requireWorkspace(snapshot.session.workspace_id, locale);
         queryClient.setQueryData(
           sessionKeys.detail(snapshotWorkspaceId, snapshot.session.id),
           snapshot.session
         );
       }
 
-      const errorWorkspaceId = requireWorkspace(workspaceId);
+      const errorWorkspaceId = requireWorkspace(workspaceId, locale);
       if (snapshot.transcript !== undefined) {
         queryClient.setQueryData(sessionKeys.transcript(errorWorkspaceId, id), snapshot.transcript);
       }
       queryClient.setQueryData(sessionKeys.history(errorWorkspaceId, id), snapshot.history);
     },
     onSuccess: (session, id) => {
-      const targetWorkspaceId = requireWorkspace(session.workspace_id);
+      const targetWorkspaceId = requireWorkspace(session.workspace_id, locale);
       queryClient.setQueryData(sessionKeys.detail(targetWorkspaceId, id), session);
       queryClient.setQueryData(sessionKeys.transcript(targetWorkspaceId, id), {
         pages: [],

@@ -145,7 +145,7 @@ func mergeResponseBodyCloseError(
 	if err := response.Body.Close(); err != nil {
 		*target = errors.Join(
 			*target,
-			fmt.Errorf("cli: close %s %s response body: %w", method, path, err),
+			wrapCLIError("cli: close %s %s response body", err, method, path),
 		)
 	}
 }
@@ -232,7 +232,7 @@ func (c *daemonClient) doRequestWithJSON(
 	if requestBody != nil {
 		payload, err := json.Marshal(requestBody)
 		if err != nil {
-			return nil, fmt.Errorf("cli: encode %s %s request: %w", options.Method, options.Path, err)
+			return nil, wrapCLIError("cli: encode %s %s request", err, options.Method, options.Path)
 		}
 		options.Body = bytes.NewReader(payload)
 		options.ContentType = clientJSONMediaType
@@ -260,10 +260,10 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 	options clientReaderRequest,
 ) (*http.Response, error) {
 	if ctx == nil {
-		return nil, errors.New("cli: context is required")
+		return nil, cliErrorf("cli: context is required")
 	}
 	if options.Client == nil {
-		return nil, errors.New("cli: http client is required")
+		return nil, cliErrorf("cli: http client is required")
 	}
 	options.Query = profileQueryValues(ctx, options.Query)
 
@@ -274,7 +274,7 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 
 	req, err := http.NewRequestWithContext(ctx, options.Method, target, options.Body)
 	if err != nil {
-		return nil, fmt.Errorf("cli: build %s %s request: %w", options.Method, options.Path, err)
+		return nil, wrapCLIError("cli: build %s %s request", err, options.Method, options.Path)
 	}
 	req.Header.Set("User-Agent", defaultUserAgentName)
 	maps.Copy(req.Header, options.Headers)
@@ -300,10 +300,12 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 		if c.target.kind == clientTargetLocal && isDaemonUnavailableTransportError(err) {
 			return nil, newDaemonUnavailableError(c.target.socketPath, options.Method, options.Path, err)
 		}
-		return nil, fmt.Errorf("cli: %s %s via %s: %w", options.Method, options.Path, c.target.displayName(), err)
+		return nil, wrapCLIError("cli: %s %s via %s", err, options.Method, options.Path, c.target.displayName())
 	}
 	return response, nil
 }
+
+const daemonUnavailableMessage = "CompozyOS daemon is not reachable at %s while requesting %s %s."
 
 func newDaemonUnavailableError(socketPath string, method string, path string, err error) error {
 	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
@@ -312,7 +314,7 @@ func newDaemonUnavailableError(socketPath string, method string, path string, er
 		Category: contract.CategoryDaemon,
 		Title:    "Daemon unavailable",
 		Message: fmt.Sprintf(
-			"CompozyOS daemon is not reachable at %s while requesting %s %s.",
+			daemonUnavailableMessage,
 			socketPath,
 			method,
 			path,

@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Pill,
   Button,
@@ -77,9 +80,11 @@ function FilterRail({
 }
 
 function KindShortcuts({ feed }: { feed: PanelFeed }) {
+  const locale = useLocale();
+
   const { filters } = feed;
   return (
-    <FilterRail label="Filter by kind" className="gap-1 py-1">
+    <FilterRail label={m.panels_filter_by_kind({}, { locale })} className="gap-1 py-1">
       {shortcuts.map(({ id, icon: Icon, color }) => {
         const kind = filters.kinds.find(option => option.id === id);
         if (!kind) return null;
@@ -103,17 +108,21 @@ function KindShortcuts({ feed }: { feed: PanelFeed }) {
   );
 }
 
-function matchLabel(count: number): string {
-  return count === 1 ? "1 match" : `${count.toLocaleString()} matches`;
+function matchLabel(count: number, locale: Locale): string {
+  return count === 1
+    ? m.panels_1_match({}, { locale })
+    : m.panels_value_matches({ value: count.toLocaleString(locale) }, { locale });
 }
 
 /** Search narrows the active filters and keeps them within reach. */
 function SearchRow({ feed, onClose }: { feed: PanelFeed; onClose: () => void }) {
+  const locale = useLocale();
+
   const { filters } = feed;
   return (
     <div className="flex min-h-11 shrink-0 items-center gap-2 bg-canvas px-4" data-mode="search">
       <SearchInput
-        aria-label="Search"
+        aria-label={m.panels_search({}, { locale })}
         autoFocus
         containerClassName="min-w-0 flex-1"
         data-testid="panel-feed-search"
@@ -124,7 +133,7 @@ function SearchRow({ feed, onClose }: { feed: PanelFeed; onClose: () => void }) 
           event.stopPropagation();
           onClose();
         }}
-        placeholder="Search…"
+        placeholder={m.panels_search_2({}, { locale })}
         value={filters.query}
       />
       {filters.query.trim() !== "" ? (
@@ -132,11 +141,11 @@ function SearchRow({ feed, onClose }: { feed: PanelFeed; onClose: () => void }) 
           className="shrink-0 text-micro text-subtle tabular-nums"
           data-testid="panel-feed-match-count"
         >
-          {matchLabel(feed.matchCount)}
+          {matchLabel(feed.matchCount, locale)}
         </span>
       ) : null}
       <Button
-        aria-label="Close search"
+        aria-label={m.panels_close_search({}, { locale })}
         onClick={onClose}
         size="icon-xs"
         type="button"
@@ -149,16 +158,21 @@ function SearchRow({ feed, onClose }: { feed: PanelFeed; onClose: () => void }) 
 }
 
 function MemberChips({ feed }: { feed: PanelFeed }) {
+  const locale = useLocale();
+
   const { filters } = feed;
   return (
-    <FilterRail label="Filter by author" className="gap-1.5 px-4 pt-2 pb-1">
+    <FilterRail
+      label={m.panels_filter_by_author({}, { locale })}
+      className="gap-1.5 px-4 pt-2 pb-1"
+    >
       <Pill
         active={filters.member === null && filters.kind === null}
         className="text-fg focus-visible:shadow-focus-inset"
         onClick={filters.selectEveryone}
         render={<button type="button" />}
       >
-        Everyone
+        {m.panels_everyone({}, { locale })}
       </Pill>
       {filters.members.map(member => {
         const active = filters.member === member.id;
@@ -187,6 +201,8 @@ function MemberChips({ feed }: { feed: PanelFeed }) {
 }
 
 function KindMenu({ feed }: { feed: PanelFeed }) {
+  const locale = useLocale();
+
   const { filters } = feed;
   const active = filters.kinds.find(kind => kind.id === filters.kind);
   return (
@@ -194,7 +210,11 @@ function KindMenu({ feed }: { feed: PanelFeed }) {
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label={active ? `Filter: ${active.label}` : "Filter by kind"}
+            aria-label={
+              active
+                ? m.panels_filter_label({ label: active.label }, { locale })
+                : m.panels_filter_by_kind({}, { locale })
+            }
             className={cn(active && "bg-selected text-fg-strong")}
             data-testid="panel-feed-kind-trigger"
             size="icon-sm"
@@ -206,18 +226,20 @@ function KindMenu({ feed }: { feed: PanelFeed }) {
         <Filter aria-hidden="true" className="size-3.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
-        {[{ id: null, label: "All entries" }, ...filters.kinds].map(option => (
-          <DropdownMenuItem
-            data-testid={`panel-feed-kind-${option.id ?? "all"}`}
-            key={option.id ?? "all"}
-            onClick={() => filters.selectKind(option.id)}
-          >
-            <span className="flex-1">{option.label}</span>
-            {filters.kind === option.id ? (
-              <Check aria-hidden="true" className="size-3.5 text-fg-strong" />
-            ) : null}
-          </DropdownMenuItem>
-        ))}
+        {[{ id: null, label: m.panels_all_entries({}, { locale }) }, ...filters.kinds].map(
+          option => (
+            <DropdownMenuItem
+              data-testid={`panel-feed-kind-${option.id ?? "all"}`}
+              key={option.id ?? "all"}
+              onClick={() => filters.selectKind(option.id)}
+            >
+              <span className="flex-1">{option.label}</span>
+              {filters.kind === option.id ? (
+                <Check aria-hidden="true" className="size-3.5 text-fg-strong" />
+              ) : null}
+            </DropdownMenuItem>
+          )
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -225,6 +247,8 @@ function KindMenu({ feed }: { feed: PanelFeed }) {
 
 /** Keep authors separate from the event types, which can be combined with any author. */
 export function PanelFeedToolbar({ feed }: { feed: PanelFeed }) {
+  const locale = useLocale();
+
   const { filters } = feed;
   const searchButton = useRef<HTMLButtonElement>(null);
   const hasFilters = filters.members.length > 0 || filters.kinds.length > 0;
@@ -257,7 +281,7 @@ export function PanelFeedToolbar({ feed }: { feed: PanelFeed }) {
                 render={
                   <Button
                     ref={searchButton}
-                    aria-label="Search"
+                    aria-label={m.panels_search({}, { locale })}
                     data-testid="panel-feed-search-open"
                     aria-expanded={filters.searchOpen}
                     onClick={filters.searchOpen ? filters.closeSearch : filters.openSearch}
@@ -269,7 +293,7 @@ export function PanelFeedToolbar({ feed }: { feed: PanelFeed }) {
               >
                 <Search aria-hidden="true" className="size-3.5" />
               </TooltipTrigger>
-              <TooltipContent>Search</TooltipContent>
+              <TooltipContent>{m.panels_search({}, { locale })}</TooltipContent>
             </Tooltip>
           ) : null}
         </div>
@@ -289,6 +313,8 @@ export function PanelFeedToolbar({ feed }: { feed: PanelFeed }) {
 
 /** "Showing @api · Done · 12 entries" with Clear, while a filter is on. */
 export function PanelFeedFilterBar({ feed }: { feed: PanelFeed }) {
+  const locale = useLocale();
+
   const { filters } = feed;
 
   const parts = [
@@ -305,12 +331,15 @@ export function PanelFeedFilterBar({ feed }: { feed: PanelFeed }) {
       data-testid="panel-feed-filter-bar"
     >
       <span className="truncate tabular-nums">
-        Showing <span className="font-medium text-fg-strong">{shown.join(" · ")}</span>
+        {m.panels_showing({}, { locale })}{" "}
+        <span className="font-medium text-fg-strong">{shown.join(" · ")}</span>
         {" · "}
-        {feed.matchCount === 1 ? "1 entry" : `${feed.matchCount.toLocaleString()} entries`}
+        {feed.matchCount === 1
+          ? m.panels_1_entry({}, { locale })
+          : m.panels_value_entries({ value: feed.matchCount.toLocaleString(locale) }, { locale })}
       </span>
       <Button onClick={filters.clearFilters} size="xs" type="button" variant="quiet">
-        Clear
+        {m.panels_clear({}, { locale })}
       </Button>
     </div>
   );

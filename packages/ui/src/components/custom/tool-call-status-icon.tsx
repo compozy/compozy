@@ -1,19 +1,11 @@
 "use client";
+import { useLocale } from "@compozy/i18n/react";
 
+import { TOOL_CALL_LABEL } from "./tool-call-label";
 import { XIcon } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../spinner";
 import type { ToolCallStatus } from "./tool-call-row";
-
-const LABEL: Record<ToolCallStatus, string> = {
-  pending: "Pending",
-  running: "Running",
-  failed: "Error",
-  absorbed: "Failed",
-  stopped: "Stopped",
-  success: "Done",
-  empty: "Empty",
-};
 
 type GlyphStatus = Extract<ToolCallStatus, "failed" | "absorbed">;
 
@@ -39,10 +31,11 @@ export interface ToolCallStatusIconProps {
  * call carries its word instead.
  */
 export function ToolCallStatusIcon({ status, className }: ToolCallStatusIconProps) {
+  const locale = useLocale();
   if (status !== "running" && status !== "failed" && status !== "absorbed") {
     return null;
   }
-  const label = LABEL[status];
+  const label = TOOL_CALL_LABEL[status]({}, { locale });
   if (status === "running") {
     return (
       <Spinner

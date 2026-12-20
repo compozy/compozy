@@ -1,0 +1,192 @@
+---
+title: "Como recuperar uma sessão de agente e saber o que foi preservado"
+description: "Recupere uma sessão interrompida no CompozyOS. Inspecione o estado do processo, preserve as edições e use uma árvore de diagnóstico para decidir como continuar e transferir o trabalho."
+date: 2026-09-11
+updated: 2026-09-11
+category: runtime
+tags:
+  - sessions
+  - recovery
+  - coding-agents
+  - runtime
+author: pedronauck
+cover: ../covers/defining-agent-sessions-compozyos.webp
+---
+
+Seu agente estava no meio de uma alteração quando a janela desapareceu. O repositório contém uma nova implementação e dois testes modificados. Não há mensagem final. Antes de dizer “continue”, você precisa saber se o agente original ainda está trabalhando, quais verificações terminaram e se o próximo prompt chegará ao mesmo processo.
+
+Essas perguntas têm respostas diferentes. Uma conversa pode continuar disponível para leitura depois que o processo termina. Uma edição pode permanecer no arquivo mesmo que o sistema nunca tenha registrado o resultado do comando que a fez. Uma nova sessão pode conhecer as convenções do projeto e ainda assim ignorar em que ponto a tarefa parou.
+
+Este guia acompanha a recuperação de sessões de agentes no CompozyOS. Ao final, você saberá quando inspecionar, conectar-se à sessão, continuar ou criar uma sessão vinculada. Também terá um registro de transferência que explicita o trabalho pendente. Os comandos refletem a implementação consultada em 11 de setembro de 2026. A alteração interrompida é um cenário ilustrativo, sem relação com um relatório real de falha.
+
+## Comece com três consultas
+
+Evite reenviar a tarefa original de imediato. Se o primeiro processo ainda estiver ativo, as edições da segunda tentativa podem se sobrepor às dele. Se o processo terminou depois de uma ação externa, repetir a ação pode duplicar o efeito. O [laboratório de novas tentativas em Python](/blog/ai-agent-retries-idempotency/) reproduz o problema do comprovante ausente e mostra por que um registro local é insuficiente para resolvê-lo.
+
+Localize a sessão original na lista. Consulte o estado, o resumo e o histórico. Substitua `sess_1234` pelo ID real.
+
+```bash
+compozy session list -o json
+compozy session status sess_1234 -o json
+compozy session recap sess_1234 --limit 20
+compozy session history sess_1234
+```
+
+O status informa a visão atual do runtime sobre a sessão. O resumo apresenta uma seleção limitada e determinística das mensagens e dos marcadores recentes preservados. O histórico permite examinar a conversa além do resumo. O sistema monta o resumo a partir dos registros persistidos e informa os limites dessa seleção. Nenhum outro modelo precisa avaliar se tudo parece bem.
+
+Procure o último resultado concluído de uma ferramenta, um turno interrompido, uma solicitação pendente e a classificação da falha da sessão. Depois, compare a conversa com a cópia de trabalho. Em um repositório Git, os comandos de somente leitura abaixo permitem consultar os arquivos e a revisão atuais para comparar com o trabalho registrado.
+
+```bash
+git status --short
+git diff --stat
+git diff
+git rev-parse HEAD
+```
+
+Evite atribuir todos os arquivos modificados ao agente que desapareceu. Algumas mudanças podem ser anteriores à tarefa ou pertencer a outro desenvolvedor. Use o estado inicial da tarefa e o histórico preservado quando estiverem disponíveis. Indique onde a autoria continua incerta. A recuperação deve preservar as evidências existentes.
+
+## A sessão guarda o registro e o processo executa o trabalho
+
+Ao criar uma sessão no CompozyOS, o sistema aloca um ID durável e armazenamento, associa um workspace e define uma política de permissões. O provider pode iniciar depois. Uma sessão recém-criada pode estar `active` com `runtime.status: "unbound"`. O primeiro prompt vincula o runtime de execução à sessão.
+
+Por isso, “ativa” por si só não indica que um modelo esteja gerando texto. Esse estado descreve o ciclo de vida lógico da sessão. O daemon também expõe informações sobre o runtime e a atividade atual. Os clientes podem consultar esses dados diretamente sem tentar deduzir se o processo está ativo a partir de uma mensagem antiga do assistente.
+
+As responsabilidades se distribuem da seguinte forma.
+
+```text
+CLI, Web, or desktop
+        |
+        v
+CompozyOS daemon
+  session identity + metadata + retained events
+        |
+        | ACP connection, when a runtime is bound
+        v
+Agent provider process
+        |
+        v
+Configured model service
+```
+
+Esse diagrama apresenta as responsabilidades de cada componente. A topologia do deploy pode variar. O daemon local gerencia a sessão. O provider selecionado determina como o agente executa e acessa o modelo. Um runtime local pode usar inferência remota.
+
+Um arquivo `AGENT.md` fornece instruções e configurações reutilizáveis. O arquivo opcional `SOUL.md` define a persona. Esses arquivos existem separadamente do processo em execução e do histórico da conversa. O CompozyOS salva uma cópia da persona ao criar a sessão. Editar o arquivo depois mantém a persona das sessões existentes. Ao mudar esses dados, consulte os contratos da [definição do agente](/docs/configuration/agent-md) e da [persona](/docs/agents/soul).
+
+Essa separação dá utilidade prática à ideia de um sistema operacional para agentes de IA. A interface pode abrir e fechar enquanto um único runtime mantém o registro e as operações sobre ele. Esse também é o ponto de partida da recuperação. Você pode perguntar ao daemon o que aconteceu mesmo quando o processo do provider já terminou.
+
+## Se apenas a interface fechou, conecte-se à sessão ativa
+
+Atualizar o navegador ou fechar a CLI não significa, por si só, que a sessão no daemon parou. Procure uma sessão ativa que aceite uma conexão.
+
+```bash
+compozy session list --resumable
+compozy session resume sess_1234
+```
+
+O comando **`session resume` conecta o cliente à sessão**. Ele obtém uma concessão temporária de controle sobre uma sessão ativa elegível. O comando não inicia outro provider, carrega uma sessão parada nem começa uma nova tentativa da tarefa.
+
+Você pode verificar essa distinção no [cliente da CLI](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/cli/client_sessions.go#L152). A função `ResumeSession` envia uma solicitação ao endpoint `/attach` da sessão. O [gerenciador](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/session/manager_attach.go#L11) obtém o lock de conexão e atualiza o retrato da sessão ativa.
+
+Se outro cliente tiver uma concessão válida, a conexão pode ser recusada. Examine o trabalho existente e quem detém o controle antes de criar outro worker. Se o registro ainda indicar atividade, descubra o que está em execução antes de enviar mais instruções. A [referência de conexão](/docs/sessions/resume) explica a duração das concessões e os conflitos.
+
+## Se a sessão parou normalmente, envie um prompt para continuar
+
+Uma parada intencional encerra o runtime do provider e preserva o diretório, os metadados, os eventos e a escolha de runtime da sessão. Se for preciso parar um agente antes de passar a cópia de trabalho a outro worker, solicite a parada e aguarde o resultado.
+
+```bash
+compozy session stop sess_1234 --wait -o json
+```
+
+Leia o resultado. Solicitar a parada e confirmar o encerramento do processo são fatos distintos. Primeiro o CompozyOS solicita o cancelamento cooperativo. Se necessário, pode parar ou encerrar o processo à força. Quando não consegue verificar o encerramento, informa a incerteza. Antes de iniciar outro processo com permissão de escrita, confirme que o primeiro terminou. Clicar em Parar pode ser insuficiente.
+
+Para continuar uma sessão parada elegível, envie um **prompt comum**.
+
+```bash
+compozy session prompt sess_1234 \
+  "Continue from the retained history. First inspect the current diff and identify the last completed verification. Do not repeat an external action without checking its result."
+```
+
+A implementação encaminha um prompt comum para [`lookupOrResumePromptSession`](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/session/manager_prompt_request.go#L75). A função pode restaurar uma sessão parada elegível antes de enviar o trabalho. Esse caminho preserva o ID da sessão do CompozyOS e o histórico registrado. O comando público de conexão segue outro fluxo.
+
+A restauração ainda depende de um workspace válido e da infraestrutura do provider. Mesmo com o ID preservado, as credenciais podem ter expirado, um diretório pode ter desaparecido ou o provider pode ser incapaz de reproduzir o estado privado da execução. Investigue a falha de restauração antes de concluir que a conversa preservada se perdeu.
+
+## Se o processo do provider terminou inesperadamente, preserve a tentativa
+
+Uma saída inesperada do provider pode deixar uma falha definitiva do tipo `process_exit`. A sessão continua disponível como histórico de somente leitura. Nem o prompt comum nem o comando de conexão reativam o runtime encerrado. A [verificação de retomada](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/session/manager_resume.go#L140) compara a falha definitiva do processo com a integridade da sessão antes de permitir a restauração.
+
+Se o daemon falhou, faça outra verificação. O provider também terminou? A implementação [classifica os metadados interrompidos](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/session/liveness.go#L21) com base na confirmação da saída do processo. Se não conseguir comprovar o encerramento, a sessão pode continuar em `stopping` com uma falha de verificação. Uma sessão ainda sem vínculo não tinha um processo para perder e recebe tratamento diferente. Consulte o status atual antes de repetir o trabalho de qualquer registro que apareça após o reinício.
+
+Quando confirmar uma falha definitiva, crie uma nova sessão no **mesmo workspace** e vincule-a à anterior.
+
+```bash
+compozy session new --cwd "$PWD" --agent general \
+  --parent sess_1234 --name pagination-continuation
+```
+
+Execute o comando no repositório original e selecione o agente que pretende usar. O vínculo com a sessão pai registra a origem da nova tentativa. Ele não copia todo o contexto do provider, transfere a decisão de aceitação nem aplica os limites de duração e permissão do [safe spawn](/docs/autonomy/safe-spawn). Forneça à nova sessão instruções explícitas para a continuação.
+
+Se a conversa terminar com uma chamada de ferramenta sem resposta, você pode consultar antes os reparos previstos para a transcrição.
+
+```bash
+compozy session repair sess_1234 --dry-run
+```
+
+O reparo pode acrescentar resultados de interrupção e um erro final aos turnos inacabados. Ele não conclui o comando nem desfaz seus efeitos. Uma transcrição corrigida com o estado “interrompido” ainda deixa uma pergunta importante. O que aconteceu com o arquivo, a tarefa ou o sistema externo envolvido? Examine o resultado diretamente antes de decidir se deve repetir a operação.
+
+## Mantenha o histórico e a cópia de trabalho separados
+
+O CompozyOS mantém os eventos das sessões ativas no armazenamento de eventos. O sistema usa esse registro para reconstruir a conversa. Consulte-o com `compozy session events` e `compozy session history`. A [documentação de armazenamento das sessões](/docs/sessions) detalha essas responsabilidades.
+
+Na tarefa de paginação, cada fonte responde a uma pergunta. O histórico pode registrar que o agente mudou o link de paginação. O diff atual mostra se a mudança continua presente. O repositório e suas instruções contêm as convenções do projeto, como a regra de manter os filtros no estado da URL. Nenhum desses fatos comprova que o cenário no navegador passou com o patch atual. Um resumo do trabalho anterior também não decide se uma tarefa antiga deve continuar ou se um patch sem verificação foi aceito.
+
+A mesma distinção vale para a autorização. Uma aprovação registrada na transcrição comprova uma decisão naquele momento. A sessão seguinte pode precisar de nova autorização. Interações pendentes podem sobreviver ao turno do provider. Resolver uma interação órfã não reativa o turno. Consulte o [contrato de permissões](/docs/sessions/permissions) antes de depender de uma aprovação anterior ou retomada.
+
+## Deixe instruções concretas para a próxima tentativa
+
+Transfira os critérios de aceitação originais junto com o último resumo da conversa. A [descrição de tarefa para coding agents](/blog/autonomous-coding-agent-setup/) traz um exemplo do comportamento e das evidências que o revisor precisa ver ao final da próxima tentativa.
+
+Uma boa transferência é mais curta que a transcrição e mais específica que “continue de onde paramos”. Preencha o modelo com base nas evidências preservadas e na cópia de trabalho atual. Os campos em aberto são intencionais. Mantenha ausente o resultado de teste que você não tem, mesmo que a mensagem final sugira qual foi.
+
+```text
+Continuation task: Preserve issue filters across pagination
+
+Previous attempt
+Session: [original session ID]
+Workspace: [absolute path and workspace identity]
+Stopped because: [status/failure observed, with timestamp]
+Original process: [verified stopped / unresolved]
+
+Current artifact
+Revision: [commit ID]
+Uncommitted changes: [files and relevant diff]
+Unrelated changes to preserve: [known list, or ownership unknown]
+
+What is established
+[Completed edits and the evidence for each]
+[Checks with actual results and the revision they checked]
+
+What remains uncertain
+[Last incomplete tool call or missing result]
+[External action whose outcome still needs inspection]
+
+Next step
+Inspect the current diff, then verify the page-two filtered URL.
+Reuse the existing route suite and browser scenario from the brief.
+Do not redo completed work without a reason grounded in the current files.
+
+Done when
+[Original acceptance criteria and required evidence]
+```
+
+Agora você pode escolher a próxima operação com base nas evidências.
+
+```text
+Is the original runtime confirmed live?
+  Yes -> inspect it; attach if eligible.
+  Uncertain / stopping -> resolve liveness before another writer starts.
+  No -> inspect the stopped record.
+        Eligible normal stop -> send an explicit continuation prompt.
+        Terminal process_exit -> create a linked session with a handoff.
+```
+
+No exemplo inicial, reabrir a janela de conversa é só uma parte da recuperação. O resultado útil combina um estado de processo conhecido, um patch preservado e uma lista precisa das verificações inacabadas. Com isso, você pode escolher a próxima ação que aproxima o trabalho dos critérios de aceitação originais.

@@ -55,10 +55,12 @@ func checkAccountGate(cmd *cobra.Command, deps commandDeps) error {
 		return cliAccountStatusUnavailable(class, err)
 	}
 	if current.Grace != nil && current.Gate == account.GateGrace {
-		if _, err := fmt.Fprintf(cmd.ErrOrStderr(),
-			"CompozyOS keeps working without sign-in until %s. Sign in: compozy account login\n",
-			current.Grace.Until.Local().Format("Jan 2, 15:04"),
-		); err != nil {
+		const notice = "CompozyOS keeps working without sign-in until %s. Sign in: compozy account login\n"
+		pattern, layout := notice, "Jan 2, 15:04"
+		if localizedCommand(cmd) {
+			pattern, layout = humanLabel(notice), "02/01 às 15:04"
+		}
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), pattern, current.Grace.Until.Local().Format(layout)); err != nil {
 			return err
 		}
 		if class == accountCommandCloud {
@@ -92,7 +94,7 @@ func handOffInstallToSignIn(cmd *cobra.Command, deps commandDeps) error {
 		return nil
 	}
 	if !deps.inputIsTerminal(cmd.InOrStdin()) {
-		_, err := fmt.Fprintln(cmd.ErrOrStderr(), "Next: compozy account login")
+		_, err := fmt.Fprintln(cmd.ErrOrStderr(), commandLabel(cmd, "Next: compozy account login"))
 		return err
 	}
 	client, err := accountClientFromDeps(deps)
@@ -118,7 +120,7 @@ const (
 func accountCommandClass(cmd *cobra.Command, deps commandDeps) cliAccountClass {
 	path := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 	switch path {
-	case "account login", "account status", "account logout", "version", "help", statusCommandKey,
+	case "account login", "account status", "account logout", versionKey, "help", statusCommandKey,
 		"install", lifecycleUninstallKey, "service install", "service uninstall", "service status",
 		"remote status", "daemon start", "daemon stop", "daemon restart", "daemon bootstrap",
 		"tasks-archive export":

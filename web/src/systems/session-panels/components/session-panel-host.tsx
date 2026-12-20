@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import { use, type ReactNode } from "react";
@@ -89,12 +91,14 @@ function PanelHeaderSlot({
 
 /** The host-drawn confirmation for an action that asks before it runs. */
 function PanelActionConfirm({ actions }: { actions: UsePanelActionsResult }) {
+  const locale = useLocale();
+
   const confirming = useSelector(actions.store, snapshot => snapshot.context.confirming);
   const confirm = confirming?.action.confirm;
   if (!confirming || !confirm) return null;
   return (
     <ConfirmDialog
-      cancelLabel="Cancel"
+      cancelLabel={m.panels_cancel({}, { locale })}
       confirmLabel={confirm.action_label}
       description={confirm.body}
       onConfirm={actions.confirm}

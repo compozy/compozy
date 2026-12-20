@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/control"
 	"github.com/compozy/compozy/internal/cloud/email"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 const (
@@ -34,6 +35,7 @@ type accountPages struct {
 }
 
 type accountPage struct {
+	Locale                             uilocale.Locale
 	Title, Description, Action, Button string
 	ErrorCode                          string
 	Notice                             bool
@@ -61,30 +63,31 @@ func registerAccountPages(
 }
 
 func (p accountPages) unsubscribe(w http.ResponseWriter, r *http.Request) {
+	locale := uilocale.FromRequest(r)
 	token := r.URL.Query().Get("t")
 	id, ok := p.links.AccountID(token)
 	if !ok {
-		p.render(w, accountPage{Title: "This unsubscribe link is invalid."}, http.StatusBadRequest)
+		p.render(w, r, accountPage{Title: locale.Text("native_cloud_unsubscribe_invalid")}, http.StatusBadRequest)
 		return
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		p.render(w, accountPage{
-			Title: "Unsubscribe from Compozy product news?", Button: "Unsubscribe",
+		p.render(w, r, accountPage{
+			Title: locale.Text("native_cloud_unsubscribe_question"), Button: locale.Text("native_cloud_unsubscribe"),
 			Action: email.UnsubscribePath + "?" + url.Values{"t": {token}}.Encode(),
 		}, http.StatusOK)
 		return
 	}
 	if !parseUnsubscribeForm(w, r) {
-		p.render(w, accountPage{Title: "This unsubscribe request is invalid."}, http.StatusBadRequest)
+		p.render(w, r, accountPage{Title: locale.Text("native_cloud_unsubscribe_request")}, http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), accountPageTimeout)
 	defer cancel()
 	if err := p.accounts.Unsubscribe(ctx, id); err != nil {
-		p.fail(w, err)
+		p.fail(w, r, err)
 		return
 	}
-	p.render(w, accountPage{Title: "You won't get product news and offers anymore."}, http.StatusOK)
+	p.render(w, r, accountPage{Title: locale.Text("native_cloud_unsubscribed")}, http.StatusOK)
 }
 
 func parseUnsubscribeForm(w http.ResponseWriter, r *http.Request) bool {
@@ -119,13 +122,14 @@ func parseUnsubscribeForm(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (p accountPages) signInNotice(w http.ResponseWriter, r *http.Request) {
+	locale := uilocale.FromRequest(r)
 	id, err := strconv.ParseInt(r.PathValue("event_id"), 10, 64)
 	if err != nil || id <= 0 || r.Method == http.MethodHead {
-		p.fail(w, auth.ErrSignInNotice)
+		p.fail(w, r, auth.ErrSignInNotice)
 		return
 	}
 	if r.Method == http.MethodPost && p.csrf.Check(r) != nil {
-		p.fail(w, auth.ErrInvalidRequest)
+		p.fail(w, r, auth.ErrInvalidRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), accountPageTimeout)
@@ -137,28 +141,51 @@ func (p accountPages) signInNotice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		p.fail(w, err)
+		p.fail(w, r, err)
 		return
 	}
 	if r.Method == http.MethodPost {
 		if err := p.accounts.RevokeSignInNotice(ctx, p.auth, token, accountID, id); err != nil {
-			p.fail(w, err)
+			p.fail(w, r, err)
 			return
 		}
-		p.render(w, accountPage{Title: notice.Name + " was removed from your account."}, http.StatusOK)
+		p.render(
+			w,
+			r,
+			accountPage{Title: locale.Format("native_cloud_device_removed", map[string]string{"device": notice.Name})},
+			http.StatusOK,
+		)
 		return
 	}
 	if r.URL.Query().Get("confirmed") == "1" {
-		p.render(w, accountPage{Title: "Sign-in confirmed", Description: "You can close this tab."}, http.StatusOK)
+		p.render(
+			w,
+			r,
+			accountPage{
+				Title:       locale.Text("native_cloud_login_confirmed"),
+				Description: locale.Text("native_cloud_can_close"),
+			},
+			http.StatusOK,
+		)
 		return
 	}
-	details := notice.At.UTC().Format("Jan 2, 15:04 UTC")
+	layout := "Jan 2, 15:04 UTC"
+	if locale == uilocale.Portuguese {
+		layout = "02/01, 15:04 UTC"
+	}
+	details := notice.At.UTC().Format(layout)
 	if notice.Location != "" {
 		details = notice.Location + " · " + details
 	}
-	p.render(w, accountPage{
-		Title: "New sign-in on " + notice.Name, Description: details, Action: noticePath(id),
-		Button: "Revoke this device", Notice: true,
+	p.render(w, r, accountPage{
+		Title: locale.Format(
+			"native_cloud_new_login",
+			map[string]string{"device": notice.Name},
+		),
+		Description: details,
+		Action:      noticePath(id),
+		Button:      locale.Text("native_cloud_revoke"),
+		Notice:      true,
 	}, http.StatusOK)
 }
 
@@ -166,7 +193,7 @@ func (p accountPages) beginNoticeOAuth(ctx context.Context, w http.ResponseWrite
 	browser := activationBrowser(w, r)
 	next, err := p.auth.BeginSignInNoticeOAuth(ctx, eventID, browser)
 	if err != nil {
-		p.fail(w, err)
+		p.fail(w, r, err)
 		return
 	}
 	setPageHeaders(w)
@@ -176,7 +203,7 @@ func (p accountPages) beginNoticeOAuth(ctx context.Context, w http.ResponseWrite
 
 func (p signInPages) afterNoticeOAuth(w http.ResponseWriter, r *http.Request, result auth.CallbackResult, err error) {
 	if err != nil {
-		p.lifecycle.fail(w, err)
+		p.lifecycle.fail(w, r, err)
 		return
 	}
 	setCookie(w, signInNoticeCookie, result.WebSession, auth.NoticeSessionTTL)
@@ -189,29 +216,36 @@ func noticePath(id int64) string {
 	return signInNoticePath + strconv.FormatInt(id, 10)
 }
 
-func (p accountPages) fail(w http.ResponseWriter, err error) {
+func (p accountPages) fail(w http.ResponseWriter, r *http.Request, err error) {
+	locale := uilocale.FromRequest(r)
 	switch {
 	case errors.Is(err, auth.ErrWebSession):
-		p.render(w, accountPage{Title: "Sign in again to remove this device."}, http.StatusUnauthorized)
+		p.render(w, r, accountPage{Title: locale.Text("native_cloud_remove_login")}, http.StatusUnauthorized)
 	default:
 		if f, ok := errors.AsType[*auth.Failure](err); ok {
-			p.render(w, accountPage{Title: f.Message, ErrorCode: f.Code}, f.Status)
+			p.render(w, r, accountPage{Title: signInFailure(locale, f), ErrorCode: f.Code}, f.Status)
 			return
 		}
 		if f, ok := errors.AsType[*control.Error](err); ok {
-			p.render(w, accountPage{Title: f.Message, ErrorCode: f.Code}, f.Status)
+			p.render(
+				w,
+				r,
+				accountPage{Title: cloudFailure(locale, "control", f.Code, f.Message), ErrorCode: f.Code},
+				f.Status,
+			)
 			return
 		}
 		w.Header().Set("Retry-After", "1")
-		p.render(w, accountPage{Title: "Compozy Cloud is temporarily unavailable."}, http.StatusServiceUnavailable)
+		p.render(w, r, accountPage{Title: locale.Text("native_cloud_unavailable")}, http.StatusServiceUnavailable)
 	}
 }
 
-func (p accountPages) render(w http.ResponseWriter, page accountPage, status int) {
+func (p accountPages) render(w http.ResponseWriter, r *http.Request, page accountPage, status int) {
+	page.Locale = pageLocale(w, r)
 	setPageHeaders(w)
 	var body bytes.Buffer
 	if err := p.view.Execute(&body, page); err != nil {
-		http.Error(w, "Compozy Cloud is temporarily unavailable.", http.StatusServiceUnavailable)
+		http.Error(w, page.Locale.Text("native_cloud_unavailable"), http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

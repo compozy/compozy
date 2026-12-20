@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Command,
@@ -12,30 +15,32 @@ import {
 import { ChevronDown, FilePenLine, Plus } from "@compozy/ui/icons";
 import { useRef, useState } from "react";
 
-import { SIDE_CHAT_COPY, sideChatTitle } from "../../lib/session-side";
+import { sideChatTitle } from "../../lib/session-side";
 import type { SessionSideHeaderModel } from "./session-side-header-model";
 import { SessionSideSignalMark } from "./session-side-signal-mark";
 
 /** More conversations than this get a filter field (`_uiux.md` S1). */
 const SEARCH_THRESHOLD = 6;
 
-function currentTitle(model: SessionSideHeaderModel): string {
+function currentTitle(model: SessionSideHeaderModel, locale: Locale): string {
   const { current } = model;
-  if (current?.kind === "side") return sideChatTitle(current.side);
+  if (current?.kind === "side") return sideChatTitle(current.side, locale);
   if (current?.kind === "draft") return current.draft.title;
-  return SIDE_CHAT_COPY.toggle;
+  return sideMessages.composer_states_side_toggle({}, { locale });
 }
 
 function SwitcherTrigger({ model }: { model: SessionSideHeaderModel }) {
+  const locale = useLocale();
+
   const { current, readOnly } = model;
-  const title = currentTitle(model);
+  const title = currentTitle(model, locale);
   const side = current?.kind === "side" ? current.side : null;
   return (
     <PopoverTrigger
       render={
         <Button
           aria-keyshortcuts={side && !readOnly ? "F2" : undefined}
-          aria-label={`${SIDE_CHAT_COPY.switcherLabel} · ${title}`}
+          aria-label={`${sideMessages.composer_states_side_switcher_label({}, { locale })} · ${title}`}
           className="min-w-0 max-w-full shrink gap-2 px-1.5 text-fg-strong data-[popup-open]:bg-selected"
           data-testid="side-chat-switcher"
           onDoubleClick={() => {
@@ -63,7 +68,9 @@ function SwitcherTrigger({ model }: { model: SessionSideHeaderModel }) {
         {title}
       </span>
       {current?.kind === "draft" ? (
-        <span className="shrink-0 text-micro font-normal text-subtle">{SIDE_CHAT_COPY.draft}</span>
+        <span className="shrink-0 text-micro font-normal text-subtle">
+          {sideMessages.composer_states_draft({}, { locale })}
+        </span>
       ) : null}
       <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
     </PopoverTrigger>
@@ -71,17 +78,25 @@ function SwitcherTrigger({ model }: { model: SessionSideHeaderModel }) {
 }
 
 function SwitcherList({ model, close }: { model: SessionSideHeaderModel; close: () => void }) {
+  const locale = useLocale();
+
   const { current } = model;
   return (
     <CommandList className="max-h-80 min-h-0">
-      <CommandEmpty>{SIDE_CHAT_COPY.switcherEmpty}</CommandEmpty>
+      <CommandEmpty>
+        {sideMessages.composer_states_side_switcher_empty({}, { locale })}
+      </CommandEmpty>
       {model.drafts.map(draft => (
         <CommandItem
           className="min-h-10 gap-2.5"
           data-checked={current?.kind === "draft" && current.draft.id === draft.id}
           data-testid={`side-chat-switcher-draft-${draft.id}`}
           key={draft.id}
-          keywords={[draft.title, draft.agentName, SIDE_CHAT_COPY.draft]}
+          keywords={[
+            draft.title,
+            draft.agentName,
+            sideMessages.composer_states_draft({}, { locale }),
+          ]}
           onSelect={() => {
             model.onSelectDraft(draft.id);
             close();
@@ -91,7 +106,7 @@ function SwitcherList({ model, close }: { model: SessionSideHeaderModel; close: 
           <FilePenLine aria-hidden="true" className="size-3.5 text-subtle" />
           <span className="min-w-0 flex-1 truncate">{draft.title}</span>
           <span className="shrink-0 text-micro text-subtle">
-            {SIDE_CHAT_COPY.draft} · {draft.agentName}
+            {sideMessages.composer_states_draft({}, { locale })} · {draft.agentName}
           </span>
         </CommandItem>
       ))}
@@ -103,7 +118,7 @@ function SwitcherList({ model, close }: { model: SessionSideHeaderModel; close: 
             data-checked={selected}
             data-testid={`side-chat-switcher-item-${side.id}`}
             key={side.id}
-            keywords={[sideChatTitle(side), side.agent_name]}
+            keywords={[sideChatTitle(side, locale), side.agent_name]}
             onSelect={() => {
               model.onSelectSide(side.id);
               close();
@@ -117,8 +132,8 @@ function SwitcherList({ model, close }: { model: SessionSideHeaderModel; close: 
                 side={side}
               />
             </span>
-            <span className="min-w-0 flex-1 truncate" title={sideChatTitle(side)}>
-              {sideChatTitle(side)}
+            <span className="min-w-0 flex-1 truncate" title={sideChatTitle(side, locale)}>
+              {sideChatTitle(side, locale)}
             </span>
             <span className="shrink-0 text-micro text-subtle">{side.agent_name}</span>
           </CommandItem>
@@ -134,6 +149,8 @@ function SwitcherList({ model, close }: { model: SessionSideHeaderModel; close: 
  * side chat with live marks and agents, a filter past six, and "New side chat" at the bottom.
  */
 export function SessionSideSwitcher({ model }: { model: SessionSideHeaderModel }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const commandRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -145,7 +162,7 @@ export function SessionSideSwitcher({ model }: { model: SessionSideHeaderModel }
       <SwitcherTrigger model={model} />
       <PopoverContent
         align="start"
-        aria-label={SIDE_CHAT_COPY.switcherLabel}
+        aria-label={sideMessages.composer_states_side_switcher_label({}, { locale })}
         className="max-h-(--available-height) w-96 max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0"
         data-testid="side-chat-switcher-popover"
         initialFocus={showSearch ? inputRef : commandRef}
@@ -153,14 +170,14 @@ export function SessionSideSwitcher({ model }: { model: SessionSideHeaderModel }
         <Command
           className="min-h-0"
           defaultValue={selected}
-          label={SIDE_CHAT_COPY.switcherLabel}
+          label={sideMessages.composer_states_side_switcher_label({}, { locale })}
           loop
           ref={commandRef}
         >
           {showSearch ? (
             <CommandInput
-              aria-label={SIDE_CHAT_COPY.switcherFilter}
-              placeholder={SIDE_CHAT_COPY.switcherFilter}
+              aria-label={sideMessages.composer_states_side_switcher_filter({}, { locale })}
+              placeholder={sideMessages.composer_states_side_switcher_filter({}, { locale })}
               ref={inputRef}
               variant="quiet"
             />
@@ -181,7 +198,7 @@ export function SessionSideSwitcher({ model }: { model: SessionSideHeaderModel }
               variant="ghost"
             >
               <Plus aria-hidden="true" data-icon="inline-start" />
-              {SIDE_CHAT_COPY.newSideChat}
+              {sideMessages.composer_states_new_side_chat({}, { locale })}
             </Button>
           </div>
         )}

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Session messages (`_uiux.md` S1–S4): the one wire → view mapping for the
 // daemon's typed facts about agent-to-agent messages. Every surface reads these
 // view models, never the raw payloads, so the shapes in `_dx.md` change here
@@ -157,15 +159,18 @@ export function sessionMessageOrigin(metadata: unknown): SessionMessageOrigin | 
 }
 
 /** Extension notices have no peer session. Never derive the source from the message or its id. */
-export function extensionMessageSource(metadata: unknown): string | null {
+export function extensionMessageSource(
+  metadata: unknown,
+  locale: Locale = getLocale()
+): string | null {
   const origin = sessionMessageMetadata(metadata)?.origin;
   if (!isRecord(origin) || origin.kind !== "extension") return null;
   const provenance = stringField(origin, "provenance")?.trim();
   const host = provenance?.startsWith("extension:")
     ? provenance.slice("extension:".length).trim()
     : "";
-  if (!host || host.startsWith("sha256:")) return "Extension";
-  return host === "swarm" ? "Swarm" : host;
+  if (!host || host.startsWith("sha256:")) return m.transcript_status_extension({}, { locale });
+  return host === "swarm" ? m.transcript_status_swarm({}, { locale }) : host;
 }
 
 /** Older prompts lack an origin. Operator-confirmed component actions also belong to the operator. */

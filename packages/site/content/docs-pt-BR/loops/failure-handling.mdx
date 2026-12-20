@@ -1,0 +1,122 @@
+---
+title: "Tratamento de falhas"
+description: "Classifique falhas, limite novas tentativas, encaminhe ou absorva erros, use efeitos para reagir e recupere nós em espera ou em quarentena."
+---
+
+O tratamento de falhas dos Loops segue uma ordem fixa. Primeiro, o daemon classifica a falha. Depois, aplica a mesma ordem de precedência a todas as famílias de nós.
+
+1. Tenta de novo automaticamente quando a classe e a política do nó permitem.
+2. Aplica a decisão declarada em `on_error.route` ou `on_error.allow_fail`.
+3. Coloca na fila os efeitos declarados para o ponto escolhido do ciclo de vida.
+4. Encaminha falhas sem tratamento para a correção da geração ou para a política de encerramento da execução.
+
+Sem uma configuração específica, o sistema preserva a falha e a transfere à próxima geração com o contexto de correção. Para absorver um erro, defina `allow_fail: true`. Para encaminhá-lo, indique um nó de destino existente.
+
+## Classes de falha
+
+Cada tentativa com falha inclui dados seguros para o operador. São eles `class`, `code`, `cause`, os campos opcionais `hint`, `target` e `retry_after` e o indicador `retry_eligible`.
+
+| Classe               | Significado                                                          | Nova tentativa automática |
+| -------------------- | -------------------------------------------------------------------- | ------------------------- |
+| `transport`          | A chamada falhou na comunicação ou na infraestrutura.                | Sim                       |
+| `attempt_timeout`    | Expirou o tempo limite definido para a tentativa.                    | Sim                       |
+| `payload_declared`   | A chamada teve sucesso, mas o payload retornado declara uma falha.   | Não                       |
+| `quality_rejection`  | Um avaliador ou uma etapa de verificação recusou o resultado.        | Não                       |
+| `authoring`          | A definição ou a entrada após a substituição dos valores é inválida. | Não                       |
+| `cancellation`       | Um cancelamento interrompeu a tentativa.                             | Não                       |
+| `budget_exhausted`   | A tentativa não pode terminar dentro do orçamento restante.          | Não                       |
+| `target_unavailable` | O disjuntor compartilhado do destino está aberto.                    | Não                       |
+
+Uma falha de validação de entrada de ferramenta (`tool_invalid_input`) sem tratamento encerra a execução com `failed`, mesmo com a política padrão de novas tentativas da geração. Corrija a entrada antes de iniciar ou repetir a execução do Loop. Se houver uma decisão explícita de `on_error.route` ou `allow_fail`, ela ainda será aplicada antes do encerramento.
+
+Apenas `transport` e `attempt_timeout` permitem novas tentativas. A lista `non_retryable` do nó pode restringir ainda mais esse conjunto. Ela não pode tornar outra classe de falha temporária.
+
+## Defina os limites e a resposta do nó
+
+```yaml
+- id: publish
+  class: action
+  kind: ext__acme__publish
+  timeout: 30s
+  deadline: 2m
+  retry:
+    max_attempts: 3
+    backoff: { base: 1s, max: 10s }
+    non_retryable: [payload_declared]
+  result_contract:
+    failure_field: error
+    message_field: error.message
+  on_error:
+    route: report_failure
+    effects:
+      - emit:
+          kind: release.publish_failed
+          payload: { code: "{{ .effect.failure.code }}" }
+  on_retry:
+    - emit:
+        kind: release.publish_retry
+        payload: { attempt: "{{ .effect.attempt.number }}", node: "{{ .effect.identity.node_id }}" }
+```
+
+O campo `timeout` limita uma tentativa. O campo `deadline` limita o conjunto de tentativas e os intervalos de espera do nó. Ambos são opcionais. O CompozyOS não impõe um limite de duração oculto. O valor de `timeout` não pode exceder `deadline`. Se uma nova tentativa agendada ultrapassar o prazo, a falha passará a `budget_exhausted` e o trabalho não começará.
+
+Ações mecânicas, como chamadas de ferramentas e transformações, herdam os padrões configurados de novas tentativas. Os tipos `run-agent` e `run-loop` só repetem a operação se o nó declarar `retry`. Um nó `goal` usa seu próprio contrato de turnos e recuperação, sem a política genérica de novas tentativas dos nós.
+
+O campo `result_contract.failure_field` converte um payload de falha da aplicação em `payload_declared`. O campo `message_field` seleciona a mensagem segura para o operador. Em `on_error`, escolha exatamente uma opção entre `route` e `allow_fail`. Os efeitos não mudam a decisão de encaminhamento.
+
+## Falhas de fan-out e conclusão parcial
+
+As estratégias de fan-out só atuam sobre resultados definitivos das ramificações. A estratégia `fail_fast` cancela as ramificações irmãs inacabadas após uma falha definitiva. A estratégia `race` mantém o resultado bem-sucedido de menor índice e cancela as demais ramificações inacabadas. A estratégia `best_effort` libera o nó de coleta quando atinge a porcentagem ou a quantidade declarada. Se faltarem ramificações, a célula de coleta ficará em `partial` e a execução informará `completion_state: partial` ao terminar.
+
+O cancelamento pela estratégia não conta como falha da ramificação. Células canceladas registram `canceled_by_strategy`. O fluxo de eventos registra uma única causa `branch_pruned` de tamanho limitado. Um resultado tardio não altera uma junção já aceita. Ele permanece no histórico como `late_arrival`.
+
+## Os efeitos observam o estado confirmado
+
+Os efeitos de nós são `on_retry`, `on_success`, `on_pause`, `on_timeout`, `on_cancel` e `on_quarantine`. Os efeitos do contrato são `on_done`, `on_noop`, `on_blocked`, `on_failed`, `on_exhausted`, `on_stalled` e `on_canceled`. A expiração de uma espera também pode declarar efeitos `escalate`.
+
+Cada efeito declara exatamente uma ação.
+
+```yaml
+on_canceled:
+  - emit: { kind: release.canceled, payload: { run: "{{ .effect.links.run }}" } }
+```
+
+O sistema grava os efeitos na mesma transação do evento do ciclo de vida e só os despacha após confirmar o estado. A entrega à ferramenta ocorre pelo menos uma vez, com um `delivery_id` estável. Portanto, o destinatário deve ser idempotente e aceitar chamadas repetidas com a mesma identidade. A falha de um efeito nunca altera o resultado da execução nem bloqueia outros efeitos. Consulte o namespace de templates na [gramática de referências](/docs/loops/reference-grammar#effect-templates).
+
+## Esperas persistentes e trabalho em espera
+
+Um controle `wait` interrompe o avanço com exatamente uma das opções `for`, `until` ou `event`. Ele pode validar o payload de retomada com `expect` e usar `ahead_arrival` para consumir ou recusar um evento antecipado. Também pode declarar um bloco `expires` com efeitos e uma rota. Por padrão, não há expiração.
+
+Nós pausados, esperas persistentes, esperas por aprovação e nós em quarentena ficam em espera. Eles continuam visíveis, mas não entram nas verificações de falta de progresso, nos agendamentos pendentes nem nos conjuntos de reexecução. Durante a espera, os relógios dos nós e a contagem do tempo de trabalho da execução param. Todo consumo de tokens continua a contar.
+
+## Inspecione e recupere nós
+
+Liste um inventário por vez no escopo de um workspace.
+
+```bash
+compozy loop nodes --workspace . --state waiting -o json
+compozy loop nodes --workspace . --state quarantined -o json
+compozy loop nodes --workspace . --state attention -o json
+compozy loop nodes --workspace . --state retrying -o json
+```
+
+A paginação dos inventários usa cursores. O padrão é 50 linhas, com limite de 200. Filtre com `--loop` ou `--run-id`. Antes de fazer uma alteração, consulte `generation`, `node_id` e `item_index` do nó no resultado.
+
+| Objetivo                                 | Comando da CLI                                | Observações                                                                            |
+| ---------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Pausar em um ponto seguro                | `compozy loop node pause --mode drain`        | A opção `--mode cancel` solicita primeiro o cancelamento do trabalho em andamento.     |
+| Retomar o trabalho em espera             | `compozy loop node resume --mode plain`       | As alternativas explícitas são `reset_attempts` e `immediate`.                         |
+| Fornecer a resposta de uma espera manual | `compozy loop node resume --payload '<json>'` | O payload precisa atender ao esquema `expect` da espera.                               |
+| Cancelar imediatamente                   | `compozy loop node cancel`                    | Operação destrutiva e idempotente. Aceita recuperação em lote com `--reason`.          |
+| Tentar de novo o trabalho em quarentena  | `compozy loop node requeue`                   | Reserva uma nova execução. Aceita recuperação em lote com `--reason`.                  |
+| Corrigir uma espera em quarentena        | `compozy loop node amend`                     | Substitui a saída ou os eventos de monitoramento em quarentena (`--event`/`--filter`). |
+
+A quarentena (**Precisa de uma decisão** na interface web) não encerra a execução. Se outro nó precisar de um produtor em quarentena, a execução sinalizará a pendência sem inventar uma saída. Para corrigir, recoloque o nó na fila. Os orçamentos e os limites de parada do Loop continuam valendo. Para recuperar vários nós por motivo de quarentena (`upgrade_unclassified`, `retired_task_gate`, `retired_watch_event` ou `retired_watch_field`), consulte [Execuções de Loops e recuperação](/docs/loops/executions#recover-quarantined-nodes).
+
+## Sinais de atividade
+
+O CompozyOS nunca considera um nó encerrado só porque a execução é longa. Atividade no fluxo, uma ferramenta em execução ou uma conexão de transporte ativa são sinais de atividade. O silêncio prolongado aciona o indicador `silence` sem pausar, cancelar nem marcar o nó como falha. Quando há confirmação de que o processo ou o transporte terminou, o daemon retoma o trabalho a partir do progresso registrado, em uma única operação atômica. O limite configurado de encerramentos consecutivos restringe essas retomadas. Qualquer sinal de atividade após a retomada zera a contagem. Nós em espera nunca são retomados por esse mecanismo.
+
+Se uma concessão de execução esgotar as tentativas de recuperação ou um nó entrar em quarentena, corrija a causa. Examine as tentativas com `compozy loop executions --run-id <run-id>` e recupere o nó com `compozy loop node requeue --run-id <run-id> --node <node-id>` ou, em lote, com `--reason <reason>`. A reinserção na fila reserva uma nova execução para o mesmo nó e item na próxima época. Ela preserva o workspace, o runtime escolhido, a worktree e o histórico de eventos.
+
+No escopo da execução, **Cancelar** impede de imediato o início de novos trabalhos, confirma `canceled` com a causa `operator_cancel` e começa a parar todas as sessões da execução. Se alguma parada falhar, ela permanecerá em uma fila persistente de limpeza para novas tentativas. Uma execução cancelada não pode ser retomada. Use Executar novamente para iniciar outra geração. Consulte as interfaces do operador em [Execução e acompanhamento](/docs/loops/running#pause-resume-and-cancel).

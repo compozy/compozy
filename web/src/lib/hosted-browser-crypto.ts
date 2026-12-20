@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 export type HostedBrowserProvider = "google" | "github";
 
 const PRODUCTION_CLOUD_ORIGIN = "https://cloud.compozy.com";
@@ -97,7 +99,10 @@ function openKeyDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
+    request.onerror = () =>
+      reject(
+        request.error ?? new Error(m.web_core_indexeddb_open_failed({}, { locale: getLocale() }))
+      );
   });
 }
 
@@ -114,7 +119,10 @@ const indexedDbKeyStore: BrowserKeyStore = {
             const value = req.result as CryptoKeyPair | undefined;
             resolve(value?.privateKey && value?.publicKey ? value : null);
           };
-          req.onerror = () => reject(req.error ?? new Error("IndexedDB read failed"));
+          req.onerror = () =>
+            reject(
+              req.error ?? new Error(m.web_core_indexeddb_read_failed({}, { locale: getLocale() }))
+            );
         });
       } finally {
         db.close();
@@ -135,7 +143,10 @@ const indexedDbKeyStore: BrowserKeyStore = {
           const tx = db.transaction(IDB_STORE, "readwrite");
           const req = tx.objectStore(IDB_STORE).put(pair, IDB_KEY_RECORD);
           req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error ?? new Error("IndexedDB write failed"));
+          req.onerror = () =>
+            reject(
+              req.error ?? new Error(m.web_core_indexeddb_write_failed({}, { locale: getLocale() }))
+            );
         });
       } finally {
         db.close();
@@ -156,7 +167,11 @@ const indexedDbKeyStore: BrowserKeyStore = {
           const tx = db.transaction(IDB_STORE, "readwrite");
           const req = tx.objectStore(IDB_STORE).delete(IDB_KEY_RECORD);
           req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error ?? new Error("IndexedDB delete failed"));
+          req.onerror = () =>
+            reject(
+              req.error ??
+                new Error(m.web_core_indexeddb_delete_failed({}, { locale: getLocale() }))
+            );
         });
       } finally {
         db.close();
@@ -228,7 +243,7 @@ export async function exportPublicJwk(publicKey: CryptoKey): Promise<BrowserPubl
     typeof jwk.x !== "string" ||
     typeof jwk.y !== "string"
   ) {
-    throw new Error("Browser key is not an EC P-256 public key.");
+    throw new Error(m.web_core_browser_key_is_not_an_ec_p_256({}, { locale: getLocale() }));
   }
   return { crv: "P-256", kty: "EC", x: jwk.x, y: jwk.y };
 }

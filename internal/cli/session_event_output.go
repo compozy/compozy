@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -49,7 +48,7 @@ func sessionEventsBundle(events []SessionEventRecord) outputBundle {
 				stringOrDash(event.Type),
 				stringOrDash(event.AgentName),
 				stringOrDash(event.TurnID),
-				stringOrDash(formatTime(event.Timestamp)),
+				stringOrDash(humanTime(event.Timestamp)),
 				stringOrDash(compactJSON(event.Content)),
 			}
 		},
@@ -95,7 +94,7 @@ func sessionHistoryBundle(history []TurnHistoryRecord) outputBundle {
 				strconv.FormatInt(event.Sequence, 10),
 				stringOrDash(event.Type),
 				stringOrDash(event.AgentName),
-				stringOrDash(formatTime(event.Timestamp)),
+				stringOrDash(humanTime(event.Timestamp)),
 				stringOrDash(compactJSON(event.Content)),
 			}
 		},
@@ -122,10 +121,10 @@ func agentEventsBundle(events []AgentEventRecord) outputBundle {
 		[]string{cliOutputTimestampKey, extensionTypeKey, "detail", "stop_reason"},
 		func(event AgentEventRecord) []string {
 			return []string{
-				stringOrDash(formatTime(event.Timestamp)),
+				stringOrDash(humanTime(event.Timestamp)),
 				stringOrDash(event.Type),
 				stringOrDash(firstNonEmpty(event.Text, event.Title, event.Error, compactJSON(event.Raw))),
-				stringOrDash(event.StopReason),
+				stringOrDash(humanLabel(event.StopReason)),
 			}
 		},
 		func(event AgentEventRecord) []string {
@@ -155,10 +154,10 @@ func resolveSessionCreateWorkspace(
 
 	switch {
 	case trimmedWorkspace != "" && trimmedCWD != "":
-		return "", "", errors.New("cli: --workspace and --cwd are mutually exclusive")
+		return "", "", cliErrorf("cli: --workspace and --cwd are mutually exclusive")
 	case trimmedCWD != "":
 		if !filepath.IsAbs(trimmedCWD) {
-			return "", "", fmt.Errorf("cli: --cwd must be an absolute path: %q", trimmedCWD)
+			return "", "", cliErrorf("cli: --cwd must be an absolute path: %q", trimmedCWD)
 		}
 		cleaned := filepath.Clean(trimmedCWD)
 		resolution, err := resolveWorkspaceCandidate(
@@ -236,10 +235,10 @@ func parseSinceFlag(raw string, now func() time.Time) (time.Time, error) {
 
 	duration, err := time.ParseDuration(value)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("cli: invalid since value %q", value)
+		return time.Time{}, cliErrorf("cli: invalid since value %q", value)
 	}
 	if duration < 0 {
-		return time.Time{}, fmt.Errorf("cli: relative since must be positive: %q", value)
+		return time.Time{}, cliErrorf("cli: relative since must be positive: %q", value)
 	}
 
 	current := time.Now().UTC()
@@ -251,10 +250,10 @@ func parseSinceFlag(raw string, now func() time.Time) (time.Time, error) {
 
 func validateSessionEventCursorFlags(last int, afterSequence int64) error {
 	if last < 0 {
-		return fmt.Errorf("cli: --last must be zero or positive: %d", last)
+		return cliErrorf("cli: --last must be zero or positive: %d", last)
 	}
 	if afterSequence < 0 {
-		return fmt.Errorf("cli: --after must be zero or positive: %d", afterSequence)
+		return cliErrorf("cli: --after must be zero or positive: %d", afterSequence)
 	}
 	return nil
 }

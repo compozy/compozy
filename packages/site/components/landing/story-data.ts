@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_landing_examples";
+import type { Locale } from "@compozy/i18n";
 /** The problem panes and the always-on beats, shared by the pinned stages and their static fallbacks. */
 import { CalendarClock, FileText, Hand, Webhook, type LucideIcon } from "@compozy/ui/icons";
 
@@ -42,44 +44,46 @@ export const PANES = [
 
 export type Pane = (typeof PANES)[number];
 
-export const PILE_LINE = "CompozyOS replaces the pile, not one tool in it.";
+export const pileLine = (locale: Locale) => m.site_landing_examples_pile({}, { locale });
 
-export const BEATS: ReadonlyArray<{
+export const beatsFor = (
+  locale: Locale
+): ReadonlyArray<{
   label: string;
   icon: LucideIcon;
   body: string;
   src: string;
   alt: string;
   focus?: Focus;
-}> = [
+}> => [
   {
-    label: "Check-ins",
+    label: m.site_landing_examples_checks({}, { locale }),
     icon: CalendarClock,
-    body: "On a schedule, the agent reviews its project in a hidden, read-only session. A quiet check costs no model call.",
+    body: m.site_landing_examples_checks_body({}, { locale }),
     src: ASSET.heartbeat,
-    alt: "An agent's heartbeat page: next check, today's quiet checks, and why each one stayed silent",
+    alt: m.site_landing_examples_checks_alt({}, { locale }),
   },
   {
-    label: "Sources",
+    label: m.site_landing_examples_sources({}, { locale }),
     icon: Webhook,
-    body: "Point it at what it should watch: new GitHub issues from an extension, or a script you approve.",
+    body: m.site_landing_examples_sources_body({}, { locale }),
     src: ASSET.heartbeat,
-    alt: "An agent's Sources list watching new GitHub issues in a repository",
+    alt: m.site_landing_examples_sources_alt({}, { locale }),
     focus: { x: 0.14, y: 0.31, w: 0.46 },
   },
   {
-    label: "Reports",
+    label: m.site_landing_examples_reports({}, { locale }),
     icon: FileText,
-    body: "Reports land in its main session. Come back after a day away and one card sums up what happened.",
+    body: m.site_landing_examples_reports_body({}, { locale }),
     src: ASSET.reports,
-    alt: "A While you were away card: ten quiet hours, two decisions, with a check-in timeline",
+    alt: m.site_landing_examples_reports_alt({}, { locale }),
   },
   {
-    label: "Proposals",
+    label: m.site_landing_examples_proposals({}, { locale }),
     icon: Hand,
-    body: "Pick a proposed action, or let the agent do it without asking, up to a daily limit you set.",
+    body: m.site_landing_examples_proposals_body({}, { locale }),
     src: ASSET.proposal,
-    alt: "Two proposals from the agent, each waiting for someone to pick it",
+    alt: m.site_landing_examples_proposals_alt({}, { locale }),
   },
 ];
 

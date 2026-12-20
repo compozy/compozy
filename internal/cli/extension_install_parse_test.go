@@ -183,3 +183,48 @@ func TestParseExtensionInstallPlan(t *testing.T) {
 		}
 	})
 }
+
+func TestExtensionInstallSourceLanguage(t *testing.T) {
+	t.Run("Should preserve local paths and the original error when an extension is missing", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := filepath.Join(t.TempDir(), "active")
+		_, err := parseExtensionInstallPlan(path, "", "", false)
+		assertErrorContains(t, err, "does not exist")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "caminho de instalação da extensão") ||
+			!strings.Contains(got, "active") || !strings.HasSuffix(got, "não existe") {
+			t.Fatalf("human path refusal = %q", got)
+		}
+	})
+	t.Run("Should keep GitHub references and syntax in repository guidance", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateGitHubExtensionRef("queued")
+		assertErrorContains(t, err, "must use owner/repo format")
+		if got, ok := renderHumanExecutionError(err); !ok ||
+			!strings.Contains(got, "formato owner/repo para o repositório do GitHub \"queued\"") {
+			t.Fatalf("human repository refusal = %q", got)
+		}
+	})
+}
+
+func TestExtensionInputErrorLanguage(t *testing.T) {
+	t.Run("Should retain input IDs and exclude supplied values in both languages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct{ id, english, portuguese string }{
+			{"active", "unknown input id", "ID de entrada desconhecido"},
+			{"enabled", "invalid value for the declared type", "valor inválido para o tipo declarado"},
+		} {
+			_, err := mergeExtensionInputFlags(
+				nil,
+				[]string{tc.id + "=private-marker"},
+				map[string]string{"enabled": "boolean"},
+			)
+			assertErrorContains(t, err, tc.english)
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, tc.id) || !strings.Contains(got, tc.portuguese) ||
+				strings.Contains(got, "private-marker") || strings.Contains(err.Error(), "private-marker") {
+				t.Fatal("expected a localized reason and input ID without the supplied value")
+			}
+		}
+	})
+}

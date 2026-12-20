@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type RefObject } from "react";
 
@@ -163,7 +164,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
       store.trigger.openFailed({
         failure: {
           code: unavailableMessage ? "profile_switch_required" : "not_connected",
-          message: unavailableMessage ?? "This window isn't connected to the project yet.",
+          ...(unavailableMessage ? { message: unavailableMessage } : {}),
           details: {},
         },
       });
@@ -190,7 +191,11 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
           attachment_token: attachmentToken,
           host_id: hostId,
           protocol_version: PANEL_PROTOCOL_VERSION,
-          capabilities: [...PANEL_HOST_CAPABILITIES],
+          // Sample once per connection. Changing the host language must not close a live view.
+          capabilities: [
+            ...PANEL_HOST_CAPABILITIES,
+            ...(getLocale() === "pt-BR" ? ["locale:pt-BR"] : []),
+          ],
           blocks: blockList === "" ? [] : blockList.split(","),
         },
         attachmentWorkspace,

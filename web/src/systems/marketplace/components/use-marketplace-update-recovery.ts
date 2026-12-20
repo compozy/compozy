@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -48,6 +50,8 @@ export function useMarketplaceUpdateRecovery(
   mutate: (request: MarketplaceUpdateRequest) => Promise<unknown>,
   notifySuccess: (label: string, version: string | undefined) => void
 ) {
+  const locale = useLocale();
+
   const store = useStore(recoveryLogic);
   const state = useSelector(store, snapshot => snapshot.context);
 
@@ -74,7 +78,7 @@ export function useMarketplaceUpdateRecovery(
     if (current.phase !== "review") return;
     const { recovery } = current;
     const body = { ...recovery.request.body };
-    const prepared = prepareExtensionInputs(recovery.definitions, draft);
+    const prepared = prepareExtensionInputs(recovery.definitions, draft, locale);
     if (!prepared.valid) return;
     body.inputs = { ...body.inputs, ...prepared.inputs };
     store.trigger.recoverySubmitted();
@@ -86,7 +90,12 @@ export function useMarketplaceUpdateRecovery(
         notifySuccess(recovery.label, body.version);
       })
       .catch((error: unknown) => {
-        toast.error(marketplaceErrorMessage(error, `Failed to update ${recovery.label}`));
+        toast.error(
+          marketplaceErrorMessage(
+            error,
+            m.marketplace_failed_to_update_label({ label: recovery.label }, { locale })
+          )
+        );
       })
       .finally(() => store.trigger.recoveryFailed());
   };

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_nav";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { Button, Empty, SkeletonRegion } from "@compozy/ui";
@@ -34,14 +36,18 @@ export function SettingsPageState({
   onRetry,
   sectionLabel,
 }: SettingsPageStateProps) {
-  const label = sectionLabel ?? findSettingsSection(slug)?.label ?? "this section";
+  const locale = useLocale();
+  const label =
+    sectionLabel ??
+    findSettingsSection(slug, locale)?.label ??
+    m.settings_nav_current({}, { locale });
 
   if (state === "loading") {
     return (
       <SkeletonRegion
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
         data-testid={`settings-page-${slug}-loading`}
-        label={`Loading ${label}`}
+        label={m.settings_nav_loading({ label }, { locale })}
       >
         <SettingsSectionSkeleton slug={slug} />
       </SkeletonRegion>
@@ -57,14 +63,14 @@ export function SettingsPageState({
         action={
           onRetry ? (
             <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-              Try again
+              {m.settings_nav_retry({}, { locale })}
             </Button>
           ) : undefined
         }
         cause={errorCause(error)}
-        description="Check that CompozyOS is running, then try again."
+        description={m.settings_nav_check_connection({}, { locale })}
         icon={AlertCircle}
-        title={`Couldn't load ${label}`}
+        title={m.settings_nav_failed({ label }, { locale })}
         titleAs="h3"
       />
     </div>

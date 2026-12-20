@@ -15,7 +15,10 @@ const (
 func classifyConfigMutationPath(path []string) (configSetValueKind, bool, error) {
 	joined := strings.Join(path, ".")
 	if replacement, removed := removedExtensionConfigSetReplacement(joined); removed {
-		return configSetString, false, fmt.Errorf("cli: config path %q was removed; use %q", joined, replacement)
+		return configSetString, false, &cliContextError{render: func(format OutputFormat) string {
+			const message = "cli: config path %q was removed; use %q"
+			return fmt.Sprintf(format.label(message), joined, format.label(replacement))
+		}}
 	}
 	if kind, ok := configScalarMutationKinds[joined]; ok {
 		return kind, false, nil
@@ -44,7 +47,7 @@ func classifyConfigMutationPath(path []string) (configSetValueKind, bool, error)
 	if kind, redacted, ok := classifyAgentMutableConfigPath(path); ok {
 		return kind, redacted, nil
 	}
-	return configSetString, false, fmt.Errorf("cli: config path %q is not supported by config set", joined)
+	return configSetString, false, cliErrorf("cli: config path %q is not supported by config set", joined)
 }
 
 func classifyAgentMutableConfigPath(path []string) (configSetValueKind, bool, bool) {
@@ -171,8 +174,7 @@ func requireOperatorForAgentOverride(deps commandDeps, path []string) error {
 	if !isAgentOverrideMutationPath(path) || !agentIdentityEnvironmentPresent(deps) {
 		return nil
 	}
-	return fmt.Errorf(
-		"cli: agent_override_operator_only: only the operator may change %q",
+	return cliErrorf("cli: agent_override_operator_only: only the operator may change %q",
 		strings.Join(path, "."),
 	)
 }

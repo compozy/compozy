@@ -3,7 +3,8 @@
 // Boundary IN: Archive/delete dialog behavior for returned plan blockers.
 // Boundary OUT: Plan calculation and mutation enforcement owned by the Go profile suites.
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -206,6 +207,43 @@ describe("Profile lifecycle dialogs", () => {
       />
     );
     expect(screen.getByTestId("profile-delete-confirm")).toBeDisabled();
+  });
+
+  it("Should preserve the automation state when its labels change language", async () => {
+    const original = getLocalePreference();
+    const user = userEvent.setup();
+    const onSetAutomationEnabled = vi.fn().mockResolvedValue(undefined);
+    try {
+      setLocalePreference("en");
+      render(
+        <ProfileUnarchiveDialog
+          open
+          onOpenChange={vi.fn()}
+          profile="marketing"
+          pausedAutomations={["job:weekly-digest", "trigger:invoice-reminder"]}
+          isPending={false}
+          onUnarchive={vi.fn()}
+          onSetAutomationEnabled={onSetAutomationEnabled}
+          onDone={vi.fn()}
+        />
+      );
+      await user.click(screen.getByRole("switch", { name: "Reactivate weekly-digest" }));
+      const weekly = await screen.findByRole("switch", { name: "Pause weekly-digest" });
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("switch", { name: "Pausar weekly-digest" })).toBe(weekly);
+      expect(weekly).toBeChecked();
+      expect(screen.getByRole("switch", { name: "Reativar invoice-reminder" })).not.toBeChecked();
+      expect(screen.getByText("ativa")).toBeInTheDocument();
+      expect(screen.getByText("pausada")).toBeInTheDocument();
+      expect(onSetAutomationEnabled).toHaveBeenCalledTimes(1);
+      expect(onSetAutomationEnabled).toHaveBeenCalledWith("job:weekly-digest", true);
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
   });
 
   it("Should reactivate each paused automation only after the daemon accepts it", async () => {

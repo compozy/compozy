@@ -16,7 +16,7 @@ func sessionReplyWatchesHuman(watches []contract.ReplyWatchPayload) string {
 	for _, w := range watches {
 		rows = append(
 			rows,
-			[]string{w.ID, w.TargetSessionID, w.MessageID, w.State, w.CreatedAt.UTC().Format("15:04:05")},
+			[]string{w.ID, w.TargetSessionID, w.MessageID, humanLabel(w.State), w.CreatedAt.UTC().Format("15:04:05")},
 		)
 	}
 	return renderHumanTable(

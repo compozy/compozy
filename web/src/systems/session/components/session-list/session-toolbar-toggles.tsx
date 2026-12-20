@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Archive,
@@ -138,9 +140,11 @@ export function SessionArchivedToggle({
   onArchivedChange,
   testId,
 }: SessionArchivedToggleProps) {
+  const locale = useLocale();
+
   return (
     <ToolbarToggle
-      copy={SESSION_ARCHIVED_COPY}
+      copy={SESSION_ARCHIVED_COPY(locale)}
       icon={Archive}
       on={archived}
       busy={false}
@@ -170,9 +174,11 @@ export function SessionLaterToggle({
   count,
   testId,
 }: SessionLaterToggleProps) {
+  const locale = useLocale();
+
   return (
     <ToolbarToggle
-      copy={SESSION_LATER_COPY}
+      copy={SESSION_LATER_COPY(locale)}
       count={count}
       icon={Bookmark}
       on={later}
@@ -203,9 +209,11 @@ export function SessionPinnedToggle({
   count,
   testId,
 }: SessionPinnedToggleProps) {
+  const locale = useLocale();
+
   return (
     <ToolbarToggle
-      copy={SESSION_PINNED_COPY}
+      copy={SESSION_PINNED_COPY(locale)}
       count={count}
       icon={Pin}
       on={pinned}
@@ -233,7 +241,11 @@ export function SessionFoldAllButton({
   testId,
   className,
 }: SessionFoldAllButtonProps) {
-  const label = allCollapsed ? "Expand all" : "Collapse all";
+  const locale = useLocale();
+
+  const label = allCollapsed
+    ? m.session_sidebar_expand_all({}, { locale })
+    : m.session_sidebar_collapse_all({}, { locale });
   return (
     <Tooltip>
       <TooltipTrigger

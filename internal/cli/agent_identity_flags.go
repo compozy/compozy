@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -53,7 +52,7 @@ func agentIdentityFlagsChanged(cmd *cobra.Command) bool {
 
 // errAppearanceBackgroundNeedsSymbol keeps a plate choice from silently turning an icon or emoji
 // into a generated face: the flag only applies where a symbol is drawn.
-var errAppearanceBackgroundNeedsSymbol = errors.New(
+var errAppearanceBackgroundNeedsSymbol = cliErrorf(
 	"--appearance-background applies to an icon or emoji; pass --appearance-icon or --appearance-emoji with it",
 )
 
@@ -85,7 +84,7 @@ func applyAgentIdentityFlags(cmd *cobra.Command, p *contract.CreateAgentPayload,
 	a := config.CloneAgentAppearance(p.Appearance)
 	if a == nil {
 		a = map[string]any{
-			"version":                1,
+			versionKey:               1,
 			agentAppearanceAvatarKey: "generated",
 			cliSeedKey:               p.Name,
 			loopGenerationKey:        1,

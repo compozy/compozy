@@ -1,0 +1,96 @@
+---
+title: "Abra e use um terminal"
+description: "Abra um terminal do workspace, execute um comando visível, responda a uma solicitação de entrada e inspecione o resultado."
+---
+
+Este tutorial usa a saída estruturada da CLI para facilitar a verificação de cada etapa. Substitua `my-project` pelo ID, nome ou caminho de um workspace local registrado cujo valor de `capabilities.interactive` seja `true`.
+
+## 1. Inicie um comando visível
+
+```bash
+compozy terminal exec --workspace my-project --visible --yield 1s -o json -- \
+  sh -c 'printf "Continue? "; read answer; printf "answer=%s\n" "$answer"'
+```
+
+Formato esperado
+
+```json
+{
+  "exit_code": null,
+  "signal": null,
+  "output": "Continue? ",
+  "untrusted": true,
+  "command_id": "cmd-example",
+  "still_running": true,
+  "terminal_id": "term-4aa01f22e6c3"
+}
+```
+
+Guarde o ID de terminal retornado para todas as próximas etapas. O perfil selecionado é o perfil ativo, seja qual for o nome dele.
+
+## 2. Conecte-se com entrada compartilhada
+
+```bash
+compozy terminal attach term-4aa01f22e6c3 --workspace my-project
+```
+
+Cada conexão interativa pela CLI permite escrever imediatamente. Outros operadores e agentes autorizados do mesmo perfil podem continuar conectados e escrever ao mesmo tempo. Desconecte o cliente local quando terminar. O processo do terminal continua em execução até encerrar ou ser fechado.
+
+## 3. Inspecione o comando em execução
+
+```bash
+compozy terminal get term-4aa01f22e6c3 --workspace my-project -o json
+```
+
+Um comando que termina no intervalo de espera retorna um código de saída ou um sinal. O outro campo fica com `null`. Um processo não pode informar ambos.
+
+```json
+{
+  "exit_code": 0,
+  "signal": null,
+  "output": "answer=y\n",
+  "truncated": false,
+  "untrusted": true,
+  "duration_ms": 842,
+  "command_id": "cmd-example",
+  "terminal_id": "term-4aa01f22e6c3"
+}
+```
+
+Um comando mais demorado retorna `"still_running": true` com seu `terminal_id`. Abra o mesmo terminal no shell do sistema ou conecte-se pela CLI para continuar acompanhando. Consulte [`compozy terminal exec`](/docs/cli/terminal/exec) para conhecer as opções de formato de saída e as flags de ambiente.
+
+## 4. Responda a uma solicitação de entrada
+
+Em uma sessão de agente autorizada no perfil do terminal, chame `compozy__terminal_request_input`. Informe o ID do terminal retornado, um motivo e o trecho visível do prompt `Continue?`. A operação cria a solicitação pendente e aguarda até que ela receba uma resposta, seja recusada, substituída ou expire. Ela não reserva o terminal nem bloqueia outras entradas. Em seguida, liste as solicitações no perfil selecionado.
+
+```bash
+compozy terminal input-requests --workspace my-project -o json
+```
+
+Depois, envie uma linha pelo pipe ao terminal que aguarda a resposta.
+
+```bash
+printf 'y\n' | compozy terminal respond term-4aa01f22e6c3 \
+  --workspace my-project --request input-example -o json
+```
+
+Resultado esperado
+
+```json
+{
+  "request_id": "input-example",
+  "outcome": "answered",
+  "delivered_bytes": 1,
+  "redacted": false
+}
+```
+
+Use `--reject` em vez de stdin quando o programa não deva continuar.
+
+## 5. Verifique o diário
+
+```bash
+compozy terminal journal --workspace my-project --terminal term-4aa01f22e6c3 -o json
+```
+
+A resposta contém `entries` e um cursor `next` que pode ser nulo. Cada entrada registra autor, comando, diretório de trabalho, tempos, motivo do encerramento, aprovação, bytes de saída e detecção dos limites do comando. O valor de `detected_by` pode ser `exact`, `marker` ou `idle`. O valor `exact` vem dos limites da execução. O valor `marker` vem de um marcador autenticado do shell. O valor `idle` indica uma aproximação usada como último recurso, que a interface identifica como estimativa.

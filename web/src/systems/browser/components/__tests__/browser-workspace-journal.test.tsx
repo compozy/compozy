@@ -1,5 +1,6 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
@@ -302,6 +303,31 @@ describe("BrowserWorkspaceJournal", () => {
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     await userEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
     expect(await screen.findByText("Checkout opened")).toBeVisible();
+  });
+  it("keeps the selected time range when the language changes", async () => {
+    const previous = getLocalePreference();
+    try {
+      journal();
+      await screen.findByText("Checkout opened");
+      await userEvent.click(screen.getByRole("button", { name: "Time range" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Yesterday" }));
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(await screen.findByRole("button", { name: "Intervalo de tempo" })).toHaveTextContent(
+        "Ontem"
+      );
+      act(() => {
+        setLocalePreference("en");
+      });
+      expect(await screen.findByRole("button", { name: "Time range" })).toHaveTextContent(
+        "Yesterday"
+      );
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
   it("uses the preset and clears all active filters together", async () => {
     const { list } = journal();

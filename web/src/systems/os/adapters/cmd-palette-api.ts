@@ -1,4 +1,6 @@
-import { apiClient, apiErrorMessage, apiRequestFailed } from "@/lib/api-client";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { apiClient, apiRequestFailed } from "@/lib/api-client";
 
 import type {
   CmdPaletteApprovalDecision,
@@ -14,7 +16,12 @@ import type {
 } from "../lib/cmd-palette-types";
 import { CMD_PALETTE_AGGREGATE_LENS_KEY } from "../lib/cmd-palette-query-keys";
 
-export type CmdPaletteApiErrorKind = "daemon" | "malformed_response" | "transport";
+import { CmdPaletteApiError, responseError } from "./cmd-palette-api-error";
+export {
+  CmdPaletteApiError,
+  type CmdPaletteApiErrorMetadata,
+  type CmdPaletteApiErrorKind,
+} from "./cmd-palette-api-error";
 
 export async function getPendingToolApproval(
   profile: string,
@@ -25,7 +32,7 @@ export async function getPendingToolApproval(
     params: { path: { id: approvalId }, query: { profile } },
     signal,
   });
-  const fallback = "Failed to load approval";
+  const fallback = m.shell_commands_failed_to_load_approval({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -39,101 +46,18 @@ export async function resolvePendingToolApproval(
     params: { path: { id: approvalId }, query: { profile } },
     body: { decision },
   });
-  const fallback = "Failed to record approval decision";
+  const fallback = m.shell_commands_failed_to_record_approval_decision({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
-}
-
-export interface CmdPaletteApiErrorMetadata {
-  /** Daemon error code, e.g. `no_attached_shell`, `multiple_clients`, `already_running`. */
-  readonly code?: string;
-  /** Verbatim availability reason — the same string the catalog carries (BR-8). */
-  readonly reason?: string;
-  /** Attached client ids the daemon offers when targeting is ambiguous. */
-  readonly clients?: readonly string[];
-  /** Per-argument validation messages from a 422. */
-  readonly fields?: Readonly<Record<string, string>>;
-}
-
-export class CmdPaletteApiError extends Error {
-  public readonly code: string | undefined;
-  public readonly reason: string | undefined;
-  public readonly clients: readonly string[] | undefined;
-  public readonly fields: Readonly<Record<string, string>> | undefined;
-
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly kind: CmdPaletteApiErrorKind,
-    metadata: CmdPaletteApiErrorMetadata = {}
-  ) {
-    super(message);
-    this.name = "CmdPaletteApiError";
-    this.code = metadata.code;
-    this.reason = metadata.reason;
-    this.clients = metadata.clients;
-    this.fields = metadata.fields;
-  }
-}
-
-function errorString(error: unknown, field: string): string | undefined {
-  if (error == null || typeof error !== "object") return undefined;
-  const value = Reflect.get(error, field);
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim();
-  return normalized === "" ? undefined : normalized;
-}
-
-function errorClients(error: unknown): readonly string[] | undefined {
-  if (error == null || typeof error !== "object") return undefined;
-  const value = Reflect.get(error, "clients");
-  if (!Array.isArray(value)) return undefined;
-  const clients = value.filter((entry): entry is string => typeof entry === "string");
-  return clients.length === 0 ? undefined : clients;
-}
-
-function errorFields(error: unknown): Readonly<Record<string, string>> | undefined {
-  if (error == null || typeof error !== "object") return undefined;
-  const value = Reflect.get(error, "fields");
-  if (value == null || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const fields: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry === "string") fields[key] = entry;
-  }
-  return Object.keys(fields).length === 0 ? undefined : fields;
-}
-
-function daemonErrorMetadata(error: unknown): CmdPaletteApiErrorMetadata {
-  const code = errorString(error, "error");
-  const reason = errorString(error, "reason");
-  const clients = errorClients(error);
-  const fields = errorFields(error);
-  return {
-    ...(code ? { code } : {}),
-    ...(reason ? { reason } : {}),
-    ...(clients ? { clients } : {}),
-    ...(fields ? { fields } : {}),
-  };
-}
-
-function responseError(fallback: string, response: Response, error: unknown): CmdPaletteApiError {
-  const metadata = daemonErrorMetadata(error);
-  // The daemon's `message` carries the operator-facing sentence; `error` is the
-  // stable code. Prefer the message, fall back to the reason, then the code.
-  const daemonMessage =
-    errorString(error, "message") ?? metadata.reason ?? apiErrorMessage(error) ?? undefined;
-  return new CmdPaletteApiError(
-    daemonMessage ?? `${fallback} (${response.status})`,
-    response.status,
-    daemonMessage === undefined ? "transport" : "daemon",
-    metadata
-  );
 }
 
 function responseData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
     throw new CmdPaletteApiError(
-      `${fallback}: empty response (${response.status})`,
+      m.shell_commands_empty_response(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -149,7 +73,10 @@ function requireArray<T>(
 ): T[] {
   if (!Array.isArray(value)) {
     throw new CmdPaletteApiError(
-      `${fallback}: missing ${field} (${response.status})`,
+      m.shell_commands_missing(
+        { fallback, field, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -193,7 +120,7 @@ export async function listCmdPaletteCommands(
     },
     signal,
   });
-  const fallback = "Failed to load the command catalog";
+  const fallback = m.shell_commands_failed_to_load_the_command_catalog({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   requireArray(envelope.commands, response, fallback, "commands");
@@ -216,7 +143,7 @@ export async function listCmdPaletteClients(
     params: { query: { workspace: workspaceId } },
     signal,
   });
-  const fallback = "Failed to list attached clients";
+  const fallback = m.shell_commands_failed_to_list_attached_clients({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   return requireArray(envelope, response, fallback, "clients");
@@ -235,7 +162,7 @@ export async function getCmdPaletteView(
     },
     signal,
   });
-  const fallback = `Failed to load ${viewId}`;
+  const fallback = m.shell_commands_failed_to_load({ viewId }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   if (
@@ -245,7 +172,10 @@ export async function getCmdPaletteView(
     envelope.stream_epoch.trim() === ""
   ) {
     throw new CmdPaletteApiError(
-      `${fallback}: missing revision fence (${response.status})`,
+      m.shell_commands_missing_revision_fence(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -274,7 +204,7 @@ export async function openCmdPaletteViewSession(
     body: { workspace: workspaceId, args: { ...args } },
     signal,
   });
-  const fallback = `Failed to open ${viewId}`;
+  const fallback = m.shell_commands_failed_to_open({ viewId }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return requireViewSessionOpen(data, response, fallback);
 }
@@ -298,7 +228,10 @@ function requireViewSessionOpen(
     frame.view_session.trim() === ""
   ) {
     throw new CmdPaletteApiError(
-      `${fallback}: missing session envelope (${response.status})`,
+      m.shell_commands_missing_session_envelope(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -324,7 +257,11 @@ export async function admitCmdPaletteViewSessionEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to send a view event", response, error);
+    throw responseError(
+      m.shell_commands_failed_to_send_a_view_event({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -341,7 +278,11 @@ export async function closeCmdPaletteViewSession(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to close the view session", response, error);
+    throw responseError(
+      m.shell_commands_failed_to_close_the_view_session({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -388,7 +329,10 @@ export async function invokeCmdPaletteCommand(
     },
     signal,
   });
-  const fallback = `Failed to run ${input.commandId}`;
+  const fallback = m.shell_commands_failed_to_run(
+    { commandId: input.commandId },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -402,7 +346,10 @@ export async function getCmdPaletteRankSignals(
     params: { query: { workspace: workspaceId, ...profileScopeQuery(profileKey) } },
     signal,
   });
-  const fallback = "Failed to load command palette rank signals";
+  const fallback = m.shell_commands_failed_to_load_command_palette_rank_signals(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -420,7 +367,11 @@ export async function recordCmdPaletteUsage(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to record command palette usage", response, error);
+    throw responseError(
+      m.shell_commands_failed_to_record_command_palette_usage({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -438,7 +389,9 @@ export async function setCmdPalettePin(
     params: { path: { id: commandId }, query: { workspace: workspaceId, profile } },
     signal,
   });
-  const fallback = pinned ? "Failed to pin command" : "Failed to unpin command";
+  const fallback = pinned
+    ? m.shell_commands_failed_to_pin_command({}, { locale: getLocale() })
+    : m.shell_commands_failed_to_unpin_command({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback).pinned;
 }
@@ -452,7 +405,10 @@ export async function getCmdPalettePersonalization(
     params: { query: { workspace: workspaceId, ...profileScopeQuery(profileKey) } },
     signal,
   });
-  const fallback = "Failed to load command palette personalization";
+  const fallback = m.shell_commands_failed_to_load_command_palette_personalization(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -467,6 +423,10 @@ export async function resetCmdPalettePersonalization(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to reset command palette personalization", response, error);
+    throw responseError(
+      m.shell_commands_failed_to_reset_command_palette_personalization({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }

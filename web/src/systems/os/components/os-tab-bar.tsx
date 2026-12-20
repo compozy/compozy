@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -69,10 +71,11 @@ function OsTabOverflow({
   bar: OsTabBarModel;
   sessionOf: (win: OsWindow) => SessionPayload | undefined;
 }) {
+  const locale = useLocale();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`All ${bar.tabs.length} tabs`}
+        aria-label={m.shell_all_tabs({ count: bar.tabs.length.toLocaleString(locale) }, { locale })}
         data-slot="os-tab-overflow"
         render={
           <Button
@@ -228,6 +231,7 @@ export function OsTabBarView({
   onTabPointerDown?: (tabId: string, event: PointerEvent<HTMLElement>) => void;
   className?: string;
 }) {
+  const locale = useLocale();
   const sessionOf = sessionLookup(bar.sessionById);
   const pinnedCount = bar.tabs.filter(model => model.tab.pinned).length;
   const { tabStopId, handlers, tablistProps, newTabRef } = useTabBarRoving(
@@ -247,7 +251,12 @@ export function OsTabBarView({
           className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
           data-slot="os-tab-strip"
         >
-          <div aria-label="Tabs" className="contents" role="tablist" {...tablistProps}>
+          <div
+            aria-label={m.shell_tabs_2({}, { locale })}
+            className="contents"
+            role="tablist"
+            {...tablistProps}
+          >
             {bar.tabs.map((model, index) => (
               <Fragment key={model.tab.id}>
                 {drag.insertionIndex === index ? <OsTabInsertion /> : null}
@@ -275,7 +284,10 @@ export function OsTabBarView({
             type="button"
             variant="quiet"
             size="icon-sm"
-            aria-label={`New tab${bar.shortcutLabels.newTab ? ` (${bar.shortcutLabels.newTab})` : ""}`}
+            aria-label={m.shell_new_tab(
+              { value: bar.shortcutLabels.newTab ? ` (${bar.shortcutLabels.newTab})` : "" },
+              { locale }
+            )}
             data-slot="os-tab-new"
             className="size-6.75 shrink-0 rounded-sm text-fg-2"
             onClick={bar.openNewTab}

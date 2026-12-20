@@ -124,7 +124,7 @@ WITH pro_lapses AS (
     SELECT account_id, kind, computer_id, since, delete_at, concat(kind, '/', computer_id, '/', extract(epoch FROM since)::text) AS delivery_key
     FROM candidates
 )
-SELECT i.account_id, i.kind, i.computer_id, i.since, i.delete_at::timestamptz AS delete_at, i.delivery_key::text AS delivery_key, a.email,
+SELECT i.account_id, i.kind, i.computer_id, i.since, i.delete_at::timestamptz AS delete_at, i.delivery_key::text AS delivery_key, a.email, a.locale,
        coalesce(c.name, '')::text AS computer_name
 FROM identified i JOIN accounts a ON a.id = i.account_id
 LEFT JOIN computers c ON c.id = i.computer_id
@@ -148,6 +148,7 @@ type DueOperationalMailRow struct {
 	DeleteAt     pgtype.Timestamptz
 	DeliveryKey  string
 	Email        string
+	Locale       pgtype.Text
 	ComputerName string
 }
 
@@ -168,6 +169,7 @@ func (q *Queries) DueOperationalMail(ctx context.Context, arg DueOperationalMail
 			&i.DeleteAt,
 			&i.DeliveryKey,
 			&i.Email,
+			&i.Locale,
 			&i.ComputerName,
 		); err != nil {
 			return nil, err

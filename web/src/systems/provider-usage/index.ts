@@ -29,7 +29,6 @@ export {
   buildProviderUsageViewModel,
   formatTrayLabel,
   hasProviderUsageTargets,
-  PROVIDER_USAGE_TITLE,
   type ProviderUsageRowModel,
   type ProviderUsageViewModel,
 } from "./lib/view-model";

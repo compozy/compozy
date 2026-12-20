@@ -1,9 +1,10 @@
 {
     "name": "compozy",
-    "version": "0.8.12",
+    "version": "0.8.13",
     "private": true,
     "workspaces": [
         "packages/ui",
+        "packages/i18n",
         "packages/brand",
         "packages/site",
         "packages/launch-video",
@@ -26,6 +27,7 @@
         "doctor": "react-doctor",
         "format": "oxfmt",
         "format:check": "bunx oxfmt --check",
+        "i18n": "turbo run build --filter=@compozy/i18n",
         "lint": "bun run format:check && bunx oxlint --deny-warnings",
         "msw:update": "bun run scripts/sync-msw-worker.mjs && bunx oxfmt web/public/mockServiceWorker.js",
         "postinstall": "bash scripts/postinstall.sh",

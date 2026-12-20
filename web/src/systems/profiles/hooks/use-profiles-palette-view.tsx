@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { Layers, Plus } from "@compozy/ui/icons";
 
 import { Button, ItemSkeleton, SkeletonRegion } from "@compozy/ui";
@@ -64,6 +66,7 @@ export function useProfilesPaletteView({
   query,
   onDismiss,
 }: UseProfilesPaletteViewInput): ProfilesPaletteViewContent {
+  const locale = useLocale();
   const profiles = useProfiles();
   const view = useActiveProfileView();
   const switchProfile = useSwitchProfile();
@@ -84,7 +87,7 @@ export function useProfilesPaletteView({
     ...active.map(row => ({
       value: `profile:${row.name}`,
       testId: `os-palette-profile-${row.name}`,
-      node: rowNode(row, row.current ? "current" : undefined),
+      node: rowNode(row, row.current ? m.profiles_current({}, { locale }) : undefined),
       disabled: !manageable || row.disabledReason !== "",
       onSelect: () => {
         if (!manageable || row.disabledReason !== "") return;
@@ -95,7 +98,7 @@ export function useProfilesPaletteView({
     ...archived.map(row => ({
       value: `archived:${row.name}`,
       testId: `os-palette-profile-${row.name}`,
-      node: rowNode(row, "unarchive"),
+      node: rowNode(row, m.profiles_unarchive_3({}, { locale })),
       onSelect: () => {
         onDismiss();
         openProfileDialog({ flow: "unarchive", profile: row.name });
@@ -109,7 +112,7 @@ export function useProfilesPaletteView({
             node: (
               <span className="flex items-center gap-2">
                 <Plus aria-hidden="true" className="size-3.5 shrink-0" />
-                <span>Create profile…</span>
+                <span>{m.profiles_create_profile_2({}, { locale })}</span>
               </span>
             ),
             onSelect: () => {
@@ -127,7 +130,7 @@ export function useProfilesPaletteView({
             node: (
               <span className="flex items-center gap-2">
                 <Layers aria-hidden="true" className="size-3.5 shrink-0" />
-                <span>Show all profiles</span>
+                <span>{m.profiles_show_all_profiles({}, { locale })}</span>
               </span>
             ),
             onSelect: () => {
@@ -143,21 +146,21 @@ export function useProfilesPaletteView({
     rows,
     header: null,
     empty: profiles.isLoading ? (
-      <SkeletonRegion label="Loading profiles">
+      <SkeletonRegion label={m.profiles_loading_profiles({}, { locale })}>
         <ItemSkeleton className="py-1.5" count={4} description={false} size="xs" />
       </SkeletonRegion>
     ) : profiles.error instanceof Error ? (
       <span className="flex flex-col items-center gap-2">
         <span role="alert">{profiles.error.message}</span>
         <Button onClick={() => void profiles.refetch()} size="sm" type="button" variant="ghost">
-          Retry
+          {m.profiles_retry({}, { locale })}
         </Button>
       </span>
     ) : (
-      <span>No profiles match "{query.trim()}".</span>
+      <span>{m.profiles_no_profiles_match({ query: query.trim() }, { locale })}</span>
     ),
     note: null,
-    backHint: "Profiles",
+    backHint: m.profiles_profiles({}, { locale }),
     resetKey: `${currentName}|${all.length}|${archived.length}|${profiles.status}`,
     onEmptyQueryBackspace: () => false,
   };

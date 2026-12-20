@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: FSL-1.1-MIT -->
 
 <!doctype html>
-<html lang="en">
+<html lang="{{ .Locale.Tag }}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -23,7 +23,7 @@
           <img src="/brand/visuals/swarm-1280.jpg" alt="" />
         </picture>
         <img class="wordmark" src="/brand/svg/compozy-wordmark-white.svg" alt="" />
-        <p>Your agents, on all your computers.</p>
+        <p>{{ $.Locale.Text "native_cloud_agents" }}</p>
       </aside>
       <div class="content">
         <section class="panel" aria-labelledby="page-title">
@@ -33,24 +33,29 @@
           {{ end }} {{ if .Description }}
           <p>{{ .Description }}</p>
           {{ end }} {{ if and .Installation .Action }}
-          <p>Signing in CompozyOS on <strong>{{ .Installation }}</strong> ({{ .Platform }})</p>
+          <p>
+            {{ $.Locale.Text "native_cloud_signing_in_on" }}
+            <strong>{{ .Installation }}</strong> ({{ .Platform }})
+          </p>
           {{ if .Location }}
-          <p>Requested from {{ .Location }}</p>
+          <p>{{ $.Locale.Text "native_cloud_requested_from" }} {{ .Location }}</p>
           {{ end }} {{ end }} {{ if and .Code (or .Action .CodeUsed) }}
           <p class="verification-code{{ if .CodeUsed }} used{{ end }}">{{ .Code }}</p>
           {{ end }} {{ if .CodeUsed }}
           <p>
-            Start a new sign-in from CompozyOS{{ if .Installation }} on
-            <strong>{{ .Installation }}</strong>{{ end }} to get a fresh code.
+            {{ $.Locale.Text "native_cloud_start_new" }}{{ if .Installation }} {{ $.Locale.Text
+            "native_cloud_on" }}
+            <strong>{{ .Installation }}</strong>{{ end }} {{ $.Locale.Text "native_cloud_new_code"
+            }}
           </p>
           {{ end }} {{ if and .SignedIn .Installation }}
           <p>
-            <strong>{{ .Installation }}</strong> is ready for <strong>{{ .AccountEmail }}</strong>.
-            You can close this tab.
+            <strong>{{ .Installation }}</strong> {{ $.Locale.Text "native_cloud_ready_for" }}
+            <strong>{{ .AccountEmail }}</strong>{{ $.Locale.Text "native_cloud_close_tab" }}
           </p>
           {{ end }} {{ if .EnterCode }}
           <form method="get" action="/activate" class="entry">
-            <label for="user-code">Code from your computer</label>
+            <label for="user-code">{{ $.Locale.Text "native_cloud_computer_code" }}</label>
             <input
               id="user-code"
               name="user_code"
@@ -61,15 +66,15 @@
               autofocus
             />
             {{ if .Fresh }}<input type="hidden" name="max_age" value="0" />{{ end }}
-            <button class="primary" type="submit">Continue</button>
+            <button class="primary" type="submit">
+              {{ $.Locale.Text "native_cloud_continue" }}
+            </button>
           </form>
           {{ end }} {{ if .Action }} {{ if .Code }}
-          <p>Confirm this code matches what CompozyOS shows on your computer.</p>
-          <p class="phishing-warning">
-            Only continue if you started this sign-in on your own computer.
-          </p>
+          <p>{{ $.Locale.Text "native_cloud_confirm_code" }}</p>
+          <p class="phishing-warning">{{ $.Locale.Text "native_cloud_phishing_warning" }}</p>
           {{ end }} {{ if .Fresh }}
-          <p>To recover admin access, sign in to Google again.</p>
+          <p>{{ $.Locale.Text "native_cloud_recover_google" }}</p>
           {{ end }}
           <form method="post" action="{{ .Action }}" id="provider-form">
             {{ if .Code }}<input type="hidden" name="user_code" value="{{ .Code }}" />{{ end }} {{
@@ -82,7 +87,7 @@
             {{ end }}
             <input type="hidden" name="cf-turnstile-response" />
             <p class="status" role="alert" id="turnstile-error" hidden>
-              We couldn't verify this browser. Try again.
+              {{ $.Locale.Text "native_cloud_browser_failed" }}
             </p>
             {{ range $index, $provider := .Providers }}
             <button
@@ -109,7 +114,7 @@
               }}
             >
               <img alt="" src="/auth-assets/{{ .ID }}.svg" />
-              Continue with {{ .Name }}
+              {{ $.Locale.Text "native_cloud_continue_with" }} {{ .Name }}
             </button>
             {{ end }}
             <div
@@ -117,15 +122,21 @@
               data-site-key="{{ .SiteKey }}"
               data-action="{{ .TurnstileAction }}"
             ></div>
-            <noscript><p>Enable JavaScript to verify this browser.</p></noscript>
+            <noscript><p>{{ $.Locale.Text "native_cloud_enable_js" }}</p></noscript>
           </form>
           {{ end }} {{ if .RecoveryURL }}<a class="subtle" href="{{ .RecoveryURL }}"
-            >Recover admin access</a
-          >{{ end }} {{ if .RetryURL }}<a href="{{ .RetryURL }}">Try again</a>{{ end }}
+            >{{ $.Locale.Text "native_cloud_recover_admin" }}</a
+          >{{ end }} {{ if .RetryURL }}<a href="{{ .RetryURL }}"
+            >{{ $.Locale.Text "native_cloud_retry" }}</a
+          >{{ end }}
           <footer>
-            <a href="https://compozy.com/legal/terms">Terms</a>
-            <a href="https://compozy.com/legal/privacy">Privacy</a>
-            <a href="https://compozy.com/legal/refunds">Refunds</a>
+            <a href="https://compozy.com/legal/terms">{{ $.Locale.Text "native_cloud_terms" }}</a>
+            <a href="https://compozy.com/legal/privacy"
+              >{{ $.Locale.Text "native_cloud_privacy" }}</a
+            >
+            <a href="https://compozy.com/legal/refunds"
+              >{{ $.Locale.Text "native_cloud_refunds" }}</a
+            >
           </footer>
         </section>
       </div>

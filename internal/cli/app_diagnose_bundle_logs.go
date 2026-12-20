@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -38,7 +37,7 @@ func collectAppDiagnosticBundleEntries(
 	manifest []byte,
 ) ([]appDiagnosticBundleEntry, error) {
 	if int64(len(manifest)) > appDiagnosticBundleContentMaxBytes {
-		return nil, errors.New("app diagnose: diagnostic bundle manifest exceeds its size limit")
+		return nil, cliErrorf("app diagnose: diagnostic bundle manifest exceeds its size limit")
 	}
 	entries := []appDiagnosticBundleEntry{{Name: appDiagnosticBundleManifestFile, Data: manifest}}
 	totalBytes := int64(len(manifest))
@@ -82,7 +81,7 @@ func collectAppDiagnosticBundleLogEntry(
 	}
 	userHome, err := os.UserHomeDir()
 	if err != nil {
-		return nil, fmt.Errorf("app diagnose: resolve user home for log redaction: %w", err)
+		return nil, wrapCLIError("app diagnose: resolve user home for log redaction", err)
 	}
 	redacted := redactAppDiagnosticBundleLogTail(tail, report, homePaths, userHome)
 	if len(redacted) == 0 {
@@ -97,15 +96,15 @@ func readAppDiagnosticBundleLogTail(path string) (tail []byte, err error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("app diagnose: inspect diagnostic log: %w", err)
+		return nil, wrapCLIError("app diagnose: inspect diagnostic log", err)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("app diagnose: open diagnostic log: %w", err)
+		return nil, wrapCLIError("app diagnose: open diagnostic log", err)
 	}
 	defer func() {
 		if closeErr := file.Close(); closeErr != nil {
-			closeErr = fmt.Errorf("app diagnose: close diagnostic log: %w", closeErr)
+			closeErr = wrapCLIError("app diagnose: close diagnostic log", closeErr)
 			if err == nil {
 				err = closeErr
 			} else {
@@ -115,12 +114,12 @@ func readAppDiagnosticBundleLogTail(path string) (tail []byte, err error) {
 	}()
 	if info.Size() > appDiagnosticBundleLogTailMaxBytes {
 		if _, err := file.Seek(-appDiagnosticBundleLogTailMaxBytes, io.SeekEnd); err != nil {
-			return nil, fmt.Errorf("app diagnose: seek diagnostic log tail: %w", err)
+			return nil, wrapCLIError("app diagnose: seek diagnostic log tail", err)
 		}
 	}
 	tail, err = io.ReadAll(io.LimitReader(file, appDiagnosticBundleLogTailMaxBytes))
 	if err != nil {
-		return nil, fmt.Errorf("app diagnose: read diagnostic log tail: %w", err)
+		return nil, wrapCLIError("app diagnose: read diagnostic log tail", err)
 	}
 	if info.Size() > appDiagnosticBundleLogTailMaxBytes {
 		if index := bytes.IndexByte(tail, '\n'); index >= 0 {

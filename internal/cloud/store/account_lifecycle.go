@@ -59,14 +59,25 @@ func (q *Queries) DueAccountDeletions(ctx context.Context, now time.Time) ([]str
 	return q.generated.DueAccountDeletions(ctx, timestamp(now))
 }
 
-func (q *Queries) ClaimAccountDeletion(ctx context.Context, id string, now, lease time.Time) (int16, bool, error) {
-	step, err := q.generated.ClaimAccountDeletion(ctx, sqlcgen.ClaimAccountDeletionParams{
+// AccountDeletionClaim carries the recipient through the send without a second account lookup.
+type AccountDeletionClaim struct {
+	Step          int16
+	Email, Locale string
+}
+
+func (q *Queries) ClaimAccountDeletion(
+	ctx context.Context, id string, now, lease time.Time,
+) (AccountDeletionClaim, bool, error) {
+	row, err := q.generated.ClaimAccountDeletion(ctx, sqlcgen.ClaimAccountDeletionParams{
 		AccountID: id, AsOf: timestamp(now), LeaseUntil: timestamp(lease),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, nil
+		return AccountDeletionClaim{}, false, nil
 	}
-	return step, err == nil, err
+	if err != nil {
+		return AccountDeletionClaim{}, false, err
+	}
+	return AccountDeletionClaim{Step: row.Step, Email: row.Email, Locale: row.Locale.String}, true, nil
 }
 
 func (q *Queries) LockClaimedAccountDeletion(ctx context.Context, id string, lease time.Time) error {

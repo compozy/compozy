@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -12,6 +14,7 @@ export function useJournalFilters(
   scope: BrowserScope & { readOnly?: boolean },
   initial: JournalFilters
 ) {
+  const locale = useLocale();
   const [filters, setFilters] = useState(initial);
   const { q, tab_id, session_id, actor_kind, kind, outcome, since, until } = filters;
   const query = useDebouncedValue(q?.trim() ?? "");
@@ -36,7 +39,7 @@ export function useJournalFilters(
     journal.exportJournal.mutate(format, {
       onSuccess: blob => {
         saveBrowserFile(blob, filename);
-        toast.success("Saved " + filename);
+        toast.success(m.browser_saved_filename({ filename }, { locale }));
       },
       onError: error => toast.error(error.message),
       onSettled: () => journal.exportJournal.reset(),

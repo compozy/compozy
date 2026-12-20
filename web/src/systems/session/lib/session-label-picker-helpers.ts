@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import { normalizeLabelDraftKey, UNGROUPED_LABEL_GROUP_ID } from "./session-labels-model";
@@ -87,19 +89,22 @@ export function derivePickerSelectionPreview(input: {
   return { currentTargetIds, memberCount, allSelected, someSelected, replacedSingleGroups };
 }
 
-export function derivePickerVisibility(input: {
-  targets: readonly SessionPayload[];
-  resolvedComputer: ComputerId;
-  resolvedProfile: string;
-  bulk: boolean;
-  query: string;
-  allLabels: readonly SessionLabelPayload[];
-  catalogLabels: readonly SessionLabelPayload[];
-  catalogGroups: readonly SessionLabelGroupPayload[];
-  unsupported: boolean;
-  forbidden: boolean;
-  memberCount: (labelId: string) => number;
-}) {
+export function derivePickerVisibility(
+  input: {
+    targets: readonly SessionPayload[];
+    resolvedComputer: ComputerId;
+    resolvedProfile: string;
+    bulk: boolean;
+    query: string;
+    allLabels: readonly SessionLabelPayload[];
+    catalogLabels: readonly SessionLabelPayload[];
+    catalogGroups: readonly SessionLabelGroupPayload[];
+    unsupported: boolean;
+    forbidden: boolean;
+    memberCount: (labelId: string) => number;
+  },
+  locale: Locale
+) {
   const {
     targets,
     resolvedComputer,
@@ -140,7 +145,7 @@ export function derivePickerVisibility(input: {
     })),
     {
       id: UNGROUPED_LABEL_GROUP_ID,
-      name: "Ungrouped",
+      name: m.session_list_ungrouped({}, { locale }),
       mode: "multiple" as const,
       isGroup: false,
     },
@@ -152,7 +157,8 @@ export function formatSingleToggleAnnouncement(
   effectiveEdits: readonly LabelPendingChange[],
   effectiveGroups: readonly SessionLabelGroupPayload[],
   effectiveLabels: readonly SessionLabelPayload[],
-  beforeSet: ReadonlySet<string>
+  beforeSet: ReadonlySet<string>,
+  locale: Locale
 ): string | null {
   const last = effectiveEdits.at(-1);
   if (!last) return null;
@@ -165,7 +171,10 @@ export function formatSingleToggleAnnouncement(
       )
     : undefined;
   return last.add && previous
-    ? `${last.label.name} replaced ${previous.name}.`
+    ? m.session_list_name_replaced_name1(
+        { name: last.label.name, name1: previous.name },
+        { locale }
+      )
     : `${last.label.name} ${last.add ? "added" : "removed"}.`;
 }
 

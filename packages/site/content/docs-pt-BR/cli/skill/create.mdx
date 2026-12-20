@@ -1,0 +1,57 @@
+---
+title: "compozy skill create"
+description: "Criar a estrutura de uma nova skill do workspace"
+---
+
+## compozy skill create
+
+Criar a estrutura de uma nova skill do workspace
+
+```
+compozy skill create [name] [flags]
+```
+
+### Exemplos
+
+```
+  # Criar .compozy/skills/api-review/SKILL.md no workspace atual
+  compozy skill create api-review
+
+  # Organizar uma skill em um diretório de grupo opcional
+  compozy skill create campaign-brief --group marketing
+```
+
+### Opções
+
+```
+      --expose string      Disponibilizar a skill criada para os providers indicados, separados por vírgula
+      --group string       Colocar a skill em um caminho relativo de grupo
+  -h, --help               ajuda para create
+      --workspace string   Substituir o workspace de destino (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy skill create [name] -o json
+```

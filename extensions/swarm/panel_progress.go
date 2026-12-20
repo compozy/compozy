@@ -18,7 +18,7 @@ const (
 )
 
 func panelProgressTab(
-	ctx context.Context, db *swarmStore, id string, requested contracts.PanelRange,
+	ctx context.Context, db *swarmStore, id string, requested contracts.PanelRange, locale panelLanguage,
 ) (contracts.PanelTab, error) {
 	var total int64
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM captures WHERE swarm_id = ?", id).Scan(&total); err != nil {
@@ -30,10 +30,13 @@ func panelProgressTab(
 		return contracts.PanelTab{}, err
 	}
 	block := panel.MediaStrip(contracts.PanelBlock{
-		ID: progressCaptures, Window: window, Series: series, Title: "No captures yet.",
-		Text: "Members add captures when they change something you can see.",
+		ID:     progressCaptures,
+		Window: window,
+		Series: series,
+		Title:  locale.text("swarm_captures_empty"),
+		Text:   locale.text("swarm_captures_hint"),
 	})
-	return panel.Tab(progressTab, "Progress", block), nil
+	return panel.Tab(progressTab, locale.text("swarm_progress"), block), nil
 }
 
 func panelCaptureSeries(

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
 import {
   apiClient,
   apiRequestFailed,
@@ -29,11 +31,19 @@ export async function fetchPermissionRollup(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch activity totals", response, error),
+      defaultApiErrorMessage(
+        m.dashboard_failed_to_fetch_activity_totals({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch activity totals");
+  return requireResponseData(
+    data,
+    response,
+    m.dashboard_failed_to_fetch_activity_totals({}, { locale: getLocale() })
+  );
 }
 
 export async function fetchPermissionEntries(
@@ -47,9 +57,17 @@ export async function fetchPermissionEntries(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch activity", response, error),
+      defaultApiErrorMessage(
+        m.dashboard_failed_to_fetch_activity({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch activity").entries;
+  return requireResponseData(
+    data,
+    response,
+    m.dashboard_failed_to_fetch_activity({}, { locale: getLocale() })
+  ).entries;
 }

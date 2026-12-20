@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
 
 import { LaneTabs } from "@compozy/ui";
@@ -26,16 +28,22 @@ function TabLabel({
   desktop: WindowManagerLayoutDesktop;
   tab: WindowManagerLayoutTab;
 }) {
+  const locale = useLocale();
+
   const lead = layoutNodeWindowIds(tab.root)[0] ?? "";
-  const face = layoutWindowFace(document.windows[lead], lead);
+  const face = layoutWindowFace(document.windows[lead], lead, locale);
   const Icon = face.icon;
   return (
     <span className="inline-flex max-w-56 min-w-0 items-center gap-1.5">
-      {tab.pinned ? <Pin aria-label="Pinned" className="size-3 text-subtle" /> : null}
+      {tab.pinned ? (
+        <Pin aria-label={m.settings_layout_pinned({}, { locale })} className="size-3 text-subtle" />
+      ) : null}
       <Icon aria-hidden="true" className="size-3.5 text-subtle" />
       <span className="truncate">{face.title}</span>
       {tab.id === desktop.activeTabId ? (
-        <span className="text-badge font-normal text-faint">Opens here</span>
+        <span className="text-badge font-normal text-faint">
+          {m.settings_layout_opens_here({}, { locale })}
+        </span>
       ) : null}
     </span>
   );
@@ -52,9 +60,11 @@ export function LayoutTabStrip({
   selectedTabId,
   onSelect,
 }: LayoutTabStripProps) {
+  const locale = useLocale();
+
   return (
     <LaneTabs
-      ariaLabel="Tabs"
+      ariaLabel={m.settings_layout_tabs({}, { locale })}
       className="min-w-0 border-b border-line-soft px-2.5"
       data-testid="layout-tab-strip"
       items={desktop.tabs.map(tab => {

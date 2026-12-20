@@ -1,0 +1,15 @@
+{
+    "title": "Operações",
+    "icon": "Wrench",
+    "pages": [
+        "daemon",
+        "desktop-app",
+        "desktop-release",
+        "mcp-serve",
+        "database",
+        "support-bundles",
+        "telemetry-export",
+        "troubleshooting",
+        "production"
+    ]
+}

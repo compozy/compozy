@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Bot, CircleAlert } from "@compozy/ui/icons";
 
 import {
@@ -27,6 +30,7 @@ import {
 } from "../lib/agent-create-draft";
 import {
   AGENT_INSTRUCTION_TEMPLATES,
+  isStarterDescription,
   type AgentInstructionTemplate,
 } from "../lib/agent-instruction-templates";
 import type { AgentInstanceCapacity } from "../lib/agent-instance";
@@ -77,16 +81,19 @@ function outcome(
   draft: AgentCreateDialogDraft,
   blocked: boolean,
   isSubmitting: boolean,
-  workspaceName: string | null
+  workspaceName: string | null,
+  locale: Locale = getLocale()
 ) {
-  const creating = isSubmitting ? "Creating…" : "Create agent";
+  const creating = isSubmitting
+    ? m.agent_creating({}, { locale })
+    : m.agent_create_agent({}, { locale });
   if (draft.kind === "on_demand") {
     const scope = draft.scope === "workspace" ? "project" : "user";
     return {
       primary: creating,
       hint: (
         <WorkspaceScopeStatement
-          destination={destinationLabel(scope, workspaceName)}
+          destination={destinationLabel(scope, workspaceName, locale)}
           kind="create"
           scope={scope}
           variant="note"
@@ -94,12 +101,18 @@ function outcome(
       ),
     };
   }
-  if (blocked) return { primary: creating, hint: "You can start it from its page later." };
+  if (blocked)
+    return {
+      primary: creating,
+      hint: m.agent_you_can_start_it_from_its_page_later({}, { locale }),
+    };
   if (draft.place === AGENT_PLACE_LATER) {
-    return { primary: creating, hint: "Nothing runs until you add it to a project." };
+    return { primary: creating, hint: m.agent_nothing_runs_until_you_add_it_to_a({}, { locale }) };
   }
   return {
-    primary: isSubmitting ? "Starting…" : "Create and start",
+    primary: isSubmitting
+      ? m.agent_starting({}, { locale })
+      : m.agent_create_and_start({}, { locale }),
     hint: undefined,
   };
 }
@@ -110,27 +123,31 @@ function createdAgentName(draft: AgentCreateDialogDraft) {
   return draft.displayName.trim() || agentCreateSlug(draft);
 }
 
-function screenTitle(screen: AgentCreateScreenProps) {
+function screenTitle(screen: AgentCreateScreenProps, locale: Locale = getLocale()) {
   if (screen.startFailure) return createdAgentName(screen.draft);
-  return screen.duplicateSourceName ? `Duplicate ${screen.duplicateSourceName}` : "New agent";
+  return screen.duplicateSourceName
+    ? m.agent_duplicate_duplicate_source_name(
+        { duplicate_source_name: screen.duplicateSourceName },
+        { locale }
+      )
+    : m.agent_new_agent({}, { locale });
 }
 
 function applyStarterTemplate(
   draft: AgentCreateDialogDraft,
   template: AgentInstructionTemplate,
-  nextPrompt: string
+  nextPrompt: string,
+  locale: Locale
 ): AgentCreateDialogDraft {
   const nameIsDefault =
     draft.displayName.trim() === "" ||
     AGENT_INSTRUCTION_TEMPLATES.some(item => item.suggestedName === draft.displayName);
-  const descIsDefault =
-    draft.description.trim() === "" ||
-    AGENT_INSTRUCTION_TEMPLATES.some(item => item.description === draft.description);
+  const descIsDefault = draft.description.trim() === "" || isStarterDescription(draft.description);
   return {
     ...draft,
     prompt: nextPrompt,
     ...(nameIsDefault ? { displayName: template.suggestedName } : {}),
-    ...(descIsDefault ? { description: template.description } : {}),
+    ...(descIsDefault ? { description: template.describe({}, { locale }) } : {}),
   };
 }
 
@@ -141,6 +158,8 @@ function AgentCreateMain({
   screen: AgentCreateScreenProps;
   view: AgentCreateView;
 }) {
+  const locale = useLocale();
+
   const { draft, onDraftChange, startFailure, submitError, runtimeModels, providerOptions } =
     screen;
   const { issue, errors } = view;
@@ -149,8 +168,13 @@ function AgentCreateMain({
       {startFailure ? (
         <Alert data-testid="agent-create-start-failure" variant="destructive">
           <CircleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle>{createdAgentName(draft)} was created, but it couldn't start</AlertTitle>
-          <AlertDescription>Nothing was lost. You can try again from its page.</AlertDescription>
+          <AlertTitle>
+            {createdAgentName(draft)}
+            {m.agent_was_created_but_it_couldnt_start({}, { locale })}
+          </AlertTitle>
+          <AlertDescription>
+            {m.agent_nothing_was_lost_you_can_try_again_from({}, { locale })}
+          </AlertDescription>
         </Alert>
       ) : null}
       {submitError || errors.scope ? (
@@ -176,7 +200,7 @@ function AgentCreateMain({
             models={runtimeModels}
             onChange={prompt => onDraftChange({ ...draft, prompt })}
             onSelectTemplate={(template, nextPrompt) =>
-              onDraftChange(applyStarterTemplate(draft, template, nextPrompt))
+              onDraftChange(applyStarterTemplate(draft, template, nextPrompt, locale))
             }
             providers={providerOptions}
           />
@@ -238,18 +262,20 @@ function AgentCreateFooter({
   ready: boolean;
   blocked: boolean;
 }) {
+  const locale = useLocale();
+
   const { draft, startFailure, isSubmitting, workspaceName } = screen;
-  const { primary, hint } = outcome(draft, blocked, isSubmitting, workspaceName);
+  const { primary, hint } = outcome(draft, blocked, isSubmitting, workspaceName, locale);
   return (
     <EntityDialogFooter
       cancelDisabled={isSubmitting}
-      cancelLabel={startFailure ? "Close" : "Cancel"}
+      cancelLabel={startFailure ? m.agent_close({}, { locale }) : m.agent_cancel({}, { locale })}
       cancelTestId="agent-create-cancel"
       hint={startFailure ? undefined : hint}
       isSaving={isSubmitting}
       onCancel={view.close}
       primaryDisabled={!startFailure && (isSubmitting || !ready)}
-      primaryLabel={startFailure ? "Open agent" : primary}
+      primaryLabel={startFailure ? m.agent_open_agent({}, { locale }) : primary}
       primaryTestId="submit-agent-create"
       primaryType="submit"
     />
@@ -258,14 +284,20 @@ function AgentCreateFooter({
 
 /** S3: one screen for every agent, on the `xl` dialog. Agent edit stays on the agent's page. */
 export function AgentCreateScreen(screen: AgentCreateScreenProps) {
+  const locale = useLocale();
+
   const { open, onOpenChange, draft, startFailure = null, isSubmitting } = screen;
   const { hasActiveWorkspace, providerOptions, providersError, providersLoading } = screen;
-  const validation = validateAgentCreateDraft(draft, {
-    hasActiveWorkspace,
-    providerOptions,
-    providersError,
-    providersLoading,
-  });
+  const validation = validateAgentCreateDraft(
+    draft,
+    {
+      hasActiveWorkspace,
+      providerOptions,
+      providersError,
+      providersLoading,
+    },
+    locale
+  );
   const view = useAgentCreateViewState({
     draft,
     entrySeed: screen.entrySeed,
@@ -293,10 +325,12 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
           unframed
         >
           <EntityDialogHeader
-            description={startFailure ? "See how this agent is set up." : undefined}
+            description={
+              startFailure ? m.agent_see_how_this_agent_is_set_up({}, { locale }) : undefined
+            }
             icon={Bot}
             onClose={isSubmitting ? undefined : close}
-            title={screenTitle(screen)}
+            title={screenTitle(screen, locale)}
           />
           <form className="contents" onSubmit={view.handleSubmit}>
             <div className="min-h-0 overflow-y-auto @4xl/agent-create:grid @4xl/agent-create:grid-cols-[minmax(0,1fr)_23rem] @4xl/agent-create:overflow-hidden">
@@ -313,16 +347,16 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
         </DialogContent>
       </Dialog>
       <ConfirmDialog
-        cancelLabel="Keep editing"
-        confirmLabel="Discard"
-        description="What you entered won't be saved."
+        cancelLabel={m.agent_keep_editing({}, { locale })}
+        confirmLabel={m.agent_discard({}, { locale })}
+        description={m.agent_what_you_entered_wont_be_saved({}, { locale })}
         onConfirm={() => {
           view.setDiscarding(false);
           view.dismiss();
         }}
         onOpenChange={view.setDiscarding}
         open={view.discarding}
-        title="Discard this agent?"
+        title={m.agent_discard_this_agent({}, { locale })}
         tone="destructive"
       />
     </>

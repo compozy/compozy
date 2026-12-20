@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { portugueseDocument, referenceLabel } from "../lib/reference-locales";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -36,12 +38,12 @@ type FumadocsDocument = Exclude<OpenAPISchemaOutput, string>;
 
 let referenceDocument: OpenAPIDocument | null = null;
 
-async function cleanGenerated(): Promise<void> {
-  const entries = await fs.readdir(OUT_DIR);
+async function cleanGenerated(output: string): Promise<void> {
+  const entries = await fs.readdir(output);
   const removals: Array<Promise<void>> = [];
   for (const entry of entries) {
     if (entry.endsWith(".mdx") && !PRESERVE.has(entry)) {
-      removals.push(fs.rm(path.join(OUT_DIR, entry), { force: true }));
+      removals.push(fs.rm(path.join(output, entry), { force: true }));
     }
   }
   await Promise.all(removals);
@@ -91,10 +93,6 @@ async function loadReferenceDocument(): Promise<OpenAPIDocument> {
   return referenceDocument;
 }
 
-const referenceOpenAPI = createOpenAPI({
-  input: { [COMPOZY_OPENAPI_ID]: async () => (await loadReferenceDocument()) as FumadocsDocument },
-});
-
 async function readUsedTags(): Promise<string[]> {
   const doc = await loadReferenceDocument();
   const tags = new Set<string>();
@@ -111,13 +109,13 @@ function tagSlug(tag: string): string {
   return tag.toLowerCase().replace(/\s+/g, "-");
 }
 
-function buildMetaPages(usedTagSlugs: Set<string>): string[] {
+function buildMetaPages(usedTagSlugs: Set<string>, locale: Locale): string[] {
   const placed = new Set<string>();
   const pages: string[] = ["index"];
   for (const section of API_SECTIONS) {
     const present = section.ids.filter(id => usedTagSlugs.has(id));
     if (present.length === 0) continue;
-    pages.push(`---${section.label}---`);
+    pages.push(`---${locale === "en" ? section.label : referenceLabel(section.label)}---`);
     for (const id of present) {
       pages.push(id);
       placed.add(id);
@@ -125,19 +123,19 @@ function buildMetaPages(usedTagSlugs: Set<string>): string[] {
   }
   const trailing = [...usedTagSlugs].filter(slug => !placed.has(slug)).sort();
   if (trailing.length > 0) {
-    pages.push("---More---", ...trailing);
+    pages.push(locale === "en" ? "---More---" : "---Mais---", ...trailing);
   }
   return pages;
 }
 
-async function writeMeta(usedTagSlugs: Set<string>): Promise<void> {
+async function writeMeta(usedTagSlugs: Set<string>, output: string, locale: Locale): Promise<void> {
   // No `"root": true`: the reference lives as a collapsed folder inside the single /docs tree (D3).
   const meta = {
-    title: "API Reference",
+    title: locale === "en" ? "API Reference" : "Referência da API",
     icon: "FileCode",
-    pages: buildMetaPages(usedTagSlugs),
+    pages: buildMetaPages(usedTagSlugs, locale),
   };
-  await fs.writeFile(path.join(OUT_DIR, "meta.json"), `${JSON.stringify(meta, null, 4)}\n`, "utf8");
+  await fs.writeFile(path.join(output, "meta.json"), `${JSON.stringify(meta, null, 4)}\n`, "utf8");
 }
 
 function iconForTitle(title: string): string | undefined {
@@ -145,24 +143,45 @@ function iconForTitle(title: string): string | undefined {
 }
 
 /** The operation facts the pages' `llms` Markdown lists, read before fumadocs touches the document. */
-async function writeOperationFacts(): Promise<void> {
-  const facts = buildApiOperationFacts(await loadReferenceDocument());
-  await fs.writeFile(DATA_FILE, `${JSON.stringify(facts)}\n`, "utf8");
+async function writeOperationFacts(document: OpenAPIDocument, file: string): Promise<void> {
+  const facts = buildApiOperationFacts(document);
+  await fs.writeFile(file, `${JSON.stringify(facts)}\n`, "utf8");
 }
 
-async function main(): Promise<void> {
-  await cleanGenerated();
-  await writeOperationFacts();
+async function generate(
+  document: OpenAPIDocument,
+  locale: Locale,
+  tags: Set<string>
+): Promise<void> {
+  const pt = locale === "pt-BR";
+  const output = pt ? path.resolve(HERE, "../content/docs-pt-BR/api") : OUT_DIR;
+  await fs.mkdir(output, { recursive: true });
+  await cleanGenerated(output);
+  await writeOperationFacts(
+    document,
+    pt ? path.resolve(HERE, "../lib/api-reference-data.pt-BR.json") : DATA_FILE
+  );
   await generateFiles({
-    input: referenceOpenAPI,
-    output: OUT_DIR,
+    input: createOpenAPI({
+      input: { [COMPOZY_OPENAPI_ID]: async () => document as FumadocsDocument },
+    }),
+    output,
     per: "tag",
     includeDescription: true,
     addGeneratedComment: true,
-    frontmatter: (title, description) => {
+    frontmatter: (title, description, context) => {
+      const label = pt
+        ? referenceLabel(
+            context.type === "tag" && context.tag.name ? context.tag.name : tagSlug(title)
+          )
+        : title;
       const frontmatter: Record<string, unknown> = {
-        title,
-        description: description ?? `CompozyOS ${title} HTTP endpoints.`,
+        title: label,
+        description:
+          description ??
+          (pt
+            ? `Endpoints HTTP do CompozyOS para ${label}.`
+            : `CompozyOS ${title} HTTP endpoints.`),
         full: true,
         _generated: "fumadocs-openapi",
       };
@@ -171,8 +190,15 @@ async function main(): Promise<void> {
       return frontmatter;
     },
   });
-  const usedTags = (await readUsedTags()).map(tagSlug);
-  await writeMeta(new Set(usedTags));
+  await writeMeta(tags, output, locale);
+}
+
+async function main(): Promise<void> {
+  const source = await loadReferenceDocument();
+  const tags = new Set((await readUsedTags()).map(tagSlug));
+  const portuguese = portugueseDocument(source);
+  await generate(source, "en", tags);
+  await generate(portuguese, "pt-BR", tags);
 }
 
 main().catch(err => {

@@ -1,25 +1,37 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionMonitorPayload } from "../adapters/session-monitor-api";
 
 /** Composer trigger aria: "Monitors, {N} active". */
-export function monitorControlLabel(active: number): string {
-  return `Monitors, ${active} active`;
+export function monitorControlLabel(active: number, locale: Locale): string {
+  return m.session_status_monitors_active_active({ active }, { locale });
 }
 
 /** What one monitor waits for, in plain words. */
-export function monitorWatchLabel(monitor: SessionMonitorPayload): string {
-  if (monitor.kind === "timer") return "Timer";
+export function monitorWatchLabel(monitor: SessionMonitorPayload, locale: Locale): string {
+  if (monitor.kind === "timer") return m.session_status_timer({}, { locale });
   if (monitor.kind === "pull_request") {
-    return monitor.branch ? `Pull request on ${monitor.branch}` : "Pull request";
+    return monitor.branch
+      ? m.session_status_pull_request_on_branch({ branch: monitor.branch }, { locale })
+      : m.session_status_pull_request({}, { locale });
   }
   if (monitor.kind === "session") {
     const count = monitor.target_session_ids?.length ?? 0;
-    const noun = count === 1 ? "session" : "sessions";
-    return monitor.until === "any" ? `Any of ${count} ${noun}` : `All of ${count} ${noun}`;
+    const noun =
+      count === 1
+        ? m.session_status_session_2({}, { locale })
+        : m.session_status_sessions({}, { locale });
+    return monitor.until === "any"
+      ? m.session_status_any_of_count_noun({ count, noun }, { locale })
+      : m.session_status_all_of_count_noun({ count, noun }, { locale });
   }
   if (monitor.until === "match" && monitor.pattern) {
-    return `Terminal output matches ${monitor.pattern}`;
+    return m.session_status_terminal_output_matches_pattern(
+      { pattern: monitor.pattern },
+      { locale }
+    );
   }
-  return "Terminal exits";
+  return m.session_status_terminal_exits({}, { locale });
 }
 
 /** Delivering monitors already fired and are waking the session. */

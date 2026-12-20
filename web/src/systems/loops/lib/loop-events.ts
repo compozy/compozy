@@ -234,7 +234,7 @@ function parseApproval(payload: Record<string, unknown>): LoopApprovalRequest {
   return {
     gateId: str(payload.gate_id, "approve"),
     generation: num(payload.generation),
-    title: str(payload.title, "Approve to resume"),
+    title: str(payload.title),
     prompt: str(payload.prompt) || undefined,
     facts: rawFacts.map(item => {
       const record = asRecord(item);

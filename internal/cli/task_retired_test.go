@@ -80,3 +80,32 @@ func TestRetiredTaskCommandRunsBeforeSignInGate(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%q, want retirement message before sign-in gate", exitCode, stderr)
 	}
 }
+
+func TestRetiredTaskLanguage(t *testing.T) {
+	t.Run("Should translate removal guidance and preserve replacement commands", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"task", "list"}, "compozy tasks-archive export"},
+			{[]string{"scheduler", "backlog"}, "compozy loop executions --status queued"},
+		} {
+			code, out, message := executeRootCommandWithExit(t, newTestDeps(t, &stubClient{}), tc.args...)
+			if code != 1 || out != "" || !strings.Contains(message, "A versão "+retired.RemovalVersion+" removeu") ||
+				!strings.Contains(message, tc.want) {
+				t.Fatalf("retirement = %d, stdout = %q, stderr = %q", code, out, message)
+			}
+		}
+	})
+
+	t.Run("Should keep the structured retirement error in English", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		code, out, message := executeRootCommandWithExit(t, newTestDeps(t, &stubClient{}), "task", "list", "-o", "json")
+		var payload contract.ErrorPayload
+		if code != 1 || out != "" || json.Unmarshal([]byte(message), &payload) != nil ||
+			payload.Code != taskSurfaceRemovedErrCode || !strings.Contains(payload.Error, "Tasks were removed in ") {
+			t.Fatalf("retirement JSON = %d, stdout = %q, stderr = %q", code, out, message)
+		}
+	})
+}

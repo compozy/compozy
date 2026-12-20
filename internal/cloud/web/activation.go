@@ -9,7 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
-const signInTitle = "Sign in to CompozyOS"
+const signInTitle = "native_cloud_sign_in"
 
 func (p signInPages) activate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -20,17 +20,17 @@ func (p signInPages) activate(w http.ResponseWriter, r *http.Request) {
 	browser := activationBrowser(w, r)
 	code, provider, fresh := query.Get("user_code"), query.Get("provider"), query.Get("max_age") == "0"
 	if code == "" {
-		p.render(w, signInPage{Title: signInTitle, EnterCode: true, Fresh: fresh}, nil)
+		p.render(w, r, signInPage{Title: signInTitle, EnterCode: true, Fresh: fresh}, nil)
 		return
 	}
 	grant, err := p.service.FindActivation(r.Context(), browser, code)
-	p.render(w, p.activationPage(grant, provider, fresh, err), err)
+	p.render(w, r, p.activationPage(grant, provider, fresh, err), err)
 }
 
 func (p signInPages) continueActivation(w http.ResponseWriter, r *http.Request) {
 	browser := readCookie(r, activationCookie)
 	if browser == "" || !parseForm(w, r) {
-		p.render(w, signInPage{Title: signInTitle, EnterCode: true}, auth.ErrInvalidRequest)
+		p.render(w, r, signInPage{Title: signInTitle, EnterCode: true}, auth.ErrInvalidRequest)
 		return
 	}
 	code, provider := r.PostForm.Get("user_code"), r.PostForm.Get("provider")
@@ -49,7 +49,7 @@ func (p signInPages) continueActivation(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	p.render(w, p.activationPage(grant, provider, fresh, err), err)
+	p.render(w, r, p.activationPage(grant, provider, fresh, err), err)
 }
 
 func (p signInPages) activationPage(grant store.DeviceGrant, provider string, fresh bool, err error) signInPage {
@@ -88,7 +88,7 @@ func (p signInPages) callback(w http.ResponseWriter, r *http.Request) {
 	result, err := p.service.CompleteOAuth(r.Context(), auth.Callback{
 		Provider: provider, State: query.Get("state"), Code: query.Get("code"), Denied: query.Get("error") != "",
 		Cookie: readCookie(r, activationCookie), BrowserBinding: readCookie(r, browserCookie), UserAgent: r.UserAgent(),
-		Location: p.service.RequestLocation(r.Header),
+		Location: p.service.RequestLocation(r.Header), Locale: pageLocale(w, r).Tag(),
 	})
 	if result.NoticeEventID != 0 {
 		p.afterNoticeOAuth(w, r, result, err)
@@ -106,11 +106,11 @@ func (p signInPages) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		p.render(w, callbackError(result.Grant, provider, err), err)
+		p.render(w, r, callbackError(result.Grant, provider, err), err)
 		return
 	}
-	p.render(w, signInPage{
-		Title: "You're signed in. Return to CompozyOS.", SignedIn: true,
+	p.render(w, r, signInPage{
+		Title: "native_cloud_signed_in", SignedIn: true,
 		Installation: result.Grant.ClientName, AccountEmail: result.Account.Email,
 	}, nil)
 }
@@ -121,8 +121,7 @@ func callbackError(grant store.DeviceGrant, provider string, err error) signInPa
 		page.CodeUsed = f.Code == "device_code_used"
 		switch f.Code {
 		case "sign_in_email_unverified":
-			page.Description = "Your " + providerButtons(provider)[0].Name +
-				" account has no verified email. Verify one and try again."
+			page.UnverifiedProvider = providerButtons(provider)[0].Name
 			if grant.UserCode != "" {
 				page.RetryURL = activatePath + "?" + auth.ActivationQuery(grant.UserCode, provider, false)
 			}

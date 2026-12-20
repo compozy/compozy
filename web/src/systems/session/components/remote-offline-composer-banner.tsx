@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, WifiOff } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -16,6 +18,8 @@ export function RemoteOfflineComposerBanner({
   computerName,
   onReconnect,
 }: RemoteOfflineComposerBannerProps) {
+  const locale = useLocale();
+
   return (
     <div
       className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 pt-2 pb-5"
@@ -25,12 +29,12 @@ export function RemoteOfflineComposerBanner({
       <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
         <WifiOff aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
-          {computerName} is offline. Showing the last messages loaded in this session.
+          {computerName} {m.composer_is_offline_showing_the_last_messages_loaded_in({}, { locale })}
         </span>
         {onReconnect ? (
           <Button onClick={onReconnect} size="xs" type="button" variant="secondary">
             <RefreshCw aria-hidden="true" data-icon="inline-start" />
-            Reconnect
+            {m.composer_reconnect({}, { locale })}
           </Button>
         ) : null}
       </div>

@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as loops from "@compozy/i18n/messages/loops";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { AutomationJob, AutomationTrigger } from "@/systems/automation";
 import { describeSchedule, formatRelativeTime, type SentenceContext } from "@/systems/automation";
 import type { LoopBindingKind, LoopBindingRow } from "@/systems/loops";
@@ -8,10 +11,18 @@ export interface LoopBindingIndexEntry {
   rows: LoopBindingRow[];
 }
 
-function scheduleMeta(job: AutomationJob, ctx: SentenceContext): string {
-  const cadence = describeSchedule(job.schedule, ctx);
+function scheduleMeta(job: AutomationJob, ctx: SentenceContext, locale: Locale): string {
+  const cadence = describeSchedule(job.schedule, ctx, locale);
   const nextRun = job.next_run ?? job.scheduler?.next_run_at ?? null;
-  return nextRun ? `${cadence} · next ${formatRelativeTime(nextRun)}` : cadence;
+  return nextRun
+    ? m.web_core_cadence_next_format_relative_time(
+        {
+          cadence,
+          format_relative_time: String(formatRelativeTime(nextRun, locale)),
+        },
+        { locale }
+      )
+    : cadence;
 }
 
 /**
@@ -22,7 +33,8 @@ function scheduleMeta(job: AutomationJob, ctx: SentenceContext): string {
 export function jobToBindingRow(
   job: AutomationJob,
   workspaceId: string,
-  ctx: SentenceContext = {}
+  ctx: SentenceContext = {},
+  locale: Locale = getLocale()
 ): LoopBindingRow | null {
   if (!job.loop_target || job.loop_target.workspace_id !== workspaceId) return null;
   return {
@@ -30,7 +42,7 @@ export function jobToBindingRow(
     name: job.name,
     kind: "schedule",
     enabled: job.enabled,
-    meta: scheduleMeta(job, ctx),
+    meta: scheduleMeta(job, ctx, locale),
   };
 }
 
@@ -39,11 +51,13 @@ function triggerBindingKind(trigger: AutomationTrigger): LoopBindingKind {
   return trigger.webhook_id || trigger.endpoint_slug ? "webhook" : "trigger";
 }
 
-function triggerMeta(trigger: AutomationTrigger, kind: LoopBindingKind): string {
+function triggerMeta(trigger: AutomationTrigger, kind: LoopBindingKind, locale: Locale): string {
   if (kind === "webhook") {
-    return trigger.endpoint_slug ? `endpoint ${trigger.endpoint_slug}` : "webhook";
+    return trigger.endpoint_slug
+      ? m.web_core_endpoint_endpoint_slug({ endpoint_slug: trigger.endpoint_slug }, { locale })
+      : loops.loops_binding_webhook({}, { locale });
   }
-  return trigger.event || "event";
+  return trigger.event || loops.loops_binding_event({}, { locale });
 }
 
 /**
@@ -53,7 +67,8 @@ function triggerMeta(trigger: AutomationTrigger, kind: LoopBindingKind): string 
  */
 export function triggerToBindingRow(
   trigger: AutomationTrigger,
-  workspaceId: string
+  workspaceId: string,
+  locale: Locale = getLocale()
 ): LoopBindingRow | null {
   if (!trigger.loop_target || trigger.loop_target.workspace_id !== workspaceId) return null;
   const kind = triggerBindingKind(trigger);
@@ -62,7 +77,7 @@ export function triggerToBindingRow(
     name: trigger.name,
     kind,
     enabled: trigger.enabled,
-    meta: triggerMeta(trigger, kind),
+    meta: triggerMeta(trigger, kind, locale),
   };
 }
 
@@ -84,7 +99,8 @@ export function buildLoopBindingIndex(
   triggers: readonly AutomationTrigger[],
   jobs: readonly AutomationJob[],
   workspaceId: string,
-  ctx: SentenceContext = {}
+  ctx: SentenceContext = {},
+  locale: Locale = getLocale()
 ): Map<string, LoopBindingIndexEntry> {
   const index = new Map<string, LoopBindingIndexEntry>();
   const add = (loopName: string, row: LoopBindingRow) => {
@@ -95,12 +111,12 @@ export function buildLoopBindingIndex(
   };
   for (const trigger of triggers) {
     const loopName = targetLoopName(trigger, workspaceId);
-    const row = loopName ? triggerToBindingRow(trigger, workspaceId) : null;
+    const row = loopName ? triggerToBindingRow(trigger, workspaceId, locale) : null;
     if (loopName && row) add(loopName, row);
   }
   for (const job of jobs) {
     const loopName = targetLoopName(job, workspaceId);
-    const row = loopName ? jobToBindingRow(job, workspaceId, ctx) : null;
+    const row = loopName ? jobToBindingRow(job, workspaceId, ctx, locale) : null;
     if (loopName && row) add(loopName, row);
   }
   for (const entry of index.values()) entry.kinds.sort((a, b) => a.localeCompare(b));

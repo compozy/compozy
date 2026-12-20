@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { RuntimeMCPServer, RuntimeMCPSnapshot, SettingsMCPServerEntry } from "../types";
 import { deriveMCPManagementFilter } from "./mcp-management-target";
 
@@ -85,12 +87,17 @@ export interface MCPRuntimeFilterOption {
 /** "All N · CompozyOS N · <runtime> N …", only for runtimes with servers or an unreadable file. */
 export function runtimeFilterOptions(
   compozyCount: number,
-  snapshots: readonly RuntimeMCPSnapshot[]
+  snapshots: readonly RuntimeMCPSnapshot[],
+  locale: Locale = getLocale()
 ): MCPRuntimeFilterOption[] {
   const offered = snapshots.filter(isRuntimeOffered);
   const runtimeCount = offered.reduce((sum, snapshot) => sum + snapshot.servers.length, 0);
   return [
-    { value: MCP_FILTER_ALL, label: "All", count: compozyCount + runtimeCount },
+    {
+      value: MCP_FILTER_ALL,
+      label: m.settings_mcp_all({}, { locale }),
+      count: compozyCount + runtimeCount,
+    },
     { value: MCP_FILTER_COMPOZY, label: "CompozyOS", count: compozyCount },
     ...offered.map(snapshot => ({
       value: snapshot.runtime,
@@ -119,44 +126,76 @@ export function runtimeLoadsInSessions(snapshot: RuntimeMCPSnapshot): boolean {
 }
 
 /** The header's status phrase; states the fact where the switch is absent (US-009.AC-3). */
-export function runtimeHeaderPhrase(snapshot: RuntimeMCPSnapshot): string {
-  if (!snapshot.installed) return `${snapshot.display_name} isn't installed`;
+export function runtimeHeaderPhrase(
+  snapshot: RuntimeMCPSnapshot,
+  locale: Locale = getLocale()
+): string {
+  if (!snapshot.installed)
+    return m.settings_mcp_display_name_isnt_installed(
+      { display_name: snapshot.display_name },
+      { locale }
+    );
   if (!snapshot.runtime_mcp.can_disable) {
-    return `${snapshot.display_name} always loads its own servers`;
+    return m.settings_mcp_display_name_always_loads_its_own_servers(
+      {
+        display_name: snapshot.display_name,
+      },
+      { locale }
+    );
   }
   return runtimeLoadsInSessions(snapshot)
-    ? "Loaded in CompozyOS sessions"
-    : "Off in CompozyOS sessions";
+    ? m.settings_mcp_loaded_in_compozyos_sessions({}, { locale })
+    : m.settings_mcp_off_in_compozyos_sessions({}, { locale });
 }
 
-const SCOPE_LABEL: Record<string, string> = {
-  user: "Everywhere",
-  local: "This project, only you",
-  project: "This project",
-  managed: "Managed",
-  plugin: "Plugin",
-  connector: "Connector",
-};
+const SCOPE_LABEL = (locale: Locale): Record<string, string> => ({
+  get user() {
+    return m.settings_mcp_everywhere({}, { locale });
+  },
+  get local() {
+    return m.settings_mcp_this_project_only_you({}, { locale });
+  },
+  get project() {
+    return m.settings_mcp_this_project_9({}, { locale });
+  },
+  get managed() {
+    return m.settings_mcp_managed({}, { locale });
+  },
+  get plugin() {
+    return m.settings_mcp_plugin({}, { locale });
+  },
+  get connector() {
+    return m.settings_mcp_connector({}, { locale });
+  },
+});
 
-export function runtimeScopeLabel(scope: string): string {
-  return SCOPE_LABEL[scope] ?? scope;
+export function runtimeScopeLabel(scope: string, locale: Locale = getLocale()): string {
+  return SCOPE_LABEL(locale)[scope] ?? scope;
 }
 
-const TRANSPORT_LABEL: Record<string, string> = {
-  stdio: "Local",
+const TRANSPORT_LABEL = (locale: Locale): Record<string, string> => ({
+  get stdio() {
+    return m.settings_mcp_local({}, { locale });
+  },
   http: "HTTP",
   sse: "SSE",
   ws: "WebSocket",
   websocket: "WebSocket",
-};
+});
 
-export function runtimeTransportLabel(transport: string): string {
-  return TRANSPORT_LABEL[transport] ?? transport;
+export function runtimeTransportLabel(transport: string, locale: Locale = getLocale()): string {
+  return TRANSPORT_LABEL(locale)[transport] ?? transport;
 }
 
 /** The file named by an unreadable group (US-007.EC-2). */
-export function unreadableFileLabel(snapshot: RuntimeMCPSnapshot): string {
-  return snapshot.config_files[0] ?? `${snapshot.display_name}'s settings`;
+export function unreadableFileLabel(
+  snapshot: RuntimeMCPSnapshot,
+  locale: Locale = getLocale()
+): string {
+  return (
+    snapshot.config_files[0] ??
+    m.settings_mcp_display_name_s_settings({ display_name: snapshot.display_name }, { locale })
+  );
 }
 
 /** A project-file server waits for the operator's Allow (also after its definition changed). */

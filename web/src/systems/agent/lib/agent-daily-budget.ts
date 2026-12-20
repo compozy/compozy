@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { AgentInstanceApiError } from "../adapters/agent-instance-api";
 import type { AgentInstancePayload } from "../types";
 
@@ -6,11 +8,23 @@ export interface DailyBudgetPreset {
   readonly value: number | null;
 }
 
-export const USD_BUDGET_PRESETS: readonly DailyBudgetPreset[] = [
-  { label: "$1/day", value: 1 },
-  { label: "$5/day", value: 5 },
-  { label: "$10/day", value: 10 },
-  { label: "No USD cap", value: null },
+export const dailyBudgetPresets = (locale: Locale): readonly DailyBudgetPreset[] => [
+  {
+    label: m.agent_editors_1_day({}, { locale }),
+    value: 1,
+  },
+  {
+    label: m.agent_editors_5_day({}, { locale }),
+    value: 5,
+  },
+  {
+    label: m.agent_editors_10_day({}, { locale }),
+    value: 10,
+  },
+  {
+    label: m.agent_editors_no_usd_cap({}, { locale }),
+    value: null,
+  },
 ];
 
 export interface DailyBudgetDraft {
@@ -39,12 +53,13 @@ export function parseKnownUsd(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
-function formatUsd(value: number): string {
+export function formatUsd(value: number, locale: Locale): string {
+  if (locale !== "en") return value.toLocaleString(locale, { style: "currency", currency: "USD" });
   return `$${value.toFixed(2)}`;
 }
 
-function formatTokens(value: number): string {
-  return value.toLocaleString("en-US");
+function formatTokens(value: number, locale: Locale): string {
+  return value.toLocaleString(locale);
 }
 
 export function dailyBudgetDraftFromInstance(
@@ -80,7 +95,8 @@ export function formatDailyBudgetMeter(
   instance: Pick<
     AgentInstancePayload,
     "daily_budget" | "daily_budget_usage" | "pause_reason" | "state"
-  >
+  >,
+  locale: Locale = getLocale()
 ): DailyBudgetMeterView {
   const capUsd =
     typeof instance.daily_budget?.usd === "number" && instance.daily_budget.usd > 0
@@ -100,31 +116,57 @@ export function formatDailyBudgetMeter(
     instance.state === "paused" && (instance.pause_reason === "daily_budget" || isBudgetRecovery);
   const hasAnyCap = capUsd !== null || capTokens !== null;
 
-  const suffix = hasUnpricedUsage ? "+ est." : " est.";
+  const suffix = hasUnpricedUsage
+    ? m.agent_editors_est({}, { locale })
+    : m.agent_editors_est_9({}, { locale });
   let primary: string;
   if (capUsd !== null) {
     if (knownUsd !== null) {
-      primary = `${formatUsd(knownUsd)}${suffix} / ${formatUsd(capUsd)}`;
+      primary = `${formatUsd(knownUsd, locale)}${suffix} / ${formatUsd(capUsd, locale)}`;
     } else if (hasUnpricedUsage) {
-      primary = `Unpriced usage / ${formatUsd(capUsd)}`;
+      primary = m.agent_editors_unpriced_usage_format_usd(
+        {
+          format_usd: String(formatUsd(capUsd, locale)),
+        },
+        { locale }
+      );
     } else {
-      primary = `${formatUsd(0)} / ${formatUsd(capUsd)}`;
+      primary = `${formatUsd(0, locale)} / ${formatUsd(capUsd, locale)}`;
     }
   } else if (knownUsd === null) {
-    primary = hasUnpricedUsage ? "Unlimited · unpriced usage today" : "Unlimited";
+    primary = hasUnpricedUsage
+      ? m.agent_editors_unlimited_unpriced_usage_today({}, { locale })
+      : m.agent_editors_unlimited({}, { locale });
   } else if (knownUsd === 0 && !hasUnpricedUsage) {
-    primary = "Unlimited · $0.00 today";
+    primary = m.agent_editors_unlimited_0_00_today({}, { locale });
   } else {
-    primary = `Unlimited · ${formatUsd(knownUsd)}${suffix} today`;
+    primary = m.agent_editors_unlimited_format_usd_suffix_today(
+      {
+        format_usd: String(formatUsd(knownUsd, locale)),
+        suffix,
+      },
+      { locale }
+    );
   }
 
   let secondary: string;
   if (capTokens !== null) {
-    secondary = `${formatTokens(usedTokens ?? 0)} / ${formatTokens(capTokens)} tokens`;
+    secondary = m.agent_editors_format_tokens_format_tokens_1_tokens(
+      {
+        format_tokens: String(formatTokens(usedTokens ?? 0, locale)),
+        format_tokens_1: String(formatTokens(capTokens, locale)),
+      },
+      { locale }
+    );
   } else if (usedTokens !== null) {
-    secondary = `${formatTokens(usedTokens)} tokens today`;
+    secondary = m.agent_editors_format_tokens_tokens_today(
+      {
+        format_tokens: String(formatTokens(usedTokens, locale)),
+      },
+      { locale }
+    );
   } else {
-    secondary = "No token limit";
+    secondary = m.agent_editors_no_token_limit({}, { locale });
   }
 
   const usdRatio = capUsd !== null && knownUsd !== null ? Math.min(1, knownUsd / capUsd) : null;

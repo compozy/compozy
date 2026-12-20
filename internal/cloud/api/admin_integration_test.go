@@ -158,6 +158,25 @@ func (f adminFixture) action(t *testing.T, form url.Values, action, kind string)
 
 func TestCloudAdmin(t *testing.T) {
 	t.Parallel()
+	t.Run("Should translate the admin page without changing gate policy form values", func(t *testing.T) {
+		t.Parallel()
+		f := newAdminFixture(t, nil)
+		token := f.assertion(
+			t,
+			adminOperator,
+			"https://"+adminTeam,
+			adminAudience,
+			"known",
+			f.clock.Now().Add(time.Hour),
+		)
+		headers := map[string]string{accessHeader: token, "Accept-Language": "pt-BR"}
+		path := "/admin/confirm/gate-policy"
+		result := callAuth(t, f.replica, http.MethodGet, path, nil, nil, headers)
+		result.expect(t, http.StatusOK, "Alterar política de acesso")
+		result.expect(t, http.StatusOK, `value="enforce"`)
+		result.expect(t, http.StatusOK, `value="grace"`)
+		f.requestAdmin(t, http.MethodGet, path, nil).expect(t, http.StatusOK, "Change gate policy")
+	})
 	t.Run("Should refuse and log missing or unverifiable operator access (IT-108)", func(t *testing.T) {
 		t.Parallel()
 		// Safety Invariants 31 and 36. Verification is against the test team's JWKS, never the account's application auth.

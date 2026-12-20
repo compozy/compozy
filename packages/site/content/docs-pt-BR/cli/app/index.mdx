@@ -1,0 +1,53 @@
+---
+title: "compozy app"
+description: "Gerenciar o app do CompozyOS para desktop"
+---
+
+## compozy app
+
+Gerenciar o app do CompozyOS para desktop
+
+```
+compozy app [flags]
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para app
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy app -o json
+```
+
+## Subcomandos
+
+| Comando                                        | Descrição                                                 |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| [compozy app diagnose](/docs/cli/app/diagnose) | Mostrar o diagnóstico do desktop sem dados confidenciais  |
+| [compozy app open](/docs/cli/app/open)         | Abrir o app para desktop ou trazer sua janela para frente |
+| [compozy app retry](/docs/cli/app/retry)       | Repetir a operação atual do app para desktop              |
+| [compozy app status](/docs/cli/app/status)     | Mostrar o status do app para desktop                      |

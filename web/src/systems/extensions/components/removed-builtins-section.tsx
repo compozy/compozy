@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/extensions";
+import { useLocale } from "@compozy/i18n/react";
 import { Puzzle } from "@compozy/ui/icons";
 
 import { Button, ListingRow, ListingRowSkeleton, Section, SkeletonRegion, Time } from "@compozy/ui";
@@ -7,7 +10,8 @@ import { useRemovedBuiltins } from "../hooks/use-extensions";
 import { isExtensionExistsConflict } from "../lib/extension-restore-conflict";
 import type { ExtensionRemovedBuiltin } from "../types";
 
-const SECTION_LABEL = "Removed built-ins";
+const sectionLabelForLocale = (locale = getLocale()) =>
+  m.extensions_removed_built_ins({}, { locale });
 
 type RestoreMutation = ReturnType<typeof useRestoreBuiltinExtension>;
 
@@ -21,9 +25,9 @@ interface RemovedBuiltinsSectionProps {
 }
 
 /** The conflict names the operator's next step; any other refusal shows the daemon's reason. */
-function restoreFailureMessage(error: Error, name: string): string {
+function restoreFailureMessage(error: Error, name: string, locale = getLocale()): string {
   return isExtensionExistsConflict(error)
-    ? `${name} is already installed. Remove the installed copy first.`
+    ? m.extensions_name_is_already_installed_remove_the_installed_copy({ name }, { locale })
     : error.message;
 }
 
@@ -34,6 +38,8 @@ function RemovedBuiltinRow({
   item: ExtensionRemovedBuiltin;
   restore: RestoreMutation;
 }) {
+  const locale = useLocale();
+
   const isThisRow = restore.variables === item.name;
   const pending = restore.isPending && isThisRow;
   const failure = restore.isError && isThisRow ? restore.error : null;
@@ -48,7 +54,7 @@ function RemovedBuiltinRow({
           <ListingRow.Title>{item.name}</ListingRow.Title>
         </ListingRow.Name>
         <ListingRow.Meta>
-          Removed <Time iso={item.removed_at} mode="absolute" />
+          {m.extensions_removed({}, { locale })} <Time iso={item.removed_at} mode="absolute" />
         </ListingRow.Meta>
         {failure ? (
           <p
@@ -56,13 +62,13 @@ function RemovedBuiltinRow({
             data-testid="removed-builtin-error"
             role="alert"
           >
-            {restoreFailureMessage(failure, item.name)}
+            {restoreFailureMessage(failure, item.name, locale)}
           </p>
         ) : null}
       </ListingRow.Main>
       <ListingRow.Trail>
         <Button
-          aria-label={`Restore ${item.name}`}
+          aria-label={m.extensions_restore_name({ name: item.name }, { locale })}
           data-testid="removed-builtin-restore"
           disabled={restore.isPending}
           onClick={() => {
@@ -74,7 +80,7 @@ function RemovedBuiltinRow({
           type="button"
           variant="secondary"
         >
-          {pending ? "Restoring…" : "Restore"}
+          {pending ? m.extensions_restoring({}, { locale }) : m.extensions_restore({}, { locale })}
         </Button>
       </ListingRow.Trail>
     </ListingRow>
@@ -82,8 +88,10 @@ function RemovedBuiltinRow({
 }
 
 function RemovedBuiltinsSkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading removed built-ins">
+    <SkeletonRegion label={m.extensions_loading_removed_built_ins({}, { locale })}>
       <ListingRowSkeleton count={1} />
     </SkeletonRegion>
   );
@@ -98,14 +106,16 @@ function RemovedBuiltinsError({
   onRetry: () => void;
   retrying: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="space-y-2 px-4 py-3" data-testid="removed-builtins-error">
       <p className="text-small-body font-medium text-destructive">
-        Couldn't load removed built-ins
+        {m.extensions_couldnt_load_removed_built_ins({}, { locale })}
       </p>
       <p className="text-eyebrow text-muted-foreground">{message}</p>
       <Button disabled={retrying} onClick={onRetry} size="sm" type="button" variant="secondary">
-        Retry
+        {m.extensions_retry({}, { locale })}
       </Button>
     </div>
   );
@@ -116,6 +126,8 @@ function RemovedBuiltinsError({
  * built-in is removed, so the installed inventory shows nothing it does not need.
  */
 function RemovedBuiltinsSection({ canRestore }: RemovedBuiltinsSectionProps) {
+  const locale = useLocale();
+
   const removed = useRemovedBuiltins(canRestore);
   const restore = useRestoreBuiltinExtension();
 
@@ -123,7 +135,7 @@ function RemovedBuiltinsSection({ canRestore }: RemovedBuiltinsSectionProps) {
 
   if (removed.isError) {
     return (
-      <Section data-testid="removed-builtins-section" label={SECTION_LABEL}>
+      <Section data-testid="removed-builtins-section" label={sectionLabelForLocale(locale)}>
         <div className="divide-y divide-line-soft overflow-hidden rounded-lg bg-sunken">
           <RemovedBuiltinsError
             message={removed.error.message}
@@ -137,7 +149,7 @@ function RemovedBuiltinsSection({ canRestore }: RemovedBuiltinsSectionProps) {
 
   if (removed.isPending) {
     return (
-      <Section data-testid="removed-builtins-section" label={SECTION_LABEL}>
+      <Section data-testid="removed-builtins-section" label={sectionLabelForLocale(locale)}>
         <div className="divide-y divide-line-soft overflow-hidden rounded-lg bg-sunken">
           <RemovedBuiltinsSkeleton />
         </div>
@@ -150,7 +162,11 @@ function RemovedBuiltinsSection({ canRestore }: RemovedBuiltinsSectionProps) {
   if (items.length === 0) return null;
 
   return (
-    <Section count={items.length} data-testid="removed-builtins-section" label={SECTION_LABEL}>
+    <Section
+      count={items.length}
+      data-testid="removed-builtins-section"
+      label={sectionLabelForLocale(locale)}
+    >
       <div className="divide-y divide-line-soft overflow-hidden rounded-lg bg-sunken">
         {items.map(item => (
           <RemovedBuiltinRow item={item} key={item.name} restore={restore} />

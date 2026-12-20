@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_sidebar";
 import { Bot, ChevronRight, CornerDownRight } from "@compozy/ui/icons";
 
 import { Icon, StateGlyph, cn, type StateGlyphState } from "@compozy/ui";
@@ -67,21 +70,25 @@ function escalation(glyph: StateGlyphState | null): StateGlyphState | null {
   return glyph === "attention" || glyph === "failed" ? glyph : null;
 }
 
-const pluralize = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+const pluralize = (count: number, singular: string, plural: string) =>
+  `${count} ${count === 1 ? singular : plural}`;
 
 /** The child-session indicator: group summary, nested "+N" chip, or plain count. */
-function childIndicator({
-  session,
-  childCount,
-  childSignal,
-  childSummary,
-  segment,
-  summary,
-  nested,
-}: Pick<
-  SessionListBranchToggleProps,
-  "session" | "childCount" | "childSignal" | "childSummary" | "segment" | "summary" | "nested"
->): Indicator | null {
+function childIndicator(
+  {
+    session,
+    childCount,
+    childSignal,
+    childSummary,
+    segment,
+    summary,
+    nested,
+  }: Pick<
+    SessionListBranchToggleProps,
+    "session" | "childCount" | "childSignal" | "childSummary" | "segment" | "summary" | "nested"
+  >,
+  locale: Locale
+): Indicator | null {
   if (childCount <= 0) return null;
   if (summary) {
     return {
@@ -105,7 +112,17 @@ function childIndicator({
       icon: null,
       text: `+${childCount}`,
       glyph: null,
-      label: `${pluralize(childCount, "nested session")} under ${getSessionDisplayTitle(session)}`,
+      label: m.session_sidebar_value_under_detail1(
+        {
+          value: pluralize(
+            childCount,
+            m.session_sidebar_nested_session({}, { locale }),
+            m.session_sidebar_nested_session_many({}, { locale })
+          ),
+          detail1: getSessionDisplayTitle(session, undefined, locale),
+        },
+        { locale }
+      ),
       words: true,
     };
   }
@@ -117,7 +134,13 @@ function childIndicator({
       icon: CornerDownRight,
       text: childSummary.text,
       glyph: escalation(childSignal),
-      label: announceActivity ? childSummary.text : pluralize(childCount, "child session"),
+      label: announceActivity
+        ? childSummary.text
+        : pluralize(
+            childCount,
+            m.session_sidebar_child_session({}, { locale }),
+            m.session_sidebar_child_session_many({}, { locale })
+          ),
       detail: announceActivity ? undefined : childSummary.activity,
       counts: { total: childCount, ...childSummary },
       words: true,
@@ -128,22 +151,33 @@ function childIndicator({
     icon: CornerDownRight,
     text: String(childCount),
     glyph: escalation(childSignal),
-    label: pluralize(childCount, "child session"),
+    label: pluralize(
+      childCount,
+      m.session_sidebar_child_session({}, { locale }),
+      m.session_sidebar_child_session_many({}, { locale })
+    ),
   };
 }
 
 function subagentIndicator(
   session: SessionPayload,
-  subagentCounts: SessionSubagentCounts | null
+  subagentCounts: SessionSubagentCounts | null,
+  locale: Locale
 ): Indicator | null {
   if (subagentCounts === null) return null;
-  const chip = subagentChipState(subagentCounts, isSessionRunning(session));
+  const chip = subagentChipState(subagentCounts, isSessionRunning(session), locale);
   return {
     segment: "subagents",
     icon: Bot,
     text: chip?.text ?? String(subagentCounts.total),
     glyph: escalation(chip?.glyph ?? null),
-    label: chip?.ariaLabel ?? pluralize(subagentCounts.total, "subagent"),
+    label:
+      chip?.ariaLabel ??
+      pluralize(
+        subagentCounts.total,
+        m.session_sidebar_subagent_2({}, { locale }),
+        m.session_sidebar_subagent_many({}, { locale })
+      ),
   };
 }
 
@@ -158,10 +192,10 @@ function countLayout({ counts }: Indicator) {
 }
 
 /** Keep both buttons on the same branch state, even when they occupy different lines. */
-function sessionListBranchControls(props: SessionListBranchToggleProps) {
+function sessionListBranchControls(props: SessionListBranchToggleProps, locale: Locale) {
   const { session, segment, branchId, testIdPrefix, onChange } = props;
-  const child = childIndicator(props);
-  const subagent = subagentIndicator(session, props.subagentCounts);
+  const child = childIndicator(props, locale);
+  const subagent = subagentIndicator(session, props.subagentCounts, locale);
   const both = Boolean(child && subagent);
   const toggleTestId = testIdPrefix + "-thread-toggle-" + session.id;
   const press = (clicked: SessionThreadSegment | "chevron") =>
@@ -169,7 +203,9 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
   function control(indicator: Indicator) {
     const open = segment === indicator.segment;
     const label =
-      !both && indicator.segment === "children" ? "Toggle " + indicator.label : indicator.label;
+      !both && indicator.segment === "children"
+        ? m.session_sidebar_toggle({}, { locale }) + indicator.label
+        : indicator.label;
     return (
       <button
         type="button"
@@ -215,7 +251,7 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
             className={cn(INDICATOR, "shrink-0 ps-0")}
             aria-expanded={segment !== null}
             aria-controls={branchId}
-            aria-label="Toggle child sessions and subagents"
+            aria-label={m.session_sidebar_toggle_child_sessions_and_subagents({}, { locale })}
             data-testid={toggleTestId}
             onClick={() => press("chevron")}
           >
@@ -229,7 +265,9 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
 
 /** Compact surfaces keep both controls in one slot. */
 export function SessionListBranchToggle(props: SessionListBranchToggleProps) {
-  const controls = sessionListBranchControls(props);
+  const locale = useLocale();
+
+  const controls = sessionListBranchControls(props, locale);
   if (props.render) return props.render(controls);
   const { activity, trailing } = controls;
   return (

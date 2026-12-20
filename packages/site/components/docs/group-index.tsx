@@ -1,7 +1,9 @@
 /** The docs home's section map: every section in reading order, numbered, with its page count. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/docs_reference";
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { FOCUS, LINE } from "@/components/docs/docs-classes";
@@ -12,8 +14,16 @@ export function GroupIndex({ children }: { children: ReactNode }) {
   return <SectionMapRail>{children}</SectionMapRail>;
 }
 
-export function GroupRow({ name, children }: { name: string; children: ReactNode }) {
-  const tab = getDocsShell().tabs.find(candidate => candidate.label === name);
+export function GroupRow({
+  name,
+  children,
+  locale = "en",
+}: {
+  name: string;
+  children: ReactNode;
+  locale?: Locale;
+}) {
+  const tab = getDocsShell(locale).tabs.find(candidate => candidate.label === name);
   return (
     <li
       className={cn(
@@ -40,7 +50,9 @@ export function GroupRow({ name, children }: { name: string; children: ReactNode
       </Link>
       <div className="text-[15px] leading-[1.65] text-fg/80 [&_p]:my-0">{children}</div>
       <span className="self-start pt-1 font-mono text-[12.5px] text-subtle tabular-nums md:text-right">
-        {tab?.count ?? 0} pages
+        {tab?.count === 1
+          ? m.docs_reference_page({ count: 1 }, { locale })
+          : m.docs_reference_pages({ count: tab?.count ?? 0 }, { locale })}
       </span>
     </li>
   );

@@ -1,0 +1,61 @@
+---
+title: "compozy window open"
+description: "Abrir uma janela como aba ou parte de uma divisão"
+---
+
+## compozy window open
+
+Abrir uma janela como aba ou parte de uma divisão
+
+```
+compozy window open [flags]
+```
+
+### Opções
+
+```
+      --actor-id string       Identificador opcional do autor
+      --app string            Identificador da rota do aplicativo
+      --client string         ID do cliente de apresentação conectado
+      --desktop string        Desktop de destino. Se omitido, usa o foco do cliente
+      --edge string           Lado da âncora em que --tiled abre a janela: left, right, top ou bottom (padrão right)
+      --floating              Obsoleto. Abrir uma aba. Removido na v0.8.0
+  -h, --help                  ajuda para open
+      --id string             ID estável da janela. Gerado se omitido
+      --instance-key string   Chave opcional da instância do aplicativo
+      --origin string         Rótulo de origem do comando (padrão "cli")
+      --pathname string       Caminho absoluto do aplicativo
+      --rect string           Obsoleto. Retângulo flutuante ignorado. Removido na v0.8.0
+      --restore string        Obsoleto. Ativar esta janela existente. Removido na v0.8.0
+      --revision uint         Revisão esperada do workspace
+      --search-json string    Estado da busca da rota como objeto JSON
+      --stack-target string   Abrir uma aba após a aba desta janela
+      --tiled                 Inserir ao lado do foco do cliente quando possível
+      --workspace string      Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy window open -o json
+```

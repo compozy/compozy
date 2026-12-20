@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { ChevronLeft, MoreHorizontal } from "../../icons";
@@ -107,6 +109,7 @@ function TopbarIdentityCount({ count }: { count: React.ReactNode }) {
 
 /** Collapsed middle crumbs behind a `…` menu, after the first visible crumb. */
 function TopbarHiddenCrumbs({ hidden }: { hidden: readonly TopbarCrumb[] }) {
+  const locale = useLocale();
   return (
     <>
       <span aria-hidden="true" className={CRUMB_SEPARATOR_CLASS}>
@@ -114,7 +117,7 @@ function TopbarHiddenCrumbs({ hidden }: { hidden: readonly TopbarCrumb[] }) {
       </span>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label="Show hidden path levels"
+          aria-label={m.ui_controls_show_hidden_path_levels({}, { locale })}
           data-slot="topbar-crumb-more"
           render={
             <button
@@ -146,11 +149,12 @@ function TopbarCrumbTrail({
   leaf: React.ReactNode;
   titleRef?: React.Ref<HTMLHeadingElement>;
 }) {
+  const locale = useLocale();
   const { visible, hidden } = collapseCrumbs(parents);
   return (
     <nav
       data-slot="topbar-crumbs"
-      aria-label="Window path"
+      aria-label={m.ui_controls_window_path({}, { locale })}
       // Parent crumbs yield before the leaf title; the nav clips what cannot fit.
       className="flex min-w-0 items-center gap-0.5 overflow-hidden"
     >
@@ -228,6 +232,7 @@ function TopbarIdentity({
   glyph?: React.ReactNode;
   slot: TopbarSlotValue | null;
 }) {
+  const locale = useLocale();
   const leaf = slot?.crumb ?? title;
   const parents = slot?.crumbs ?? [];
   const onBack = slot?.onBack;
@@ -244,7 +249,7 @@ function TopbarIdentity({
           <button
             type="button"
             data-slot="topbar-back"
-            aria-label="Back one level"
+            aria-label={m.ui_controls_back_one_level({}, { locale })}
             onClick={onBack}
             className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-xs text-subtle transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-ring"
           >
@@ -278,11 +283,12 @@ function TopbarTitle({
   titleRef?: React.Ref<HTMLHeadingElement>;
   className?: string;
 }) {
+  const locale = useLocale();
   const titleId = React.useId();
   return (
     <>
       <span id={`${titleId}-action`} hidden>
-        Show full title:
+        {m.ui_controls_show_full_title({}, { locale })}
       </span>
       <h1
         ref={titleRef}
@@ -301,7 +307,7 @@ function TopbarTitle({
           </PopoverTrigger>
           <PopoverContent
             align="start"
-            aria-label="Full title"
+            aria-label={m.ui_controls_full_title({}, { locale })}
             className="max-h-64 max-w-[calc(100vw-2rem)] overflow-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
           >
             {children}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 import { Bell, Check, CircleAlert } from "@compozy/ui/icons";
 
@@ -25,6 +27,7 @@ function BellSection({
   onAcknowledge?: (row?: OsAttentionRow) => void;
   disabled: boolean;
 }) {
+  const locale = useLocale();
   if (rows.length === 0) return null;
   return (
     <section
@@ -50,7 +53,7 @@ function BellSection({
           <Button
             size="icon-sm"
             variant="quiet"
-            aria-label={`Mark ${row.title} as read`}
+            aria-label={m.shell_mark_as_read({ title: row.title }, { locale })}
             disabled={disabled || !row.notificationId || !onAcknowledge}
             onClick={() => onAcknowledge?.(row)}
           >
@@ -99,6 +102,7 @@ export function AttentionBell({
   className,
   ...props
 }: AttentionBellProps) {
+  const locale = useLocale();
   const disconnected = sessionsDisconnected || loopRequestsDisconnected;
   const shown = sections.needsYou.length + sections.finished.length;
   const empty = shown === 0;
@@ -119,7 +123,7 @@ export function AttentionBell({
             disabled={pending || disconnected || empty || !onAcknowledge}
             onClick={() => onAcknowledge?.()}
           >
-            {pending ? "Clearing…" : "Clear all"}
+            {pending ? m.shell_clearing({}, { locale }) : m.shell_clear_all({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -134,7 +138,7 @@ export function AttentionBell({
       <div className="-mx-1 flex max-h-96 min-h-0 flex-col overflow-y-auto overscroll-contain">
         {scripts}
         <BellSection
-          label="Needs you"
+          label={m.shell_needs_you({}, { locale })}
           rows={sections.needsYou}
           onSelect={onSelect}
           onAcknowledge={onAcknowledge}
@@ -142,7 +146,7 @@ export function AttentionBell({
           testId="os-bell-needs-you"
         />
         <BellSection
-          label="Finished"
+          label={m.shell_finished({}, { locale })}
           rows={sections.finished}
           onSelect={onSelect}
           onAcknowledge={onAcknowledge}
@@ -156,12 +160,12 @@ export function AttentionBell({
             size="compact"
             fill={false}
             className="py-7"
-            title="All quiet"
-            description="No unread notifications."
+            title={m.shell_all_quiet({}, { locale })}
+            description={m.shell_no_unread_notifications({}, { locale })}
           />
         ) : null}
         {loading && quiet ? (
-          <SkeletonRegion label="Loading notifications">
+          <SkeletonRegion label={m.shell_loading_notifications({}, { locale })}>
             <AttentionBellRowSkeleton />
             <AttentionBellRowSkeleton />
           </SkeletonRegion>
@@ -182,6 +186,7 @@ function BellNotices({
   AttentionBellProps,
   "error" | "total" | "sessionsDisconnected" | "loopRequestsDisconnected" | "scriptsUnavailable"
 > & { shown: number }) {
+  const locale = useLocale();
   const disconnected = Boolean(
     sessionsDisconnected || loopRequestsDisconnected || scriptsUnavailable
   );
@@ -194,7 +199,10 @@ function BellNotices({
       ) : null}
       {total !== undefined && total > shown ? (
         <p className="px-2 py-2 text-eyebrow text-subtle">
-          {shown} of {total} shown
+          {m.shell_of_shown(
+            { shown: shown.toLocaleString(locale), total: total.toLocaleString(locale) },
+            { locale }
+          )}
         </p>
       ) : null}
       {disconnected ? (
@@ -204,7 +212,7 @@ function BellNotices({
           data-testid="os-bell-disconnected"
         >
           <Icon as={CircleAlert} size="sm" className="mt-0.5 shrink-0" />
-          <span>Some notifications can't update right now.</span>
+          <span>{m.shell_some_notifications_cant_update_right_now({}, { locale })}</span>
         </div>
       ) : null}
     </>

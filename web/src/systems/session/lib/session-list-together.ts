@@ -1,13 +1,10 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
-
 import { asListContext, withCatalogAncestors } from "./session-catalog-ancestors";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
-import { getSessionDisplayTitle } from "./session-display-title";
-import { sessionBadgeSignal } from "./session-badge";
-import { parseTimestampNanos } from "./session-labels-query-model";
 import type { SessionRowComputerInfo } from "./session-list-computer";
 import { computerReadFilters } from "./session-list-filter";
 import {
@@ -30,6 +27,11 @@ import {
   resolveTogetherWorkspaceMatchState,
   type TogetherWorkspaceMatchState,
 } from "./session-together-frontier";
+import {
+  type TogetherSortKey,
+  togetherSortKey,
+  compareTogetherKeys,
+} from "./session-list-together-sort";
 
 export {
   compareSessionThreadSortKeys,
@@ -79,7 +81,8 @@ interface TogetherFlatPage {
  */
 export function buildTogetherProjectGroups(
   sources: readonly ComputerSessionsSource[],
-  localLens: ProfileScopeParams
+  localLens: ProfileScopeParams,
+  locale: Locale
 ): SessionListGroupSpec[] {
   const groups: Array<{ group: SessionListGroupSpec; sourceIndex: number }> = [];
   for (let index = 0; index < sources.length; index++) {
@@ -96,9 +99,10 @@ export function buildTogetherProjectGroups(
       qualifyKey: true,
     };
     const perComputer = withInstanceProjectGroups(
-      projectSessionGroups(source.facets, input),
+      projectSessionGroups(source.facets, input, locale),
       source.residentWorkspaceIds ?? [],
-      { ...input, ready: source.facets !== undefined }
+      { ...input, ready: source.facets !== undefined },
+      locale
     );
     for (const group of perComputer) {
       groups.push({ group, sourceIndex: index });
@@ -153,18 +157,6 @@ export function buildTogetherProfileGroups(
   return groups.map(item => item.group);
 }
 
-function attentionRank(session: SessionPayload): number {
-  const signal = sessionBadgeSignal(session.badge);
-  if (signal.attention === "needs-you") return 0;
-  if (signal.state === "failed") return 1;
-  if (signal.state === "running") return 2;
-  return 3;
-}
-
-function compareBigIntDesc(left: bigint, right: bigint): number {
-  return left === right ? 0 : right > left ? 1 : -1;
-}
-
 /** A single computer (or `(computer, profile)` source) can advance its pages without reordering them. */
 export function togetherPageTarget(
   entry: TogetherFlatPageEntry | undefined
@@ -190,7 +182,8 @@ export function togetherPageTarget(
  */
 export function mergeTogetherFlatRows(
   entries: readonly TogetherFlatPageEntry[],
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale = getLocale()
 ): TogetherFlatPage {
   // Keep timestamp parsing, badge lookup and title normalization out of the comparator.
   const keyed: Array<{ row: TogetherMergedRow; key: TogetherSortKey }> = [];
@@ -210,24 +203,27 @@ export function mergeTogetherFlatRows(
         computerName: entry.source.name,
         offline,
       };
-      const key = togetherSortKey(row, sort);
+      const key = togetherSortKey(row, sort, locale);
       keyed.push({ row, key });
-      if (trackTail && (!tail || compareTogetherKeys(key, tail) > 0)) tail = key;
+      if (trackTail && (!tail || compareTogetherKeys(key, tail, locale) > 0)) tail = key;
     }
     // An empty page with a cursor advances first without hiding any loaded rows.
-    if (target && (!next || (tailKey && (!tail || compareTogetherKeys(tail, tailKey) < 0)))) {
+    if (
+      target &&
+      (!next || (tailKey && (!tail || compareTogetherKeys(tail, tailKey, locale) < 0)))
+    ) {
       next = target;
       tailKey = tail;
     }
   }
-  keyed.sort((left, right) => compareTogetherKeys(left.key, right.key));
+  keyed.sort((left, right) => compareTogetherKeys(left.key, right.key, locale));
   // Upper bound includes every row tied with the frontier, even duplicate row keys.
   let end = keyed.length;
   if (tailKey) {
     let start = 0;
     while (start < end) {
       const mid = Math.floor((start + end) / 2);
-      if (compareTogetherKeys(keyed[mid]!.key, tailKey) > 0) end = mid;
+      if (compareTogetherKeys(keyed[mid]!.key, tailKey, locale) > 0) end = mid;
       else start = mid + 1;
     }
   }
@@ -244,7 +240,8 @@ export function mergeTogetherFlatRows(
  */
 export function mergeTogetherThreadUnits(
   entries: readonly TogetherFlatPageEntry[],
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale = getLocale()
 ): TogetherFlatPage {
   const units: Array<{ key: SessionThreadSortKey; rows: TogetherMergedRow[] }> = [];
   let next: NextTogetherComputer | null = null;
@@ -305,7 +302,8 @@ export function mergeTogetherThreadUnits(
           computerId,
           profileId: bucket.profileId,
         },
-        sort
+        sort,
+        locale
       );
       units.push({ key, rows: bucket.rows });
       if (trackTail && (!sourceTail || compareSessionThreadSortKeys(key, sourceTail) > 0)) {
@@ -370,44 +368,6 @@ function includeTogetherAncestors(
   // A parent can be ranked on its own computer's page and deferred by the shared frontier.
   for (let i = visible.length; i < keyed.length; i++) context.push(keyed[i]!.row);
   return withCatalogAncestors(visible, context, row => row.session);
-}
-
-/** The fields one row sorts by under the window sort, read once per row. */
-interface TogetherSortKey {
-  rank: number;
-  created: bigint;
-  title: string;
-  updated: bigint;
-  computerId: string;
-  sessionId: string;
-}
-
-// Orders titles as `localeCompare(other, undefined, { sensitivity: "base" })` does.
-const titleCollator = new Intl.Collator(undefined, { sensitivity: "base" });
-
-function togetherSortKey(
-  row: Pick<TogetherMergedRow, "session" | "computerId">,
-  sort: SessionListSort
-): TogetherSortKey {
-  return {
-    rank: sort === "attention" ? attentionRank(row.session) : 0,
-    created: sort === "created" ? parseTimestampNanos(row.session.created_at) : 0n,
-    title: sort === "name" ? getSessionDisplayTitle(row.session) : "",
-    updated: parseTimestampNanos(row.session.updated_at),
-    computerId: row.computerId,
-    sessionId: row.session.id,
-  };
-}
-
-function compareTogetherKeys(left: TogetherSortKey, right: TogetherSortKey): number {
-  return (
-    left.rank - right.rank ||
-    compareBigIntDesc(left.created, right.created) ||
-    (left.title !== right.title && titleCollator.compare(left.title, right.title)) ||
-    compareBigIntDesc(left.updated, right.updated) ||
-    left.computerId.localeCompare(right.computerId) ||
-    left.sessionId.localeCompare(right.sessionId)
-  );
 }
 
 /** Builds a computer-qualified provenance map for Together + None flat rows (`P6`, `U5`). */

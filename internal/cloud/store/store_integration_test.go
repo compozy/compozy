@@ -22,6 +22,59 @@ import (
 func TestCloudStore(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain the deletion recipient and job language after account removal", func(t *testing.T) {
+		t.Parallel()
+		conn, cloud := openCloudStore(t, remotetest.NewDatabase(t))
+		ctx := t.Context()
+		now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+		const id = "acc_locale"
+		const address = "recipient@example.test"
+		if _, err := conn.Exec(ctx, `INSERT INTO accounts (id, email, name, first_sign_in_provider)
+			VALUES ($1, $2, 'Recipient', 'github')`, id, address); err != nil {
+			t.Fatal(err)
+		}
+		legacy, err := cloud.LockAuthAccount(ctx, id)
+		if err != nil || legacy.Locale != "" {
+			t.Fatalf("account without a saved language = %q, %v", legacy.Locale, err)
+		}
+		_, err = conn.Exec(ctx, "UPDATE accounts SET locale = 'fr' WHERE id = $1", id)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" {
+			t.Fatalf("unregistered account language = %v", err)
+		}
+		if _, err := conn.Exec(
+			ctx,
+			"UPDATE accounts SET locale = 'pt-BR', state = 'deleting' WHERE id = $1",
+			id,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := cloud.BeginAccountDeletion(ctx, id, now); err != nil {
+			t.Fatal(err)
+		}
+		_, err = conn.Exec(ctx, "UPDATE account_deletion_jobs SET locale = 'fr' WHERE account_id = $1", id)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" {
+			t.Fatalf("unregistered job language = %v", err)
+		}
+		if _, err := conn.Exec(ctx, "UPDATE accounts SET locale = 'en' WHERE id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		claim, claimed, err := cloud.ClaimAccountDeletion(ctx, id, now, now.Add(time.Minute))
+		if err != nil || !claimed {
+			t.Fatalf("claimed = %v, %v", claimed, err)
+		}
+		if err := cloud.Transaction(ctx, func(q *store.Queries) error {
+			return q.FinishAccountDeletion(ctx, id, now)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cloud.LockAuthAccount(ctx, id); !errors.Is(err, store.ErrAuthNotFound) {
+			t.Fatalf("account after deletion = %v", err)
+		}
+		if claim.Email != address || claim.Locale != "pt-BR" {
+			t.Fatalf("deletion claim lost the original recipient or locale: %+v", claim)
+		}
+	})
+
 	t.Run("Should count only linked enabled computers and active reservations (UT-004)", func(t *testing.T) {
 		t.Parallel()
 		db := remotetest.NewDatabase(t)

@@ -1,3 +1,4 @@
+import type { Locale, LocalePreference } from "@compozy/i18n";
 import { contextBridge, ipcRenderer } from "electron";
 
 import { createBrowserBridge } from "../browser/renderer-bridge";
@@ -63,6 +64,14 @@ contextBridge.exposeInMainWorld("compozyShell", {
     },
     async status(): Promise<GlobalShortcutRegistration[]> {
       return await invoke("global_shortcuts.status", {});
+    },
+  },
+  locale: {
+    async get(): Promise<LocalePreference | null> {
+      return await invoke("locale.get", {});
+    },
+    async set(preference: LocalePreference, locale: Locale): Promise<void> {
+      await invoke("locale.set", { preference, locale });
     },
   },
   theme: {

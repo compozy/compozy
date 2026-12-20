@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -27,9 +30,15 @@ interface WorkspaceSetupDefaultsPaneProps {
   defaults: WorkspaceSetupDefaultsModel;
 }
 
-function agentPlaceholder(state: WorkspaceSetupCollection<unknown>["state"], count: number) {
-  if (state === "error") return "Agents unavailable";
-  return count === 0 ? "No agents available" : "No default agent";
+function agentPlaceholder(
+  state: WorkspaceSetupCollection<unknown>["state"],
+  count: number,
+  locale: Locale = getLocale()
+) {
+  if (state === "error") return m.workspace_agents_unavailable({}, { locale });
+  return count === 0
+    ? m.workspace_no_agents_available({}, { locale })
+    : m.workspace_no_default_agent({}, { locale });
 }
 
 function CollectionStateMessage<T>({
@@ -57,6 +66,8 @@ function CollectionStateMessage<T>({
  * `CreateWorkspaceRequest`. Every field here is optional and editable later.
  */
 export function WorkspaceSetupDefaultsPane({ setup, defaults }: WorkspaceSetupDefaultsPaneProps) {
+  const locale = useLocale();
+
   const [pendingDir, setPendingDir] = useState("");
   const disabled = setup.submissionMode !== null;
   const agents = defaults.agents.state === "ready" ? defaults.agents.entries : [];
@@ -68,24 +79,26 @@ export function WorkspaceSetupDefaultsPane({ setup, defaults }: WorkspaceSetupDe
   };
 
   return (
-    <FormSection title="Defaults for new sessions">
+    <FormSection title={m.workspace_defaults_for_new_sessions({}, { locale })}>
       <div className="flex flex-col gap-4">
         <Field>
-          <FieldLabel htmlFor="workspace-setup-default-agent">Default agent</FieldLabel>
+          <FieldLabel htmlFor="workspace-setup-default-agent">
+            {m.workspace_default_agent({}, { locale })}
+          </FieldLabel>
           {defaults.agents.state === "loading" ? (
             <SkeletonRegion
               data-testid="workspace-setup-default-agent-loading"
-              label="Loading agents"
+              label={m.workspace_loading_agents({}, { locale })}
             >
               <Skeleton className="h-input w-full rounded-md" />
             </SkeletonRegion>
           ) : (
             <AgentCommandSelect
               agents={agents}
-              clearLabel="No default agent"
+              clearLabel={m.workspace_no_default_agent({}, { locale })}
               disabled={disabled || agentsUnavailable}
               onChange={next => setup.setDefaultAgent(next ?? "")}
-              placeholder={agentPlaceholder(defaults.agents.state, agents.length)}
+              placeholder={agentPlaceholder(defaults.agents.state, agents.length, locale)}
               triggerId="workspace-setup-default-agent"
               triggerTestId="workspace-setup-default-agent-select"
               value={setup.draft.defaultAgent || null}
@@ -93,16 +106,18 @@ export function WorkspaceSetupDefaultsPane({ setup, defaults }: WorkspaceSetupDe
           )}
           <CollectionStateMessage
             collection={defaults.agents}
-            error="Could not load agents"
+            error={m.workspace_could_not_load_agents({}, { locale })}
             testId="workspace-setup-default-agent"
           />
         </Field>
 
         <Field>
           <FieldHeader>
-            <FieldLabel htmlFor="workspace-setup-add-dir">Other folders agents can read</FieldLabel>
-            <HelpTip label="About other folders">
-              Sessions in this project can also read these folders.
+            <FieldLabel htmlFor="workspace-setup-add-dir">
+              {m.workspace_other_folders_agents_can_read({}, { locale })}
+            </FieldLabel>
+            <HelpTip label={m.workspace_about_other_folders({}, { locale })}>
+              {m.workspace_sessions_in_this_project_can_also_read_these({}, { locale })}
             </HelpTip>
           </FieldHeader>
           <div className="flex items-center gap-2">
@@ -131,14 +146,14 @@ export function WorkspaceSetupDefaultsPane({ setup, defaults }: WorkspaceSetupDe
               variant="secondary"
             >
               <Plus className="size-3.5" />
-              Add
+              {m.workspace_add({}, { locale })}
             </Button>
           </div>
           {setup.draft.addDirs.length > 0 ? (
             <CommandSelectChipStrip className="mt-2" data-testid="workspace-setup-add-dir-list">
               {setup.draft.addDirs.map(dir => (
                 <CommandSelectChip
-                  aria-label={`Remove ${dir}`}
+                  aria-label={m.workspace_remove_dir({ dir }, { locale })}
                   disabled={disabled}
                   key={dir}
                   onRemove={() => setup.removeDir(dir)}

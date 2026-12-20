@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 
 import { Metric, MetricGrid, SkeletonText, Sparkline, type MetricGridColumns } from "@compozy/ui";
@@ -26,32 +29,52 @@ export interface HomeKpiStripProps {
   finishedToday?: HomeFinishedTodayModel;
 }
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-
-function finishedDetail(finished: HomeFinishedTodayModel): string {
+function finishedDetail(finished: HomeFinishedTodayModel, locale: Locale = getLocale()): string {
   const parts: string[] = [];
   if (!finished.sessionsKnown) {
-    parts.push("Sessions unavailable");
+    parts.push(m.dashboard_sessions_unavailable({}, { locale }));
   } else if (finished.sessions > 0) {
-    parts.push(plural(finished.sessions, "session"));
+    parts.push(
+      finished.sessions === 1
+        ? m.dashboard_one_sessions({}, { locale })
+        : m.dashboard_many_sessions({ count: finished.sessions }, { locale })
+    );
   }
   if (!finished.loopsKnown) {
-    parts.push("Loop steps unavailable");
+    parts.push(m.dashboard_loop_steps_unavailable({}, { locale }));
   } else if (finished.loopSteps > 0) {
-    parts.push(plural(finished.loopSteps, "Loop step"));
+    parts.push(
+      finished.loopSteps === 1
+        ? m.dashboard_one_steps({}, { locale })
+        : m.dashboard_many_steps({ count: finished.loopSteps }, { locale })
+    );
   }
   if (finished.loopsKnown && finished.failed > 0) {
-    parts.push(`${finished.failed} failed`);
+    parts.push(m.dashboard_failed_failed({ failed: finished.failed }, { locale }));
   }
-  return parts.length > 0 ? parts.join(" · ") : "nothing ended yet";
+  return parts.length > 0 ? parts.join(" · ") : m.dashboard_nothing_ended_yet({}, { locale });
 }
 
-function usageCostDetail(overview: HomeOverview): string {
+function usageCostDetail(overview: HomeOverview, locale: Locale = getLocale()): string {
   const cost = overview.usage.estimated_cost;
   if (cost === undefined || cost === null) {
-    return overview.usage.cost_status === "included" ? "cost included in plan" : "cost unavailable";
+    return overview.usage.cost_status === "included"
+      ? m.dashboard_cost_included_in_plan({}, { locale })
+      : m.dashboard_cost_unavailable({}, { locale });
   }
-  return `≈ ${cost.toFixed(2)} ${overview.usage.cost_currency ?? ""} estimated`.trimEnd();
+  return m
+    .dashboard_value_value_1_estimated(
+      {
+        value: cost.toLocaleString(getLocale(), {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+          useGrouping: false,
+        }),
+        value_1: String(overview.usage.cost_currency ?? ""),
+      },
+      { locale }
+    )
+    .trimEnd();
 }
 
 function resolveKpiStripModel(
@@ -109,12 +132,16 @@ function HomeFinishedTodayTile({
   total: number;
   to: "/loop-runs" | "/sessions";
 }) {
+  const locale = useLocale();
+
   return (
     <Link className={KPI_LINK_CLASS} to={to}>
       <Metric
         className={KPI_LINK_METRIC}
-        label={HOME_KPI_LABELS.finishedToday}
-        subtext={finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished)}
+        label={HOME_KPI_LABELS.finishedToday({}, { locale })}
+        subtext={
+          finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished, locale)
+        }
         value={finished.loading ? <SkeletonText className="w-12" /> : total}
       />
     </Link>
@@ -136,6 +163,8 @@ export function HomeKpiStrip({
   showEmptyNeedsYou = false,
   finishedToday,
 }: HomeKpiStripProps) {
+  const locale = useLocale();
+
   const model = resolveKpiStripModel(overview, finishedToday, showEmptyNeedsYou);
 
   return (
@@ -143,7 +172,7 @@ export function HomeKpiStrip({
       <Link className={KPI_LINK_CLASS} to={workingNowLoopsOnly ? "/loop-runs" : "/sessions"}>
         <Metric
           className={KPI_LINK_METRIC}
-          label={HOME_KPI_LABELS.workingNow}
+          label={HOME_KPI_LABELS.workingNow({}, { locale })}
           subtext={workingNowLoading ? <SkeletonText className="w-28" /> : workingNowDetail}
           value={workingNowLoading ? <SkeletonText className="w-12" /> : workingNowTotal}
         />
@@ -152,8 +181,8 @@ export function HomeKpiStrip({
         <div className="min-w-0 rounded-lg" data-slot="home-kpi-needs-you">
           <Metric
             className="h-full"
-            label={HOME_KPI_LABELS.needsYou}
-            subtext="nothing waiting"
+            label={HOME_KPI_LABELS.needsYou({}, { locale })}
+            subtext={m.dashboard_nothing_waiting({}, { locale })}
             value={0}
           />
         </div>
@@ -168,19 +197,22 @@ export function HomeKpiStrip({
       <div className="min-w-0 rounded-lg" data-slot="home-kpi-usage">
         <Metric
           className="h-full [&_[data-slot=metric-value-row]]:flex-wrap [&_[data-slot=metric-subtext]]:whitespace-normal"
-          label={homeUsageLabel(overview.usage.window_days)}
-          subtext={usageCostDetail(overview)}
+          label={homeUsageLabel(overview.usage.window_days, locale)}
+          subtext={usageCostDetail(overview, locale)}
           detail={
             model.hasUsageSparkline ? (
               <Sparkline
-                ariaLabel={`Tokens per day over the last ${overview.usage.window_days} days`}
+                ariaLabel={m.dashboard_tokens_per_day_over_the_last_window_days(
+                  { window_days: overview.usage.window_days },
+                  { locale }
+                )}
                 className="w-16"
                 height={HOME_KPI_SPARKLINE_HEIGHT}
                 values={model.usageValues}
               />
             ) : undefined
           }
-          value={formatHomeTokens(overview.usage.total_tokens)}
+          value={formatHomeTokens(overview.usage.total_tokens, locale)}
         />
       </div>
     </MetricGrid>

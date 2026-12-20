@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Ban, Pencil, Redo2 } from "@compozy/ui/icons";
 
@@ -72,7 +75,8 @@ const EMPTY_WATCH_CONTEXT: NodeWatchContext = {
 function resolveAmendDialogSetup(
   request: LoopQuarantineAmendRequest,
   definition: LoopDefinition | undefined,
-  watchEvents: LoopWatchEventsState | null | undefined
+  watchEvents: LoopWatchEventsState | null | undefined,
+  locale = getLocale()
 ): {
   reason: string;
   isFieldReason: boolean;
@@ -97,14 +101,29 @@ function resolveAmendDialogSetup(
   const leftCount = isBulk ? request.group.leftCount || request.group.nodes.length : 1;
   const title = isBulk
     ? isFieldReason
-      ? `Update the filter for ${leftCount} ${leftCount === 1 ? "step" : "steps"}?`
-      : `Choose what ${leftCount} ${leftCount === 1 ? "step waits" : "steps wait"} for`
+      ? m.loops_update_the_filter_for_leftcount_value(
+          {
+            leftCount,
+            value: leftCount === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }),
+          },
+          { locale }
+        )
+      : m.loops_choose_what_leftcount_value_for(
+          {
+            leftCount,
+            value:
+              leftCount === 1
+                ? m.loops_step_waits({}, { locale })
+                : m.loops_steps_wait({}, { locale }),
+          },
+          { locale }
+        )
     : isFieldReason
-      ? `Update the filter for ${request.node.label}?`
-      : `Choose what ${request.node.label} waits for`;
+      ? m.loops_update_the_filter_for_label({ label: request.node.label }, { locale })
+      : m.loops_choose_what_label_waits_for({ label: request.node.label }, { locale });
   const description = isFieldReason
-    ? "The retired task field is replaced for you. Enter the execution ID this step should match, then save before retrying."
-    : "Pick the event these steps should listen for. Saving updates them so you can retry them.";
+    ? m.loops_the_retired_task_field_is_replaced_for_you({}, { locale })
+    : m.loops_pick_the_event_these_steps_should_listen_for({}, { locale });
 
   return {
     reason,
@@ -113,7 +132,9 @@ function resolveAmendDialogSetup(
     prefill,
     title,
     description,
-    confirmLabel: isBulk ? "Save changes" : "Save change",
+    confirmLabel: isBulk
+      ? m.loops_save_changes({}, { locale })
+      : m.loops_save_change({}, { locale }),
   };
 }
 
@@ -144,7 +165,11 @@ function buildWatchOverride(
   return resolvedFilter === "" ? { kind } : { kind, filter: resolvedFilter };
 }
 
-function buildReasonConfirmModel(action: "requeue" | "cancel", group: QuarantineCauseGroup) {
+function buildReasonConfirmModel(
+  action: "requeue" | "cancel",
+  group: QuarantineCauseGroup,
+  locale = getLocale()
+) {
   const isCancel = action === "cancel";
   const count = group.nodes.length;
   const targetCount =
@@ -152,27 +177,55 @@ function buildReasonConfirmModel(action: "requeue" | "cancel", group: Quarantine
   const partialRetry =
     !isCancel && group.isWatchReason && group.changedCount > 0 && group.leftCount > 0;
   const title = isCancel
-    ? `Cancel ${count} ${count === 1 ? "step" : "steps"}?`
+    ? m.loops_cancel_count_value(
+        {
+          count,
+          value: count === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }),
+        },
+        { locale }
+      )
     : partialRetry
-      ? `Retry the ${targetCount} changed ${targetCount === 1 ? "step" : "steps"}?`
-      : `Retry ${count} ${count === 1 ? "step" : "steps"}?`;
+      ? m.loops_retry_the_targetcount_changed_value(
+          {
+            targetCount,
+            value: targetCount === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }),
+          },
+          { locale }
+        )
+      : m.loops_retry_count_value(
+          {
+            count,
+            value: count === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }),
+          },
+          { locale }
+        );
   const description = isCancel
-    ? "These steps close immediately and won't run again. Work that already finished is kept."
+    ? m.loops_these_steps_close_immediately_and_wont_run_again({}, { locale })
     : partialRetry
-      ? `The ${targetCount} updated ${targetCount === 1 ? "step runs" : "steps run"} again. The ${group.leftCount} still waiting for a change stay here.`
-      : "Each step leaves the decision queue and runs again under the run's normal limits.";
+      ? m.loops_the_targetcount_updated_value_again_the_leftcount_still(
+          {
+            targetCount,
+            value:
+              targetCount === 1
+                ? m.loops_step_runs({}, { locale })
+                : m.loops_steps_run({}, { locale }),
+            leftCount: group.leftCount,
+          },
+          { locale }
+        )
+      : m.loops_each_step_leaves_the_decision_queue_and_runs({}, { locale });
   const confirmLabel = isCancel
-    ? "Cancel all"
+    ? m.loops_cancel_all_2({}, { locale })
     : partialRetry
-      ? `Retry the ${targetCount} changed`
-      : "Retry all";
+      ? m.loops_retry_the_targetcount_changed({ targetCount }, { locale })
+      : m.loops_retry_all_2({}, { locale });
 
   return {
     isCancel,
     title,
     description,
     confirmLabel,
-    eyebrow: isCancel ? "Cancel steps" : "Retry steps",
+    eyebrow: isCancel ? m.loops_cancel_steps({}, { locale }) : m.loops_retry_steps({}, { locale }),
     icon: isCancel ? Ban : Redo2,
     iconTone: (isCancel ? "destructive" : "brand") as "destructive" | "brand",
     tone: (isCancel ? "destructive" : "brand") as "destructive" | "brand",
@@ -233,7 +286,9 @@ function LoopQuarantineAmendDialog({
 }: Omit<LoopQuarantineBulkDialogProps, "request" | "onConfirmBulkReason"> & {
   request: LoopQuarantineAmendRequest;
 }) {
-  const setup = resolveAmendDialogSetup(request, definition, watchEvents);
+  const locale = useLocale();
+
+  const setup = resolveAmendDialogSetup(request, definition, watchEvents, locale);
   const [draft, setDraft] = useState<WatchAmendDraft>(() =>
     createInitialAmendDraft(setup.watchContext, setup.prefill, setup.isFieldReason)
   );
@@ -247,15 +302,18 @@ function LoopQuarantineAmendDialog({
         draft.useCustomFilter
       )
     : draft.customFilter.trim();
-  const validation = validateWatchAmendDraft({
-    reason: setup.reason,
-    kind: draft.eventKind,
-    filter: resolvedFilter,
-    savedKind: setup.watchContext.savedKind,
-    savedFilter: setup.watchContext.savedFilter,
-    literal: draft.filterLiteral,
-    useCustomFilter: draft.useCustomFilter,
-  });
+  const validation = validateWatchAmendDraft(
+    {
+      reason: setup.reason,
+      kind: draft.eventKind,
+      filter: resolvedFilter,
+      savedKind: setup.watchContext.savedKind,
+      savedFilter: setup.watchContext.savedFilter,
+      literal: draft.filterLiteral,
+      useCustomFilter: draft.useCustomFilter,
+    },
+    locale
+  );
 
   return (
     <ConfirmDialog
@@ -297,7 +355,7 @@ function LoopQuarantineAmendDialog({
           ) : null}
         </div>
       }
-      cancelLabel="Cancel"
+      cancelLabel={m.loops_cancel_2({}, { locale })}
       confirmButtonProps={{
         "data-testid": "loop-quarantine-bulk-confirm",
         disabled: isPending || !validation.ok,
@@ -306,7 +364,7 @@ function LoopQuarantineAmendDialog({
       contentProps={{ "data-testid": "loop-quarantine-bulk-dialog", ...DIALOG_WIDTH }}
       description={setup.description}
       error={error}
-      eyebrow="Needs a decision"
+      eyebrow={m.loops_needs_a_decision_2({}, { locale })}
       icon={Pencil}
       iconTone="warning"
       isPending={isPending}
@@ -344,8 +402,10 @@ function LoopQuarantineReasonConfirmDialog({
     note?: string
   ) => void | Promise<void>;
 }) {
+  const locale = useLocale();
+
   const [note, setNote] = useState("");
-  const model = buildReasonConfirmModel(action, group);
+  const model = buildReasonConfirmModel(action, group, locale);
   const confirmButtonProps = model.isCancel
     ? {
         "data-testid": "loop-quarantine-bulk-confirm",
@@ -359,7 +419,8 @@ function LoopQuarantineReasonConfirmDialog({
       body={
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="loop-quarantine-bulk-note">
-            Note <span className="text-muted-foreground">optional</span>
+            {m.loops_note({}, { locale })}{" "}
+            <span className="text-muted-foreground">{m.loops_optional({}, { locale })}</span>
           </Label>
           <Textarea
             data-testid="loop-quarantine-bulk-note"
@@ -370,7 +431,7 @@ function LoopQuarantineReasonConfirmDialog({
           />
         </div>
       }
-      cancelLabel="Keep waiting"
+      cancelLabel={m.loops_keep_waiting({}, { locale })}
       confirmButtonProps={confirmButtonProps}
       confirmLabel={model.confirmLabel}
       contentProps={{ "data-testid": "loop-quarantine-bulk-dialog", ...DIALOG_WIDTH }}

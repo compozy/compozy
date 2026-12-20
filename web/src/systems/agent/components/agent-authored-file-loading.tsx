@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Panel, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
@@ -47,12 +49,18 @@ export function AuthoredFileLoading({
   kind: AuthoredFileKind;
   headerSlot?: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-4">
       {headerSlot}
       <SkeletonRegion
         data-testid={`agent-${kind}-loading`}
-        label={kind === "soul" ? "Loading SOUL.md" : "Loading HEARTBEAT.md"}
+        label={
+          kind === "soul"
+            ? m.agent_editors_loading_soul_md({}, { locale })
+            : m.agent_editors_loading_heartbeat_md({}, { locale })
+        }
       >
         <AuthoredFilePanelContent />
       </SkeletonRegion>

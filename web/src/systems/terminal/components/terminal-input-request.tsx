@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { KeyRound, MessageCircleQuestionMark } from "@compozy/ui/icons";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
@@ -62,6 +64,8 @@ function RequestPin({
   titleId: string;
   children?: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-col gap-2.5 border-line border-t bg-terminal-bg px-3.5 py-3"
@@ -71,7 +75,7 @@ function RequestPin({
       <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <RequestGlyph redacted={request.redacted} />
         <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg" id={titleId}>
-          {terminalInputRequestTitle(request)}
+          {terminalInputRequestTitle(request, locale)}
         </span>
         {showOrigin && terminalTitle ? (
           <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere font-mono font-normal text-eyebrow text-subtle">
@@ -122,6 +126,8 @@ export function TerminalInputRequestCard({
   onReject,
   now,
 }: TerminalInputRequestCardProps) {
+  const locale = useLocale();
+
   const titleId = useId();
   const [liveNow, setLiveNow] = useState(() => now ?? Date.now());
   useEffect(() => {
@@ -129,7 +135,7 @@ export function TerminalInputRequestCard({
     const timer = window.setInterval(() => setLiveNow(Date.now()), EXPIRY_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [now]);
-  const expiry = terminalInputExpiry(request.requested_at, now ?? liveNow);
+  const expiry = terminalInputExpiry(request.requested_at, now ?? liveNow, locale);
   const canWrite = canAnswer && !expiry.expired;
   return (
     <RequestPin
@@ -156,8 +162,8 @@ export function TerminalInputRequestCard({
               aria-describedby={titleId}
               aria-label={
                 request.redacted
-                  ? "Hidden input — never shown, stored, or sent to the agent"
-                  : "Your answer"
+                  ? m.terminal_hidden_input_never_shown_stored_or_sent_to({}, { locale })
+                  : m.terminal_your_answer({}, { locale })
               }
               autoComplete="off"
               className={cn(request.redacted && "font-mono tracking-redacted")}
@@ -173,7 +179,7 @@ export function TerminalInputRequestCard({
               type="button"
               variant="secondary"
             >
-              Decline
+              {m.terminal_decline({}, { locale })}
             </Button>
             {/* Enter in the field submits the form, so the ↵ hint is the real key. */}
             <Button
@@ -182,7 +188,7 @@ export function TerminalInputRequestCard({
               type="submit"
               variant="primary"
             >
-              Send
+              {m.terminal_send({}, { locale })}
             </Button>
           </div>
         </form>
@@ -211,6 +217,8 @@ export interface TerminalInputResolvedRowProps {
  * is the whole record, in the stream, the journal, and the replay alike.
  */
 export function TerminalInputResolvedRow({ request }: TerminalInputResolvedRowProps) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-none items-center gap-2 border-line border-t bg-terminal-bg px-3.5 py-3"
@@ -222,14 +230,20 @@ export function TerminalInputResolvedRow({ request }: TerminalInputResolvedRowPr
       </span>
       <span className="text-muted-foreground text-transcript-meta">
         <b className="font-semibold text-fg">
-          {terminalInputOutcomeCopy(request.outcome, request.resolved_by)}
+          {terminalInputOutcomeCopy(request.outcome, request.resolved_by, locale)}
         </b>
         {request.outcome === "answered" && request.redacted
-          ? ` · ${terminalRedactedInputCopy(request.length)}`
+          ? ` · ${terminalRedactedInputCopy(request.length, locale)}`
           : null}
-        {request.outcome === "rejected" ? " · the agent was told no input is coming" : null}
-        {request.outcome === "superseded" ? " · the request was no longer current" : null}
-        {request.outcome === "expired" ? " · unanswered for 15 minutes" : null}
+        {request.outcome === "rejected"
+          ? m.terminal_the_agent_was_told_no_input_is_coming({}, { locale })
+          : null}
+        {request.outcome === "superseded"
+          ? m.terminal_the_request_was_no_longer_current({}, { locale })
+          : null}
+        {request.outcome === "expired"
+          ? m.terminal_unanswered_for_15_minutes({}, { locale })
+          : null}
         {" · "}
         <Time iso={request.resolved_at} />
       </span>

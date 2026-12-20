@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
@@ -23,15 +25,18 @@ export interface MultipleGroupAddStep {
  * values and labels of other groups stay. Returns `add` when the target value still needs
  * assignment; otherwise returns the final plan.
  */
-export function planMultipleGroupMove(input: {
-  card: SessionPayload;
-  sk: string;
-  sourceCatalog: SessionLabelSourceCatalog;
-  groupId: string;
-  groupName: string;
-  targetColumn: SessionBoardLabelColumnIdentity;
-  sourceColumn?: SessionBoardLabelColumnIdentity;
-}): BoardLabelDropPlan | MultipleGroupAddStep {
+export function planMultipleGroupMove(
+  input: {
+    card: SessionPayload;
+    sk: string;
+    sourceCatalog: SessionLabelSourceCatalog;
+    groupId: string;
+    groupName: string;
+    targetColumn: SessionBoardLabelColumnIdentity;
+    sourceColumn?: SessionBoardLabelColumnIdentity;
+  },
+  locale: Locale
+): BoardLabelDropPlan | MultipleGroupAddStep {
   const { card, sk, sourceCatalog, groupId, groupName, targetColumn, sourceColumn } = input;
   const assigned = (card.session_labels ?? []).filter(label => label.group_id === groupId);
   const sourceId =
@@ -44,7 +49,12 @@ export function planMultipleGroupMove(input: {
   if (invalidSource) {
     return {
       kind: "refuse",
-      reason: `This session no longer has ${sourceColumn?.label ?? "this value"}. Reload and try again.`,
+      reason: m.session_list_this_session_no_longer_has_value_reload_and(
+        {
+          value: sourceColumn?.label ?? m.session_list_this_value({}, { locale }),
+        },
+        { locale }
+      ),
     };
   }
   const removeLabelIds = source ? [source.id] : [];
@@ -56,7 +66,7 @@ export function planMultipleGroupMove(input: {
       groupId,
       groupName,
       catalogRevision: sourceCatalog.revision,
-      preview: `Remove ${source.name}`,
+      preview: m.session_list_remove_name({ name: source.name }, { locale }),
       removeLabelIds,
     };
   }
@@ -73,7 +83,7 @@ export function planMultipleGroupMove(input: {
       labelId: assignedTarget.id,
       labelName: assignedTarget.name,
       catalogRevision: sourceCatalog.revision,
-      preview: `Remove ${source.name}`,
+      preview: m.session_list_remove_name({ name: source.name }, { locale }),
       removeLabelIds,
       skipAdd: true,
     };

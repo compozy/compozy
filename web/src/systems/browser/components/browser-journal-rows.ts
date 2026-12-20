@@ -1,6 +1,8 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import type { BrowserJournalEntry } from "../types";
-import { browserJournalKind } from "./browser-journal-kind";
+import { browserJournalKind, journalFamily } from "./browser-journal-kind";
 
 export interface JournalItem {
   entry: BrowserJournalEntry;
@@ -27,13 +29,13 @@ export interface JournalRow {
   expanded?: boolean;
 }
 
-export function journalDay(iso: string, now: Date) {
+export function journalDay(iso: string, now: Date, locale: Locale = getLocale()) {
   const date = new Date(iso);
-  if (date.toDateString() === now.toDateString()) return "Today";
+  if (date.toDateString() === now.toDateString()) return m.browser_today({}, { locale });
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return date.toLocaleDateString(undefined, {
+  if (date.toDateString() === yesterday.toDateString()) return m.browser_yesterday({}, { locale });
+  return date.toLocaleDateString(locale, {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -41,13 +43,13 @@ export function journalDay(iso: string, now: Date) {
   });
 }
 
-export function journalTitle(entry: BrowserJournalEntry) {
+export function journalTitle(entry: BrowserJournalEntry, locale: Locale = getLocale()) {
   const summary = entry.summary.trim();
-  return summary && summary !== entry.kind ? summary : browserJournalKind(entry.kind).label;
+  return summary && summary !== entry.kind ? summary : browserJournalKind(entry.kind, locale).label;
 }
 
-export function tabLabel(url: string, title?: string) {
-  const page = browserPageTitle(title, url);
+export function tabLabel(url: string, title?: string, locale: Locale = getLocale()) {
+  const page = browserPageTitle(title, url, locale);
   const host = browserLocation(url).host;
   return host && host !== page ? page + " · " + host : page;
 }
@@ -63,7 +65,7 @@ function sameRun(first: JournalItem, next: JournalItem) {
     first.outcome === next.outcome &&
     !a.artifact_id &&
     !b.artifact_id &&
-    browserJournalKind(a.kind).family === browserJournalKind(b.kind).family &&
+    journalFamily(a.kind) === journalFamily(b.kind) &&
     Math.abs(Date.parse(a.created_at) - Date.parse(b.created_at)) < 60000
   );
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/design_showcase";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Accordion,
   AccordionContent,
@@ -56,54 +58,61 @@ import { SectionLink } from "./design-system-showcase-section-link";
 import { sectionById } from "./design-system-showcase-sections";
 
 export function FeedbackSection() {
+  const locale = useLocale();
+
   return (
     <Section
       id="feedback"
       data-testid="section-feedback"
       label={
-        <SectionLink section={sectionById("feedback")}>
-          Feedback (Alert, Empty, Toaster)
+        <SectionLink section={sectionById("feedback", locale)}>
+          {m.design_showcase_feedback_alert_empty_toaster({}, { locale })}
         </SectionLink>
       }
       right={
         <Pill mono tone="warning">
-          state
+          {m.design_showcase_state_badge({}, { locale })}
         </Pill>
       }
     >
       <div className="grid gap-3 pt-4 @2xl/showcase:grid-cols-2">
         <Alert>
           <InfoIcon />
-          <AlertTitle>Scheduled maintenance</AlertTitle>
+          <AlertTitle>{m.design_showcase_scheduled_maintenance({}, { locale })}</AlertTitle>
           <AlertDescription>
-            Runtime will reload at 04:00 UTC to pick up skill index updates.
+            {m.design_showcase_runtime_will_reload_at_04_00_utc_to({}, { locale })}
           </AlertDescription>
         </Alert>
         <Alert variant="destructive">
           <InfoIcon />
-          <AlertTitle>Connection lost</AlertTitle>
+          <AlertTitle>{m.design_showcase_connection_lost({}, { locale })}</AlertTitle>
           <AlertDescription>
-            Reconnecting to CompozyOS. Check the footer indicator for status.
+            {m.design_showcase_reconnecting_to_compozyos_check_the_footer_indicator_for(
+              {},
+              { locale }
+            )}
           </AlertDescription>
         </Alert>
       </div>
       <div className="pt-4">
         <Empty
           icon={Layers3Icon}
-          title="Ready for your first session"
-          description="Pick an agent above or hit ⌘K to spawn a new run. Every session is replayable by default."
+          title={m.design_showcase_ready_for_your_first_session({}, { locale })}
+          description={m.design_showcase_pick_an_agent_above_or_hit_k_to({}, { locale })}
           action={
             <div className="flex flex-wrap justify-center items-center gap-2">
               <Button
                 size="sm"
                 onClick={() =>
-                  toast.message("Toast fired", { description: "Sonner works out of the box." })
+                  toast.message(m.design_showcase_toast_fired({}, { locale }), {
+                    description: m.design_showcase_sonner_works_out_of_the_box({}, { locale }),
+                  })
                 }
               >
-                Fire toast
+                {m.design_showcase_fire_toast({}, { locale })}
               </Button>
               <Button size="sm" variant="outline">
-                Read the docs
+                {m.design_showcase_read_the_docs({}, { locale })}
               </Button>
             </div>
           }
@@ -114,18 +123,20 @@ export function FeedbackSection() {
 }
 
 export function OverlaysSection() {
+  const locale = useLocale();
+
   return (
     <Section
       id="overlays"
       data-testid="section-overlays"
       label={
-        <SectionLink section={sectionById("overlays")}>
-          Dialog · Sheet · Popover · Tooltip
+        <SectionLink section={sectionById("overlays", locale)}>
+          {m.design_showcase_dialog_sheet_popover_tooltip({}, { locale })}
         </SectionLink>
       }
       right={
         <Pill mono tone="neutral">
-          motion
+          {m.design_showcase_motion_lower({}, { locale })}
         </Pill>
       }
     >
@@ -134,36 +145,46 @@ export function OverlaysSection() {
           <DialogTrigger
             render={<Button variant="outline" data-testid="showcase-dialog-trigger" />}
           >
-            Open dialog
+            {m.design_showcase_open_dialog({}, { locale })}
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete session?</DialogTitle>
+              <DialogTitle>{m.design_showcase_delete_session({}, { locale })}</DialogTitle>
               <DialogDescription>
-                Deleting removes the replay events. This cannot be undone.
+                {m.design_showcase_deleting_removes_the_replay_events_this_cannot_be(
+                  {},
+                  { locale }
+                )}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
-              <Button variant="destructive">Delete</Button>
+              <DialogClose render={<Button variant="outline" />}>
+                {m.design_showcase_cancel({}, { locale })}
+              </DialogClose>
+              <Button variant="destructive">{m.design_showcase_delete({}, { locale })}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
 
         <Sheet>
           <SheetTrigger render={<Button variant="outline" data-testid="showcase-sheet-trigger" />}>
-            Open sheet
+            {m.design_showcase_open_sheet({}, { locale })}
           </SheetTrigger>
           <SheetContent>
             <SheetHeader>
-              <SheetTitle>Session settings</SheetTitle>
+              <SheetTitle>{m.design_showcase_session_settings({}, { locale })}</SheetTitle>
               <SheetDescription>
-                Configure per-session defaults without leaving the page.
+                {m.design_showcase_configure_per_session_defaults_without_leaving_the_page(
+                  {},
+                  { locale }
+                )}
               </SheetDescription>
             </SheetHeader>
             <SheetFooter>
-              <SheetClose render={<Button variant="outline" />}>Close</SheetClose>
-              <Button>Save changes</Button>
+              <SheetClose render={<Button variant="outline" />}>
+                {m.design_showcase_close({}, { locale })}
+              </SheetClose>
+              <Button>{m.design_showcase_save_changes({}, { locale })}</Button>
             </SheetFooter>
           </SheetContent>
         </Sheet>
@@ -172,13 +193,15 @@ export function OverlaysSection() {
           <PopoverTrigger
             render={<Button variant="outline" data-testid="showcase-popover-trigger" />}
           >
-            Open popover
+            {m.design_showcase_open_popover({}, { locale })}
           </PopoverTrigger>
           <PopoverContent>
             <PopoverHeader>
-              <PopoverTitle>Quick tip</PopoverTitle>
+              <PopoverTitle>{m.design_showcase_quick_tip({}, { locale })}</PopoverTitle>
               <PopoverDescription>
-                Press <Kbd>⌘</Kbd> + <Kbd>K</Kbd> to open the command palette.
+                {m.design_showcase_press({}, { locale })}
+                <Kbd>⌘</Kbd> + <Kbd>K</Kbd>
+                {m.design_showcase_to_open_the_command_palette({}, { locale })}
               </PopoverDescription>
             </PopoverHeader>
           </PopoverContent>
@@ -188,78 +211,91 @@ export function OverlaysSection() {
           <TooltipTrigger
             render={
               <Button variant="outline" data-testid="showcase-tooltip-trigger">
-                Hover me
+                {m.design_showcase_hover_me({}, { locale })}
               </Button>
             }
           />
-          <TooltipContent>Tooltip body copy</TooltipContent>
+          <TooltipContent>{m.design_showcase_tooltip_body_copy({}, { locale })}</TooltipContent>
         </Tooltip>
 
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<Button variant="outline" data-testid="showcase-menu-trigger" />}
           >
-            Dropdown
+            {m.design_showcase_dropdown({}, { locale })}
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             <DropdownMenuItem>
-              <PlayIcon /> Start run
+              <PlayIcon />
+              {m.design_showcase_start_run({}, { locale })}
             </DropdownMenuItem>
             <DropdownMenuItem>
-              <GitBranchIcon /> Fork session
+              <GitBranchIcon />
+              {m.design_showcase_fork_session({}, { locale })}
             </DropdownMenuItem>
             <DropdownMenuItem>
-              <BellIcon /> Notify on completion
+              <BellIcon />
+              {m.design_showcase_notify_on_completion({}, { locale })}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive">Delete</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive">
+              {m.design_showcase_delete({}, { locale })}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
       <div className="flex flex-col gap-4 pt-6">
         <Tabs defaultValue="overview">
           <TabsList>
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="events">Events</TabsTrigger>
-            <TabsTrigger value="artifacts">Artifacts</TabsTrigger>
+            <TabsTrigger value="overview">{m.design_showcase_overview({}, { locale })}</TabsTrigger>
+            <TabsTrigger value="events">{m.design_showcase_events({}, { locale })}</TabsTrigger>
+            <TabsTrigger value="artifacts">
+              {m.design_showcase_artifacts({}, { locale })}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="overview">
             <p className="text-small-body text-muted-foreground">
-              Tabs host section switches: Base UI driven, motion-free.
+              {m.design_showcase_tabs_host_section_switches_base_ui_driven_motion({}, { locale })}
             </p>
           </TabsContent>
           <TabsContent value="events">
             <p className="text-small-body text-muted-foreground">
-              Replayable event timeline lives under this tab in production.
+              {m.design_showcase_replayable_event_timeline_lives_under_this_tab_in({}, { locale })}
             </p>
           </TabsContent>
           <TabsContent value="artifacts">
             <p className="text-small-body text-muted-foreground">
-              Generated files with their provenance chain.
+              {m.design_showcase_generated_files_with_their_provenance_chain({}, { locale })}
             </p>
           </TabsContent>
         </Tabs>
         <Accordion defaultValue={["item-1"]}>
           <AccordionItem value="item-1">
-            <AccordionTrigger>Can I rewind a session?</AccordionTrigger>
+            <AccordionTrigger>
+              {m.design_showcase_can_i_rewind_a_session({}, { locale })}
+            </AccordionTrigger>
             <AccordionContent>
-              Yes, every session is fully replayable from its event store.
+              {m.design_showcase_yes_every_session_is_fully_replayable_from_its({}, { locale })}
             </AccordionContent>
           </AccordionItem>
           <AccordionItem value="item-2">
-            <AccordionTrigger>Does it work offline?</AccordionTrigger>
-            <AccordionContent>The runtime manages agents and tasks locally.</AccordionContent>
+            <AccordionTrigger>
+              {m.design_showcase_does_it_work_offline({}, { locale })}
+            </AccordionTrigger>
+            <AccordionContent>
+              {m.design_showcase_the_runtime_manages_agents_and_tasks_locally({}, { locale })}
+            </AccordionContent>
           </AccordionItem>
         </Accordion>
         <Collapsible>
           <CollapsibleTrigger
             render={<Button variant="ghost" data-testid="showcase-collapsible-trigger" />}
           >
-            Toggle diagnostics
+            {m.design_showcase_toggle_diagnostics({}, { locale })}
           </CollapsibleTrigger>
           <CollapsibleContent>
             <p className="text-small-body text-muted-foreground">
-              Collapsed content reveals with a CSS animation.
+              {m.design_showcase_collapsed_content_reveals_with_a_css_animation({}, { locale })}
             </p>
           </CollapsibleContent>
         </Collapsible>

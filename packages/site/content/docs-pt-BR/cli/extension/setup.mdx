@@ -1,0 +1,53 @@
+---
+title: "compozy extension setup"
+description: "Completar ou alterar as entradas de uma extensão instalada"
+---
+
+## compozy extension setup
+
+Completar ou alterar as entradas de uma extensão instalada
+
+### Sinopse
+
+Solicite entradas obrigatórias ausentes ou inválidas e as fornecidas apenas pelo ambiente do daemon. Grave os valores e reinicie a instância se estiver ativa. --all revisita todas as entradas. --input e --input-file gravam sem perguntar. A saída estruturada nunca solicita entradas.
+
+```
+compozy extension setup <name> [flags]
+```
+
+### Opções
+
+```
+      --all                 Solicitar todas as entradas declaradas, inclusive as opcionais
+  -h, --help                ajuda para setup
+      --input stringArray   Definir uma entrada do manifesto como id=value (repetível)
+      --input-file string   Ler entradas de um objeto JSON com envelopes {value} ou {vault_ref}
+      --scope string        Selecionar a instalação global ou do workspace: global, workspace
+      --workspace string    Substituir contexto do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy extension setup <name> -o json
+```

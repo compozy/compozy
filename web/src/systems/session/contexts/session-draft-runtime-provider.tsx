@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, type ReactNode } from "react";
 import { z } from "zod";
 
@@ -61,6 +63,8 @@ export function SessionDraftRuntimeProvider({
   canPrompt: boolean;
   children: ReactNode;
 }) {
+  const locale = useLocale();
+
   const { destination } = useProfileReadScope();
   const key = `compozy:prompt-runtime:${JSON.stringify([destination, draftId, agentName])}`;
   const { store } = useStoreBinding(key, () =>
@@ -94,7 +98,10 @@ export function SessionDraftRuntimeProvider({
     try {
       localStorage.setItem(key, JSON.stringify(runtime));
     } catch {
-      notifyUser({ message: "Couldn't save the runtime choice for reload.", tone: "error" });
+      notifyUser({
+        message: m.session_actions_couldnt_save_the_runtime_choice_for_reload({}, { locale }),
+        tone: "error",
+      });
     }
   };
 

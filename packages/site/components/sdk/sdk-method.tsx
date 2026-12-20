@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_reference";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** One method of a resource page: its call, its options and route, and the sample beside them. */
 import { CodeBlock, cn } from "@compozy/ui";
@@ -53,6 +55,7 @@ function CallShape({
   method: SdkMethod;
   lang: SdkLang;
 }) {
+  const locale = useSiteLocale();
   const signature = signatureOf(resource, method, lang);
   const returns = returnsOf(method, lang);
   return (
@@ -63,9 +66,7 @@ function CallShape({
       )}
     >
       {signature === null ? (
-        <span className="text-muted-foreground">
-          No client method: this route upgrades to a WebSocket.
-        </span>
+        <span className="text-muted-foreground">{m.docs_reference_no_client({}, { locale })}</span>
       ) : (
         <>
           {signature}
@@ -85,6 +86,7 @@ export function SdkMethodEntry({
   method: SdkMethod;
   lang: SdkLang;
 }) {
+  const locale = useSiteLocale();
   const sample = method.samples[lang];
   const body = bodyOf(method, lang);
   const options = optionsOf(method, lang);
@@ -105,7 +107,13 @@ export function SdkMethodEntry({
         <CallShape resource={resource} method={method} lang={lang} />
         {options.length > 0 ? (
           <div className="mt-7">
-            <SdkFields title={method.kind === "websocket" ? "Route parameters" : "Options"}>
+            <SdkFields
+              title={
+                method.kind === "websocket"
+                  ? m.docs_reference_route_params({}, { locale })
+                  : m.docs_reference_options({}, { locale })
+              }
+            >
               {options.map(({ field, name }) => (
                 <SdkFieldRow
                   key={`${field.in ?? ""}${field.name}`}
@@ -122,7 +130,7 @@ export function SdkMethodEntry({
         ) : null}
         {body ? (
           <p className="mt-6 mb-0 flex flex-wrap items-baseline gap-2.5 text-[14px] text-subtle">
-            Request body
+            {m.docs_reference_body({}, { locale })}
             <code className="font-mono text-[13.5px] break-all text-fg">{body}</code>
           </p>
         ) : null}

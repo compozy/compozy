@@ -1,3 +1,6 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import * as m from "@compozy/i18n/messages/session_side";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -7,8 +10,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@compozy/ui";
-
-import { SIDE_CHAT_COPY } from "../../lib/session-side";
 
 /** "Close side chat" while it is answering asks first (US-008.AC-2). */
 export function SessionSideCloseDialog({
@@ -22,16 +23,22 @@ export function SessionSideCloseDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Dialog open={open} onOpenChange={next => onOpenChange(next)}>
       <DialogContent className="max-w-sm" data-testid="side-chat-close-dialog">
         <DialogHeader>
-          <DialogTitle>{SIDE_CHAT_COPY.closeConfirmTitle}</DialogTitle>
-          <DialogDescription>{SIDE_CHAT_COPY.closeConfirmBody}</DialogDescription>
+          <DialogTitle>
+            {sideMessages.composer_states_side_close_confirm_title({}, { locale })}
+          </DialogTitle>
+          <DialogDescription>
+            {sideMessages.composer_states_side_close_confirm_body({}, { locale })}
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">
-            Cancel
+            {m.session_side_cancel({}, { locale })}
           </Button>
           <Button
             data-testid="side-chat-close-confirm"
@@ -40,7 +47,7 @@ export function SessionSideCloseDialog({
             type="button"
             variant="destructive"
           >
-            {SIDE_CHAT_COPY.closeConfirm}
+            {sideMessages.composer_states_side_close_confirm({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

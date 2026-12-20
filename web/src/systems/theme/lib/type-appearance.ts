@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/theme";
 /**
  * Appearance text size and letter spacing (`[shell.appearance]` `text_size` /
  * `letter_spacing`): a few named steps rather than free numbers, so every
@@ -22,21 +24,53 @@ export const DEFAULT_TYPE_APPEARANCE: TypeAppearance = { size: "default", spacin
 
 export interface TypeStep<T extends string> {
   value: T;
-  label: string;
+  label: (locale: Locale) => string;
 }
 
 export const TEXT_SIZE_STEPS: readonly (TypeStep<TextSize> & { scale: string })[] = [
-  { value: "small", label: "Small", scale: "0.95" },
-  { value: "default", label: "Default", scale: "1" },
-  { value: "large", label: "Large", scale: "1.075" },
-  { value: "larger", label: "Larger", scale: "1.15" },
+  {
+    value: "small",
+    label: locale => m.theme_small({}, { locale }),
+    scale: "0.95",
+  },
+  {
+    value: "default",
+    label: locale => m.theme_default({}, { locale }),
+    scale: "1",
+  },
+  {
+    value: "large",
+    label: locale => m.theme_large({}, { locale }),
+    scale: "1.075",
+  },
+  {
+    value: "larger",
+    label: locale => m.theme_larger({}, { locale }),
+    scale: "1.15",
+  },
 ];
 
 export const LETTER_SPACING_STEPS: readonly (TypeStep<LetterSpacing> & { tracking: string })[] = [
-  { value: "tight", label: "Tight", tracking: "-0.02em" },
-  { value: "default", label: "Default", tracking: "-0.01em" },
-  { value: "relaxed", label: "Relaxed", tracking: "0em" },
-  { value: "wide", label: "Wide", tracking: "0.01em" },
+  {
+    value: "tight",
+    label: locale => m.theme_tight({}, { locale }),
+    tracking: "-0.02em",
+  },
+  {
+    value: "default",
+    label: locale => m.theme_default({}, { locale }),
+    tracking: "-0.01em",
+  },
+  {
+    value: "relaxed",
+    label: locale => m.theme_relaxed({}, { locale }),
+    tracking: "0em",
+  },
+  {
+    value: "wide",
+    label: locale => m.theme_wide({}, { locale }),
+    tracking: "0.01em",
+  },
 ];
 
 /**

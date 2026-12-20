@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { useLayoutEffect, useRef } from "react";
 import { Check, ChevronRight } from "@compozy/ui/icons";
 
@@ -25,6 +27,8 @@ export interface SessionQuestionnairePanelViewProps {
  * long questionnaire opens on the overview with every row closed.
  */
 export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePanelViewProps) {
+  const locale = useLocale();
+
   const active = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!model.shortcuts) return;
@@ -51,14 +55,15 @@ export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePan
       }
       icon="list-checks"
       onClose={model.closePanel}
-      title="Questions"
+      title={m.composer_questions({}, { locale })}
       titleAccessory={
         <span
           className="text-meta text-subtle tabular-nums"
           data-testid="session-questions-panel-progress"
           role="status"
         >
-          {model.count} of {model.total} answered
+          {model.count} {m.composer_of({}, { locale })} {model.total}{" "}
+          {m.composer_answered({}, { locale })}
         </span>
       }
     >
@@ -92,7 +97,11 @@ export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePan
                     open && "bg-fg text-canvas"
                   )}
                 >
-                  {value && !open ? <Check aria-label="Answered" className="size-3" /> : i + 1}
+                  {value && !open ? (
+                    <Check aria-label={m.composer_answered_2({}, { locale })} className="size-3" />
+                  ) : (
+                    i + 1
+                  )}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span

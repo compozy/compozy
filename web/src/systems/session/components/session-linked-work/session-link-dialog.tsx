@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 /** One screen to link work by hand: paste a link or search, tick what belongs, done. */
 import { Check, Link2, Unlink } from "@compozy/ui/icons";
 
@@ -35,16 +38,26 @@ import {
 const GROUP_CLASS =
   "p-0 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-2";
 
-const CANDIDATE_STATE_LABEL: Record<string, string> = {
-  open: "Open",
-  draft: "Draft",
-  merged: "Merged",
-  closed: "Closed",
-};
+const CANDIDATE_STATE_LABEL = (locale: Locale): Record<string, string> => ({
+  get open() {
+    return m.session_work_open({}, { locale });
+  },
+  get draft() {
+    return m.session_work_draft({}, { locale });
+  },
+  get merged() {
+    return m.session_work_merged({}, { locale });
+  },
+  get closed() {
+    return m.session_work_closed({}, { locale });
+  },
+});
 
-function candidateStateLabel(candidate: SessionWorkCandidate): string {
-  if (!candidate.pr_number) return "No pull request yet";
-  return CANDIDATE_STATE_LABEL[candidate.state ?? ""] ?? "Open";
+function candidateStateLabel(candidate: SessionWorkCandidate, locale: Locale): string {
+  if (!candidate.pr_number) return m.session_work_no_pull_request_yet({}, { locale });
+  return (
+    CANDIDATE_STATE_LABEL(locale)[candidate.state ?? ""] ?? m.session_work_open({}, { locale })
+  );
 }
 
 function Candidate({
@@ -60,6 +73,8 @@ function Candidate({
   outdated: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   const number = candidate.pr_number;
   return (
     <CommandItem
@@ -87,7 +102,7 @@ function Candidate({
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-subtle">
           <Pill className="shrink-0" form="plain" tone="neutral">
-            {candidateStateLabel(candidate)}
+            {candidateStateLabel(candidate, locale)}
           </Pill>
           {candidate.title ? (
             <>
@@ -104,7 +119,11 @@ function Candidate({
       <span className="shrink-0 font-mono text-mono-id tracking-mono-id text-subtle tabular-nums">
         {linked || !number ? null : `#${number}`}
       </span>
-      {linked ? <span className="shrink-0 text-eyebrow text-subtle">Already linked</span> : null}
+      {linked ? (
+        <span className="shrink-0 text-eyebrow text-subtle">
+          {m.session_work_already_linked({}, { locale })}
+        </span>
+      ) : null}
     </CommandItem>
   );
 }
@@ -118,25 +137,33 @@ function NoResult({
   project: string;
   forge: string;
 }) {
+  const locale = useLocale();
+
   return search.kind === "other-project" ? (
     <Empty
       className="py-8"
       data-slot="session-link-other-project"
-      description={`This session is in ${project}. Open a session in that project to link it there.`}
+      description={m.session_work_this_session_is_in_project_open_a_session(
+        { project },
+        { locale }
+      )}
       fill={false}
       icon={Unlink}
       size="compact"
-      title={`#${search.number} belongs to ${repositoryShortName(search.repository)}`}
+      title={m.session_work_number_belongs_to_detail1(
+        { number: search.number, detail1: repositoryShortName(search.repository) },
+        { locale }
+      )}
     />
   ) : (
     <Empty
       className="py-8"
       data-slot="session-link-unknown"
-      description={`Check the number, or copy the full link from ${forge} and paste it here.`}
+      description={m.session_work_check_the_number_or_copy_the_full_link({ forge }, { locale })}
       fill={false}
       icon={Unlink}
       size="compact"
-      title={`Can't find ${search.query}`}
+      title={m.session_work_cant_find_query({ query: search.query }, { locale })}
     />
   );
 }
@@ -148,24 +175,30 @@ function LinkNotices({
   forks,
   error,
 }: Pick<SessionLinkDialogProps, "offline" | "forgeless" | "forge" | "forks" | "error">) {
+  const locale = useLocale();
+
   return (
     <>
       {offline ? (
         <Alert variant="warning">
           <AlertTitle>
-            {forgeless ? "Pull requests aren't available here" : `${forge} isn't connected`}
+            {forgeless
+              ? m.session_work_pull_requests_arent_available_here({}, { locale })
+              : m.session_work_forge_isnt_connected({ forge }, { locale })}
           </AlertTitle>
           <AlertDescription>
             {forgeless
-              ? "This project isn't on a hosted service. You can still link a branch."
-              : `You can still link a branch. Its pull request shows up once ${forge} is back.`}
+              ? m.session_work_this_project_isnt_on_a_hosted_service_you({}, { locale })
+              : m.session_work_you_can_still_link_a_branch_its_pull({ forge }, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
       {forks.length > 0 ? (
         <Alert variant="destructive">
-          <AlertTitle>{linkForkTitle(forks)}</AlertTitle>
-          <AlertDescription>Pull requests from forks can't be linked yet.</AlertDescription>
+          <AlertTitle>{linkForkTitle(forks, locale)}</AlertTitle>
+          <AlertDescription>
+            {m.session_work_pull_requests_from_forks_cant_be_linked_yet({}, { locale })}
+          </AlertDescription>
         </Alert>
       ) : null}
       {error ? (
@@ -198,6 +231,8 @@ function CandidateResults({
   | "onToggle"
   | "onLoadMore"
 > & { search: Extract<SessionLinkSearch, { kind: "results" }> }) {
+  const locale = useLocale();
+
   const chosen = new Set(selected.map(candidateKey));
   const row = (candidate: SessionWorkCandidate) => (
     <Candidate
@@ -212,16 +247,27 @@ function CandidateResults({
   return (
     <>
       {search.pullRequests.length > 0 ? (
-        <CommandGroup className={GROUP_CLASS} heading="Pull requests">
+        <CommandGroup
+          className={GROUP_CLASS}
+          heading={m.session_work_pull_requests({}, { locale })}
+        >
           {search.pullRequests.map(row)}
         </CommandGroup>
       ) : null}
       {search.branches.length > 0 ? (
-        <CommandGroup className={GROUP_CLASS} heading="Branches with no pull request">
+        <CommandGroup
+          className={GROUP_CLASS}
+          heading={m.session_work_branches_with_no_pull_request({}, { locale })}
+        >
           {search.branches.map(row)}
         </CommandGroup>
       ) : null}
-      {loading ? <Spinner aria-label="Searching" className="mx-auto my-6 size-4" /> : null}
+      {loading ? (
+        <Spinner
+          aria-label={m.session_work_searching({}, { locale })}
+          className="mx-auto my-6 size-4"
+        />
+      ) : null}
       {hasMore ? (
         <Button
           className="mx-auto mt-2 flex"
@@ -231,7 +277,7 @@ function CandidateResults({
           type="button"
           variant="quiet"
         >
-          Show more
+          {m.session_work_show_more({}, { locale })}
         </Button>
       ) : null}
     </>
@@ -292,13 +338,15 @@ export function SessionLinkDialog({
   onConfirm,
   onOpenChange,
 }: SessionLinkDialogProps) {
+  const locale = useLocale();
+
   return (
     <Dialog onOpenChange={onOpenChange} open>
       <DialogContent className="sm:max-w-150" data-testid="session-link-dialog" unframed>
         <DialogHeader variant="ruled">
-          <DialogTitle>Link a pull request or branch</DialogTitle>
+          <DialogTitle>{m.session_work_link_a_pull_request_or_branch({}, { locale })}</DialogTitle>
           <DialogDescription>
-            It shows up on this session. The agent keeps running where it is.
+            {m.session_work_it_shows_up_on_this_session_the_agent({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <Command className="min-w-0 rounded-none bg-transparent" shouldFilter={false}>
@@ -313,7 +361,7 @@ export function SessionLinkDialog({
             <CommandInput
               autoFocus
               onValueChange={onQueryChange}
-              placeholder="Paste a link, or search by number, title or branch"
+              placeholder={m.session_work_paste_a_link_or_search_by_number_title({}, { locale })}
               value={query}
             />
           </div>
@@ -337,15 +385,19 @@ export function SessionLinkDialog({
         </Command>
         <DialogFooter className="items-center sm:justify-between" variant="ruled">
           <span className="text-small-body text-muted-foreground">
-            {selected.length > 0 ? `${selected.length} selected` : null}
+            {selected.length > 0
+              ? m.session_work_value_selected({ value: selected.length }, { locale })
+              : null}
           </span>
           <span className="flex items-center gap-2">
             <Button onClick={() => onOpenChange(false)} type="button" variant="secondary">
-              Cancel
+              {m.session_work_cancel({}, { locale })}
             </Button>
             <Button disabled={selected.length === 0 || pending} onClick={onConfirm} type="button">
               <Icon as={Link2} data-icon="inline-start" size="sm" />
-              {selected.length > 1 ? `Link ${selected.length}` : "Link"}
+              {selected.length > 1
+                ? m.session_work_link_length({ length: selected.length }, { locale })
+                : m.session_work_link({}, { locale })}
             </Button>
           </span>
         </DialogFooter>

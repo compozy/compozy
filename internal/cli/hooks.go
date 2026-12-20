@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -81,7 +79,7 @@ shows such a hook once, at its lowest order; JSON, JSONL and TOON keep every sco
 			for _, hook := range hooks {
 				warning := hookspkg.RetiredWindowManagerEventWarning(hookspkg.HookEvent(hook.Event))
 				if warning != "" && !seen[hook.Event] {
-					cmd.PrintErrln("warning: " + warning)
+					cmd.PrintErrln(commandLabel(cmd, "warning: "+warning))
 					seen[hook.Event] = true
 				}
 			}
@@ -140,7 +138,7 @@ func newHooksInfoCommand(deps commandDeps) *cobra.Command {
 				}
 			}
 			if len(matches) == 0 {
-				return fmt.Errorf("cli: no hooks named %q found", name)
+				return cliErrorf("cli: no hooks named %q found", name)
 			}
 
 			return writeCommandOutput(cmd, hookInfoBundle(matches))
@@ -194,7 +192,7 @@ func newHooksRunsCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if strings.TrimSpace(query.Session) == "" {
-				return errors.New("cli: --session is required")
+				return cliErrorf("cli: --session is required")
 			}
 
 			since, err := parseSinceFlag(sinceRaw, deps.now)
@@ -249,7 +247,7 @@ func renderHookInfoHuman(hooks []HookCatalogRecord) (string, error) {
 			renderHumanTable(
 				"Matcher",
 				[]string{cliFieldValue, hooksValueValue},
-				hookMatcherRows(item.Matcher),
+				OutputHuman.hookMatcherRows(item.Matcher),
 			),
 			renderHumanTable(
 				"Metadata",
@@ -262,18 +260,22 @@ func renderHookInfoHuman(hooks []HookCatalogRecord) (string, error) {
 }
 
 func hookInfoRows(item HookCatalogRecord) []keyValue {
+	timeout := int64OrDash(item.TimeoutMS)
+	if item.TimeoutMS > 0 {
+		timeout = humanNumber(item.TimeoutMS)
+	}
 	return []keyValue{
 		{Label: automationNameValue, Value: stringOrDash(item.Name)},
-		{Label: "Order", Value: strconv.Itoa(item.Order)},
+		{Label: "Order", Value: OutputHuman.count(item.Order)},
 		{Label: hooksEventValue, Value: stringOrDash(item.Event)},
-		{Label: authoredContextSourceValue, Value: stringOrDash(item.Source)},
-		{Label: "Skill Source", Value: stringOrDash(item.SkillSource)},
-		{Label: cliOutputModeValue, Value: stringOrDash(item.Mode)},
-		{Label: cliOutputStateValue, Value: hookCatalogStateLabel(item)},
-		{Label: "Required", Value: strconv.FormatBool(item.Required)},
-		{Label: cliPriorityValue, Value: strconv.Itoa(item.Priority)},
-		{Label: "Timeout (ms)", Value: int64OrDash(item.TimeoutMS)},
-		{Label: "Executor Kind", Value: stringOrDash(item.ExecutorKind)},
+		{Label: authoredContextSourceValue, Value: stringOrDash(humanHookValue(item.Source))},
+		{Label: "Skill Source", Value: stringOrDash(humanHookValue(item.SkillSource))},
+		{Label: cliOutputModeValue, Value: stringOrDash(humanHookValue(item.Mode))},
+		{Label: cliOutputStateValue, Value: OutputHuman.hookCatalogStateLabel(item)},
+		{Label: "Required", Value: humanBool(item.Required)},
+		{Label: cliPriorityValue, Value: OutputHuman.count(item.Priority)},
+		{Label: "Timeout (ms)", Value: timeout},
+		{Label: "Executor Kind", Value: stringOrDash(humanHookValue(item.ExecutorKind))},
 	}
 }
 
@@ -326,7 +328,7 @@ func renderHookInfoToonDetails(item HookCatalogRecord) string {
 			[]string{automationNameKey, hooksOrderKey, hooksEventKey},
 			[]string{item.Name, strconv.Itoa(item.Order), item.Event},
 		),
-		renderToonArray("matcher", []string{cliFieldKey, hooksValueKey}, hookMatcherRows(item.Matcher)),
+		renderToonArray("matcher", []string{cliFieldKey, hooksValueKey}, OutputToon.hookMatcherRows(item.Matcher)),
 		renderToonArray(
 			"metadata",
 			[]string{cliKeyKey, hooksValueKey},
@@ -346,8 +348,8 @@ func hookEventsBundle(events []HookEventRecord) outputBundle {
 		func(item HookEventRecord) []string {
 			return []string{
 				stringOrDash(item.Event),
-				stringOrDash(item.Family),
-				strconv.FormatBool(item.SyncEligible),
+				stringOrDash(humanHookValue(item.Family)),
+				humanBool(item.SyncEligible),
 				stringOrDash(item.PayloadSchema),
 				stringOrDash(item.PatchSchema),
 			}
@@ -383,7 +385,7 @@ func hookRunsBundle(runs []HookRunRecord) outputBundle {
 			return []string{
 				stringOrDash(item.HookName),
 				stringOrDash(item.Event),
-				stringOrDash(item.Outcome),
+				stringOrDash(humanHookValue(item.Outcome)),
 				stringOrDash(formatHookDuration(item.DurationMS)),
 				stringOrDash(item.Error),
 			}
@@ -401,7 +403,7 @@ func hookRunsBundle(runs []HookRunRecord) outputBundle {
 	)
 }
 
-func hookMatcherRows(matcher hookspkg.HookMatcher) [][]string {
+func (format OutputFormat) hookMatcherRows(matcher hookspkg.HookMatcher) [][]string {
 	rows := make([][]string, 0, 16)
 	appendRow := func(label string, value string) {
 		if trimmed := strings.TrimSpace(value); trimmed != "" {
@@ -420,7 +422,7 @@ func hookMatcherRows(matcher hookspkg.HookMatcher) [][]string {
 	appendRow("tool_id", matcher.ToolID)
 	appendRow("tool_name", matcher.ToolName)
 	if matcher.ToolReadOnly != nil {
-		rows = append(rows, []string{"tool_read_only", strconv.FormatBool(*matcher.ToolReadOnly)})
+		rows = append(rows, []string{"tool_read_only", format.label(strconv.FormatBool(*matcher.ToolReadOnly))})
 	}
 	appendRow("decision_class", matcher.DecisionClass)
 	appendRow("message_role", matcher.MessageRole)
@@ -449,5 +451,5 @@ func formatHookDuration(durationMS int64) string {
 	if durationMS <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("%dms", durationMS)
+	return humanNumber(durationMS) + "ms"
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import { Columns3, Tag } from "@compozy/ui/icons";
 
 import {
@@ -43,6 +45,8 @@ export function LabelSortSubmenu({
   onSortGroupChange: (group: SessionLabelRef | null) => void;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const groups = namedLabelGroupFacets(facets);
   if (groups.length === 0) return null;
   const activeKey = findFacetByGroupRef(groups, sortGroup)?.key ?? "";
@@ -54,7 +58,7 @@ export function LabelSortSubmenu({
         data-testid={`${testId}-sort-labels`}
       >
         <Icon as={Tag} size="sm" />
-        Labels
+        {m.session_labels_labels_2({}, { locale })}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="min-w-44">
         <DropdownMenuRadioGroup
@@ -72,7 +76,7 @@ export function LabelSortSubmenu({
               data-testid={`${testId}-sort-label-${facet.group!.name_key}`}
             >
               <Icon as={Tag} size="sm" />
-              {formatSharedGroupTitle(facet, groups)}
+              {formatSharedGroupTitle(facet, groups, locale)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -92,6 +96,8 @@ export function LabelGroupRadioItems({
   onGroupByGroupChange: (group: SessionLabelRef | null) => void;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const groups = namedLabelGroupFacets(facets);
   if (groups.length === 0) return null;
   const activeKey = findFacetByGroupRef(groups, groupByGroup)?.key ?? "";
@@ -112,7 +118,7 @@ export function LabelGroupRadioItems({
           data-testid={`${testId}-group-by-label-${facet.group!.name_key}`}
         >
           <Icon as={Tag} size="sm" />
-          {formatSharedGroupTitle(facet, groups)}
+          {formatSharedGroupTitle(facet, groups, locale)}
         </DropdownMenuRadioItem>
       ))}
     </DropdownMenuRadioGroup>
@@ -130,6 +136,8 @@ export function LabelColumnsSection({
   onColumnGroupChange: (group: SessionLabelRef | null) => void;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const groups = namedLabelGroupFacets(facets);
   const activeValue = columnGroup
     ? (findFacetByGroupRef(groups, columnGroup)?.key ?? "__status__")
@@ -137,7 +145,7 @@ export function LabelColumnsSection({
 
   return (
     <DropdownMenuGroup>
-      <DropdownMenuLabel>Columns</DropdownMenuLabel>
+      <DropdownMenuLabel>{m.session_labels_columns({}, { locale })}</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         value={activeValue}
         onValueChange={value => {
@@ -155,7 +163,7 @@ export function LabelColumnsSection({
           data-testid={`${testId}-columns-status`}
         >
           <Icon as={Columns3} size="sm" />
-          Status
+          {m.session_labels_status({}, { locale })}
         </DropdownMenuRadioItem>
         {groups.map(facet => (
           <DropdownMenuRadioItem
@@ -165,7 +173,7 @@ export function LabelColumnsSection({
             data-testid={`${testId}-columns-label-${facet.group!.name_key}`}
           >
             <Icon as={Tag} size="sm" />
-            {formatSharedGroupTitle(facet, groups)}
+            {formatSharedGroupTitle(facet, groups, locale)}
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>

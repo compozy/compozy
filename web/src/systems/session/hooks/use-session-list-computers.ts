@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
@@ -26,6 +29,8 @@ import type { SessionListViewModel } from "./use-session-list-view";
 import { computerFilterParams } from "../lib/session-list-filter";
 
 export function useSessionListComputers(view: SessionListViewModel) {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const [reconnectingScoped, setReconnectingScoped] = useState(false);
   const { dataScope, registeredWorkspaces } = useActiveWorkspace();
@@ -72,7 +77,8 @@ export function useSessionListComputers(view: SessionListViewModel) {
   });
   const multiLabelSources = applyDeniedLabelFacets(
     rawLabelSources,
-    computerSources.deniedLabelFacets
+    computerSources.deniedLabelFacets,
+    locale
   );
   const hasRemote = computerSources.hasRemoteComputers;
   const effectiveComputerScope = hasRemote ? computerScopeState.scope : "all";
@@ -102,7 +108,11 @@ export function useSessionListComputers(view: SessionListViewModel) {
     void patchComputer(computerId, { enabled: true })
       .then(() => queryClient?.invalidateQueries({ queryKey: computerRegistryKeys.all }))
       .catch(err => {
-        toast.error(err instanceof Error ? err.message : "Failed to reconnect computer.");
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : m.session_actions_failed_to_reconnect_computer({}, { locale })
+        );
       })
       .finally(() => setReconnectingScoped(false));
   };
@@ -126,7 +136,8 @@ export function useSessionListComputers(view: SessionListViewModel) {
 
 export function applyDeniedLabelFacets<T extends SessionLabelSourcesModel>(
   labelSources: T,
-  deniedLabelFacets: readonly LabelFacetDeniedEntry[]
+  deniedLabelFacets: readonly LabelFacetDeniedEntry[],
+  locale: Locale = getLocale()
 ): T {
   if (deniedLabelFacets.length === 0) return labelSources;
   const deniedKeys = new Set(deniedLabelFacets.map(entry => entry.sourceKey));
@@ -139,7 +150,7 @@ export function applyDeniedLabelFacets<T extends SessionLabelSourcesModel>(
       ...catalog,
       status: "forbidden" as const,
       canManage: false,
-      error: "Access denied",
+      error: m.session_actions_access_denied({}, { locale }),
     };
   });
   if (!changed) return labelSources;

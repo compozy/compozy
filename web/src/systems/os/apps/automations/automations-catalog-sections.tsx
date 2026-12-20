@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
@@ -16,15 +18,16 @@ type AutomationsPage = ReturnType<typeof useAutomationsPage>;
 
 /** Start views, search, filters and the cards/rows toggle of the automations listing. */
 export function AutomationsCatalogToolbar({ page }: { page: AutomationsPage }) {
+  const locale = useLocale();
   return (
     <ListingToolbar>
       <ListingToolbar.Leading>
         <AutomationStartViews counts={page.counts} onChange={page.setStart} value={page.start} />
         <ListingToolbar.Search
-          aria-label="Search automations"
+          aria-label={m.shell_apps_search_automations({}, { locale })}
           data-testid="automation-search-input"
           onChange={page.setSearchQuery}
-          placeholder="Search automations"
+          placeholder={m.shell_apps_search_automations({}, { locale })}
           value={page.searchQuery}
         />
         <ListingToolbar.Filters>
@@ -56,12 +59,15 @@ export function AutomationsCatalogToolbar({ page }: { page: AutomationsPage }) {
 
 /** Runtime unavailability, a partial kind failure, or a failed refresh over loaded rows. */
 export function AutomationsCatalogBanner({ page }: { page: AutomationsPage }) {
+  const locale = useLocale();
   if (page.unavailableMessage) {
     return (
       <div className="border-b border-line px-9 py-3">
         <Alert data-testid="automations-runtime-alert" variant="warning">
           <AlertCircle aria-hidden="true" className="size-4" />
-          <AlertTitle>Automations aren&apos;t available right now</AlertTitle>
+          <AlertTitle>
+            {m.shell_apps_automations_arent_available_right_now({}, { locale })}
+          </AlertTitle>
           <AlertDescription>
             {page.unavailableMessage}
             <div className="mt-2">
@@ -69,7 +75,7 @@ export function AutomationsCatalogBanner({ page }: { page: AutomationsPage }) {
                 className={buttonVariants({ size: "sm", variant: "secondary" })}
                 to="/settings/automation"
               >
-                Open Settings
+                {m.shell_apps_open_settings({}, { locale })}
               </Link>
             </div>
           </AlertDescription>
@@ -88,6 +94,7 @@ export function AutomationsCatalogBanner({ page }: { page: AutomationsPage }) {
 
 /** First-run starters: a schedule or an event. */
 export function AutomationsFirstRunActions() {
+  const locale = useLocale();
   return (
     <div className="flex flex-wrap justify-center gap-2">
       <Link
@@ -96,7 +103,7 @@ export function AutomationsFirstRunActions() {
         search={{ create: 1, start: "schedule" }}
         to="/automations"
       >
-        On a schedule
+        {m.shell_apps_on_a_schedule({}, { locale })}
       </Link>
       <Link
         className={buttonVariants({ size: "sm", variant: "neutral" })}
@@ -104,7 +111,7 @@ export function AutomationsFirstRunActions() {
         search={{ create: 1, start: "event" }}
         to="/automations"
       >
-        When something happens
+        {m.shell_apps_when_something_happens({}, { locale })}
       </Link>
     </div>
   );

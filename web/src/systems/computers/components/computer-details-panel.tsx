@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { XIcon } from "@compozy/ui/icons";
 
 import { Button, cn, StatusDot, Tabs, TabsList, TabsTrigger } from "@compozy/ui";
@@ -84,6 +86,8 @@ export function ComputerDetailsPanel({
   onCheckVersion,
   onOpenChange,
 }: ComputerDetailsPanelProps) {
+  const locale = useLocale();
+
   const panel = useComputerDetailsPanel({
     computer,
     open,
@@ -105,7 +109,7 @@ export function ComputerDetailsPanel({
 
   return (
     <aside
-      aria-label={`${computer.name} details`}
+      aria-label={m.computers_name_details({ name: computer.name }, { locale })}
       className={cn(
         "absolute right-0 bottom-0 z-40 isolate flex w-[460px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden border-l border-line bg-canvas text-fg shadow-overlay",
         placement === "pane"
@@ -136,11 +140,14 @@ export function ComputerDetailsPanel({
             {computer.version ? `CompozyOS ${computer.version}` : "CompozyOS"}
             {computer.routeInUse
               ? ` · ${computer.routeInUse.label}`
-              : ` · Last connected ${computer.lastConnectedLabel}`}
+              : m.computers_last_connected_last_connected_label_9(
+                  { last_connected_label: computer.lastConnectedLabel },
+                  { locale }
+                )}
           </p>
         </div>
         <Button
-          aria-label="Close computer details"
+          aria-label={m.computers_close_computer_details({}, { locale })}
           className="-mt-0.5 -me-1.5 shrink-0 text-subtle hover:text-fg"
           onClick={() => onOpenChange?.(false)}
           size="icon-sm"
@@ -159,24 +166,24 @@ export function ComputerDetailsPanel({
         value={panel.activeTab}
       >
         <TabsList className="max-w-full shrink-0 overflow-x-auto px-5">
-          <TabsTrigger value="status">Status</TabsTrigger>
+          <TabsTrigger value="status">{m.computers_status({}, { locale })}</TabsTrigger>
           <TabsTrigger count={panel.routes.length} value="routes">
             <span className="inline-flex items-center gap-1.5">
-              <span>Routes</span>
+              <span>{m.computers_routes({}, { locale })}</span>
               {hasRouteMismatch ? <StatusDot size="sm" tone="warning" /> : null}
             </span>
           </TabsTrigger>
-          <TabsTrigger value="permissions">Permissions</TabsTrigger>
+          <TabsTrigger value="permissions">{m.computers_permissions({}, { locale })}</TabsTrigger>
           <TabsTrigger value="providers">
             <span className="inline-flex items-center gap-1.5">
-              <span>Providers</span>
+              <span>{m.computers_providers({}, { locale })}</span>
               {hasSignedOutProvider ? <StatusDot size="sm" tone="warning" /> : null}
             </span>
           </TabsTrigger>
           {panel.showUpdateTab ? (
             <TabsTrigger value="update">
               <span className="inline-flex items-center gap-1.5">
-                <span>Update</span>
+                <span>{m.computers_update({}, { locale })}</span>
                 <StatusDot size="sm" tone="warning" />
               </span>
             </TabsTrigger>

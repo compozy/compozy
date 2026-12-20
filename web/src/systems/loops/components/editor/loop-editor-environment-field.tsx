@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { Field, FieldError, FieldLabel, Input, PillGroup, cn } from "@compozy/ui";
@@ -57,10 +59,12 @@ export function LoopEditorEnvironmentField({
   className,
   ...props
 }: LoopEditorEnvironmentFieldProps) {
+  const locale = useLocale();
+
   const cwdIssue = lintIssues.find(issue => issue.code === ENVIRONMENT_CWD_REMOVED_CODE);
   const invalidCwd = Boolean(cwdIssue) || hasRetiredCwd(raw);
   const mode = field.mode ?? INHERIT_ENVIRONMENT;
-  const items = loopEnvironmentItems(gitBacked, disabled, mode).map(item =>
+  const items = loopEnvironmentItems(gitBacked, disabled, mode, locale).map(item =>
     item.value === INHERIT_ENVIRONMENT ? { ...item, label: field.inheritLabel } : item
   );
   const selectedRef = String(getAtPath(raw, [...field.basePath, "worktree_ref"]) ?? "");
@@ -69,7 +73,9 @@ export function LoopEditorEnvironmentField({
   const directory = String(getAtPath(raw, [...field.basePath, "directory"]) ?? "");
   const readOnlyMode = field.mode === "directory" || field.mode === "per_run";
   const hint =
-    invalidCwd || readOnlyMode ? undefined : environmentHint(field.mode, loopDefaultEnvironment);
+    invalidCwd || readOnlyMode
+      ? undefined
+      : environmentHint(field.mode, loopDefaultEnvironment, locale);
 
   function handleChange(next: string) {
     if (next === UNSET_MODE_VALUE) return;
@@ -104,7 +110,7 @@ export function LoopEditorEnvironmentField({
       {field.mode === "worktree" && !invalidCwd ? (
         <div className="mt-2">
           <WorktreeRefSelect
-            ariaLabel="Node worktree"
+            ariaLabel={m.loops_node_worktree({}, { locale })}
             disabled={disabled}
             displayValue={referenced?.name}
             onChange={worktreeRef => onChange([...field.basePath, "worktree_ref"], worktreeRef)}
@@ -116,7 +122,9 @@ export function LoopEditorEnvironmentField({
       ) : null}
       {field.mode === "directory" && !invalidCwd ? (
         <div className="mt-3">
-          <FieldLabel htmlFor="loop-field-environment-directory">Directory</FieldLabel>
+          <FieldLabel htmlFor="loop-field-environment-directory">
+            {m.loops_directory({}, { locale })}
+          </FieldLabel>
           <Input
             disabled={disabled}
             id="loop-field-environment-directory"
@@ -129,7 +137,7 @@ export function LoopEditorEnvironmentField({
       ) : null}
       {hint ? <p className="mt-1.5 text-form-hint leading-relaxed text-subtle">{hint}</p> : null}
       {invalidCwd ? (
-        <FieldError>{cwdIssue?.message ?? ENVIRONMENT_CWD_REMOVED_MESSAGE}</FieldError>
+        <FieldError>{cwdIssue?.message ?? ENVIRONMENT_CWD_REMOVED_MESSAGE(locale)}</FieldError>
       ) : null}
     </Field>
   );

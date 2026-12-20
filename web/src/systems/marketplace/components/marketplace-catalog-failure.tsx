@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { Button, Empty } from "@compozy/ui";
@@ -23,6 +25,8 @@ function MarketplaceCatalogFailure({
   testId,
   unreachable,
 }: MarketplaceCatalogFailureProps) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
@@ -33,19 +37,23 @@ function MarketplaceCatalogFailure({
           type="button"
           variant="secondary"
         >
-          Retry
+          {m.marketplace_retry({}, { locale })}
         </Button>
       }
       cause={error.message}
       data-testid={testId}
       description={
         unreachable
-          ? "No sources responded. Retry, or come back in a moment."
-          : "Something went wrong while loading the catalog. Retry, or come back in a moment."
+          ? m.marketplace_no_sources_responded_retry_or_come_back_in({}, { locale })
+          : m.marketplace_something_went_wrong_while_loading_the_catalog_retry({}, { locale })
       }
       framed
       icon={AlertCircle}
-      title={unreachable ? "The marketplace is unreachable" : "Couldn't load the marketplace"}
+      title={
+        unreachable
+          ? m.marketplace_the_marketplace_is_unreachable({}, { locale })
+          : m.marketplace_couldnt_load_the_marketplace({}, { locale })
+      }
       titleAs="h2"
     />
   );

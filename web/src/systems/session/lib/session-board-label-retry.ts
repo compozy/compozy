@@ -1,6 +1,5 @@
+import { type Locale } from "@compozy/i18n";
 import { type ComputerId } from "@/lib/computer-scope";
-
-import { fetchSessionLabelCatalog, fetchSessionRootLabels } from "../adapters/session-labels-api";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import {
@@ -8,10 +7,7 @@ import {
   labeledCatalogPageHeadHash,
   type LabeledCatalogGateStore,
 } from "./session-labeled-catalog-gate";
-import type {
-  SessionLabelCatalogResponse,
-  SessionRootLabelsResponse,
-} from "./session-labels-types";
+export { reconcileRemoteCreateRetry } from "./session-board-remote-create-retry";
 
 export function isBoardForbiddenError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -108,13 +104,16 @@ export interface BoardReconcileQueryInput {
  * - Recovery occurs via explicit `applyBoardLabelRetryResult` (handling byte-identical page-1
  *   responses without relying on reference changes) or when an errored page-1 settles cleanly.
  */
-export function reconcileBoardLabelPagingFailures(options: {
-  slots: readonly BoardReconcileSlotInput[];
-  queries: readonly (BoardReconcileQueryInput | undefined)[];
-  previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
-  previousCursors: Readonly<Record<string, string[]>>;
-  gatedKeys?: ReadonlySet<string>;
-}): {
+export function reconcileBoardLabelPagingFailures(
+  options: {
+    slots: readonly BoardReconcileSlotInput[];
+    queries: readonly (BoardReconcileQueryInput | undefined)[];
+    previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
+    previousCursors: Readonly<Record<string, string[]>>;
+    gatedKeys?: ReadonlySet<string>;
+  },
+  locale: Locale
+): {
   failed: Record<string, BoardSpecFailureState>;
   cursors: Record<string, string[]>;
   changed: boolean;
@@ -135,7 +134,7 @@ export function reconcileBoardLabelPagingFailures(options: {
     const invalid =
       !query.isError &&
       query.data !== undefined &&
-      !isValidSessionCatalogPageLabelContract(slot.filters, query.data);
+      !isValidSessionCatalogPageLabelContract(slot.filters, query.data, undefined, locale);
     if (!query.isError && !invalid) continue;
     const kind: "error" | "denied" =
       query.isError && isBoardForbiddenError(query.error) ? "denied" : "error";
@@ -296,15 +295,22 @@ export function mergeBoardGateStoreFailures(options: {
  * Retries a failed label-constrained board head query, keeping `LabeledCatalogGateStore` and local
  * `BoardLabelPagingState` in lockstep (no-op when denied).
  */
-export function retryGatedBoardLabelHead(options: {
-  gateStore: LabeledCatalogGateStore | null;
-  computerId: ComputerId;
-  key: string;
-  filters: SessionListFilters;
-  capturedResetKey: string;
-  refetch: () => Promise<{ isError: boolean; error?: unknown; data?: SessionCatalogPageResponse }>;
-  setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
-}): void {
+export function retryGatedBoardLabelHead(
+  options: {
+    gateStore: LabeledCatalogGateStore | null;
+    computerId: ComputerId;
+    key: string;
+    filters: SessionListFilters;
+    capturedResetKey: string;
+    refetch: () => Promise<{
+      isError: boolean;
+      error?: unknown;
+      data?: SessionCatalogPageResponse;
+    }>;
+    setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
+  },
+  locale: Locale
+): void {
   const { gateStore, computerId, key, filters, capturedResetKey, refetch, setPagingState } =
     options;
   const headHash = labeledCatalogPageHeadHash(filters, computerId);
@@ -317,13 +323,16 @@ export function retryGatedBoardLabelHead(options: {
       gateStore.applyRetryOutcome(headHash, result, filters);
     }
     setPagingState(prev =>
-      applyBoardLabelRetryResult({
-        prev,
-        capturedResetKey,
-        key,
-        filters,
-        result,
-      })
+      applyBoardLabelRetryResult(
+        {
+          prev,
+          capturedResetKey,
+          key,
+          filters,
+          result,
+        },
+        locale
+      )
     );
   });
 }
@@ -332,13 +341,16 @@ export function retryGatedBoardLabelHead(options: {
  * Applies the settled outcome of an explicit page-1 `refetch()` keyed to `capturedResetKey`.
  * Clears failure even when the recovered page-1 payload is byte-identical to cached data.
  */
-export function applyBoardLabelRetryResult(options: {
-  prev: BoardLabelPagingState;
-  capturedResetKey: string;
-  key: string;
-  filters: SessionListFilters;
-  result: { isError: boolean; error?: unknown; data?: SessionCatalogPageResponse };
-}): BoardLabelPagingState {
+export function applyBoardLabelRetryResult(
+  options: {
+    prev: BoardLabelPagingState;
+    capturedResetKey: string;
+    key: string;
+    filters: SessionListFilters;
+    result: { isError: boolean; error?: unknown; data?: SessionCatalogPageResponse };
+  },
+  locale: Locale
+): BoardLabelPagingState {
   const { prev, capturedResetKey, key, filters, result } = options;
   if (prev.resetKey !== capturedResetKey) return prev;
   const nextCursors = { ...prev.cursors };
@@ -346,7 +358,7 @@ export function applyBoardLabelRetryResult(options: {
   const valid =
     !result.isError &&
     result.data !== undefined &&
-    isValidSessionCatalogPageLabelContract(filters, result.data);
+    isValidSessionCatalogPageLabelContract(filters, result.data, undefined, locale);
   if (valid) {
     if (!(key in prev.failed)) return prev;
     const nextFailed = { ...prev.failed };
@@ -359,114 +371,5 @@ export function applyBoardLabelRetryResult(options: {
     resetKey: prev.resetKey,
     cursors: nextCursors,
     failed: { ...prev.failed, [key]: { kind, page1WasFailed: true } },
-  };
-}
-
-/**
- * Refreshes current root & catalog snapshots before retrying a partially failed `Create and move`
- * assignment. Requires both reads to succeed with matching revisions and verifies that the exact
- * created label ID is still active in its original compatible Single group for the same root.
- * Never falls back to stale revisions or matches a recreated label by name.
- */
-export async function reconcileRemoteCreateRetry(input: {
-  workspaceId: string;
-  sessionId: string;
-  computerId: ComputerId;
-  computerName: string;
-  profileId: string;
-  groupId: string;
-  proposedName: string;
-  createdLabelId: string;
-}): Promise<
-  | {
-      ok: true;
-      labelId: string;
-      expectedRootRevision: string;
-      expectedCatalogRevision: string;
-    }
-  | { ok: false; error: string }
-> {
-  const rootScope = {
-    workspaceId: input.workspaceId,
-    sessionId: input.sessionId,
-    profile: input.profileId,
-  };
-  let freshRoot: SessionRootLabelsResponse;
-  let freshCatalog: SessionLabelCatalogResponse;
-  try {
-    [freshRoot, freshCatalog] = await Promise.all([
-      fetchSessionRootLabels(rootScope, undefined, input.computerId),
-      fetchSessionLabelCatalog(
-        { profile: input.profileId, archived: false },
-        undefined,
-        input.computerId
-      ),
-    ]);
-  } catch (err) {
-    const detail = err instanceof Error && err.message.trim() ? ` (${err.message.trim()})` : "";
-    return {
-      ok: false,
-      error: `Couldn't refresh ${input.computerName} labels before retrying${detail}. Refresh and try again.`,
-    };
-  }
-
-  const freshRootId = typeof freshRoot?.root_id === "string" ? freshRoot.root_id.trim() : "";
-  const freshRootRev = typeof freshRoot?.revision === "string" ? freshRoot.revision.trim() : "";
-  const rootCatRev =
-    typeof freshRoot?.catalog_revision === "string" ? freshRoot.catalog_revision.trim() : "";
-  const freshCatRev =
-    typeof freshCatalog?.revision === "string" ? freshCatalog.revision.trim() : "";
-
-  if (!freshRootRev || !freshCatRev || !rootCatRev) {
-    return {
-      ok: false,
-      error: `Couldn't verify current revisions on ${input.computerName}. Refresh and try again.`,
-    };
-  }
-  if (freshRootId !== input.sessionId) {
-    return {
-      ok: false,
-      error: `This session is no longer the same label root on ${input.computerName}. Refresh and try again.`,
-    };
-  }
-  if (rootCatRev !== freshCatRev) {
-    return {
-      ok: false,
-      error: `Labels changed on ${input.computerName} while refreshing. Refresh and try again.`,
-    };
-  }
-  const freshGroups = Array.isArray(freshCatalog?.groups) ? freshCatalog.groups : null;
-  const freshLabels = Array.isArray(freshCatalog?.labels) ? freshCatalog.labels : null;
-  if (!freshGroups || !freshLabels) {
-    return {
-      ok: false,
-      error: `Couldn't verify the ${input.computerName} label catalog. Refresh and try again.`,
-    };
-  }
-  const originalGroup = freshGroups.find(group => group.id === input.groupId);
-  if (!originalGroup || originalGroup.mode !== "single") {
-    return {
-      ok: false,
-      error: `The original single-select group is no longer available on ${input.computerName}. Refresh and try again.`,
-    };
-  }
-  const exactLabel = freshLabels.find(item => item.id === input.createdLabelId);
-  if (!exactLabel || exactLabel.archived) {
-    return {
-      ok: false,
-      error: `${input.proposedName} is no longer active on ${input.computerName}. Refresh and try again.`,
-    };
-  }
-  if (exactLabel.group_id !== input.groupId) {
-    return {
-      ok: false,
-      error: `${input.proposedName} moved out of ${originalGroup.name} on ${input.computerName}. Refresh and try again.`,
-    };
-  }
-  return {
-    ok: true,
-    labelId: exactLabel.id,
-    expectedRootRevision: freshRootRev,
-    expectedCatalogRevision: freshCatRev,
   };
 }

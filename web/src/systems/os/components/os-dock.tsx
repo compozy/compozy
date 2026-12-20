@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { memo, useCallback, useState } from "react";
 
 import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -104,10 +106,12 @@ const DockItem = memo(function DockItem({
   disabled?: boolean;
   renderItemMenu?: OsDockProps["renderItemMenu"];
 }) {
+  const locale = useLocale();
+
   const item = { id, name, icon, running, active, badge, pendingLogins };
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !!onSelect && !disabled);
-  const accessibleName = dockItemAccessibleName(item);
+  const accessibleName = dockItemAccessibleName(item, locale);
   const classes = cn(ITEM_BASE, onSelect && ITEM_INTERACTIVE, item.active && ITEM_ACTIVE);
   const tip = (
     <TooltipContent side="right" sideOffset={RAIL_TIP_SIDE_OFFSET}>
@@ -216,10 +220,11 @@ export function OsDock({
   disabled,
   renderItemMenu,
   foot,
-  "aria-label": ariaLabel = "Dock",
+  "aria-label": ariaLabel,
   className,
   ...props
 }: OsDockProps) {
+  const locale = useLocale();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const tabStopId = dockTabStopId(items, focusedId);
 
@@ -231,7 +236,7 @@ export function OsDock({
     >
       <nav
         data-slot="os-dock"
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? m.shell_dock({}, { locale })}
         className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overscroll-y-contain py-3.5"
         onKeyDown={onSelect ? event => moveDockRovingFocus(event, "vertical") : undefined}
       >

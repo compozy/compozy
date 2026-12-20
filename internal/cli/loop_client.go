@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -156,7 +155,7 @@ func loopClientFromDeps(deps commandDeps) (loopCommandClient, error) {
 	}
 	loopClient, ok := client.(loopCommandClient)
 	if !ok {
-		return nil, errors.New("cli: daemon client does not support loop commands")
+		return nil, cliErrorf("cli: daemon client does not support loop commands")
 	}
 	return loopClient, nil
 }

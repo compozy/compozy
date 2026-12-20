@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, Pencil, Redo2, ShieldAlert } from "@compozy/ui/icons";
 
 import {
@@ -33,20 +36,34 @@ interface LoopQuarantineGroupViewProps {
   onInspectNode?: (nodeId: string) => void;
 }
 
-function resolveNodeRowPresentation(node: LoopNodeLifecycle, isWatchReason: boolean) {
+function resolveNodeRowPresentation(
+  node: LoopNodeLifecycle,
+  isWatchReason: boolean,
+  locale = getLocale()
+) {
   const needsAmend = quarantineEntryNeedsWatchAmend(node.quarantineEntry);
   const amendedEvent = node.quarantineEntry?.watchAmendment?.events[0];
-  const statusText = needsAmend ? "Needs change" : isWatchReason ? "Changed" : "Needs a decision";
+  const statusText = needsAmend
+    ? m.loops_needs_change({}, { locale })
+    : isWatchReason
+      ? m.loops_changed({}, { locale })
+      : m.loops_needs_a_decision_2({}, { locale });
   const statusTone: "warning" | "info" = needsAmend
     ? "warning"
     : isWatchReason
       ? "info"
       : "warning";
   const description = amendedEvent
-    ? `Updated to ${amendedEvent.kind}${amendedEvent.filter ? ` · ${amendedEvent.filter}` : ""}`
+    ? m.loops_updated_to_kind_value(
+        { kind: amendedEvent.kind, value: amendedEvent.filter ? ` · ${amendedEvent.filter}` : "" },
+        { locale }
+      )
     : node.quarantinedAt
-      ? `Waiting since ${formatRelativeTime(node.quarantinedAt)}`
-      : `Round ${node.generation}`;
+      ? m.loops_waiting_since_value(
+          { value: formatRelativeTime(node.quarantinedAt, undefined, locale) },
+          { locale }
+        )
+      : m.loops_round_generation_2({ generation: node.generation }, { locale });
   return { needsAmend, statusText, statusTone, description };
 }
 
@@ -65,6 +82,8 @@ function QuarantineGroupNodeActions({
   onAmendWatch?: (node: LoopNodeLifecycle) => void;
   onVerb: (verb: LoopNodeVerb, node: LoopNodeLifecycle) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="flex items-center gap-1.5">
       {isWatchReason && onAmendWatch ? (
@@ -77,7 +96,7 @@ function QuarantineGroupNodeActions({
           variant={needsAmend ? "primary" : "secondary"}
         >
           <Pencil aria-hidden="true" className="size-3" />
-          {needsAmend ? "Change…" : "Edit…"}
+          {needsAmend ? m.loops_change({}, { locale }) : m.loops_edit_2({}, { locale })}
         </Button>
       ) : null}
       {!needsAmend ? (
@@ -90,11 +109,11 @@ function QuarantineGroupNodeActions({
           variant="secondary"
         >
           <Redo2 aria-hidden="true" className="size-3" />
-          Retry…
+          {m.loops_retry({}, { locale })}
         </Button>
       ) : null}
       <Button
-        aria-label={`Cancel ${node.label}`}
+        aria-label={m.loops_cancel_label({ label: node.label }, { locale })}
         data-testid={`loop-quarantine-step-cancel-${node.nodeId}`}
         disabled={isPending}
         onClick={() => onVerb("cancel", node)}
@@ -125,7 +144,9 @@ function QuarantineGroupNodeRow({
   onInspectNode?: (nodeId: string) => void;
   onVerb: (verb: LoopNodeVerb, node: LoopNodeLifecycle) => void;
 }) {
-  const view = resolveNodeRowPresentation(node, isWatchReason);
+  const locale = useLocale();
+
+  const view = resolveNodeRowPresentation(node, isWatchReason, locale);
 
   return (
     <ListingRow data-testid={`loop-quarantine-group-node-${node.nodeId}`} interactive={false}>
@@ -167,16 +188,23 @@ function QuarantineGroupNodeRow({
   );
 }
 
-function resolveGroupFooterFlags(group: QuarantineCauseGroup) {
+function resolveGroupFooterFlags(group: QuarantineCauseGroup, locale = getLocale()) {
   const count = group.nodes.length;
   const partialChanged = group.isWatchReason && group.changedCount > 0 && group.leftCount > 0;
   return {
-    countText: `${count} ${count === 1 ? "step" : "steps"} in this group`,
+    countText: m.loops_count_value_in_this_group(
+      { count, value: count === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale }) },
+      { locale }
+    ),
     showAmendAll: group.isWatchReason && group.leftCount > 0,
-    amendAllLabel: partialChanged ? `Change the ${group.leftCount} left…` : "Change all…",
+    amendAllLabel: partialChanged
+      ? m.loops_change_the_leftcount_left({ leftCount: group.leftCount }, { locale })
+      : m.loops_change_all({}, { locale }),
     amendAllVariant: (partialChanged ? "secondary" : "primary") as "secondary" | "primary",
     showRetryAll: !group.isWatchReason || group.changedCount > 0,
-    retryAllLabel: partialChanged ? `Retry the ${group.changedCount} changed…` : "Retry all…",
+    retryAllLabel: partialChanged
+      ? m.loops_retry_the_changedcount_changed({ changedCount: group.changedCount }, { locale })
+      : m.loops_retry_all({}, { locale }),
   };
 }
 
@@ -191,12 +219,16 @@ function QuarantineGroupFooter({
   isPending: boolean;
   onGroupAction?: (request: LoopQuarantineGroupAction) => void;
 }) {
-  const flags = resolveGroupFooterFlags(group);
+  const locale = useLocale();
+
+  const flags = resolveGroupFooterFlags(group, locale);
 
   return (
     <SheetFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
       <span className="text-small-body text-muted-foreground" data-testid="loop-quarantine-foot">
-        {runEnded ? "This run has ended. These records stay readable." : flags.countText}
+        {runEnded
+          ? m.loops_this_run_has_ended_these_records_stay_readable({}, { locale })
+          : flags.countText}
       </span>
       {!runEnded && onGroupAction ? (
         <span className="flex shrink-0 flex-wrap items-center gap-2">
@@ -209,7 +241,7 @@ function QuarantineGroupFooter({
             variant="secondary"
           >
             <Ban aria-hidden="true" className="size-3.5" />
-            Cancel all…
+            {m.loops_cancel_all({}, { locale })}
           </Button>
           {flags.showAmendAll ? (
             <Button
@@ -255,7 +287,14 @@ export function LoopQuarantineGroupView({
   onGroupAction,
   onInspectNode,
 }: LoopQuarantineGroupViewProps) {
-  const copy = quarantineReasonCopy(group.reason, group.nodes.length, group.singleNode?.label);
+  const locale = useLocale();
+
+  const copy = quarantineReasonCopy(
+    group.reason,
+    group.nodes.length,
+    group.singleNode?.label,
+    locale
+  );
 
   return (
     <>
@@ -268,7 +307,7 @@ export function LoopQuarantineGroupView({
             <ShieldAlert className="size-4" />
           </span>
           <div className="min-w-0">
-            <Eyebrow className="text-warning">Needs a decision</Eyebrow>
+            <Eyebrow className="text-warning">{m.loops_needs_a_decision_2({}, { locale })}</Eyebrow>
             <SheetTitle className="mt-0.5">{copy.title}</SheetTitle>
             <SheetDescription className="mt-1">{copy.detail}</SheetDescription>
           </div>

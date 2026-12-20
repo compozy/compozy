@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import {
   apiClientFor,
   apiErrorCode,
@@ -28,7 +30,8 @@ function throwProvidersError(response: Response, error: unknown, fallback: strin
   const message = remoteRejectionMessage(
     code,
     defaultApiErrorMessage(fallback, response, error),
-    details
+    details,
+    getLocale()
   );
   throw new ProvidersApiError(message, response.status, code, details);
 }
@@ -43,9 +46,17 @@ export async function listProviders(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwProvidersError(response, error, "Failed to load providers");
+    throwProvidersError(
+      response,
+      error,
+      m.web_core_failed_to_load_providers({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, "Failed to load providers");
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_load_providers({}, { locale: getLocale() })
+  );
 }
 
 export async function getProvider(
@@ -65,9 +76,17 @@ export async function getProvider(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwProvidersError(response, error, `Failed to load provider "${trimmed}"`);
+    throwProvidersError(
+      response,
+      error,
+      m.web_core_failed_to_load_provider_trimmed({ trimmed }, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, `Failed to load provider "${trimmed}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_load_provider_trimmed({ trimmed }, { locale: getLocale() })
+  );
 }
 
 /** Runs the provider's live sign-in check; the daemon keeps the verdict for later reads. */
@@ -86,7 +105,15 @@ export async function probeProviderAuth(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwProvidersError(response, error, `Failed to check sign-in for "${trimmed}"`);
+    throwProvidersError(
+      response,
+      error,
+      m.web_core_failed_to_check_sign_in_for_trimmed({ trimmed }, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, `Failed to check sign-in for "${trimmed}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_check_sign_in_for_trimmed({ trimmed }, { locale: getLocale() })
+  );
 }

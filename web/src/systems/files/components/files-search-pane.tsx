@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import {
@@ -74,6 +76,8 @@ function findSeed(options: FilesSearchOptions, pattern: string, match: FileSearc
  * ten queries persist per root.
  */
 export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPaneProps) {
+  const locale = useLocale();
+
   const prefs = useFilesSearchPrefs(root);
   const { options, setOptions } = prefs;
   const search = useFilesSearch(root, options);
@@ -98,8 +102,8 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
             <InputGroupInput
               ref={inputRef}
               dir={options.regex ? "ltr" : "auto"}
-              aria-label="Search"
-              placeholder="Search"
+              aria-label={m.files_search({}, { locale })}
+              placeholder={m.files_search({}, { locale })}
               value={search.draft}
               aria-invalid={invalid || undefined}
               aria-describedby={invalid ? errorId : undefined}
@@ -110,21 +114,21 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
           </InputGroup>
           <div className="ms-auto flex items-center gap-0.5">
             <OptionToggle
-              label="Match case"
+              label={m.files_match_case({}, { locale })}
               pressed={options.caseSensitive}
               onPressedChange={caseSensitive => setOptions({ caseSensitive })}
             >
               <CaseSensitive aria-hidden className="size-3.5" />
             </OptionToggle>
             <OptionToggle
-              label="Match whole word"
+              label={m.files_match_whole_word({}, { locale })}
               pressed={options.wholeWord}
               onPressedChange={wholeWord => setOptions({ wholeWord })}
             >
               <WholeWord aria-hidden className="size-3.5" />
             </OptionToggle>
             <OptionToggle
-              label="Use regular expression"
+              label={m.files_use_regular_expression({}, { locale })}
               pressed={options.regex}
               onPressedChange={regex => setOptions({ regex })}
             >
@@ -138,8 +142,10 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
                   type="button"
                   variant="quiet"
                   size="icon-sm"
-                  aria-label="Toggle search details"
-                  aria-description={filtered ? "File filters active" : undefined}
+                  aria-label={m.files_toggle_search_details({}, { locale })}
+                  aria-description={
+                    filtered ? m.files_file_filters_active({}, { locale }) : undefined
+                  }
                   aria-expanded={options.showGlobs}
                   className={cn("relative", options.showGlobs && "bg-selected text-fg")}
                   onClick={() => setOptions({ showGlobs: !options.showGlobs })}
@@ -156,7 +162,9 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
               ) : null}
             </TooltipTrigger>
             <TooltipContent>
-              {filtered ? "File filters active" : "Include or exclude files"}
+              {filtered
+                ? m.files_file_filters_active({}, { locale })
+                : m.files_include_or_exclude_files({}, { locale })}
             </TooltipContent>
           </Tooltip>
         </div>
@@ -175,11 +183,11 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
           <div className="flex flex-col gap-1.5">
             <InputGroup className="h-control-compact">
               <InputGroupAddon className="w-14 shrink-0 justify-start text-xs">
-                Include
+                {m.files_include({}, { locale })}
               </InputGroupAddon>
               <InputGroupInput
                 dir="ltr"
-                aria-label="files to include"
+                aria-label={m.files_files_to_include({}, { locale })}
                 placeholder="src/**"
                 value={options.include}
                 onChange={event => setOptions({ include: event.target.value })}
@@ -189,11 +197,11 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
             </InputGroup>
             <InputGroup className="h-control-compact">
               <InputGroupAddon className="w-14 shrink-0 justify-start text-xs">
-                Exclude
+                {m.files_exclude({}, { locale })}
               </InputGroupAddon>
               <InputGroupInput
                 dir="ltr"
-                aria-label="files to exclude"
+                aria-label={m.files_files_to_exclude({}, { locale })}
                 placeholder="*.test.ts"
                 value={options.exclude}
                 onChange={event => setOptions({ exclude: event.target.value })}

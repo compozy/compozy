@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -40,8 +39,7 @@ func parseACPFlags(optionValues, toggleValues []string) ([]contract.AgentACPOpti
 	}
 	for _, toggle := range toggles {
 		if _, exists := seen[toggle.ID]; exists {
-			return nil, fmt.Errorf(
-				"cli: duplicate ACP option ID %q across --%s and --%s",
+			return nil, cliErrorf("cli: duplicate ACP option ID %q across --%s and --%s",
 				toggle.ID,
 				runtimeACPOptionFlag,
 				runtimeACPToggleFlag,
@@ -63,10 +61,10 @@ func parseACPOptionFlags(values []string) ([]contract.AgentACPOptionSelection, e
 		id = strings.TrimSpace(id)
 		value = strings.TrimSpace(value)
 		if !found || id == "" || value == "" {
-			return nil, fmt.Errorf("cli: invalid --%s %q: expected id=value_id", runtimeACPOptionFlag, raw)
+			return nil, cliErrorf("cli: invalid --%s %q: expected id=value_id", runtimeACPOptionFlag, raw)
 		}
 		if _, exists := seen[id]; exists {
-			return nil, fmt.Errorf("cli: duplicate --%s ID %q", runtimeACPOptionFlag, id)
+			return nil, cliErrorf("cli: duplicate --%s ID %q", runtimeACPOptionFlag, id)
 		}
 		seen[id] = struct{}{}
 		options = append(options, contract.AgentACPOptionSelection{ID: id, ValueID: value})
@@ -85,15 +83,15 @@ func parseACPToggleFlags(values []string) ([]contract.AgentACPOptionSelection, e
 		id = strings.TrimSpace(id)
 		value = strings.TrimSpace(value)
 		if !found || id == "" || value == "" {
-			return nil, fmt.Errorf("cli: invalid --%s %q: expected id=true|false", runtimeACPToggleFlag, raw)
+			return nil, cliErrorf("cli: invalid --%s %q: expected id=true|false", runtimeACPToggleFlag, raw)
 		}
 		if _, exists := seen[id]; exists {
-			return nil, fmt.Errorf("cli: duplicate --%s ID %q", runtimeACPToggleFlag, id)
+			return nil, cliErrorf("cli: duplicate --%s ID %q", runtimeACPToggleFlag, id)
 		}
 		seen[id] = struct{}{}
 		parsed, err := strconv.ParseBool(value)
 		if err != nil || (value != toolBoolTrue && value != toolBoolFalse) {
-			return nil, fmt.Errorf("cli: invalid --%s %q: expected id=true|false", runtimeACPToggleFlag, raw)
+			return nil, cliErrorf("cli: invalid --%s %q: expected id=true|false", runtimeACPToggleFlag, raw)
 		}
 		toggles = append(toggles, contract.AgentACPOptionSelection{ID: id, BoolValue: new(parsed)})
 	}

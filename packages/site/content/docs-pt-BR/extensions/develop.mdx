@@ -1,0 +1,647 @@
+---
+title: Desenvolvimento de extensões
+description: Crie extensões do CompozyOS com código ou apenas com recursos. Conheça o ciclo de build, validação, desenvolvimento, recarregamento, consulta de logs e publicação.
+---
+
+Extensões com código declaram o comportamento por meio de um SDK. Extensões exclusivas de recursos declaram os recursos estáticos do kit em `extension.toml`. Ambas geram versões imutáveis e seguem o mesmo ciclo de desenvolvimento.
+
+Uma extensão é uma unidade instalável que adiciona comportamento ao runtime. Uma **extensão com subprocesso** executa seu código por JSON-RPC e pode chamar o daemon pela Host API. Uma **extensão exclusiva de recursos** distribui arquivos que o CompozyOS já sabe carregar e não executa código.
+
+Se estiver começando, siga [Crie sua primeira extensão](/docs/guides/build-your-first-extension) para ter uma ferramenta funcional em três comandos. Esta página explica o ciclo de desenvolvimento completo.
+
+## Ciclo de desenvolvimento
+
+<Mermaid
+  chart={`flowchart LR
+init["extension init"] --> code["escrever código"]
+code --> build["extension build"]
+build --> validate["extension validate"]
+validate --> dev["extension dev"]
+dev --> invoke["chamar / observar"]
+invoke --> edit["editar"]
+edit --> reload["extension reload"]
+reload --> invoke
+invoke --> publish["extension publish"]`}
+  caption="Comandos de quem desenvolve a extensão. Apenas a publicação e a instalação envolvem distribuição. As etapas anteriores são locais e dispensam a política de confiança."
+/>
+
+| Comando                      | Exige o daemon | Função                                                                                           |
+| ---------------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
+| `compozy extension init`     | Não            | Cria um projeto a partir de um modelo integrado.                                                 |
+| `compozy extension build`    | Não            | Compila o código ou valida os recursos estáticos e cria uma geração.                             |
+| `compozy extension validate` | Não            | Lê o pacote e informa os problemas e o consentimento necessário. Não executa código.             |
+| `compozy extension dev`      | Sim            | Faz o build e vincula o código-fonte ao workspace atual.                                         |
+| `compozy extension reload`   | Sim            | Faz o build e substitui a geração em execução de forma atômica.                                  |
+| `compozy extension logs`     | Sim            | Lê ou acompanha o buffer circular de stderr de uma instância com os dados confidenciais ocultos. |
+| `compozy extension publish`  | Não            | Envia a geração para uma release do GitHub com um arquivo auxiliar de hash.                      |
+
+Todos os comandos aceitam `-o human|json|jsonl|toon`. Consulte as flags na [referência da CLI de extensões](/docs/cli/extension).
+
+## Comece com um modelo
+
+```bash
+compozy extension init my-ext --template tool-provider-go
+```
+
+| Modelo                 | Linguagem  | Exemplo                                                                                                            |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `tool-provider-ts`     | TypeScript | Uma ferramenta com handler tipado. É o modelo padrão.                                                              |
+| `tool-provider-go`     | Go         | A mesma ferramenta com tipos genéricos do Go.                                                                      |
+| `view-provider-ts`     | TypeScript | Uma visualização programável da paleta de comandos com React.                                                      |
+| `loop-watch-source-go` | Go         | A interface `loop.watch_source`.                                                                                   |
+| `heartbeat-source-go`  | Go         | Consultas periódicas a uma fonte de check-in com itens identificados por chave, limites de tamanho e estado opaco. |
+
+Os modelos incluem apenas `package.json` ou `go.mod` e um arquivo de código-fonte. Não incluem manifesto.
+
+Os SDKs publicados são [`@compozy/extension-sdk`](https://www.npmjs.com/package/@compozy/extension-sdk) no npm e `github.com/compozy/compozy/sdk/go` como módulo Go. Ambos seguem o versionamento do daemon. O comando `build` registra a versão mínima compatível com o SDK usado na compilação.
+
+## Declare tudo uma vez no código
+
+Declare identidade, schemas, permissões, ferramentas e hooks em um único lugar.
+
+```go
+extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+	Name:        "hello",
+	Version:     "0.1.0",
+	Description: "Search extension-owned data",
+	Subprocess:  compozysdk.DescribeSubprocess{Command: "./bin"},
+	Permissions: compozysdk.PermissionsConfig{
+		Requires: []compozysdk.HostAPIMethod{"sessions/list"},
+	},
+})
+
+compozysdk.Tool[searchInput](extension, "search", compozysdk.ToolOptions{
+	Description: "Search extension-owned data",
+	ReadOnly:    true,
+	InputSchema: searchInputSchema,
+}, handleSearch)
+```
+
+O comando `build` inicia o binário com o argumento `__describe`, lê o contrato que ele imprime e gera `extension.toml` a partir dele. O manifesto gerado usa os schemas fornecidos pelo SDK.
+
+Ao registrar uma ferramenta, o SDK adiciona `tool.provider` a `capabilities.provides` automaticamente.
+
+### Declare entradas de instalação
+
+Os campos `inputs` (TypeScript) e `Inputs` (Go) seguem a sintaxe de `[[inputs]]` do manifesto. Declare `id`, `prompt`, `type` (`string`, `identifier`, `boolean` ou `secret`), `required`, `binding` com `type = "env"` e `name` e, se necessário, `default`. Nunca defina um padrão para `secret`. Cada nome de vínculo também precisa constar em `requires_env`. Assim, o processo da extensão recebe o valor na variável de ambiente com esse nome.
+
+```ts
+const extension = new Extension({
+  name: "acme-tool",
+  version: "1.2.0",
+  requires_env: ["ACME_TOKEN"],
+  inputs: [
+    {
+      id: "api_token",
+      prompt: "API token for Acme",
+      type: "secret",
+      required: true,
+      binding: { type: "env", name: "ACME_TOKEN" },
+    },
+  ],
+  subprocess: { command: "node", args: ["dist/index.js"] },
+});
+```
+
+```go
+compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+	Name: "acme-tool", Version: "1.2.0",
+	RequiresEnv: []string{"ACME_TOKEN"},
+	Inputs: []compozysdk.Input{{
+		ID: "api_token", Prompt: "API token for Acme", Type: "secret", Required: true,
+		Binding: compozysdk.InputBinding{Type: "env", Name: "ACME_TOKEN"},
+	}},
+	Subprocess: compozysdk.DescribeSubprocess{Command: "./bin"},
+})
+```
+
+O método `__describe` só emite `inputs` quando há pelo menos uma entrada declarada. Nesse caso, eleva o valor de `min_compozy_version` para `0.7.9`. O comando `build` grava as entradas no `extension.toml` gerado e aplica a mesma validação das declarações manuais de `[[inputs]]`. Se um secret tiver valor padrão ou faltar um nome de vínculo em `requires_env`, o build falhará com a mensagem de validação do manifesto. Use o CompozyOS 0.7.9 ou posterior para fazer o build dessa extensão. Versões anteriores de `compozy extension build` rejeitam o campo desconhecido `inputs`. Consulte [Declaração de entradas para o processo da extensão](/docs/extensions/install#declare-inputs-for-the-extension-process) para instalar e configurar os valores.
+
+O daemon verifica os hashes dos schemas de entrada e saída em `__describe` e `provide_tools`. Para U+2028 (separador de linha) e U+2029 (separador de parágrafo) em chaves ou valores do schema, aceita duas codificações. O SDK de TypeScript usa UTF-8 literal e o SDK de Go usa sequências de escape. A codificação do TypeScript deve preservar os valores numéricos exatos do schema. As identidades de ferramentas publicadas e de Loops armazenados continuam a usar a codificação com sequências de escape. Use as funções do SDK para calcular os hashes dos descritores das extensões.
+
+## Comece com um manifesto exclusivo de recursos
+
+Um pacote exclusivo de recursos dispensa `package.json` e `go.mod`. Escreva `extension.toml` e declare ao menos um caminho de skill, agente, Loop, automação ou layout.
+
+```toml title="extension.toml"
+[extension]
+name = "hello-resources"
+version = "0.1.0"
+min_compozy_version = "0.3.0-beta.13"
+
+[[resources.agents]]
+path = "agents"
+```
+
+```md title="agents/hello/AGENT.md"
+---
+name: hello
+---
+
+You are hello.
+```
+
+Siga o mesmo ciclo das extensões com código.
+
+```bash
+compozy extension build .
+compozy extension dev .
+compozy extension reload hello-resources .
+compozy extension dev . --watch
+```
+
+O build lê e valida o manifesto, copia as árvores de recursos declaradas e publica a geração. Ele não executa comandos de build ou descrição. Um manifesto que declare subprocessos, capacidades de runtime, permissões da Host API, hooks, ferramentas ou servidores MCP ainda exige `package.json` ou `go.mod` e uma declaração do SDK. A mesma regra vale para grupos de comandos e publicação dinâmica de recursos.
+
+## Faça o build e valide
+
+```bash
+compozy extension build
+```
+
+```json
+{
+  "name": "hello",
+  "generation_hash": "cc1358b134cbf3394c562604dc17ad10b41c5478d32f01d3acb4c1f7e61b6b13",
+  "generation_dir": "/work/hello/dist/gen-cc1358…",
+  "manifest_path": "/work/hello/dist/gen-cc1358…/extension.toml"
+}
+```
+
+Cada build cria um diretório imutável `dist/gen-<hash>`. O hash é a soma de verificação dessa árvore e o único identificador de geração aceito em todas as interfaces. Caminhos, links simbólicos e diretórios temporários não o substituem. Um build nunca altera gerações anteriores. Fontes idênticas geram manifestos idênticos byte a byte.
+
+Para pacotes com código, o build identifica as ferramentas necessárias. Se houver um script `build` no `package.json`, ele usa Bun ou npm. Se houver um `go.mod`, executa `go build`. Use `--build-command` para substituir o comando, `--timeout` para aumentar o tempo limite da descrição e `--output-dir` para mudar a raiz das gerações. Uma raiz de saída personalizada serve para empacotamento independente. Apenas `<source>/dist` pode servir de base para um vínculo de desenvolvimento. Pacotes exclusivos de recursos não aceitam `--build-command` porque o build nunca executa código.
+
+```bash
+compozy extension validate ./dist/gen-cc1358…
+```
+
+O comando `validate` lê o pacote sem executar código. Ele informa os problemas com a posição de cada um e as áreas de consentimento que o operador verá. Consulte [Permissões das extensões](/docs/extensions/permissions).
+
+## Desenvolvimento, recarregamento e logs
+
+```bash
+compozy extension dev .
+```
+
+O comando `dev` faz o build e vincula a geração ao workspace atual. Como o código é seu e está no seu workspace, o fluxo dispensa confirmação de confiança e a política `allow_unverified`. Os termos do marketplace não se aplicam.
+
+Um vínculo de desenvolvimento cria uma **sobreposição** em uma tabela separada. A instalação publicada com o mesmo nome permanece intacta. Enquanto ambas existirem, as consultas retornarão `overrides_published: true` junto com `dev`, `origin_path`, `generation_hash` e `workspace_id`.
+
+```bash
+compozy extension reload my-ext .
+compozy extension dev . --watch
+compozy extension logs my-ext --follow
+```
+
+- O comando `reload` cria uma nova geração e faz a troca de forma atômica. Se a ativação falhar, a **última geração válida** continuará em uso. O status indicará `activation_failed` e identificará a geração em execução em `last_error`. Se o build local ou a validação de recursos falhar, a CLI não solicitará o recarregamento e a geração atual continuará ativa. Uma edição com erro não interrompe a extensão.
+- A opção `--watch` verifica a árvore de origem no intervalo definido em `extensions.dev.watch_interval` (padrão `2s`). Ela ignora `.git`, `dist` e `node_modules`. O monitor funciona no cliente. O daemon nunca monitora os diretórios do autor.
+- O comando `logs` lê um buffer circular de 256 KiB por instância, alimentado por stderr do subprocesso. A coleta oculta os secrets configurados antes que os dados cheguem a qualquer transporte. Cada leitura retorna um `stream_epoch` opaco. Para retomar, passe `--after <sequence>` e `--stream-epoch <epoch>` juntos. A opção `--follow` consome as alterações de `extension_log` e substitui o snapshot de forma atômica ao receber `extension_log_reset`. O buffer mantém dados em tempo real sem histórico permanente. Na saída contínua em JSONL, a reinicialização gera um registro explícito com `event: "extension_log_reset"`, `stream_epoch` e o array substituto `logs`, mesmo se estiver vazio.
+
+### Instâncias
+
+Cada interface do runtime usa a **instância** como chave, combinando o nome da extensão e o workspace. A instalação publicada é a instância global, com o campo de workspace vazio. Cada vínculo de desenvolvimento cria uma instância de workspace. Cada instância tem subprocesso, coordenador, última geração válida, buffer de logs, status e eventos próprios. Dois workspaces que vinculam a mesma extensão permanecem isolados.
+
+Os agentes, as skills, os Loops, as automações e os layouts declarados seguem o mesmo limite. Os recursos de uma instalação publicada e ativa entram nos catálogos globais. Os recursos de um vínculo de desenvolvimento ativo aparecem apenas nos catálogos e detalhes do workspace vinculado. Recarregar substitui o snapshot desse workspace de forma atômica. Desvincular remove o snapshot e preserva a instalação publicada.
+
+O servidor determina o vínculo pelo workspace identificado para o operador ou pelo escopo de confiança da sessão do agente. Ele nunca usa o corpo da solicitação nem a entrada de uma ferramenta para isso. Os logs da instância global só ficam disponíveis pelo transporte do operador. Use `compozy extension logs <name> --global`.
+
+Os comandos `reload`, `logs` e `remove` identificam o workspace pelo diretório de execução ou aceitam `--workspace`. Por padrão, `compozy extension list` e `compozy extension status` consultam as instalações globais. Passe `--workspace <workspace>` para inspecionar a instância efetiva do workspace, inclusive uma versão de desenvolvimento sobreposta. A mesma consulta está disponível por `GET /api/extensions?workspace=<id>` e para um agente cuja sessão esteja vinculada ao workspace. O comando `compozy tool invoke` também usa o escopo global por padrão. Passe `--workspace .` para acessar as ferramentas de uma extensão vinculada para desenvolvimento.
+
+Na criação do vínculo e em cada carregamento, os caminhos de origem devem apontar para dentro da raiz do workspace após a normalização. Se a origem estiver ausente ou apontar para fora desse limite, a instância carregará com `state: error` e `failure_code: missing_origin`. O daemon continua a inicialização e nunca executa um binário fora do diretório da geração registrada.
+
+```bash
+compozy extension remove my-ext
+```
+
+Dentro de um workspace, esse comando desvincula apenas a versão de desenvolvimento e reativa a instalação publicada. A opção `--global` remove a instalação publicada. Ao concluir a desvinculação, o CompozyOS libera os nomes de runtime MCP e as personalizações da instância do workspace em todos os seus perfis. Se a gravação do evento de desvinculação ou a liberação dos nomes falhar, o CompozyOS restaurará o vínculo de desenvolvimento e os vínculos de secrets. Os nomes da instalação publicada permanecem intactos.
+
+Se a ativação ou publicação da versão de desenvolvimento falhar, o CompozyOS só liberará os novos nomes MCP após restaurar o vínculo anterior. Os nomes atribuídos antes da tentativa de alteração permanecem estáveis.
+
+## Publique a extensão
+
+```bash
+compozy extension publish ./dist/gen-<hash> --repository acme/hello --tag v0.1.0
+compozy extension install github:acme/hello@v0.1.0
+```
+
+A publicação dispensa um pull request no CompozyOS e uma entrada no catálogo. Consulte o fluxo completo, o uso dos hashes e as opções de origem em [Publicação de extensões](/docs/extensions/publish).
+
+## IDs das ferramentas
+
+O ID canônico de uma ferramenta da extensão segue o formato abaixo.
+
+```text
+ext__<extension>__<tool>
+```
+
+O CompozyOS converte cada segmento para minúsculas. Preserva `[a-z0-9]`, substitui cada sequência de outros caracteres por um único `_` e remove os sublinhados do início e do fim. O separador reservado `__` não pode aparecer dentro de um segmento.
+
+| Nome da extensão | Handler       | ID da ferramenta          |
+| ---------------- | ------------- | ------------------------- |
+| `hello`          | `search`      | `ext__hello__search`      |
+| `notes`          | `list_recent` | `ext__notes__list_recent` |
+| `my-ext`         | `run-check`   | `ext__my_ext__run_check`  |
+
+Agentes chamam esse ID diretamente. Operadores podem usar um comando mais simples para chamar a mesma ferramenta. Consulte [Comandos de extensões](/docs/extensions/commands).
+
+## Interfaces fornecidas
+
+O campo `capabilities.provides` declara quais interfaces do runtime a extensão implementa. O conjunto é fechado. O CompozyOS valida os valores no build, na instalação e no carregamento.
+
+| Recurso fornecido   | Métodos que o CompozyOS chama na extensão               | Público |
+| ------------------- | ------------------------------------------------------- | ------- |
+| `tool.provider`     | `provide_tools`, `tools/call`                           | Sim     |
+| `model.source`      | `models/list`                                           | Sim     |
+| `loop.watch_source` | `watch/poll`                                            | Sim     |
+| `heartbeat.source`  | `heartbeat/source_poll`                                 | Sim     |
+| `view.provider`     | `view/open`, `view/event`, `view/close`                 | Sim     |
+| `forge.provider`    | `forge/capabilities`, `forge/status`, `forge/pr_create` | Sim     |
+
+Se faltar um método de serviço obrigatório para uma interface declarada, o build falhará. Um valor fora desse conjunto impede o carregamento do manifesto e o erro lista os valores válidos. Manifestos que usam a interface descontinuada `connectivity.provider` recebem `extension_kind_removed`.
+
+### Providers de visualizações
+
+Um provider de visualizações implementa o comportamento de uma visualização programável da paleta de comandos. Comece com `view-provider-ts`, declare a visualização com `program: true` e registre o componente React usando `registerReactViews`. Essa função implementa `view/open`, `view/event` e `view/close` e adiciona `view.provider` ao manifesto gerado.
+
+Go e TypeScript permitem criar painéis de sessão programáveis com o mesmo transporte de visualizações. Consulte [Painéis de sessão](/docs/extensions/session-panels) para conhecer os métodos de construção e registro dos SDKs.
+
+Cada cliente conectado recebe uma sessão isolada. O CompozyOS cancela operações substituídas com o `AbortSignal` do handler. Encerra a sessão quando a paleta, o cliente, a extensão ou o workspace sai de uso. Durante uma falha breve do provider, mantém visível o último frame seguro. Declare `view/patch` apenas quando o provider precisar enviar um frame entre eventos do usuário. Consulte [Contribuições para a paleta de comandos](/docs/extensions/cmd-palette#programmable-views) para conhecer o contrato dos componentes React e do ciclo de vida.
+
+### Extensões que fornecem modelos
+
+Uma extensão que declara `model.source` acrescenta dados ao catálogo de modelos dos providers que o daemon gerencia. A extensão fornece apenas as entradas de origem. O daemon controla a persistência, a combinação e a política de curadoria dos dados.
+
+O CompozyOS chama `models/list` sempre que o catálogo atualiza a origem `extension:<slug>` de um provider declarado pela extensão. O slug deriva do nome da extensão e deve seguir o padrão `^[a-z0-9][a-z0-9_-]*$`. Se a normalização falhar, o CompozyOS rejeitará o manifesto na instalação.
+
+As entradas podem incluir os metadados de curadoria `deprecated`, `hidden` e `featured` e o campo anulável `release_date`. A mesma [política de combinação e curadoria do catálogo](/docs/agents/model-catalog) valida esses metadados. Para entradas inválidas, o daemon registra o status da origem com dados confidenciais ocultos em `last_error` e preserva o catálogo consolidado. O daemon define o prazo de atualização e usa as políticas de autenticação, ambiente e diretório de dados do provider. Atualizações simultâneas do mesmo provider compartilham um único resultado.
+
+Para ler o catálogo consolidado, a extensão precisa de `models/list` e `models/status`. Para iniciar uma atualização, precisa de `models/refresh`. Nenhum desses métodos está dentro do limite de origens publicadas. Por isso, hoje uma extensão `model.source` precisa ser local, vinculada ao workspace ou incluída na distribuição.
+
+A camada de autorização classifica `models/list` e `models/status` em `model.read` e classifica `models/refresh` em `model.write`. A tela de consentimento do operador mostra as áreas `model:read` e `model:write`. O autor da extensão continua a declarar apenas os caminhos dos métodos em `permissions.requires`.
+
+### Providers de forge
+
+Um provider de forge converte o estado de um remote Git em operações de pull request para a [saída assistida do worktree](/docs/worktrees/assisted-exit). Registre os três handlers com `ForgeProvider` em Go ou `registerForgeProvider` em TypeScript. O registro adiciona `forge.provider` e reserva os nomes dos serviços em uma única operação atômica.
+
+| Método               | Solicitação                                                                             | Contrato de resposta                                                                                                                                               |
+| -------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `forge/capabilities` | `remote_urls`                                                                           | Remote atendido, disponibilidade, vocabulário do provider, suporte a rascunhos, modelo de comparação, caminhos de modelos, branch padrão e origem das credenciais. |
+| `forge/status`       | `remote_urls`, `branch` e, opcionalmente, `base` e `head_sha`                           | Provider, número, estado e URL do pull request, evidência de merge, horário da consulta e, se disponíveis, origem, base, SHA e estado de rascunho exatos.          |
+| `forge/pr_create`    | `remote_urls`, `head`, `base`, `title`, corpo, estado de rascunho e `head_sha` opcional | `created` ou `opened_existing`, um número positivo e uma URL absoluta.                                                                                             |
+
+Quando `served` for verdadeiro, a resposta de capacidades deverá informar `provider`, `served_remote`, `request_noun`, `open_action_label` e `view_action_label`. O campo `compare_url_template` usa `{base}` e `{head}`. O campo `supports_draft` determina se a interface de worktrees oferece a criação de rascunhos. O campo `template_paths` é um conjunto ordenado de caminhos candidatos relativos ao repositório. Trate cada modelo como texto simples de origem não confiável.
+
+Um provider disponível informa `credential_source` como `binding` ou `gh`. Para indicar indisponibilidade, use apenas `credential_absent`, `credential_expired`, `rate_limited` ou `unsupported_remote`. Nunca retorne credenciais em resultados ou erros. Crie pull requests de forma idempotente por branch de origem com solicitação aberta. Retorne `opened_existing` para evitar duplicatas.
+
+Uma resposta `rate_limited` de capacidades ou status pode incluir `retry_after`, o horário em que o serviço Git voltará a aceitar solicitações. Até esse horário, o daemon suspende todas as chamadas de leitura a esse provider, inclusive atualizações explícitas. Se faltar `retry_after`, aguarda um minuto. Nesse período, fornece os dados do pull request em cache com a indicação da causa. Informe `rate_limited` apenas quando o serviço realmente negar acesso por limite de uso. Uma recusa por falta de permissão é uma falha comum. O daemon reutiliza uma resposta de capacidades disponível para os mesmos remotes por dez minutos ou até o provider reiniciar.
+
+Uma resposta de `forge/status` também pode incluir `checks` (estado, totais de verificações aprovadas, com falha e pendentes e até 64 `failed_names`), `reviews`, `review_decision`, `mergeable`, `updated_at` e `selection` (`complete` ou `incomplete`). Dados omitidos permanecem desconhecidos. As verificações se referem ao `head_sha` informado. O campo `reviews` contém `items` (até 100 itens, cada um com `id`, `state` e os campos opcionais `author`, `is_bot`, `submitted_at` e `commit`) e `threads` (até 100 discussões pendentes, das mais antigas às mais recentes). Cada discussão tem um `id` e pode informar o `commit` em que começou. Esse commit não pode ser posterior ao da ponta da branch. A resposta também contém `unresolved_threads` e, se o provider interrompeu a consulta antes do fim, `truncated`. O valor de `unresolved_threads` só pode exceder o número de `threads` listadas quando houver `truncated`. O campo `state` aceita `approved`, `changes_requested`, `commented` ou `dismissed`. A resposta nunca traz o texto das revisões. Um provider que omite `reviews` continua a funcionar. Os monitores de pull requests informam que não podem observar as revisões. Se o provider oferece revisões, mas a leitura atual falhou, defina `reviews_unavailable`. Os monitores tratam esse caso como falha temporária. Uma resposta de falha com `cause` pode incluir `retry_after` como data e hora no formato RFC 3339. Esse campo é inválido sem uma causa. Providers existentes podem omitir todos os oito campos.
+
+A entrega gerenciada fornece `base` e `head_sha` para identificar o candidato exato que passou pela revisão. Para essa solicitação, retorne os valores observados de `head`, `base`, `head_sha` e `draft`. Sem essas evidências, o sistema não pode reutilizar o pull request. Uma chamada de `forge/pr_create` com `head_sha` só pode reutilizar um pull request aberto com a mesma branch de origem, base, commit e estado de rascunho solicitado. Se houver conflito, rejeite a solicitação. Solicitações comuns sem esse campo mantêm o contrato atual baseado na branch.
+
+O provider integrado `forge-github` atende `github.com` e aceita rascunhos. Ele consulta o `GITHUB_TOKEN` vinculado antes de recorrer a `gh auth token` do operador. Consulte o guia de saída assistida para vincular secrets e usar o fluxo do navegador sem credenciais.
+
+## Chame a Host API
+
+Declare em uma única lista os métodos que a extensão chama.
+
+```go
+Permissions: compozysdk.PermissionsConfig{
+	Requires: []compozysdk.HostAPIMethod{"sessions/list", "skills/list"},
+},
+```
+
+O CompozyOS usa essa lista para determinar as áreas de consentimento exibidas ao operador e verifica cada chamada. Consulte o catálogo fechado completo, as áreas derivadas e os limites por origem de instalação em [Permissões das extensões](/docs/extensions/permissions).
+
+### Crie e acompanhe sessões filhas
+
+Declare `sessions/children/create` para criar uma sessão filha durante uma chamada ativa de ferramenta da extensão. Passe o `invocation_id` emitido pelo daemon, o `agent` da sessão filha e um objeto `annotation` com o nome da extensão como namespace. Os campos opcionais incluem `name` e a seleção de `runtime`. O host valida as seleções explícitas de runtime antes de preparar uma cópia de trabalho. A sessão filha é uma sessão de usuário vinculada à sessão da chamada pelos dados de procedência.
+
+Omita `worktree` para compartilhar a cópia de trabalho da sessão pai. Para criar outra cópia, informe `worktree: { id, name, branch, base }` com um ID que você possa reutilizar em outra tentativa. Defina `base` como `"caller_head"` para começar no commit atual da sessão pai, mesmo com HEAD desanexado, ou passe uma referência do Git. A resposta contém ID do worktree, caminho, branch, commit de base e total de arquivos sem commit na cópia do chamador. A criação da sessão filha ignora a lista de arquivos para cópia na preparação do worktree e preserva as alterações do chamador. Se a sessão não for aceita, o host remove a cópia de trabalho limpa criada por essa chamada. Se o Git não conseguir verificar ou remover a cópia com segurança, o host informará o caminho para recuperação. Uma nova tentativa pode reutilizar uma cópia deixada pela mesma extensão se ID, nome, branch e base coincidirem.
+
+Repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente, o ID e o nome do worktree. O host retorna o recibo original com `created: false`. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se a sessão pai tiver uma política obrigatória de sessão, uma cota de criação de sessões ou um limite de instâncias. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
+
+Declare `sessions/annotate` para atualizar a própria sessão da chamada. Informe `expect_key: null` para uma sessão sem anotação ou passe a chave atual do seu namespace. Envie `annotation` para definir o valor ou `clear: true` para removê-lo. Se a chave ou o responsável não corresponder, o host retornará `annotation_conflict`.
+
+Para fazer reparos sem uma chamada ativa, uma instância vinculada da extensão pode passar `workspace_id` e `session_id` de uma sessão que criou. Também pode trocar a chave ou remover uma anotação existente em seu namespace ao fornecer a chave atual. Outros destinos de reparo retornam `capability_denied`.
+
+Defina `require_child_eligible: true` para verificar se a sessão pode ser filha antes de alterar a anotação.
+
+Chame `sessions/list` com `annotation: { namespace, key? }` para percorrer as páginas de anotações da extensão em um workspace e perfil. Passe `workspace`, exceto se o host já tiver vinculado a instância a um workspace. Use `archive: "include"` para incluir sessões arquivadas. Continue com `next_cursor` e os mesmos filtros até a resposta indicar `complete: true`. Chamadas sem `annotation` retornam o array de sessões.
+
+O SDK de Go expõe `CreateChildSession`, `AnnotateSession` e `ListAnnotatedSessions` em `HostAPI`. Os equivalentes em TypeScript são `host.sessions.createChild`, `host.sessions.annotate` e `host.sessions.listAnnotated`.
+
+### Arquive os processos de sessão
+
+Passe `processes: "terminate"` a `sessions/archive` para encerrar as árvores de processos de uma sessão filha parada que a extensão criou nesse workspace e perfil. A procedência precisa identificar a extensão chamadora como criadora. Outros destinos retornam `processes_not_owned`. Hosts sem inspeção de processos retornam `processes_unsupported`. Omitir a opção ou passar `"keep"` mantém o comportamento e as permissões de arquivamento existentes. Se a limpeza falhar após a confirmação do arquivamento, repita a mesma solicitação para concluir a limpeza. O SDK de Go aceita `contracts.SessionArchiveParams` com `HostAPI.Request(ctx, sdk.HostAPIMethodSessionsArchive, ...)` ou o contrato gerado `HostAPISessionsArchiveWithProcessesContract`. Durante a versão de compatibilidade, o contrato original `HostAPISessionsArchiveContract` ainda aceita `SessionTargetParams`. Migre para o símbolo estendido antes da v0.9.0. O TypeScript aceita a opção em `host.sessions.archive({ workspace_id, session_id, processes: "terminate" })`. Se a identificação dos responsáveis pelos processos falhar antes da interrupção, uma solicitação de encerramento posterior retornará `processes_capture_incomplete`. A extensão ainda pode pedir o arquivamento simples e exibir o aviso de limpeza.
+
+### Resultados de coleções paginadas
+
+Esses métodos retornam objetos de tamanho limitado que incluem a coleção e os dados da página. Continue com o cursor da resposta e mantenha o mesmo workspace e os mesmos filtros. Leia o campo da coleção junto com os metadados da página.
+
+| Método da Host API      | Estrutura do resultado                                                     |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `loops/executions/list` | `LoopExecutionsResponse` com `executions` e `page`                         |
+| `automation/jobs`       | `AutomationJobsResult` com `jobs` e `page`                                 |
+| `automation/triggers`   | `AutomationTriggersResult` com `triggers` sem dados confidenciais e `page` |
+
+Os contratos gerados dos SDKs definem esses tipos de resultado. Assim, código que espera um array falha na compilação e evita a perda silenciosa dos metadados de paginação.
+
+### Resultados paginados de execuções de Loops
+
+Declare `loops/executions/list`, `loops/executions/get` e `loops/executions/result` quando a extensão consultar tentativas de execução de Loops ou ler os bytes exatos indicados por `result_ref` de uma execução. Os três métodos pertencem a `loop:read` e só aceitam o perfil e o workspace da instância da extensão. O host rejeita substituições explícitas de escopo. O método `loops/executions/result` aceita `workspace_id`, `run_id`, `execution_id`, `offset` em bytes e `limit` (até `65536`). Retorna `LoopExecutionResultResponse` com `data_base64`, `offset`, `next_offset`, `eof` e `total_bytes`. Para texto UTF-8, reúna os bytes antes de decodificá-los. Chamadas aos métodos descontinuados `tasks/*` retornam `host_api_retired`.
+
+### Leia a conversa de uma sessão
+
+Declare `sessions/read` para ler a conversa de uma sessão cujo `session_id` você conhece. Passe `workspace_id` para identificar o workspace da sessão. Uma extensão vinculada ao workspace pode omitir esse ID. O host exige `session.read` e verifica se a sessão pertence ao perfil e ao workspace do chamador. O SDK de TypeScript expõe essa chamada como `host.sessions.read(params)`.
+
+O objeto `SessionReadResult` inclui o ID e o título da sessão, os horários de criação e da última atualização (`started_at` e `updated_at`) e `message_count`. A contagem considera as entradas preservadas do usuário e do assistente com texto visível na conversa. O host retorna trechos das 12 entradas mais recentes desse conjunto, na ordem da transcrição. O campo `has_older` indica se há mensagens mais antigas fora desse intervalo.
+
+Trechos de mensagens do usuário e entradas de `sessions/inputs/list` podem incluir `origin`. O campo `kind` aceita `operator`, `session`, `extension` ou `component`. Uma origem de sessão inclui `session_id`. Origens de extensões e componentes incluem `provenance`, por exemplo, `extension:swarm`. Use esses campos para identificar o remetente. Prompts comuns e mensagens antigas podem não ter origem mesmo se o texto parecer um aviso automático. Para entradas geradas pelo daemon, a fila também pode incluir `owner_kind`, `synthetic_kind` e `coalesced_wakes`.
+
+O host oculta os secrets antes de limitar o título a 256 bytes UTF-8 e cada trecho a 1.024 bytes UTF-8. Textos abreviados terminam com `...[truncated]`. O resultado contém somente o texto da conversa no nível principal. Selecione os IDs das sessões e prepare o resumo na própria extensão.
+
+### Envie um prompt e consulte seu status
+
+Declare `sessions/prompt` para enviar um prompt. Envie `workspace_id`, `session_id`, `message`, `message_id` e `idempotency_key`. Os campos opcionais controlam a aceitação e a identificação da origem.
+
+| Campo           | Comportamento                                                                                                                                                                                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `invocation_id` | ID de uma chamada de ferramenta ativa nesta instância da extensão. Se o remetente for uma sessão, o daemon adiciona um cabeçalho de remetente e aplica os limites de saltos e de mensagens entre pares de sessões. Uma chamada sem sessão tem o operador como origem. Omita o campo para enviar um prompt em nome da extensão. |
+| `wait`          | Use `admission` para receber o resultado habitual do prompt logo após a aceitação ou a entrada na fila. O padrão `turn` aguarda um turno iniciado pela solicitação.                                                                                                                                                            |
+| `when_busy`     | Use `queue` para entregar após o turno ativo. Uma sessão ociosa, interrompida ou liberada pode iniciar um turno. Envie apenas um dos campos `when_busy` ou `mode`.                                                                                                                                                             |
+
+Quando uma chamada ativa de ferramenta gerar um aviso, passe o `invocation_id` da chamada e defina `extension_notice: true`. O host verifica a chamada e atribui o aviso à extensão vinculada. Por exemplo, retomar um swarm libera avisos preparados antes da chamada. Um aviso acionado por uma sessão conta para os limites de envio dela e mantém o número de saltos e a política `when_busy`. A sessão que acionou o aviso não se torna o destino das respostas. Ao encaminhar uma mensagem do chamador, omita a flag.
+
+**Atualização de uma extensão.** A partir da v0.9.0, um prompt sem `invocation_id` contém a identidade da extensão, inclusive no cabeçalho de remetente que o provider recebe. A mesma regra vale para temporizadores e jobs em segundo plano. Na ordem normal de envio, avisos na fila vêm depois de mensagens do operador e de outras sessões. Os avisos aguardam enquanto a instância está pausada. Continuam visíveis na fila, mas você não pode editá-los nem transformá-los em instruções para o turno ativo. Ao enviar uma mensagem do próprio chamador, encaminhe o ID da chamada ativa. O host verifica o perfil e o workspace de destino para prompts, leitura de eventos e operações de fila.
+
+Passe `refuse_if_stopped_by: ["human"]` para manter a sessão parada se o operador tiver feito a última interrupção. Durante a admissão, o host consulta o responsável registrado e retorna `session_stopped` sem iniciar um turno. A lista aceita `human`, `agent_session`, `extension:<name>`, `automation` e `daemon`.
+
+Declare `sessions/prompt/status` para consultar um prompt por `workspace_id`, `session_id` e `idempotency_key`. O host verifica os vínculos com o workspace e o perfil. O resultado inclui `state` (`queued`, `running`, `completed`, `failed`, `canceled` ou `unknown`) e, quando disponíveis, `turn_id` e `queue_entry_id`. Após uma falha de transporte, consulte o recibo. Se `state` for `unknown` e `receipt_missing` for verdadeiro, o host não encontrou reserva nem solicitação ativa. Se `reservation_retryable` for verdadeiro, o host encontrou uma reserva sem envio nem handler ativo. Use a chave original em cada nova tentativa. Sem recibo, uma mensagem de sessão exige a chamada ativa correspondente. Para `wait: "admission"` e `when_busy: "queue"`, o host registra a instância da extensão e a solicitação junto com a reserva. Para recuperar uma reserva de sessão após reiniciar, defina `require_sender_reservation: true`. Omita `invocation_id` e `extension_notice`. Mantenha a mensagem e a política de interrupção originais. O host só restaura o remetente e o número de saltos originais para uma reserva correspondente. Se não conseguir verificar o remetente, retornará `session_prompt_idempotency_conflict` sem aceitar outra solicitação. Consulte o status novamente para identificar uma entrega simultânea. Informe ao chamador se faltar o recibo. Reservas antigas sem esse vínculo não autorizam uma nova tentativa em segundo plano em nome de um membro. Atividades de outra instância da extensão não podem ocultar esses indicadores. Se nenhum dos dois for verdadeiro, mantenha a chave e consulte novamente. Uma solicitação ativa ainda pode ser confirmada após o tempo limite.
+
+Na série v0.9.x, uma nova tentativa em segundo plano pode reutilizar um recibo `session-prompt/v5` preservado de antes da identificação do remetente. Apenas admissões concluídas sem origem, entrada humana ou entrada de app atendem aos critérios. O workspace, a sessão, o ID da mensagem, a chave de idempotência, a operação e a assinatura da solicitação original devem coincidir. A repetição preserva o histórico. A v0.10.0 encerra a compatibilidade com a v4 e com a v5 sem atribuição.
+
+Uma ativação antiga do Swarm pode ter um recibo explícito de `operator`. Para recuperar um envio interrompido, o Swarm consulta o status com a chave original. Reenviar a mesma chave como aviso de extensão retorna `session_prompt_idempotency_conflict` porque o recibo do operador não identifica a extensão. Preserve o recibo original. Uma nova chave pode gerar uma entrega duplicada.
+
+Recusas de prompts incluem um código estável em `error.data.code`. O valor `invocation_not_found` indica uma chamada expirada ou de outra instância, `message_hop_limit` indica excesso de encaminhamentos e `message_rate_limited` indica que o remetente atingiu o limite para o destino. Um valor inválido em `wait` ou `when_busy` ou a combinação de `mode` com `when_busy` retorna o erro de parâmetros inválidos do JSON-RPC (`-32602`).
+
+### Receba notificações de alterações nas sessões
+
+Declare `session.subscriber` em `capabilities.provides` para receber a notificação JSON-RPC `sessions/changed`. O host envia avisos sobre sessões anotadas com o namespace da extensão no escopo do provider. Cada snapshot inclui atividade, ID e estado do turno mais recente quando disponíveis, runtime, totais de perguntas e aprovações pendentes, indicadores de arquivamento e exclusão e uma revisão para ordenação. Registre o handler com `SessionSubscriber` em Go ou `registerSessionSubscriber` em TypeScript.
+
+O host reúne os avisos pendentes de cada sessão na alteração mais recente. Cada aviso é entregue no máximo uma vez. Para reconciliar os dados após iniciar ou perder um aviso, consulte `sessions/list` novamente com o namespace da anotação e `archive: "include"`. Use `stop_seq` com `stopped_by` para detectar uma interrupção anterior à retomada da sessão. Sessões existentes começam com a sequência zero.
+
+### Consulte o uso de um grupo de anotações
+
+Declare `sessions/usage/summary` com `session.read`. Passe `workspace_id` e `annotation: { namespace, key }` com o nome da extensão como namespace e a chave exata do grupo. O host retorna uma linha `{ session_id, usage }` para cada correspondência no perfil em uso, inclusive sessões arquivadas. Cada linha usa os mesmos campos de uso de `sessions/usage`. Se faltar o total de tokens, a linha omite `total_tokens` e o resumo define `complete` como falso. Um total informado de zero conta como dado completo.
+
+Para consultar o histórico de uso, inclua `windows: [{ session_id, from, to }]`. As datas e horas seguem a RFC 3339. O host usa o horário de cada evento persistido `Done` para selecionar turnos no intervalo de `from`, inclusive, até `to`, exclusive. Ele busca os recibos pelo ID do turno no workspace e no perfil em uso. A resposta limitada informa tokens e turnos. Ela indica `complete: false` se faltar o recibo de um turno concluído, se o recibo omitir as contagens de tokens ou se o histórico de eventos da sessão estiver indisponível. Um zero explícito ainda conta como valor conhecido. Um cancelamento local ou uma resposta a um comando de Goal sem dados de uso nunca recebe recibo e não conta como turno. Omita `windows` para manter o resumo de todo o período.
+
+Use `SessionUsageSummary` em Go ou `host.sessions.usageSummary` em TypeScript.
+
+### Gerencie um worktree da extensão
+
+Declare `worktrees/get` com `session.read` para consultar o caminho, a branch, o commit de base, os commits à frente, o total de arquivos alterados e a presença dos commits no remote. A própria extensão deve ter criado a cópia de trabalho. Os dois métodos de worktree recebem `workspace_id` e `worktree_id`.
+
+Declare `worktrees/remove` com `session.write` para remover a cópia de trabalho. Passe `landed_in: { "session_id": "sess-…" }` para exigir que o HEAD seja ancestral do HEAD da cópia de trabalho da sessão de destino. Alterações ainda não integradas retornam `worktree_unmerged`. Sessões vinculadas ativas ou não arquivadas, arquivos alterados e commits ainda não enviados também podem impedir a remoção. O host registra a propriedade ao criar uma cópia de trabalho para a sessão filha. Se a aceitação da sessão não terminar, a extensão responsável poderá solicitar a mesma remoção com essas proteções pelo ID da cópia. Use `GetWorktree` e `RemoveWorktree` em Go ou `host.worktrees.get` e `host.worktrees.remove` em TypeScript.
+
+### Identifique quem chamou a ferramenta
+
+Uma solicitação `tools/call` inclui o campo `caller.kind` preenchido pelo daemon com `agent_session`, `human`, `automation`, `extension` ou `daemon`. Para uma sessão de agente, `caller.session_id` identifica a sessão chamadora. Quando uma pessoa atua sobre uma sessão, `subject_session_id` identifica o destino, inclusive a sessão selecionada por `compozy tool invoke --session`. Use `caller.kind` para reconhecer um operador. O campo `session_id` do nível principal mantém o significado anterior.
+
+O SDK de Go expõe `ToolRequest.Caller` e `ToolRequest.SubjectSessionID`. Em TypeScript, o contexto do handler da ferramenta expõe `caller` e `subjectSessionId`. Esses campos podem faltar quando a extensão usa um daemon mais antigo.
+
+### Uso de uma execução de Loop
+
+Declare `loops/usage` para consultar o valor medido de `tokens_used` de uma execução e, quando `include_children` for verdadeiro, os totais medidos das execuções filhas diretas. Esse método pertence a `loop:read` e aceita `workspace_id`, `run_id` e `include_children`. O resultado `LoopsUsageResult` retorna a execução consultada, `children`, `total_tokens`, `scope` (`self` ou `nested`), `complete` e `missing`. O total exclui as execuções filhas ausentes. O sistema nunca estima o uso. O host aplica o vínculo de workspace do chamador antes de carregar a execução. Assim, uma execução de outro workspace aparece como inexistente. O resultado inclui até 10.000 filhas diretas. Se houver mais, a resposta incluirá `complete: false` com `children_truncated` em `missing`. Nesse caso, `total_tokens` abrange apenas as medições retornadas.
+
+### Faça uma pergunta ao operador
+
+Uma extensão que fornece ferramentas pode declarar `clarify/ask` e chamá-lo somente durante uma chamada ativa de `tools/call` emitida pelo daemon. O SDK de Go gerencia internamente a autorização da chamada e expõe `ToolRequest.AskClarification(ctx, ClarifyQuestion{Question: "…", Choices: []string{"…"}})`. A chamada aguarda até que o operador responda, um prazo finito em `[tools.clarify] timeout` retorne o valor de fallback ou a ferramenta seja cancelada. Se o operador dispensar a solicitação, o resultado terá `Canceled` igual a `true`. Trate esse resultado como uma decisão de pular a solicitação. Nunca selecione uma opção padrão em caso de cancelamento.
+
+Para fazer várias perguntas relacionadas na mesma chamada, defina `Questions` como um slice de 1 a 20 valores `ClarifyItem`. Deixe vazios os campos de pergunta individual. Cada item pode incluir `Description`, `Choices`, as respectivas `ChoiceDescriptions`, um índice `Recommended` a partir de zero e `ChoicesOnly`. Leia `Answers` na ordem das perguntas. Chamadas de extensão sempre aguardam um resultado.
+
+O daemon vincula cada chamada à extensão e à sessão ativa. Determina os escopos de workspace e agente e remove o vínculo quando a chamada termina. A extensão não pode escolher outra sessão nem forjar a autorização da chamada.
+
+### Publique recursos declarativos
+
+Uma extensão com subprocesso pode publicar registros de recursos com formato estrito pela Host API genérica de recursos. Hoje ela aceita layouts de janelas. Declare os métodos, as famílias e o maior escopo solicitado.
+
+```toml
+[permissions]
+requires = ["resources/list", "resources/get", "resources/snapshot"]
+
+[resources.publish]
+families = ["window_layouts"]
+max_scope = "workspace"
+```
+
+A família `window_layouts` concede acesso apenas ao tipo de recurso `window_layout`. Use `max_scope = "global"` somente se a extensão precisar publicar layouts globais. O nível da origem, a política do operador em `[extensions.resources]` e a sessão em execução podem restringir ainda mais a solicitação.
+
+O método `resources/snapshot` substitui o snapshot completo do estado desejado para essa origem da extensão. Aumente `source_version` a cada publicação e inclua todos os registros que ainda pertencem à origem. O CompozyOS remove os registros omitidos. Antes de armazenar os dados, o codec canônico estrito valida cada especificação recebida. Campos desconhecidos, topologia inválida, vínculo de workspace divergente ou tipo ou escopo sem permissão causam a rejeição atômica de todo o snapshot. Os SDKs de Go e TypeScript usam a mesma estrutura genérica de registro de recursos. Não há um método de SDK específico para o gerenciador de janelas.
+
+### Contexto definido pelo autor
+
+O acesso a Soul, Heartbeat e à integridade da sessão exige permissões por método. As extensões devem usar os serviços gerenciados de edição. É proibido gravar arquivos diretamente pelo código de extensões, hooks, ferramentas ou processos auxiliares MCP.
+
+| Método da Host API          | Observações                                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `agents/soul/get`           | Retorna a persona completa do agente indicado ou do chamador após aplicar as definições.                           |
+| `agents/soul/validate`      | Verifica o conteúdo proposto ou o arquivo `SOUL.md` atual sem gravar.                                              |
+| `agents/soul/put`           | Grava pelo serviço gerenciado de edição. Exige `expected_digest`.                                                  |
+| `agents/soul/delete`        | Exclui pelo serviço gerenciado com `expected_digest`.                                                              |
+| `agents/soul/history`       | Retorna um histórico limitado de revisões.                                                                         |
+| `agents/soul/rollback`      | Reaplica uma revisão anterior com validação e comparação e troca (CAS). Não pode restaurar conteúdo proibido.      |
+| `agents/heartbeat/get`      | Retorna o snapshot válido mais recente da política.                                                                |
+| `agents/heartbeat/validate` | Verifica o conteúdo proposto sem gravar.                                                                           |
+| `agents/heartbeat/put`      | Grava pelo serviço gerenciado com `expected_digest`. Rejeita o cabeçalho HTTP `If-Match`.                          |
+| `agents/heartbeat/delete`   | Exclui pelo serviço gerenciado com `expected_digest`.                                                              |
+| `agents/heartbeat/history`  | Retorna um histórico limitado de revisões.                                                                         |
+| `agents/heartbeat/rollback` | Reaplica uma revisão anterior com validação e CAS.                                                                 |
+| `agents/heartbeat/status`   | Reúne a política, o estado de ativação e a integridade da sessão.                                                  |
+| `agents/heartbeat/wake`     | Solicita uma ativação consultiva para uma sessão elegível. Nunca assume tarefas nem renova concessões de execução. |
+| `sessions/health/get`       | Retorna dados de integridade de uma sessão apenas com metadados.                                                   |
+
+As permissões de leitura e escrita pertencem a áreas distintas. Assim, uma extensão de revisão somente leitura pode ser distribuída sem solicitar permissão para alterar dados.
+
+O contexto definido pelo autor também aciona os hooks de observação `agent.soul.snapshot.resolved`, `agent.soul.mutation.after`, `agent.heartbeat.policy.resolved` e `agent.heartbeat.wake.before`. Só o último pode ser síncrono. Nele, `cancel: true` impede ativações de `timer` e `instance_check`. Origens antigas de ativação ignoram o cancelamento. Outros dois hooks são `agent.heartbeat.wake.after` e `session.health.update.after`. Os dados enviados incluem informações compactas de procedência, como IDs de snapshots, hashes, responsável e origem com dados confidenciais ocultos. Nunca incluem o conteúdo bruto de `SOUL.md` ou `HEARTBEAT.md`, tokens de reserva em texto aberto ou transcrições completas de prompts.
+
+Para cancelar uma ativação proativa, o hook pode retornar `{"cancel":true,"reason":"maintenance_window"}`. O evento de ativação armazenado mantém `hook_cancelled` como motivo e registra o texto fornecido em `detail` com os dados confidenciais ocultos e um limite de 300 bytes. Omitir o motivo também cancela a verificação.
+
+Os agentes podem acessar os mesmos serviços gerenciados por três ferramentas nativas.
+
+| ID da ferramenta                  | Função                                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| `compozy__session_health`         | Consulta a integridade, a possibilidade de conexão e a elegibilidade para ativação. |
+| `compozy__agent_heartbeat_status` | Consulta a política do Heartbeat e o resumo do estado de ativação.                  |
+| `compozy__agent_heartbeat_wake`   | Solicita uma ativação consultiva para uma sessão elegível.                          |
+
+A edição de Soul continua disponível nas interfaces específicas da CLI, de HTTP, de UDS e da Host API. Não existe uma ferramenta nativa de Soul.
+
+## Distribua código e recursos
+
+Qualquer extensão pode incluir um kit estático que o daemon publica enquanto ela estiver ativa. O kit pode conter skills, diretórios de agentes, automações em TOML, layouts em JSON, Loops, hooks e servidores MCP. Os caminhos devem apontar para dentro da raiz da extensão. O marcador `{{config_dir}}` representa essa raiz e `{{env:NAME}}` lê o ambiente do processo do daemon.
+
+Consulte a referência de cada campo em [Manifesto da extensão](/docs/extensions/manifest).
+
+### Hooks
+
+Hooks de extensões têm origem `extension` e prioridade padrão `300`. Essa prioridade os posiciona depois dos hooks de configuração e antes dos hooks de definição de agentes. Um hook de subprocesso lê uma entrada de stdin e grava um patch em stdout. Não aponte uma declaração de hook para um modo de servidor de longa duração.
+
+Consulte [Formato de declaração de hooks](/docs/hooks/declaration).
+
+### Agentes, automações e layouts
+
+Declare cada coleção de agentes como um diretório com um subdiretório direto para cada agente.
+
+```text
+review-pack/
+  extension.toml
+  agents/reviewer/{AGENT.md,mcp.json,capabilities.toml,SOUL.md,HEARTBEAT.md}
+  automation/review.toml
+  layouts/two-up.json
+```
+
+Cada diretório de agente deve conter `AGENT.md`. Os mesmos carregadores estritos de contexto usados nas outras interfaces processam os arquivos auxiliares opcionais `SOUL.md` e `HEARTBEAT.md`. Os arquivos e diretórios `mcp.json`, `capabilities.toml` e `capabilities/` mantêm o significado habitual. Se o nome de um agente do pacote coincidir com o de um agente visível ou um nome integrado reservado, a ativação falhará antes da publicação.
+
+Declare automações em arquivos TOML. Jobs e gatilhos devem usar um agente incluído na mesma extensão.
+
+```toml
+[[jobs]]
+name = "weekly-review"
+agent = "reviewer"
+prompt = "Review the current workspace and report risks."
+
+[jobs.schedule]
+mode = "cron"
+expr = "0 9 * * 1"
+```
+
+As declarações de layout são recursos JSON que seguem o formato estrito `window_layout`. Um modelo global mínimo começa com as estruturas versionadas de recurso e snapshot.
+
+```json
+{
+  "version": 1,
+  "id": "two-up",
+  "display_name": "Two up",
+  "aspect_variant": "any",
+  "participant_slots": ["primary", "secondary"],
+  "overflow_policy": "stack",
+  "document": {
+    "version": 6,
+    "workspace_id": "",
+    "desktops": [
+      {
+        "id": "desktop-default",
+        "name": "Desktop 1",
+        "order": 0,
+        "active_tab_id": "tab-two-up",
+        "tabs": [
+          {
+            "id": "tab-two-up",
+            "pinned": false,
+            "root": {
+              "id": "split-two-up",
+              "kind": "split",
+              "axis": "horizontal",
+              "weights": [0.5, 0.5],
+              "children": [
+                { "id": "leaf-primary", "kind": "leaf", "window_id": "primary" },
+                { "id": "leaf-secondary", "kind": "leaf", "window_id": "secondary" }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "windows": {
+      "primary": {
+        "id": "primary",
+        "app": "session",
+        "desktop_id": "desktop-default",
+        "tab_id": "tab-two-up",
+        "route": { "pathname": "/sessions", "search": {} },
+        "nav_stack": []
+      },
+      "secondary": {
+        "id": "secondary",
+        "app": "terminal",
+        "desktop_id": "desktop-default",
+        "tab_id": "tab-two-up",
+        "route": { "pathname": "/terminal", "search": {} },
+        "nav_stack": []
+      }
+    },
+    "overrides": {}
+  }
+}
+```
+
+Por padrão, a instalação ativa o pacote. A ativação e a associação por perfil determinam quais agentes, arquivos auxiliares, automações e layouts serão publicados. Use `compozy extension inventory <extension>` para comparar os recursos distribuídos com os ativos sem restringir o escopo. Para consultar o estado de um perfil específico, use as interfaces de detalhes e ativação do perfil.
+
+## Falhas e recuperação durante a execução
+
+O supervisor monitora as verificações de integridade e o encerramento dos processos. Em caso de falha, o CompozyOS registra o erro e reinicia o subprocesso com intervalos de espera que aumentam exponencialmente. Após falhas consecutivas recorrentes, desativa a extensão, cancela o registro dos recursos, marca a extensão como inativa e armazena o último erro.
+
+O comando `compozy extension status <name>` informa o estado atual, incluindo `consecutive_failures` e `restart_backoff_ms`. Esses campos permitem distinguir um ciclo de falhas e reinicializações de uma falha persistente sem reinício.
+
+- Os comandos `enable` e `disable` recarregam o gerenciador com o daemon em execução.
+- Ao encerrar, o daemon envia primeiro um pedido cooperativo de `shutdown`. Se necessário, a camada de subprocessos força o encerramento.
+- Se a ativação de uma instância de desenvolvimento falhar, a última geração válida continuará em execução.
+
+## Exemplos
+
+O diretório `sdk/examples/` do repositório do CompozyOS contém extensões executáveis que importam apenas os SDKs publicados.
+
+| Exemplo                        | Demonstração                                                                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `sdk/examples/clarify-tool`    | Um provider de ferramentas em Go que faz uma pergunta ao operador e, por padrão, aguarda sem limite de tempo.     |
+| `sdk/examples/notes-commands`  | Comandos para o operador com uma folha de primeiro nível, um grupo declarado, uma folha aninhada e flags geradas. |
+| `sdk/examples/prompt-enhancer` | Uma extensão TypeScript com um hook `prompt.post_assemble` e um subprocesso persistente.                          |
+
+## Consulte também
+
+- [Crie sua primeira extensão](/docs/guides/build-your-first-extension)
+- [Manifesto da extensão](/docs/extensions/manifest)
+- [Permissões das extensões](/docs/extensions/permissions)
+- [Comandos de extensões](/docs/extensions/commands)
+- [Publicação de extensões](/docs/extensions/publish)
+- [Instalação de extensões](/docs/extensions/install)
+- [Referência da CLI de extensões](/docs/cli/extension)
+
+### Consultas periódicas a fontes de check-in
+
+Declare `heartbeat.source` e registre os tipos com `extension.HeartbeatSource` em Go ou `extension.heartbeatSource` em TypeScript. Os dois métodos incluem `heartbeat_source_kinds` nos resultados da descrição e da inicialização e negociam `heartbeat/source_poll`. Cada tipo declara `kind`, `title`, o campo opcional `description` e `params_schema`. O catálogo usa o nome da extensão como prefixo do tipo local, por exemplo, `example/issues`.
+
+Cada item exige uma `key` exclusiva e estável que siga o padrão `[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,199}` (ASCII, até 200 bytes) e um `title` com 1 a 200 caracteres Unicode. O limite de `summary` é 1 KiB. O daemon encurta resumos maiores sem dividir caracteres UTF-8. O JSON de `attributes` pode ter até 2 KiB. O limite de `url` é 2 KiB em UTF-8. Chaves, títulos, atributos ou URLs inválidos fazem a consulta falhar com `source_output_invalid`. O campo `[agents.heartbeat.sources].max_output_bytes` limita a saída padrão do script e o resultado codificado da extensão antes de encurtar os resumos (`source_output_too_large`). O campo `max_state_bytes` limita o estado opaco. Antes da triagem, o sistema oculta dados confidenciais e delimita o texto do item como entrada não confiável.
+
+Antes de consultar a fonte, o daemon valida `context.sources[].with` com base em `params_schema`. A solicitação contém `version: 1`, `source_id`, o `kind` local, `params`, o `state` confirmado, `limits` (`max_items`, `max_summary_bytes`, `max_state_bytes`), `workspace` (`id`, `root_dir`), `now` e `dry_run`. Retorne `{items: [], state, more: false}`. Cada item tem uma `key` estável, um `title` e os campos opcionais `summary`, `url` e `attributes`. Omita `state` para manter o cursor. Avance o cursor apenas pelos itens retornados. O daemon salva o cursor ao concluir a verificação. Simulações devem preservar o estado do provider. Se atingir o limite de requisições, retorne o erro JSON-RPC com os dados `{code: "rate_limited"}`. Outras falhas do processo resultam em `source_extension_failed`.
+
+O CompozyOS identifica os tipos no workspace e no perfil selecionados. O escopo do usuário usa a instância global do perfil. Uma extensão ativa apenas em outro workspace fica indisponível. Consulte os tipos e limites disponíveis com `compozy agent heartbeat sources <agent> --workspace <workspace> -o json` ou `compozy__agent_heartbeat_sources`.
+
+## Fonte de novas issues do GitHub
+
+A extensão integrada `forge-github` também fornece `forge-github/issues` para check-ins de agentes. Declare essa fonte em `HEARTBEAT.md`.
+
+```yaml
+context:
+  sources:
+    - id: new-issues
+      kind: forge-github/issues
+      with:
+        repo: compozy/compozy
+        labels: [bug]
+        exclude_labels: [wontfix]
+        assignee: none
+        backfill: "0s"
+```
+
+Todos os parâmetros são opcionais. O campo `repo` usa o formato `owner/repo`. Se você o omitir, a fonte usará o remote `origin` do GitHub no workspace da instância. Se a origem não for do GitHub, defina `with.repo` explicitamente. O filtro `labels` exige todas as labels informadas. O filtro `exclude_labels` exclui issues que tenham qualquer uma das labels informadas. Os dois filtros são executados no cliente e ignoram diferenças entre maiúsculas e minúsculas.
+
+O campo `assignee` exige que o login do GitHub indicado esteja entre os responsáveis pela issue. Use o literal `none` para selecionar issues sem responsável. O campo `exclude_assignee` exclui issues atribuídas ao login informado, inclusive as que também correspondem a `assignee`. A comparação de logins ignora diferenças entre maiúsculas e minúsculas. As issues devem passar por todos os filtros configurados tanto nas consultas periódicas quanto na busca retroativa.
+
+A primeira consulta bem-sucedida registra o maior número de issue aberta e não retorna as issues existentes. Para incluir na primeira consulta as issues abertas criadas em um intervalo recente, defina `backfill` como uma duração não negativa, por exemplo, `"24h"`. As consultas seguintes retornam as issues abertas com número acima do limite salvo em `max_number`. As mais antigas vêm primeiro, até o limite de itens solicitado. O indicador `more: true` deixa as issues restantes para a próxima consulta. Issues excluídas pelos filtros também avançam o limite salvo. A fonte exclui pull requests e issues fechadas antes da coleta. Ela acompanha a criação de issues e ignora edições e reaberturas de issues antigas.
+
+Cada item tem a chave `owner/repo#number`, título, URL e um resumo da descrição com até 400 caracteres. O limite de bytes para resumos da consulta também se aplica. Os atributos incluem `number`, `author`, `labels`, `body_excerpt` (até 400 caracteres) e `linked_open_prs`. Cada pull request vinculado inclui `number`, `title`, `url` e `closes`. Referências que fecham a issue definem o último campo como `true`. Outras referências cruzadas o definem como `false`. A lista contém apenas pull requests abertos, sem URLs repetidas. Para cada issue, a fonte lê até cinco referências de fechamento e dez eventos de referência cruzada na linha do tempo. Por isso, a lista pode omitir alguns pull requests.
+
+A autenticação segue a mesma ordem do provider de forge. Usa primeiro o `GITHUB_TOKEN` vinculado e depois `gh auth token`. Se faltar o login, a fonte retorna `source_credential_absent` e sugere `gh auth login`. HTTP 401 resulta em `source_credential_expired` e os limites de requisições do GitHub resultam em `source_rate_limited`. Uma falha de consulta preserva o limite salvo. O estado da fonte pertence a cada instância de agente. O provider não mantém um cursor local e uma simulação não consome issues.

@@ -1,0 +1,266 @@
+---
+title: Divida o trabalho em pull requests com subagentes isolados
+description: Peça a um agente que divida uma mudança em partes, cada uma com branch, worktree e pull request próprios. Faça uma pergunta a outra sessão durante a espera. Consulte as branches e os PRs nos cartões, no terminal ou pelas ferramentas do agente.
+---
+
+Um [subagente](/docs/sessions/subagents) normalmente trabalha no mesmo checkout que o agente que o iniciou. Isso funciona bem para pesquisa e revisão, mas dois subagentes que editam código no mesmo checkout podem interferir um no trabalho do outro. Cada **subagente isolado** recebe um [worktree](/docs/worktrees) e uma branch próprios. Assim, cada um pode fazer commits e abrir seu próprio pull request.
+
+Neste guia, você vai pedir a uma sessão do Claude que divida uma refatoração em três pull requests. Você vai acompanhar três subagentes isolados em três branches e ver as branches e os PRs nos cartões. Também vai fazer uma pergunta a uma sessão de revisão, receber a resposta automaticamente e remover os worktrees ao terminar.
+
+## Antes de começar
+
+- O CompozyOS está em execução (`compozy status`) e a interface Web está aberta em um projeto com repositório Git. Este guia usa o projeto `billing`.
+- Você tem uma sessão com um agente que dispõe das ferramentas do CompozyOS, como o agente padrão `claude`. Neste guia, a sessão se chama **Refactor billing**.
+- Se quiser que o CompozyOS consulte pull requests, configure um provider de hospedagem de código para o repositório. Por exemplo, faça login na CLI do GitHub. Sem esse provider, as demais funções continuam disponíveis e os cartões mostram “Status do PR desconhecido” no lugar do PR.
+- Faça commit das alterações que servirão de base para os subagentes. Cada worktree começa em um commit. O CompozyOS **não** copia para ele as alterações sem commit do seu checkout.
+
+Não é preciso ativar nenhum recurso. O isolamento usa as configurações existentes de `[worktrees]` (`run_branch_namespace`, `setup_command` e `copy_list`). Consulte [Configuração de worktrees](/docs/worktrees/configuration).
+
+## Etapa 1. Peça um pull request por parte
+
+No editor de mensagens de **Refactor billing**, escreva o pedido e envie.
+
+```text
+Split the billing refactor into three pull requests, one subagent each, all from origin/main:
+extract the HTTP client into internal/billing/client, add per-request retries, and cap webhook
+retries. Each subagent should commit on its own branch and open a draft PR.
+```
+
+O agente distribui o trabalho entre três subagentes. Cada chamada de `compozy__subagent_delegate` inclui `"isolation": "worktree"` e, como você indicou uma base, `"base_ref": "origin/main"`.
+
+```json
+{
+  "title": "Extract billing client",
+  "task": "Move the billing HTTP client into internal/billing/client. Commit, then open a draft PR with `compozy worktree deliver`.",
+  "isolation": "worktree",
+  "base_ref": "origin/main"
+}
+```
+
+A resposta que o agente recebe já identifica a branch e o worktree.
+
+```json
+{
+  "subagent_id": "sub-91c0e2d47a6b3f15",
+  "status": "running",
+  "isolation": "worktree",
+  "worktree": {
+    "id": "wt-5d1a7c0e",
+    "name": "extract-billing-client-3f9a0c12",
+    "branch": "run/extract-billing-client-3f9a0c12",
+    "base_ref": "origin/main",
+    "path": "/Users/you/.compozy/worktrees/billing/extract-billing-client-3f9a0c12"
+  }
+}
+```
+
+O nome de cada branch combina o valor de `run_branch_namespace` (`run/` por padrão), o título em formato de slug e um hash curto. Assim, mesmo subagentes com títulos iguais recebem branches diferentes. Uma nova delegação sem base começa no HEAD atual da sessão. Uma [rodada de correção](/docs/sessions/subagents#corrective-rounds-and-handoff) pode começar na branch de um subagente anterior.
+
+O CompozyOS acrescenta uma linha ao início do primeiro prompt do subagente para indicar onde ele está e como deve entregar o trabalho.
+
+```text
+[You are working in an isolated worktree on branch run/extract-billing-client-3f9a0c12, based on origin/main. Commit your changes on this branch. To open a pull request, run `compozy worktree deliver`.]
+```
+
+## Etapa 2. Acompanhe as branches nos cartões
+
+A transcrição reúne os três subagentes em um cartão de grupo, como faz com todos os subagentes iniciados juntos. Expanda o grupo. A segunda linha de cada cartão começa com a branch.
+
+```text
+3 subagents                                                        10m 12s
+1 working · 2 done
+  (claude●) Extract billing client                    ⎇ #731   9m 27s ›
+            ⎇ run/extract-billi…3f9a0c12 · Moved the client into internal/billing/client
+  (claude●) Add billing retries  Running                       10m 12s ›
+            ⎇ run/add-billing-r…0d2e7b51 · Editing internal/billing/retry.go
+  (codex●)  Cap webhook retries                                 5m 41s ›
+            ⎇ run/cap-webhook-r…a81c44e0 · Added a per-delivery cap in webhook/dispatch.go
+```
+
+- **A branch aparece desde o início.** Os nomes longos são abreviados no meio para manter o hash final visível. Passe o cursor sobre a branch para ver o nome completo.
+- **O link do PR aparece quando o subagente termina e existe um PR.** O número `#731` aparece com um ícone cuja cor indica o estado do PR (aberto, rascunho, integrado ou fechado). Clique no link para abrir o PR no navegador. Clique em qualquer outra área do cartão para abrir a sessão do subagente.
+
+Passe o cursor sobre o cartão de um subagente que terminou ou use o teclado para colocar o foco nele. O cartão mostra o que o CompozyOS observou ao final da execução.
+
+```text
+Worktree   extract-billing-client-3f9a0c12
+Branch     run/extract-billing-client-3f9a0c12
+Base       origin/main · 4be1c9d
+Commits    3 ahead · clean
+PR         #731 open
+Observed   4m ago
+```
+
+O CompozyOS consulta os dados diretamente no Git e no serviço de hospedagem de código. Ele não depende do relato do agente. A consulta ocorre uma única vez, quando o subagente termina.
+
+- Durante a execução do subagente, a dica mostra apenas **Worktree**, **Branch** e **Base**. Os dados ainda não consultados ficam ocultos. Eles nunca aparecem como zero.
+- **“2 com alterações”** ou outra contagem na cor de aviso indica que o subagente deixou arquivos sem commit. Os arquivos permanecem no worktree. Nada é descartado.
+- **“Nenhum pull request”** indica que o serviço de hospedagem respondeu e não há PR para a branch.
+- **“Status do PR desconhecido”** indica que o CompozyOS não conseguiu consultar o PR por falta de um provider ou por falha na consulta. Quando não sabe o resultado, o CompozyOS nunca exibe “Nenhum pull request”.
+
+Na seção **Subagentes** do inspetor de sessão, a mesma branch aparece abaixo de cada subagente isolado. O mesmo link do PR aparece no fim da linha.
+
+## Etapa 3. Permita que o agente consulte as branches e os PRs
+
+Quando os subagentes terminam, o CompozyOS reativa a sessão mãe como em qualquer delegação. Para subagentes isolados, cada linha do aviso também informa a branch e o PR.
+
+```text
+Subagent "Extract billing client" (sub-91c0e2d47a6b3f15) finished: completed. Branch run/extract-billing-client-3f9a0c12; PR https://github.com/compozy/billing/pull/731.
+Subagent "Cap webhook retries" (sub-a47e0b19c2d84f63) finished: completed. Branch run/cap-webhook-retries-a81c44e0; PR status unknown.
+Call compozy__subagent_status to read each result.
+```
+
+Quando o serviço de hospedagem confirma que não há PR, o aviso omite essa informação. A ferramenta `compozy__subagent_status` retorna o objeto `worktree` completo, com `commits_ahead`, `dirty_files`, `observed_at`, `pull_request_status` e `pull_request`. Assim, o agente pode informar os PRs ou encadeá-los sem precisar interpretar texto livre.
+
+## Etapa 4. Consulte os dados pelo terminal
+
+```bash
+compozy session subagents show sub-91c0e2d47a6b3f15
+```
+
+```text
+Subagent      sub-91c0e2d47a6b3f15
+Title         Extract billing client
+Parent        sess-7f3a2c11d09e4b58 (turn turn-91aa04c2)
+Child         sess-2b8e5f907c1d4a33
+Runtime       claude · opus-5.5 · high · normal
+Status        completed (result available) · delivered
+Isolation     worktree
+Worktree      extract-billing-client-3f9a0c12 (wt-5d1a7c0e)
+Branch        run/extract-billing-client-3f9a0c12 ← 4be1c9d · 3 ahead · clean
+Pull request  #731 open · https://github.com/compozy/billing/pull/731
+Observed      2026-10-09 22:41:07
+Started       2026-10-09 22:31:40 · settled 2026-10-09 22:41:07 (9m 27s)
+
+Result
+Moved the client into internal/billing/client; opened draft PR #731.
+```
+
+O campo `Branch` mostra a branch e o commit inicial. Após a consulta, a linha também mostra quantos commits a branch tem à frente da base e o indicador `clean` ou `N changed`. O campo `Observed` informa o horário da consulta. Dados desconhecidos ficam ocultos. Se o CompozyOS não conseguiu consultar o PR, a linha mostra `Pull request  status unknown`. Se o serviço de hospedagem não encontrou um PR, a linha mostra `Pull request  status none`. Um subagente com checkout compartilhado exibe `Isolation     shared` e omite as linhas do worktree. Adicione `--json` para obter os mesmos campos `isolation` e `worktree` que o agente recebe, inclusive `observed_at`.
+
+## Etapa 5. Faça uma pergunta a outra sessão e aguarde a resposta
+
+Às vezes, o orquestrador precisa de uma resposta de uma sessão que já tem o contexto, como uma sessão **Billing reviewer** aberta anteriormente. Envie a pergunta pelo editor de mensagens.
+
+```text
+Before the retries PR lands, ask the Billing reviewer session whether the retry budget in
+billing.toml is per request or per job. Wait for its answer.
+```
+
+O agente envia a pergunta com `compozy__session_prompt` e `"notify_on_complete": true` e encerra o turno sem fazer consultas repetidas. Até que o acompanhamento de resposta expire (24 horas por padrão), o CompozyOS mantém a sessão em espera ativa enquanto o revisor trabalha.
+
+```json
+{
+  "session_id": "sess-c03f9d61b2e84a07",
+  "message": "Is the retry budget in billing.toml per request or per job?",
+  "message_id": "msg-retry-q",
+  "idempotency_key": "retry-q-1",
+  "notify_on_complete": true
+}
+```
+
+```json
+{
+  "status": "accepted",
+  "message_id": "msg-retry-q",
+  "reply_watch": { "id": "rw-6e2d81a0", "state": "armed" }
+}
+```
+
+A interface mostra o andamento nas duas sessões.
+
+- **Em Refactor billing**, o cartão “Enviada para Billing reviewer” mostra a primeira linha da pergunta e o estado “Aguardando resposta”.
+- **Em Billing reviewer**, a pergunta aparece em um cartão alinhado à esquerda com o rótulo “De Refactor billing”, separado das suas mensagens. O agente revisor recebe um aviso de que a pergunta veio de outro agente e a resposta desse turno voltará automaticamente ao remetente. Se o turno terminar com um monitor, trabalho delegado ou outra espera registrada, o CompozyOS também enviará um complemento quando o trabalho terminar.
+- **Quando o turno do revisor termina**, a resposta aparece no cartão “Resposta de Billing reviewer” em Refactor billing. O cartão de envio passa para “Respondeu” e o orquestrador recebe a resposta em um novo turno. Se a resposta for provisória, o aviso identifica o trabalho pendente. O acompanhamento permanece visível no status da sessão até a chegada do complemento. Se o orquestrador estiver ocupado, a resposta entra na fila.
+
+Use também um monitor de sessão quando o orquestrador precisar de um aviso independente sobre o ciclo de vida ou o fim do prazo. Por exemplo, o monitor pode detectar se o revisor parou antes de processar a pergunta.
+
+```text
+Session "Billing reviewer" (sess-c03f9d61b2e84a07) replied to your message msg-retry-q: completed.
+---
+Per job. `retry_budget` in billing.toml caps total attempts across a job's requests …
+```
+
+Mesmo que o turno do revisor não produza uma resposta, o orquestrador recebe uma mensagem com o motivo.
+
+| Resultado   | Quando ocorre                                                              | Conteúdo da resposta                                          |
+| ----------- | -------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `completed` | O turno terminou.                                                          | A última resposta do turno ou “(no reply text)”.              |
+| `failed`    | O turno falhou.                                                            | O resumo do erro.                                             |
+| `canceled`  | O turno foi cancelado ou interrompido, inclusive por uma parada da sessão. | A resposta que o turno produziu, se houver.                   |
+| `dropped`   | A mensagem não chegou à etapa de envio.                                    | O motivo do cancelamento, da substituição ou da falha.        |
+| `unknown`   | O CompozyOS não conseguiu ler a resposta ou confirmar a entrega.           | O motivo e uma orientação para consultar a sessão de destino. |
+
+O CompozyOS corta respostas com mais de 12.000 caracteres e inclui uma nota que indica `compozy__session_history`. As respostas persistem após uma reinicialização do CompozyOS e chegam uma única vez. Se o orquestrador estiver parado, a resposta aguarda a retomada. Use o comando abaixo para consultar os acompanhamentos em aberto.
+
+```bash
+compozy session status sess-7f3a2c11d09e4b58
+```
+
+```text
+Waiting for replies
+  rw-6e2d81a0  sess-c03f…  msg-retry-q  armed  since 22:30:12
+```
+
+Você não pode editar na fila do revisor uma mensagem escrita por outro agente. A ação **Remover** continua disponível e envia ao orquestrador uma resposta com o resultado `dropped`.
+
+## Etapa 6. Remova os worktrees
+
+Os worktrees permanecem disponíveis após o fim dos subagentes. O worktree e a branch persistem em caso de conclusão, falha ou cancelamento, mesmo quando você para a sessão mãe. Assim, você preserva o trabalho e escolhe quando removê-los. O comando `compozy worktree list` e a interface de Worktrees mostram esses worktrees com a origem `per_run`.
+
+Quando o PR for integrado ou você não precisar mais do worktree, remova-o com os comandos habituais de worktree.
+
+```bash
+compozy worktree exit extract-billing-client-3f9a0c12 -o json
+compozy worktree remove extract-billing-client-3f9a0c12
+```
+
+As verificações de segurança habituais se aplicam. O CompozyOS recusa a remoção se o subagente ainda estiver em execução ou houver arquivos sem commit ou commits sem push. Consulte [Remoção e recuperação](/docs/worktrees/removal-and-recovery).
+
+## Limites importantes
+
+- **Uma cadeia de encaminhamento admite até 8 saltos.** Uma mensagem que sai de um turno iniciado por você conta como salto 1. Encaminhar o trabalho a outra sessão acrescenta um salto. Responder à sessão que iniciou o turno ou usar `in_reply_to` para responder ao remetente mantém a contagem. Assim, uma conversa entre duas sessões não acumula saltos. Um envio que chegaria ao salto 9 falha com `message_hop_limit` e a mensagem “Message chain limit reached (8 hops). Ask the operator to continue.” Redirecionamentos de agentes no turno atual não zeram a contagem. Uma entrada do operador, seja um novo prompt ou um redirecionamento no turno ativo, zera a contagem. Um aviso de subagente ou monitor inicia um novo turno no salto 0.
+- **Cada par de remetente e destino tem um limite de frequência.** Se você enviar mensagens demais a uma sessão durante `session.messaging.rate_limit_window`, os próximos envios falharão com `message_rate_limited` (HTTP 429) até que o intervalo permita novos envios. Concentre as atualizações nos marcos do trabalho. Consulte [Mensagens entre sessões](/docs/sessions/orchestration#messages-between-sessions).
+- **Uma sessão não pode enviar mensagens a si mesma.** Chamar `compozy__session_prompt` com o ID da própria sessão falha com `invalid_request` e a mensagem “session_prompt cannot target the calling session.” Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão.
+- **O campo `base_ref` exige isolamento.** Informar `base_ref` sem `"isolation": "worktree"` gera o erro “base_ref requires isolation \"worktree\".”
+- **Subagentes aninhados.** Um subagente com checkout compartilhado criado por um subagente isolado trabalha no worktree da sessão mãe. Um subagente isolado cria uma branch a partir do commit atual da sessão mãe.
+- **Hooks podem consultar o isolamento, mas não podem alterá-lo.** O hook `spawn.pre_create` recebe `subagent.isolation` e `subagent.worktree_id`. Ele pode negar a delegação, mas não pode transferir a sessão filha para outro worktree.
+
+## Como resolver problemas
+
+| O que aparece                                                                            | O que fazer                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Could not create the subagent worktree: base_ref_not_found.`                            | A base não existe localmente. Baixe-a com `git fetch origin` ou solicite uma referência existente.                                                                 |
+| `Could not create the subagent worktree: branch_held.`                                   | Outro worktree já usa essa branch. Remova esse worktree e repita o pedido.                                                                                         |
+| `Could not create the subagent worktree: setup_failed.` seguido da saída da configuração | O comando `[worktrees] setup_command` falhou no novo worktree. Corrija o comando. O CompozyOS desfaz a criação incompleta do worktree.                             |
+| `Could not create the subagent worktree: materialization_failed.`                        | O Git não conseguiu criar o worktree por outro motivo. Consulte o repositório com `compozy worktree list --refresh` e tente novamente.                             |
+| O cartão mostra “Status do PR desconhecido”                                              | Configure um provider de hospedagem de código. Por exemplo, faça login na CLI do GitHub. O CompozyOS consulta os dados apenas uma vez, quando o subagente termina. |
+| A dica mostra “2 com alterações”                                                         | O subagente deixou arquivos sem commit. Abra a sessão dele e peça que faça o commit ou faça você mesmo o commit no worktree.                                       |
+| `Message chain limit reached (8 hops). Ask the operator to continue.`                    | O trabalho passou por 8 sessões consecutivas. Leia a cadeia de mensagens e envie você mesmo o próximo prompt.                                                      |
+| `This message was sent by another session and can't be edited. Cancel it instead.`       | Remova a mensagem da fila. O remetente receberá um aviso de descarte.                                                                                              |
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/sessions/subagents"
+    label="Tutorial"
+    title="Delegar a subagentes"
+    description="Aprenda a delegar, acompanhar o cartão, receber a resposta na sessão mãe e cancelar a delegação."
+    meta="Subagentes"
+  />
+  <GuideCard
+    href="/docs/sessions/orchestration"
+    label="Referência"
+    title="Orquestração de sessões"
+    description="Mensagens entre sessões, acompanhamento de respostas, criação de sessões filhas e espera por estados de sessão."
+    meta="Sessões"
+  />
+  <GuideCard
+    href="/docs/worktrees/removal-and-recovery"
+    label="Guia"
+    title="Remoção e recuperação"
+    description="Verificações de segurança antes de remover um worktree e como recuperar um que desapareceu."
+    meta="Worktrees"
+  />
+</GuideGrid>

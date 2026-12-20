@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io"
 
 	"golang.org/x/term"
@@ -40,11 +39,11 @@ func withTerminalRawInputMode(
 	fd := int(fdInput.Fd())
 	state, err := operations.makeRaw(fd)
 	if err != nil {
-		return fmt.Errorf("cli: enter terminal raw mode: %w", err)
+		return wrapCLIError("cli: enter terminal raw mode", err)
 	}
 	defer func() {
 		if restoreErr := operations.restore(fd, state); restoreErr != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("cli: restore terminal mode: %w", restoreErr))
+			returnErr = errors.Join(returnErr, wrapCLIError("cli: restore terminal mode", restoreErr))
 		}
 	}()
 	return run()

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
@@ -15,8 +17,10 @@ function Toaster({
   toastOptions,
   ...props
 }: ToasterProps) {
+  const locale = useLocale();
   return (
     <Sonner
+      containerAriaLabel={m.ui_notifications({}, { locale })}
       closeButton={closeButton}
       theme={theme}
       className={cn("toaster group", className)}
@@ -38,6 +42,7 @@ function Toaster({
         } as React.CSSProperties
       }
       toastOptions={{
+        closeButtonAriaLabel: m.ui_close_toast({}, { locale }),
         ...toastOptions,
         classNames: {
           ...toastOptions?.classNames,

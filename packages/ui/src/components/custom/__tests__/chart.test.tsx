@@ -1,9 +1,39 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Chart } from "../chart/chart";
 
 describe("Chart", () => {
+  it("Should preserve the inspected point and caller labels when the language changes", () => {
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const { container } = render(
+        <Chart
+          ariaLabel="Tokens per day"
+          kind="area"
+          labels={["Jul 16", "Jul 17"]}
+          series={[{ label: "Tokens", values: [12_000, 48_000] }]}
+        />
+      );
+      const plot = screen.getByRole("group", { name: /Tokens per day/ });
+      fireEvent.keyDown(plot, { key: "End" });
+      const tooltip = () => container.querySelector('[data-slot="chart-tooltip"]');
+      expect(tooltip()).toHaveTextContent("48,000");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("group", { name: /Tokens per day.*consultar os pontos/ })).toBe(plot);
+      expect(tooltip()).toHaveTextContent("Jul 17");
+      expect(tooltip()).toHaveTextContent("48.000");
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
+  });
+
   it("Should paint stacked segments with the caller's series colors", () => {
     const { container } = render(
       <Chart

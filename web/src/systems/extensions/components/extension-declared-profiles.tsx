@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/extensions";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleDot } from "@compozy/ui/icons";
 
 import {
@@ -13,6 +15,8 @@ import type { ExtensionEntry } from "../types";
 import { openProfileDialog, ProfileGlyph } from "@/systems/profiles";
 
 export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionEntry }) {
+  const locale = useLocale();
+
   const profiles = extension.declared_profiles ?? [];
   const placements = extension.placements ?? [];
   const dormant = extension.dormant_placements ?? [];
@@ -37,13 +41,13 @@ export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionE
           {!profile.exists ? (
             <Pill form="plain" tone="info">
               <Pill.Dot />
-              Dormant
+              {m.extensions_dormant({}, { locale })}
             </Pill>
           ) : null}
           {profile.needs_setup ? (
             <Pill form="plain" tone="warning">
               <Pill.Dot />
-              Needs setup
+              {m.extensions_needs_setup({}, { locale })}
             </Pill>
           ) : null}
         </div>
@@ -67,7 +71,7 @@ export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionE
             type="button"
             variant="neutral"
           >
-            Create profile
+            {m.extensions_create_profile({}, { locale })}
           </Button>
         </div>
       ))}
@@ -76,7 +80,7 @@ export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionE
         <Accordion className="px-4" defaultValue={[]}>
           <AccordionItem value="placements">
             <AccordionTrigger className="text-eyebrow text-muted-foreground">
-              Placement matrix
+              {m.extensions_placement_matrix({}, { locale })}
             </AccordionTrigger>
             <AccordionContent>
               <dl className="divide-y divide-line-soft pb-2">
@@ -88,7 +92,9 @@ export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionE
                     <dt className="min-w-0 text-fg">
                       {placement.kind} · {placement.resource}
                     </dt>
-                    <dd className="text-muted-foreground">{placement.profile || "Machine-wide"}</dd>
+                    <dd className="text-muted-foreground">
+                      {placement.profile || m.extensions_machine_wide({}, { locale })}
+                    </dd>
                   </div>
                 ))}
               </dl>

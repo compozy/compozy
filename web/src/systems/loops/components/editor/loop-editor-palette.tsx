@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type KeyboardEvent } from "react";
 
 import { cn, Eyebrow, KindIcon, SearchInput, type KindIconRegistry } from "@compozy/ui";
@@ -37,11 +39,13 @@ function optionId(listId: string, item: PaletteItem): string {
 }
 
 export function LoopEditorPalette({ onAddNode, disabled = false }: LoopEditorPaletteProps) {
+  const locale = useLocale();
+
   const listId = useId();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const groups: { label: string; items: PaletteItem[] }[] = [];
-  for (const group of LOOP_PALETTE) {
+  for (const group of LOOP_PALETTE(locale)) {
     const items = filterPaletteItems(group.items, query);
     if (items.length > 0) groups.push({ label: group.label, items });
   }
@@ -82,11 +86,11 @@ export function LoopEditorPalette({ onAddNode, disabled = false }: LoopEditorPal
       className="flex min-h-0 flex-col gap-3 overflow-y-auto border-e border-line bg-canvas px-3 py-3.5"
       data-testid="loop-editor-palette"
     >
-      <Eyebrow className="text-subtle">Add node</Eyebrow>
+      <Eyebrow className="text-subtle">{m.loops_add_node({}, { locale })}</Eyebrow>
       <SearchInput
         aria-activedescendant={activeItem ? optionId(listId, activeItem) : undefined}
         aria-controls={listId}
-        aria-label="Filter node kinds"
+        aria-label={m.loops_filter_node_kinds({}, { locale })}
         containerClassName="min-w-0"
         data-testid="loop-palette-search"
         disabled={disabled}
@@ -95,20 +99,26 @@ export function LoopEditorPalette({ onAddNode, disabled = false }: LoopEditorPal
           setActiveIndex(0);
         }}
         onKeyDown={handleKeyDown}
-        placeholder="Filter kinds…"
+        placeholder={m.loops_filter_kinds({}, { locale })}
         value={query}
       />
       {matches.length === 0 ? (
         <p className="px-0.5 text-form-hint text-subtle" data-testid="loop-palette-empty">
-          No kinds match “{query.trim()}”.
+          {m.loops_no_kinds_match({}, { locale })}
+          {query.trim()}”.
         </p>
       ) : (
-        <div aria-label="Node kinds" className="flex flex-col gap-4" id={listId} role="listbox">
+        <div
+          aria-label={m.loops_node_kinds({}, { locale })}
+          className="flex flex-col gap-4"
+          id={listId}
+          role="listbox"
+        >
           {groups.map(group => (
             <div
               aria-label={group.label}
               className="flex flex-col gap-0.5"
-              key={group.label}
+              key={group.items[0]?.nodeClass}
               role="group"
             >
               <Eyebrow variant="caps" className="mb-1 px-2 text-faint">
@@ -123,7 +133,7 @@ export function LoopEditorPalette({ onAddNode, disabled = false }: LoopEditorPal
                     data-testid={`loop-palette-item-${item.kindLabel}`}
                     disabled={disabled}
                     id={optionId(listId, item)}
-                    key={item.label}
+                    key={item.kindLabel}
                     onClick={() => addItem(item)}
                     role="option"
                     title={item.hint}

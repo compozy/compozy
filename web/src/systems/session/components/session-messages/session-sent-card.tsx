@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_messages";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, CornerDownRight, Pause, Scissors } from "@compozy/ui/icons";
 import { useReducedMotionConfig } from "motion/react";
 import type { ReactNode } from "react";
@@ -16,6 +19,7 @@ import {
 } from "./session-message-frame";
 import {
   sessionPartyPhrase,
+  sessionPartyVerb,
   type SessionPartyVerb,
   type SessionMessageOpen,
   type SessionMessageParty,
@@ -30,19 +34,37 @@ const VERB: Record<SessionSentCallState, SessionPartyVerb> = {
   failed: "Could not send to",
 };
 
-const REPLY_WORD: Record<Exclude<SessionSentReplyState, "none">, string> = {
-  waiting: "Waiting for reply",
-  completed: "Replied",
-  failed: "Failed",
-  canceled: "Canceled",
-  dropped: "Dropped",
-  expired: "No reply",
-  unknown: "Unknown",
-};
+const REPLY_WORD = (locale: Locale): Record<Exclude<SessionSentReplyState, "none">, string> => ({
+  get waiting() {
+    return m.transcript_messages_waiting_for_reply({}, { locale });
+  },
+  get completed() {
+    return m.transcript_messages_replied({}, { locale });
+  },
+  get failed() {
+    return m.transcript_messages_failed({}, { locale });
+  },
+  get canceled() {
+    return m.transcript_messages_canceled({}, { locale });
+  },
+  get dropped() {
+    return m.transcript_messages_dropped({}, { locale });
+  },
+  get expired() {
+    return m.transcript_messages_no_reply({}, { locale });
+  },
+  get unknown() {
+    return m.transcript_messages_unknown({}, { locale });
+  },
+});
 
-function sentReplyDescription(callState: SessionSentCallState, reply: SessionSentReplyState) {
+function sentReplyDescription(
+  callState: SessionSentCallState,
+  reply: SessionSentReplyState,
+  locale: Locale
+) {
   if (callState !== "sent" || reply === "none") return null;
-  return REPLY_WORD[reply].toLowerCase();
+  return REPLY_WORD(locale)[reply].toLowerCase();
 }
 
 const REPLY_TONE: Record<SessionReplyOutcome, StatusDotTone> = {
@@ -61,6 +83,8 @@ function SessionSentReply({
   callState: SessionSentCallState;
   reply: SessionSentReplyState;
 }) {
+  const locale = useLocale();
+
   const reduced = useReducedMotionConfig();
   if (callState === "sending") {
     return (
@@ -70,7 +94,7 @@ function SessionSentReply({
         data-state="sending"
       >
         <Spinner className="size-2.75" />
-        Sending…
+        {m.transcript_messages_sending({}, { locale })}
       </span>
     );
   }
@@ -90,26 +114,30 @@ function SessionSentReply({
       data-state={reply}
     >
       <StatusDot tone={tone} className={cn(reply === "waiting" && !reduced && "animate-pulse")} />
-      {REPLY_WORD[reply]}
+      {REPLY_WORD(locale)[reply]}
     </span>
   );
 }
 
 /** How the send landed: Steered or Interrupted from the daemon's delivery, and Held for a paused agent. */
 function SessionSentChips({ mode, held }: { mode: SessionMessageMode; held: boolean }) {
+  const locale = useLocale();
+
   return (
     <>
       {mode === "steer" ? (
         <SessionMessageChip icon={<CornerDownRight aria-hidden="true" />}>
-          Steered
+          {m.transcript_messages_steered({}, { locale })}
         </SessionMessageChip>
       ) : null}
       {mode === "interrupt" ? (
-        <SessionMessageChip icon={<Scissors aria-hidden="true" />}>Interrupted</SessionMessageChip>
+        <SessionMessageChip icon={<Scissors aria-hidden="true" />}>
+          {m.transcript_messages_interrupted({}, { locale })}
+        </SessionMessageChip>
       ) : null}
       {held ? (
         <SessionMessageChip icon={<Pause aria-hidden="true" />}>
-          Held until it resumes
+          {m.transcript_messages_held_until_it_resumes({}, { locale })}
         </SessionMessageChip>
       ) : null}
     </>
@@ -149,12 +177,14 @@ export function SessionSentCard({
   onOpenTarget,
   held = false,
 }: SessionSentCardProps) {
+  const locale = useLocale();
+
   const failed = callState === "failed";
   const verb = VERB[callState];
   const body = failed ? (error ?? text) : text;
-  const replyWord = sentReplyDescription(callState, reply);
+  const replyWord = sentReplyDescription(callState, reply, locale);
   const showHeld = held && !failed;
-  const name = `${sessionPartyPhrase(verb, target)}${showHeld ? ", held until it resumes" : ""}`;
+  const name = `${sessionPartyPhrase(verb, target, locale)}${showHeld ? m.transcript_messages_held_until_it_resumes_2({}, { locale }) : ""}`;
   return (
     <SessionMessageFrame
       aria-label={replyWord ? `${name}, ${replyWord}` : name}
@@ -180,7 +210,11 @@ export function SessionSentCard({
       }
       header={
         <>
-          <SessionMessagePartyLabel verb={verb} party={target} onOpen={onOpenTarget} />
+          <SessionMessagePartyLabel
+            verb={sessionPartyVerb(verb, locale)}
+            party={target}
+            onOpen={onOpenTarget}
+          />
           <SessionSentChips mode={mode} held={showHeld} />
           {replyTo}
           <SessionSentReply callState={callState} reply={reply} />

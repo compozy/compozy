@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { ProviderUsageAmount, ProviderUsageWindow } from "../types";
 
 const MINUTE_MS = 60_000;
@@ -5,7 +7,19 @@ const HOUR_MINUTES = 60;
 const DAY_MINUTES = 1_440;
 const ABSOLUTE_RESET_AFTER_MS = 7 * 24 * 60 * MINUTE_MS;
 
-const RESET_DATE_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const displayFormats = new Map<string, { date: Intl.DateTimeFormat; amount: Intl.NumberFormat }>();
+function formats() {
+  const locale = getLocale();
+  let result = displayFormats.get(locale);
+  if (!result) {
+    result = {
+      date: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }),
+      amount: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
+    };
+    displayFormats.set(locale, result);
+  }
+  return result;
+}
 
 function parseTime(iso: string | null | undefined): number | null {
   if (!iso) return null;
@@ -24,18 +38,24 @@ export function clampPercent(usedPercent: number): number {
   return Math.min(100, Math.max(0, usedPercent));
 }
 
-function formatDurationMinutes(totalMinutes: number): string {
+function formatDurationMinutes(totalMinutes: number, locale: Locale = getLocale()): string {
   if (totalMinutes >= DAY_MINUTES) {
     const days = Math.floor(totalMinutes / DAY_MINUTES);
     const hours = Math.floor((totalMinutes % DAY_MINUTES) / HOUR_MINUTES);
-    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+    return hours > 0
+      ? m.web_core_days_d_hours_h({ days, hours }, { locale })
+      : m.web_core_days_d({ days }, { locale });
   }
   if (totalMinutes >= HOUR_MINUTES) {
     const hours = Math.floor(totalMinutes / HOUR_MINUTES);
     const minutes = totalMinutes % HOUR_MINUTES;
-    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    return minutes > 0
+      ? m.web_core_hours_h_minutes_m({ hours, minutes }, { locale })
+      : m.web_core_hours_h({ hours }, { locale });
   }
-  return totalMinutes < 1 ? "<1m" : `${totalMinutes}m`;
+  return totalMinutes < 1
+    ? m.web_core_1m({}, { locale })
+    : m.web_core_total_minutes_m({ total_minutes: totalMinutes }, { locale });
 }
 
 /**
@@ -43,13 +63,23 @@ function formatDurationMinutes(totalMinutes: number): string {
  * "resets in 2d 4h", "Resetting…" once the time has passed (clock skew never
  * yields a negative value), or the date ("Resets Oct 28") beyond a week.
  */
-export function formatResetsAt(resetsAt: string | null, now: number): string | null {
+export function formatResetsAt(
+  resetsAt: string | null,
+  now: number,
+  locale: Locale = getLocale()
+): string | null {
   const target = parseTime(resetsAt);
   if (target === null) return null;
   const delta = target - now;
-  if (delta <= 0) return "Resetting…";
-  if (delta > ABSOLUTE_RESET_AFTER_MS) return `Resets ${RESET_DATE_FORMAT.format(target)}`;
-  return `resets in ${formatDurationMinutes(Math.floor(delta / MINUTE_MS))}`;
+  if (delta <= 0) return m.web_core_resetting({}, { locale });
+  if (delta > ABSOLUTE_RESET_AFTER_MS)
+    return m.web_core_resets_value({ value: String(formats().date.format(target)) }, { locale });
+  return m.web_core_resets_in_format_duration_minutes(
+    {
+      format_duration_minutes: String(formatDurationMinutes(Math.floor(delta / MINUTE_MS), locale)),
+    },
+    { locale }
+  );
 }
 
 /**
@@ -58,53 +88,72 @@ export function formatResetsAt(resetsAt: string | null, now: number): string | n
  */
 export function formatWindowReset(
   window: Pick<ProviderUsageWindow, "resets_at" | "reset_text">,
-  now: number
+  now: number,
+  locale: Locale = getLocale()
 ): string | null {
-  const countdown = formatResetsAt(window.resets_at, now);
+  const countdown = formatResetsAt(window.resets_at, now, locale);
   if (countdown !== null) return countdown;
   const text = window.reset_text.trim();
   return text === "" ? null : text;
 }
 
 /** "in 4m" style wait used by rate-limit copy; `null` once the time has passed. */
-export function formatWaitUntil(iso: string | null, now: number): string | null {
+export function formatWaitUntil(
+  iso: string | null,
+  now: number,
+  locale: Locale = getLocale()
+): string | null {
   const target = parseTime(iso);
   if (target === null || target <= now) return null;
-  return formatDurationMinutes(Math.floor((target - now) / MINUTE_MS));
+  return formatDurationMinutes(Math.floor((target - now) / MINUTE_MS), locale);
 }
 
 /** "just now", "2 min ago", "3 hours ago", "2 days ago". */
-export function formatAgo(iso: string | null, now: number): string | null {
+export function formatAgo(
+  iso: string | null,
+  now: number,
+  locale: Locale = getLocale()
+): string | null {
   const target = parseTime(iso);
   if (target === null) return null;
   const minutes = Math.floor(Math.max(0, now - target) / MINUTE_MS);
-  if (minutes < 1) return "just now";
-  if (minutes < HOUR_MINUTES) return `${minutes} min ago`;
+  if (minutes < 1) return m.web_core_just_now({}, { locale });
+  if (minutes < HOUR_MINUTES) return m.web_core_minutes_min_ago({ minutes }, { locale });
   const hours = Math.floor(minutes / HOUR_MINUTES);
-  if (hours < 24) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+  if (hours < 24)
+    return hours === 1
+      ? m.web_core_1_hour_ago({}, { locale })
+      : m.web_core_hours_hours_ago({ hours }, { locale });
   const days = Math.floor(hours / 24);
-  return days === 1 ? "1 day ago" : `${days} days ago`;
+  return days === 1
+    ? m.web_core_1_day_ago({}, { locale })
+    : m.web_core_days_days_ago({ days }, { locale });
 }
 
 /** Header/footer freshness: "Updated 2 min ago". */
-export function formatUpdated(iso: string | null, now: number): string | null {
-  const ago = formatAgo(iso, now);
-  return ago === null ? null : `Updated ${ago}`;
+export function formatUpdated(
+  iso: string | null,
+  now: number,
+  locale: Locale = getLocale()
+): string | null {
+  const ago = formatAgo(iso, now, locale);
+  return ago === null ? null : m.web_core_updated_ago({ ago }, { locale });
 }
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
-const UNIT_VALUE_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const currencyFormats = new Map<string, Intl.NumberFormat | null>();
 
 function currencyFormat(code: string): Intl.NumberFormat | null {
-  let format = currencyFormats.get(code);
+  const locale = getLocale();
+  const key = locale + ":" + code;
+  let format = currencyFormats.get(key);
   if (format === undefined) {
     try {
-      format = new Intl.NumberFormat("en-US", { style: "currency", currency: code });
+      format = new Intl.NumberFormat(locale, { style: "currency", currency: code });
     } catch {
       format = null;
     }
-    currencyFormats.set(code, format);
+    currencyFormats.set(key, format);
   }
   return format;
 }
@@ -120,14 +169,14 @@ export function formatAmount(amount: ProviderUsageAmount): string {
   if (CURRENCY_CODE.test(amount.unit)) {
     return currencyFormat(amount.unit)?.format(numeric) ?? `${amount.value} ${amount.unit}`;
   }
-  const value = UNIT_VALUE_FORMAT.format(numeric);
+  const value = formats().amount.format(numeric);
   return amount.unit === "" ? value : `${value} ${amount.unit}`;
 }
 
 /** Calendar date for expiries and measured times ("Oct 28"). */
 export function formatShortDate(iso: string | null): string | null {
   const target = parseTime(iso);
-  return target === null ? null : RESET_DATE_FORMAT.format(target);
+  return target === null ? null : formats().date.format(target);
 }
 
 export function isOlderThan(iso: string | null, now: number, maxAgeMs: number): boolean {

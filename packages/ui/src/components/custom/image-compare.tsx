@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { ArrowRightLeft, Scaling } from "../../icons";
@@ -61,10 +63,15 @@ export function ImageCompare({
   onValueChange,
   step = 5,
   showHeader = true,
-  ariaLabel = "Image comparison divider",
+  ariaLabel: providedAriaLabel,
   getValueText,
   className,
 }: ImageCompareProps) {
+  const locale = useLocale();
+  const ariaLabel =
+    providedAriaLabel === undefined
+      ? m.ui_controls_image_comparison_divider({}, { locale })
+      : providedAriaLabel;
   // Destructured so the compiler does not treat every field as part of the stage refs.
   const {
     percent,
@@ -93,7 +100,10 @@ export function ImageCompare({
   const valueText = (pct: number) =>
     getValueText
       ? getValueText(pct)
-      : `Showing ${Math.round(pct)}% of the ${before.label.toLowerCase()} image`;
+      : m.ui_controls_showing_of_the_image(
+          { value: Math.round(pct), label: before.label.toLowerCase() },
+          { locale }
+        );
 
   return (
     <div
@@ -127,8 +137,10 @@ export function ImageCompare({
         >
           <Scaling aria-hidden="true" className="size-3 shrink-0 text-subtle" />
           <span className="min-w-0 tabular-nums">
-            Sizes differ ({layout.beforeDimensionsLabel} vs {layout.afterDimensionsLabel}) · aligned
-            top left
+            {m.ui_controls_sizes_differ({}, { locale })}
+            {layout.beforeDimensionsLabel} {m.ui_controls_vs({}, { locale })}{" "}
+            {layout.afterDimensionsLabel}
+            {m.ui_controls_aligned_top_left({}, { locale })}
           </span>
         </div>
       ) : null}
@@ -211,7 +223,7 @@ export function ImageCompare({
         </span>
         {roundedPct !== CENTER ? (
           <Button
-            aria-label="Center comparison divider"
+            aria-label={m.ui_controls_center_comparison_divider({}, { locale })}
             onClick={() => commitValue(CENTER)}
             size="xs"
             type="button"

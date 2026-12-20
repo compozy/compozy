@@ -1,6 +1,8 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { Input } from "@compozy/ui";
 
-import { ALIAS_RULE_HINT, type AliasCellState } from "../../hooks/use-window-manager-alias-editor";
+import type { AliasCellState } from "../../hooks/use-window-manager-alias-editor";
 
 export interface WindowManagerAliasCellProps {
   commandId: string;
@@ -26,6 +28,8 @@ export function WindowManagerAliasCell({
   onCommit,
   onCancel,
 }: WindowManagerAliasCellProps) {
+  const locale = useLocale();
+
   const hintId = `alias-hint-${commandId}`;
   const invalid = state.problem !== null;
   return (
@@ -33,13 +37,16 @@ export function WindowManagerAliasCell({
       <Input
         aria-describedby={invalid ? hintId : undefined}
         aria-invalid={invalid || undefined}
-        aria-label={`Alias for ${commandTitle}`}
+        aria-label={m.settings_layout_alias_for_command_title(
+          { command_title: commandTitle },
+          { locale }
+        )}
         autoComplete="off"
         className="h-control-compact max-w-36 px-2 text-form-input"
         data-testid={`shortcut-alias-${commandId}`}
         disabled={state.saving}
         maxLength={32}
-        placeholder="add alias"
+        placeholder={m.settings_layout_add_alias({}, { locale })}
         spellCheck={false}
         value={state.value}
         onBlur={() => onCommit(commandId)}
@@ -58,7 +65,9 @@ export function WindowManagerAliasCell({
       />
       {invalid ? (
         <p className="text-form-hint text-destructive" id={hintId} role="status">
-          {state.problem === "grammar" ? ALIAS_RULE_HINT : state.problem}
+          {state.problem === "grammar"
+            ? m.settings_layout_1_32_characters_no_whitespace({}, { locale })
+            : state.problem}
         </p>
       ) : null}
     </div>

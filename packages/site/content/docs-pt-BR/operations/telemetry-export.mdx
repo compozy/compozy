@@ -1,0 +1,411 @@
+---
+title: "Como exportar traces e métricas"
+description: "Envie traces e métricas do daemon do CompozyOS a um coletor OpenTelemetry via OTLP, confira o status da exportação e corrija falhas."
+---
+
+O daemon pode exportar traces e métricas via OTLP para qualquer coletor OpenTelemetry ou serviço de observabilidade hospedado. A exportação vem desativada. Quando você a ativa, um filtro processa cada valor antes do envio. Ele preserva IDs, nomes fixos e contagens. O filtro exclui o texto dos prompts, o conteúdo das chamadas de ferramentas, caminhos e credenciais.
+
+A configuração fica no arquivo global `config.toml`, em [`[observability.otel]`](/docs/configuration/config-toml#observabilityotel). Todas as chaves têm o modo `restart-required`. Reinicie o daemon após qualquer alteração.
+
+## Como testar com serviços locais
+
+Este conjunto de serviços aceita os dois tipos de sinal. Um OpenTelemetry Collector recebe dados via OTLP nas portas 4317 e 4318. Ele encaminha traces ao Jaeger, com interface na porta 16686, e métricas ao Prometheus, com interface na porta 9090.
+
+`~/otel-local/compose.yaml`:
+
+```yaml
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.138.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+  jaeger:
+    image: jaegertracing/jaeger:2.11.0
+    ports:
+      - "16686:16686"
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    command: ["--config.file=/etc/prometheus/prometheus.yaml"]
+    volumes:
+      - ./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+    ports:
+      - "9090:9090"
+```
+
+`~/otel-local/collector.yaml`:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls: { insecure: true }
+  prometheus:
+    endpoint: 0.0.0.0:8889
+service:
+  pipelines:
+    traces: { receivers: [otlp], exporters: [otlp/jaeger] }
+    metrics: { receivers: [otlp], exporters: [prometheus] }
+```
+
+`~/otel-local/prometheus.yaml`:
+
+```yaml
+scrape_configs:
+  - job_name: compozy-collector
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["collector:8889"]
+```
+
+Inicie os serviços, ative a exportação e reinicie o daemon.
+
+```bash
+$ cd ~/otel-local && docker compose up -d
+
+$ compozy config set observability.otel.enabled true
+Config
+======
+Path:               observability.otel.enabled
+Value:              true
+Scope:              user
+Target:             /home/ana/.compozy/config.toml
+Redacted:           false
+Lifecycle:          restart-required
+Applied:            false
+Next Action:        restart-daemon
+Apply Record:       cfgapp-2f7faa2253b9fd65
+Active Generation:  0
+Restart Required:   true
+Restart Scope:      daemon
+Status:             --
+Winning Layer:      --
+
+$ compozy daemon stop && compozy daemon start
+$ compozy session prompt sess-9c1e "list my open sessions"
+$ compozy status
+Runtime
+=======
+Status:             running
+...
+Config:             ok
+OTel:               ok · http/protobuf → localhost:4318 · traces ok, metrics ok · sample 1.0
+Log Tail:           available
+```
+
+Abra o Jaeger em [localhost:16686](http://localhost:16686). Selecione o serviço `compozy-daemon` e a operação `session.turn`. Em uma sessão iniciada do zero, o trace mostra `POST /api/workspaces/:workspace_id/sessions/:session_id/prompt` → `session.turn` → `acp.process.spawn` e `acp session/prompt`. A sequência `mcp.hosted.call` → `tool.execute` (`compozy.tool = compozy__session_list`) aparece dentro de `session.turn`.
+
+Abra o Prometheus em [localhost:9090](http://localhost:9090) e execute a consulta a seguir.
+
+```text
+histogram_quantile(0.95, sum by (le) (rate(compozy_session_turn_duration_seconds_bucket[5m])))
+```
+
+As métricas mostram `pending` em `compozy status` até o primeiro envio. O intervalo padrão entre envios é de 60 segundos. Após um único turno, a consulta retorna `NaN` porque `rate()` exige um aumento entre duas amostras. Envie um segundo prompt dentro do intervalo de 5 minutos para obter um valor.
+
+Mantenha `[observability] enabled` em `true`. Se você desativar essa opção, o status mostrará `inactive (observability.enabled = false)` e o daemon não exportará dados.
+
+Para uma instalação mais completa, o repositório inclui os serviços do Grafana OSS em [`infra/observability`](https://github.com/compozy/compozy/tree/main/infra/observability). O conjunto reúne Tempo, Loki, Prometheus e Grafana, com um painel do daemon do CompozyOS já configurado e fontes de dados interligadas. Execute `docker compose up -d` nesse diretório e aponte `observability.otel.endpoint` para `http://localhost:4318`.
+
+## Como configurar a exportação
+
+```toml
+[observability]
+enabled = true                       # existing; OTel export requires it
+
+[observability.otel]
+enabled = false                      # master switch for OTLP export
+protocol = "http/protobuf"           # "http/protobuf" | "grpc"
+endpoint = ""                        # "" → OTEL_EXPORTER_OTLP_ENDPOINT → http://localhost:4318 (grpc: http://localhost:4317)
+traces = true                        # export spans when enabled
+metrics = true                       # export metrics when enabled
+sample_ratio = 1.0                   # 0.0–1.0, new traces and unsampled parents
+metric_interval = "60s"              # minimum "5s"
+service_name = "compozy-daemon"      # service.name; letters, digits, . _ - (max 64)
+slow_db_write_ms = 50                # write-span threshold; 0 = no write spans
+forward_to_providers = false         # give provider processes OTEL_* + TRACEPARENT (operator policy)
+
+[observability.otel.headers]         # values must be env: or vault:observability/ refs
+# "api-key" = "vault:observability/newrelic-license"
+# "Authorization" = "env:GRAFANA_OTLP_AUTH"
+```
+
+Defina as chaves escalares com `compozy config set`. Edite `headers` no arquivo.
+
+```bash
+$ compozy config set observability.otel.protocol grpc
+$ compozy config set observability.otel.endpoint http://collector.local:4317
+$ compozy config set observability.otel.sample_ratio 0.25
+$ compozy config get observability.otel.enabled
+observability.otel.enabled: true
+```
+
+| Chave                  | Efeito observado                                                                                                                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`              | Com `false`, o daemon não cria provedores nem conexões e mostra `OTel: disabled`. Com `true`, a exportação começa na próxima inicialização do daemon.                                                                                                           |
+| `protocol`             | Protocolo de comunicação com o coletor. Também define a porta padrão do endpoint.                                                                                                                                                                               |
+| `endpoint`             | URL base do coletor. Para HTTP, o daemon acrescenta `/v1/traces` e `/v1/metrics`.                                                                                                                                                                               |
+| `traces` / `metrics`   | Permite desativar cada sinal separadamente. O status mostra cada um deles.                                                                                                                                                                                      |
+| `sample_ratio`         | Fração dos novos traces que o daemon mantém. A mesma proporção vale para traces recebidos com um span pai sem amostragem, como os enviados pelo CompozyOS na web e no desktop. O daemon sempre mantém o span pai de um cliente externo que já fez a amostragem. |
+| `metric_interval`      | Intervalo entre envios de pontos de métricas.                                                                                                                                                                                                                   |
+| `service_name`         | Nome exibido na lista de serviços do backend.                                                                                                                                                                                                                   |
+| `slow_db_write_ms`     | Uma gravação dentro de um trace gera um span `db.write` se ocorrer fora do agrupamento de streaming ou durar pelo menos o tempo indicado. Os histogramas registram todas as gravações.                                                                          |
+| `forward_to_providers` | Política do operador que repassa o ambiente OTLP aos processos de provedores iniciados depois da ativação. Vem desativada.                                                                                                                                      |
+| `headers.*`            | Cabeçalho enviado em cada requisição de exportação. O daemon resolve a referência na inicialização.                                                                                                                                                             |
+
+Todas as chaves têm escopo exclusivamente global. O daemon recusa o arquivo `config.toml` de um workspace que defina `[observability.otel]`. Também rejeita gravações no escopo do workspace. As sobreposições de perfil não admitem o bloco `observability`.
+
+### Variáveis de ambiente
+
+As variáveis padrão do OpenTelemetry preenchem apenas os valores que `config.toml` omite. Um valor explícito no arquivo tem prioridade, mesmo que seja igual ao padrão. O daemon considera `endpoint` vazio como ausente.
+
+| Variável                      | Efeito                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Preenche `endpoint`.                                                                               |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | Preenche `protocol`.                                                                               |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | Preenche os cabeçalhos. Um valor não vazio de `[observability.otel.headers]` substitui todos eles. |
+| `OTEL_SERVICE_NAME`           | Preenche `service_name`.                                                                           |
+| `OTEL_SDK_DISABLED=true`      | Força a desativação da exportação.                                                                 |
+| `OTEL_RESOURCE_ATTRIBUTES`    | O daemon ignora a variável.                                                                        |
+
+O daemon só valida esses valores quando pode exportar dados. Isso exige `[observability] enabled`, `observability.otel.enabled` e pelo menos uma das opções `traces` ou `metrics`. Assim, variáveis de outras ferramentas não impedem a inicialização de um daemon com a exportação inativa. Só vale o ambiente do processo do daemon. Um arquivo `.env` do workspace não define essas variáveis. `compozy config get` segue as mesmas regras e usa o ambiente do shell que o executa. A inspeção da configuração oculta endpoints inválidos vindos do ambiente mesmo quando a exportação está inativa. Guarde as credenciais em referências de cabeçalhos. Nunca as inclua na URL do endpoint.
+
+### Segredos nos cabeçalhos
+
+Os serviços hospedados usam um cabeçalho para autenticação. Os valores dos cabeçalhos devem ser referências `env:` ou `vault:observability/`. O daemon rejeita valores literais. Armazene o segredo no cofre e faça referência a ele.
+
+```bash
+$ printf '%s' "$NEW_RELIC_LICENSE_KEY" | compozy vault put vault:observability/newrelic-license --kind token --value-stdin
+$ compozy config edit   # add the [observability.otel.headers] entry
+```
+
+```toml
+[observability.otel.headers]
+"api-key" = "vault:observability/newrelic-license"
+```
+
+O daemon resolve as referências quando inicia. `compozy config get` exibe apenas a referência e oculta o valor resolvido. O filtro oculta valores curtos de cabeçalhos, como um ID de locatário, quando coincidem exatamente com uma string exportada. A ocultação global de trechos de texto do processo não usa esses valores nem altera outros conteúdos salvos nas sessões.
+
+### Agentes
+
+Os agentes podem ler as chaves, mas não podem alterá-las. `compozy__config_set` recusa todas as chaves `observability.otel.*` com o erro `config_trust_root_forbidden`. As configurações de telemetria determinam quais dados saem da máquina e para onde vão. Por isso, só o operador pode defini-las com `compozy config set` ou `compozy config edit`. `compozy__config_get` lê uma chave por chamada. O resultado mostra os valores em vigor, inclusive os das variáveis de ambiente `OTEL_*` do daemon quando o arquivo omite uma opção. Os cabeçalhos aparecem como `[REDACTED]` porque o daemon oculta todas as referências `env:` e `vault:` na saída destinada a agentes. O operador pode consultar a referência com `compozy config get`.
+
+## Como consultar o status da exportação
+
+`compozy status` exibe uma linha `OTel` na seção Runtime.
+
+| Estado                            | Linha                                                                                                                |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `disabled`                        | `OTel:               disabled`                                                                                       |
+| `inactive_observability_disabled` | `OTel:               inactive (observability.enabled = false)`                                                       |
+| `ok`                              | `OTel:               ok · grpc → collector.local:4317 · traces ok, metrics ok · sample 0.25`                         |
+| `ok`, métricas desativadas        | `OTel:               ok · http/protobuf → localhost:4318 · traces ok, metrics off · sample 1.0`                      |
+| `degraded`                        | `OTel:               degraded · grpc → collector.local:4317 · traces ok, metrics http_401 (12 failed) · sample 0.25` |
+| encaminhamento ativado            | a linha termina com ` · forwarding to providers`                                                                     |
+
+A exportação mostra `disabled` quando `observability.otel.enabled` vale `false`, quando `OTEL_SDK_DISABLED=true` ou quando `traces` e `metrics` valem `false`.
+
+`compozy status --json` e `GET /api/status`, via HTTP e UDS, apresentam os mesmos dados em `otel`.
+
+```json
+{
+  "otel": {
+    "state": "ok",
+    "protocol": "grpc",
+    "endpoint_host": "collector.local:4317",
+    "sample_ratio": 0.25,
+    "forward_to_providers": false,
+    "traces": {
+      "enabled": true,
+      "last_export_at": "2026-11-07T14:02:11Z",
+      "failed_exports": 0
+    },
+    "metrics": {
+      "enabled": true,
+      "last_export_at": "2026-11-07T14:02:00Z",
+      "failed_exports": 0
+    },
+    "dropped_spans": 0
+  }
+}
+```
+
+Um sinal com falhas informa a classe do último erro e o número de falhas.
+
+```json
+"metrics": { "enabled": true, "last_export_at": "2026-11-07T13:20:00Z", "last_error_class": "http_401", "failed_exports": 12 }
+```
+
+Daemons anteriores à exportação via OTLP omitem `otel`. Se o objeto estiver ausente, considere o estado desconhecido. Falhas de exportação não afetam o resultado dos comandos. `compozy status` encerra com código 0 sempre que o daemon responde.
+
+Todas as rotas HTTP aceitam o cabeçalho `traceparent` do W3C. Assim, um cliente externo pode incluir a requisição no próprio trace. O daemon ignora valores inválidos e processa a requisição normalmente. Ele também ignora `tracestate`.
+
+## Dados exportados
+
+O exportador do daemon filtra todos os dados a seguir. O recurso inclui `service.name` (configuração), `service.version` (versão do daemon), `service.instance.id` (ID de inicialização do daemon), `os.type` e `host.arch`. As descrições de status dos spans ficam sempre vazias. Falhas incluem `error.type`.
+
+### Spans
+
+| Nome                                                               | Tipo     | Span pai                                                                                                           | Atributos                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<METHOD> <route template>` (sem correspondência, `HTTP <METHOD>`) | servidor | `traceparent` recebido ou raiz                                                                                     | `http.route`, `http.request.method`, `http.response.status_code`                                                                                                                                                                                                          |
+| `session.turn`                                                     | interno  | span da requisição. Para prompts na fila, raiz com link para a requisição que enfileirou o prompt                  | `compozy.session_id`, `compozy.turn_id`, `compozy.run_id`, `compozy.workspace_id`, `compozy.profile_id`, `compozy.agent`, `gen_ai.system`, `gen_ai.request.model`, `compozy.outcome`, `compozy.db.flushes`, `compozy.db.write_ms_total`, `error.type` e evento `recovery` |
+| `acp.process.spawn`                                                | interno  | `session.turn`                                                                                                     | `gen_ai.system`, `compozy.outcome`                                                                                                                                                                                                                                        |
+| `acp <method>` (por exemplo, `acp session/prompt`)                 | cliente  | `session.turn`                                                                                                     | `rpc.system`, `rpc.method`, `compozy.outcome` e evento `first_token`                                                                                                                                                                                                      |
+| `acp.permission.wait`                                              | interno  | `session.turn`                                                                                                     | `compozy.outcome` (`approved`/`denied`/`cancelled`)                                                                                                                                                                                                                       |
+| `mcp.hosted.call`                                                  | servidor | `session.turn` da execução vinculada. Após a execução, raiz com link para ela. Se o vínculo for desconhecido, raiz | `compozy.tool`, `compozy.run_id`, `compozy.outcome` (`ok`/`error`/`after_run`/`unbound`)                                                                                                                                                                                  |
+| `tool.execute`                                                     | interno  | chamador                                                                                                           | `compozy.tool`, `compozy.tool.risk`, `compozy.outcome`, `error.type`                                                                                                                                                                                                      |
+| `db.write`                                                         | interno  | chamador (somente dentro de um trace)                                                                              | `compozy.db.operation`, `compozy.db.coalesced`, `compozy.outcome`                                                                                                                                                                                                         |
+| `hook.dispatch`                                                    | interno  | chamador                                                                                                           | `compozy.hook.event`, `compozy.outcome`                                                                                                                                                                                                                                   |
+| `loop.run` / `automation.run` / `scheduler.tick`                   | interno  | raiz                                                                                                               | `compozy.loop.id` / `compozy.automation.id`                                                                                                                                                                                                                               |
+
+### Métricas
+
+O Prometheus troca pontos por sublinhados e acrescenta a unidade. Assim, `compozy.session.turn.duration` passa a ser `compozy_session_turn_duration_seconds`.
+
+| Nome                                  | Tipo       | Unidade         | Atributos                                                                                                                                                                                                                                                                                            |
+| ------------------------------------- | ---------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compozy.session.turn.duration`       | histograma | s               | `gen_ai.system`, `gen_ai.request.model` (nome do catálogo, `custom` ou `other`), `compozy.agent`, `compozy.outcome`                                                                                                                                                                                  |
+| `compozy.session.ttft`                | histograma | s               | `gen_ai.system`, `gen_ai.request.model`                                                                                                                                                                                                                                                              |
+| `compozy.acp.rpc.duration`            | histograma | s               | `gen_ai.system`, `rpc.method`, `compozy.outcome`                                                                                                                                                                                                                                                     |
+| `compozy.tool.call.duration`          | histograma | s               | `compozy.tool`, `compozy.outcome`                                                                                                                                                                                                                                                                    |
+| `http.server.request.duration`        | histograma | s               | `http.route`, `http.request.method`, `http.response.status_code`                                                                                                                                                                                                                                     |
+| `compozy.db.write.duration`           | histograma | s               | `compozy.db.operation`, `compozy.db.coalesced`, `compozy.outcome`                                                                                                                                                                                                                                    |
+| `compozy.db.write.admission_wait`     | histograma | s               | `compozy.db.operation`                                                                                                                                                                                                                                                                               |
+| `compozy.tokens`                      | contador   | `{token}`       | `gen_ai.system`, `gen_ai.request.model`, `compozy.agent`, `compozy.token.type` (`input`/`output`/`cache_read`/`cache_write`)                                                                                                                                                                         |
+| `compozy.cost`                        | contador   | `{USD}`         | `gen_ai.system`, `gen_ai.request.model`, `compozy.agent`, `compozy.cost.status` (`actual` indica o valor informado pelo provedor e `estimated`, o valor do catálogo de preços). O total exclui custos incluídos no plano, custos desconhecidos e valores em outras moedas que não o dólar americano. |
+| `compozy.tool.calls`                  | contador   | `{call}`        | `compozy.tool`, `compozy.outcome`. Uma ocorrência por chamada de ferramenta na primeira atualização de conclusão ou falha                                                                                                                                                                            |
+| `compozy.permission.requests`         | contador   | `{request}`     | `compozy.outcome`                                                                                                                                                                                                                                                                                    |
+| `compozy.agent.errors`                | contador   | `{error}`       | `gen_ai.system`, `error.type`                                                                                                                                                                                                                                                                        |
+| `compozy.session.active`              | medidor    | `{session}`     | nenhum                                                                                                                                                                                                                                                                                               |
+| `compozy.agent.active`                | medidor    | `{agent}`       | nenhum                                                                                                                                                                                                                                                                                               |
+| `compozy.uptime`                      | medidor    | s               | nenhum                                                                                                                                                                                                                                                                                               |
+| `compozy.mcp.projection.observations` | contador   | `{observation}` | `compozy.mcp.projection.loop`, `compozy.outcome`                                                                                                                                                                                                                                                     |
+
+#### Observações da projeção MCP
+
+`compozy.mcp.projection.observations` é um contador com unidade `{observation}`. Ele registra uma decisão do cache sempre que uma atualização avalia uma observação. O atributo `compozy.mcp.projection.loop` identifica `hosted_stream` ou `session_summary`.
+
+| `compozy.outcome`            | Decisão                                                                                       |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| `reused`                     | A observação existente ainda corresponde aos dados atuais.                                    |
+| `rebuilt_changed`            | O cache não tinha uma entrada para os dados atuais. O daemon aceitou a nova projeção.         |
+| `declined_budget`            | A leitura de uma observação excedeu o prazo.                                                  |
+| `declined_busy`              | O SQLite indicou que o banco estava ocupado ou bloqueado durante a leitura de uma observação. |
+| `declined_capability_absent` | Uma fonte de dados não oferece suporte à observação.                                          |
+| `declined_not_live`          | A sessão não consta no gerenciador ativo nem nos metadados salvos.                            |
+| `declined_unstable`          | Os dados de entrada ou a revisão mudaram durante a geração.                                   |
+| `declined_error`             | Outro erro impediu a observação ou a aceitação.                                               |
+
+O limite de tempo para observar a política de sessão é de 100 ms. A conexão exclusiva de observação não aguarda a liberação de bloqueios do SQLite. Mesmo que o daemon recuse uma observação, ele ainda pode produzir uma resposta atualizada.
+
+Para medir a proporção de recusas, calcule o aumento do contador de cada loop no mesmo intervalo. Divida a soma dos aumentos de `declined_*` pela soma de todos os aumentos desse loop.
+
+### Regras para valores
+
+- Quando um registro não reconhece um agente, provedor, modelo ou ferramenta, o daemon exporta o valor como `other`.
+- O daemon só exporta o nome de um modelo se ele constar no catálogo integrado ou no models.dev. Para um modelo definido apenas na configuração, o daemon exporta `custom`.
+- O daemon omite valores de identidade e de enumerações incompatíveis com o formato de origem.
+- O daemon exporta como `invalid` qualquer valor que contenha um segredo registrado.
+- O daemon exporta nomes de spans não registrados como `compozy.unknown`.
+- O daemon não exporta exemplares.
+
+### Dados que nunca saem do daemon pela exportação
+
+O daemon nunca exporta texto de prompts ou respostas, argumentos ou resultados de ferramentas, conteúdo de arquivos, caminhos do sistema de arquivos, valores de variáveis de ambiente ou cabeçalhos, credenciais, texto de mensagens de erro, valores de spans ou atributos fora dos registros acima nem `tracestate` recebido.
+
+## Encaminhamento aos provedores
+
+Os processos dos provedores deixaram de herdar `OTEL_*` ou `TRACEPARENT` do ambiente do daemon. Isso também vale quando a exportação do daemon está desativada. Para manter a telemetria independente do provedor configurada antes dessa mudança, transfira as variáveis para `session_env` do agente. Para compartilhar as configurações do coletor do daemon, ative a exportação e `forward_to_providers` conforme descrito a seguir.
+
+Com `forward_to_providers = true` e a exportação ativa, os processos dos provedores iniciados a partir desse momento recebem os valores a seguir.
+
+```text
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=api-key=<resolved value>
+OTEL_RESOURCE_ATTRIBUTES=compozy.session_id=sess-9c1e,compozy.agent=general
+TRACEPARENT=00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+`TRACEPARENT` corresponde ao span `acp.process.spawn` do provedor. Um provedor compatível organiza os próprios spans dentro do turno. O daemon só define esse valor quando o span faz parte da amostra. Ele resolve os valores dos cabeçalhos uma vez na inicialização e aplica a codificação percentual.
+
+**O operador controla essa política. A garantia de privacidade do daemon não cobre o encaminhamento.** O provedor decide o que exportar. Alguns incluem o texto dos prompts ou o conteúdo das chamadas de ferramentas na telemetria. O provedor também recebe os valores resolvidos dos cabeçalhos. A exportação depende do provedor. Alguns exigem uma opção própria de ativação no ambiente do agente. Os valores `OTEL_*` definidos pelo agente têm prioridade. Enquanto o encaminhamento estiver ativo, `compozy status` mostra `forwarding to providers`.
+
+O daemon não encaminha dados se a exportação estiver desativada, inativa (`observability.enabled = false`) ou com falhas na inicialização. Isso pode ocorrer se uma referência de cabeçalho não puder ser resolvida. Os provedores já em execução mantêm o ambiente inicial.
+
+```bash
+$ compozy config set observability.otel.forward_to_providers true
+$ compozy daemon stop && compozy daemon start
+```
+
+## Custo da exportação
+
+`BenchmarkTurnTelemetryFootprint` mede um turno com a exportação desativada e outro com a exportação ativada e taxa de amostragem 1. O destino é um receptor OTLP/HTTP no mesmo processo. A instrumentação de gravações no banco do daemon está ativa. Cada turno usa o driver ACP com um agente simulado em uma sessão já iniciada. O agente envia 200 blocos por streaming, faz uma chamada de ferramenta hospedada e gera um evento de uso. Para reproduzir a medição, execute o comando na raiz do repositório.
+
+```bash
+go test ./internal/session -run '^$' -bench BenchmarkTurnTelemetryFootprint -benchmem -benchtime=10x -count=10
+```
+
+Médias de 10 execuções com 10 turnos cada
+
+| Medição                                            | Desativada | Ativada (100%) | Diferença |
+| -------------------------------------------------- | ---------- | -------------- | --------- |
+| Tempo decorrido por turno (`ns/turn`)              | 1.172,9 ms | 1.176,0 ms     | +0.26%    |
+| Tempo de CPU do processo por turno (`cpu_ns/turn`) | 145,6 ms   | 161,4 ms       | +10.9%    |
+| Alocações no heap por turno                        | 295,666    | 296,229        | +0.19%    |
+| Bytes de OTLP por turno                            | 0          | 6.614 B        | 6,5 KB    |
+| Spans por turno                                    | 0          | 10             |           |
+
+- O streaming do agente simulado ocupa a maior parte do tempo decorrido. Portanto, a medição inclui as operações de entrada e saída do provedor.
+- O tempo de CPU inclui os tempos de usuário e de sistema do processo de benchmark obtidos por `getrusage` durante os turnos medidos e a exportação final. As medições individuais variaram de 82 ms a 197 ms nos dois modos. A diferença de CPU está dentro da variação entre execuções. As alocações independem da carga da máquina e aumentam em 563 por turno. Como o receptor usa o mesmo processo, os números de CPU e alocações com exportação ativa incluem a decodificação. [#1622](https://github.com/compozy/compozy/issues/1622) acompanha a medição com o receptor em outro processo.
+- Os bytes de OTLP incluem as requisições de traces serializadas por turno e um envio completo de métricas. O cálculo considera um envio de métricas a cada turno.
+- Os spans incluem `session.turn`, `acp session/prompt` e spans `db.write` para as gravações do turno no armazenamento. O benchmark executa o runtime da sessão sem o servidor HTTP do daemon e sem o serviço de ferramentas hospedadas. Por isso, exclui o span da requisição, `mcp.hosted.call` e `tool.execute`, que o daemon também exporta durante um turno.
+
+Medição feita no Linux amd64 com um Intel Core 7 240H de 16 threads. Outras sessões de agentes estavam em execução, com carga média entre 3 e 7.
+
+## Como resolver problemas de exportação
+
+Erros de configuração interrompem `compozy config set` e o carregamento da configuração com uma das mensagens a seguir.
+
+| Condição                              | Mensagem                                                                                             | Ação                                                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Protocolo inválido                    | `observability.otel.protocol must be "http/protobuf" or "grpc"`                                      | Corrija o valor.                                                                                    |
+| Protocolo inválido no ambiente        | `OTEL_EXPORTER_OTLP_PROTOCOL must be "http/protobuf" or "grpc"`                                      | Corrija ou remova a variável.                                                                       |
+| Endpoint inválido                     | `observability.otel.endpoint must be an http(s) URL with a host`                                     | Corrija a URL. O daemon também rejeita informações de usuário, parâmetros de consulta e fragmentos. |
+| Endpoint inválido no ambiente         | `OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) URL with a host`                                     | Corrija ou remova a variável.                                                                       |
+| Cabeçalhos inválidos no ambiente      | `OTEL_EXPORTER_OTLP_HEADERS must be a comma-separated list of name=value pairs`                      | Corrija ou remova a variável.                                                                       |
+| Valor literal no cabeçalho            | `observability.otel.headers."api-key" must be an env: or vault:observability/ ref`                   | Armazene o segredo com `compozy vault put` e use uma referência a ele.                              |
+| Namespace incorreto no cofre          | `observability.otel.headers."api-key" is invalid: vault:other/x must use vault:observability/<path>` | Mova o segredo para `observability/`.                                                               |
+| Nome de cabeçalho inválido            | `observability.otel.headers."api key" must be a valid HTTP header name`                              | Use um nome de cabeçalho sem espaços ou separadores.                                                |
+| O arquivo do workspace define o bloco | `workspace config "<path>": observability.otel settings are global-only`                             | Mova o bloco para o arquivo global `config.toml`.                                                   |
+| Taxa de amostragem                    | `observability.otel.sample_ratio must be between 0 and 1`                                            | Corrija o valor.                                                                                    |
+| Intervalo                             | `observability.otel.metric_interval must be at least 5s`                                             | Aumente o valor.                                                                                    |
+| Limite para gravação lenta            | `observability.otel.slow_db_write_ms must be >= 0`                                                   | Corrija o valor.                                                                                    |
+| Nome do serviço                       | `observability.otel.service_name must match ^[A-Za-z0-9._-]{1,64}$`                                  | Use um nome simples.                                                                                |
+
+Falhas em tempo de execução não interrompem comandos. Elas aparecem como `degraded` em `compozy status`. `last_error_class` informa a classe de erro de cada sinal.
+
+| Classe do erro          | Significado                                                                                                     | O que verificar                                                                                                                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `http_400`              | O coletor rejeitou os dados.                                                                                    | Confira se o caminho e o protocolo do endpoint correspondem aos do coletor.                                                                                                                    |
+| `http_401`, `http_403`  | O backend recusou as credenciais.                                                                               | Verifique o nome do cabeçalho e o segredo indicado pela referência. Reinicie o daemon após trocar o segredo.                                                                                   |
+| `http_404`              | A URL não tem um receptor OTLP.                                                                                 | Confira a URL base do endpoint. O transporte HTTP acrescenta `/v1/traces` e `/v1/metrics`.                                                                                                     |
+| `http_413`              | A requisição excedeu o tamanho aceito pelo backend.                                                             | Verifique os limites de tamanho do backend.                                                                                                                                                    |
+| `http_429`              | O backend está limitando a taxa de requisições.                                                                 | Confira a cota do backend. Reduza `sample_ratio` ou aumente `metric_interval`.                                                                                                                 |
+| `http_5xx`              | O coletor ou o backend falhou.                                                                                  | Verifique o estado e os logs do coletor.                                                                                                                                                       |
+| `unavailable`           | Não foi possível acessar o coletor.                                                                             | Confirme que o coletor está ativo e que a máquina e a porta correspondem a `protocol`. As portas padrão são 4318 para HTTP e 4317 para gRPC.                                                   |
+| `deadline_exceeded`     | A exportação excedeu o tempo limite.                                                                            | Verifique a rota de rede e a carga do coletor.                                                                                                                                                 |
+| `tls`                   | Falha na negociação TLS ou na verificação do certificado.                                                       | Verifique a URL `https`, a cadeia de certificados e o nome da máquina.                                                                                                                         |
+| `header_ref_unresolved` | O daemon não conseguiu resolver uma referência de cabeçalho ao iniciar. Os dois sinais ativos informam a falha. | O log do daemon indica o nome do cabeçalho e oculta a referência. Consulte-a com `compozy config get observability.otel.headers`, armazene o segredo ou defina a variável e reinicie o daemon. |
+| `other`                 | Qualquer outra falha.                                                                                           | Consulte o log do daemon em `$COMPOZY_HOME/logs/compozy.log`.                                                                                                                                  |
+
+`dropped_spans` conta os spans descartados por falta de espaço na fila de exportação. Se o número crescer, o coletor não consegue acompanhar a demanda.

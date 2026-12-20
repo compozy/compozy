@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { History } from "@compozy/ui/icons";
 
 import { Skeleton, SkeletonText } from "@compozy/ui";
@@ -45,8 +47,10 @@ export function AutomationRunRowsSkeleton() {
 
 /** The Runs section while the page loads: its real label over the panel of placeholder rows. */
 export function AutomationRunListSkeleton() {
+  const locale = useLocale();
+
   return (
-    <AutomationDetailSectionSkeleton icon={History} label="Runs">
+    <AutomationDetailSectionSkeleton icon={History} label={m.automation_runs_2({}, { locale })}>
       <div aria-hidden="true" className={PANEL_SHELL}>
         <AutomationRunRowsSkeleton />
       </div>

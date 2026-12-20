@@ -1,0 +1,55 @@
+---
+title: "Selecione um perfil"
+description: "Determine o perfil de um comando, salve uma escolha para todos os workspaces e entenda o vínculo permanente da sessão."
+---
+
+O CompozyOS determina o perfil nesta ordem.
+
+1. A flag global `--profile <name>`.
+2. `COMPOZY_PROFILE`;
+3. A escolha salva, compartilhada por todos os workspaces.
+4. `default`.
+
+A flag afeta apenas um comando e não fica salva. A variável de ambiente afeta os comandos executados naquele ambiente de processo. `compozy profile use <name>` salva a escolha para todos os workspaces. O seletor de perfil do app web lê e grava a mesma escolha.
+
+```bash
+COMPOZY_WORKSPACE=my-saas compozy profile use marketing
+COMPOZY_PROFILE=marketing compozy session list
+compozy loop runs --profile dev
+```
+
+Use `compozy profile current -o json` quando a automação precisar saber a origem da escolha. O campo `source` pode ser `flag`, `env`, `remembered`, `session` ou `default`. O campo `note` explica a escolha alternativa segura, por exemplo, se o perfil salvo estiver arquivado. Comandos JSONL emitem um registro `profile_resolution` mesmo quando a lista de resultados está vazia.
+
+Você não pode selecionar um perfil arquivado. Se o perfil salvo estiver arquivado, o sistema usa `default` e informa `archived_remembered_fallback`. Os grupos de comandos `daemon`, `doctor` e `update` ignoram a seleção de perfil porque gerenciam o computador inteiro.
+
+Nesse caso, as consultas de seleção por HTTP e UDS (`GET /api/profiles/selection`) mantêm `profile` com o valor efetivo `default` e incluem `note: "archived_remembered_fallback"`. Desarquivar o perfil restaura a escolha salva. Consultar o valor alternativo preserva essa escolha.
+
+### Escolhas salvas por workspace
+
+Versões anteriores guardavam uma escolha por workspace. A atualização preserva essas escolhas e usa a mais recente como seleção compartilhada. Assim, você continua de onde parou. Até a v0.5.0, um comando da CLI executado em um workspace com escolha própria usa essa escolha e exibe um aviso.
+
+```text
+warning: profile "marketing" is remembered only for workspace "my-saas"; per-workspace profile choices are deprecated and stop applying in v0.5.0. Run "compozy profile use <name>" to set the choice for every workspace
+```
+
+Ao escolher um perfil com `compozy profile use`, `compozy profile create` ou o seletor do app web, você define a escolha compartilhada e limpa as escolhas individuais. Scripts que chamam `PUT /api/profiles/selection` com `scope: "workspace"` recebem um cabeçalho `Warning`. Passe a enviar `scope: "global"` antes da v0.5.0.
+
+## Seleção no app web
+
+O seletor da barra de menus mantém uma única seleção para todo o cliente web. Trocar de workspace ou alternar o alcance global preserva a seleção. Sessões, terminais, Loops, automações, painel e extensões leem o mesmo perfil. Escolher um perfil salva a seleção para todos os workspaces. **Todos os perfis** controla apenas a visualização. O navegador guarda essa opção entre recarregamentos e preserva a escolha salva.
+
+O trabalho criado no app web pertence ao perfil selecionado. Com **Todos os perfis** ativo, os diálogos de criação mostram o destino. O trabalho vai para o último perfil selecionado, que corresponde à escolha salva (`default` até a primeira escolha).
+
+Cada desktop e janela pertence a um perfil por vez. Em **Todos os perfis**, você trabalha nos desktops do perfil salvo. Sessões, terminais, agentes e automações de qualquer perfil abrem nesses desktops. Ao selecionar um perfil específico, cada desktop dele fecha as janelas de outros perfis na primeira vez que você o visualiza. Os terminais de outros perfis continuam em execução. Você pode reabrir as janelas fechadas. As janelas de cada perfil reaparecem quando você volta a ele. Se você abrir um link para uma sessão de outro perfil, ela aparece com uma faixa que identifica o perfil responsável.
+
+## Vínculo da sessão
+
+A sessão registra o perfil efetivo na criação. Alterar a escolha salva afeta as próximas sessões e comandos, sem mover sessões em andamento ou anteriores. Uma sessão criada por outra sessão de agente herda o perfil da solicitante. Isso vale para `compozy__session_create`, `compozy__session_spawn`, `compozy__subagent_delegate` e `compozy session create` executado na sessão. Dentro de uma sessão vinculada, `compozy__profile_current` informa `source: "session"` e `compozy__profile_list` marca o perfil vinculado como atual.
+
+## Paleta de comandos
+
+A ação estável `profile.use` delega a seleção ao cliente do shell. As ações `profile.create`, `profile.update`, `profile.rename`, `profile.archive`, `profile.unarchive` e `profile.delete` abrem o fluxo de Perfis nas Configurações. Esse fluxo usa os mesmos planos e operações da API local que a CLI. A paleta compartilha a implementação do ciclo de vida.
+
+## Páginas relacionadas
+
+[Crie seu primeiro perfil](/docs/profiles/quickstart) demonstra como a seleção funciona. [Consultas por perfil e agregadas](/docs/profiles/reads) explica o que o perfil efetivo filtra. Consulte as flags exatas em [`compozy profile`](/docs/cli/profile).

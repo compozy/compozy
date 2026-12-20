@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 /**
  * Pure domain types and constant lookup tables for Remote Computers views and fixtures.
  */
@@ -81,33 +82,57 @@ export interface RemoteScopeMeta {
 export const DISPLAYED_REMOTE_SCOPES: readonly RemoteScopeMeta[] = [
   {
     scope: "sessions:operate",
-    label: "Sessions",
-    consequence: "Read, start, steer, and stop agent sessions",
+    get label() {
+      return m.computers_scope_sessions_label();
+    },
+    get consequence() {
+      return m.computers_scope_sessions_consequence();
+    },
   },
   {
     scope: "terminal:operate",
-    label: "Terminals",
-    consequence: "Open and type in interactive terminals",
+    get label() {
+      return m.computers_scope_terminal_label();
+    },
+    get consequence() {
+      return m.computers_scope_terminal_consequence();
+    },
   },
   {
     scope: "files:read",
-    label: "Read files",
-    consequence: "Browse project files, diffs, and reviews",
+    get label() {
+      return m.computers_scope_read_label();
+    },
+    get consequence() {
+      return m.computers_scope_read_consequence();
+    },
   },
   {
     scope: "files:write",
-    label: "Write files",
-    consequence: "Edit files and manage git worktrees",
+    get label() {
+      return m.computers_scope_write_label();
+    },
+    get consequence() {
+      return m.computers_scope_write_consequence();
+    },
   },
   {
     scope: "tasks:operate",
-    label: "Tasks",
-    consequence: "Create, claim, and review tasks",
+    get label() {
+      return m.computers_scope_tasks_label();
+    },
+    get consequence() {
+      return m.computers_scope_tasks_consequence();
+    },
   },
   {
     scope: "settings:write",
-    label: "Settings",
-    consequence: "Change daemon settings and providers",
+    get label() {
+      return m.computers_scope_settings_label();
+    },
+    get consequence() {
+      return m.computers_scope_settings_consequence();
+    },
   },
 ] as const;
 
@@ -228,10 +253,42 @@ export const LOAD_BALANCING_WEIGHT_OPTIONS: ReadonlyArray<{
   label: string;
   shortLabel: string;
 }> = [
-  { value: 100, label: "Prefer", shortLabel: "prefer" },
-  { value: 50, label: "Normal", shortLabel: "normal" },
-  { value: 25, label: "Less often", shortLabel: "less often" },
-  { value: 0, label: "Manual only", shortLabel: "manual only" },
+  {
+    value: 100,
+    get label() {
+      return m.computers_priority_prefer();
+    },
+    get shortLabel() {
+      return m.computers_priority_short_prefer();
+    },
+  },
+  {
+    value: 50,
+    get label() {
+      return m.computers_priority_normal();
+    },
+    get shortLabel() {
+      return m.computers_priority_short_normal();
+    },
+  },
+  {
+    value: 25,
+    get label() {
+      return m.computers_priority_less();
+    },
+    get shortLabel() {
+      return m.computers_priority_short_less();
+    },
+  },
+  {
+    value: 0,
+    get label() {
+      return m.computers_priority_manual();
+    },
+    get shortLabel() {
+      return m.computers_priority_short_manual();
+    },
+  },
 ];
 
 export interface ComputerAttentionReasonFixture {

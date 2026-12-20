@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_side";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   cn,
@@ -17,12 +19,6 @@ import { useSessionFileSearch } from "../../hooks/use-session-file-search";
 
 type ShortcutPanel = "tools" | "commands" | "mentions" | null;
 
-const PANEL_LABEL = {
-  tools: "More tools",
-  commands: "Slash commands",
-  mentions: "Mention file",
-} as const;
-
 function SideComposerCommandList({
   commands,
   onPick,
@@ -30,8 +26,14 @@ function SideComposerCommandList({
   commands: readonly SessionComposerCommand[];
   onPick: (token: string) => void;
 }) {
+  const locale = useLocale();
+
   if (commands.length === 0) {
-    return <p className="px-2 py-3 text-small-body text-muted-foreground">No commands here.</p>;
+    return (
+      <p className="px-2 py-3 text-small-body text-muted-foreground">
+        {m.session_side_no_commands_here({}, { locale })}
+      </p>
+    );
   }
   return (
     <>
@@ -62,16 +64,18 @@ function MentionList({
   sessionId: string;
   onPick: (path: string) => void;
 }) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const search = useSessionFileSearch({ workspaceId, sessionId, query, enabled: true });
   return (
     <>
       <Input
-        aria-label={PANEL_LABEL.mentions}
+        aria-label={m.session_side_mention_file({}, { locale })}
         autoFocus
         className="mb-1 h-button-sm"
         onChange={event => setQuery(event.target.value)}
-        placeholder="Search files…"
+        placeholder={m.session_side_search_files({}, { locale })}
         value={query}
       />
       {search.entries.slice(0, 12).map(entry => (
@@ -106,6 +110,13 @@ export function SessionSideComposerShortcuts({
   disabled: boolean;
   onInsert: (token: string) => void;
 }) {
+  const locale = useLocale();
+
+  const panelLabels = {
+    tools: m.session_side_more_tools({}, { locale }),
+    commands: m.session_side_slash_commands({}, { locale }),
+    mentions: m.session_side_mention_file({}, { locale }),
+  };
   const [panel, setPanel] = useState<ShortcutPanel>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const showTools = panel === "tools";
@@ -115,14 +126,14 @@ export function SessionSideComposerShortcuts({
   };
   const buttons = (["commands", "mentions"] as const).map(kind => (
     <InputGroupButton
-      aria-label={PANEL_LABEL[kind]}
+      aria-label={panelLabels[kind]}
       className={showTools ? "w-full justify-start" : undefined}
       data-testid={`side-composer-${kind}-button`}
       disabled={disabled}
       key={kind}
       onClick={() => setPanel(kind)}
       size={showTools ? "tool" : "tool-icon"}
-      title={PANEL_LABEL[kind]}
+      title={panelLabels[kind]}
       type="button"
     >
       {kind === "commands" ? (
@@ -130,7 +141,7 @@ export function SessionSideComposerShortcuts({
       ) : (
         <AtSign aria-hidden="true" className="size-4" />
       )}
-      {showTools ? PANEL_LABEL[kind] : null}
+      {showTools ? panelLabels[kind] : null}
     </InputGroupButton>
   ));
   return (
@@ -139,11 +150,11 @@ export function SessionSideComposerShortcuts({
         <PopoverTrigger
           render={
             <InputGroupButton
-              aria-label={PANEL_LABEL.tools}
+              aria-label={panelLabels.tools}
               className="data-[popup-open]:bg-selected @[540px]/composer:hidden"
               disabled={disabled}
               size="tool-icon"
-              title={PANEL_LABEL.tools}
+              title={panelLabels.tools}
               type="button"
             />
           }
@@ -157,7 +168,7 @@ export function SessionSideComposerShortcuts({
       <PopoverContent
         align="end"
         anchor={anchor}
-        aria-label={PANEL_LABEL[panel ?? "tools"]}
+        aria-label={panelLabels[panel ?? "tools"]}
         className={cn(
           "max-h-(--available-height) gap-0.5 overflow-y-auto p-1.5",
           showTools ? "w-48" : "w-80"

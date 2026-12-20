@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -121,8 +120,7 @@ func parseAutomationTriggerListQuery(
 
 func validateAutomationListLimit(limit int) error {
 	if limit < 0 || limit > automationpkg.MaxListLimit {
-		return fmt.Errorf(
-			"cli: --limit must be between 0 and %d: %d",
+		return cliErrorf("cli: --limit must be between 0 and %d: %d",
 			automationpkg.MaxListLimit,
 			limit,
 		)

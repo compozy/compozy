@@ -1,0 +1,137 @@
+---
+title: "Os servidores do projeto exigem aprovação"
+description: "Autorize um servidor MCP declarado nos arquivos de um repositório, saiba quando ele pede aprovação novamente e revogue a autorização."
+---
+
+Um repositório pode incluir servidores MCP em `<project>/.compozy/mcp.json`, em `.compozy/config.toml` ou `.compozy/profiles/<profile>/…` do projeto ou em uma pasta de agente ou skill no projeto. Qualquer pessoa com acesso para fazer commits pode alterar esses arquivos. Por isso, o CompozyOS marca os servidores recebidos dessa forma como **aguardando aprovação**.
+
+- O servidor aparece na lista para consulta. O CompozyOS não o inicia, não se conecta a ele, não solicita ferramentas e não abre uma tela de login.
+- Nenhuma sessão pode chamar as ferramentas do servidor até que você o autorize.
+- Cada aprovação vale para um projeto, um [perfil](/docs/profiles) e a definição exata que você consultou.
+
+Ao adicionar um servidor pelo CompozyOS, mesmo em um projeto, você já autoriza esse servidor.
+
+## Antes de começar
+
+- O projeto deve estar aberto no CompozyOS (`compozy workspace list`).
+- O arquivo `.compozy/mcp.json` do projeto deve declarar um servidor, como no exemplo a seguir.
+
+```json
+{
+  "mcpServers": {
+    "sentry": {
+      "command": "npx",
+      "args": ["-y", "@sentry/mcp-server"]
+    }
+  }
+}
+```
+
+## Etapa 1. Consulte o servidor pendente
+
+Abra **Configurações → Servidores MCP**, selecione **Projeto** e escolha o projeto. O cabeçalho da página mostra **1 aguardando aprovação**. A linha de `sentry` indica **Aguardando aprovação** · Adicionado por um arquivo neste projeto e mostra o botão **Permitir**. Nas sessões do projeto, o controle **MCP** mostra o mesmo estado.
+
+Na CLI, a listagem em JSON mostra o estado da aprovação e o digest da definição.
+
+```bash
+compozy mcp list --workspace my-project --compozy-only -o json
+```
+
+```json
+{
+  "compozy_servers": [
+    {
+      "name": "sentry",
+      "scope": "workspace",
+      "transport": "stdio",
+      "approval": {
+        "required": true,
+        "state": "waiting",
+        "reason": "new",
+        "definition_digest": "3f9c…"
+      },
+      "callable_in_sessions": false
+    }
+  ],
+  "runtimes": []
+}
+```
+
+Alguns campos foram omitidos. O valor de `state` pode ser `not_required` para servidores que dispensam aprovação, `waiting` ou `allowed`.
+
+## Etapa 2. Autorize o servidor
+
+Clique em **Permitir** ou execute o comando a seguir.
+
+```bash
+compozy mcp allow sentry --workspace my-project
+```
+
+```text
+sentry · stdio · npx [-y @sentry/mcp-server]
+Allowed sentry in my-project for profile default. Sessions can use it from their next message.
+```
+
+A primeira linha mostra exatamente o que você está aprovando. Agentes e scripts informam o digest consultado com `--digest`. Se a definição mudar após a consulta, o CompozyOS rejeita a aprovação.
+
+```bash
+compozy mcp allow sentry --workspace my-project --digest 3f9c…
+```
+
+## Etapa 3. Use o servidor
+
+Envie uma mensagem em uma sessão do projeto. O servidor inicia e o agente pode chamar as ferramentas nesse mesmo turno. O comando `compozy session mcp <session-id>` mostra `sentry` com o status **Pronto**.
+
+## Quando é preciso aprovar novamente
+
+A aprovação vale para a definição completa do servidor. Isso inclui comando, argumentos, URL, nomes e valores de variáveis de ambiente e cabeçalhos, referências a segredos e configurações de login. Se alguém da equipe editar o arquivo ou se você receber um commit que altere algum desses itens, o servidor volta ao estado **Aguardando aprovação** · Alterado desde a sua aprovação. As ferramentas deixam de funcionar até a aprovação da nova definição. Alterar o valor armazenado no mesmo segredo do [Vault](/docs/configuration/vault) dispensa nova aprovação.
+
+A tentativa de aprovar uma definição desatualizada retorna o código de erro `mcp_approval_definition_changed` e a mensagem `sentry changed since you looked at it. List it again and approve the new definition`.
+
+## O login também autoriza o servidor
+
+Para um servidor remoto do projeto que usa OAuth, clique em **Entrar** na linha pendente. Essa ação autoriza a definição e inicia o login em uma etapa. Na CLI, informe o digest.
+
+```bash
+compozy mcp auth login sentry --scope workspace --workspace my-project --digest 3f9c…
+```
+
+Sem o digest, o CompozyOS recusa o login antes de fazer qualquer chamada de rede. A mensagem é `sentry is waiting for approval in my-project. Allow it first, or sign in from its row to allow and sign in together.`
+
+## Como revogar a aprovação
+
+```bash
+compozy mcp allow sentry --workspace my-project --revoke
+```
+
+```text
+Revoked sentry in my-project for profile default. Its tools stop working on the next call.
+```
+
+As chamadas falham com a mensagem `sentry is waiting for approval in my-project. Allow it in Settings → MCP servers.`
+
+## `external_default` e servidores de projeto
+
+Agora [`tools.policy.external_default`](/docs/configuration/config-toml#toolspolicy) vale apenas para servidores sem seu consentimento, ou seja, servidores de projeto que aguardam aprovação.
+
+| Valor               | Servidores de projeto pendentes          | Servidores autorizados                                   |
+| ------------------- | ---------------------------------------- | -------------------------------------------------------- |
+| `disabled` (padrão) | Aguardam aprovação e permanecem parados. | Aceitam chamadas.                                        |
+| `ask`               | Aguardam aprovação e permanecem parados. | Aceitam chamadas com pedido de aprovação a cada chamada. |
+| `enabled`           | Aceitam chamadas sem aprovação.          | Aceitam chamadas.                                        |
+
+Conceda a autorização nas configurações de usuário ou do perfil pessoal. As camadas de workspace e de perfil do workspace só podem tornar `external_default` mais restritivo. `disabled` é mais restritivo que `ask`, que é mais restritivo que `enabled`. As listas `trusted_sources` dessas camadas só podem manter entradas confiáveis da camada anterior. Se você omitir a lista, a camada herda a anterior. Use `[]` para remover todas as autorizações. O daemon ignora tentativas de conceder acesso nessas camadas e emite um aviso por processo. Um projeto não pode aprovar os próprios servidores. As ferramentas dinâmicas permanecem bloqueadas em todos os casos.
+
+## Solução de problemas
+
+| Sintoma                                                                                 | Solução                                                                                                                                                |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `linear does not need approval: it was added through CompozyOS`                         | Não há nada a aprovar. O servidor já aceita chamadas. Se alguma sessão não conseguir usá-lo, consulte o estado com `compozy session mcp <session-id>`. |
+| `multiple MCP declarations named sentry; use --digest to select …`                      | Dois arquivos do projeto declaram `sentry`. Consulte os dois digests com `compozy mcp list --workspace <project> -o json` e informe o que deseja usar. |
+| O servidor está autorizado em um projeto e pendente em outro.                           | As aprovações valem apenas para o projeto e o perfil em que foram concedidas. Autorize o servidor em cada um.                                          |
+| Ao salvar um servidor de projeto nas Configurações, aparece um aviso sobre a aprovação. | O CompozyOS salvou o arquivo, mas não conseguiu registrar a aprovação. O servidor permanece pendente. Autorize-o na linha correspondente.              |
+
+## Próximos passos
+
+- [Como adicionar e usar um servidor](/docs/mcp/add-a-server)
+- [Servidores do runtime](/docs/mcp/runtime-servers)

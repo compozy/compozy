@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
 import { SessionBoardCardTitle } from "./session-board-card-title";
 import { SessionBoardAlwaysOnCardView } from "./session-board-always-on-card-view";
@@ -7,28 +10,15 @@ import { useContext, type ComponentProps, type MouseEvent, type ReactNode } from
 import {
   ArrowRightLeft,
   CornerDownRight,
-  GitBranch,
   GitFork,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
   type LucideIcon,
   PencilLine,
 } from "@compozy/ui/icons";
-
-import { formatAbsoluteTime, formatRelativeTime, Pill, StateGlyph, Time } from "@compozy/ui";
-
+import { formatAbsoluteTime, formatRelativeTime, StateGlyph, Time } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
-import { ComputerMetaLabel } from "@/systems/computers/components/computer-chip";
-import {
-  lookupSessionComputer,
-  SessionListComputerContext,
-  type SessionRowComputerInfo,
-} from "../../lib/session-list-computer";
+import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
-
 import type { SessionRuntimeLabel } from "../../types";
 import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
 import {
@@ -39,27 +29,18 @@ import {
   sessionBoardCardUnread,
   sessionBoardCardWaiting,
   type SessionBoardCardLineage,
-  type SessionBoardCardMeta,
   type SessionBoardCardRollup,
   type SessionBoardCardStatus,
-  type SessionBoardPrShape,
 } from "../../lib/session-board-card";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { getSessionDisplayTitle, UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
+import { getSessionDisplayTitle, getUntitledSessionTitle } from "../../lib/session-display-title";
 import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
-import { SESSION_BOARD_CARD_FOOTER_ROW, SESSION_BOARD_CARD_META_ROW } from "./sessions-board-frame";
+import { SESSION_BOARD_CARD_FOOTER_ROW } from "./sessions-board-frame";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
-
-const SHAPE_ICON: Record<SessionBoardPrShape | "branch", LucideIcon> = {
-  open: GitPullRequest,
-  draft: GitPullRequestDraft,
-  merged: GitMerge,
-  closed: GitPullRequestClosed,
-  branch: GitBranch,
-};
+import { SessionBoardCardMetaRow } from "./session-board-card-meta-row";
 
 /** A child nests under its parent; a fork or continuation names its source with the origin pill's glyph. */
 const LINEAGE_ICON: Record<SessionBoardCardLineage["kind"], LucideIcon> = {
@@ -108,68 +89,8 @@ export interface SessionBoardCardViewProps extends CardIntentHandlers {
 }
 
 /** The card's accessible name: the title, then every fact its rows show, in reading order. */
-function sessionBoardCardLabel({
-  session,
-  lineage,
-  title,
-  status,
-  waiting,
-  rollup,
-  draft,
-  linkedMore,
-}: {
-  session: SessionBoardPayload;
-  lineage: SessionBoardCardLineage | null;
-  title: string;
-  status: SessionBoardCardStatus | null;
-  waiting: ReturnType<typeof sessionBoardCardWaiting>;
-  rollup: SessionBoardCardRollup | null;
-  draft: boolean;
-  linkedMore: string | undefined;
-}): string {
-  return [
-    title,
-    linkedMore,
-    status?.label,
-    waiting?.word,
-    lineage ? `${lineage.verb} ${lineage.title}` : null,
-    rollup ? `${rollup.total} child ${rollup.total === 1 ? "session" : "sessions"}` : null,
-    rollup?.needsYou ? "A child needs you" : null,
-    draft ? "Unsent draft" : null,
-    sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime),
-    formatRelativeTime(session.updated_at),
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
-
-function buildSessionBoardCardViewModel({
-  session,
-  agent,
-  workspaceName,
-  hideRollup,
-  draft,
-  linkedMore,
-}: {
-  session: SessionBoardPayload;
-  agent: ReturnType<typeof useAgentIdentityView>;
-  workspaceName: string | null;
-  hideRollup: boolean;
-  draft: boolean;
-  linkedMore: string | undefined;
-}) {
-  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
-  const untitled = title === UNTITLED_SESSION_TITLE;
-  const status = sessionBoardCardStatus(session);
-  const attention =
-    session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, session.badge)
-      : null;
-  const meta = sessionBoardCardMeta(session, workspaceName);
-  const waiting = sessionBoardCardWaiting(session);
-  const rollup = hideRollup ? null : sessionBoardCardRollup(session);
-  const lineage = sessionBoardCardLineage(session);
-  const label = sessionBoardCardLabel({
+function sessionBoardCardLabel(
+  {
     session,
     lineage,
     title,
@@ -178,7 +99,87 @@ function buildSessionBoardCardViewModel({
     rollup,
     draft,
     linkedMore,
-  });
+  }: {
+    session: SessionBoardPayload;
+    lineage: SessionBoardCardLineage | null;
+    title: string;
+    status: SessionBoardCardStatus | null;
+    waiting: ReturnType<typeof sessionBoardCardWaiting>;
+    rollup: SessionBoardCardRollup | null;
+    draft: boolean;
+    linkedMore: string | undefined;
+  },
+  locale: Locale
+): string {
+  return [
+    title,
+    linkedMore,
+    status?.label,
+    waiting?.word,
+    lineage ? `${lineage.verb} ${lineage.title}` : null,
+    rollup
+      ? m.session_board_child_count(
+          {
+            total: rollup.total,
+            noun:
+              rollup.total === 1
+                ? m.session_board_session({}, { locale })
+                : m.session_board_sessions_2({}, { locale }),
+          },
+          { locale }
+        )
+      : null,
+    rollup?.needsYou ? m.session_board_a_child_needs_you({}, { locale }) : null,
+    draft ? m.session_board_unsent_draft({}, { locale }) : null,
+    sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime, locale),
+    formatRelativeTime(session.updated_at, undefined, locale),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function buildSessionBoardCardViewModel(
+  {
+    session,
+    agent,
+    workspaceName,
+    hideRollup,
+    draft,
+    linkedMore,
+  }: {
+    session: SessionBoardPayload;
+    agent: ReturnType<typeof useAgentIdentityView>;
+    workspaceName: string | null;
+    hideRollup: boolean;
+    draft: boolean;
+    linkedMore: string | undefined;
+  },
+  locale: Locale
+) {
+  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null), locale);
+  const untitled = title === getUntitledSessionTitle({}, { locale });
+  const status = sessionBoardCardStatus(session, undefined, locale);
+  const attention =
+    session.attention === ENDED_EARLY_ATTENTION
+      ? sessionAttentionReason(session, session.badge, locale)
+      : null;
+  const meta = sessionBoardCardMeta(session, workspaceName);
+  const waiting = sessionBoardCardWaiting(session, locale);
+  const rollup = hideRollup ? null : sessionBoardCardRollup(session, locale);
+  const lineage = sessionBoardCardLineage(session, locale);
+  const label = sessionBoardCardLabel(
+    {
+      session,
+      lineage,
+      title,
+      status,
+      waiting,
+      rollup,
+      draft,
+      linkedMore,
+    },
+    locale
+  );
   return { title, untitled, status, attention, meta, waiting, rollup, lineage, label };
 }
 
@@ -189,6 +190,8 @@ function buildSessionBoardCardViewModel({
  * query layer; `SessionBoardCard` binds them for the live board.
  */
 export function SessionBoardCardView(props: SessionBoardCardViewProps) {
+  const locale = useLocale();
+
   const {
     session,
     computerId,
@@ -231,14 +234,17 @@ export function SessionBoardCardView(props: SessionBoardCardViewProps) {
       />
     );
   }
-  const view = buildSessionBoardCardViewModel({
-    session,
-    agent,
-    workspaceName,
-    hideRollup,
-    draft,
-    linkedMore,
-  });
+  const view = buildSessionBoardCardViewModel(
+    {
+      session,
+      agent,
+      workspaceName,
+      hideRollup,
+      draft,
+      linkedMore,
+    },
+    locale
+  );
   const className = sessionBoardCardSurfaceClassName({
     embedded,
     current,
@@ -303,80 +309,6 @@ function remoteDataComputerId(computerId: ComputerId) {
   return isRemoteComputerId(computerId) ? computerId : undefined;
 }
 
-function SessionBoardCardMetaRow({
-  computer,
-  sessionId,
-  meta,
-  status,
-  extra,
-}: {
-  computer?: SessionRowComputerInfo;
-  sessionId: string;
-  meta: SessionBoardCardMeta;
-  status: SessionBoardCardStatus | null;
-  extra?: ReactNode;
-}) {
-  if (
-    !computer &&
-    meta.shape === null &&
-    meta.workspaceName === null &&
-    status === null &&
-    !extra
-  ) {
-    return null;
-  }
-  const Icon = meta.shape ? SHAPE_ICON[meta.shape] : null;
-  return (
-    <span className={SESSION_BOARD_CARD_META_ROW}>
-      <span
-        className="flex min-w-0 flex-1 items-center gap-1.25 font-mono text-mono-id tracking-mono-id whitespace-nowrap text-subtle tabular-nums"
-        data-testid={`session-board-card-meta-${sessionId}`}
-      >
-        {meta.workspaceName !== null ? (
-          <span
-            className="min-w-0 truncate font-sans text-eyebrow tracking-eyebrow text-muted-foreground"
-            title={meta.workspaceName}
-          >
-            {meta.workspaceName}
-          </span>
-        ) : null}
-        {computer ? (
-          <ComputerMetaLabel
-            iconKind={computer.iconKind}
-            name={computer.name}
-            offline={computer.offline}
-            platform={computer.platform}
-          />
-        ) : null}
-        {Icon ? <Icon aria-hidden="true" className="size-3 shrink-0 text-subtle" /> : null}
-        {meta.branch ? (
-          <span className="min-w-0 truncate" title={meta.branch}>
-            {meta.branch}
-          </span>
-        ) : null}
-        {meta.number !== null ? (
-          <>
-            {meta.branch ? <span aria-hidden="true">·</span> : null}
-            <span className="shrink-0 text-fg-2">#{meta.number}</span>
-          </>
-        ) : null}
-        {extra}
-      </span>
-      {status ? (
-        <Pill
-          className="ml-auto shrink-0"
-          data-testid={`session-board-card-status-${sessionId}`}
-          form="plain"
-          tone={status.tone}
-        >
-          <Pill.Dot />
-          {status.label}
-        </Pill>
-      ) : null}
-    </span>
-  );
-}
-
 /** `↳ Parent` for a child; `⑂ Source` for a fork, which is top-level and only names its origin. */
 function SessionBoardCardLineageMark({
   lineage,
@@ -420,6 +352,8 @@ function SessionBoardCardFooter({
   selection: SessionBoardCardViewProps["selection"];
   creatorBadge: ReactNode;
 }) {
+  const locale = useLocale();
+
   const mark = <SessionListProviderMark runtime={runtime} sessionId={session.id} />;
   return (
     <span className={SESSION_BOARD_CARD_FOOTER_ROW}>
@@ -472,7 +406,7 @@ function SessionBoardCardFooter({
           data-testid={`session-board-card-draft-${session.id}`}
         >
           <PencilLine aria-hidden="true" className="size-3 text-subtle" />
-          Draft
+          {m.session_board_draft({}, { locale })}
         </span>
       ) : null}
       <Time

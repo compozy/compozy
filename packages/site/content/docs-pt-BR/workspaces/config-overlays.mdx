@@ -1,0 +1,234 @@
+---
+title: "Sobreposições de configuração do workspace"
+description: "Saiba como config.toml e mcp.json do workspace complementam a configuração global do CompozyOS e mantêm a portabilidade das cópias do projeto."
+---
+
+A configuração do workspace permite mudar o comportamento do runtime de um projeto sem afetar todas as sessões do computador. O carregador começa pelos padrões integrados, aplica a configuração global e depois a sobreposição da raiz do workspace.
+
+Assim, o comportamento do projeto é portátil. Copie um repositório com `.compozy/config.toml`, `.compozy/agents/` e `.compozy/skills/` e registre o novo caminho. O contexto do runtime específico do projeto acompanha a cópia.
+
+<OperatorNote>
+  As sobreposições de workspace são explícitas. `config.Load()` não examina o diretório atual do
+  processo. O carregador só aplica a sobreposição quando recebe `WithWorkspaceRoot(root)`. O
+  resolvedor de workspaces fornece esse parâmetro ao iniciar a sessão e ao consultar os detalhes do
+  workspace.
+</OperatorNote>
+
+## Ordem de carregamento
+
+O sistema monta a configuração efetiva do workspace nesta ordem.
+
+| Ordem | Origem                               | Observações                                                                                                     |
+| ----- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| 1     | Padrões integrados                   | `DefaultWithHome(homePaths)`.                                                                                   |
+| 2     | `~/.compozy/config.toml`             | Configurações globais do operador. O caminho é `$COMPOZY_HOME/config.toml` quando `COMPOZY_HOME` está definido. |
+| 3     | `~/.compozy/mcp.json`                | Sidecar MCP global de nível superior.                                                                           |
+| 4     | `<workspace>/.compozy/config.toml`   | Apenas a sobreposição da raiz principal do workspace.                                                           |
+| 5     | `<workspace>/.compozy/mcp.json`      | Sidecar MCP de nível superior do workspace.                                                                     |
+| 6     | Normalização e validação de caminhos | Expande `~` em `daemon.socket` e valida a configuração final.                                                   |
+
+Raízes adicionais do workspace podem fornecer agentes e skills. Só a raiz principal fornece a configuração `config.toml` e o `mcp.json` de nível superior.
+
+## Crie uma sobreposição de workspace
+
+Crie o arquivo de configuração na raiz do projeto.
+
+```bash
+mkdir -p /Users/you/src/checkout-api/.compozy
+```
+
+```toml
+# /Users/you/src/checkout-api/.compozy/config.toml
+[defaults]
+agent = "reviewer"
+provider = "claude"
+
+[permissions]
+mode = "approve-reads"
+
+[limits]
+max_concurrent_agents = 12
+
+[skills]
+disabled_skills = ["public-cloud-deploy"]
+
+[[mcp_servers]]
+name = "repo-fs"
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "/Users/you/src/checkout-api"]
+```
+
+Depois, registre o workspace.
+
+```bash
+compozy workspace add /Users/you/src/checkout-api --name checkout-api
+```
+
+As sessões destinadas a `checkout-api` passam a herdar a sobreposição.
+
+```bash
+compozy session new --workspace checkout-api
+```
+
+O comando usa `reviewer` como agente padrão, exceto quando você informa `--agent`.
+
+## Regras de combinação
+
+As sobreposições TOML atuam por campo. Um campo só muda quando a sobreposição o especifica.
+
+| Formato                              | Comportamento ao combinar                                                                          |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Valores escalares                    | Quando presentes, substituem o valor anterior.                                                     |
+| Tabelas aninhadas                    | A combinação é recursiva. Campos omitidos mantêm os valores anteriores.                            |
+| Slices como `skills.disabled_skills` | Quando presentes, substituem o slice anterior.                                                     |
+| `providers.<name>`                   | Combina por chave de provider. Mantém os campos existentes que a nova camada não substitui.        |
+| `hooks.declarations`                 | Combina pelo `name` do hook. Declarações com o mesmo nome substituem as anteriores.                |
+| `[[mcp_servers]]`                    | Combina pelo `name` do servidor MCP. Servidores com o mesmo nome recebem alterações campo a campo. |
+| Chaves TOML desconhecidas            | O carregamento falha e informa a chave desconhecida.                                               |
+| Arquivos de configuração ausentes    | O sistema considera que a camada não existe.                                                       |
+
+Este exemplo preserva o intervalo global de busca por skills e altera apenas a ativação das skills.
+
+```toml
+# ~/.compozy/config.toml
+[skills]
+poll_interval = "5m"
+```
+
+```toml
+# <workspace>/.compozy/config.toml
+[skills]
+enabled = false
+```
+
+A configuração final inclui `skills.enabled = false` e mantém em vigor o valor herdado `skills.poll_interval = "5m"`.
+
+## Sidecars MCP
+
+Arquivos `mcp.json` de nível superior são opcionais. Eles aceitam `mcpServers` ou `mcp_servers`.
+
+```json
+{
+  "mcpServers": {
+    "repo-db": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres"],
+      "env": {
+        "DATABASE_URL": "postgres://localhost/checkout"
+      }
+    }
+  }
+}
+```
+
+Se os dois estilos de chave aparecerem no mesmo `mcp.json`, `mcp_servers` substitui as entradas de mesmo nome de `mcpServers`. Se um servidor MCP em TOML e outro em `mcp.json` tiverem o mesmo nome, o sidecar JSON substitui todo o objeto do servidor naquele escopo.
+
+Na inicialização da sessão, o sistema resolve os servidores MCP nesta ordem.
+
+1. Servidores MCP da configuração de nível superior.
+2. Servidores MCP do provider.
+3. Servidores MCP do agente.
+4. Servidores MCP das skills ativas.
+
+## Agentes e skills do workspace
+
+As sobreposições de configuração alteram os padrões do runtime para os agentes e as skills encontrados pelo resolvedor. As definições desses recursos ficam em arquivos próprios.
+
+| Objetivo                                                | Configuração                                                                         | Arquivo no workspace                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Alterar o agente padrão de um projeto                   | `[defaults].agent = "reviewer"` ou `compozy workspace edit --default-agent reviewer` | `.compozy/agents/reviewer/AGENT.md`                                                              |
+| Desativar uma skill com excesso de avisos em um projeto | `[skills].disabled_skills = ["skill-name"]`                                          | Mantenha a skill onde está.                                                                      |
+| Adicionar servidores MCP do projeto                     | `[[mcp_servers]]` ou `.compozy/mcp.json`                                             | Use o `mcp.json` local do agente ou da skill quando o servidor pertencer somente a esse recurso. |
+| Alterar o comando ou o modelo do provider em um projeto | `[providers.<name>]`                                                                 | Dispensa arquivos de recurso.                                                                    |
+| Adicionar uma skill exclusiva do projeto                | Dispensa entrada de configuração.                                                    | `.compozy/skills/<group>/.../<name>/SKILL.md`. Os grupos são opcionais.                          |
+
+O registro do workspace aceita outra substituição, `default_agent`. Quando o registro tem esse valor, o resolvedor define `defaults.agent` no snapshot após carregar a configuração. No app web, o diálogo **Iniciar sessão** pré-seleciona esse padrão para o workspace ativo. Quando aberto por uma worktree, usa o padrão do workspace responsável. A ação de iniciar sessão para um agente específico preserva a escolha explícita.
+
+```bash
+compozy workspace edit checkout-api --default-agent reviewer
+```
+
+Defina um valor vazio para remover a substituição.
+
+```bash
+compozy workspace edit checkout-api --default-agent ""
+```
+
+## Exemplo de sobreposição
+
+Configuração global
+
+```toml
+# ~/.compozy/config.toml
+[defaults]
+agent = "general"
+provider = "codex"
+
+[permissions]
+mode = "approve-all"
+
+[limits]
+max_concurrent_agents = 20
+
+[skills]
+disabled_skills = ["legacy-notes"]
+```
+
+Configuração do workspace
+
+```toml
+# <workspace>/.compozy/config.toml
+[defaults]
+agent = "reviewer"
+
+[permissions]
+mode = "approve-reads"
+
+[skills]
+disabled_skills = ["deploy-production", "legacy-notes"]
+```
+
+Resultado efetivo do workspace
+
+| Configuração                   | Valor final                             | Motivo                                                |
+| ------------------------------ | --------------------------------------- | ----------------------------------------------------- |
+| `defaults.agent`               | `reviewer`                              | O valor escalar do workspace substitui o global.      |
+| `defaults.provider`            | `codex`                                 | O workspace omitiu o campo e manteve o valor global.  |
+| `permissions.mode`             | `approve-reads`                         | O valor escalar do workspace substitui o global.      |
+| `limits.max_concurrent_agents` | `20`                                    | O workspace omitiu a tabela e manteve o valor global. |
+| `skills.disabled_skills`       | `["deploy-production", "legacy-notes"]` | O slice do workspace substitui o global.              |
+
+`defaults.model` e `defaults.reasoning_effort` acompanham `defaults.provider`. Quando uma camada define outro `defaults.provider`, o sistema descarta o modelo e o nível de raciocínio herdados das camadas anteriores. Assim, o modelo escolhido para um provider nunca chega a outro. Uma camada que repete o mesmo provider ou define apenas `defaults.model` continua a refinar a escolha herdada.
+
+## `.env` e `COMPOZY_HOME`
+
+Se a raiz do workspace contiver `.env`, o CompozyOS o carrega antes de determinar os diretórios locais dessa configuração. Assim, um workspace pode definir `COMPOZY_HOME` para as sessões que o utilizam.
+
+```dotenv
+COMPOZY_HOME=/Users/you/.compozy-checkout
+```
+
+Use esse recurso com cuidado. Ele muda os locais da configuração global, dos agentes, das skills, das sessões, dos logs, do socket e do banco nessa resolução. Na maioria dos projetos, prefira `<workspace>/.compozy/config.toml` para o comportamento específico do projeto e mantenha `COMPOZY_HOME` estável.
+
+## Comportamento em caso de falha
+
+Chaves desconhecidas no `.compozy/config.toml` do workspace impedem o registro e a resolução. HTTP e UDS retornam `422` com o código `workspace_config_invalid`. O erro inclui `config_path`, um array `unknown_keys` ordenado e sem duplicatas e uma mensagem `error` que orienta a correção. Com `-o json`, a CLI preserva esses campos e termina com código `78`. O formulário Adicionar projeto exibe a mensagem e mantém os campos preenchidos. A lista de workspaces continua disponível porque lê os registros sem resolver a configuração.
+
+A configuração antiga da CLI não tem suporte. Se o erro mencionar chaves antigas, como `defaults.ide` ou `tasks.run.task_runtime_rules`, remova essas chaves ou renomeie ou remova o arquivo antigo antes de tentar novamente. O CompozyOS não converte essas configurações nem modifica o arquivo rejeitado. Outros erros de decodificação e falhas de servidor mantêm o comportamento anterior.
+
+| Caso                                          | Comportamento                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.toml` ausente                         | O sistema ignora a ausência e carrega os padrões e as outras camadas.                                                                                                                                                                                                                                                                                                                                                                    |
+| `mcp.json` ausente                            | O sistema ignora a ausência.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Chave TOML desconhecida                       | O carregamento falha e informa o caminho da chave.                                                                                                                                                                                                                                                                                                                                                                                       |
+| Opção descontinuada de memória ou compactação | O sistema arquiva a opção como comentário no fim do arquivo e continua o carregamento. Se o arquivo mudar durante a regravação ou não puder ser substituído, o sistema não grava nada e registra o aviso `config.retired_keys_archive_failed`. Os valores continuam inativos e o próximo carregamento repete a tentativa. Consulte [Configurações descontinuadas arquivadas](/docs/configuration/config-toml#archived-retired-settings). |
+| Duração ou tipo TOML inválido                 | O carregamento falha na decodificação ou na validação.                                                                                                                                                                                                                                                                                                                                                                                   |
+| JSON de MCP inválido                          | O carregamento falha e informa o caminho.                                                                                                                                                                                                                                                                                                                                                                                                |
+| Configuração final inválida                   | O carregamento falha antes de retornar o snapshot do workspace.                                                                                                                                                                                                                                                                                                                                                                          |
+
+## Páginas relacionadas
+
+- [Resolução de workspaces](/docs/workspaces/resolver) explica quando a configuração é carregada.
+- [Workspaces com várias raízes](/docs/workspaces/multi-root) explica por que as raízes adicionais não acrescentam sobreposições de configuração.
+- [Definições de agentes](/docs/agents/definitions) documenta os sidecars MCP locais dos agentes.
+- [Visão geral das skills](/docs/skills) documenta os sidecars MCP locais das skills e o comportamento das skills desativadas.

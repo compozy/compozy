@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { ArrowUpRight, Lock, Pin } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent, type MouseEventHandler } from "react";
@@ -54,6 +57,8 @@ function focusMemberCell(event: KeyboardEvent<HTMLButtonElement>) {
 }
 
 export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
+  const locale = useLocale();
+
   const { inspectMember } = usePanelBlockHost();
   const visible = cells.filter(cell => !filter || memberGroupKey(cell.group) === filter);
   const live = visible.filter(cell => cell.group !== "Lead" && cell.group !== PREVIOUS_MEMBERS);
@@ -108,9 +113,9 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
       onMouseLeave={() => setHoveredId(null)}
     >
       {live.length > 0 ? (
-        <section aria-label="Live members" className="flex flex-col gap-2">
+        <section aria-label={m.panels_live_members({}, { locale })} className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <Eyebrow className="text-muted-foreground">Live</Eyebrow>
+            <Eyebrow className="text-muted-foreground">{m.panels_live({}, { locale })}</Eyebrow>
             <span className="text-micro text-subtle tabular-nums">{live.length}</span>
           </div>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-1.5">
@@ -122,11 +127,11 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
       ) : null}
       {previous.length > 0 ? (
         <section
-          aria-label={PREVIOUS_MEMBERS}
+          aria-label={m.panels_previous_members({}, { locale })}
           className="flex flex-col gap-2 border-t border-line pt-3"
         >
           <Eyebrow className="text-muted-foreground">
-            {PREVIOUS_MEMBERS} ({previous.length})
+            {m.panels_previous_members({}, { locale })} ({previous.length})
           </Eyebrow>
           <div className="grid grid-cols-[repeat(auto-fill,1.5rem)] gap-1">
             {previous.map((cell, index) => {
@@ -134,7 +139,11 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
               return (
                 <button
                   {...controls}
-                  aria-label={cell.row.session_id ? `Previous member ${index + 1}` : cell.row.title}
+                  aria-label={
+                    cell.row.session_id
+                      ? m.panels_previous_member_value({ value: index + 1 }, { locale })
+                      : cell.row.title
+                  }
                   className={cn(
                     "grid size-6 place-items-center rounded-sm border border-transparent after:size-3 after:rounded-xxs after:bg-viz-other hover:bg-surface-2",
                     className
@@ -166,17 +175,27 @@ interface MemberCellControls {
 }
 
 /** The grid label, tooltip and controls share the same disclosure rules. */
-function memberCellDisplay(cell: PanelMemberCell, bound: PanelBoundSession) {
+function memberCellDisplay(cell: PanelMemberCell, bound: PanelBoundSession, locale: Locale) {
   if (cell.row.session_id && bound.kind === "unavailable") {
-    return { name: "Session unavailable", mark: "lock", facts: null, disabled: true };
+    return {
+      name: m.panels_session_unavailable({}, { locale }),
+      mark: "lock",
+      facts: null,
+      disabled: true,
+    };
   }
   if (cell.row.session_id && bound.kind === "loading") {
-    return { name: "Loading member…", mark: "loading", facts: null, disabled: true };
+    return {
+      name: m.panels_loading_member({}, { locale }),
+      mark: "loading",
+      facts: null,
+      disabled: true,
+    };
   }
   return {
     name: cell.row.title,
     mark: "avatar",
-    facts: bound.kind === "live" ? panelSessionFacts(bound.session) : null,
+    facts: bound.kind === "live" ? panelSessionFacts(bound.session, locale) : null,
     disabled: false,
   };
 }
@@ -188,9 +207,11 @@ function LiveMemberCell({
   cell: PanelMemberCell;
   controls: MemberCellControls;
 }) {
+  const locale = useLocale();
+
   const { workspaceId } = usePanelBlockHost();
   const bound = usePanelBoundSession(cell.row.session_id ?? "", workspaceId);
-  const { name, mark, facts, disabled } = memberCellDisplay(cell, bound);
+  const { name, mark, facts, disabled } = memberCellDisplay(cell, bound, locale);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -232,20 +253,24 @@ function MemberPreview({
   pinned: boolean;
   onInspect: MemberGridProps["onInspect"];
 }) {
+  const locale = useLocale();
+
   const { workspaceId } = usePanelBlockHost();
   const bound = usePanelBoundSession(cell.row.session_id ?? "", workspaceId);
   const hidden = cell.row.session_id && (bound.kind === "unavailable" || bound.kind === "loading");
   if (hidden) {
     return (
       <p className="m-0 border-t border-line pt-3 text-meta text-subtle">
-        {bound.kind === "loading" ? "Loading member…" : "Session unavailable"}
+        {bound.kind === "loading"
+          ? m.panels_loading_member({}, { locale })
+          : m.panels_session_unavailable({}, { locale })}
       </p>
     );
   }
   return (
     <div
       role="region"
-      aria-label="Member preview"
+      aria-label={m.panels_member_preview({}, { locale })}
       className="flex min-w-0 flex-col gap-3 border-t border-line pt-3"
     >
       <div className="flex items-start gap-3">
@@ -256,7 +281,7 @@ function MemberPreview({
         {pinned ? (
           <span className="inline-flex items-center gap-1 text-micro text-subtle">
             <Pin aria-hidden="true" className="size-3" />
-            Pinned
+            {m.panels_pinned({}, { locale })}
           </span>
         ) : null}
         <Button
@@ -266,7 +291,7 @@ function MemberPreview({
           type="button"
           variant="secondary"
         >
-          Inspect
+          {m.panels_inspect({}, { locale })}
           <ArrowUpRight aria-hidden="true" className="size-3" />
         </Button>
       </div>
@@ -275,6 +300,8 @@ function MemberPreview({
 }
 
 function PreviewText({ bound, cell }: { bound: PanelBoundSession; cell: PanelMemberCell }) {
+  const locale = useLocale();
+
   if (bound.kind === "live" && cell.group !== PREVIOUS_MEMBERS) {
     return <PanelSessionRowText bound={bound} row={cell.row} />;
   }
@@ -284,9 +311,11 @@ function PreviewText({ bound, cell }: { bound: PanelBoundSession; cell: PanelMem
         {cell.row.title}
       </span>
       {cell.group === PREVIOUS_MEMBERS ? (
-        <span className="truncate text-meta text-subtle">Retired</span>
+        <span className="truncate text-meta text-subtle">{m.panels_retired({}, { locale })}</span>
       ) : cell.row.session_id && bound.kind === "deleted" ? (
-        <span className="truncate text-meta text-subtle">No longer exists</span>
+        <span className="truncate text-meta text-subtle">
+          {m.panels_no_longer_exists({}, { locale })}
+        </span>
       ) : (
         <span className="text-meta text-muted-foreground [overflow-wrap:anywhere]">
           {cell.row.subtitle}

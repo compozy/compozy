@@ -1,4 +1,7 @@
 "use client";
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
+import type { Locale } from "@compozy/i18n";
 
 import { CodeView } from "@pierre/diffs/react";
 import type * as React from "react";
@@ -34,8 +37,18 @@ export interface CodeViewerProps extends Omit<React.ComponentProps<"div">, "chil
   activeFindMatch?: number | null;
 }
 
-function defaultPastEndNotice(requestedLine: number, lastLine: number): React.ReactNode {
-  return `Line ${requestedLine.toLocaleString("en-US")} is past the end of this file. Showing line ${lastLine.toLocaleString("en-US")}.`;
+function defaultPastEndNotice(
+  requestedLine: number,
+  lastLine: number,
+  locale: Locale
+): React.ReactNode {
+  return m.ui_content_line_is_past_the_end_of_this_file(
+    {
+      requestedLine: requestedLine.toLocaleString(locale),
+      lastLine: lastLine.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 /**
@@ -51,13 +64,14 @@ function CodeViewer({
   cacheKey,
   header,
   notice,
-  pastEndNotice = defaultPastEndNotice,
+  pastEndNotice,
   wrap = false,
   findMatches,
   activeFindMatch,
   className,
   ...props
 }: CodeViewerProps) {
+  const locale = useLocale();
   const viewer = useCodeViewer({
     activeFindMatch,
     cacheKey,
@@ -88,7 +102,9 @@ function CodeViewer({
           className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
         >
           <InfoIcon aria-hidden className="size-3.5 shrink-0" />
-          {pastEndNotice(target.requested, target.line)}
+          {pastEndNotice
+            ? pastEndNotice(target.requested, target.line)
+            : defaultPastEndNotice(target.requested, target.line, locale)}
         </p>
       ) : null}
       {notice}

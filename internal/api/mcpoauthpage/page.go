@@ -1,14 +1,15 @@
 package mcpoauthpage
 
 import (
-	"fmt"
 	"html/template"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 // Outcome is what the callback did, as the person in the browser needs to know it.
@@ -35,6 +36,8 @@ const openURL = "compozyos://open/settings/mcp"
 // span is the number of points on each side of the handshake mark.
 const span = 9
 
+const nameParam = "name"
+
 // Server identifies the MCP server the sign-in was for.
 type Server struct {
 	Name string
@@ -44,6 +47,7 @@ type Server struct {
 
 // Page is one rendered outcome. Server is nil when the callback no longer resolves to a sign-in.
 type Page struct {
+	Locale      uilocale.Locale
 	Outcome     Outcome
 	Server      *Server
 	Scope       mcpauth.Scope
@@ -59,6 +63,7 @@ type Page struct {
 }
 
 type view struct {
+	Locale       uilocale.Locale
 	Outcome      Outcome
 	Tone         string
 	Connected    bool
@@ -93,20 +98,26 @@ func newView(page Page) view {
 	if server != nil && strings.TrimSpace(server.Name) == "" {
 		server = nil
 	}
-	title, detail := copyFor(outcome, server)
+	locale := page.Locale
+	title, detail := copyFor(locale, outcome, server)
+	clock := "3:04 PM"
+	if locale == uilocale.Portuguese {
+		clock = "15:04"
+	}
 	result := view{
+		Locale:       page.Locale,
 		Outcome:      outcome,
 		Tone:         toneFor(outcome),
 		Connected:    connected,
 		Server:       server,
-		Eyebrow:      "MCP server sign-in",
+		Eyebrow:      locale.Text("native_oauth_server_sign_in"),
 		Title:        title,
 		Detail:       detail,
 		Code:         page.Code,
 		Diagnostic:   page.Diagnostic,
-		StatusWord:   statusWordFor(outcome),
-		StatusHint:   "Nothing was saved",
-		Time:         page.Now.Format("3:04 PM"),
+		StatusWord:   statusWordFor(locale, outcome),
+		StatusHint:   locale.Text("native_oauth_nothing_saved"),
+		Time:         page.Now.Format(clock),
 		SelfPoints:   points(outcome != OutcomeExpired && outcome != OutcomeUnavailable),
 		ServerPoints: points(connected),
 		Mark:         markFor(outcome),
@@ -119,55 +130,59 @@ func newView(page Page) view {
 	}
 	if server != nil {
 		result.Monogram = monogram(server.Name)
-		result.Eyebrow = server.Name + " · MCP server"
+		result.Eyebrow = locale.Format("native_oauth_server_name", map[string]string{nameParam: server.Name})
 	}
 	if connected {
-		result.StatusHint = "This tab can be closed"
-		result.Availability = availability(page.Scope, page.ProjectName)
+		result.StatusHint = locale.Text("native_oauth_close_tab")
+		result.Availability = availability(locale, page.Scope, page.ProjectName)
 		result.Scopes = page.Scopes
-		result.Renewal = renewal(page.Refreshable, page.ExpiresAt, page.Now)
+		result.Renewal = renewal(page)
 	}
 	return result
 }
 
-func copyFor(outcome Outcome, server *Server) (string, string) {
-	name, known := "the server", false
+func copyFor(locale uilocale.Locale, outcome Outcome, server *Server) (string, string) {
+	name := locale.Text("native_oauth_unknown_server")
 	if server != nil {
-		name, known = server.Name, true
+		name = server.Name
 	}
+	values := map[string]string{nameParam: name}
 	switch outcome {
 	case OutcomeConnected:
-		if !known {
-			return "The server is connected", "Agents in CompozyOS can use its tools now. You can close this tab."
+		if server == nil {
+			return locale.Text("native_oauth_connected_title"), locale.Text("native_oauth_connected_detail")
 		}
-		return name + " is connected",
-			"Agents in CompozyOS can use " + name + "’s tools now. You can close this tab."
+		return locale.Format(
+				"native_oauth_connected_named",
+				values,
+			), locale.Format(
+				"native_oauth_connected_detail_named",
+				values,
+			)
 	case OutcomeDeclined:
-		title := "Access wasn’t granted"
-		if known {
-			title = name + " didn’t grant access"
+		title := locale.Text("native_oauth_declined_title")
+		if server != nil {
+			title = locale.Format("native_oauth_declined_named", values)
 		}
-		return title, "The sign-in was canceled or declined on " + name +
-			". Nothing changed in CompozyOS. Start again from the server’s settings when you’re ready."
+		return title, locale.Format("native_oauth_declined_detail", values)
 	case OutcomeExpired:
-		return "This sign-in link has expired", fmt.Sprintf(
-			"Sign-in links last %d minutes and work only once. "+
-				"Start a new sign-in from the server’s settings in CompozyOS.",
-			int(mcpauth.DefaultLoginSessionTTL/time.Minute),
-		)
+		minutes := strconv.Itoa(int(mcpauth.DefaultLoginSessionTTL / time.Minute))
+		return locale.Text(
+				"native_oauth_expired_title",
+			), locale.Format(
+				"native_oauth_expired_detail",
+				map[string]string{"minutes": minutes},
+			)
 	case OutcomeChanged:
-		title := "The server changed while you signed in"
-		if known {
-			title = name + " changed while you signed in"
+		title := locale.Text("native_oauth_changed_title")
+		if server != nil {
+			title = locale.Format("native_oauth_changed_named", values)
 		}
-		return title, "The server’s settings were edited during sign-in, so this one was set aside " +
-			"to keep the new settings. Sign in again to finish."
+		return title, locale.Text("native_oauth_changed_detail")
 	case OutcomeUnavailable:
-		return "CompozyOS couldn’t finish signing in", "The runtime wasn’t ready to take this sign-in. " +
-			"Open CompozyOS, wait until it has started, and sign in again."
+		return locale.Text("native_oauth_unavailable_title"), locale.Text("native_oauth_unavailable_detail")
 	default:
-		return "Sign-in didn’t finish", "CompozyOS couldn’t finish signing in to " + name +
-			". Try again, or use manual sign-in from the server’s settings."
+		return locale.Text("native_oauth_failed_title"), locale.Format("native_oauth_failed_detail", values)
 	}
 }
 
@@ -182,16 +197,16 @@ func toneFor(outcome Outcome) string {
 	}
 }
 
-func statusWordFor(outcome Outcome) string {
+func statusWordFor(locale uilocale.Locale, outcome Outcome) string {
 	switch outcome {
 	case OutcomeConnected:
-		return "Connected"
+		return locale.Text("native_oauth_connected")
 	case OutcomeExpired:
-		return "Link expired"
+		return locale.Text("native_oauth_expired")
 	case OutcomeFailed:
-		return "Failed"
+		return locale.Text("native_oauth_failed")
 	default:
-		return "Not connected"
+		return locale.Text("native_oauth_not_connected")
 	}
 }
 
@@ -230,48 +245,52 @@ func monogram(name string) string {
 	return "?"
 }
 
-func availability(scope mcpauth.Scope, projectName string) string {
-	project := "Project · " + projectName
-	if strings.TrimSpace(projectName) == "" {
-		project = "This project"
-	}
+func availability(locale uilocale.Locale, scope mcpauth.Scope, projectName string) string {
 	switch scope {
 	case mcpauth.ScopeUser:
-		return "All projects"
+		return locale.Text("native_oauth_all_projects")
 	case mcpauth.ScopeProfile:
-		return "All projects in this profile"
-	case mcpauth.ScopeWorkspace:
+		return locale.Text("native_oauth_profile_projects")
+	case mcpauth.ScopeWorkspace, mcpauth.ScopeWorkspaceProfile:
+		project := locale.Text("native_oauth_this_project")
+		if strings.TrimSpace(projectName) != "" {
+			project = locale.Format("native_oauth_project_named", map[string]string{nameParam: projectName})
+		}
+		if scope == mcpauth.ScopeWorkspaceProfile {
+			return locale.Format("native_oauth_project_profile", map[string]string{"project": project})
+		}
 		return project
-	case mcpauth.ScopeWorkspaceProfile:
-		return project + ", this profile"
 	default:
 		return ""
 	}
 }
 
-func renewal(refreshable bool, expiresAt *time.Time, now time.Time) string {
-	if refreshable {
-		return "Renews on its own"
+func renewal(page Page) string {
+	locale := page.Locale
+	if page.Refreshable {
+		return locale.Text("native_oauth_auto_renew")
 	}
-	if expiresAt == nil {
+	if page.ExpiresAt == nil {
 		return ""
 	}
-	left := expiresAt.Sub(now)
+	left := page.ExpiresAt.Sub(page.Now)
 	switch {
 	case left < time.Minute:
-		return "Expires in less than a minute"
+		return locale.Text("native_oauth_less_than_minute")
+	case left < 2*time.Minute:
+		return locale.Text("native_oauth_minute")
 	case left < time.Hour:
-		return plural(int(left/time.Minute), "minute")
+		return locale.Format("native_oauth_minutes", map[string]string{"count": strconv.Itoa(int(left / time.Minute))})
+	case left < 2*time.Hour:
+		return locale.Text("native_oauth_hour")
 	case left < 48*time.Hour:
-		return plural(int(left/time.Hour), "hour")
+		return locale.Format("native_oauth_hours", map[string]string{"count": strconv.Itoa(int(left / time.Hour))})
 	default:
-		return "Expires on " + expiresAt.In(now.Location()).Format("Jan 2")
+		layout := "Jan 2"
+		if locale == uilocale.Portuguese {
+			layout = "02/01"
+		}
+		date := page.ExpiresAt.In(page.Now.Location()).Format(layout)
+		return locale.Format("native_oauth_expires_on", map[string]string{"date": date})
 	}
-}
-
-func plural(count int, unit string) string {
-	if count == 1 {
-		return fmt.Sprintf("Expires in 1 %s", unit)
-	}
-	return fmt.Sprintf("Expires in %d %ss", count, unit)
 }

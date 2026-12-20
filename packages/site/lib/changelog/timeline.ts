@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_changelog";
+import type { Locale } from "@compozy/i18n";
 /** The changelog view model: one release as the timeline and the release page read it. */
 import {
   linkPullRequests,
@@ -38,22 +40,42 @@ export interface TimelineRelease {
   haystack: string;
 }
 
-const COMMIT_LABELS: Record<string, readonly [string, string]> = {
-  features: ["feature", "features"],
-  fixes: ["fix", "fixes"],
-  performance: ["performance change", "performance changes"],
-};
+const COMMIT_LABELS = {
+  features: [m.site_changelog_feature, m.site_changelog_features],
+  fixes: [m.site_changelog_fix, m.site_changelog_fixes],
+  performance: [m.site_changelog_perf, m.site_changelog_perfs],
+} as const;
 
-export const COMMIT_TITLES: Record<string, string> = {
-  features: "Features",
-  fixes: "Fixes",
-  performance: "Performance",
-  refactors: "Refactoring",
-  tests: "Testing",
-  docs: "Documentation",
-  chores: "Chores",
-  build: "Build",
-};
+export function sectionTitle(name: string, locale: Locale) {
+  switch (name) {
+    case "Highlights":
+      return m.site_changelog_group_highlights({}, { locale });
+    case "Breaking Changes":
+      return m.site_changelog_group_breaking({}, { locale });
+    case "Improvements":
+      return m.site_changelog_group_improvements({}, { locale });
+    case "Features":
+    case "features":
+      return m.site_changelog_group_features({}, { locale });
+    case "Fixes":
+    case "fixes":
+      return m.site_changelog_group_fixes({}, { locale });
+    case "performance":
+      return m.site_changelog_group_performance({}, { locale });
+    case "refactors":
+      return m.site_changelog_group_refactors({}, { locale });
+    case "tests":
+      return m.site_changelog_group_tests({}, { locale });
+    case "docs":
+      return m.site_changelog_group_docs({}, { locale });
+    case "chores":
+      return m.site_changelog_group_chores({}, { locale });
+    case "build":
+      return m.site_changelog_group_build({}, { locale });
+    default:
+      return name;
+  }
+}
 
 function headlineOf(notes: ReleaseNote[], commits: Record<string, CommitLine[]>): string | null {
   const titled = (group?: string) =>
@@ -94,8 +116,8 @@ export function sectionSlug(group: string) {
   return group.toLowerCase().replace(/\s+/g, "-");
 }
 
-export function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", {
+export function formatDate(iso: string, locale: Locale = "en") {
+  return new Date(iso).toLocaleDateString(locale, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -103,10 +125,12 @@ export function formatDate(iso: string) {
   });
 }
 
-export function changeCounts(release: ReleaseView) {
+export function changeCounts(release: ReleaseView, locale: Locale = "en") {
   return Object.entries(COMMIT_LABELS).flatMap(([key, [one, many]]) => {
     const count = release.commits[key]?.length ?? 0;
-    return count > 0 ? [`${count} ${count === 1 ? one : many}`] : [];
+    return count > 0
+      ? [(count === 1 ? one : many)({ count: count.toLocaleString(locale) }, { locale })]
+      : [];
   });
 }
 
@@ -118,8 +142,8 @@ export function hasBreaking(release: Pick<ReleaseView, "notes">) {
   return release.notes.some(note => note.group === "Breaking Changes");
 }
 
-export function title(release: Pick<ReleaseView, "headline" | "version">) {
-  return release.headline ?? `Release ${release.version}`;
+export function title(release: Pick<ReleaseView, "headline" | "version">, locale: Locale = "en") {
+  return release.headline ?? m.site_changelog_release({ version: release.version }, { locale });
 }
 
 function plain(markdown: string) {
@@ -147,21 +171,21 @@ export function alsoNew(release: ReleaseView) {
   return [...fromNotes, ...fromCommits].slice(0, 3);
 }
 
-export function toTimelineRelease(release: ReleaseView): TimelineRelease {
+export function toTimelineRelease(release: ReleaseView, locale: Locale = "en"): TimelineRelease {
   return {
     version: release.version,
     date: release.date,
     pre: release.pre,
-    title: title(release),
+    title: title(release, locale),
     lead: summary(release),
     also: alsoNew(release),
-    counts: changeCounts(release),
+    counts: changeCounts(release, locale),
     total: totalChanges(release),
     breaking: hasBreaking(release),
     noted: release.notes.length > 0,
     haystack: [
       release.version,
-      release.headline ?? "",
+      title(release, locale),
       ...release.intro,
       ...release.notes.flatMap(note => [note.title ?? "", note.body]),
       ...Object.values(release.commits)
@@ -192,8 +216,8 @@ export function minorOf(version: string) {
   return /^v(\d+\.\d+)/.exec(version)?.[1] ?? version;
 }
 
-export function monthLabel(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", {
+export function monthLabel(iso: string, locale: Locale = "en") {
+  return new Date(iso).toLocaleDateString(locale, {
     month: "short",
     year: "numeric",
     timeZone: "UTC",
@@ -205,7 +229,7 @@ export function monthLabel(iso: string) {
  * input order is kept, so betas published between two stable releases form their own era there,
  * even when they share a minor version with those stable releases.
  */
-export function groupEras<T extends Lineable>(list: readonly T[]): Era<T>[] {
+export function groupEras<T extends Lineable>(list: readonly T[], locale: Locale = "en"): Era<T>[] {
   const runs: Array<{ key: string; releases: T[] }> = [];
   for (const release of list) {
     const key = minorOf(release.version);
@@ -215,12 +239,15 @@ export function groupEras<T extends Lineable>(list: readonly T[]): Era<T>[] {
     } else runs.push({ key, releases: [release] });
   }
   return runs.map(({ key, releases }) => {
-    const newest = monthLabel(releases[0]!.date);
-    const oldest = monthLabel(releases[releases.length - 1]!.date);
+    const newest = monthLabel(releases[0]!.date, locale);
+    const oldest = monthLabel(releases[releases.length - 1]!.date, locale);
     return {
       key,
       releases,
-      range: newest === oldest ? newest : `${oldest} to ${newest}`,
+      range:
+        newest === oldest
+          ? newest
+          : m.site_changelog_range({ from: oldest, to: newest }, { locale }),
       beta: releases.every(release => release.pre),
     };
   });
@@ -262,14 +289,21 @@ function reaches(stable: string, beta: string) {
   return order === -1 || to[order]! > from[order]!;
 }
 
-function monthRange(newestIso: string, oldestIso: string) {
+function monthRange(newestIso: string, oldestIso: string, locale: Locale) {
   const month = (iso: string) =>
-    new Date(iso).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+    new Date(iso).toLocaleDateString(locale, { month: "short", timeZone: "UTC" });
   const year = (iso: string) => new Date(iso).getUTCFullYear();
-  if (monthLabel(newestIso) === monthLabel(oldestIso)) return monthLabel(newestIso);
+  if (monthLabel(newestIso, locale) === monthLabel(oldestIso, locale))
+    return monthLabel(newestIso, locale);
   return year(oldestIso) === year(newestIso)
-    ? `${month(oldestIso)} to ${month(newestIso)} ${year(newestIso)}`
-    : `${monthLabel(oldestIso)} to ${monthLabel(newestIso)}`;
+    ? m.site_changelog_same_year(
+        { from: month(oldestIso), to: month(newestIso), year: String(year(newestIso)) },
+        { locale }
+      )
+    : m.site_changelog_range(
+        { from: monthLabel(oldestIso, locale), to: monthLabel(newestIso, locale) },
+        { locale }
+      );
 }
 
 /**
@@ -278,7 +312,7 @@ function monthRange(newestIso: string, oldestIso: string) {
  * claims them. A run that reaches the end of the line branched off the
  * release before the cutoff.
  */
-function betaRunAt<T extends Lineable>(list: readonly T[], start: number) {
+function betaRunAt<T extends Lineable>(list: readonly T[], start: number, locale: Locale) {
   let end = start;
   while (end + 1 < list.length && list[end + 1]!.pre) end += 1;
   const newest = list[start]!;
@@ -295,7 +329,7 @@ function betaRunAt<T extends Lineable>(list: readonly T[], start: number) {
   const run: BetaRun = {
     minor: minorOf(newest.version),
     count: end - start + 1,
-    range: monthRange(newest.date, oldest.date),
+    range: monthRange(newest.date, oldest.date, locale),
     target: target === -1 ? null : list[target]!.version,
     firstStable: target !== -1 && list.slice(target + 1).every(release => release.pre),
     after: before?.version ?? CHANGELOG_BASE_TAG,
@@ -309,11 +343,15 @@ function betaRunAt<T extends Lineable>(list: readonly T[], start: number) {
  * era, a fold that follows that era still shows at the end, so the branch is visible from the
  * first page on.
  */
-export function stableLine<T extends Lineable>(list: readonly T[], limit: number): LineItem<T>[] {
+export function stableLine<T extends Lineable>(
+  list: readonly T[],
+  limit: number,
+  locale: Locale = "en"
+): LineItem<T>[] {
   const items: LineItem<T>[] = [];
   let segment: T[] = [];
   const flush = () => {
-    for (const era of groupEras(segment)) items.push({ kind: "era", era });
+    for (const era of groupEras(segment, locale)) items.push({ kind: "era", era });
     segment = [];
   };
   let shown = 0;
@@ -321,7 +359,7 @@ export function stableLine<T extends Lineable>(list: readonly T[], limit: number
   while (index < list.length) {
     const release = list[index]!;
     if (release.pre) {
-      const { run, end } = betaRunAt(list, index);
+      const { run, end } = betaRunAt(list, index, locale);
       flush();
       items.push({ kind: "betas", run });
       index = end + 1;
@@ -339,7 +377,7 @@ export function stableLine<T extends Lineable>(list: readonly T[], limit: number
       flush();
       // Only a beta run folds here: when the next release is another stable, nothing is hidden.
       if (last && minorOf(last.version) === minor && next < list.length && list[next]!.pre) {
-        items.push({ kind: "betas", run: betaRunAt(list, next).run });
+        items.push({ kind: "betas", run: betaRunAt(list, next, locale).run });
       }
       return items;
     }

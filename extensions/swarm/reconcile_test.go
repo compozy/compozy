@@ -63,8 +63,8 @@ func testFinishUsageEstimate(t *testing.T) {
 	}
 	got, err := status(t.Context(), c, statusInput{})
 	if err != nil || got.Usage.Complete || got.Usage.TotalTokens != 30 ||
-		!strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
-		t.Fatalf("finished usage before backfill = %+v (%q), %v", got.Usage, panelUsage(got).Text, err)
+		!strings.Contains(panelUsage(&got).Text, "USD 0.01 estimated") {
+		t.Fatalf("finished usage before backfill = %+v (%q), %v", got.Usage, panelUsage(&got).Text, err)
 	}
 }
 
@@ -127,8 +127,8 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatalf("failed final sample = %+v, %v", got.Usage, err)
 	}
-	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
-		t.Fatalf("partial sample hid its available cost: %v", panelUsage(got).Text)
+	if !strings.Contains(panelUsage(&got).Text, "USD 0.01 estimated") {
+		t.Fatalf("partial sample hid its available cost: %v", panelUsage(&got).Text)
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
@@ -166,8 +166,8 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
 		t.Fatalf("recovered final usage = %+v, %v", got.Usage, err)
 	}
-	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
-		t.Fatalf("bounded usage erased its estimated cost: %v", panelUsage(got).Text)
+	if !strings.Contains(panelUsage(&got).Text, "USD 0.01 estimated") {
+		t.Fatalf("bounded usage erased its estimated cost: %v", panelUsage(&got).Text)
 	}
 	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
 	if usage := source.usage["sess-lead"]; err != nil || source.status.Usage.TotalTokens != 40 ||

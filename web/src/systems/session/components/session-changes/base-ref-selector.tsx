@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useState } from "react";
 
@@ -43,6 +45,8 @@ export function BaseRefSelector({
   onOpenChange,
   onSelect,
 }: BaseRefSelectorProps) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query.trim());
   const computerId = useCurrentComputerId();
@@ -61,7 +65,7 @@ export function BaseRefSelector({
             variant="quiet"
             size="xs"
             className="min-w-0 max-w-[65%] font-mono"
-            aria-label={`Base ${value}`}
+            aria-label={m.session_work_base_value({ value }, { locale })}
             data-testid="changes-base-selector"
           />
         }
@@ -75,17 +79,19 @@ export function BaseRefSelector({
             autoFocus
             value={query}
             onValueChange={setQuery}
-            placeholder="Filter branches…"
-            aria-label="Filter branches"
+            placeholder={m.session_work_filter_branches({}, { locale })}
+            aria-label={m.session_work_filter_branches_2({}, { locale })}
           />
           <CommandList className="max-h-64">
             {bases.isPending && !typed ? (
               <div className="flex justify-center p-3">
-                <Spinner aria-label="Loading branches" />
+                <Spinner aria-label={m.session_work_loading_branches({}, { locale })} />
               </div>
             ) : (
               <CommandEmpty>
-                {bases.isError ? "Couldn't list branches" : "No branches match"}
+                {bases.isError
+                  ? m.session_work_couldnt_list_branches({}, { locale })
+                  : m.session_work_no_branches_match({}, { locale })}
               </CommandEmpty>
             )}
             <CommandGroup>
@@ -108,7 +114,7 @@ export function BaseRefSelector({
                   </span>
                   {ref.is_default ? (
                     <Pill size="xs" tone="neutral">
-                      default
+                      {m.session_work_default({}, { locale })}
                     </Pill>
                   ) : null}
                 </CommandItem>
@@ -124,7 +130,8 @@ export function BaseRefSelector({
                   }}
                 >
                   <span className="min-w-0 flex-1 truncate text-xs">
-                    Compare against <span className="font-mono">{typed}</span>
+                    {m.session_work_compare_against({}, { locale })}{" "}
+                    <span className="font-mono">{typed}</span>
                   </span>
                 </CommandItem>
               ) : null}

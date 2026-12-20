@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Input, NativeSelect, NativeSelectOption } from "@compozy/ui";
 
 import {
@@ -40,7 +42,9 @@ export function LoopConfigureLimits({
   disabled = false,
   onChange,
 }: LoopConfigureLimitsProps) {
-  const fields = buildOverrideFields(effectiveConfig);
+  const locale = useLocale();
+
+  const fields = buildOverrideFields(effectiveConfig, locale);
   return (
     <div data-testid="loop-configure-limits">
       <div className="grid grid-cols-1 gap-x-4 gap-y-3 @md/configure:grid-cols-2">
@@ -85,7 +89,7 @@ export function LoopConfigureLimits({
             className="text-form-label font-medium text-fg-strong"
             htmlFor="loop-configure-limit-policy"
           >
-            {LOOP_LIMIT_LABELS.budget_on_exceeded}
+            {LOOP_LIMIT_LABELS(locale).budget_on_exceeded}
           </label>
           <NativeSelect
             id="loop-configure-limit-policy"
@@ -97,15 +101,17 @@ export function LoopConfigureLimits({
               onChange({ ...draft, budgetOnExceeded: event.target.value as LoopBudgetPolicy })
             }
           >
-            <NativeSelectOption value="halt">{LOOP_BUDGET_POLICY_LABELS.halt}</NativeSelectOption>
+            <NativeSelectOption value="halt">
+              {LOOP_BUDGET_POLICY_LABELS(locale).halt}
+            </NativeSelectOption>
             <NativeSelectOption value="escalate">
-              {LOOP_BUDGET_POLICY_LABELS.escalate}
+              {LOOP_BUDGET_POLICY_LABELS(locale).escalate}
             </NativeSelectOption>
           </NativeSelect>
         </div>
       </div>
       <p className="mt-3 border-t border-line-soft pt-3 text-form-hint text-faint">
-        Saved as the default for future runs.
+        {m.loops_saved_as_the_default_for_future_runs({}, { locale })}
       </p>
     </div>
   );

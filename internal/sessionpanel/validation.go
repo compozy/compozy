@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/cmdpalette"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -39,7 +40,8 @@ func HostCapabilities(blocks, capabilities []string) extensionprotocol.PanelHost
 			return !slices.Contains(blockTypes, block)
 		}),
 		Capabilities: slices.DeleteFunc(slices.Clone(capabilities), func(capability string) bool {
-			return capability != "resync" && capability != "collection"
+			return capability != cmdpalette.ViewCapabilityResync && capability != cmdpalette.ViewCapabilityCollection &&
+				capability != cmdpalette.ViewCapabilityPortuguese
 		}),
 	}
 }

@@ -56,8 +56,20 @@ func newComputerListCommand(deps commandDeps) *cobra.Command {
 			}
 			rows := result.Computers
 			return writeCommandOutput(cmd, listBundle(
-				rows, rows, "Computers", []string{cliNameHeader, "ID", cliStatusHeader, "ROUTE", "PLAN"}, "computers",
-				[]string{automationNameKey, "id", automationStatusKey, "route", "plan_state"}, computerRow, computerRow,
+				rows,
+				rows,
+				"Computers",
+				[]string{cliNameHeader, "ID", cliStatusHeader, "ROUTE", "PLAN"},
+				"computers",
+				[]string{
+					automationNameKey,
+					"id",
+					automationStatusKey,
+					"route",
+					"plan_state",
+				},
+				computerHumanRow,
+				computerRow,
 			))
 		},
 	}
@@ -95,6 +107,13 @@ func newAvailableComputersCommand(deps commandDeps) *cobra.Command {
 	}
 }
 
+func computerHumanRow(item contract.Computer) []string {
+	row := computerRow(item)
+	row[2] = humanRuntimeState(item.Status)
+	row[4] = humanLabel(item.PlanState)
+	return row
+}
+
 func computerRow(item contract.Computer) []string {
 	route := "—"
 	if item.RouteInUse != nil {
@@ -119,7 +138,14 @@ func newComputerStatusCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 				identity, err := client.GetComputerIdentity(cmd.Context(), item.ID)
-				return computerStatusText(result) + "\nSession moves: " + computerMoveCapability(identity, err), nil
+				return computerStatusText(
+					result,
+				) + humanLabel(
+					"\nSession moves: ",
+				) + computerMoveCapability(
+					identity,
+					err,
+				), nil
 			}})
 		},
 	}
@@ -130,14 +156,14 @@ func computerMoveCapability(identity contract.RuntimeIdentityPayload, err error)
 		apiErr, ok := errors.AsType[*daemonAPIError](err)
 		if ok && apiErr.statusCode == http.StatusNotFound &&
 			(apiErr.payload.Code == "" || apiErr.payload.Code == "route_not_remote") {
-			return "update required"
+			return humanLabel("update required")
 		}
-		return "unknown (computer unreachable)"
+		return humanLabel("unknown (computer unreachable)")
 	}
 	if slices.Contains(identity.Capabilities, remoteproto.SessionMoveProtocol) {
-		return "supported"
+		return humanLabel("supported")
 	}
-	return "update required"
+	return humanLabel("update required")
 }
 
 func newComputerToggleCommand(deps commandDeps, name string, enabled bool) *cobra.Command {
@@ -176,10 +202,10 @@ func newComputerRemoveCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				message := fmt.Sprintf("Removed %s. Agents already running there keep running.", item.Name)
+				message := fmt.Sprintf(humanLabel("Removed %s. Agents already running there keep running."), item.Name)
 				if result.Uninstall == computerUninstallFailed {
 					message += fmt.Sprintf(
-						"\nCouldn't uninstall from %s; run compozy service uninstall there.",
+						humanLabel("\nCouldn't uninstall from %s; run compozy service uninstall there."),
 						item.Name,
 					)
 				}
@@ -206,12 +232,15 @@ func newComputerRoutesCommand(deps commandDeps) *cobra.Command {
 			if len(args) == 3 {
 				return removeComputerRoute(cmd, client, item, args[2])
 			}
+			human := func(route contract.ComputerRoute) []string {
+				return []string{string(route.Kind), route.Address, humanBool(route.InUse)}
+			}
 			row := func(route contract.ComputerRoute) []string {
 				return []string{string(route.Kind), route.Address, fmt.Sprint(route.InUse)}
 			}
 			return writeCommandOutput(cmd, listBundle(
 				item.Routes, item.Routes, "Routes", []string{"KIND", "ADDRESS", "IN USE"},
-				"routes", []string{cliKindKey, "address", "in_use"}, row, row,
+				"routes", []string{cliKindKey, "address", "in_use"}, human, row,
 			))
 		},
 	}
@@ -234,7 +263,10 @@ func removeComputerRoute(
 		return err
 	}
 	return writeCommandOutput(cmd, outputBundle{
-		jsonValue: map[string]bool{"removed": true}, human: func() (string, error) { return "Removed route.", nil },
+		jsonValue: map[string]bool{
+			"removed": true,
+		},
+		human: func() (string, error) { return humanLabel("Removed route."), nil },
 	})
 }
 
@@ -256,7 +288,7 @@ func writeComputerStatus(cmd *cobra.Command, item contract.Computer) error {
 }
 
 func computerStatusText(item contract.Computer) string {
-	row := computerRow(item)
+	row := computerHumanRow(item)
 	text := fmt.Sprintf("%s (%s)  %s  %s", row[0], row[1], row[2], row[3])
 	if item.Diagnosis != nil {
 		text += "\n" + item.Diagnosis.Message

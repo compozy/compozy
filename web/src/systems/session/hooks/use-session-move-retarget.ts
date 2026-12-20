@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -13,6 +15,8 @@ import type { SessionPayload } from "../types";
  * still offers "Open on {B}".
  */
 export function useSessionMoveRetarget(openInThisWindow?: (session: SessionPayload) => void) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   return async (moved: { computerId: ComputerId; sessionId: string }): Promise<boolean> => {
     if (!openInThisWindow || moved.sessionId === "") return false;
@@ -27,7 +31,7 @@ export function useSessionMoveRetarget(openInThisWindow?: (session: SessionPaylo
       openInThisWindow(withSessionComputer(session, moved.computerId));
       return true;
     } catch {
-      toast.info("The session moved. Open it from the banner when the computer is reachable.");
+      toast.info(m.session_actions_the_session_moved_open_it_from_the_banner({}, { locale }));
       return false;
     }
   };

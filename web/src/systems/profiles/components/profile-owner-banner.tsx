@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { ActionResultBanner, Button, cn } from "@compozy/ui";
@@ -34,6 +35,8 @@ export function ProfileOwnerBanner({
   className,
   ...props
 }: ProfileOwnerBannerProps) {
+  const locale = useLocale();
+
   return (
     <ActionResultBanner
       data-testid="profile-owner-banner"
@@ -49,7 +52,7 @@ export function ProfileOwnerBanner({
             emoji={owner.emoji}
             size="sm"
           />
-          <span className="min-w-0">{ownedByProfileLine(noun, owner.name)}</span>
+          <span className="min-w-0">{ownedByProfileLine(noun, owner.name, locale)}</span>
         </span>
       }
       actions={
@@ -61,7 +64,7 @@ export function ProfileOwnerBanner({
           disabled={switchPending}
           onClick={onSwitch}
         >
-          {switchToProfileLabel(owner.name)}
+          {switchToProfileLabel(owner.name, locale)}
         </Button>
       }
       {...props}

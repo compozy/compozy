@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import {
@@ -50,6 +52,8 @@ import { BrowserProfiles } from "./-browser-profiles";
 import { BrowserOriginPolicies } from "./-browser-origin-policies";
 
 export function BrowserSettingsPage() {
+  const locale = useLocale();
+
   useSettingsTopbar();
   const computerId = useCurrentComputerId();
   const workspace = useActiveWorkspace();
@@ -58,7 +62,10 @@ export function BrowserSettingsPage() {
   if (isAutoComputerId(computerId))
     return (
       <SettingsPageFrame slug="browser">
-        <Empty icon={AppWindow} title="Select a computer to manage Browser" />
+        <Empty
+          icon={AppWindow}
+          title={m.web_routes_select_a_computer_to_manage_browser_label({}, { locale })}
+        />
       </SettingsPageFrame>
     );
   if (workspace.isError)
@@ -76,7 +83,7 @@ export function BrowserSettingsPage() {
     ? workspace.workspaces.find(item => item.id === choice)
     : workspace.activeWorkspace;
   const scope = { computerId, profile: destination, workspaceId: project?.id ?? "@user" };
-  const label = project?.name ?? "User";
+  const label = project?.name ?? m.web_routes_user({}, { locale });
   return (
     <BrowserSettingsContent
       key={JSON.stringify(scope)}
@@ -85,20 +92,20 @@ export function BrowserSettingsPage() {
       workspacePicker={
         all && (
           <SettingRow
-            label="Workspace"
+            label={m.web_routes_workspace({}, { locale })}
             control={
               <Select
                 value={scope.workspaceId}
                 onValueChange={next => next !== null && setChoice(next)}
               >
-                <SelectTrigger aria-label="Workspace">
+                <SelectTrigger aria-label={m.web_routes_workspace({}, { locale })}>
                   <SelectValue>
                     {workspace.workspaces.find(item => item.id === scope.workspaceId)?.name ??
-                      "User"}
+                      m.web_routes_user({}, { locale })}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="@user">User</SelectItem>
+                  <SelectItem value="@user">{m.web_routes_user({}, { locale })}</SelectItem>
                   {workspace.workspaces.map(item => (
                     <SelectItem key={item.id} value={item.id}>
                       {item.name}
@@ -123,7 +130,9 @@ function BrowserSettingsContent({
   workspaceName: string;
   workspacePicker: React.ReactNode;
 }) {
-  const api = browserSettingsApi(scope);
+  const locale = useLocale();
+
+  const api = browserSettingsApi(scope, locale);
   const preferences = useBrowserPreferences(scope.computerId);
   const profiles = useQuery(api.profiles);
   const policy = useQuery(api.policies);
@@ -137,8 +146,8 @@ function BrowserSettingsContent({
       slug="browser"
       description={
         denied
-          ? "Only operators can change browser settings."
-          : "Manage Browser for " + workspaceName + "."
+          ? m.web_routes_only_operators_can_change_browser_settings({}, { locale })
+          : m.web_routes_manage_browser_for_workspace({ workspace: workspaceName }, { locale })
       }
       saveBar={!denied && <SettingsSaveBar slug="browser" {...preferences.saveBar} />}
     >
@@ -148,11 +157,11 @@ function BrowserSettingsContent({
           <BrowserPreferences {...preferences.fields} />
         ) : (
           <SettingRow
-            label="Browser preferences"
+            label={m.web_routes_browser_preferences({}, { locale })}
             description={
               preferences.query.isPending
-                ? "Loading preferences…"
-                : "This computer did not provide browser preferences."
+                ? m.web_routes_loading_preferences({}, { locale })
+                : m.web_routes_this_computer_did_not_provide_browser_preferences({}, { locale })
             }
             error={preferences.query.error?.message}
             control={
@@ -162,7 +171,7 @@ function BrowserSettingsContent({
                   disabled={preferences.query.isFetching}
                   onClick={() => void preferences.query.refetch()}
                 >
-                  Retry
+                  {m.web_routes_retry({}, { locale })}
                 </Button>
               </div>
             }
@@ -191,6 +200,8 @@ function BrowserSettingsContent({
 }
 
 function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boolean }) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const install = useMutation({
     mutationFn: () => api.install(),
@@ -209,12 +220,22 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
   const status = engineStatus(installing, query.isPending, engine);
   return (
     <SettingsGroup
-      title={<BrowserSettingLabel icon={Cpu}>Engine</BrowserSettingLabel>}
+      title={
+        <BrowserSettingLabel icon={Cpu}>{m.web_routes_engine({}, { locale })}</BrowserSettingLabel>
+      }
       action={<EngineBadge status={status} />}
     >
       <SettingRow
-        label={<BrowserSettingLabel icon={AppWindow}>Chromium</BrowserSettingLabel>}
-        description={engine?.version ? "Pinned version " + engine.version : undefined}
+        label={
+          <BrowserSettingLabel icon={AppWindow}>
+            {/* i18n-keep: Chromium is the browser engine name. */ "Chromium"}
+          </BrowserSettingLabel>
+        }
+        description={
+          engine?.version
+            ? m.web_routes_pinned_version_version({ version: engine.version }, { locale })
+            : undefined
+        }
         error={install.error?.message ?? query.error?.message}
         control={
           !viewer && (
@@ -233,11 +254,15 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
       {installing && <EngineProgress engine={engine} />}
       <EngineSetup engine={engine} error={install.error} />
       <SettingRow
-        label={<BrowserSettingLabel icon={FolderOpen}>Executable path</BrowserSettingLabel>}
-        description="CompozyOS controls this path for every workspace."
+        label={
+          <BrowserSettingLabel icon={FolderOpen}>
+            {m.web_routes_executable_path({}, { locale })}
+          </BrowserSettingLabel>
+        }
+        description={m.web_routes_compozyos_controls_this_path_for_every_workspace({}, { locale })}
         control={
           <code className="text-meta wrap-anywhere">
-            {engine?.executable_path || "Managed by CompozyOS"}
+            {engine?.executable_path || m.web_routes_managed_by_compozyos({}, { locale })}
           </code>
         }
       />
@@ -247,7 +272,11 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
 
 type Engine = OperationResponse<"browserStatus", 200>["engine"];
 
-function engineStatus(installing: boolean, checking: boolean, engine: Engine | undefined) {
+function engineStatus(
+  installing: boolean,
+  checking: boolean,
+  engine: Engine | undefined
+): "Installing" | "Checking" | "Installed" | "Setup required" {
   if (installing) return "Installing";
   if (checking) return "Checking";
   return engine?.state === "installed" ? "Installed" : "Setup required";
@@ -256,6 +285,8 @@ function engineStatus(installing: boolean, checking: boolean, engine: Engine | u
 type EngineStatus = ReturnType<typeof engineStatus>;
 
 function EngineBadge({ status }: { status: EngineStatus }) {
+  const locale = useLocale();
+
   const pending = status === "Installing" || status === "Checking";
   const ready = status === "Installed";
   return (
@@ -267,7 +298,14 @@ function EngineBadge({ status }: { status: EngineStatus }) {
       ) : (
         <TriangleAlert aria-hidden className="size-3" />
       )}
-      {status}
+      {
+        {
+          Installing: m.web_routes_installing({}, { locale }),
+          Checking: m.web_routes_checking({}, { locale }),
+          Installed: m.web_routes_installed({}, { locale }),
+          "Setup required": m.web_routes_setup_required({}, { locale }),
+        }[status]
+      }
     </Pill>
   );
 }
@@ -285,10 +323,12 @@ function EngineAction({
   onCheck: () => void;
   onInstall: () => void;
 }) {
+  const locale = useLocale();
+
   if (checkOnly) {
     return (
       <Button variant="secondary" size="sm" disabled={fetching} onClick={onCheck}>
-        <RefreshCw /> Check status
+        <RefreshCw /> {m.web_routes_check_status_label({}, { locale })}
       </Button>
     );
   }
@@ -296,30 +336,36 @@ function EngineAction({
   return (
     <Button variant="secondary" size="sm" disabled={status === "Checking"} onClick={onInstall}>
       {ready ? <RefreshCw /> : <Download />}
-      {ready ? "Verify installation" : "Install"}
+      {ready
+        ? m.web_routes_verify_installation({}, { locale })
+        : m.web_routes_install({}, { locale })}
     </Button>
   );
 }
 
 function EngineProgress({ engine }: { engine: Engine | undefined }) {
+  const locale = useLocale();
+
   const progress =
     engine && engine.bytes_total > 0
       ? Math.min(100, (100 * engine.bytes_downloaded) / engine.bytes_total)
       : null;
   return (
     <div className="px-4 pb-3">
-      <Progress aria-label="Installing Chromium" value={progress} />
+      <Progress aria-label={m.web_routes_installing_chromium({}, { locale })} value={progress} />
     </div>
   );
 }
 
 function EngineSetup({ engine, error }: { engine: Engine | undefined; error: Error | null }) {
+  const locale = useLocale();
+
   const setup =
     error instanceof BrowserSettingsError && error.code === "browser_host_setup_required";
   if (!setup && !engine?.remediation_command && engine?.state !== "failed") return null;
   return (
     <p className="px-4 pb-3 text-form-hint text-muted-foreground">
-      On the computer that runs CompozyOS, run{" "}
+      {m.web_routes_on_the_computer_that_runs_compozyos_run({}, { locale })}{" "}
       <code>{engine?.remediation_command || "compozy browser setup"}</code>.
     </p>
   );
@@ -340,18 +386,24 @@ function ProfileSettings({
   preferences: ReturnType<typeof useBrowserPreferences>;
   denied: boolean;
 }) {
+  const locale = useLocale();
+
   if (profiles.isPending || profiles.isError) {
     return (
       <SettingsGroup
-        title={<BrowserSettingLabel icon={Users}>Profiles and sign-ins</BrowserSettingLabel>}
+        title={
+          <BrowserSettingLabel icon={Users}>
+            {m.web_routes_profiles_and_sign_ins({}, { locale })}
+          </BrowserSettingLabel>
+        }
       >
         {profiles.isError ? (
           <SettingRow
-            label="Profiles could not load"
+            label={m.web_routes_profiles_could_not_load({}, { locale })}
             error={profiles.error.message}
             control={
               <Button size="sm" onClick={() => void profiles.refetch()}>
-                Retry
+                {m.web_routes_retry({}, { locale })}
               </Button>
             }
           />
@@ -373,7 +425,7 @@ function ProfileSettings({
         !denied &&
         preferences.fields && (
           <SettingRow
-            label="Enable cookie import"
+            label={m.web_routes_enable_cookie_import({}, { locale })}
             control={
               <Switch
                 disabled={preferences.fields.disabled}

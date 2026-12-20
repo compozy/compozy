@@ -1,0 +1,47 @@
+---
+title: "compozy provider usage"
+description: "Inspecionar o uso do provider (experimental)"
+---
+
+## compozy provider usage
+
+Inspecionar o uso do provider (experimental)
+
+### Sinopse
+
+Consulte e atualize os dados de uso do provider no escopo do perfil.
+
+Experimental. A saída de uso do provider pode mudar.
+
+### Opções
+
+```
+  -h, --help   ajuda para usage
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                            | Descrição                                  |
+| ------------------------------------------------------------------ | ------------------------------------------ |
+| [compozy provider usage list](/docs/cli/provider/usage/list)       | Listar o uso dos providers (experimental)  |
+| [compozy provider usage refresh](/docs/cli/provider/usage/refresh) | Atualizar o uso do provider (experimental) |

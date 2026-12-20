@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -16,7 +19,7 @@ type ReparentVariables =
   | { kind: "detach"; session: SessionPayload; computerId?: ComputerId };
 
 function failed(error: unknown) {
-  toast.error("Couldn't move the session.", {
+  toast.error(m.session_actions_couldnt_move_the_session({}, { locale: getLocale() }), {
     description: error instanceof Error ? error.message : undefined,
   });
 }
@@ -42,6 +45,8 @@ export function useSessionReparent({
   blocked?: () => boolean;
   computerOf?: (session: SessionPayload) => ComputerId | undefined;
 } = {}) {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf();
   const queryClient = useQueryClient();
   const mutation = useMutation({
@@ -102,8 +107,8 @@ export function useSessionReparent({
         onSuccess: () =>
           toast.success(
             session.type === "spawned"
-              ? `You took over “${titleOf(session)}”`
-              : `“${titleOf(session)}” is top-level again`
+              ? m.session_actions_you_took_over_value({ value: titleOf(session) }, { locale })
+              : m.session_actions_value_is_top_level_again({ value: titleOf(session) }, { locale })
           ),
       }
     );
@@ -118,7 +123,9 @@ export function useSessionReparent({
       }),
     adoptAsync: (session: SessionPayload, parent: SessionPayload, computerId?: ComputerId) => {
       if (sessionComputerOf(session) !== sessionComputerOf(parent)) {
-        return Promise.reject(new Error("Sessions stay on the computer that runs them."));
+        return Promise.reject(
+          new Error(m.session_actions_sessions_stay_on_the_computer_that_runs_them({}, { locale }))
+        );
       }
       return mutation.mutateAsync({
         kind: "adopt",
@@ -136,9 +143,18 @@ export function useSessionReparent({
         {
           onError: failed,
           onSuccess: moved =>
-            toast.success(`Moved “${titleOf(session)}” under “${titleOf(parent)}”`, {
-              action: { label: "Undo", onClick: () => detach(moved, resolvedComputer) },
-            }),
+            toast.success(
+              m.session_actions_moved_value_under_detail1(
+                { value: titleOf(session), detail1: titleOf(parent) },
+                { locale }
+              ),
+              {
+                action: {
+                  label: m.session_actions_undo({}, { locale }),
+                  onClick: () => detach(moved, resolvedComputer),
+                },
+              }
+            ),
         }
       );
     },

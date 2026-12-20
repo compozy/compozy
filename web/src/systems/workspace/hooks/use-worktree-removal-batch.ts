@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { settleBounded } from "@/lib/settle-bounded";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -127,13 +130,21 @@ async function reconcileTarget(
     current.profile_id !== row.profile_id ||
     current.profile_archived
   ) {
-    throw new Error("Ownership changed. Refresh the list before selecting this worktree again.");
+    throw new Error(
+      m.workspace_ownership_changed_refresh_the_list_before_selecting_this(
+        {},
+        { locale: getLocale() }
+      )
+    );
   }
   if (current.state === "removed" || current.state === "dismissed") return current.state;
   if (current.state !== row.state || current.path !== row.path) {
-    throw new Error("Worktree state changed. Refresh and confirm a new selection.");
+    throw new Error(
+      m.workspace_worktree_state_changed_refresh_and_confirm_a_new({}, { locale: getLocale() })
+    );
   }
-  if (current.agent_activity !== "idle") throw new Error("Worktree has an active session.");
+  if (current.agent_activity !== "idle")
+    throw new Error(m.workspace_worktree_has_an_active_session({}, { locale: getLocale() }));
   return null;
 }
 
@@ -154,11 +165,11 @@ async function cleanupTarget(
     ? await dismissWorktree(workspaceId, row.id, options)
     : await removeWorktree(workspaceId, row.id, options);
   const record = terminal
-    ? "Already removed or dismissed; confirmed by CompozyOS."
+    ? m.workspace_already_removed_or_dismissed_confirmed_by_compozyos({}, { locale: getLocale() })
     : dismiss
-      ? "Record dismissed. Files and history preserved."
-      : "Worktree removed.";
-  return branch ? `${record} ${describeBranchOutcome(branch)}` : record;
+      ? m.workspace_record_dismissed_files_and_history_preserved({}, { locale: getLocale() })
+      : m.workspace_worktree_removed({}, { locale: getLocale() });
+  return branch ? `${record} ${describeBranchOutcome(branch, getLocale())}` : record;
 }
 
 /**
@@ -183,26 +194,26 @@ async function cleanupDiscovered(
     if (
       error instanceof WorktreeApiError &&
       error.status === 404 &&
-      decodeWorktreeRefusal(error)?.code === WORKTREE_ERROR_CODES.notFound
+      decodeWorktreeRefusal(error, getLocale())?.code === WORKTREE_ERROR_CODES.notFound
     ) {
-      return "No longer listed by Git; confirmed by CompozyOS.";
+      return m.workspace_no_longer_listed_by_git_confirmed_by_compozyos(
+        {},
+        { locale: getLocale() }
+      );
     }
     throw error;
   }
-  if (!isStaleDiscovered(discovered)) return "Worktree removed. Branch kept.";
+  if (!isStaleDiscovered(discovered))
+    return m.workspace_worktree_removed_branch_kept({}, { locale: getLocale() });
   // A stale entry only needs force when its folder was left behind without Git metadata.
   return force
-    ? "Leftover files deleted and stale Git entry cleared. Branch kept."
-    : "Stale Git entry cleared. Branch kept.";
+    ? m.workspace_leftover_files_deleted_and_stale_git_entry_cleared({}, { locale: getLocale() })
+    : m.workspace_stale_git_entry_cleared_branch_kept({}, { locale: getLocale() });
 }
 
 /** A stale entry's checkout reappeared after confirmation; nothing was removed. */
-const DISCOVERED_CHANGED =
-  "The checkout is back on disk, so nothing was removed. Refresh and select it again.";
 
 /** Cleanup succeeded but the requested branch step is unconfirmed; retry repeats only it. */
-const BRANCH_UNCONFIRMED =
-  "Worktree cleaned up, but the branch result is unconfirmed. Retry repeats only the branch step.";
 
 /**
  * Executes one confirmed batch through the singular lifecycle APIs with at most three browser requests
@@ -211,6 +222,8 @@ const BRANCH_UNCONFIRMED =
  * targets with force only after explicit confirmation. Scope and cache cleanup follow the confirmed workspace and ID.
  */
 export function useWorktreeRemovalBatch(input: WorktreeRemovalBatch) {
+  const locale = useLocale();
+
   const store = useStore(batchLogic, input);
   const context = useSelector(store, snapshot => snapshot.context);
   const queryClient = useQueryClient();
@@ -227,7 +240,11 @@ export function useWorktreeRemovalBatch(input: WorktreeRemovalBatch) {
       if (forceTargets.length > 0 && !force) return;
       const target = result.target;
       if (target.kind === "discovered") {
-        store.trigger.outcome({ key: target.key, status: "running", message: "Removing…" });
+        store.trigger.outcome({
+          key: target.key,
+          status: "running",
+          message: m.workspace_removing({}, { locale }),
+        });
         try {
           const message = await cleanupDiscovered(target.discovered, batch.workspaceId, force);
           store.trigger.outcome({ key: target.key, status: "success", message });
@@ -236,25 +253,32 @@ export function useWorktreeRemovalBatch(input: WorktreeRemovalBatch) {
             current => removeDiscoveredFromList(current, target.discovered.path)
           );
         } catch (error) {
-          const refusal = decodeWorktreeRefusal(error);
+          const refusal = decodeWorktreeRefusal(error, locale);
           store.trigger.outcome({
             key: target.key,
             status: "failed",
             refusal,
             message:
               refusal?.code === WORKTREE_ERROR_CODES.discoveredChanged
-                ? DISCOVERED_CHANGED
+                ? m.workspace_the_checkout_is_back_on_disk_so_nothing({}, { locale })
                 : (refusal?.message ??
                   (error instanceof Error
                     ? error.message
-                    : "Result unconfirmed. Retry checks CompozyOS before acting.")),
+                    : m.workspace_result_unconfirmed_retry_checks_compozyos_before_acting(
+                        {},
+                        { locale }
+                      ))),
           });
         }
         return;
       }
       const row = target.row;
-      store.trigger.outcome({ key: row.id, status: "running", message: "Checking…" });
-      let message = "Already removed or dismissed; confirmed by CompozyOS.";
+      store.trigger.outcome({
+        key: row.id,
+        status: "running",
+        message: m.workspace_checking({}, { locale }),
+      });
+      let message = m.workspace_already_removed_or_dismissed_confirmed_by_compozyos({}, { locale });
       try {
         const terminal = await reconcileTarget(batch, row);
         // A terminal record still owes its branch outcome when the opt-in was confirmed.
@@ -272,13 +296,16 @@ export function useWorktreeRemovalBatch(input: WorktreeRemovalBatch) {
           store.trigger.outcome({
             key: row.id,
             status: "failed",
-            refusal: confirmed ? null : decodeWorktreeRefusal(error),
+            refusal: confirmed ? null : decodeWorktreeRefusal(error, locale),
             message: confirmed
-              ? BRANCH_UNCONFIRMED
-              : (decodeWorktreeRefusal(error)?.message ??
+              ? m.workspace_worktree_cleaned_up_but_the_branch_result_is({}, { locale })
+              : (decodeWorktreeRefusal(error, locale)?.message ??
                 (error instanceof Error
                   ? error.message
-                  : "Result unconfirmed. Retry checks CompozyOS before acting.")),
+                  : m.workspace_result_unconfirmed_retry_checks_compozyos_before_acting(
+                      {},
+                      { locale }
+                    ))),
           });
           return;
         }

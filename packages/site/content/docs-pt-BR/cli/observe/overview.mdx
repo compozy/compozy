@@ -1,0 +1,60 @@
+---
+title: "compozy observe overview"
+description: "Mostrar o resumo inicial da atividade dos agentes, das pendências e dos custos"
+---
+
+## compozy observe overview
+
+Mostrar o resumo inicial da atividade dos agentes, das pendências e dos custos
+
+```
+compozy observe overview [flags]
+```
+
+### Exemplos
+
+```
+  # Mostrar o resumo inicial
+  compozy observe overview
+
+  # Retornar o resumo em formato legível por agentes
+  compozy observe overview -o json
+
+  # Restringir os dados agregados a um workspace e a sete dias de uso
+  compozy observe overview --workspace launch-hq --usage-window 7
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+  -h, --help               ajuda para overview
+      --usage-window int   Período de uso em dias: 7, 30 ou 90 (padrão 30)
+      --workspace string   Substituir filtro de workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy observe overview -o json
+```

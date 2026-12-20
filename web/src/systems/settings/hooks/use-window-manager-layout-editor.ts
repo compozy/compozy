@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import { LayoutEditorError, layoutEditorError } from "../lib/window-manager-layout-errors";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,11 +12,9 @@ import {
   convertWindowManagerLayoutDocument,
 } from "../adapters/window-manager-layouts-api";
 import {
-  LAYOUT_FILE_CONVERSION,
-  type LayoutConversionMessages,
+  type LayoutConversionSource,
   layoutConversionError,
   readLayoutFile,
-  SAVED_LAYOUT_CONVERSION,
 } from "../lib/window-manager-layout-import";
 import { windowManagerLayoutDocumentToWire } from "../lib/window-manager-layout-schema";
 import {
@@ -167,7 +167,7 @@ export const windowManagerLayoutEditorLogic = createStoreLogic<
           await event.execute(revision, draft);
           trigger.applySucceeded({ fingerprint, operation, revision });
         } catch (cause) {
-          const error = cause instanceof Error ? cause : new Error("Unable to apply the layout.");
+          const error = cause instanceof Error ? cause : new LayoutEditorError("apply");
           trigger.applyFailed({ error, fingerprint, operation, revision });
         }
       });
@@ -210,6 +210,8 @@ export function useWindowManagerLayoutEditor(
   profileId: string,
   initial: WindowManagerLayoutState
 ) {
+  const locale = useLocale();
+
   const initialFingerprint = windowManagerLayoutFingerprint(initial.document);
   const bindingKey = `${workspaceId}\u0000${profileId}`;
   const { store } = useStoreBinding(
@@ -286,7 +288,7 @@ export function useWindowManagerLayoutEditor(
    */
   const loadWire = async (
     read: () => Promise<Readonly<Record<string, unknown>>>,
-    messages: LayoutConversionMessages
+    source: LayoutConversionSource
   ) => {
     const stillCurrent = beginLoad();
     try {
@@ -295,12 +297,11 @@ export function useWindowManagerLayoutEditor(
       if (stillCurrent()) updateDraft({ ...converted, workspaceId });
     } catch (cause) {
       if (stillCurrent()) {
-        store.trigger.importFailed({ error: layoutConversionError(cause, messages) });
+        store.trigger.importFailed({ error: layoutConversionError(cause, source) });
       }
     }
   };
-  const importDocument = (file: File) =>
-    loadWire(() => readLayoutFile(file), LAYOUT_FILE_CONVERSION);
+  const importDocument = (file: File) => loadWire(() => readLayoutFile(file), "file");
   /** A saved layout opens as is, or — saved before tabs and splits — converted by the daemon. */
   const loadSource = async (source: WindowManagerLayoutProfileSource) => {
     if (source.kind === "current") {
@@ -308,9 +309,10 @@ export function useWindowManagerLayoutEditor(
       updateDraft({ ...structuredClone(source.document), workspaceId });
       return;
     }
-    await loadWire(async () => source.wire, SAVED_LAYOUT_CONVERSION);
+    await loadWire(async () => source.wire, "saved");
   };
 
+  const error = layoutEditorError(context.error, locale);
   const currentReview = review.data?.fingerprint === fingerprint ? review.data : null;
   const reviewed: ReviewedLayout | null = currentReview?.preview
     ? { fingerprint, preview: currentReview.preview }
@@ -323,8 +325,8 @@ export function useWindowManagerLayoutEditor(
     exportDocument: () => windowManagerLayoutDocumentToWire(context.draft),
     edit,
     importDocument,
-    importError: context.phase === "error" ? (context.error?.message ?? null) : null,
-    mutationError: context.error ?? review.error ?? applyMutation.error,
+    importError: context.phase === "error" ? (error?.message ?? null) : null,
+    mutationError: error ?? review.error ?? applyMutation.error,
     phase: context.phase,
     reset: () => store.trigger.resetRequested(),
     review,

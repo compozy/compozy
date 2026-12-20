@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { ListFilter } from "@compozy/ui/icons";
 import type { RefObject } from "react";
 
@@ -47,6 +49,8 @@ export function AgentTeamToolbar({
   onFocusChange,
   onViewChange,
 }: AgentTeamToolbarProps) {
+  const locale = useLocale();
+
   return (
     <ListingToolbar
       className="w-full min-w-0 gap-x-2 gap-y-1.5"
@@ -56,11 +60,11 @@ export function AgentTeamToolbar({
       <ListingToolbar.Leading className="min-w-0 basis-56 flex-wrap gap-1.5">
         <ListingToolbar.Search
           ref={searchInputRef}
-          aria-label="Search agents"
+          aria-label={m.agent_search_agents_10({}, { locale })}
           containerClassName="max-w-56 grow basis-(--min-width-search-input-floor)"
           data-testid="agent-fleet-search"
           onChange={onDraftQueryChange}
-          placeholder="Search agents"
+          placeholder={m.agent_search_agents_10({}, { locale })}
           value={draftQuery}
         />
         {showFacets ? (
@@ -75,14 +79,14 @@ export function AgentTeamToolbar({
               size="sm"
               trigger={
                 <Button
-                  aria-label="Add filter"
+                  aria-label={m.agent_add_filter({}, { locale })}
                   data-testid="agent-fleet-filters-add"
                   size="sm"
                   type="button"
                   variant="quiet"
                 >
                   <ListFilter aria-hidden="true" />
-                  Filter
+                  {m.agent_filter({}, { locale })}
                 </Button>
               }
             />
@@ -94,13 +98,14 @@ export function AgentTeamToolbar({
           className="min-w-0 max-w-full wrap-anywhere text-muted-foreground"
           data-testid="agent-fleet-definitions-for"
         >
-          Definitions for {definitionsFor}
+          {m.agent_definitions_for({}, { locale })}
+          {definitionsFor}
         </Eyebrow>
       ) : null}
       <ListingToolbar.Trailing className="max-w-full justify-between @max-md/listing-toolbar:has-[>:nth-child(2)]:w-full">
         {focusItems.length > 1 ? (
           <PillGroup
-            aria-label="Agent status"
+            aria-label={m.agent_agent_status({}, { locale })}
             className="min-w-0 flex-wrap"
             items={focusItems}
             onChange={onFocusChange}

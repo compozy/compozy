@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Plug, Settings2 } from "@compozy/ui/icons";
 
 import { Button, Disclosure, PropertyRow } from "@compozy/ui";
@@ -119,16 +122,18 @@ function MarketplaceExtensionServerSummaryCard({
   server: MarketplaceExtensionServer;
   inputs: readonly MarketplaceServerInput[];
 }) {
+  const locale = useLocale();
+
   return (
     <MarketplaceDetailRailCard
       data-testid={`marketplace-extension-server-${server.name}`}
       icon={Plug}
       summary={server.name}
-      title="Server"
+      title={m.marketplace_server({}, { locale })}
     >
       <div className="px-3.5">
         <MarketplaceServerAccessRows inputs={inputs} server={server} />
-        <Disclosure label="Technical details">
+        <Disclosure label={m.marketplace_technical_details({}, { locale })}>
           <MarketplaceServerTechnicalRows server={server} />
         </Disclosure>
       </div>
@@ -151,18 +156,20 @@ function MarketplaceExtensionServerLiveCard({
   onAuthorize: (entry: SettingsMCPServerEntry, trigger: HTMLElement) => void;
   onEdit: (entry: SettingsMCPServerEntry) => void;
 }) {
+  const locale = useLocale();
+
   const live = useMarketplaceExtensionMCPServer(server, liveDataEnabled);
   const status: MarketplaceServerStatusView | null =
     missingInputs.length > 0
-      ? marketplaceServerStatus("needs_configuration")
-      : ((live.server ? liveExtensionServerStatus(live.server) : null) ??
-        marketplaceServerStatus(server.status));
+      ? marketplaceServerStatus("needs_configuration", locale)
+      : ((live.server ? liveExtensionServerStatus(live.server, locale) : null) ??
+        marketplaceServerStatus(server.status, locale));
   return (
     <MarketplaceDetailRailCard
       data-testid={`marketplace-extension-server-${server.name}`}
       icon={Plug}
       summary={status?.label ?? server.name}
-      title="Server"
+      title={m.marketplace_server({}, { locale })}
     >
       <div className="px-3.5">
         {status ? (
@@ -173,10 +180,10 @@ function MarketplaceExtensionServerLiveCard({
                 view={status}
               />
             }
-            label="Status"
+            label={m.marketplace_status({}, { locale })}
           />
         ) : null}
-        <Disclosure label="Technical details">
+        <Disclosure label={m.marketplace_technical_details({}, { locale })}>
           <MarketplaceServerAccessRows
             inputs={inputs}
             missingInputs={missingInputs}
@@ -206,28 +213,30 @@ function MarketplaceServerAccessRows({
   inputs: readonly MarketplaceServerInput[];
   missingInputs?: readonly string[];
 }) {
-  const auth = formatServerAuth(server.auth);
+  const locale = useLocale();
+
+  const auth = formatServerAuth(server.auth, locale);
   const missing = missingInputs.length;
   return (
     <>
-      <PropertyRow label="Sign-in" valueTitle={auth.title}>
+      <PropertyRow label={m.marketplace_sign_in({}, { locale })} valueTitle={auth.title}>
         {auth.label}
       </PropertyRow>
       <PropertyRow
-        label="Inputs"
+        label={m.marketplace_inputs_2({}, { locale })}
         valueTitle={inputs.length ? inputs.map(input => input.id).join(", ") : undefined}
       >
         {inputs.length === 0 ? (
           "none"
         ) : (
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <span className="truncate">{formatInputsCount(inputs)}</span>
+            <span className="truncate">{formatInputsCount(inputs, locale)}</span>
             {missing > 0 ? (
               <span
                 className="text-eyebrow font-medium text-warning"
                 data-testid={`marketplace-extension-server-missing-inputs-${server.name}`}
               >
-                {missing} missing
+                {m.marketplace_missing_missing({ missing }, { locale })}
               </span>
             ) : null}
           </span>
@@ -245,21 +254,29 @@ function MarketplaceServerTechnicalRows({
   server: MarketplaceExtensionServer;
   showRuntimeName?: boolean;
 }) {
+  const locale = useLocale();
+
   const launch = [server.transport, server.launch].filter(value => value?.trim()).join(" · ");
-  const scope = formatServerScope(server);
+  const scope = formatServerScope(server, locale);
   return (
     <>
-      <PropertyRow label="Launch" mono valueTitle={launch || undefined}>
+      <PropertyRow
+        label={m.marketplace_launch({}, { locale })}
+        mono
+        valueTitle={launch || undefined}
+      >
         {launch || "—"}
       </PropertyRow>
-      {scope ? <PropertyRow label="Scope">{scope}</PropertyRow> : null}
+      {scope ? (
+        <PropertyRow label={m.marketplace_scope({}, { locale })}>{scope}</PropertyRow>
+      ) : null}
       {server.owner?.trim() ? (
-        <PropertyRow label="Owner" mono>
+        <PropertyRow label={m.marketplace_owner({}, { locale })} mono>
           {server.owner}
         </PropertyRow>
       ) : null}
       {showRuntimeName && server.runtime_name?.trim() ? (
-        <PropertyRow label="Runtime name" mono>
+        <PropertyRow label={m.marketplace_runtime_name({}, { locale })} mono>
           <span data-testid={`marketplace-extension-server-runtime-name-${server.name}`}>
             {server.runtime_name}
           </span>
@@ -273,28 +290,41 @@ function serverIdentity(server: MarketplaceExtensionServer): string {
   return `${server.owner}:${server.name}`;
 }
 
-function formatInputsCount(inputs: readonly MarketplaceServerInput[]): string {
+function formatInputsCount(
+  inputs: readonly MarketplaceServerInput[],
+  locale = getLocale()
+): string {
   const total = inputs.length;
   const required = inputs.filter(input => input.required === true).length;
-  const noun = total === 1 ? "input" : "inputs";
+  const noun =
+    total === 1 ? m.marketplace_input({}, { locale }) : m.marketplace_inputs({}, { locale });
   if (required === 0) return `${total} ${noun}`;
   return required === total
-    ? `${total} ${noun} · required`
-    : `${total} ${noun} · ${required} required`;
+    ? m.marketplace_total_noun_required({ total, noun }, { locale })
+    : m.marketplace_total_noun_required_required({ total, noun, required }, { locale });
 }
 
-function formatServerAuth(auth: MarketplaceExtensionServer["auth"]): {
+function formatServerAuth(
+  auth: MarketplaceExtensionServer["auth"],
+  locale = getLocale()
+): {
   label: string;
   title?: string;
 } {
-  if (!auth || auth.method === "none") return { label: "None" };
+  if (!auth || auth.method === "none") return { label: m.marketplace_none({}, { locale }) };
   const parts = [auth.method === "oauth" ? "OAuth" : auth.method];
   if (auth.issuer_url?.trim()) parts.push(issuerHost(auth.issuer_url));
   const scopes = auth.scopes?.filter(scope => scope.trim()) ?? [];
-  if (scopes.length) parts.push(`scopes ${scopes.join(", ")}`);
+  if (scopes.length)
+    parts.push(m.marketplace_scopes_value({ value: scopes.join(", ") }, { locale }));
   const label = parts.join(" · ");
   const registration = auth.registration?.trim();
-  return { label, title: registration ? `${label} · ${registration} registration` : label };
+  return {
+    label,
+    title: registration
+      ? m.marketplace_label_registration_registration({ label, registration }, { locale })
+      : label,
+  };
 }
 
 function issuerHost(issuerUrl: string): string {
@@ -305,13 +335,20 @@ function issuerHost(issuerUrl: string): string {
   }
 }
 
-function formatServerScope(server: MarketplaceExtensionServer): string | null {
+function formatServerScope(
+  server: MarketplaceExtensionServer,
+  locale = getLocale()
+): string | null {
   const profile = server.profile?.trim();
-  const profileWord = profile && profile !== "default" ? ` · profile ${profile}` : "";
+  const profileWord =
+    profile && profile !== "default"
+      ? m.marketplace_profile_profile_2({ profile }, { locale })
+      : "";
   if (server.scope === "workspace" && server.workspace_id?.trim()) {
-    return `This project${profileWord}`;
+    return m.marketplace_this_project_profileword({ profileWord }, { locale });
   }
-  if (server.scope === "global") return `All projects${profileWord}`;
+  if (server.scope === "global")
+    return m.marketplace_all_projects_profileword({ profileWord }, { locale });
   return server.scope?.trim() ? `${server.scope}${profileWord}` : null;
 }
 
@@ -331,10 +368,16 @@ function MarketplaceExtensionServerActions({
   onAuthorize: (entry: SettingsMCPServerEntry, trigger: HTMLElement) => void;
   onEdit: (entry: SettingsMCPServerEntry) => void;
 }) {
+  const locale = useLocale();
+
   const entry = live.server;
   if (!server.runtime_name?.trim())
-    return <MarketplaceDetailRailNote>Not running yet.</MarketplaceDetailRailNote>;
-  const repair = missingInputs.length === 0 && entry ? authorizeLabel(entry) : null;
+    return (
+      <MarketplaceDetailRailNote>
+        {m.marketplace_not_running_yet({}, { locale })}
+      </MarketplaceDetailRailNote>
+    );
+  const repair = missingInputs.length === 0 && entry ? authorizeLabel(entry, locale) : null;
   return (
     <>
       {entry ? (
@@ -355,7 +398,9 @@ function MarketplaceExtensionServerActions({
             </Button>
           ) : null}
           <Button
-            data-setup-target={missingInputs.length > 0 ? "inputs" : undefined}
+            data-setup-target={
+              missingInputs.length > 0 ? m.marketplace_inputs({}, { locale }) : undefined
+            }
             data-testid={`marketplace-extension-server-edit-${server.name}`}
             onClick={() => onEdit(entry)}
             size="sm"
@@ -363,14 +408,16 @@ function MarketplaceExtensionServerActions({
             variant="ghost"
           >
             <Settings2 aria-hidden="true" />
-            Edit configuration
+            {m.marketplace_edit_configuration({}, { locale })}
           </Button>
         </div>
       ) : live.query.error ? (
         <div className="flex items-center gap-2 px-3.5 pt-1.5 pb-1">
-          <span className="text-eyebrow text-faint">Live status unavailable.</span>
+          <span className="text-eyebrow text-faint">
+            {m.marketplace_live_status_unavailable({}, { locale })}
+          </span>
           <Button onClick={() => void live.query.refetch()} size="xs" type="button" variant="ghost">
-            Retry
+            {m.marketplace_retry({}, { locale })}
           </Button>
         </div>
       ) : null}{" "}

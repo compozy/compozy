@@ -1,0 +1,168 @@
+---
+title: Prompt
+description: Envie uma entrada para uma sessão e leia a resposta em um stream ou em um comprovante de aceitação.
+---
+
+<SdkLangBar />
+
+## Enviar um prompt
+
+O daemon pode transmitir a resposta ou aceitar a entrada sem transmissão, por exemplo, ao enfileirá-la ou redirecionar o turno.
+Quando aceita a entrada sem transmissão, retorna `status`, `delivery` e `queue_position` no lugar dos trechos da resposta.
+Um stream de prompt não se reconecta. Interromper a leitura mantém o turno do agente ativo. Para cancelá-lo, chame `cancelSessionPrompt`.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+compozy.prompt(input: PromptInput): Promise<PromptReply>
+```
+
+<SdkFields title="Opções">
+  <SdkField name="workspaceId" type="string" required />
+  <SdkField name="sessionId" type="string" required />
+  <SdkField name="message" type="string" required />
+  <SdkField name="mode" type={'"queue" | "interrupt" | "steer"'}>
+    Use `queue` quando a sessão puder estar ocupada. O modo `interrupt` cancela o turno ativo e
+    inicia este. O modo `steer` adiciona a entrada ao turno ativo quando o provider permite
+    redirecionamento em tempo real. Nos demais casos, as regras de admissão da sessão determinam a
+    entrega.
+  </SdkField>
+  <SdkField name="idempotencyKey" type="string">
+    O cliente gera uma chave se você omitir o valor. Ao repetir a mesma entrada, use a mesma chave.
+    Assim, você preserva a identidade da mensagem e recebe novamente o comprovante do daemon.
+  </SdkField>
+  <SdkField name="expectedTurnId" type="string">
+    O cliente envia esse valor ao daemon como `expected_turn_id`.
+  </SdkField>
+  <SdkField name="signal" type="AbortSignal">
+    Interrompe a leitura sem cancelar o turno do daemon.
+  </SdkField>
+</SdkFields>
+
+```ts title="Exemplo"
+import { Compozy } from "@compozy/client";
+
+const compozy = await Compozy.connect();
+const reply = await compozy.prompt({
+  workspaceId: "workspace-id",
+  sessionId: "session-id",
+  message: "Hello",
+});
+if (reply.kind === "stream") {
+  for await (const chunk of reply.chunks) console.log(chunk);
+}
+```
+
+</SdkSymbol>
+
+<SdkSymbol lang="go">
+
+```go title="Assinatura"
+func (c *Client) Prompt(ctx context.Context, in PromptInput) (*PromptStream, error)
+```
+
+<SdkFields title="Campos">
+  <SdkField name="WorkspaceID" type="string" required>
+    O cliente rejeita um valor vazio.
+  </SdkField>
+  <SdkField name="SessionID" type="string" required>
+    O cliente rejeita um valor vazio.
+  </SdkField>
+  <SdkField name="Message" type="string" />
+  <SdkField name="Mode" type="string">
+    Modo de entrega quando a sessão está ocupada. Aceita `queue`, `interrupt` ou `steer`. O cliente
+    omite o campo vazio.
+  </SdkField>
+  <SdkField name="IdempotencyKey" type="string">
+    O cliente gera uma chave quando o valor está vazio. A chave determina a identidade da mensagem.
+    Repetir a tentativa com a mesma chave preserva essa identidade.
+  </SdkField>
+  <SdkField name="ExpectedTurnID" type="string">
+    Quando definido, o cliente envia esse valor ao daemon como `expected_turn_id`.
+  </SdkField>
+</SdkFields>
+
+```go title="Exemplo"
+c, err := client.New(ctx)
+if err != nil { return err }
+
+stream, err := c.Prompt(ctx, client.PromptInput{WorkspaceID: "workspace-id", SessionID: "session-id", Message: "Hello"})
+if err != nil { return err }
+defer stream.Close()
+for {
+  chunk, err := stream.Next()
+  if errors.Is(err, io.EOF) { break }
+  if err != nil { return err }
+  fmt.Print(chunk.TextDelta())
+}
+```
+
+</SdkSymbol>
+
+## Ler a resposta
+
+Verifique se o daemon aceitou a entrada antes de ler os trechos da resposta.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+type PromptReply =
+  | { kind: "accepted"; result: PromptResult }
+  | {
+      kind: "stream";
+      chunks: AsyncIterable<UIMessageChunk>;
+      toReadableStream(): ReadableStream<UIMessageChunk>;
+    };
+```
+
+O fluxo `chunks` termina após um trecho `finish` ou `abort`.
+Se o stream terminar antes disso ou se o sinal for cancelado, o cliente gerará `CompozyStreamError`.
+
+```ts title="Exemplo"
+if (reply.kind === "stream") {
+  for await (const chunk of reply.chunks) {
+    if (chunk.type === "text-delta") process.stdout.write(chunk.delta);
+  }
+} else {
+  console.log(reply.result.status, reply.result.queue_position);
+}
+```
+
+</SdkSymbol>
+
+<SdkSymbol lang="go">
+
+```go title="Assinatura"
+func (s *PromptStream) Accepted() (*SendPromptResultPayload, bool)
+func (s *PromptStream) Next() (PromptChunk, error)
+func (s *PromptStream) Close() error
+```
+
+Para uma entrada aceita, `Accepted()` retorna os dados e `true`, e `Next()` retorna `io.EOF`.
+Nos demais casos, `Next()` retorna trechos até `io.EOF`.
+Se o stream terminar antes do trecho `finish` ou `abort`, o método retornará um `*StreamError` que encapsula `io.ErrUnexpectedEOF`.
+Cada `PromptChunk` contém `Type` e o JSON em `Raw`. O método `TextDelta()` retorna o texto de um trecho `text-delta`.
+
+```go title="Exemplo"
+if accepted, ok := stream.Accepted(); ok {
+    fmt.Println(accepted.Status, accepted.QueuePosition)
+    return nil
+}
+```
+
+</SdkSymbol>
+
+## Encaminhar o stream a partir de uma rota do servidor
+
+Use `promptResponse()` em uma rota do servidor para encaminhar o stream de mensagens da interface do AI SDK sem alterações.
+Quando o daemon aceita a entrada sem transmissão, a resposta contém o status 202 e o corpo JSON.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+compozy.promptResponse(input: PromptInput): Promise<Response>
+```
+
+</SdkSymbol>
+
+<SdkSymbol lang="go" none />

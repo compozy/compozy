@@ -41,7 +41,13 @@ func newSessionInputClearCommand(deps commandDeps) *cobra.Command {
 			bundle.jsonValue = result
 			bundle.jsonl = func(cmd *cobra.Command) error { return writeJSONLine(cmd, result) }
 			bundle.human = func() (string, error) {
-				return fmt.Sprintf("Cleared %d queued entries (traced in the transcript).", result.ClearedCount), nil
+				if usePortuguese() && result.ClearedCount == 1 {
+					return humanLabel("Cleared 1 queued entry (traced in the transcript)."), nil
+				}
+				return fmt.Sprintf(
+					humanLabel("Cleared %s queued entries (traced in the transcript)."),
+					OutputHuman.count(result.ClearedCount),
+				), nil
 			}
 			return writeCommandOutput(cmd, bundle)
 		},

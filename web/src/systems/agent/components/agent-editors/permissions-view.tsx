@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** S5, S6 and S14 on one page: what it may do, whose requests it answers, and the exceptions. */
 import { Settings2, Users, UsersRound } from "@compozy/ui/icons";
 
@@ -15,8 +18,8 @@ import type { ProviderReviewer } from "@/systems/providers";
 
 import type { PermissionRuleDraft } from "../../lib/agent-permission-rules";
 import {
-  AGENT_PERMISSION_LEVELS,
-  FOLLOW_SETTINGS_LABEL,
+  agentPermissionLevels,
+  followSettingsLabel,
   isAgentPermissionLevel,
   permissionLabel,
   ALWAYS_ON_DEFAULT_PERMISSION,
@@ -65,13 +68,19 @@ function LevelNote({
 }: Pick<AgentPermissionsViewProps, "providerName" | "reviewer" | "degraded"> & {
   level: AgentPermissionLevel;
 }) {
+  const locale = useLocale();
+
   if (level === "auto" && reviewer === "unavailable") {
     return (
       <Alert data-testid="agent-permissions-no-reviewer" variant="warning">
-        <AlertTitle>{providerName} has no AI reviewer</AlertTitle>
+        <AlertTitle>
+          {m.agent_editors_no_reviewer({ provider: providerName }, { locale })}
+        </AlertTitle>
         <AlertDescription>
-          This agent will use {permissionLabel("approve-edits")} instead. It never gets more access
-          than that.
+          {m.agent_editors_fallback_mode(
+            { mode: permissionLabel("approve-edits", locale) },
+            { locale }
+          )}
         </AlertDescription>
       </Alert>
     );
@@ -79,10 +88,14 @@ function LevelNote({
   if (level === "auto" && degraded) {
     return (
       <Alert data-testid="agent-permissions-degraded" variant="warning">
-        <AlertTitle>The reviewer isn't available right now</AlertTitle>
+        <AlertTitle>
+          {m.agent_editors_the_reviewer_isnt_available_right_now({}, { locale })}
+        </AlertTitle>
         <AlertDescription>
-          The current session is running as {permissionLabel("approve-edits")}. It keeps your choice
-          for new sessions.
+          {m.agent_editors_current_mode(
+            { mode: permissionLabel("approve-edits", locale) },
+            { locale }
+          )}
         </AlertDescription>
       </Alert>
     );
@@ -94,6 +107,8 @@ function LevelNote({
 const FOLLOW_SETTINGS = "follow-settings";
 
 function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
+  const locale = useLocale();
+
   const { level, alwaysOn, readOnly, onLevelChange, settingsLevel } = props;
   const unset = level === "";
   const shown = alwaysOn && unset ? ALWAYS_ON_DEFAULT_PERMISSION : level;
@@ -103,18 +118,21 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
     : [
         {
           value: FOLLOW_SETTINGS,
-          title: FOLLOW_SETTINGS_LABEL,
+          title: followSettingsLabel({}, { locale }),
           description:
             selectedValue === FOLLOW_SETTINGS
               ? settingsLevel
-                ? `Uses your Settings. Right now: ${permissionLabel(settingsLevel)}.`
-                : "Uses your Settings."
+                ? m.agent_editors_uses_your_settings_right_now_permission_label(
+                    { permission_label: String(permissionLabel(settingsLevel, locale)) },
+                    { locale }
+                  )
+                : m.agent_editors_uses_your_settings({}, { locale })
               : undefined,
           icon: Settings2,
           "data-testid": "agent-permissions-level-settings",
         },
       ];
-  const levels: RadioCardGroupOption<string>[] = AGENT_PERMISSION_LEVELS.map(option => ({
+  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale).map(option => ({
     value: option.value,
     title: option.label,
     description: selectedValue === option.value ? option.description : undefined,
@@ -123,17 +141,17 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
     badge:
       alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
         <Pill size="sm" tone="neutral">
-          Default
+          {m.agent_editors_default({}, { locale })}
         </Pill>
       ) : option.value === "auto" && props.reviewer === "unavailable" ? (
         <Pill size="sm" tone="warning">
-          Not available
+          {m.agent_editors_not_available({}, { locale })}
         </Pill>
       ) : undefined,
   }));
   return (
     <RadioCardGroup
-      aria-label="Permission level"
+      aria-label={m.agent_editors_permission_level({}, { locale })}
       className="flex flex-col"
       data-testid="agent-permissions-levels"
       disabled={readOnly}
@@ -144,39 +162,51 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
   );
 }
 
-const REACH_OPTIONS: readonly {
+const REACH_OPTIONS = (
+  locale: Locale
+): readonly {
   value: "children" | "workspace";
   title: string;
   description: string;
   icon: typeof Users;
   testId: string;
-}[] = [
+}[] => [
   {
     value: "children",
-    title: "Only its own sessions",
-    description: "It can approve what its own child sessions ask.",
+    get title() {
+      return m.agent_editors_only_its_own_sessions({}, { locale });
+    },
+    get description() {
+      return m.agent_editors_it_can_approve_what_its_own_child_sessions({}, { locale });
+    },
     icon: Users,
     testId: "agent-permissions-reach-children",
   },
   {
     value: "workspace",
-    title: "Any session it can reach",
-    description: "For a coordinator you trust. It can approve work in any session it can reach.",
+    get title() {
+      return m.agent_editors_any_session_it_can_reach({}, { locale });
+    },
+    get description() {
+      return m.agent_editors_for_a_coordinator_you_trust_it_can_approve({}, { locale });
+    },
     icon: UsersRound,
     testId: "agent-permissions-reach-workspace",
   },
 ];
 
 export function AgentPermissionsView(props: AgentPermissionsViewProps) {
+  const locale = useLocale();
+
   const { agent, level, legacyLevel, sessionApproval, readOnly, owner } = props;
   const alwaysOn = agent.kind === "always_on";
   const effective = level === "" && alwaysOn ? ALWAYS_ON_DEFAULT_PERMISSION : level;
   const reach = sessionApproval || "children";
   const levelHelp =
     effective && EDITS_FILES.has(effective)
-      ? "Applies to new sessions with this agent. Because it can edit files, it can also change its own definition. Child sessions don't inherit this — they follow their own agent or Settings."
-      : "Applies to new sessions with this agent. Child sessions don't inherit this — they follow their own agent or Settings.";
-  const reachOptions: RadioCardGroupOption<"children" | "workspace">[] = REACH_OPTIONS.map(
+      ? m.agent_editors_applies_to_new_sessions_with_this_agent_because({}, { locale })
+      : m.agent_editors_applies_to_new_sessions_with_this_agent_child({}, { locale });
+  const reachOptions: RadioCardGroupOption<"children" | "workspace">[] = REACH_OPTIONS(locale).map(
     option => ({
       value: option.value,
       title: option.title,
@@ -189,20 +219,26 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
     <div className="flex flex-col gap-8" data-testid="agent-permissions-page">
       <EditorHead
         agent={agent}
-        subtitle="Choose how much it can do without you."
-        title="Permissions"
+        subtitle={m.agent_editors_choose_how_much_it_can_do_without_you({}, { locale })}
+        title={m.agent_editors_permissions({}, { locale })}
       />
       {readOnly ? (
         <Alert data-testid="agent-permissions-read-only">
           <AlertDescription>
-            This agent comes from {owner ?? "an extension"}. Duplicate it to change these.
+            {m.agent_editors_owner_read_only(
+              { owner: owner ?? m.agent_editors_an_extension({}, { locale }) },
+              { locale }
+            )}
           </AlertDescription>
         </Alert>
       ) : null}
-      <FormSection help={levelHelp} title="What can it do on its own?">
+      <FormSection
+        help={levelHelp}
+        title={m.agent_editors_what_can_it_do_on_its_own({}, { locale })}
+      >
         {legacyLevel ? (
           <p className="text-small-body text-warning" data-testid="agent-permissions-legacy">
-            Unrecognized permission mode: {legacyLevel}. Pick one to save.
+            {m.agent_editors_legacy_mode({ mode: legacyLevel }, { locale })}
           </p>
         ) : null}
         <LevelGroup {...props} alwaysOn={alwaysOn} />
@@ -217,11 +253,11 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
       </FormSection>
       {alwaysOn ? (
         <FormSection
-          help="Only you can change this. An agent can't widen it for itself. Choose whether it can approve requests only from its own child sessions or any session it can reach."
-          title="Whose requests can it answer?"
+          help={m.agent_editors_only_you_can_change_this_an_agent_cant({}, { locale })}
+          title={m.agent_editors_whose_requests_can_it_answer({}, { locale })}
         >
           <RadioCardGroup
-            aria-label="Approval reach"
+            aria-label={m.agent_editors_approval_reach({}, { locale })}
             className="flex flex-col"
             data-testid="agent-permissions-reach"
             disabled={readOnly}

@@ -78,10 +78,10 @@ func drainStatusBundle(result DrainStatusRecord) outputBundle {
 		},
 		human: func() (string, error) {
 			return renderHumanSection("Daemon admission", []keyValue{
-				{Label: cliOutputStateValue, Value: string(result.State)},
-				{Label: "Active session executions", Value: strconv.Itoa(result.ActiveSessionExecutions)},
-				{Label: "Active task claims", Value: strconv.Itoa(result.ActiveTaskClaims)},
-				{Label: "Safe to stop", Value: strconv.FormatBool(result.SafeToStop)},
+				{Label: cliOutputStateValue, Value: humanRuntimeState(string(result.State))},
+				{Label: "Active session executions", Value: OutputHuman.count(result.ActiveSessionExecutions)},
+				{Label: "Active task claims", Value: OutputHuman.count(result.ActiveTaskClaims)},
+				{Label: "Safe to stop", Value: humanBool(result.SafeToStop)},
 			}), nil
 		},
 		toon: func() (string, error) {

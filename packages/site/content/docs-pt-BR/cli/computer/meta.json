@@ -1,0 +1,17 @@
+{
+    "title": "Computador",
+    "pages": [
+        "index",
+        "available",
+        "disable",
+        "enable",
+        "list",
+        "remove",
+        "rename",
+        "routes",
+        "status",
+        "update",
+        "add",
+        "setup"
+    ]
+}

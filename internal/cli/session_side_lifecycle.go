@@ -34,7 +34,7 @@ func newSessionSideLifecycleCommand(deps commandDeps, verb string) *cobra.Comman
 			}
 			sides, ok := client.(sessionSideLifecycleClient)
 			if !ok {
-				return errors.New("cli: side chat operations are unavailable")
+				return errors.New(commandLabel(cmd, "cli: side chat operations are unavailable"))
 			}
 			id := strings.TrimSpace(args[0])
 			if verb == "promote" {
@@ -43,7 +43,7 @@ func newSessionSideLifecycleCommand(deps commandDeps, verb string) *cobra.Comman
 					return err
 				}
 				return writeCommandOutput(cmd, outputBundle{jsonValue: response,
-					human: func() (string, error) { return "Promoted side chat " + id + ".", nil },
+					human: func() (string, error) { return fmt.Sprintf(humanLabel("Promoted side chat %s."), id), nil },
 					toon: func() (string, error) {
 						return renderToonArray(
 							"sessions",
@@ -57,7 +57,9 @@ func newSessionSideLifecycleCommand(deps commandDeps, verb string) *cobra.Comman
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result,
-				human: func() (string, error) { return "Deleted side chat " + result.DeletedSessionID + ".", nil },
+				human: func() (string, error) {
+					return fmt.Sprintf(humanLabel("Deleted side chat %s."), result.DeletedSessionID), nil
+				},
 				toon: func() (string, error) {
 					return renderToonArray("deleted", []string{"id"}, [][]string{{result.DeletedSessionID}}), nil
 				}})
@@ -73,10 +75,10 @@ func (c *daemonClient) PromoteSessionSide(
 	var result contract.PromoteSessionSideResponse
 	path, err := c.sessionPathInWorkspace(ctx, workspace, id, "/promote")
 	if err != nil {
-		return result, fmt.Errorf("cli: resolve side promotion route: %w", err)
+		return result, wrapCLIError("cli: resolve side promotion route", err)
 	}
 	if err := c.doJSON(ctx, http.MethodPost, path, nil, nil, &result); err != nil {
-		return result, fmt.Errorf("cli: promote side chat: %w", err)
+		return result, wrapCLIError("cli: promote side chat", err)
 	}
 	return result, nil
 }
@@ -88,7 +90,7 @@ func (c *daemonClient) DeleteSessionSide(
 	var result contract.DeleteSideFamilyResponse
 	record, err := c.GetSessionForRouting(ctx, id)
 	if err != nil {
-		return result, fmt.Errorf("cli: resolve side chat for deletion: %w", err)
+		return result, wrapCLIError("cli: resolve side chat for deletion", err)
 	}
 	if record.Lineage == nil || record.Lineage.Kind != store.LineageKindSide ||
 		strings.TrimSpace(record.Lineage.ParentSessionID) == "" {
@@ -103,7 +105,7 @@ func (c *daemonClient) DeleteSessionSide(
 	}
 	path, err := c.sessionPathInWorkspace(ctx, workspace, record.Lineage.ParentSessionID, "/sides")
 	if err != nil {
-		return result, fmt.Errorf("cli: resolve side deletion route: %w", err)
+		return result, wrapCLIError("cli: resolve side deletion route", err)
 	}
 	sides, err := c.listSessionSidesAt(ctx, path, true)
 	if err != nil {
@@ -122,7 +124,7 @@ func (c *daemonClient) DeleteSessionSide(
 	}
 	query := url.Values{"expected_family_revision": {revision}}
 	if err := c.doJSON(ctx, http.MethodDelete, path+"/"+url.PathEscape(id), query, nil, &result); err != nil {
-		return result, fmt.Errorf("cli: delete side chat: %w", err)
+		return result, wrapCLIError("cli: delete side chat", err)
 	}
 	return result, nil
 }

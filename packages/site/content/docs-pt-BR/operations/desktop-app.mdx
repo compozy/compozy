@@ -1,0 +1,114 @@
+---
+title: "Operações do aplicativo para desktop"
+description: "Diagnostique falhas de inicialização do Electron e recupere atualizações do aplicativo ou do runtime sem alterar os dados do runtime."
+---
+
+Comece pelo estado em formato estruturado.
+
+```bash
+compozy app status -o json
+compozy app diagnose -o json
+```
+
+`compozy app diagnose` lê os dados da inicialização atual pelo socket de controle do aplicativo. Se o aplicativo estiver fechado, o comando lê o último relatório salvo. Assim, você pode diagnosticar uma falha de inicialização mesmo sem um daemon funcional. Se o socket existir e não responder, o comando retornará o erro de controle.
+
+## Como copiar ou exportar o diagnóstico de inicialização
+
+Na janela de inicialização, selecione **Carregar diagnóstico**. **Copiar diagnóstico** copia o relatório com os dados sensíveis ocultos. **Exportar diagnóstico** só cria um arquivo local quando você seleciona essa opção. O aplicativo não envia dados.
+
+No terminal, use os comandos a seguir.
+
+```bash
+compozy app diagnose -o json
+compozy app diagnose --bundle --yes -o json
+compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz -o json
+```
+
+`--yes` confirma a gravação local. O comando recusa arquivos de destino existentes e links simbólicos. O pacote contém `manifest.json` e pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl` da inicialização atual. Esses trechos têm tamanho limitado e omitem dados sensíveis. O pacote exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições.
+
+## Caminhos dos logs
+
+As duas plataformas de desktop compatíveis usam o `COMPOZY_HOME` ativo.
+
+| Plataforma | Log do aplicativo                | Log do runtime                   |
+| ---------- | -------------------------------- | -------------------------------- |
+| macOS      | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
+| Linux      | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
+
+O diretório padrão é `~/.compozy`.
+
+## Falhas de inicialização no Linux
+
+Instale o pacote para o seu sistema Linux x64. O AppImage inclui um runtime estático e dispensa o pacote `libfuse2`. Se o kernel não tiver suporte ao FUSE, use o comando a seguir.
+
+```bash
+./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
+```
+
+Se o Electron encerrar antes de abrir a janela do aplicativo, consulte `desktop.log`. Compare o checksum do arquivo baixado com o da versão e reinstale o pacote atual. Evite definir variáveis de ambiente gráficas no perfil global do shell.
+
+## Como recuperar uma atualização do aplicativo
+
+Se a atualização falhar e não houver nenhuma operação ativa, selecione **Tentar atualizar novamente** na barra de menus ou em Configurações. Outra opção é executar `compozy update` novamente. O aplicativo cancela transferências paradas e registra a falha. Se a preparação nativa falhar, o aplicativo permanece aberto. A nova tentativa consulta a versão e verifica o artefato outra vez.
+
+O aplicativo lê o feed de atualizações em `raw.githubusercontent.com`. Se a rede bloquear esse host, o aplicativo baixa a versão selecionada pelo daemon diretamente do GitHub. Em seguida, confere o SHA-256 no arquivo assinado `checksums.txt` da versão. Se o download falhar, o aplicativo registra o erro de rede, como `net::ERR_CONNECTION_CLOSED`, no status da atualização e em `~/.compozy/logs/update-history.jsonl`. `desktop.log` registra a falha do feed que levou ao download direto.
+
+Se uma versão antiga não conseguir executar o atualizador, baixe no GitHub o pacote atual para sua arquitetura. Instale-o sobre o aplicativo existente. A nova versão não pode corrigir o código do atualizador em execução no processo antigo. Preserve o diretório do runtime e os dados das sessões ao substituir o aplicativo. Ambos ficam fora do pacote.
+
+```bash
+compozy app status -o json
+compozy update --check -o json
+```
+
+Quando uma atualização substitui o runtime incluído no aplicativo, a inicialização solicita a reinicialização coordenada do daemon. As sessões e os subagentes delegados aptos à recuperação preservam a conversa e o trabalho em andamento. A execução continua automaticamente assim que o novo runtime fica disponível. Você não precisa enviar outra mensagem para continuar. Uma parada explícita continua em vigor. Revise aprovações pendentes, alterações nas permissões ou nos vínculos do runtime, recuperação desativada e falhas de reinicialização recorrentes. As ferramentas nativas do provedor permanecem na conversa de origem. Após uma interrupção, o agente precisa verificar resultados desconhecidos antes de repetir ações com efeitos externos.
+
+## Como recuperar uma atualização do runtime
+
+Depois de trocar o binário do runtime, o CompozyOS mantém a nova versão mesmo se a reinicialização, a verificação de integridade ou a conclusão falhar. A inicialização pode já ter migrado os bancos de dados. Restaurar o binário anterior automaticamente pode impedir a leitura do diretório de dados. O sistema mantém o backup para diagnóstico. Não o restaure sobre o binário novo nem apague bancos de dados. Se uma troca interrompida remover ou inutilizar o executável, reinstale a versão de destino ou uma versão compatível mais recente no mesmo diretório. Preserve os bancos e o backup.
+
+Um daemon ativo pode precisar de mais tempo para inicializar do que o intervalo de verificação de disponibilidade. `compozy daemon start` e o monitor de reinicialização da atualização aguardam enquanto ele inicia. Se você interromper a CLI, a espera termina e o daemon continua em segundo plano. Consulte `compozy status -o json` e o log do runtime antes de tentar novamente. O daemon só indica que está pronto após concluir as etapas obrigatórias da inicialização.
+
+Essas verificações acompanham a atividade do processo. Elas não medem o progresso das migrações. Se o processo continuar ativo sem avançar, a espera continua e o log repete a mensagem de inicialização. Pressione Ctrl+C para cancelar a espera na CLI e liberar eventuais bloqueios de alteração sem encerrar o processo. O provisionamento termina antes da inicialização. O atualizador libera o bloqueio de troca antes de monitorar a reinicialização. O cancelamento também libera a proteção contra tentativas simultâneas no processo de inicialização. Consulte o PID informado e o log do runtime antes de interromper um daemon travado. O processo auxiliar de reinicialização não mantém bloqueios de atualização ou provisionamento durante a espera. Ele termina quando o daemon fica pronto ou encerra. Se o daemon encerrar antes de ficar pronto, o auxiliar registra uma falha de reinicialização. Cancelar a CLI mantém o auxiliar em execução e não indica falha do daemon.
+
+Quando uma atualização informar `failed`, siga estas etapas.
+
+1. Salve o código de erro de `compozy app diagnose -o json`.
+2. Siga a ação indicada. Preserve o runtime ativo, o diretório de preparação e os dados locais.
+3. Resolva a causa, execute `compozy daemon start` novamente e depois execute `compozy app retry`.
+4. Confirme o funcionamento com `compozy app status -o json`.
+
+Se o operador gerencia o runtime, use o comando do gerenciador de pacotes indicado no resultado da atualização. O aplicativo preserva instalações externas, inclusive as feitas com Homebrew, npm, Go e gerenciadores de pacotes do Linux.
+
+Um aplicativo antigo conecta-se a um runtime mais recente se as versões declaradas forem compatíveis. Ele preserva o runtime mais novo já verificado. Em caso de incompatibilidade, o aplicativo informa qual atualização é necessária e mantém a versão do runtime em execução. Você pode aplicar uma atualização já preparada mesmo antes de o runtime ficar pronto.
+
+Depois que uma recuperação externa instala a versão de destino da atualização malsucedida ou outra mais recente, `compozy update --check` deixa de mostrar a reversão anterior como falha atual. O histórico permanece intacto.
+
+A recuperação com uma atualização já preparada também exige um pacote de runtime verificado. Se a verificação de integridade falhar, reinstale o pacote atual do aplicativo. A atualização preparada não pode ignorar essa verificação.
+
+## Como recuperar o canal de desktop
+
+O responsável pela versão corrige o canal de desktop por meio do mecanismo de publicação no GitHub. Evite editar o manifesto diretamente. Consulte [Operações de lançamento para desktop](/docs/operations/desktop-release).
+
+## Limites de segurança local
+
+O aplicativo para desktop carrega a interface servida pelo daemon na mesma máquina e não abre outra porta pública. O acesso remoto tem um limite de confiança próprio e exige autenticação em [Computadores](/docs/computers/remote-host). Nunca exponha a porta do daemon local diretamente à rede.
+
+## Menus de texto e ortografia
+
+Clique com o botão direito no texto selecionado para copiá-lo. Em um campo editável, o menu oferece Recortar, Copiar, Colar, Selecionar tudo, Desfazer e Refazer. Clique com o botão direito em um link para copiar o endereço. Os menus de contexto das abas, do dock e do editor mantêm as ações próprias do aplicativo.
+
+Para palavras com erro de ortografia, o menu mostra as sugestões disponíveis no dicionário e a opção **Adicionar ao dicionário**. Em **Ortografia**, use **Verificar ortografia** para ativar ou desativar a verificação. No Windows e no Linux, **Ortografia → Idiomas** permite selecionar vários dicionários, como `en-US` e `pt-BR`. Mantenha pelo menos um idioma selecionado. Para desativar a verificação por completo, use **Verificar ortografia**. Pode ser necessário baixar os dicionários antes de ver as sugestões.
+
+No macOS, o sistema operacional gerencia os idiomas da verificação ortográfica. O aplicativo oferece sugestões e permite ativar ou desativar a verificação. As configurações de idioma continuam sob controle do sistema.
+
+Essas preferências exclusivas do desktop ficam em `desktop-window.json` no diretório selecionado do CompozyOS, junto com a posição, o tamanho e o zoom da janela. O aplicativo mantém esses dados após reiniciar. Os arquivos de janela existentes continuam válidos. No navegador, valem as preferências de ortografia e de menu de contexto do próprio navegador. O daemon dispensa uma chave em `config.toml`.
+
+## Contagem de pendências no ícone do aplicativo
+
+O ícone do aplicativo para desktop mostra quantas pendências exigem atenção. O sino de notificações e o título da aba mostram o mesmo número. Silenciar um workspace desativa as notificações dele e mantém a contagem, como no sino.
+
+- No macOS, a contagem aparece no ícone do Dock. O macOS pode exigir permissão para o CompozyOS enviar notificações antes de exibir o indicador.
+- No Linux, a contagem aparece nos docks e nas barras de tarefas compatíveis com a API LauncherEntry do D-Bus.
+- No Windows, o ícone da barra de tarefas não mostra a contagem.
+
+O indicador desaparece quando a contagem chega a zero, o runtime desconecta ou o aplicativo encerra. Não há chave de configuração para esse indicador.

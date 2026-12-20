@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import { answerTerminalInputRequest } from "../adapters/terminal-api";
@@ -21,6 +23,8 @@ export function useTerminalInputAnswer(
     onError: (error: Error) => void;
   }
 ) {
+  const locale = useLocale();
+
   return {
     mutate: ({ request, value }: AnswerTerminalInputArgs) => {
       const delivery = isRemoteComputerId(options.computerId)
@@ -37,7 +41,9 @@ export function useTerminalInputAnswer(
             profile: request.profile_name,
           });
       void delivery.then(options.onSuccess).catch(error => {
-        options.onError(error instanceof Error ? error : new Error("Failed to answer"));
+        options.onError(
+          error instanceof Error ? error : new Error(m.terminal_failed_to_answer({}, { locale }))
+        );
       });
     },
   };

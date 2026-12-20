@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useMemo, useState } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -35,6 +36,8 @@ export function useSessionLabelSettings({
   initialComputerId,
   initialProfile,
 }: UseSessionLabelSettingsOptions) {
+  const locale = useLocale();
+
   const { computers: remoteComputers } = useComputers();
   const profileScope = useProfileReadScope();
 
@@ -59,7 +62,7 @@ export function useSessionLabelSettings({
     () => remoteComputers.find(computer => computer.id === selectedComputer),
     [remoteComputers, selectedComputer]
   );
-  const ownerAccess = deriveSettingsOwnerAccess(selectedComputer, selectedRemote);
+  const ownerAccess = deriveSettingsOwnerAccess(selectedComputer, selectedRemote, locale);
   const ownerProfilesQuery = useProfiles(
     ownerAccess.ownerProfilesEnabled,
     ownerAccess.isRemoteSelected ? selectedComputer : undefined
@@ -114,12 +117,15 @@ export function useSessionLabelSettings({
     hasUnloadedArchivedPages: catalogState.hasUnloadedArchivedPages,
   });
 
-  const handleApiError = useCallback((err: unknown) => {
-    const classified = classifySettingsApiError(err);
-    if (classified.stale) setStale(true);
-    if (classified.conflict) setConflict(classified.conflict);
-    setError(classified.message);
-  }, []);
+  const handleApiError = useCallback(
+    (err: unknown) => {
+      const classified = classifySettingsApiError(err, locale);
+      if (classified.stale) setStale(true);
+      if (classified.conflict) setConflict(classified.conflict);
+      setError(classified.message);
+    },
+    [locale]
+  );
 
   const handleReload = useCallback(async () => {
     setStale(false);
@@ -172,7 +178,7 @@ export function useSessionLabelSettings({
     if (!draft || readonly || stale) return;
     setError("");
     setConflict(null);
-    const built = buildSettingsDraftEdit(draft, catalog);
+    const built = buildSettingsDraftEdit(draft, catalog, locale);
     if (!built.ok) {
       setError(built.error);
       return;
@@ -183,7 +189,7 @@ export function useSessionLabelSettings({
     } catch (err) {
       handleApiError(err);
     }
-  }, [catalog, draft, handleApiError, readonly, stale]);
+  }, [catalog, draft, handleApiError, readonly, stale, locale]);
 
   const handleArchiveOrRestore = useCallback(
     async (label: SessionLabelPayload) => {
@@ -271,7 +277,8 @@ export function useSessionLabelSettings({
             orderErr,
             moving.name,
             targetGroupId,
-            catalog.groups
+            catalog.groups,
+            locale
           );
           if (described.stale) setStale(true);
           setError(described.message);
@@ -280,7 +287,7 @@ export function useSessionLabelSettings({
         handleApiError(err);
       }
     },
-    [catalog, handleApiError, readonly, stale]
+    [catalog, handleApiError, readonly, stale, locale]
   );
 
   return {

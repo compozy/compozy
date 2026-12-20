@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ReportAgent } from "../../lib/session-report-identity";
 
 // The other session a session-message surface names (S1–S4), and the copy
@@ -45,7 +47,7 @@ export type SessionMessageOpen = (
   options: SessionMessageOpenOptions
 ) => void;
 
-export const DELETED_SESSION_LABEL = "a deleted session";
+export const getDeletedSessionLabel = m.transcript_messages_a_deleted_session;
 
 /** Static parties can supply a workspace directly. User navigation requires a resolved owner. */
 export function canOpenSessionParty(party: SessionMessageParty): boolean {
@@ -67,23 +69,49 @@ export type SessionPartyVerb =
   | "Sent to"
   | "Could not send to";
 
+const PARTY_VERB: Record<SessionPartyVerb, typeof m.transcript_messages_message_from> = {
+  "Message from": m.transcript_messages_message_from,
+  "Reply from": m.transcript_messages_reply_from,
+  "Sending to": m.transcript_messages_sending_to,
+  "Sent to": m.transcript_messages_sent_to,
+  "Could not send to": m.transcript_messages_could_not_send_to,
+};
+
+export function sessionPartyVerb(verb: SessionPartyVerb, locale: Locale): string {
+  return PARTY_VERB[verb]({}, { locale });
+}
+
 // While the label read is pending nothing is named, so each verb phrase
 // stands alone as a noun phrase instead of dangling ("Reply from, …").
-const PENDING_PHRASE: Record<SessionPartyVerb, string> = {
-  "Message from": "Message",
-  "Reply from": "Reply",
-  "Sending to": "Sending message",
-  "Sent to": "Sent message",
-  "Could not send to": "Message not sent",
-};
+const PENDING_PHRASE = (locale: Locale): Record<SessionPartyVerb, string> => ({
+  get "Message from"() {
+    return m.transcript_messages_message({}, { locale });
+  },
+  get "Reply from"() {
+    return m.transcript_messages_reply({}, { locale });
+  },
+  get "Sending to"() {
+    return m.transcript_messages_sending_message({}, { locale });
+  },
+  get "Sent to"() {
+    return m.transcript_messages_sent_message({}, { locale });
+  },
+  get "Could not send to"() {
+    return m.transcript_messages_message_not_sent({}, { locale });
+  },
+});
 
 /**
  * "{verb} {title}" for accessible names; the deleted form never names a title,
  * and a pending one names nothing until the read settles ("Reply", "Sent message").
  */
-export function sessionPartyPhrase(verb: SessionPartyVerb, party: SessionMessageParty): string {
-  if (party.pending) return PENDING_PHRASE[verb];
-  return `${verb} ${party.title ?? DELETED_SESSION_LABEL}`;
+export function sessionPartyPhrase(
+  verb: SessionPartyVerb,
+  party: SessionMessageParty,
+  locale: Locale
+): string {
+  if (party.pending) return PENDING_PHRASE(locale)[verb];
+  return `${sessionPartyVerb(verb, locale)} ${party.title ?? getDeletedSessionLabel({}, { locale })}`;
 }
 
 /** The left-aligned card frame of agent-authored turns: the subagent card's grammar. */

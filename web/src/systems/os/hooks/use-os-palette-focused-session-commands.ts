@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   useSessionMoveToComputerOffered,
@@ -30,21 +32,33 @@ export type PaletteFocusedCommandMatcher = (
   signals: CmdPaletteRankSignals | null
 ) => string | null;
 
-function resolveFocusedCommandCandidates({
-  focus,
-  query,
-  destination,
-  signals,
-  matchFocusedCommand,
-}: {
-  focus: PaletteSessionFocus | null;
-  query: string;
-  destination: boolean;
-  signals: CmdPaletteRankSignals | null;
-  matchFocusedCommand: PaletteFocusedCommandMatcher;
-}) {
-  const focusedCommand = (command: { label: string; keywords: string[] }) =>
-    matchFocusedCommand(focus?.sessionId ?? null, command, query, destination, signals);
+function resolveFocusedCommandCandidates(
+  {
+    focus,
+    query,
+    destination,
+    signals,
+    matchFocusedCommand,
+  }: {
+    focus: PaletteSessionFocus | null;
+    query: string;
+    destination: boolean;
+    signals: CmdPaletteRankSignals | null;
+    matchFocusedCommand: PaletteFocusedCommandMatcher;
+  },
+  locale: Locale
+) {
+  const focusedCommand = (command: typeof LINK_COMMAND) =>
+    matchFocusedCommand(
+      focus?.sessionId ?? null,
+      {
+        label: command.label("en"),
+        keywords: locale === "en" ? command.keywords : [...command.keywords, command.label(locale)],
+      },
+      query,
+      destination,
+      signals
+    );
   return {
     linkSessionId: focusedCommand(LINK_COMMAND),
     moveSessionId: focus?.remote ? null : focusedCommand(MOVE_UNDER_COMMAND),
@@ -72,7 +86,8 @@ export function usePaletteFocusedSessionCommands(args: {
   signals: CmdPaletteRankSignals | null;
   matchFocusedCommand: PaletteFocusedCommandMatcher;
 }) {
-  const candidates = resolveFocusedCommandCandidates(args);
+  const locale = useLocale();
+  const candidates = resolveFocusedCommandCandidates(args, locale);
   const sameSetupOffered = useSessionSameSetupOffered(candidates.sameSetupCandidate);
   const moveToComputerOffered = useSessionMoveToComputerOffered(candidates.moveToComputerCandidate);
   const rewindOffered = useSessionRewindOffered(candidates.rewindCandidate);

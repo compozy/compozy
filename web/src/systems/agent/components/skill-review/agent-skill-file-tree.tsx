@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The proposed skill's folders and files: a nested list of buttons, the open file marked current.
  * For an edit, each changed file is marked added, removed or modified.
@@ -37,11 +40,30 @@ function buildTree(files: readonly SkillFile[]): TreeFolder {
 }
 
 /** Edit reviews mark each changed file; unchanged files carry no mark. */
-const CHANGE_MARK = {
-  added: { letter: "A", label: "Added", tone: "text-success" },
-  removed: { letter: "D", label: "Removed", tone: "text-destructive" },
-  modified: { letter: "M", label: "Modified", tone: "text-warning" },
-} as const;
+const CHANGE_MARK = (locale: Locale) =>
+  ({
+    added: {
+      letter: "A",
+      get label() {
+        return m.agent_added({}, { locale });
+      },
+      tone: "text-success",
+    },
+    removed: {
+      letter: "D",
+      get label() {
+        return m.agent_removed({}, { locale });
+      },
+      tone: "text-destructive",
+    },
+    modified: {
+      letter: "M",
+      get label() {
+        return m.agent_modified({}, { locale });
+      },
+      tone: "text-warning",
+    },
+  }) as const;
 
 const ROW =
   "flex h-8 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2 text-left text-small-body outline-none hover:bg-hover focus-visible:shadow-focus-ring";
@@ -122,9 +144,11 @@ function FileRow({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const locale = useLocale();
+
   const Glyph = file.language === "markdown" ? FileText : FileCode;
   const name = file.path.split("/").at(-1);
-  const mark = file.change && file.change !== "unchanged" ? CHANGE_MARK[file.change] : null;
+  const mark = file.change && file.change !== "unchanged" ? CHANGE_MARK(locale)[file.change] : null;
   return (
     <li>
       <TreeRowButton
@@ -138,7 +162,7 @@ function FileRow({
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {file.automatic ? (
             <span
-              aria-label="Runs automatically"
+              aria-label={m.agent_runs_automatically({}, { locale })}
               className="size-1.5 shrink-0 rounded-full bg-warning"
               role="img"
             />

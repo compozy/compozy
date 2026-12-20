@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { ReactFlowProvider } from "@xyflow/react";
 
@@ -47,6 +49,8 @@ export function LoopEditor({
   onPublished,
   liveDataEnabled = true,
 }: LoopEditorProps) {
+  const locale = useLocale();
+
   const editor = useLoopEditor(workspaceId, name, onPublished, liveDataEnabled);
   const config = useLoopConfig(workspaceId, name, Boolean(workspaceId) && liveDataEnabled);
   const forkState = useLoopFork(workspaceId, name);
@@ -83,8 +87,8 @@ export function LoopEditor({
       <CenteredState testId="loop-editor-no-workspace">
         <Empty
           className="max-w-md"
-          title="No workspace selected"
-          description="Select a workspace to edit this Loop."
+          title={m.loops_no_workspace_selected({}, { locale })}
+          description={m.loops_select_a_workspace_to_edit_this_loop({}, { locale })}
         />
       </CenteredState>
     );
@@ -98,7 +102,7 @@ export function LoopEditor({
         <div className="flex flex-col items-center gap-2 text-center">
           <AlertCircle className="size-6 text-destructive" />
           <p className="text-small-body text-muted-foreground">
-            {editor.errorMessage || `Loop ${name} not found.`}
+            {editor.errorMessage || m.loops_loop_name_not_found({ name }, { locale })}
           </p>
         </div>
       </CenteredState>

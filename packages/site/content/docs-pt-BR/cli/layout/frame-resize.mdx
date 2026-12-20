@@ -1,0 +1,51 @@
+---
+title: "compozy layout frame-resize"
+description: "Comando obsoleto sem efeito. Use layout resize. Removido na v0.8.0"
+---
+
+## compozy layout frame-resize
+
+Comando obsoleto sem efeito. Use layout resize. Removido na v0.8.0
+
+```
+compozy layout frame-resize [flags]
+```
+
+### Opções
+
+```
+      --actor-id string    Identificador opcional do autor
+      --client string      ID do cliente de apresentação conectado
+      --desktop string     ID do desktop
+      --edit stringArray   Obsoleto até a v0.8.0. Edição ignorada do frame de grupo como <group-id>=<x>,<y>,<width>,<height> (repetível)
+  -h, --help               ajuda para frame-resize
+      --origin string      Rótulo de origem do comando (padrão "cli")
+      --revision uint      Revisão esperada do workspace
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy layout frame-resize -o json
+```

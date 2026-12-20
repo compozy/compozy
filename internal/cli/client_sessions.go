@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 
-	"fmt"
-
 	"net/http"
 	"net/url"
 
@@ -327,11 +325,11 @@ func (c *daemonClient) ApproveSession(
 func (c *daemonClient) PromptSession(ctx context.Context, id string, message string) ([]AgentEventRecord, error) {
 	messageID, err := store.NewID("msg")
 	if err != nil {
-		return nil, fmt.Errorf("cli: generate prompt message id: %w", err)
+		return nil, wrapCLIError("cli: generate prompt message id", err)
 	}
 	idempotencyKey, err := store.NewID("idem")
 	if err != nil {
-		return nil, fmt.Errorf("cli: generate prompt idempotency key: %w", err)
+		return nil, wrapCLIError("cli: generate prompt idempotency key", err)
 	}
 	record, err := c.SendSessionPrompt(ctx, id, SessionPromptRequest{
 		Message: message, MessageID: messageID, IdempotencyKey: idempotencyKey,

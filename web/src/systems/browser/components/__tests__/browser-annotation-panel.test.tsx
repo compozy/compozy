@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { Button } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -332,4 +333,25 @@ it("offers session creation without presenting an unsent attachment as Send", as
   await userEvent.click(await screen.findByRole("button", { name: "Start session" }));
   expect(create).toHaveBeenCalledOnce();
   expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+});
+
+it("Should keep an annotation draft and the target session across language changes", async () => {
+  const previous = getLocalePreference();
+  try {
+    const { cancel, commit } = await panel();
+    const comment = screen.getByPlaceholderText("Describe the change");
+    fireEvent.change(comment, { target: { value: "Keep this text" } });
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByPlaceholderText("Descreva a alteração")).toBe(comment);
+    expect(comment).toHaveValue("Keep this text");
+    expect(screen.getByLabelText("Sessão de destino")).toHaveTextContent("First");
+    expect(cancel).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+  } finally {
+    act(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

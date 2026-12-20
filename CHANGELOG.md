@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.13 - 2026-12-20
+
+### Bug Fixes
+
+- Keep composer tools beside the runtime selector (#2369)
+- Overhaul the integrated browser UX, sharpness, control and restore (#2366)
+- Close the remaining integrated browser defects after the overhaul (#2372)
+- Keep subagents read-only and send write work to child sessions
+- Close integrated browser popups once when their opener tab closes (#2376)
+
+### Features
+
+- Localize CompozyOS in English and Brazilian Portuguese (#2359)
+
 ## 0.8.12 - 2026-12-19
 
 ### Bug Fixes
@@ -2269,6 +2283,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.13]: https://github.com/compozy/compozy/compare/v0.8.12...v0.8.13
 [0.8.12]: https://github.com/compozy/compozy/compare/v0.8.11...v0.8.12
 [0.8.11]: https://github.com/compozy/compozy/compare/v0.8.10...v0.8.11
 [0.8.10]: https://github.com/compozy/compozy/compare/v0.8.9...v0.8.10

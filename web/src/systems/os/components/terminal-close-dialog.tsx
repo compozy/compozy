@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 import { useAtom } from "@xstate/store-react";
 import {
@@ -14,6 +16,7 @@ import type { TerminalWindowClose } from "../lib/terminal-window-close";
 
 /** Confirms process termination for the captured close scope, with Cancel focused first. */
 export function TerminalCloseDialog({ controller }: { controller: TerminalWindowClose }) {
+  const locale = useLocale();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmation = useAtom(controller.confirmation);
   const terminalCount = confirmation?.terminals.length ?? 0;
@@ -32,19 +35,21 @@ export function TerminalCloseDialog({ controller }: { controller: TerminalWindow
         <DialogHeader>
           <DialogTitle>
             {terminalCount > 1
-              ? `Close ${terminalCount} running terminals?`
-              : "Close running terminal?"}
+              ? m.shell_close_running_terminals({ terminalCount }, { locale })
+              : m.shell_close_running_terminal({}, { locale })}
           </DialogTitle>
           <DialogDescription>
-            Closing terminates these terminals and their running work, including work visible in
-            other views. Saved history is kept.
+            {m.shell_closing_terminates_these_terminals_and_their_running_work({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <ScrollArea
           className="min-w-0 rounded-md border border-line"
           viewportClassName="h-auto max-h-[35dvh] focus-visible:shadow-focus-inset"
         >
-          <ul aria-label="Running terminals" className="divide-y divide-line-soft px-3">
+          <ul
+            aria-label={m.shell_running_terminals({}, { locale })}
+            className="divide-y divide-line-soft px-3"
+          >
             {confirmation?.terminals.map(terminal => (
               <li
                 key={terminal.id}
@@ -62,10 +67,10 @@ export function TerminalCloseDialog({ controller }: { controller: TerminalWindow
         </ScrollArea>
         <DialogFooter>
           <Button ref={cancelRef} variant="secondary" onClick={() => controller.cancel()}>
-            Cancel
+            {m.shell_cancel({}, { locale })}
           </Button>
           <Button variant="destructive" onClick={() => confirmation?.answer(true)}>
-            Terminate and close
+            {m.shell_terminate_and_close({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

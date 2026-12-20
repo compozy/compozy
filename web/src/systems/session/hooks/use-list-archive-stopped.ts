@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
@@ -13,6 +15,8 @@ export function useListArchiveStopped(
   view: SessionListViewModel,
   options: { disabled?: boolean; source?: ComputerSessionsSource | null } = {}
 ) {
+  const locale = useLocale();
+
   const source = options.source;
   const names = source?.profiles?.filter(profile => !profile.archived);
   const profile = source ? (names?.length === 1 ? names[0]!.name : null) : view.scopeLabel;
@@ -28,7 +32,10 @@ export function useListArchiveStopped(
     return undefined;
   }
   return {
-    label: scope.kind === "all" ? "Archive stopped in all projects" : "Archive stopped",
+    label:
+      scope.kind === "all"
+        ? m.session_actions_archive_stopped_in_all_projects({}, { locale })
+        : m.session_actions_archive_stopped({}, { locale }),
     running: stopped.running(scope),
     onSelect: () => stopped.archiveStopped(scope),
   };

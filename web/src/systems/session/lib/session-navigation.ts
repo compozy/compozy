@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { transcript_status_extension } from "@compozy/i18n/messages/transcript_status";
+import * as m from "@compozy/i18n/messages/session_status";
 import { SESSION_TRANSCRIPT_SEARCH_MAX_BYTES } from "../adapters/session-navigation-api";
 import { findFoldedOccurrences } from "./session-find-text";
 import { componentMessageOrigin, extensionMessageSource } from "./session-message-payload";
@@ -56,16 +59,20 @@ export function findSnippetSegments(snippet: string, query: string): SessionFind
 }
 
 /** Who said it, in the reader's words: the operator, the agent by name, or a tool. */
-export function findMatchSpeaker(role: string, agentName: string): string {
+export function findMatchSpeaker(
+  role: string,
+  agentName: string,
+  locale: Locale = getLocale()
+): string {
   switch (role.trim().toLowerCase()) {
     case "user":
-      return "You";
+      return m.session_status_you({}, { locale });
     case "assistant":
-      return agentName.trim() || "Agent";
+      return agentName.trim() || m.session_status_agent({}, { locale });
     case "tool":
-      return "Tool";
+      return m.session_status_tool({}, { locale });
     default:
-      return role.trim() || "Session";
+      return role.trim() || m.session_status_session({}, { locale });
   }
 }
 
@@ -123,12 +130,17 @@ export function reconcileFindMatches(
 }
 
 /** The count slot's sentence for the whole session, never the loaded window. */
-export function findCountLabel(activeIndex: number, total: number, truncated: boolean): string {
-  if (total === 0) return "No matches";
+export function findCountLabel(
+  activeIndex: number,
+  total: number,
+  truncated: boolean,
+  locale: Locale = getLocale()
+): string {
+  if (total === 0) return m.session_status_no_matches({}, { locale });
   const shown = truncated ? `${total}+` : String(total);
   return activeIndex < 0
-    ? `${shown} ${total === 1 && !truncated ? "match" : "matches"}`
-    : `${activeIndex + 1} of ${shown}`;
+    ? `${shown} ${total === 1 && !truncated ? m.session_status_match({}, { locale }) : m.session_status_matches({}, { locale })}`
+    : m.session_status_value_of_shown({ value: activeIndex + 1, shown }, { locale });
 }
 
 // ---------------------------------------------------------------------------
@@ -264,23 +276,39 @@ export function trailKeyTarget(key: string, index: number, count: number): numbe
 }
 
 /** Use the recorded identity without fetching session details for every tick in the history. */
-export function trailMessageSource(entry: SessionTranscriptOutlineEntry): string | null {
+export function trailMessageSource(
+  entry: SessionTranscriptOutlineEntry,
+  locale: Locale
+): string | null {
   const { origin } = entry;
   if (!origin) return null;
   switch (origin.kind) {
     case "session": {
       const name =
         origin.title_at_send?.trim() || origin.agent_name?.trim() || origin.session_id?.trim();
-      return name ? `From ${name}` : "From another session";
+      return name
+        ? m.session_status_from_value({ value: name }, { locale })
+        : m.session_status_from_another_session({}, { locale });
     }
     case "extension":
-      return `Automated message from ${extensionMessageSource(entry)}`;
+      return m.session_status_automated_message_from_value(
+        {
+          value:
+            extensionMessageSource(entry, locale) ?? transcript_status_extension({}, { locale }),
+        },
+        { locale }
+      );
     case "component": {
       const component = componentMessageOrigin(entry);
-      return component ? `You via ${component.titleAtSend}` : "You via a component";
+      return component
+        ? m.session_status_you_via_title_at_send(
+            { title_at_send: component.titleAtSend },
+            { locale }
+          )
+        : m.session_status_you_via_a_component({}, { locale });
     }
     case "operator":
-      return "You";
+      return m.session_status_you({}, { locale });
     default:
       return null;
   }
@@ -290,14 +318,18 @@ export function trailMessageSource(entry: SessionTranscriptOutlineEntry): string
 export function trailTickLabel(
   entry: SessionTranscriptOutlineEntry,
   ordinal: number,
-  source = trailMessageSource(entry)
+  providedSource?: string | null,
+  locale: Locale = getLocale()
 ): string {
   const preview =
     entry.preview
       .split(/\r?\n/)
       .find(line => line.trim().length > 0)
       ?.trim() ?? "";
-  const label = source ? `Message ${ordinal}, ${source}` : `Message ${ordinal}`;
+  const source = providedSource === undefined ? trailMessageSource(entry, locale) : providedSource;
+  const label = source
+    ? m.session_status_message_ordinal_source({ ordinal, source }, { locale })
+    : m.session_status_message_ordinal({ ordinal }, { locale });
   return preview.length > 0 ? `${label}: ${preview}` : label;
 }
 

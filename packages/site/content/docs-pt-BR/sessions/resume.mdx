@@ -1,0 +1,232 @@
+---
+title: "Reconexão e reconstrução do histórico"
+description: "Veja como o CompozyOS reconecta operadores a sessões, reconstrói o histórico a partir de eventos e gera resumos determinísticos."
+---
+
+O CompozyOS oferece três operações para retomar o trabalho e consultar o histórico.
+
+- A **reconexão** concede ao cliente uma reserva de curta duração sobre uma sessão ativa existente.
+- A **reconstrução** recupera o histórico persistente a partir do registro de eventos armazenado.
+- O **resumo** fornece uma visão limitada e determinística do estado para você retomar o contexto.
+
+<OperatorNote>
+  `compozy session resume` reconecta o cliente. O comando não inicia outro subprocesso do provider,
+  não chama `session/load` do ACP e não cria um segundo responsável pela sessão. CLI, HTTP, UDS e
+  app web se conectam ao mesmo registro de sessão gerenciado pelo daemon.
+</OperatorNote>
+
+## Continue o trabalho após reiniciar o daemon
+
+O CompozyOS retoma automaticamente as sessões elegíveis em andamento após uma atualização, uma reinicialização solicitada ou o encerramento inesperado do daemon. A sessão mantém o ID e a resposta parcial do assistente. Na inicialização, o daemon reconcilia as sessões salvas e encerra os processos remanescentes dos providers antes de aceitar trabalho novo. Ele recarrega a sessão nativa do provider com `session/load` do ACP ou com `session/resume` se essa for a única opção disponível. Se necessário, usa a reconstrução limitada do histórico.
+
+O turno interrompido recebe uma única instrução persistente de continuação. Ela pede ao agente que verifique o estado atual antes de repetir ações. Uma chamada de ferramenta sem resultado registrado é cancelada com resultado desconhecido. A ação pode já ter ocorrido. A recuperação não garante que os efeitos externos ocorram uma única vez. As entradas na fila mantêm a ordem após a continuação. Os avisos de reinicialização aparecem na linha do tempo da sessão e em `compozy session events`. Sessões interrompidas mantêm `stop_reason: "shutdown"` sem registrar uma falha indevida do provider. Falhas confirmadas do provider mantêm a classificação original.
+
+A continuação automática pausa se houver solicitações de permissão ou esclarecimento pendentes ou mudanças de runtime, vínculo com o provider, permissões ou worktree. Também pausa para comandos de manutenção, sessões arquivadas ou quando se esgotam as tentativas. O CompozyOS nunca retoma um turno já concluído. O limite padrão é de três tentativas de recuperação em cinco minutos. Após uma pausa, inspecione a sessão antes de enviar outro prompt. Subagentes e Loops mantêm os respectivos responsáveis pela recuperação e aplicam as mesmas verificações de segurança na reinicialização.
+
+Workers criados com `compozy__session_spawn` também retomam o trabalho interrompido e recuperam os monitores. O TTL, os limites de criação, o estado de arquivamento e `auto_stop_on_parent` continuam valendo. Um worker expirado ou cuja sessão pai obrigatória não possa ser retomada permanece parado. Com `notify_creator`, o daemon recupera o aviso de encerramento do evento persistente de parada da sessão filha e o entrega uma vez à sessão pai. O aviso descreve o encerramento. Consulte o estado atual da filha antes de intervir. Avisos já aceitos não reabrem uma sessão pai ociosa. Sessões filhas arquivadas ou expiradas não repetem avisos. Se não puder ler o comprovante da filha, o daemon registra o problema e continua a recuperação das demais sessões.
+
+A sessão principal ociosa de uma instância sempre ativa também reabre o vínculo salvo após a reinicialização, mesmo sem entradas na fila. Isso inclui sessões cujo último turno processou a resposta de outro agente ou uma ativação de subagente. A recuperação mantém o turno concluído no histórico sem repeti-lo. Se a recuperação for recusada, o daemon registra a causa no log. Quando há um vínculo salvo, ele também registra a causa no histórico de reinicializações da sessão.
+
+A recuperação de workers só reabre uma sessão pai comum ociosa em três casos. Um worker com parada automática foi interrompido, um monitor de worker foi recuperado ou um aviso de encerramento ficou sem entrega. Em todos os casos, o recurso precisa da sessão pai. A sessão pai e o worker ainda passam pelas verificações de vínculo salvo e elegibilidade para reinicialização. O monitoramento de respostas mantém regras próprias de ativação.
+
+Durante a recuperação na inicialização, novos prompts recebem HTTP `503` com o código `daemon_starting` e `retryable: true`. Quando o daemon estiver disponível, repita a solicitação com a mesma identidade da mensagem. As operações de continuação e fork mantêm o código `new_work_admission_unavailable` com orientações para repetir a solicitação após a inicialização.
+
+`compozy daemon stop` e a interrupção explícita de sessões cancelam o trabalho sem agendar continuação automática. Use `compozy daemon restart` para indicar que deseja reiniciar. Para desativar a continuação automática, configure `config.toml` da seguinte forma.
+
+```toml
+[session.restart]
+auto_continue = false
+```
+
+A atualização preserva as configurações e os históricos existentes sem reescrevê-los.
+
+## Quando usar a reconexão
+
+Use a reconexão quando um operador ou agente precisar voltar a uma sessão ativa que aceite um titular explícito da reserva.
+
+- Depois de recarregar a página no navegador.
+- Depois de encerrar o processo da CLI com o daemon ainda em execução.
+- Depois de transferir uma sessão ativa entre interfaces de controle.
+- Depois de listar sessões que aceitam reconexão e escolher o mesmo ID de sessão do CompozyOS.
+
+Para começar do zero, crie outra sessão. Se a sessão estiver parada, consulte o histórico, o diagnóstico de reparo e o resumo para entender o que ocorreu. Depois, envie um prompt comum para continuar uma sessão elegível ou inicie outro trabalho. Uma sessão com estado terminal `process_exit` não aceita um prompt comum. Preserve o histórico e crie uma sessão filha com `compozy session new --parent <session-id>`.
+
+## Encontre uma sessão que aceite reconexão
+
+O daemon usa o estado real do runtime para determinar se a sessão aceita reconexão e salva o resultado nos dados da sessão. Liste apenas as sessões que aceitam reconexão.
+
+```bash
+compozy session list --resumable
+compozy session list --resumable --workspace checkout-api
+```
+
+Os dados da sessão incluem o indicador canônico `badge` e os metadados de conexão.
+
+```json
+{
+  "id": "sess-1234",
+  "state": "active",
+  "badge": "idle",
+  "attachable": true,
+  "attached_to": "cli:pane-7",
+  "attach_expires_at": "2026-05-20T14:03:00Z"
+}
+```
+
+Os indicadores fazem parte do contrato do produto. Os clientes devem exibir o indicador fornecido pelo daemon. Não use temporizadores locais ou o texto do histórico para inferir o status.
+
+## Conecte-se pela CLI e por HTTP
+
+Conecte-se pelo ID.
+
+```bash
+compozy session resume sess-1234
+```
+
+Conecte-se à sessão elegível mais recente de um workspace.
+
+```bash
+compozy session resume --latest --workspace checkout-api
+```
+
+Conecte-se por HTTP.
+
+```bash
+curl -X POST \
+  -H 'Content-Type: application/json' \
+  -d '{"attached_to":"cli:pane-7","ttl_seconds":900}' \
+  http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/attach
+```
+
+O corpo da solicitação é opcional. `attached_to` identifica o titular. `ttl_seconds` controla a duração da reserva. Valores ausentes, iguais a zero ou negativos usam o padrão de 900 segundos. Valores positivos não podem ultrapassar 86.400 segundos (24 horas). A resposta retorna a sessão e a reserva de conexão.
+
+```json
+{
+  "session": {
+    "id": "sess-1234",
+    "state": "active",
+    "badge": "idle",
+    "attachable": false,
+    "attached_to": "cli:pane-7",
+    "attach_expires_at": "2026-05-20T14:03:00Z"
+  },
+  "attach": {
+    "session_id": "sess-1234",
+    "attached_to": "cli:pane-7",
+    "attached_at": "2026-05-20T13:58:00Z",
+    "attach_expires_at": "2026-05-20T14:03:00Z"
+  }
+}
+```
+
+O daemon retorna `400` se o corpo JSON for inválido ou um TTL positivo exceder 24 horas. Retorna `409` se a sessão não aceitar conexão ou outro titular tiver uma reserva vigente. Nesse caso, o cliente deve mostrar o resumo ou o histórico e evitar reiniciar a sessão localmente.
+
+## Resumo determinístico
+
+O resumo permite recuperar o contexto com uma leitura limitada. Ele é determinístico para o mesmo conjunto de eventos salvos, aplica as regras de ocultação de dados do histórico e informa o que o limite omitiu.
+
+```bash
+compozy session recap sess-1234 --limit 20
+```
+
+Clientes HTTP usam a mesma operação do daemon.
+
+```bash
+curl 'http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/recap?limit=20'
+```
+
+Exemplo de estrutura da resposta
+
+```json
+{
+  "recap": {
+    "session": { "id": "sess-1234", "badge": "idle", "state": "active" },
+    "recent_markers": [
+      {
+        "kind": "prompt_timeout",
+        "summary": "Prompt exceeded the configured timeout",
+        "occurred_at": "2026-05-20T13:56:00Z"
+      }
+    ],
+    "recent_messages": [],
+    "pending_markers": 0,
+    "pending_inputs": 0,
+    "snapshot": {
+      "generated_at": "2026-05-20T13:58:00Z",
+      "event_cursor": 42,
+      "transcript_cursor": 42,
+      "queue_generation": 7,
+      "consistency": "persisted_reads"
+    }
+  }
+}
+```
+
+O resumo ajuda antes da conexão, após um turno interrompido e quando agentes precisam consultar o estado sem analisar eventos brutos.
+
+`snapshot.consistency` aceita um conjunto fechado de strings. A versão 1 retorna `"persisted_reads"`. Isso indica que o resumo usa modelos de leitura persistidos de eventos, marcadores e entradas na fila, com cursores estáveis. Atualmente, o CompozyOS não retorna `"read_snapshot"`.
+
+## Marcadores do histórico
+
+O CompozyOS emite eventos `transcript_marker.created` e `transcript_marker.redacted` para fatos relevantes ao operador. Entre eles estão interrupções, tempo limite de prompts, problemas de integridade e pedidos de autenticação MCP. Marcadores são registros persistentes de eventos. Eles aparecem nos resumos, nos logs e nos avisos de atividade do app web.
+
+Cada marcador contém um tipo estável, gravidade, resumo, data e hora e, opcionalmente, dados de diagnóstico. Quando o diagnóstico contém contexto sensível, o daemon oculta esses dados antes de enviá-lo.
+
+## Interfaces de reconstrução
+
+O CompozyOS oferece as seguintes interfaces para consultar trabalhos anteriores.
+
+| Interface                                                           | Finalidade                                                           |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `compozy session events`                                            | Registros brutos dos eventos persistidos.                            |
+| `compozy session history`                                           | Histórico do operador agrupado por turno.                            |
+| `GET /api/workspaces/:workspace_id/sessions/:session_id/transcript` | Entradas canônicas do histórico da conversa.                         |
+| `GET /api/workspaces/:workspace_id/sessions/:session_id/stream`     | Retratos do histórico e alterações incrementais em tempo real.       |
+| `compozy session recap` / `GET .../recap`                           | Resumo limitado com dados sensíveis ocultos para retomar o contexto. |
+
+O CompozyOS reconstrói o histórico de forma determinística com base nos eventos.
+
+- Ordena os eventos por sequência, data e hora e ID.
+- Concatena os trechos de `agent_message` no campo `content` do assistente.
+- Concatena os trechos de `thought` no campo `thinking` do assistente.
+- Associa `tool_call` e `tool_result` pelo `tool_call_id`.
+- Mantém os eventos de marcador como registros próprios, sem inferi-los pelo texto das mensagens.
+- Descarta trechos de texto vazios.
+- Eventos fora da conversa, como `plan`, `system`, `done` e `error`, apenas descarregam os buffers em uso do assistente.
+
+A API do histórico retorna `entries` em vez de um array simples de `messages`. Cada entrada contém a mensagem consolidada do AI SDK UI, uma `start_sequence` estável para paginação retroativa e a última `sequence` que a afetou. Use `next_before_sequence` como `before_sequence` enquanto `has_older` for verdadeiro. O valor de `limit` limita cada página. O stream da sessão fornece as atualizações posteriores. O endpoint de paginação serve para consultar o histórico.
+
+Clientes em tempo real devem armazenar em cache `epoch`, `generation` e o cursor aplicado do stream em conjunto. Reconecte-se com os três valores. Se os identificadores coincidirem, o daemon envia lotes limitados de `transcript_delta`. Se algum estiver ausente ou desatualizado, ele envia explicitamente um retrato completo para redefinir o estado. O stream rejeita o antigo parâmetro de consulta `replay`.
+
+## Casos comuns e cuidados
+
+### Conexão após encerrar a CLI
+
+Esse é o fluxo normal. O daemon continua responsável pela sessão e a nova interface obtém uma reserva sobre o mesmo ID de sessão do CompozyOS.
+
+### Conexão após uma parada definitiva
+
+O daemon recusa a conexão nesse estado. Inspecione o resumo, o histórico, o status e a saída do reparo. Um prompt comum pode restaurar uma sessão parada elegível. No estado terminal `process_exit`, o CompozyOS mantém a sessão original somente para leitura e rejeita outro prompt antes de tentar `session/load` do ACP. Para continuar separadamente, crie uma sessão filha com `compozy session new --parent <session-id>`.
+
+### A reconexão preserva o histórico
+
+O armazenamento de cada ID de sessão do CompozyOS só permite acrescentar registros. Registros de conexão e marcadores do histórico complementam os eventos anteriores e os preservam.
+
+### A restauração de uma sessão parada reconstrói um contexto limitado
+
+Um prompt comum para uma sessão parada elegível tenta primeiro `session/load` do ACP. Se o agente não conseguir carregar a conversa, o CompozyOS inicia uma nova sessão do agente e envia uma única reprodução limitada do histórico. Isso cobre agentes sem `session/load`, sessões desconhecidas pelo provider e sessões que pertencem a outra conta ou backend do provider. Por exemplo, o Codex recusa uma conversa criada com outro `model_provider`. Nesse último caso, o histórico exibe um aviso de que o backend mudou e o provider iniciou outra conversa. Nas demais falhas de `session/load`, o sistema preserva a sessão salva do provider e tenta novamente na próxima retomada. O mesmo limite vale quando uma troca de runtime ou modelo, uma conta alternativa, a recuperação de um prompt ou um retrocesso da conversa inicia outra sessão. O limite é `[session.derive] max_replay_bytes`, com valor padrão de 131072. O sistema mantém as mensagens mais recentes e a solicitação original, substitui mensagens antigas por um aviso de omissão e indica ao agente onde consultá-las. Consulte [Compactação de contexto](/docs/sessions/compaction#rebuilt-sessions-and-bounded-replay) para ver o bloco exato e as regras.
+
+A reprodução afeta apenas o contexto de trabalho do agente. O registro de eventos permanece intacto. `compozy session events`, `compozy session history` e a API do histórico continuam retornando o histórico completo. Isso inclui o histórico que uma versão anterior arquivou como compactado. A atualização restaura esses eventos, as entradas do histórico e as rotas de ferramentas correspondentes. Eles voltam a aparecer no histórico, na busca, na estrutura da conversa e nos pontos de fork e retrocesso, além de `history` e `events`.
+
+Se o primeiro turno após a reconstrução contiver apenas um pedido de [Compactar agora](/docs/sessions/compaction#compact-now-experimental), o sistema reserva a reprodução para depois. O CompozyOS salva a reprodução pendente na sessão, nos metadados `pending_resume_replay`. Ela permanece disponível após esse turno, uma parada, uma reinicialização do daemon ou uma retomada nativa com `session/load`. O sistema a envia uma única vez com o próximo prompt comum. Limpar ou retroceder a conversa descarta a reprodução pendente.
+
+### Origem do nome do comando
+
+O comando do operador continua a se chamar `compozy session resume` por motivos históricos. O contrato dele é conectar o cliente à sessão. Em scripts, use a operação HTTP e os dados da resposta como referência, sem inferir o comportamento pelo verbo em inglês do comando.
+
+## Próximos passos
+
+- Consulte [Streaming de eventos](/docs/sessions/events) para inspecionar o registro de eventos armazenado e o stream SSE em tempo real.
+- Consulte [Ciclo de vida da sessão](/docs/sessions/lifecycle) para entender a continuação e o reparo de sessões paradas.
+- Consulte [Compactação de contexto](/docs/sessions/compaction) para entender a reconstrução limitada e como o CompozyOS acompanha a compactação feita pelo agente.
+- Consulte [Permissões](/docs/sessions/permissions) para saber o que exige aprovação antes e depois da conexão.

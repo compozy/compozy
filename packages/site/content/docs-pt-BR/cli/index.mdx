@@ -1,0 +1,79 @@
+---
+title: Referência da CLI
+description: Referência gerada dos comandos e comportamentos comuns da CLI do CompozyOS.
+---
+
+A CLI `compozy` permite que operadores e agentes controlem o daemon local do CompozyOS.
+As páginas de comandos usam a mesma árvore do Cobra que o executável.
+
+<OperatorNote>
+  Execute `make cli-docs` sempre que alterar um comando, uma flag, um exemplo ou um texto de ajuda.
+  `make cli-docs-check` e a verificação de geração de código do repositório recusam divergências.
+</OperatorNote>
+
+## Referência gerada de comandos
+
+[Abra a árvore completa de comandos](/docs/cli/compozy) para consultar os comandos de primeiro nível e seus subcomandos.
+Cada página inclui a sinopse atual, exemplos, opções locais e herdadas e links para comandos relacionados.
+
+Esta introdução descreve apenas os comportamentos comuns aos grupos de comandos.
+
+## Opções globais
+
+Todos os comandos disponíveis ao usuário herdam estas opções:
+
+| Opção                 | Padrão        | Comportamento                                                                                       |
+| --------------------- | ------------- | --------------------------------------------------------------------------------------------------- |
+| `-o, --output <mode>` | `human`       | Seleciona a saída `human`, `json`, `jsonl` ou `toon`.                                               |
+| `--json`              | desativada    | Gera JSON como atalho para `--output json`.                                                         |
+| `-h, --help`          | não se aplica | Imprime a ajuda do comando atual. O Cobra adiciona esta opção a cada comando disponível ao usuário. |
+
+Use `json` para um resultado legível por máquinas, `jsonl` para um registro JSON por linha e `toon` para saída compacta para agentes.
+A página de cada comando indica quais formatos ele aceita.
+
+```bash
+compozy status --output json
+compozy session wait sess_123 --output jsonl
+compozy loop executions --output toon
+```
+
+A CLI usa inglês por padrão. Use `COMPOZY_LANG=pt-BR compozy session new --help` para consultar a ajuda em português.
+A preferência afeta a apresentação no terminal e preserva os identificadores e os formatos estruturados.
+
+## Seleção automática e explícita de workspace
+
+Os comandos que usam um workspace aceitam o ID, o nome registrado ou o caminho.
+Quando o comando exige um workspace, o sistema usa a primeira origem disponível nesta ordem:
+
+1. A referência posicional do workspace, se o comando definir uma.
+2. A opção `--workspace <id|name|path>` do comando.
+3. A variável `COMPOZY_WORKSPACE`.
+4. O workspace vinculado à identidade da sessão gerenciada atual.
+5. O workspace registrado identificado pelo diretório de trabalho atual.
+
+A opção `--workspace` aparece somente nos comandos que aceitam seleção explícita.
+Uma referência explícita vazia ou inválida gera um erro e interrompe a busca.
+
+```bash
+# Infer the registered workspace from the current directory.
+compozy session new --agent general
+
+# Override inference with a registered name.
+compozy agent list --workspace checkout-api --output json
+
+# Set workspace context for commands in one shell invocation.
+COMPOZY_WORKSPACE="$PWD" compozy loop executions --output json
+```
+
+Em uma sessão gerenciada, a identidade da sessão limita o acesso ao workspace.
+O sistema recusa referências posicionais, `--workspace` ou `COMPOZY_WORKSPACE` que apontem para outro workspace.
+
+Se o diretório atual não corresponder a um workspace registrado, registre o projeto e tente novamente:
+
+```bash
+compozy workspace add "$PWD" --name checkout-api
+compozy session new --agent general
+```
+
+Comandos globais podem dispensar o contexto do workspace ou oferecer um filtro opcional.
+Consulte a página do comando para saber quais entradas ele aceita e quais valores usa por padrão.

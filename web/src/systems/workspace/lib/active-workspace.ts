@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import {
   dataScopeForFocus,
   desktopPartitionFor,
@@ -6,7 +7,7 @@ import {
   type DataScope,
   type Focus,
 } from "./destination";
-import { DESTINATION_COPY } from "./workspace-scope-copy";
+import { destinationCopy } from "./workspace-scope-copy";
 import type { WorkspacePayload } from "../types";
 
 export interface WorkspaceChipIdentity {
@@ -46,23 +47,15 @@ export function workspaceMonogram(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || "WS";
 }
 
-const ALL_PROJECTS_CHIP: WorkspaceChipIdentity = {
-  kind: "all",
-  name: DESTINATION_COPY.allProjects,
-};
-
-const USER_CHIP: WorkspaceChipIdentity = {
-  kind: "user",
-  name: DESTINATION_COPY.user,
-};
-
 function chipFor(
   breadthMode: BreadthMode,
   focus: Focus,
-  workspace: WorkspacePayload | undefined
+  workspace: WorkspacePayload | undefined,
+  locale: Locale
 ): WorkspaceChipIdentity {
-  if (breadthMode === "all") return ALL_PROJECTS_CHIP;
-  if (focus.kind === "user" || !workspace) return USER_CHIP;
+  if (breadthMode === "all") return { kind: "all", name: destinationCopy(locale).allProjects };
+  if (focus.kind === "user" || !workspace)
+    return { kind: "user", name: destinationCopy(locale).user };
   return { kind: "project", name: workspace.name };
 }
 
@@ -71,13 +64,16 @@ function chipFor(
  * The desktop follows the destination: the focused project's partition,
  * `user` for User, and the reserved `global` desktop under All projects.
  */
-export function resolveActiveWorkspace(input: {
-  workspaces: readonly WorkspacePayload[];
-  breadthMode: BreadthMode;
-  focus: Focus;
-  /** Pass true while the workspace catalog is unsettled; the resolver then claims nothing. */
-  pending?: boolean;
-}): ActiveWorkspaceResolution {
+export function resolveActiveWorkspace(
+  input: {
+    workspaces: readonly WorkspacePayload[];
+    breadthMode: BreadthMode;
+    focus: Focus;
+    /** Pass true while the workspace catalog is unsettled; the resolver then claims nothing. */
+    pending?: boolean;
+  },
+  locale: Locale = getLocale()
+): ActiveWorkspaceResolution {
   const registeredWorkspaces = [...input.workspaces];
   if (input.pending) {
     return {
@@ -101,7 +97,10 @@ export function resolveActiveWorkspace(input: {
       runtimeWorkspaceId: null,
       desktopWorkspace: undefined,
       desktopWorkspaceId: null,
-      chip: input.breadthMode === "all" ? ALL_PROJECTS_CHIP : { kind: input.focus.kind, name: "" },
+      chip:
+        input.breadthMode === "all"
+          ? chipFor(input.breadthMode, input.focus, undefined, locale)
+          : { kind: input.focus.kind, name: "" },
     };
   }
   const projectWorkspaces = registeredWorkspaces;
@@ -132,6 +131,6 @@ export function resolveActiveWorkspace(input: {
     runtimeWorkspaceId: activeWorkspace?.id ?? null,
     desktopWorkspace: focused ? rememberedWorkspace : undefined,
     desktopWorkspaceId,
-    chip: chipFor(breadthMode, focus, activeWorkspace),
+    chip: chipFor(breadthMode, focus, activeWorkspace, locale),
   };
 }

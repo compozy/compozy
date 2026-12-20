@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import { cn, HelpTip, Switch } from "@compozy/ui";
@@ -6,8 +8,6 @@ import { isProviderEnabled } from "@/systems/providers";
 
 import { useSetProviderEnabled } from "../hooks/use-settings-mutations";
 import type { SettingsProviderEntry } from "../types";
-
-const DEFAULT_PROVIDER_LOCK_COPY = "Choose another default provider before disabling this one";
 
 interface ProviderEnabledSwitchProps {
   provider: SettingsProviderEntry;
@@ -28,6 +28,8 @@ export function ProviderEnabledSwitch({
   className,
   "data-testid": testId = `settings-providers-enabled-${provider.name}`,
 }: ProviderEnabledSwitchProps) {
+  const locale = useLocale();
+
   const mutation = useSetProviderEnabled();
   const errorId = useId();
   const lockId = useId();
@@ -39,10 +41,15 @@ export function ProviderEnabledSwitch({
 
   const control = (
     <label className="flex items-center gap-2 text-meta text-muted-foreground">
-      <span className={showLabel ? undefined : "sr-only"}>Enabled</span>
+      <span className={showLabel ? undefined : "sr-only"}>
+        {m.settings_providers_enabled({}, { locale })}
+      </span>
       <Switch
         aria-busy={mutation.isPending || undefined}
-        aria-label={`${displayName} enabled`}
+        aria-label={m.settings_providers_display_name_enabled(
+          { display_name: displayName },
+          { locale }
+        )}
         aria-describedby={
           [mutation.isError && errorId, locked && lockId].filter(Boolean).join(" ") || undefined
         }
@@ -60,11 +67,23 @@ export function ProviderEnabledSwitch({
       <span className={cn("flex items-center gap-3", className)}>
         {locked ? (
           <>
-            <HelpTip data-testid={`${testId}-locked`} label={`Why ${displayName} stays enabled`}>
-              {DEFAULT_PROVIDER_LOCK_COPY}
+            <HelpTip
+              data-testid={`${testId}-locked`}
+              label={m.settings_providers_why_display_name_stays_enabled(
+                { display_name: displayName },
+                { locale }
+              )}
+            >
+              {m.settings_providers_choose_another_default_provider_before_disabling_this_one(
+                {},
+                { locale }
+              )}
             </HelpTip>
             <span className="sr-only" id={lockId}>
-              {DEFAULT_PROVIDER_LOCK_COPY}
+              {m.settings_providers_choose_another_default_provider_before_disabling_this_one(
+                {},
+                { locale }
+              )}
             </span>
           </>
         ) : null}

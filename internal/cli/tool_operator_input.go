@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -128,12 +127,12 @@ func readToolInputFile(cmd *cobra.Command, path string) (json.RawMessage, error)
 	if path == "-" {
 		payload, err = io.ReadAll(cmd.InOrStdin())
 		if err != nil {
-			return nil, fmt.Errorf("cli: read tool input stdin: %w", err)
+			return nil, wrapCLIError("cli: read tool input stdin", err)
 		}
 	} else {
 		payload, err = os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("cli: read tool input file: %w", err)
+			return nil, wrapCLIError("cli: read tool input file", err)
 		}
 	}
 	return parseToolInputJSON("input", string(payload))
@@ -158,7 +157,7 @@ func readOptionalCommandInput(reader io.Reader) (string, error) {
 	if file, ok := reader.(*os.File); ok {
 		info, err := file.Stat()
 		if err != nil {
-			return "", fmt.Errorf("cli: stat stdin: %w", err)
+			return "", wrapCLIError("cli: stat stdin", err)
 		}
 		if info.Mode()&os.ModeCharDevice != 0 {
 			return "", nil
@@ -167,7 +166,7 @@ func readOptionalCommandInput(reader io.Reader) (string, error) {
 
 	data, err := io.ReadAll(reader)
 	if err != nil {
-		return "", fmt.Errorf("cli: read stdin: %w", err)
+		return "", wrapCLIError("cli: read stdin", err)
 	}
 	return string(data), nil
 }

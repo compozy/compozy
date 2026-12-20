@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import { CircleDot, CircleStop, Clock3, Filter, Puzzle, Unplug, Webhook } from "@compozy/ui/icons";
 import type { ComponentProps, ReactNode } from "react";
@@ -47,7 +49,9 @@ function RuleCode({ children }: { children: ReactNode }) {
 }
 
 function ScheduleStarts({ job, ctx }: { job: AutomationJob; ctx: SentenceContext }) {
-  const starts = describeScheduleStarts(job, ctx);
+  const locale = useLocale();
+
+  const starts = describeScheduleStarts(job, ctx, undefined, locale);
   return (
     <>
       <RuleHeadline icon={Clock3}>{starts.headline}</RuleHeadline>
@@ -72,7 +76,9 @@ function TriggerStarts({
   trigger: AutomationTrigger;
   workspaceName: string | null;
 }) {
-  const when = describeTriggerWhen(trigger, workspaceName);
+  const locale = useLocale();
+
+  const when = describeTriggerWhen(trigger, workspaceName, locale);
   const webhookPath = triggerWebhookPath(trigger);
   if (trigger.event === "webhook") {
     return (
@@ -95,10 +101,12 @@ function TriggerStarts({
 }
 
 function OnlyIfRow({ trigger }: { trigger: AutomationTrigger }) {
-  const condition = describeTriggerIf(trigger);
+  const locale = useLocale();
+
+  const condition = describeTriggerIf(trigger, locale);
   if (condition.clauses.length === 0) return null;
   return (
-    <RuleRow data-testid="automation-rule-only-if" label="Only if">
+    <RuleRow data-testid="automation-rule-only-if" label={m.automation_only_if({}, { locale })}>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <Filter aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         {condition.clauses.map(clause => (
@@ -112,7 +120,9 @@ function OnlyIfRow({ trigger }: { trigger: AutomationTrigger }) {
       </span>
       {condition.note ? (
         <RuleSubLine>
-          {condition.clauses.length > 1 ? "All must match · " : `${condition.note.lead} `}
+          {condition.clauses.length > 1
+            ? m.automation_all_must_match({}, { locale })
+            : `${condition.note.lead} `}
           {condition.note.paths.map((path, index) => (
             <span key={path}>
               {index > 0 ? <span aria-hidden="true"> · </span> : null}
@@ -147,13 +157,15 @@ export function AutomationRuleCard({
   className,
   ...props
 }: AutomationRuleCardProps) {
+  const locale = useLocale();
+
   return (
     <div
       className={cn("@container/rule overflow-hidden rounded-lg bg-card shadow-card", className)}
       data-testid="automation-rule-card"
       {...props}
     >
-      <RuleRow data-testid="automation-rule-starts" label="Starts">
+      <RuleRow data-testid="automation-rule-starts" label={m.automation_starts({}, { locale })}>
         {isAutomationTrigger(entity) ? (
           <TriggerStarts trigger={entity} workspaceName={view.workspaceName ?? null} />
         ) : (
@@ -161,7 +173,7 @@ export function AutomationRuleCard({
         )}
       </RuleRow>
       {isAutomationTrigger(entity) ? <OnlyIfRow trigger={entity} /> : null}
-      <RuleRow data-testid="automation-rule-does" label="Does">
+      <RuleRow data-testid="automation-rule-does" label={m.automation_does({}, { locale })}>
         <AutomationRuleDoes
           entity={entity}
           loopMissing={loopMissing}

@@ -1,6 +1,6 @@
 /** Marketing type ramp, links and calls to action on the shipped tokens (ported from the landing draft). */
 import { Button, buttonVariants, cn } from "@compozy/ui";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { isExternalHref } from "@/components/site/links";

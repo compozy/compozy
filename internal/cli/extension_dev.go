@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -70,7 +69,7 @@ func newExtensionReloadCommand(deps commandDeps) *cobra.Command {
 		Short: "Build and atomically reload a dev-linked extension",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) < 1 || len(args) > 2 || strings.TrimSpace(args[0]) == "" {
-				return errors.New("cli: reload requires a name and optional directory")
+				return cliErrorf("cli: reload requires a name and optional directory")
 			}
 			return nil
 		},
@@ -119,7 +118,7 @@ func newExtensionLogsCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if after > 0 && strings.TrimSpace(streamEpoch) == "" {
-				return errors.New("cli: --stream-epoch is required with --after")
+				return cliErrorf("cli: --stream-epoch is required with --after")
 			}
 			client, err := requireExtensionDevClient(cmd.Context(), deps)
 			if err != nil {
@@ -132,7 +131,7 @@ func newExtensionLogsCommand(deps commandDeps) *cobra.Command {
 					return err
 				}
 			} else if strings.TrimSpace(workspaceRef) != "" {
-				return errors.New("cli: --global and --workspace are mutually exclusive")
+				return cliErrorf("cli: --global and --workspace are mutually exclusive")
 			}
 			if follow {
 				return streamExtensionLogs(cmd, client, workspace, args[0], after, streamEpoch)
@@ -180,7 +179,7 @@ func resolveExtensionDevContext(
 	}
 	absSource, err := filepath.Abs(sourceDir)
 	if err != nil {
-		return nil, workspaceResolution{}, "", fmt.Errorf("cli: resolve extension source: %w", err)
+		return nil, workspaceResolution{}, "", wrapCLIError("cli: resolve extension source", err)
 	}
 	return client, workspace, absSource, nil
 }
@@ -192,7 +191,7 @@ func requireExtensionDevClient(ctx context.Context, deps commandDeps) (extension
 	}
 	dev, ok := client.(extensionDevClient)
 	if !ok {
-		return nil, errors.New("cli: daemon client does not support extension development")
+		return nil, cliErrorf("cli: daemon client does not support extension development")
 	}
 	return dev, nil
 }
@@ -215,7 +214,7 @@ func watchExtensionSource(
 	}
 	interval := cfg.Extensions.Dev.WatchInterval
 	if interval <= 0 {
-		return errors.New("cli: extensions.dev.watch_interval must be positive")
+		return cliErrorf("cli: extensions.dev.watch_interval must be positive")
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -282,7 +281,7 @@ func snapshotExtensionSource(ctx context.Context, root string) (map[string]files
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("cli: snapshot extension source %q: %w", root, err)
+		return nil, wrapCLIError("cli: snapshot extension source %q", err, root)
 	}
 	return snapshots, nil
 }
@@ -302,13 +301,13 @@ func streamExtensionLogs(
 		if event.Event == extensionLogResetEventName {
 			var snapshot ExtensionLogsRecord
 			if err := json.Unmarshal(event.Data, &snapshot); err != nil {
-				return fmt.Errorf("cli: decode extension log reset event: %w", err)
+				return wrapCLIError("cli: decode extension log reset event", err)
 			}
 			return writeCommandOutput(cmd, extensionLogResetBundle(snapshot))
 		}
 		var entry ExtensionLogRecord
 		if err := json.Unmarshal(event.Data, &entry); err != nil {
-			return fmt.Errorf("cli: decode extension log event: %w", err)
+			return wrapCLIError("cli: decode extension log event", err)
 		}
 		return writeCommandOutput(cmd, extensionLogsBundle(ExtensionLogsRecord{
 			Logs: []ExtensionLogRecord{entry}, StreamEpoch: entry.StreamEpoch,

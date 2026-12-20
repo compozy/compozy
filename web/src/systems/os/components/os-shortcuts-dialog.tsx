@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { LockKeyhole } from "@compozy/ui/icons";
 import { Fragment } from "react";
 
@@ -19,7 +22,8 @@ import { usePaletteRegistry } from "../hooks/use-palette-registry";
 import { useDesktop } from "../hooks/use-desktop";
 import { useOsShell } from "../hooks/use-os-shell";
 import { registryShortcutActions } from "../lib/cmd-palette-shortcut-actions";
-import { groupShortcutRowsBySource } from "../lib/shortcut-source-groups";
+import { paletteSectionLabel } from "../lib/palette-section-label";
+import { CORE_SHORTCUT_SOURCE, groupShortcutRowsBySource } from "../lib/shortcut-source-groups";
 import { windowManagerCommandsAvailable } from "../lib/window-manager-command-availability";
 import {
   deriveShortcutCheatsheet,
@@ -33,14 +37,34 @@ export interface OsShortcutsDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const SURFACE_LOCAL_ROWS = [
-  { id: "permission.decide", label: "Approve / deny permission", keys: ["1", "4"] },
-  { id: "composer.steer", label: "Steer the agent", keys: ["meta+Enter"] },
-  { id: "composer.focus", label: "Focus composer", keys: ["/"] },
-] as const;
+const SURFACE_LOCAL_ROWS = (locale: Locale) =>
+  [
+    {
+      id: "permission.decide",
+      get label() {
+        return m.shell_approve_deny_permission({}, { locale });
+      },
+      keys: ["1", "4"],
+    },
+    {
+      id: "composer.steer",
+      get label() {
+        return m.shell_steer_the_agent({}, { locale });
+      },
+      keys: ["meta+Enter"],
+    },
+    {
+      id: "composer.focus",
+      get label() {
+        return m.shell_focus_composer({}, { locale });
+      },
+      keys: ["/"],
+    },
+  ] as const;
 
 /** Live daemon keymap plus the current surface's fixed, read-only controls. */
 export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps) {
+  const locale = useLocale();
   const { coordinator } = useOsShell();
   const registry = usePaletteRegistry();
   const windowManagerConfig = useDesktop(state => state.windowManagerConfig);
@@ -49,7 +73,8 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
   const rows = deriveShortcutCheatsheet(
     windowManagerConfig?.effectiveShortcuts ?? {},
     overrides,
-    registryShortcutActions(registry)
+    registryShortcutActions(registry),
+    locale
   );
   const primaryModifier = primaryShortcutModifier(
     typeof navigator === "undefined" ? "" : navigator.platform
@@ -57,7 +82,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
   // Grouped by contributing source, then by area. The source band is drawn only
   // when something beyond core contributes, so a core-only install keeps the
   // plain area grid instead of gaining a header that names nothing.
-  const sourceGroups = groupShortcutRowsBySource(rows);
+  const sourceGroups = groupShortcutRowsBySource(rows, locale);
   const showSourceBands = sourceGroups.length > 1;
 
   const openShortcutSettings = () => {
@@ -78,13 +103,13 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
       >
         <DialogHeader variant="ruled">
           <div className="flex min-w-0 flex-wrap items-center gap-2 pe-10">
-            <DialogTitle>Keyboard shortcuts</DialogTitle>
+            <DialogTitle>{m.shell_keyboard_shortcuts({}, { locale })}</DialogTitle>
             <Pill size="xs" tone="neutral">
-              Live keymap
+              {m.shell_live_keymap({}, { locale })}
             </Pill>
           </div>
           <DialogDescription className="sr-only">
-            Defaults, overrides, and surface-local keyboard controls in effect now.
+            {m.shell_defaults_overrides_and_surface_local_keyboard_controls_in({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <div className="@container/shortcuts min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
@@ -101,7 +126,11 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
                 ) : null}
                 {sourceGroup.sections.map(group => (
                   <section className="min-w-0" key={group.title}>
-                    <Eyebrow className="mb-1.5 text-subtle">{group.title}</Eyebrow>
+                    <Eyebrow className="mb-1.5 text-subtle">
+                      {sourceGroup.source === CORE_SHORTCUT_SOURCE
+                        ? paletteSectionLabel(group.title, locale)
+                        : group.title}
+                    </Eyebrow>
                     <dl className="overflow-hidden rounded-lg bg-sunken">
                       {group.rows.map(row => (
                         <div
@@ -117,7 +146,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
                             ) : null}
                             {row.overridden ? (
                               <span className="ms-1.5 text-eyebrow text-muted-foreground">
-                                override
+                                {m.shell_override({}, { locale })}
                               </span>
                             ) : null}
                           </dt>
@@ -137,10 +166,10 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
             <section className="min-w-0 @2xl/shortcuts:col-span-2">
               <Eyebrow className="mb-1.5 inline-flex items-center gap-1.5 text-subtle">
                 <LockKeyhole aria-hidden="true" className="size-3" />
-                In this surface — session window
+                {m.shell_in_this_surface_session_window({}, { locale })}
               </Eyebrow>
               <dl className="grid overflow-hidden rounded-lg bg-sunken @2xl/shortcuts:grid-cols-3">
-                {SURFACE_LOCAL_ROWS.map(row => (
+                {SURFACE_LOCAL_ROWS(locale).map(row => (
                   <div
                     className="flex min-h-9 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line-soft px-3 py-1.5 first:border-t-0 @2xl/shortcuts:border-t-0 @2xl/shortcuts:border-s @2xl/shortcuts:first:border-s-0"
                     data-testid={`os-shortcut-local-${row.id}`}
@@ -162,7 +191,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
         </div>
         <DialogFooter className="justify-between sm:flex-wrap sm:items-center" variant="ruled">
           <span className="text-form-hint text-muted-foreground">
-            Surface-local rows are read-only.
+            {m.shell_surface_local_rows_are_read_only({}, { locale })}
           </span>
           <Button
             data-testid="os-shortcuts-edit"
@@ -171,7 +200,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
             variant="secondary"
             onClick={openShortcutSettings}
           >
-            Edit shortcuts
+            {m.shell_edit_shortcuts({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

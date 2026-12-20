@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import { localizeCoreCommand } from "./cmd-palette-core-labels";
 import { resolvePaletteAvailability } from "./cmd-palette-availability";
 import type { CmdPaletteContextSnapshot } from "./cmd-palette-context";
 import type {
@@ -17,6 +19,7 @@ export const EMPTY_PALETTE_REGISTRY: PaletteRegistry = {
 };
 
 export interface PaletteRegistryInput {
+  readonly locale?: Locale;
   readonly catalog: CmdPaletteStructuralCatalog | null;
   readonly context: CmdPaletteContextSnapshot | null;
   readonly daemonReachable: boolean;
@@ -39,6 +42,7 @@ export interface PaletteRegistryInput {
  */
 export function buildPaletteRegistry({
   catalog,
+  locale = getLocale(),
   context,
   daemonReachable,
   stale,
@@ -54,11 +58,12 @@ export function buildPaletteRegistry({
   for (const command of catalog.commands) {
     if (command.id === "browser.annotate" && !browserTab) continue;
     if (command.id === "browser.toggle_devtools" && !desktopBrowserTab) continue;
-    const availability = resolvePaletteAvailability(command, context, { daemonReachable });
+    const availability = resolvePaletteAvailability(command, context, { daemonReachable }, locale);
     if (!availability.visible) continue;
     commands.push({
       ...command,
       ...availability,
+      ...localizeCoreCommand(command, availability, locale),
       chords: command.bindings.flatMap(binding => {
         const label = shortcutLabel(binding, primaryModifier);
         return label === "" ? [] : [label];

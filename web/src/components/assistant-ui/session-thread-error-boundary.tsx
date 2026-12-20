@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_chat";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { Button, Eyebrow } from "@compozy/ui";
@@ -42,30 +44,37 @@ export class SessionThreadErrorBoundary extends Component<
       return this.props.children;
     }
 
-    return (
-      <div
-        className="flex min-h-full w-full min-w-0 items-center justify-center py-12"
-        role="alert"
-        data-testid="session-thread-error-boundary"
-      >
-        <div className="max-w-md text-center">
-          <Eyebrow className="text-destructive">Thread render failed</Eyebrow>
-          <p className="mt-2 text-small-body text-muted-foreground">
-            {error.message.trim().length > 0
-              ? error.message
-              : "The transcript could not be rendered."}
-          </p>
-          <Button
-            type="button"
-            variant="secondary"
-            className="mt-4"
-            onClick={this.handleRetry}
-            data-testid="session-thread-error-boundary-retry"
-          >
-            Retry
-          </Button>
-        </div>
-      </div>
-    );
+    return <ThreadFailure error={error} onRetry={this.handleRetry} />;
   }
+}
+
+function ThreadFailure({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const locale = useLocale();
+  return (
+    <div
+      className="flex min-h-full w-full min-w-0 items-center justify-center py-12"
+      role="alert"
+      data-testid="session-thread-error-boundary"
+    >
+      <div className="max-w-md text-center">
+        <Eyebrow className="text-destructive">
+          {m.web_chat_thread_render_failed({}, { locale })}
+        </Eyebrow>
+        <p className="mt-2 text-small-body text-muted-foreground">
+          {error.message.trim().length > 0
+            ? error.message
+            : m.web_chat_the_transcript_could_not_be_rendered({}, { locale })}
+        </p>
+        <Button
+          type="button"
+          variant="secondary"
+          className="mt-4"
+          onClick={onRetry}
+          data-testid="session-thread-error-boundary-retry"
+        >
+          {m.web_chat_retry({}, { locale })}
+        </Button>
+      </div>
+    </div>
+  );
 }

@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -69,6 +70,19 @@ describe("Linux URI registration", () => {
     expect(entry).toContain("X-AppImage-Version=1.2.3\n");
     expect(entry).not.toContain("app open");
   });
+  it("Should write the launcher description in the desktop language", () => {
+    const preference = getLocalePreference();
+    const entry = () => linuxDesktopEntry("/tmp/CompozyOS.AppImage", "1.2.3");
+    try {
+      setLocalePreference("en");
+      expect(entry()).toContain("Comment=CompozyOS Electron desktop shell\n");
+      setLocalePreference("pt-BR");
+      expect(entry()).toContain("Comment=Aplicativo do CompozyOS para desktop em Electron\n");
+    } finally {
+      setLocalePreference(preference);
+    }
+  });
+
   it("Should escape executable field codes and reject new entry injection", () => {
     expect(linuxDesktopEntry('/tmp/a%u"$.AppImage', "1.2.3")).toContain(
       String.raw`a%%u\\"\\$.AppImage`

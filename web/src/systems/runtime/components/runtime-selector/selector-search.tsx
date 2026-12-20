@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, RefreshCw, Search, X } from "@compozy/ui/icons";
 import type { ComponentProps, KeyboardEventHandler, ReactNode, RefObject } from "react";
 
@@ -35,6 +37,8 @@ export function SelectorSearch({
   refreshing,
   catalogIssues,
 }: SelectorSearchProps) {
+  const locale = useLocale();
+
   const fieldProps: ComponentProps<"input"> = exactEntry
     ? {
         id: exactInputId,
@@ -42,13 +46,13 @@ export function SelectorSearch({
       }
     : {
         role: "combobox",
-        "aria-label": "Search models and providers",
+        "aria-label": m.web_core_search_models_and_providers({}, { locale }),
         "aria-expanded": true,
         "aria-controls": listId,
         "aria-autocomplete": "list",
         "aria-activedescendant": activeDescendant,
         "aria-keyshortcuts": "Alt+F",
-        placeholder: "Search models, providers…",
+        placeholder: m.web_core_search_models_providers({}, { locale }),
       };
 
   return (
@@ -57,7 +61,9 @@ export function SelectorSearch({
         <>
           <Plus aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <label htmlFor={exactInputId} className="shrink-0 text-badge font-medium text-fg">
-            {allowCustomProvider ? "Use this exact provider name" : "Use this exact model name"}
+            {allowCustomProvider
+              ? m.web_core_use_this_exact_provider_name({}, { locale })
+              : m.web_core_use_this_exact_model_name({}, { locale })}
           </label>
         </>
       ) : (
@@ -79,7 +85,7 @@ export function SelectorSearch({
       {exactEntry ? (
         <button
           type="button"
-          aria-label="Return to model search"
+          aria-label={m.web_core_return_to_model_search({}, { locale })}
           onClick={onCancelExactEntry}
           className="grid size-6 shrink-0 place-items-center rounded-sm text-subtle outline-none transition-colors hover:bg-surface-2 hover:text-fg focus-visible:bg-surface-2 focus-visible:shadow-focus-ring"
         >
@@ -88,8 +94,8 @@ export function SelectorSearch({
       ) : onRefreshCatalog ? (
         <button
           type="button"
-          aria-label="Refresh model catalog"
-          title="Refresh catalog"
+          aria-label={m.web_core_refresh_model_catalog({}, { locale })}
+          title={m.web_core_refresh_catalog({}, { locale })}
           data-testid="runtime-selector-refresh"
           disabled={refreshing}
           onClick={() => onRefreshCatalog()}

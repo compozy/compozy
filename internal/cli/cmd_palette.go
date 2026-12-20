@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -23,6 +21,7 @@ const (
 	cmdPaletteOverwriteFlag     = "overwrite"
 	cmdPaletteInvalidArgs       = "invalid_arguments"
 	cmdPaletteNoShell           = "no_attached_shell"
+	cmdPaletteNotFound          = "command_not_found"
 )
 
 type cmdPaletteScopeFlags struct {
@@ -74,7 +73,7 @@ func cmdPaletteMutationClientAndWorkspace(
 	}
 	mutationClient, ok := client.(CmdPaletteMutationClient)
 	if !ok {
-		return nil, "", errors.New("cli: command palette mutation client is unavailable")
+		return nil, "", cliErrorf("cli: command palette mutation client is unavailable")
 	}
 	workspaceID, err := resolveCmdPaletteWorkspaceID(cmd, deps, mutationClient, workspaceRef)
 	if err != nil {
@@ -121,7 +120,7 @@ func resolveCmdPaletteWorkspaceID(
 func requiredCmdPaletteID(value string, noun string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return "", withCommandExitCode(2, fmt.Errorf("cli: %s is required", noun))
+		return "", withCommandExitCode(2, &cliContextError{label: "cli: " + noun + " is required"})
 	}
 	return trimmed, nil
 }
@@ -132,9 +131,9 @@ func canonicalCmdPaletteCommandID(cmd *cobra.Command, id string) string {
 	if windowmanager.RetiredPaletteCommand(id) {
 		entry := windowmanager.SurfaceDeprecation(id)
 		cmd.PrintErrf(
-			"warning: command %q is deprecated; %s Remove before %s.\n",
+			commandLabel(cmd, "warning: command %q is deprecated; %s Remove before %s.\n"),
 			id,
-			entry.Message,
+			commandLabel(cmd, entry.Message),
 			entry.RemovalRelease,
 		)
 		return id
@@ -144,7 +143,7 @@ func canonicalCmdPaletteCommandID(cmd *cobra.Command, id string) string {
 		return id
 	}
 	cmd.PrintErrf(
-		"warning: command %q is deprecated and will be removed in %s; use %q\n",
+		commandLabel(cmd, "warning: command %q is deprecated and will be removed in %s; use %q\n"),
 		id,
 		corecmds.RetiredCommandRemovalRelease(cmdpalette.CommandID(id)),
 		replacement,
@@ -154,10 +153,10 @@ func canonicalCmdPaletteCommandID(cmd *cobra.Command, id string) string {
 
 func requiredCmdPaletteAlias(value string) (string, error) {
 	if value == "" {
-		return "", withCommandExitCode(2, fmt.Errorf("cli: alias is required"))
+		return "", withCommandExitCode(2, cliErrorf("cli: alias is required"))
 	}
 	if err := compozyconfig.ValidateCmdPaletteAlias(value); err != nil {
-		return "", withCommandExitCode(2, fmt.Errorf("cli: alias %w", err))
+		return "", withCommandExitCode(2, &cliContextError{label: "cli: alias " + err.Error()})
 	}
 	return value, nil
 }

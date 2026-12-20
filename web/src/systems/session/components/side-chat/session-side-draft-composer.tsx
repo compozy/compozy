@@ -1,3 +1,6 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import * as m from "@compozy/i18n/messages/session_side";
+import { useLocale } from "@compozy/i18n/react";
 import {
   AssistantRuntimeProvider,
   type ThreadMessage,
@@ -27,7 +30,6 @@ import { useRefocusOnRefusal } from "../../hooks/use-refocus-on-refusal";
 import type { SideDraftComposerModel } from "../../hooks/use-side-draft-composer";
 import { useSideDraftTextSync } from "../../hooks/use-side-draft-text-sync";
 import { formatAttachmentBytes } from "../../lib/session-attachment-items";
-import { SIDE_CHAT_COPY } from "../../lib/session-side";
 import type { SessionPayload } from "../../types";
 import { SessionComposerMCP } from "../session-composer-mcp";
 import { SessionSideComposerShortcuts } from "./session-side-composer-shortcuts";
@@ -53,10 +55,12 @@ function DraftAttachments({
   locked: boolean;
   onRemove: (localId: string) => void;
 }) {
+  const locale = useLocale();
+
   if (draft.attachments.length === 0) return null;
   return (
     <ul
-      aria-label="Attachments"
+      aria-label={m.session_side_attachments({}, { locale })}
       className="m-0 flex list-none flex-nowrap items-start gap-2 overflow-x-auto p-0 py-0.5 [scrollbar-width:none]"
       data-testid="side-composer-attachments"
     >
@@ -68,7 +72,10 @@ function DraftAttachments({
             name: item.name,
             mimeType: item.mimeType,
             bytes: item.bytes,
-            sizeLabel: item.state === "uploading" ? "Saving…" : formatAttachmentBytes(item.bytes),
+            sizeLabel:
+              item.state === "uploading"
+                ? m.session_side_saving({}, { locale })
+                : formatAttachmentBytes(item.bytes, locale),
             state: item.state,
             retryable: false,
           }}
@@ -86,6 +93,8 @@ function AttachButton({
   disabled: boolean;
   onAttach: (files: readonly File[]) => void;
 }) {
+  const locale = useLocale();
+
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -104,7 +113,7 @@ function AttachButton({
         <TooltipTrigger
           render={
             <InputGroupButton
-              aria-label={SIDE_CHAT_COPY.attach}
+              aria-label={sideMessages.composer_states_side_attach({}, { locale })}
               data-testid="side-composer-attach-button"
               disabled={disabled}
               onClick={() => input.current?.click()}
@@ -115,7 +124,7 @@ function AttachButton({
         >
           <Paperclip aria-hidden="true" className="size-4" />
         </TooltipTrigger>
-        <TooltipContent>{SIDE_CHAT_COPY.attach}</TooltipContent>
+        <TooltipContent>{sideMessages.composer_states_side_attach({}, { locale })}</TooltipContent>
       </Tooltip>
     </>
   );
@@ -174,6 +183,8 @@ function DraftComposerSurface({
   commands,
   disabled,
 }: SessionSideDraftComposerProps) {
+  const locale = useLocale();
+
   const setText = useSideDraftTextSync(draft.text, model.onTextChange);
   const locked = disabled || model.opening;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -198,7 +209,7 @@ function DraftComposerSurface({
           <div className="flex min-w-0 flex-col gap-2">
             <DraftAttachments draft={draft} locked={locked} onRemove={model.onRemoveAttachment} />
             <InputGroupTextarea
-              aria-label={SIDE_CHAT_COPY.questionLabel}
+              aria-label={sideMessages.composer_states_side_question_label({}, { locale })}
               autoFocus
               className="max-h-40 min-h-10 text-body leading-relaxed text-fg"
               data-testid="side-chat-question-input"
@@ -219,14 +230,14 @@ function DraftComposerSurface({
                 event.preventDefault();
                 model.send();
               }}
-              placeholder={SIDE_CHAT_COPY.questionPlaceholder}
+              placeholder={sideMessages.composer_states_side_question_placeholder({}, { locale })}
               rows={2}
               value={draft.text}
             />
             <SessionComposerToolbar
               action={
                 <InputGroupButton
-                  aria-label={SIDE_CHAT_COPY.askInSideChat}
+                  aria-label={sideMessages.composer_states_side_ask_in_side_chat({}, { locale })}
                   className="shrink-0"
                   data-testid="side-chat-question-send"
                   disabled={disabled || !model.canSend}

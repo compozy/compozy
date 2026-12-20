@@ -1,0 +1,56 @@
+---
+title: "compozy session resume"
+description: "Conectar a uma sessão que permite retomada"
+---
+
+## compozy session resume
+
+Conectar a uma sessão que permite retomada
+
+```
+compozy session resume [id] [flags]
+```
+
+### Exemplos
+
+```
+  # Conectar a uma sessão retomável pelo ID
+  compozy session resume sess_1234
+
+  # Conectar à sessão elegível mais recente de um workspace
+  compozy session resume --latest --workspace checkout-api
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para resume
+      --latest             Conectar à sessão elegível mais recente
+      --workspace string   Substituir filtro de workspace de --latest (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session resume [id] -o json
+```

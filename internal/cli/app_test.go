@@ -22,6 +22,40 @@ import (
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
+func TestAppControlLanguage(t *testing.T) {
+	t.Run("Should keep desktop state and control action identifiers in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct {
+			bundle  outputBundle
+			human   string
+			machine string
+		}{
+			{appStatusBundle(AppStatusReport{Installed: true, State: "skew"}), "versões incompatíveis", "skew"},
+			{appControlBundle("open", nil), "Ação concluída no app para desktop: abrir", "open"},
+		} {
+			if got, err := tc.bundle.human(); err != nil || !strings.Contains(got, tc.human) {
+				t.Fatalf("human output = %q, %v", got, err)
+			}
+			if got, err := tc.bundle.toon(); err != nil || !strings.Contains(got, tc.machine) {
+				t.Fatalf("TOON output = %q, %v", got, err)
+			}
+		}
+	})
+	t.Run("Should preserve a structured target error while explaining it in Portuguese", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := appTargetURL("relative")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "caminho absoluto do produto") {
+			t.Fatalf("human error = %q", got)
+		}
+		typed, ok := errors.AsType[*appCommandError](err)
+		if !ok || typed.code != invalidTargetPathCode ||
+			typed.Error() != "the app target must be an absolute product path" {
+			t.Fatalf("target error = %v", err)
+		}
+	})
+}
+
 func TestAppStatusReportsCanonicalState(t *testing.T) {
 	t.Parallel()
 
@@ -365,6 +399,48 @@ func TestAppStatusReportsCanonicalState(t *testing.T) {
 			err,
 			appStateSchemaUnknownCode,
 		)
+	})
+}
+
+func TestAppDiagnoseLanguage(t *testing.T) {
+	t.Run("Should translate known desktop messages without changing saved diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		report := appDiagnosticReport{
+			BootID:       "error",
+			BootPhase:    "bootstrap",
+			AppVersion:   "0.3.0",
+			RuntimeOwned: new(true),
+			CurrentError: &appDiagnosticError{
+				Code:        "runtime_start_failed",
+				SafeMessage: "The runtime is not responding.",
+			},
+		}
+		bundle := appDiagnosticReportOutput(report)
+		const expectedDetail = "O runtime não está respondendo." //nolint:misspell // pt-BR catalog text
+		human, err := bundle.human()
+		if err != nil || !strings.Contains(human, "inicialização") ||
+			!strings.Contains(human, "runtime_start_failed") ||
+			!strings.Contains(human, expectedDetail) {
+			t.Fatalf("human report = %q, %v", human, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "bootstrap") ||
+			report.CurrentError.SafeMessage != "The runtime is not responding." {
+			t.Fatalf("diagnostics = %q, %v, %#v", toon, err, report.CurrentError)
+		}
+		report.CurrentError.SafeMessage = "active"
+		got, renderErr := appDiagnosticReportOutput(report).human()
+		if renderErr != nil || !strings.Contains(got, "active") {
+			t.Fatalf("unknown detail = %q, %v", got, renderErr)
+		}
+	})
+	t.Run("Should explain bundle consent without creating a file", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "app", "diagnose", "--bundle")
+		assertErrorContains(t, err, "diagnostic bundle creation requires --yes")
+		if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, "informe --yes") {
+			t.Fatalf("consent error = %q", got)
+		}
 	})
 }
 

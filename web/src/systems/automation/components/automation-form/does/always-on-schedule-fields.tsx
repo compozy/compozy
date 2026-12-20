@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, Trash2 } from "@compozy/ui/icons";
 
 import {
@@ -30,9 +33,17 @@ import type { CreateAutomationJobRequest } from "../../../types";
 
 type RequiredReadItem = NonNullable<CreateAutomationJobRequest["required_reads"]>[number];
 
-const DELIVERY_OPTIONS = [
-  { value: "check", label: "Quiet check", testId: "automation-delivery-check" },
-  { value: "report_always", label: "Always brief", testId: "automation-delivery-report-always" },
+const deliveryOptionsForLocale = (locale = getLocale()) => [
+  {
+    value: "check",
+    label: m.automation_quiet_check({}, { locale }),
+    testId: "automation-delivery-check",
+  },
+  {
+    value: "report_always",
+    label: m.automation_always_brief({}, { locale }),
+    testId: "automation-delivery-report-always",
+  },
 ];
 
 function parseDateValue(raw: string | null | undefined): Date | null {
@@ -64,11 +75,15 @@ function AlwaysOnExpectedArgsEditor({
   read: RequiredReadItem;
   onReplaceRead: (next: RequiredReadItem) => void;
 }) {
+  const locale = useLocale();
+
   const argRows = stableExpectedArgRows(read);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-eyebrow text-subtle">Expected arguments</span>
+        <span className="text-eyebrow text-subtle">
+          {m.automation_expected_arguments({}, { locale })}
+        </span>
         <Button
           data-testid={`automation-required-read-arg-add-${index}`}
           onClick={() => onReplaceRead(appendExpectedArgRow(read))}
@@ -77,7 +92,7 @@ function AlwaysOnExpectedArgsEditor({
           variant="quiet"
         >
           <Plus aria-hidden="true" className="size-3" />
-          Add argument
+          {m.automation_add_argument({}, { locale })}
         </Button>
       </div>
       {argRows.map((row, argIndex) => (
@@ -88,7 +103,7 @@ function AlwaysOnExpectedArgsEditor({
         >
           <Field>
             <FieldLabel htmlFor={`automation-read-arg-key-${index}-${argIndex}`}>
-              Argument name
+              {m.automation_argument_name({}, { locale })}
             </FieldLabel>
             <Input
               data-testid={`automation-required-read-arg-key-${index}-${argIndex}`}
@@ -102,7 +117,7 @@ function AlwaysOnExpectedArgsEditor({
           </Field>
           <Field>
             <FieldLabel htmlFor={`automation-read-arg-val-${index}-${argIndex}`}>
-              Expected value
+              {m.automation_expected_value({}, { locale })}
             </FieldLabel>
             <Input
               data-testid={`automation-required-read-arg-val-${index}-${argIndex}`}
@@ -116,7 +131,10 @@ function AlwaysOnExpectedArgsEditor({
           </Field>
           <div className="flex items-end">
             <Button
-              aria-label={`Remove argument ${row.key || argIndex + 1}`}
+              aria-label={m.automation_remove_argument_value(
+                { value: row.key || argIndex + 1 },
+                { locale }
+              )}
               data-testid={`automation-required-read-arg-remove-${index}-${argIndex}`}
               onClick={() => onReplaceRead(removeExpectedArgRow(read, row.uid))}
               size="icon-sm"
@@ -143,6 +161,8 @@ function AlwaysOnRequiredReadRow({
   onReplace: (next: RequiredReadItem) => void;
   onRemove: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-col gap-2.5 rounded-md border border-line-soft bg-canvas p-3"
@@ -150,7 +170,9 @@ function AlwaysOnRequiredReadRow({
     >
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
         <Field>
-          <FieldLabel htmlFor={`automation-read-id-${index}`}>Read ID</FieldLabel>
+          <FieldLabel htmlFor={`automation-read-id-${index}`}>
+            {m.automation_read_id({}, { locale })}
+          </FieldLabel>
           <Input
             data-testid={`automation-required-read-id-${index}`}
             id={`automation-read-id-${index}`}
@@ -160,7 +182,9 @@ function AlwaysOnRequiredReadRow({
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor={`automation-read-tool-${index}`}>Read tool</FieldLabel>
+          <FieldLabel htmlFor={`automation-read-tool-${index}`}>
+            {m.automation_read_tool({}, { locale })}
+          </FieldLabel>
           <Input
             className="font-mono text-small-body"
             data-testid={`automation-required-read-tool-${index}`}
@@ -172,7 +196,10 @@ function AlwaysOnRequiredReadRow({
         </Field>
         <div className="flex items-end">
           <Button
-            aria-label={`Remove required read ${read.id || index + 1}`}
+            aria-label={m.automation_remove_required_read_value(
+              { value: read.id || index + 1 },
+              { locale }
+            )}
             data-testid={`automation-required-read-remove-${index}`}
             onClick={onRemove}
             size="icon-sm"
@@ -184,13 +211,18 @@ function AlwaysOnRequiredReadRow({
         </div>
       </div>
 
-      <Disclosure label="Match rules (optional)">
+      <Disclosure label={m.automation_match_rules_optional({}, { locale })}>
         <div className="flex flex-col gap-3 pt-2">
           <AlwaysOnExpectedArgsEditor index={index} onReplaceRead={onReplace} read={read} />
           <div className="flex items-center justify-between gap-2 text-eyebrow text-fg">
-            <span className="text-subtle">Require complete coverage</span>
+            <span className="text-subtle">
+              {m.automation_require_complete_coverage({}, { locale })}
+            </span>
             <Switch
-              aria-label={`Reject partial pages for ${read.id || index + 1}`}
+              aria-label={m.automation_reject_partial_pages_for_value(
+                { value: read.id || index + 1 },
+                { locale }
+              )}
               checked={read.require_complete ?? true}
               onCheckedChange={checked =>
                 onReplace(patchRequiredRead(read, { require_complete: checked }))
@@ -211,6 +243,8 @@ function AlwaysOnRequiredReadsEditor({
   reads: readonly RequiredReadItem[];
   onChange: (next: RequiredReadItem[]) => void;
 }) {
+  const locale = useLocale();
+
   const replaceRead = (index: number, next: RequiredReadItem) => {
     onChange(reads.map((item, at) => (at === index ? next : item)));
   };
@@ -227,10 +261,9 @@ function AlwaysOnRequiredReadsEditor({
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
         <FieldHeader>
-          <FieldLabel>Required reads</FieldLabel>
-          <HelpTip label="About required reads">
-            Every listed read-only tool call must succeed with complete coverage before reporting
-            nothing new or proposing a follow-up.
+          <FieldLabel>{m.automation_required_reads({}, { locale })}</FieldLabel>
+          <HelpTip label={m.automation_about_required_reads({}, { locale })}>
+            {m.automation_every_listed_read_only_tool_call_must_succeed({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <Button
@@ -241,7 +274,7 @@ function AlwaysOnRequiredReadsEditor({
           variant="secondary"
         >
           <Plus aria-hidden="true" className="size-3" />
-          Add read
+          {m.automation_add_read({}, { locale })}
         </Button>
       </div>
 
@@ -260,6 +293,8 @@ function AlwaysOnRequiredReadsEditor({
 
 /** Schedule-only responsibility controls for `target_kind: "agent_instance"`. */
 export function AlwaysOnScheduleFields({ draft, form }: AlwaysOnScheduleFieldsProps) {
+  const locale = useLocale();
+
   const deliveryMode = draft.delivery_mode === "report_always" ? "report_always" : "check";
   const respectQuiet = draft.respect_quiet_window ?? true;
   const expiresAt = parseDateValue(draft.expires_at);
@@ -273,15 +308,14 @@ export function AlwaysOnScheduleFields({ draft, form }: AlwaysOnScheduleFieldsPr
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <FieldHeader>
-            <FieldLabel>Delivery</FieldLabel>
-            <HelpTip label="About delivery modes">
-              Quiet check speaks only when something needs you. Always brief posts a summary on
-              every run.
+            <FieldLabel>{m.automation_delivery({}, { locale })}</FieldLabel>
+            <HelpTip label={m.automation_about_delivery_modes({}, { locale })}>
+              {m.automation_quiet_check_speaks_only_when_something_needs_you({}, { locale })}
             </HelpTip>
           </FieldHeader>
           <PillGroup
-            aria-label="Delivery mode"
-            items={DELIVERY_OPTIONS}
+            aria-label={m.automation_delivery_mode({}, { locale })}
+            items={deliveryOptionsForLocale(locale)}
             onChange={value => form.onDeliveryMode(value as "check" | "report_always")}
             size="sm"
             value={deliveryMode}
@@ -290,9 +324,11 @@ export function AlwaysOnScheduleFields({ draft, form }: AlwaysOnScheduleFieldsPr
 
         <div className="flex items-center gap-2.5 rounded-md bg-canvas px-3 py-2 text-small-body text-fg">
           <FieldHeader>
-            <FieldLabel htmlFor="automation-respect-quiet">Respect quiet hours</FieldLabel>
-            <HelpTip label="About quiet hours">
-              Leave off for hard deadlines that must run even outside active hours or days.
+            <FieldLabel htmlFor="automation-respect-quiet">
+              {m.automation_respect_quiet_hours({}, { locale })}
+            </FieldLabel>
+            <HelpTip label={m.automation_about_quiet_hours({}, { locale })}>
+              {m.automation_leave_off_for_hard_deadlines_that_must_run({}, { locale })}
             </HelpTip>
           </FieldHeader>
           <Switch
@@ -307,19 +343,21 @@ export function AlwaysOnScheduleFields({ draft, form }: AlwaysOnScheduleFieldsPr
 
       <Field>
         <FieldHeader>
-          <FieldLabel id="automation-expires-at-label">Expires at (optional)</FieldLabel>
-          <HelpTip label="About schedule expiration">
-            Stops firing automatically after this time and never runs late.
+          <FieldLabel id="automation-expires-at-label">
+            {m.automation_expires_at_optional({}, { locale })}
+          </FieldLabel>
+          <HelpTip label={m.automation_about_schedule_expiration({}, { locale })}>
+            {m.automation_stops_firing_automatically_after_this_time_and_never({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <DateTimePicker
           aria-labelledby="automation-expires-at-label"
-          clearLabel="Clear expiration"
+          clearLabel={m.automation_clear_expiration({}, { locale })}
           data-testid="automation-expires-at-picker"
           id="automation-expires-at"
           onValueChange={date => form.onExpiresAt(date ? toRfc3339(date) : null)}
-          placeholder="Never expires"
-          presets={createDefaultExpiresPresets(() => new Date(form.now))}
+          placeholder={m.automation_never_expires({}, { locale })}
+          presets={createDefaultExpiresPresets(() => new Date(form.now), locale)}
           value={expiresAt}
         />
       </Field>

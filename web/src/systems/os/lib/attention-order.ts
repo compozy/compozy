@@ -7,6 +7,7 @@
  * restart-stable ordering key. Ties break by session id, which keeps the order
  * total and stable across recomputes — a row never jitters between refreshes.
  */
+import { type Locale, getLocale } from "@compozy/i18n";
 import { sessionAttentionClass, toSessionBadge, type SessionPayload } from "@/systems/session";
 
 /** Band order for the attention-first sort: needs-you, finished, working, rest. */
@@ -14,15 +15,18 @@ export const ATTENTION_BANDS = ["needs-you", "finished", "working", "rest"] as c
 
 export type AttentionBand = (typeof ATTENTION_BANDS)[number];
 
-export function attentionBand(badge: string | null | undefined): AttentionBand {
-  const attention = sessionAttentionClass(badge);
+export function attentionBand(
+  badge: string | null | undefined,
+  locale: Locale = getLocale()
+): AttentionBand {
+  const attention = sessionAttentionClass(badge, locale);
   if (attention === "needs-you") return "needs-you";
   if (attention === "finished") return "finished";
   return toSessionBadge(badge) === "running" ? "working" : "rest";
 }
 
-function bandRank(badge: string | null | undefined): number {
-  return ATTENTION_BANDS.indexOf(attentionBand(badge));
+function bandRank(badge: string | null | undefined, locale: Locale): number {
+  return ATTENTION_BANDS.indexOf(attentionBand(badge, locale));
 }
 
 /**
@@ -43,12 +47,19 @@ export function compareAttentionRecency(a: SessionPayload, b: SessionPayload): n
 }
 
 /** Attention-first: band, then newest transition, then session id. */
-export function compareAttentionFirst(a: SessionPayload, b: SessionPayload): number {
-  const bands = bandRank(a.badge) - bandRank(b.badge);
+export function compareAttentionFirst(
+  a: SessionPayload,
+  b: SessionPayload,
+  locale: Locale = getLocale()
+): number {
+  const bands = bandRank(a.badge, locale) - bandRank(b.badge, locale);
   if (bands !== 0) return bands;
   return compareAttentionRecency(a, b);
 }
 
-export function sortAttentionFirst(sessions: readonly SessionPayload[]): SessionPayload[] {
-  return [...sessions].sort(compareAttentionFirst);
+export function sortAttentionFirst(
+  sessions: readonly SessionPayload[],
+  locale: Locale = getLocale()
+): SessionPayload[] {
+  return [...sessions].sort((a, b) => compareAttentionFirst(a, b, locale));
 }

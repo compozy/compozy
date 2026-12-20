@@ -1,0 +1,54 @@
+---
+title: "compozy loop node"
+description: "Gerenciar um nó definido no Loop ou vários nós em quarentena"
+---
+
+## compozy loop node
+
+Gerenciar um nó definido no Loop ou vários nós em quarentena
+
+```
+compozy loop node [flags]
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para node
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop node -o json
+```
+
+## Subcomandos
+
+| Comando                                                  | Descrição                                                                         |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [compozy loop node amend](/docs/cli/loop/node/amend)     | Alterar a saída de um nó do Loop ou uma assinatura de monitoramento em quarentena |
+| [compozy loop node cancel](/docs/cli/loop/node/cancel)   | Cancelar um nó do Loop ou vários nós pelo motivo da quarentena                    |
+| [compozy loop node pause](/docs/cli/loop/node/pause)     | Pausar um nó do Loop                                                              |
+| [compozy loop node requeue](/docs/cli/loop/node/requeue) | Recolocar nós do Loop em quarentena na fila                                       |
+| [compozy loop node resume](/docs/cli/loop/node/resume)   | Retomar um nó do Loop ou uma espera manual                                        |

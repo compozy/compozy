@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   swarmAndOperatorTranscript,
   interleavedExchangesTranscript,
@@ -9459,6 +9460,21 @@ describe("SessionThread composer attachments", () => {
     const send = screen.getByTestId("composer-send-button");
     expect(send).toBeDisabled();
     expect(send).toHaveAttribute("title", "Remove files that are not supported");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(tile).toHaveAttribute("data-state", "rejected");
+      expect(tile).toHaveTextContent("PNG, JPEG, WebP, PDF, Markdown ou texto");
+      expect(send).toBeDisabled();
+      expect(send).toHaveAttribute("title", "Remova os arquivos incompatíveis");
+      expect(send).toHaveAccessibleName("Enviar mensagem");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should show the capability gate for images when the targeted agent cannot accept them", async () => {

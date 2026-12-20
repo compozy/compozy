@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -45,7 +44,7 @@ func newMCPCheckCommand(deps commandDeps) *cobra.Command {
 				CheckSettingsMCPServer(context.Context, SettingsMCPAuthTarget) (contract.SettingsMCPServerItemPayload, error)
 			})
 			if !ok {
-				return errors.New("settings MCP check client unavailable")
+				return cliErrorf("settings MCP check client unavailable")
 			}
 			result, err := checker.CheckSettingsMCPServer(cmd.Context(), target)
 			if err != nil {
@@ -57,7 +56,9 @@ func newMCPCheckCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: result,
-				human:     func() (string, error) { return fmt.Sprintf("%s: %s\n", result.Name, state), nil },
+				human: func() (string, error) {
+					return fmt.Sprintf("%s: %s\n", result.Name, humanState("mcp_runtime.", state)), nil
+				},
 			})
 		},
 	}

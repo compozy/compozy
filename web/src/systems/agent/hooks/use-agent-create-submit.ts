@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { PROFILE_IDENTITY_SWATCHES, useProfileReadScope } from "@/systems/profiles";
 import type { RuntimeProviderOption } from "@/systems/runtime";
 
@@ -41,6 +43,8 @@ export function useAgentCreateSubmit({
   providersError,
   providersLoading,
 }: AgentCreateSubmitArgs) {
+  const locale = useLocale();
+
   const { destination } = useProfileReadScope();
   const { mutateAsync: createAgent } = useCreateAgent();
   const { mutateAsync: duplicateAgent } = useDuplicateAgent();
@@ -74,13 +78,13 @@ export function useAgentCreateSubmit({
         agent,
         landing: "agent",
         workspace: definitionWorkspace || "@user",
-        startError: errorMessage(cause, "This agent couldn't start."),
+        startError: errorMessage(cause, m.agent_this_agent_couldnt_start({}, { locale })),
       };
     }
   };
 
   const reject = (fallback: string) => {
-    const { fields } = validateAgentCreateDraft(draft, validationContext);
+    const { fields } = validateAgentCreateDraft(draft, validationContext, locale);
     dialogStore.trigger.submissionRejected({
       error: Object.values(fields).find(field => field && field.length > 0) ?? fallback,
     });
@@ -88,8 +92,15 @@ export function useAgentCreateSubmit({
 
   const submitDuplicate = (source: AgentPayload, sourceProfile?: string) => {
     const profile = sourceProfile ?? destination;
-    const params = buildDuplicateAgentParams(source, draft, activeWorkspaceId, validationContext);
-    if (!params) return reject("Fix the highlighted fields before duplicating an agent.");
+    const params = buildDuplicateAgentParams(
+      source,
+      draft,
+      activeWorkspaceId,
+      validationContext,
+      locale
+    );
+    if (!params)
+      return reject(m.agent_fix_the_highlighted_fields_before_duplicating_an_agent({}, { locale }));
     dialogStore.trigger.submissionRequested({
       execute: async () =>
         startFirstInstance(
@@ -97,7 +108,7 @@ export function useAgentCreateSubmit({
           params.workspace,
           profile
         ),
-      failureMessage: "Failed to duplicate agent.",
+      failureMessage: m.agent_failed_to_duplicate_agent({}, { locale }),
     });
   };
 
@@ -106,13 +117,15 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value)
+      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value),
+      locale
     );
-    if (!params) return reject("Fix the highlighted fields before creating an agent.");
+    if (!params)
+      return reject(m.agent_fix_the_highlighted_fields_before_creating_an_agent({}, { locale }));
     dialogStore.trigger.submissionRequested({
       execute: async () =>
         startFirstInstance(await createAgent({ params, profile: destination }), params.workspace),
-      failureMessage: "Failed to create agent.",
+      failureMessage: m.agent_failed_to_create_agent_9({}, { locale }),
     });
   };
 

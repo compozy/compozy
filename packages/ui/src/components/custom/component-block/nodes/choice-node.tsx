@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `choice` node (AffectUI `decision-card-clean.tsx`): a question with 2–5 numbered options and an
  * optional "Recommended" chip. When the host takes choices (`onChoose`), an option press (or keys
@@ -17,6 +19,7 @@ const LIST_CLASS =
   "m-0 flex list-none flex-col divide-y divide-line-soft overflow-hidden rounded-md border border-line-soft p-0";
 
 function OptionBody({ option, index }: { option: ChoiceOption; index: number }) {
+  const locale = useLocale();
   return (
     <>
       <span
@@ -32,7 +35,7 @@ function OptionBody({ option, index }: { option: ChoiceOption; index: number }) 
           </span>
           {option.recommended ? (
             <Pill className="rounded-xxs px-1.5 font-medium" form="tint" size="xs" tone="info">
-              Recommended
+              {m.ui_content_recommended({}, { locale })}
             </Pill>
           ) : null}
         </span>

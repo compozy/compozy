@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffectEvent, useLayoutEffect } from "react";
 import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
 
@@ -94,15 +97,21 @@ function boardLabelColumnFrameClassName(collapsed: boolean, hoverPlan: BoardLabe
 
 function formatPartialLoadMessage(
   failedFirstSources: readonly { name: string }[],
-  failedMoreSources: readonly { name: string }[]
+  failedMoreSources: readonly { name: string }[],
+  locale: Locale
 ) {
   if (failedMoreSources.length > 0 && failedFirstSources.length === 0) {
-    return `Couldn’t load more from ${[...new Set(failedMoreSources.map(s => s.name))].join(", ")}.`;
+    return m.session_board_couldnt_load_more_from_value(
+      {
+        value: [...new Set(failedMoreSources.map(s => s.name))].join(", "),
+      },
+      { locale }
+    );
   }
   const names = [
     ...new Set([...failedFirstSources.map(s => s.name), ...failedMoreSources.map(s => s.name)]),
   ];
-  return `Couldn’t load ${names.join(", ")}.`;
+  return m.session_board_couldnt_load_value({ value: names.join(", ") }, { locale });
 }
 
 function BoardLabelColumnHeader({
@@ -116,6 +125,8 @@ function BoardLabelColumnHeader({
   totalCount: number | undefined;
   onToggleFold: () => void;
 }) {
+  const locale = useLocale();
+
   const bucketSuffix = column.bucketId ?? "none";
   return (
     <header className={cn(SESSIONS_BOARD_COLUMN_HEADER, collapsed && "flex-col px-1")}>
@@ -124,7 +135,11 @@ function BoardLabelColumnHeader({
         size="icon-xs"
         variant="quiet"
         aria-expanded={!collapsed}
-        aria-label={collapsed ? `Expand ${column.label}` : `Collapse ${column.label}`}
+        aria-label={
+          collapsed
+            ? m.session_board_expand_label({ label: column.label }, { locale })
+            : m.session_board_collapse_label({ label: column.label }, { locale })
+        }
         onClick={onToggleFold}
       >
         {collapsed ? (
@@ -146,7 +161,11 @@ function BoardLabelColumnHeader({
           >
             {column.label}
           </h3>
-          {column.archived ? <span className="text-micro text-subtle">Archived</span> : null}
+          {column.archived ? (
+            <span className="text-micro text-subtle">
+              {m.session_board_archived({}, { locale })}
+            </span>
+          ) : null}
           {totalCount !== undefined ? (
             <span
               className={cn(SESSIONS_BOARD_COLUMN_COUNT, "ml-auto shrink-0")}
@@ -213,12 +232,14 @@ function EmptyLabelColumn({
   column: SessionBoardLabelColumnIdentity;
   pane: BoardLabelPaneData;
 }) {
+  const locale = useLocale();
+
   const bucketSuffix = column.bucketId ?? "none";
   if (pane.isLoading) {
     return (
       <div className="flex items-center gap-2 px-2 py-4 text-eyebrow text-subtle">
         <Spinner className="size-3.5" />
-        Loading…
+        {m.session_board_loading({}, { locale })}
       </div>
     );
   }
@@ -231,15 +252,18 @@ function EmptyLabelColumn({
       >
         {pane.deniedSources.length > 0 ? (
           <span data-testid={`board-label-column-denied-${bucketSuffix}`}>
-            Access denied for {[...new Set(pane.deniedSources.map(s => s.name))].join(", ")}.
+            {m.session_board_access_denied_for({}, { locale })}{" "}
+            {[...new Set(pane.deniedSources.map(s => s.name))].join(", ")}.
           </span>
         ) : null}
         {pane.failedFirstSources.length > 0 || pane.failedMoreSources.length > 0 ? (
-          <span>Couldn’t load {column.label}.</span>
+          <span>
+            {m.session_board_couldnt_load_2({}, { locale })} {column.label}.
+          </span>
         ) : null}
         {pane.canRetry ? (
           <Button size="xs" variant="secondary" onClick={pane.retryFailed}>
-            Retry
+            {m.session_board_retry({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -247,7 +271,9 @@ function EmptyLabelColumn({
   }
   return (
     <p className="px-2 py-6 text-center text-eyebrow text-subtle">
-      {column.archived ? "No sessions." : `Drop a session here for ${column.label}.`}
+      {column.archived
+        ? m.session_board_no_sessions({}, { locale })
+        : m.session_board_drop_a_session_here_for_label({ label: column.label }, { locale })}
     </p>
   );
 }
@@ -306,6 +332,8 @@ function BoardLabelColumnFooterNotices({
   bucketSuffix: string;
   pane: BoardLabelPaneData;
 }) {
+  const locale = useLocale();
+
   const hasRoots = pane.roots.length > 0;
   const hasPartialFailure = pane.failedFirstSources.length > 0 || pane.failedMoreSources.length > 0;
   return (
@@ -316,7 +344,8 @@ function BoardLabelColumnFooterNotices({
           data-testid={`board-label-column-denied-${bucketSuffix}`}
           className="rounded-md border border-line bg-canvas px-2.5 py-2 text-eyebrow text-subtle"
         >
-          Access denied for {[...new Set(pane.deniedSources.map(s => s.name))].join(", ")}.
+          {m.session_board_access_denied_for({}, { locale })}{" "}
+          {[...new Set(pane.deniedSources.map(s => s.name))].join(", ")}.
         </div>
       ) : null}
 
@@ -326,10 +355,12 @@ function BoardLabelColumnFooterNotices({
           data-testid={`board-label-column-partial-error-${bucketSuffix}`}
           className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
         >
-          <span>{formatPartialLoadMessage(pane.failedFirstSources, pane.failedMoreSources)}</span>
+          <span>
+            {formatPartialLoadMessage(pane.failedFirstSources, pane.failedMoreSources, locale)}
+          </span>
           {pane.canRetry ? (
             <Button size="xs" variant="secondary" onClick={pane.retryFailed}>
-              Retry
+              {m.session_board_retry({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -343,7 +374,9 @@ function BoardLabelColumnFooterNotices({
           disabled={pane.isFetchingNextPage}
           onClick={pane.fetchNextPage}
         >
-          {pane.isFetchingNextPage ? "Loading…" : "Load more"}
+          {pane.isFetchingNextPage
+            ? m.session_board_loading({}, { locale })
+            : m.session_board_load_more({}, { locale })}
         </Button>
       ) : null}
     </>

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ComponentProps } from "react";
 import { Workflow } from "@compozy/ui/icons";
 
@@ -121,9 +124,11 @@ function AutomationDetailLoadingChrome({
   entityId?: string;
   onBack: () => void;
 }) {
+  const locale = useLocale();
+
   useTopbarSlot({
     onBack,
-    crumbs: [{ id: "catalog", label: "Automations", onSelect: onBack }],
+    crumbs: [{ id: "catalog", label: m.automation_automations({}, { locale }), onSelect: onBack }],
     crumb: entityId,
   });
   return null;
@@ -143,13 +148,13 @@ type LoadedProps = Omit<
   };
 
 /** `Weekdays 09:00 → summarizer` / `Session stopped → software-delivery`. */
-function ruleGist(entity: AutomationEntity, ctx: SentenceContext): string {
+function ruleGist(entity: AutomationEntity, ctx: SentenceContext, locale = getLocale()): string {
   const starts = isAutomationTrigger(entity)
-    ? triggerEventLabel(entity)
-    : describeScheduleStarts(entity, ctx).headline;
+    ? triggerEventLabel(entity, locale)
+    : describeScheduleStarts(entity, ctx, undefined, locale).headline;
   const target = projectAutomationTarget(entity);
   const does = isRetiredAutomationTarget(entity)
-    ? "retired task target"
+    ? m.automation_retired_task_target_2({}, { locale })
     : target.kind === "loop"
       ? target.loopName
       : (ctx.agentLabel?.(target.agentName) ?? target.agentName);
@@ -182,9 +187,11 @@ function AutomationDetailLoaded({
   className,
   ...props
 }: LoadedProps) {
+  const locale = useLocale();
+
   useTopbarSlot({
     onBack,
-    crumbs: [{ id: "catalog", label: "Automations", onSelect: onBack }],
+    crumbs: [{ id: "catalog", label: m.automation_automations({}, { locale }), onSelect: onBack }],
     crumb: view.name,
     actions: (
       <AutomationDetailActions
@@ -214,7 +221,7 @@ function AutomationDetailLoaded({
     >
       {view.source === "dynamic" ? (
         <AutomationDeleteAction
-          consequence={automationDeleteConsequence(entity, sentenceContext.agentLabel)}
+          consequence={automationDeleteConsequence(entity, sentenceContext.agentLabel, locale)}
           hideTrigger
           isPending={state.isDeleting}
           key={`delete:${entity.id}`}
@@ -238,9 +245,9 @@ function AutomationDetailLoaded({
           <main className="flex min-w-0 flex-col gap-6">
             <AutomationDetailSection
               data-testid="automation-rule-section"
-              gist={ruleGist(entity, sentenceContext)}
+              gist={ruleGist(entity, sentenceContext, locale)}
               icon={Workflow}
-              label="How it works"
+              label={m.automation_how_it_works({}, { locale })}
             >
               <AutomationRuleCard
                 entity={entity}

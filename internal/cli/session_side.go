@@ -46,7 +46,7 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			}
 			sideClient, ok := client.(SessionSideClient)
 			if !ok {
-				return errors.New("cli: side chats are unavailable")
+				return errors.New(commandLabel(cmd, "cli: side chats are unavailable"))
 			}
 			identity, err := deriveIdempotencyKey(key)
 			if err != nil {
@@ -69,7 +69,7 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 				if !cmd.Flags().Changed(flag) {
 					continue
 				}
-				runtime, err := sessionContinueRuntime(&flags)
+				runtime, err := sessionContinueRuntime(cmd, &flags)
 				if err != nil {
 					return err
 				}
@@ -91,7 +91,7 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			}
 			response, err := sideClient.OpenSessionSide(cmd.Context(), target, request)
 			if err != nil {
-				return sessionSideFailure(err, identity, strings.TrimSpace(key) == "")
+				return sessionSideFailure(cmd, err, identity, strings.TrimSpace(key) == "")
 			}
 			bundle := sessionDeriveBundle(&response)
 			bundle.human = func() (string, error) {
@@ -161,18 +161,18 @@ func sideSourceReplaced(err error) bool {
 // Reconstruct the same request without mutating the replaced source.
 func sideReplayAttachmentID(ctx context.Context, path string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("cli: replay side attachment: %w", err)
+		return "", wrapCLIError("cli: replay side attachment", err)
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve side attachment: %w", err)
+		return "", wrapCLIError("cli: resolve side attachment", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("cli: replay side attachment: %w", err)
+		return "", wrapCLIError("cli: replay side attachment", err)
 	}
 	file, err := fileutil.OpenRegularFile(resolved)
 	if err != nil {
-		return "", fmt.Errorf("cli: open side attachment: %w", err)
+		return "", wrapCLIError("cli: open side attachment", err)
 	}
 	info, err := file.Stat()
 	if err != nil {
@@ -181,7 +181,7 @@ func sideReplayAttachmentID(ctx context.Context, path string) (string, error) {
 	hash := sha256.New()
 	_, err = io.CopyN(hash, sideReplayReader{ctx: ctx, file: file}, info.Size())
 	if err := errors.Join(err, file.Close()); err != nil {
-		return "", fmt.Errorf("cli: read side attachment: %w", err)
+		return "", wrapCLIError("cli: read side attachment", err)
 	}
 	return fmt.Sprintf("att_%x", hash.Sum(nil)), nil
 }
@@ -217,11 +217,11 @@ func newSessionSideListCommand(deps commandDeps) *cobra.Command {
 			}
 			sideClient, ok := client.(SessionSideClient)
 			if !ok {
-				return errors.New("cli: side chats are unavailable")
+				return errors.New(commandLabel(cmd, "cli: side chats are unavailable"))
 			}
 			response, err := sideClient.ListSessionSides(cmd.Context(), args[0], archived)
 			if err != nil {
-				return sessionSideFailure(err, "", false)
+				return sessionSideFailure(cmd, err, "", false)
 			}
 			return writeCommandOutput(cmd, sessionSidesBundle(args[0], response, deps.now))
 		},
@@ -233,13 +233,13 @@ func newSessionSideListCommand(deps commandDeps) *cobra.Command {
 func sideOpenedText(id, source, seed string, inProgress bool) string {
 	location := ""
 	if source != "" {
-		location = " on " + source
+		location = fmt.Sprintf(humanLabel(" on %s"), source)
 	}
 	progress := ""
 	if inProgress {
-		progress = ", main turn in progress"
+		progress = humanLabel(", main turn in progress")
 	}
-	return fmt.Sprintf("Opened side chat %s%s (seed: %s%s).", id, location, seed, progress)
+	return fmt.Sprintf(humanLabel("Opened side chat %s%s (seed: %s%s)."), id, location, humanLabel(seed), progress)
 }
 
 func sessionSidesBundle(source string, response contract.SessionSidesResponse, now func() time.Time) outputBundle {
@@ -249,7 +249,7 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 	return outputBundle{jsonValue: response,
 		human: func() (string, error) {
 			if len(response.Sides) == 0 {
-				return "No side chats on " + source + ".", nil
+				return fmt.Sprintf(humanLabel("No side chats on %s."), source), nil
 			}
 			rows := make([][]string, 0, len(response.Sides))
 			for _, side := range response.Sides {
@@ -259,8 +259,8 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 						side.ID,
 						side.Name,
 						side.AgentName,
-						side.State,
-						side.Badge,
+						humanSessionState(side.State),
+						humanSessionState(side.Badge),
 						formatAge(now, side.UpdatedAt),
 					},
 				)
@@ -281,19 +281,22 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 	}
 }
 
-func sessionSideFailure(err error, key string, generated bool) error {
+func sessionSideFailure(cmd *cobra.Command, err error, key string, generated bool) error {
 	failure := err
 	childID := ""
 	if derived, ok := errors.AsType[*sessionDeriveAPIError](err); ok {
 		childID = derived.payload.ChildSessionID
-		failure = sessionDeriveCommandFailure(err, key)
+		failure = sessionDeriveCommandFailure(cmd, err, key)
 	} else if api, ok := errors.AsType[*daemonAPIError](err); ok && api.payload.Code != "" {
 		failure = &sessionDeriveCommandError{message: api.payload.Error + " (" + api.payload.Code + ")", err: err}
 	}
 	if generated && childID == "" {
 		return &sessionDeriveCommandError{
-			message: failure.Error() + "\nretry with --idempotency-key " + key + " to reuse the same side chat request",
-			err:     failure,
+			message: failure.Error() + fmt.Sprintf(
+				commandLabel(cmd, "\nretry with --idempotency-key %s to reuse the same side chat request"),
+				key,
+			),
+			err: failure,
 		}
 	}
 	return failure
@@ -312,7 +315,7 @@ func (c *daemonClient) ListSessionSides(
 ) (contract.SessionSidesResponse, error) {
 	path, err := c.sessionScopedPath(ctx, id, "/sides")
 	if err != nil {
-		return contract.SessionSidesResponse{}, fmt.Errorf("cli: resolve side list scope: %w", err)
+		return contract.SessionSidesResponse{}, wrapCLIError("cli: resolve side list scope", err)
 	}
 	return c.listSessionSidesAt(ctx, path, archived)
 }
@@ -327,7 +330,7 @@ func (c *daemonClient) listSessionSidesAt(
 	}
 	err := c.doJSON(ctx, http.MethodGet, path, query, nil, &response)
 	if err != nil {
-		return contract.SessionSidesResponse{}, fmt.Errorf("cli: list side chats: %w", err)
+		return contract.SessionSidesResponse{}, wrapCLIError("cli: list side chats", err)
 	}
 	return response, nil
 }

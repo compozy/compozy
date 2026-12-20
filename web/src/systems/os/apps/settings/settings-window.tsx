@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Suspense,
   ViewTransition,
@@ -199,6 +201,7 @@ function SettingsSectionOutlet({
   activeSlug: MappedSectionSlug;
   search: Record<string, unknown>;
 }) {
+  const locale = useLocale();
   const shownSlug = useDeferredValue(activeSlug);
   const SectionPage = SECTION_PAGES[shownSlug];
   const { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation } =
@@ -217,7 +220,11 @@ function SettingsSectionOutlet({
           enter={VIEW_TRANSITION_CLASS.fade}
           exit={VIEW_TRANSITION_CLASS.fade}
         >
-          <OsWindowErrorBoundary title={findSettingsSection(shownSlug)?.label ?? "Settings"}>
+          <OsWindowErrorBoundary
+            title={
+              findSettingsSection(shownSlug, locale)?.label ?? m.shell_apps_settings({}, { locale })
+            }
+          >
             <SectionPage
               // Another notice remounts the page, which seeds its lane and selection.
               key={mcpAuthActivation}

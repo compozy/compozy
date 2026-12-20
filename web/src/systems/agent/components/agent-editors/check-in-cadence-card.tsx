@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { Coffee } from "@compozy/ui/icons";
 
 import {
@@ -38,6 +40,8 @@ export interface CheckInCadenceCardProps {
 
 /** Ambient heartbeat cadence, active weekdays, and quiet/active hours using @compozy/ui pickers. */
 export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps) {
+  const locale = useLocale();
+
   const { settings, limit, floor, document, nowHour } = model;
   const patch = (next: Partial<CheckInSettings>) => document.setForm({ ...document.form, ...next });
   const activeDays = [...(settings.activeDays ?? CHECK_IN_WEEKDAYS)] as Weekday[];
@@ -59,28 +63,31 @@ export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps)
   return (
     <EditorCard className="gap-7">
       <SettingRow
-        help="How frequently ambient check-ins look for changes during active days and hours."
-        helpLabel="About how often check-ins run"
-        title="How often"
-        value={everyLabel(settings.stop)}
+        help={m.agent_editors_how_frequently_ambient_check_ins_look_for_changes({}, { locale })}
+        helpLabel={m.agent_editors_about_how_often_check_ins_run({}, { locale })}
+        title={m.agent_editors_how_often({}, { locale })}
+        value={everyLabel(settings.stop, locale)}
       >
         <StopSlider
           atLimit={limit}
           disabled={disabled}
           floor={floor}
           floorWord="limit"
-          label="How often"
+          label={m.agent_editors_how_often({}, { locale })}
           onChange={stop => {
             model.setLimit(false);
             patch({ stop });
           }}
           onLimit={() => model.setLimit(true)}
-          stops={HOW_OFTEN.map(item => item.label)}
+          stops={HOW_OFTEN.map(item => item.label(locale))}
           value={settings.stop}
         />
         {limit ? (
           <p className="text-small-body text-warning" role="status">
-            {`${everyLabel(floor)} is as often as it can check in. Your settings set this limit.`}
+            {m.agent_editors_every_label_is_as_often_as_it_can(
+              { every_label: String(everyLabel(floor, locale)) },
+              { locale }
+            )}
           </p>
         ) : null}
       </SettingRow>
@@ -88,35 +95,46 @@ export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps)
       <ActiveDaysPicker
         disabled={disabled}
         headerAccessory={
-          <HelpTip label="About active days">
-            Ambient check-ins skip off days and advance to the next active day&apos;s start hour.
+          <HelpTip label={m.agent_editors_about_active_days({}, { locale })}>
+            {m.agent_editors_ambient_check_ins_skip_off_days_and_advance({}, { locale })}
           </HelpTip>
         }
-        label="Days"
+        label={m.agent_editors_days({}, { locale })}
         onChange={next => patch({ activeDays: next })}
         testId="check-ins-active-days-picker"
         value={activeDays}
       />
 
       <SettingRow
-        help={`Evaluated in ${settings.timezone}. Scheduled deadlines with quiet hours off still run outside this window.`}
-        helpLabel="About active hours"
-        title="When"
-        value={`${formatClock(settings.hours[0])} to ${formatClock(settings.hours[1])}`}
+        help={m.agent_editors_evaluated_in_timezone_scheduled_deadlines_with_quiet_hours(
+          { timezone: settings.timezone },
+          { locale }
+        )}
+        helpLabel={m.agent_editors_about_active_hours({}, { locale })}
+        title={m.agent_editors_when({}, { locale })}
+        value={m.agent_editors_format_clock_to_format_clock_1(
+          {
+            format_clock: String(formatClock(settings.hours[0])),
+            format_clock_1: String(formatClock(settings.hours[1])),
+          },
+          { locale }
+        )}
       >
         <DayRangeSlider
           disabled={disabled}
           gap={settings.lunch ? LUNCH : undefined}
-          label="When"
+          label={m.agent_editors_when({}, { locale })}
           now={nowHour}
           onChange={hours => patch({ hours })}
           value={settings.hours}
         />
         <div className="flex flex-wrap items-center gap-4 pt-1">
           <div className="flex items-center gap-2">
-            <FieldLabel htmlFor="check-ins-start-time">From</FieldLabel>
+            <FieldLabel htmlFor="check-ins-start-time">
+              {m.agent_editors_from({}, { locale })}
+            </FieldLabel>
             <TimePicker
-              aria-label="Active hours start"
+              aria-label={m.agent_editors_active_hours_start({}, { locale })}
               disabled={disabled}
               id="check-ins-start-time"
               minuteStep={30}
@@ -126,9 +144,11 @@ export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps)
             />
           </div>
           <div className="flex items-center gap-2">
-            <FieldLabel htmlFor="check-ins-end-time">To</FieldLabel>
+            <FieldLabel htmlFor="check-ins-end-time">
+              {m.agent_editors_to({}, { locale })}
+            </FieldLabel>
             <TimePicker
-              aria-label="Active hours end"
+              aria-label={m.agent_editors_active_hours_end({}, { locale })}
               disabled={disabled}
               id="check-ins-end-time"
               minuteStep={30}
@@ -142,10 +162,16 @@ export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps)
         <ToggleRow
           checked={settings.lunch}
           disabled={disabled}
-          help="Pauses ambient check-ins during the midday quiet window."
-          helpLabel="About skipping lunch"
+          help={m.agent_editors_pauses_ambient_check_ins_during_the_midday_quiet({}, { locale })}
+          helpLabel={m.agent_editors_about_skipping_lunch({}, { locale })}
           icon={Coffee}
-          label={`Skip lunch, ${formatClock(LUNCH[0])} to ${formatClock(LUNCH[1])}`}
+          label={m.agent_editors_skip_lunch_format_clock_to_format_clock_1(
+            {
+              format_clock: String(formatClock(LUNCH[0])),
+              format_clock_1: String(formatClock(LUNCH[1])),
+            },
+            { locale }
+          )}
           onChange={lunch => patch({ lunch })}
         />
       </SettingRow>

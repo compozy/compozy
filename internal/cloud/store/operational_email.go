@@ -13,8 +13,8 @@ import (
 )
 
 type OperationalMail struct {
-	AccountID, Kind, Email, ComputerName, Key string
-	DeleteAt                                  time.Time
+	AccountID, Kind, Email, ComputerName, Key, Locale string
+	DeleteAt                                          time.Time
 }
 
 func (q *Queries) DueOperationalMail(ctx context.Context, asOf time.Time, account string) ([]OperationalMail, error) {
@@ -28,7 +28,7 @@ func (q *Queries) DueOperationalMail(ctx context.Context, asOf time.Time, accoun
 	for i, row := range rows {
 		result[i] = OperationalMail{
 			AccountID: row.AccountID, Kind: row.Kind, Email: row.Email, ComputerName: row.ComputerName,
-			Key: row.DeliveryKey, DeleteAt: row.DeleteAt.Time,
+			Key: row.DeliveryKey, DeleteAt: row.DeleteAt.Time, Locale: row.Locale.String,
 		}
 	}
 	return result, nil

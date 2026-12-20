@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { MessageSquare } from "@compozy/ui/icons";
 
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -15,12 +17,14 @@ function AgentFleetNewSessionButton({
   inCard = false,
   onNewSession,
 }: AgentFleetNewSessionButtonProps) {
+  const locale = useLocale();
+
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
-            aria-label={`New session with ${agentName}`}
+            aria-label={m.agent_new_session_with_agent_name({ agent_name: agentName }, { locale })}
             className={inCard ? "relative z-1" : undefined}
             data-testid={`agent-fleet-new-session-${agentName}`}
             disabled={disabled}
@@ -37,7 +41,7 @@ function AgentFleetNewSessionButton({
           </Button>
         }
       />
-      <TooltipContent>Start a session</TooltipContent>
+      <TooltipContent>{m.agent_start_a_session({}, { locale })}</TooltipContent>
     </Tooltip>
   );
 }

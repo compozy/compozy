@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { CheckCircle2, FlaskConical, Info, Play } from "@compozy/ui/icons";
 
 import { Button, Spinner } from "@compozy/ui";
@@ -22,6 +24,8 @@ export function LoopRunFormActions({
   profileDestination: string | null;
   valid: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-4">
       <span
@@ -53,7 +57,7 @@ export function LoopRunFormActions({
         ) : (
           <FlaskConical className="size-3.5" aria-hidden="true" />
         )}
-        Dry run
+        {m.loops_dry_run({}, { locale })}
       </Button>
       <Button
         type="button"
@@ -68,7 +72,7 @@ export function LoopRunFormActions({
         ) : (
           <Play className="size-3.5" aria-hidden="true" />
         )}
-        Start run
+        {m.loops_start_run({}, { locale })}
       </Button>
     </div>
   );

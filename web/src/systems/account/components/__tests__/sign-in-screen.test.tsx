@@ -4,6 +4,7 @@
 // Invariant: Every U0 state, link, error, rate-limit countdown, grace banner variant, and U3
 //            sign-in notice + nav badge renders exact spec copy and actions.
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -149,6 +150,31 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("Should switch the provider actions in place and keep consent", async () => {
+    const preference = getLocalePreference();
+    try {
+      mocks.fetchAccountStatus.mockResolvedValue(makeStatus());
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <LiveSignInHarness />
+        </QueryClientProvider>
+      );
+      const provider = await screen.findByRole("button", { name: "Continue with Google" });
+      const consent = screen.getByRole("checkbox");
+      fireEvent.click(consent);
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("button", { name: "Continuar com Google" })).toBe(provider);
+      expect(screen.getByRole("heading", { name: "Entrar no CompozyOS" })).toBeVisible();
+      expect(consent).toBeChecked();
+    } finally {
+      act(() => {
+        setLocalePreference(preference);
+      });
+    }
   });
 
   it("UT-120 & UT-138: renders first-run copy, unchecked consent, Terms, Privacy, and Why sign in? links", () => {

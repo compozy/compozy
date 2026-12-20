@@ -1,0 +1,14 @@
+{
+    "docs_search_search": "Search the docs",
+    "docs_search_search_pages": "Search {count} pages",
+    "docs_search_error": "Search is unavailable right now.",
+    "docs_search_retry": "Try again",
+    "docs_search_empty": "No page matches “{query}”.",
+    "docs_search_start": "Start here",
+    "docs_search_intro": "Docs · {count}",
+    "docs_search_section": "Section",
+    "docs_search_all": "All",
+    "docs_search_navigate": "Navigate",
+    "docs_search_open": "Open",
+    "docs_search_close": "Close"
+}

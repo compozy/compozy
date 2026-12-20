@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/workspace";
 import { useState } from "react";
 
 import { formatRelativeTime } from "@compozy/ui";
@@ -58,8 +60,6 @@ interface UseWorktreeDetailContextParams {
   onPrepareError?: (message: string) => void;
 }
 
-const PREPARE_ERROR_FALLBACK = "Couldn't prepare the pull request.";
-
 const COMMIT_ACTIONS = new Set(["commit", "commit_push"]);
 
 /**
@@ -78,6 +78,8 @@ export function useWorktreeDetailContext({
   onCleanUp,
   onPrepareError,
 }: UseWorktreeDetailContextParams): WorktreeDetailModel {
+  const locale = useLocale();
+
   const scopedComputerId = useCurrentComputerId(computerId);
   const worktrees = useWorktrees(workspaceId || null, { enabled, computerId: scopedComputerId });
   const status = useWorktreeStatus(workspaceId, worktreeId, {
@@ -106,7 +108,9 @@ export function useWorktreeDetailContext({
         onSuccess: () => setDialog("pr"),
         onError: error =>
           onPrepareError?.(
-            error instanceof Error && error.message ? error.message : PREPARE_ERROR_FALLBACK
+            error instanceof Error && error.message
+              ? error.message
+              : m.workspace_couldnt_prepare_the_pull_request({}, { locale })
           ),
       });
       return;
@@ -133,7 +137,9 @@ export function useWorktreeDetailContext({
         : undefined;
   const forgeFetchedAt = status.data?.forge?.fetched_at;
   const staleLabel =
-    ladder?.cleanup.stale && forgeFetchedAt ? formatRelativeTime(forgeFetchedAt) : undefined;
+    ladder?.cleanup.stale && forgeFetchedAt
+      ? formatRelativeTime(forgeFetchedAt, undefined, locale)
+      : undefined;
   const prepareError = onPrepareError ? null : prepare.error;
   const detailError = worktrees.error ?? status.error ?? exit.error ?? prepareError;
   const detailLoading = worktrees.isPending || status.isPending || exit.isLoading;

@@ -1,3 +1,6 @@
+import { computerInlineMessage } from "./computer-inline-message";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, Check, Info, LogIn, X } from "@compozy/ui/icons";
 
 import { Button, cn, Pill, Sheet, SheetContent, SheetTitle, StatusDot } from "@compozy/ui";
@@ -35,6 +38,8 @@ export function PhoneComputerMenu({
   onSelectPeer,
   onSignOut,
 }: PhoneComputerMenuProps) {
+  const locale = useLocale();
+
   const otherPeers = peers.filter(peer => !peer.current);
   const currentPeer = peers.find(peer => peer.current);
   const isPanel = presentation === "panel";
@@ -57,14 +62,20 @@ export function PhoneComputerMenu({
       <div className="flex items-center justify-between gap-2 border-b border-line-soft px-4 py-2.5">
         <div className="flex min-w-0 flex-col">
           {isPanel ? (
-            <h2 className="text-item-title font-medium text-fg-strong">Computers</h2>
+            <h2 className="text-item-title font-medium text-fg-strong">
+              {m.computers_computers({}, { locale })}
+            </h2>
           ) : (
-            <SheetTitle className="tracking-normal">Computers</SheetTitle>
+            <SheetTitle className="tracking-normal">
+              {m.computers_computers({}, { locale })}
+            </SheetTitle>
           )}
-          <p className="text-eyebrow text-subtle">Hosted routes on your account</p>
+          <p className="text-eyebrow text-subtle">
+            {m.computers_hosted_routes_on_your_account({}, { locale })}
+          </p>
         </div>
         <Button
-          aria-label="Close computer menu"
+          aria-label={m.computers_close_computer_menu({}, { locale })}
           className="size-10 shrink-0"
           onClick={onClose}
           size="icon-sm"
@@ -92,20 +103,25 @@ export function PhoneComputerMenu({
                   {currentPeer.name}
                 </span>
                 <Pill form="tint" size="xs" tone="neutral">
-                  Current
+                  {m.computers_current({}, { locale })}
                 </Pill>
               </div>
               <span className="wrap-anywhere font-mono text-mono-id text-subtle">
                 {currentPeer.hostname}
               </span>
             </div>
-            <Check aria-label="Current computer" className="size-4 shrink-0 text-fg" />
+            <Check
+              aria-label={m.computers_current_computer({}, { locale })}
+              className="size-4 shrink-0 text-fg"
+            />
           </button>
         ) : null}
 
         {otherPeers.length > 0 ? (
           <div className="flex flex-col gap-0.5 pt-2">
-            <div className="px-3 pb-1 text-eyebrow text-subtle">Other hosted routes</div>
+            <div className="px-3 pb-1 text-eyebrow text-subtle">
+              {m.computers_other_hosted_routes({}, { locale })}
+            </div>
             {otherPeers.map(peer => (
               <button
                 className={cn(
@@ -124,7 +140,9 @@ export function PhoneComputerMenu({
                     </span>
                     <span className="inline-flex items-center gap-1 text-eyebrow text-subtle">
                       <StatusDot size="sm" tone={peer.online ? "success" : "faint"} />
-                      {peer.online ? "Online" : "Offline"}
+                      {peer.online
+                        ? m.computers_online({}, { locale })
+                        : m.computers_offline({}, { locale })}
                     </span>
                   </div>
                   <span className="wrap-anywhere font-mono text-mono-id text-subtle">
@@ -142,10 +160,13 @@ export function PhoneComputerMenu({
           </div>
         ) : (
           <div className="mt-2 rounded-lg bg-sunken px-3.5 py-3 text-small-body text-muted-foreground">
-            <p className="font-medium text-fg">Only {currentComputerName} is reachable here</p>
+            <p className="font-medium text-fg">
+              {m.computers_only({}, { locale })}
+              {currentComputerName}
+              {m.computers_is_reachable_here({}, { locale })}
+            </p>
             <p className="mt-1 text-eyebrow leading-relaxed text-subtle">
-              Only computers with Hosted route turned on appear in this menu. Turn on Hosted route
-              in Settings → Computers on another computer to reach it from your phone.
+              {m.computers_only_computers_with_hosted_route_turned_on_appear({}, { locale })}
             </p>
           </div>
         )}
@@ -154,9 +175,10 @@ export function PhoneComputerMenu({
       <div className="flex items-start gap-2 border-t border-line-soft bg-sunken/70 px-4 py-3 text-eyebrow text-subtle">
         <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-faint" />
         <p className="leading-relaxed">
-          This browser connects directly to{" "}
-          <span className="font-medium text-muted-foreground">{currentComputerName}</span>. Choosing
-          another computer opens its own hosted address.
+          {computerInlineMessage(
+            computer => m.computers_phone_connection({ computer }, { locale }),
+            <span className="font-medium text-muted-foreground">{currentComputerName}</span>
+          )}
         </p>
       </div>
 
@@ -169,9 +191,10 @@ export function PhoneComputerMenu({
         >
           <LogIn aria-hidden="true" className="size-4 shrink-0 -scale-x-100 text-subtle" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span>Sign out</span>
+            <span>{m.computers_sign_out({}, { locale })}</span>
             <span className="text-eyebrow font-normal text-subtle">
-              Ends this browser session on {currentComputerName}
+              {m.computers_ends_this_browser_session_on({}, { locale })}
+              {currentComputerName}
             </span>
           </span>
         </button>

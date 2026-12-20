@@ -1,5 +1,8 @@
 "use client";
 
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { formatLaneClock, laneAxisCssAt, type LaneAxisBreak } from "./lane-chart-axis";
@@ -63,7 +66,8 @@ interface GroupNames {
 function groupNames(
   group: LaneArcGroup,
   shortName: ReadonlyMap<string, string>,
-  fullName: ReadonlyMap<string, string>
+  fullName: ReadonlyMap<string, string>,
+  locale: Locale
 ): GroupNames {
   const short = (id: string) => shortName.get(id) ?? id;
   const full = (id: string) => fullName.get(id) ?? id;
@@ -74,19 +78,22 @@ function groupNames(
     fullFrom: full(group.fromLane),
     fullTo: targets.map(full).join(", "),
     members: group.members
-      .map(member => `${short(member.arc.toLane)} ${formatLaneClock(member.atMs)}`)
+      .map(member => `${short(member.arc.toLane)} ${formatLaneClock(member.atMs, locale)}`)
       .join(", "),
   };
 }
 
-function inspection(group: LaneArcGroup, names: GroupNames): LaneChartInspection {
+function inspection(group: LaneArcGroup, names: GroupNames, locale: Locale): LaneChartInspection {
   const single = group.members.length === 1 ? group.members[0] : undefined;
   return {
     id: group.id,
-    laneTitle: `${names.fullFrom} to ${names.fullTo}`,
+    laneTitle: m.ui_content_time_range(
+      { fullFrom: names.fullFrom, fullTo: names.fullTo },
+      { locale }
+    ),
     label: group.label,
     detail: single
-      ? `${single.arc.detail ?? group.label} · ${formatLaneClock(single.atMs)}`
+      ? `${single.arc.detail ?? group.label} · ${formatLaneClock(single.atMs, locale)}`
       : names.members,
   };
 }
@@ -104,6 +111,7 @@ function ArcHandle({
   selected: boolean;
   onInspect: (item: LaneChartInspection) => void;
 }) {
+  const locale = useLocale();
   const isReturn = group.kind === "return";
   const count = group.members.length;
   const midY = (laneMidY(group.fromIdx) + laneMidY(group.nearIdx)) / 2;
@@ -112,7 +120,15 @@ function ArcHandle({
       <TooltipTrigger
         render={
           <button
-            aria-label={`${group.label}: ${names.from} to ${names.to} at ${formatLaneClock(group.atMs)}`}
+            aria-label={m.ui_content_arc_description(
+              {
+                label: group.label,
+                from: names.from,
+                to: names.to,
+                laneClock: formatLaneClock(group.atMs, locale),
+              },
+              { locale }
+            )}
             aria-pressed={selected}
             className={cn(
               "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-pill border px-1.5 py-0.5 text-micro leading-none whitespace-nowrap tabular-nums outline-none",
@@ -126,7 +142,7 @@ function ArcHandle({
             data-arc-count={count > 1 ? count : undefined}
             data-arc-kind={group.kind}
             data-slot="lane-chart-arc-handle"
-            onClick={() => onInspect(inspection(group, names))}
+            onClick={() => onInspect(inspection(group, names, locale))}
             style={{ left: laneAxisCssAt(group.point, totalBreaks), top: midY }}
             type="button"
           />
@@ -140,8 +156,15 @@ function ArcHandle({
           <span className="font-medium text-fg-strong">{group.label}</span>
           <span className="text-micro text-muted-foreground">
             {count > 1
-              ? `${names.from} to ${names.members}`
-              : `${names.from} to ${names.to} · ${formatLaneClock(group.atMs)}`}
+              ? m.ui_content_time_range({ fullFrom: names.from, fullTo: names.members }, { locale })
+              : m.ui_content_arc_time(
+                  {
+                    from: names.from,
+                    to: names.to,
+                    laneClock: formatLaneClock(group.atMs, locale),
+                  },
+                  { locale }
+                )}
           </span>
         </div>
       </TooltipContent>
@@ -165,11 +188,12 @@ export function LaneChartArcsOverlay({
   inspectedId,
   onInspect,
 }: LaneChartArcsOverlayProps) {
+  const locale = useLocale();
   const laneIndex = new Map(lanes.map((lane, idx) => [lane.id, idx]));
   const shortName = new Map(lanes.map(lane => [lane.id, laneChartShortTitle(lane)]));
   const fullName = new Map(lanes.map(lane => [lane.id, lane.title]));
   const totalHeight = Math.max(LANE_STRIDE_PX, lanes.length * LANE_STRIDE_PX);
-  const groups = groupLaneArcs(arcs, laneIndex, { fromMs, toMs, cursorMs, breaks });
+  const groups = groupLaneArcs(arcs, laneIndex, { fromMs, toMs, cursorMs, breaks }, locale);
 
   if (groups.length === 0) return null;
 
@@ -225,7 +249,7 @@ export function LaneChartArcsOverlay({
         <ArcHandle
           group={group}
           key={`handle-${group.id}`}
-          names={groupNames(group, shortName, fullName)}
+          names={groupNames(group, shortName, fullName, locale)}
           onInspect={onInspect}
           selected={inspectedId === group.id}
           totalBreaks={breaks.length}

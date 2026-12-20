@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment } from "react";
 import { KeyRound, TimerOff, TriangleAlert, Unplug } from "@compozy/ui/icons";
 import type { LucideIcon } from "@compozy/ui/icons";
@@ -29,19 +32,23 @@ const FAILURE_ICONS: Record<string, LucideIcon> = {
   payload_declared: KeyRound,
 };
 
-function attemptSpan(row: LoopQuarantineChainRow): string | null {
+function attemptSpan(row: LoopQuarantineChainRow, locale: Locale): string | null {
   if (!row.startedAt && !row.endedAt) return null;
-  const start = row.startedAt ? formatAbsoluteTime(row.startedAt) : null;
-  const end = row.endedAt ? formatAbsoluteTime(row.endedAt) : null;
+  const start = row.startedAt ? formatAbsoluteTime(row.startedAt, locale) : null;
+  const end = row.endedAt ? formatAbsoluteTime(row.endedAt, locale) : null;
   if (start && end) return `${start} → ${end}`;
   return start ?? end;
 }
 
 function EpisodeBoundary({ row }: { row: LoopQuarantineChainRow }) {
+  const locale = useLocale();
+
   const openedBy = row.openedBy;
   if (!openedBy) return null;
-  const who = openedBy.actorId || openedBy.actorKind || "you";
-  const when = openedBy.requestedAt ? formatRelativeTime(openedBy.requestedAt) : "";
+  const who = openedBy.actorId || openedBy.actorKind || m.loops_you({}, { locale });
+  const when = openedBy.requestedAt
+    ? formatRelativeTime(openedBy.requestedAt, undefined, locale)
+    : "";
   return (
     <li
       className="relative flex items-center gap-2 py-1.5 pl-6"
@@ -53,7 +60,7 @@ function EpisodeBoundary({ row }: { row: LoopQuarantineChainRow }) {
         tone="faint"
       />
       <span className="min-w-0 text-form-hint text-faint">
-        {`Retried by ${who}`}
+        {m.loops_retried_by_who({ who }, { locale })}
         {when ? ` ${when}` : ""}
         {openedBy.reason ? ` · ${openedBy.reason}` : ""}
       </span>
@@ -67,11 +74,16 @@ interface LoopQuarantineChainProps {
 
 /** Classified attempt chain on the canonical timeline spine. */
 export function LoopQuarantineChain({ entry }: LoopQuarantineChainProps) {
+  const locale = useLocale();
+
   const rows = quarantineChainRows(entry);
   return (
-    <Timeline ariaLabel="Classified failure chain" data-testid="loop-quarantine-chain-list">
+    <Timeline
+      ariaLabel={m.loops_classified_failure_chain({}, { locale })}
+      data-testid="loop-quarantine-chain-list"
+    >
       {rows.map(row => {
-        const span = attemptSpan(row);
+        const span = attemptSpan(row, locale);
         const trail = [row.failureClass, row.disposition].filter(Boolean).join(" → ");
         return (
           <Fragment key={row.key}>
@@ -85,10 +97,16 @@ export function LoopQuarantineChain({ entry }: LoopQuarantineChainProps) {
                   {[trail || null, span].filter(Boolean).join(" · ")}
                 </span>
               }
-              time={`attempt ${row.attempt}${
-                row.endedAt ? ` · ${formatRelativeTime(row.endedAt)}` : ""
-              }`}
-              title={row.cause || row.failureCode || "An attempt failed"}
+              time={m.loops_attempt_attempt_value(
+                {
+                  attempt: row.attempt,
+                  value: row.endedAt
+                    ? ` · ${formatRelativeTime(row.endedAt, undefined, locale)}`
+                    : "",
+                },
+                { locale }
+              )}
+              title={row.cause || row.failureCode || m.loops_an_attempt_failed({}, { locale })}
               tone={DISPOSITION_TONE[row.disposition ?? ""] ?? "neutral"}
             />
           </Fragment>

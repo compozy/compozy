@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -87,7 +86,7 @@ func checkpointClient(deps commandDeps) (sessionCheckpointClient, error) {
 	}
 	checkpoints, ok := client.(sessionCheckpointClient)
 	if !ok {
-		return nil, errors.New("cli: session checkpoints are unavailable")
+		return nil, cliErrorf("cli: session checkpoints are unavailable")
 	}
 	return checkpoints, nil
 }
@@ -98,7 +97,7 @@ func validateCheckpointOutput(cmd *cobra.Command) error {
 		return err
 	}
 	if mode == OutputJSONL {
-		return withCommandExitCode(65, errors.New("cli: use human, json or toon output for checkpoints and rewind"))
+		return withCommandExitCode(65, cliErrorf("cli: use human, json or toon output for checkpoints and rewind"))
 	}
 	return nil
 }
@@ -112,7 +111,7 @@ func newSessionCheckpointsCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 1 || limit > 200 {
-				return withCommandExitCode(65, errors.New("cli: --limit must be between 1 and 200"))
+				return withCommandExitCode(65, cliErrorf("cli: --limit must be between 1 and 200"))
 			}
 			return validateCheckpointOutput(cmd)
 		},
@@ -147,7 +146,7 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 				!req.Acknowledge || strings.TrimSpace(req.RecoveryToken) == "" {
 				return withCommandExitCode(
 					65,
-					errors.New(
+					cliErrorf(
 						"cli: specify --workspace, an absolute --checkout-root, --recovery-token and --acknowledge",
 					),
 				)
@@ -168,10 +167,10 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 					"Checkout Recovery",
 					[]keyValue{
 						{Label: "Checkout", Value: result.CheckoutRoot},
-						{Label: "Acknowledged records", Value: strconv.Itoa(result.AcknowledgedRecords)},
+						{Label: "Acknowledged records", Value: OutputHuman.count(result.AcknowledgedRecords)},
 						{Label: "Acknowledged recovery IDs", Value: strings.Join(result.AcknowledgedRecoveryIDs, ", ")},
-						{Label: "Released refs", Value: strconv.Itoa(result.UnpinnedRefs)},
-						{Label: "Refs pending cleanup", Value: strconv.Itoa(result.PendingCleanupRefs)},
+						{Label: "Released refs", Value: OutputHuman.count(result.UnpinnedRefs)},
+						{Label: "Refs pending cleanup", Value: OutputHuman.count(result.PendingCleanupRefs)},
 					},
 				), nil
 			}, toon: func() (string, error) {
@@ -206,11 +205,11 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func checkpointRecoveryHint(root, token string) string {
+func checkpointRecoveryHint(root, token string, format OutputFormat) string {
 	if root == "" || token == "" {
 		return ""
 	}
-	return "\nInspect the checkout and its safety refs. Use the same workspace and profile.\n" +
+	return format.label("\nInspect the checkout and its safety refs. Use the same workspace and profile.\n") +
 		"compozy session checkpoints recover --workspace WORKSPACE_ID " +
 		shellquote.Join("--checkout-root", root, "--recovery-token", token, "--acknowledge")
 }
@@ -218,20 +217,24 @@ func checkpointRecoveryHint(root, token string) string {
 func checkpointErrorHint(payload contract.ErrorPayload) string {
 	switch payload.Code {
 	case "rewind_recovery_incomplete", "rewind_plan_changed":
-		return checkpointRecoveryHint(payload.Details["recovery_checkout_root"], payload.Details["recovery_token"])
+		return checkpointRecoveryHint(
+			payload.Details["recovery_checkout_root"],
+			payload.Details["recovery_token"],
+			OutputToon,
+		)
 	default:
 		return ""
 	}
 }
 
-func checkpointPrompt(text string, n int64) string {
+func checkpointPrompt(text string, n int64, format OutputFormat) string {
 	if text != "" || n == 0 {
 		return text
 	}
 	if n == 1 {
-		return "[1 attachment]"
+		return format.label("[1 attachment]")
 	}
-	return fmt.Sprintf("[%d attachments]", n)
+	return fmt.Sprintf(format.label("[%s attachments]"), format.number(n))
 }
 
 func checkpointAge(when time.Time) string {
@@ -240,35 +243,44 @@ func checkpointAge(when time.Time) string {
 	case when.IsZero():
 		return "-"
 	case elapsed < time.Minute:
-		return "now"
+		return humanLabel("now")
 	case elapsed < time.Hour:
-		return fmt.Sprintf("%dm ago", elapsed/time.Minute)
+		return fmt.Sprintf(humanLabel("%dm ago"), elapsed/time.Minute)
 	case elapsed < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", elapsed/time.Hour)
+		return fmt.Sprintf(humanLabel("%dh ago"), elapsed/time.Hour)
 	default:
+		if usePortuguese() {
+			return when.Format("02/01/2006")
+		}
 		return when.Format(time.DateOnly)
 	}
 }
 
 func checkpointFileSummary(row contract.SessionCheckpoint) string {
 	if row.FileState != "ready" {
-		return row.FileState
+		return humanLabel(row.FileState)
 	}
 	if row.FilesChanged == 0 {
-		return "0 files"
+		return humanLabel("0 files")
 	}
 	unit := cliFilesKey
 	if row.FilesChanged == 1 {
 		unit = "file"
 	}
-	return fmt.Sprintf("%d %s (+%d -%d)", row.FilesChanged, unit, row.Insertions, row.Deletions)
+	return fmt.Sprintf(
+		"%s %s (+%s -%s)",
+		humanNumber(row.FilesChanged),
+		humanLabel(unit),
+		humanNumber(row.Insertions),
+		humanNumber(row.Deletions),
+	)
 }
 
 func sessionCheckpointBundle(page contract.SessionCheckpointsResponse) outputBundle {
 	return outputBundle{jsonValue: page, human: func() (string, error) {
 		rows := make([][]string, 0, len(page.Checkpoints))
 		for _, cp := range page.Checkpoints {
-			prompt := checkpointPrompt(cp.PromptPreview, cp.AttachmentCount)
+			prompt := checkpointPrompt(cp.PromptPreview, cp.AttachmentCount, OutputHuman)
 			rows = append(
 				rows,
 				[]string{
@@ -281,12 +293,12 @@ func sessionCheckpointBundle(page contract.SessionCheckpointsResponse) outputBun
 			)
 		}
 		out := renderHumanTable(
-			"Session Checkpoints ("+page.SessionID+")",
+			humanLabel("Session Checkpoints (")+page.SessionID+")",
 			[]string{"#", "MESSAGE ID", "WHEN", "FILES", "PROMPT"},
 			rows,
 		)
 		if page.NextCursor != "" {
-			out += "\nNext cursor: " + page.NextCursor
+			out += humanLabel("\nNext cursor: ") + page.NextCursor
 		}
 		return out, nil
 	}, toon: func() (string, error) {

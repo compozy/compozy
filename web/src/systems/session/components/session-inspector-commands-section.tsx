@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -25,10 +27,10 @@ import {
   SessionInspectorSectionHead,
 } from "./session-inspector-section";
 
-const LANE_LABEL: Record<string, string> = {
-  builtin: "Built-in",
-  agent: "Agent",
-  skill: "Skill",
+const LANE_LABEL: Record<string, typeof m.session_inspector_agent> = {
+  builtin: m.session_inspector_built_in,
+  agent: m.session_inspector_agent,
+  skill: m.session_inspector_skill,
 };
 
 const LANE_ORDER = ["agent", "builtin", "skill"] as const;
@@ -61,6 +63,8 @@ function CommandRowDetails({
   pending: boolean;
   onArgsChange: (value: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {command.description ? (
@@ -68,7 +72,10 @@ function CommandRowDetails({
       ) : null}
       {command.input_hint ? (
         <Input
-          aria-label={`${command.canonical_token} arguments`}
+          aria-label={m.session_inspector_canonical_token_arguments(
+            { canonical_token: command.canonical_token },
+            { locale }
+          )}
           disabled={!canRun || pending}
           onChange={event => onArgsChange(event.target.value)}
           placeholder={command.input_hint}
@@ -77,7 +84,8 @@ function CommandRowDetails({
       ) : null}
       {command.available ? null : (
         <p className="text-small-body text-subtle">
-          {command.unavailable_reason?.trim() || "Not available right now."}
+          {command.unavailable_reason?.trim() ||
+            m.session_inspector_not_available_right_now({}, { locale })}
         </p>
       )}
     </>
@@ -99,6 +107,8 @@ function CommandRowActions({
   onRun: () => void;
   onSendAnyway: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-2">
       <Button
@@ -110,7 +120,7 @@ function CommandRowActions({
         variant="secondary"
       >
         {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
-        Run
+        {m.session_inspector_run({}, { locale })}
       </Button>
       {unadvertised ? (
         <Button
@@ -121,7 +131,7 @@ function CommandRowActions({
           type="button"
           variant="quiet"
         >
-          Send anyway…
+          {m.session_inspector_send_anyway({}, { locale })}
         </Button>
       ) : null}
       {receipt ? (
@@ -148,6 +158,7 @@ function CommandRow({
   onRun,
   onSendAnyway,
 }: CommandRowProps) {
+  const locale = useLocale();
   const isAgentCommand = command.lane === "agent" && command.available;
   const canRun = isAgentCommand && runnable;
   return (
@@ -158,7 +169,7 @@ function CommandRow({
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="truncate font-mono text-mono-id text-fg">{command.canonical_token}</span>
         <Eyebrow className="ml-auto shrink-0 text-faint" variant="caps">
-          {LANE_LABEL[command.lane] ?? command.lane}
+          {LANE_LABEL[command.lane]?.({}, { locale }) ?? command.lane}
         </Eyebrow>
       </div>
       <CommandRowDetails
@@ -214,29 +225,31 @@ function UnlistedCommandForm({
   receipt?: string;
   unadvertised: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1.5" data-testid="session-inspector-unlisted-command">
       <Eyebrow className="text-faint" variant="caps">
-        Other command
+        {m.session_inspector_other_command({}, { locale })}
       </Eyebrow>
       <div className="flex items-center gap-2">
         <Input
-          aria-label="Unlisted command name"
+          aria-label={m.session_inspector_unlisted_command_name({}, { locale })}
           disabled={disabled || pending}
           onChange={event => onNameChange(event.target.value)}
-          placeholder="command name"
+          placeholder={m.session_inspector_command_name({}, { locale })}
           value={name}
         />
         <Input
-          aria-label="Unlisted command arguments"
+          aria-label={m.session_inspector_unlisted_command_arguments({}, { locale })}
           disabled={disabled || pending}
           onChange={event => onArgsChange(event.target.value)}
-          placeholder="arguments"
+          placeholder={m.session_inspector_arguments({}, { locale })}
           value={args}
         />
         <Button
           aria-busy={pending}
-          aria-label="Send the named command"
+          aria-label={m.session_inspector_send_the_named_command({}, { locale })}
           data-testid="session-inspector-unlisted-run"
           disabled={disabled || pending || name.trim() === ""}
           onClick={onRun}
@@ -245,7 +258,7 @@ function UnlistedCommandForm({
           variant="secondary"
         >
           {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
-          Run
+          {m.session_inspector_run({}, { locale })}
         </Button>
         {unadvertised ? (
           <Button
@@ -256,7 +269,7 @@ function UnlistedCommandForm({
             type="button"
             variant="quiet"
           >
-            Send anyway…
+            {m.session_inspector_send_anyway({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -272,8 +285,7 @@ function UnlistedCommandForm({
         <FieldError data-testid="session-inspector-unlisted-error">{error}</FieldError>
       ) : null}
       <p className="text-small-body text-subtle">
-        A command this agent never announced is refused first; a confirmation then offers to send it
-        anyway.
+        {m.session_inspector_a_command_this_agent_never_announced_is_refused({}, { locale })}
       </p>
     </div>
   );
@@ -324,19 +336,23 @@ function UnadvertisedCommandDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Dialog open={confirming !== null} onOpenChange={open => !open && onCancel()}>
       <DialogContent data-testid="session-command-unadvertised-dialog">
         <DialogHeader>
-          <DialogTitle>Send {confirming?.canonical_token} anyway?</DialogTitle>
+          <DialogTitle>
+            {m.session_inspector_send({}, { locale })} {confirming?.canonical_token}{" "}
+            {m.session_inspector_anyway({}, { locale })}
+          </DialogTitle>
           <DialogDescription>
-            This agent did not announce the command and may not support it. It is sent as literal
-            text; the agent may ignore it or answer with an error.
+            {m.session_inspector_this_agent_did_not_announce_the_command_and({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button size="sm" type="button" variant="quiet" />}>
-            Cancel
+            {m.session_inspector_cancel({}, { locale })}
           </DialogClose>
           <Button
             data-testid="session-command-unadvertised-confirm"
@@ -345,7 +361,7 @@ function UnadvertisedCommandDialog({
             type="button"
             variant="secondary"
           >
-            Send anyway
+            {m.session_inspector_send_anyway_2({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -366,6 +382,8 @@ function SessionInspectorCommandsControl({
   loading: boolean;
   runnable: boolean;
 }) {
+  const locale = useLocale();
+
   const invocation = useInspectorCommandInvocation(workspaceId, sessionId, catalog);
 
   const commands = catalog?.commands ?? [];
@@ -387,15 +405,22 @@ function SessionInspectorCommandsControl({
   );
 
   if (loading && commands.length === 0) {
-    return <p className="text-small-body text-subtle">Loading commands…</p>;
+    return (
+      <p className="text-small-body text-subtle">
+        {m.session_inspector_loading_commands({}, { locale })}
+      </p>
+    );
   }
   if (sections.length === 0) {
     return (
       <>
         <SessionInspectorEmpty
           data-testid="session-inspector-commands-empty"
-          description="This agent has not announced commands. Built-in and skill commands stay in the composer."
-          title="No commands"
+          description={m.session_inspector_this_agent_has_not_announced_commands_built_in(
+            {},
+            { locale }
+          )}
+          title={m.session_inspector_no_commands({}, { locale })}
         />
         <BoundUnlistedCommandForm disabled={!runnable} invocation={invocation} />
         {dialog}
@@ -408,7 +433,7 @@ function SessionInspectorCommandsControl({
       {sections.map(section => (
         <div className="flex flex-col gap-1.5" key={section.lane}>
           <Eyebrow className="text-faint" variant="caps">
-            {LANE_LABEL[section.lane] ?? section.lane}
+            {LANE_LABEL[section.lane]?.({}, { locale }) ?? section.lane}
           </Eyebrow>
           <ul className="flex flex-col gap-1.5">
             {section.rows.map(command => (
@@ -430,7 +455,7 @@ function SessionInspectorCommandsControl({
         </div>
       ))}
       <span className="font-mono text-mono-id text-faint">
-        Catalog revision {catalog?.revision.slice(0, 12)}
+        {m.session_inspector_catalog_revision({}, { locale })} {catalog?.revision.slice(0, 12)}
       </span>
       <BoundUnlistedCommandForm disabled={!runnable} invocation={invocation} />
       {dialog}
@@ -448,12 +473,16 @@ export function SessionInspectorCommandsSection({
   catalog?: SessionCommandsResponse;
   loading?: boolean;
 }) {
+  const locale = useLocale();
+
   const workspaceId = session.workspace_id?.trim();
   if (!workspaceId) return null;
   const runnable = session.state === "active" && !hasActivePrompt(session);
   return (
     <SessionInspectorSection data-testid="session-inspector-commands-section">
-      <SessionInspectorSectionHead>Commands</SessionInspectorSectionHead>
+      <SessionInspectorSectionHead>
+        {m.session_inspector_commands({}, { locale })}
+      </SessionInspectorSectionHead>
       <SessionInspectorCommandsControl
         catalog={catalog}
         key={`${session.id}:${workspaceId}`}

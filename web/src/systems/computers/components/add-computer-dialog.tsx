@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Laptop, Link2, Terminal, UserCheck } from "@compozy/ui/icons";
 
@@ -87,29 +90,37 @@ function resolveTarget(draft: SshTargetDraft, sshSuggestions: readonly SshHostSu
   return { targetAddress, hostLabel, pickerBlocked };
 }
 
-function buildMethodOptions(unaddedCount: number): Array<RadioCardGroupOption<AddComputerMethod>> {
+function buildMethodOptions(
+  unaddedCount: number,
+  locale: Locale = getLocale()
+): Array<RadioCardGroupOption<AddComputerMethod>> {
   const accountCountLabel =
-    unaddedCount === 1 ? "1 computer ready to add" : `${unaddedCount} computers ready to add`;
+    unaddedCount === 1
+      ? m.computers_1_computer_ready_to_add({}, { locale })
+      : m.computers_unadded_count_computers_ready_to_add(
+          { unadded_count: unaddedCount },
+          { locale }
+        );
   const options: Array<RadioCardGroupOption<AddComputerMethod>> = [
     {
       value: "ssh",
       title: "SSH",
-      description: "Install and connect over SSH using your SSH config",
+      description: m.computers_install_and_connect_over_ssh_using_your_ssh({}, { locale }),
       icon: Terminal,
     },
   ];
   if (unaddedCount > 0) {
     options.push({
       value: "account",
-      title: "On your account",
+      title: m.computers_on_your_account({}, { locale }),
       description: accountCountLabel,
       icon: UserCheck,
     });
   }
   options.push({
     value: "command",
-    title: "Link with a command",
-    description: "Run one command on the other computer, including Windows",
+    title: m.computers_link_with_a_command({}, { locale }),
+    description: m.computers_run_one_command_on_the_other_computer_including({}, { locale }),
     icon: Link2,
   });
   return options;
@@ -167,7 +178,8 @@ function buildLiveDialogView(
 function buildLocalDialogView(
   localState: ReturnType<typeof useAddComputerDialog>,
   initialCommandDetected: boolean,
-  linkedCommitReached: boolean
+  linkedCommitReached: boolean,
+  locale: Locale = getLocale()
 ) {
   const selectMethod = (next: AddComputerMethod) => {
     localState.setMethod(next);
@@ -191,14 +203,20 @@ function buildLocalDialogView(
     onAddAccountComputer: localState.handleAddAccountItem,
     onStartSsh: localState.handleStartSsh,
     onRetry: localState.handleRetryFailed,
-    onRemoveLinked: () => toast.message(`Opens Remove dialog for ${localState.hostLabel}`),
+    onRemoveLinked: () =>
+      toast.message(
+        m.computers_opens_remove_dialog_for_host_label(
+          { host_label: localState.hostLabel },
+          { locale }
+        )
+      ),
     selectMethod,
     switchToCommand: () => selectMethod("command"),
     handleRequestCancel: localState.handleRequestCancel,
     handleConfirmCancel: () => {
       localState.setCancelConfirmOpen(false);
       localState.setSshStage("picker");
-      toast.message("Setup cancelled.");
+      toast.message(m.computers_setup_cancelled({}, { locale }));
     },
   };
 }
@@ -226,6 +244,8 @@ export function AddComputerDialog({
   onUpgrade,
   onOpenComputer,
 }: AddComputerDialogProps) {
+  const locale = useLocale();
+
   const localState = useAddComputerDialog({
     isFreePlan,
     sshSuggestions,
@@ -245,8 +265,8 @@ export function AddComputerDialog({
         localState.setSshStage,
         onClose
       )
-    : buildLocalDialogView(localState, initialCommandDetected, linkedCommitReached);
-  const methodOptions = buildMethodOptions(unaddedComputers.length);
+    : buildLocalDialogView(localState, initialCommandDetected, linkedCommitReached, locale);
+  const methodOptions = buildMethodOptions(unaddedComputers.length, locale);
 
   return (
     <>
@@ -262,17 +282,20 @@ export function AddComputerDialog({
           unframed
         >
           <EntityDialogHeader
-            description="Connect another machine so your sessions, terminals, and files run there."
-            eyebrow="Computers"
+            description={m.computers_connect_another_machine_so_your_sessions_terminals_and(
+              {},
+              { locale }
+            )}
+            eyebrow={m.computers_computers({}, { locale })}
             icon={Laptop}
             onClose={view.handleRequestCancel}
-            title="Add computer"
+            title={m.computers_add_computer({}, { locale })}
           />
 
           <EntityDialogBody className="@container/add-computer flex flex-col gap-5">
             {!view.isSshProgressView ? (
               <RadioCardGroup
-                aria-label="How to add a computer"
+                aria-label={m.computers_how_to_add_a_computer({}, { locale })}
                 className={
                   methodOptions.length === 3
                     ? "@lg/add-computer:grid-cols-3"
@@ -351,13 +374,16 @@ export function AddComputerDialog({
       </Dialog>
 
       <ConfirmDialog
-        cancelLabel="Keep adding"
-        confirmLabel="Stop setup"
-        description={`Stops adding ${view.hostLabel} right now and frees your computer slot. Nothing further will be changed on ${view.targetAddress}.`}
+        cancelLabel={m.computers_keep_adding({}, { locale })}
+        confirmLabel={m.computers_stop_setup({}, { locale })}
+        description={m.computers_stops_adding_host_label_right_now_and_frees(
+          { host_label: view.hostLabel, target_address: view.targetAddress },
+          { locale }
+        )}
         onConfirm={view.handleConfirmCancel}
         onOpenChange={view.setCancelConfirmOpen}
         open={view.cancelConfirmOpen}
-        title={`Stop adding ${view.hostLabel}?`}
+        title={m.computers_stop_adding_host_label({ host_label: view.hostLabel }, { locale })}
         tone="warning"
       />
     </>

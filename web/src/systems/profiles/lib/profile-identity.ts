@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/profiles";
 import spriteUrl from "lucide-static/sprite.svg?url";
 
 import type { SymbolIconOption, SymbolSwatch, SymbolValue } from "@compozy/ui";
@@ -32,16 +34,28 @@ export async function loadProfileIconCatalog(): Promise<SymbolIconOption[]> {
  * never be mistaken for a status. A typed value may still land on one — that is
  * the operator's data, and the picker accepts it.
  */
-export const PROFILE_IDENTITY_SWATCHES: readonly SymbolSwatch[] = [
-  { label: "Gray", value: "#8a8f98" },
-  { label: "Blue", value: "#4ea7fc" },
-  { label: "Teal", value: "#2aa8a8" },
-  { label: "Green", value: "#4cb782" },
-  { label: "Violet", value: "#c26ad6" },
-  { label: "Pink", value: "#e56aa2" },
-  { label: "Amber", value: "#e8b04a" },
-  { label: "Brown", value: "#b58e5f" },
-];
+const PROFILE_COLORS = {
+  Gray: { value: "#8a8f98", message: m.profiles_gray },
+  Blue: { value: "#4ea7fc", message: m.profiles_blue },
+  Teal: { value: "#2aa8a8", message: m.profiles_teal },
+  Green: { value: "#4cb782", message: m.profiles_green },
+  Violet: { value: "#c26ad6", message: m.profiles_violet },
+  Pink: { value: "#e56aa2", message: m.profiles_pink },
+  Amber: { value: "#e8b04a", message: m.profiles_amber },
+  Brown: { value: "#b58e5f", message: m.profiles_brown },
+} as const;
+
+// Prototypes use palette names. The app resolves the display names for the active locale.
+export const PROFILE_IDENTITY_SWATCHES: SymbolSwatch[] = Object.entries(PROFILE_COLORS).map(
+  ([label, { value }]) => ({ label, value })
+);
+
+export function profileIdentitySwatches(locale: Locale): SymbolSwatch[] {
+  return Object.values(PROFILE_COLORS).map(({ value, message }) => ({
+    value,
+    label: message({}, { locale }),
+  }));
+}
 
 const STARTER_ICONS = [
   "compass",

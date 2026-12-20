@@ -9,6 +9,7 @@
 // daemon catalogs behind `fetch`; the side thread and the draft composer's presentation (the
 // session thread suite owns both); the subagent transcript.
 // Canonical suite: this file (no other suite owns the side chat host).
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -333,6 +334,27 @@ afterEach(() => {
 });
 
 describe("Side chat opening", () => {
+  it("Should translate the toggle and preserve the open draft when the language changes", async () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      renderWindow();
+      await sidesLoaded();
+      act(() => chat.control?.onToggle());
+      const draft = await screen.findByTestId("side-chat-question-input");
+      fireEvent.change(draft, { target: { value: "Keep this question" } });
+      expect(chat.control?.name).toBe("Side chats");
+
+      act(() => setLocalePreference("pt-BR"));
+
+      expect(chat.control?.name).toBe("Conversas laterais");
+      expect(screen.getByTestId("side-chat-question-input")).toBe(draft);
+      expect(draft).toHaveValue("Keep this question");
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+
   it("UT-050: Should open an empty, focused draft for the bare `/side` or `/btw` chip and write nothing", async () => {
     renderWindow();
     await sidesLoaded();

@@ -1,0 +1,51 @@
+---
+title: "compozy loop turns"
+description: "Listar a auditoria de turnos de uma Meta em uma execução de Loop"
+---
+
+## compozy loop turns
+
+Listar a auditoria de turnos de uma Meta em uma execução de Loop
+
+```
+compozy loop turns [flags]
+```
+
+### Opções
+
+```
+      --after-seq int      Retomar após esta sequência de Meta da execução inteira
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+  -h, --help               ajuda para turns
+      --item int           Filtrar por índice não negativo do item
+      --limit int          Tamanho da página de 1 a 200. Padrão de 50
+      --node string        Filtrar por ID do nó da Meta
+      --run string         ID da execução do Loop
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop turns -o json
+```

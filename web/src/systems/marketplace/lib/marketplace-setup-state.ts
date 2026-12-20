@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import type { InstalledExtensionView } from "@/systems/extensions";
 
 import type { MarketplaceCatalogListing } from "../types";
@@ -48,22 +50,26 @@ const MCP_SERVER_UNHEALTHY = "extension_mcp_server_unhealthy";
  * The recorded MCP server failure of an installed extension, or `null`. A server the daemon has
  * not observed yet carries no diagnostic, so absence never reads as a failure.
  */
-export function installedServerFailure(item: InstalledExtensionView): string | null {
+export function installedServerFailure(
+  item: InstalledExtensionView,
+  locale = getLocale()
+): string | null {
   const diagnostic = item.extension.diagnostics?.find(
     candidate => candidate.code === MCP_SERVER_UNHEALTHY
   );
   if (!diagnostic) return null;
-  return diagnostic.message?.trim() || diagnostic.title?.trim() || "MCP server is unavailable";
+  return (
+    diagnostic.message?.trim() ||
+    diagnostic.title?.trim() ||
+    m.marketplace_mcp_server_is_unavailable({}, { locale })
+  );
 }
 
 /** Pure mapping from a listing and the installed inventory to the row's one action. */
-export function marketplaceSetupState({
-  entry,
-  item,
-  inventoryPending,
-  pending = false,
-  enableFailed = false,
-}: MarketplaceSetupInput): MarketplaceSetupState {
+export function marketplaceSetupState(
+  { entry, item, inventoryPending, pending = false, enableFailed = false }: MarketplaceSetupInput,
+  locale = getLocale()
+): MarketplaceSetupState {
   if (pending) return "adding";
   if (!entry.installed) return "add";
   if (inventoryPending) return "unknown";
@@ -71,7 +77,7 @@ export function marketplaceSetupState({
   if (!item.extension.enabled) return enableFailed ? "enable-failed" : "turn-on";
   const needs = installedSetupNeeds(item);
   if (needs.missingInputs.length > 0 || needs.needsAuthorization.length > 0) return "setup";
-  if (installedServerFailure(item) !== null) return "server-failed";
+  if (installedServerFailure(item, locale) !== null) return "server-failed";
   return "ready";
 }
 

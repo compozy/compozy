@@ -1,10 +1,8 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
-import { Info, RotateCcw, Trash2 } from "@compozy/ui/icons";
-
+import { RotateCcw, Trash2 } from "@compozy/ui/icons";
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
   Button,
   DateTimePicker,
   Dialog,
@@ -24,15 +22,11 @@ import {
   ProgressValue,
   Spinner,
 } from "@compozy/ui";
-
 import {
   CLEANUP_RANGE_ITEMS,
   TYPED_CONFIRM_THRESHOLD,
   cleanupActionLabel,
   cleanupDay,
-  cleanupDetail,
-  cleanupHeadline,
-  emptyReason,
   formatCleanupDay,
   plural,
   rangeKeeps,
@@ -42,7 +36,8 @@ import {
   type CleanupOptions,
   type CleanupPhase,
 } from "../../lib/archived-cleanup-model";
-import { CountBadge, TypedConfirm, WhatChecks } from "./archived-cleanup-fields";
+import { TypedConfirm, WhatChecks } from "./archived-cleanup-fields";
+import { ImpactPreview } from "./archived-cleanup-preview";
 
 export interface ArchivedCleanupDialogProps {
   open: boolean;
@@ -73,94 +68,29 @@ export interface ArchivedCleanupDialogProps {
   onStop?: () => void;
 }
 
-/** Per project, busiest first; the long tail folds into one phrase. */
-function ProjectBreakdown({ impact }: { impact: CleanupImpact }) {
-  const shown = impact.projects.slice(0, 4);
-  const rest = impact.projects.slice(4);
-  const restCount = rest.reduce((sum, item) => sum + item.sessions, 0);
-  return (
-    <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-meta">
-      {shown.map(item => (
-        <li className="flex items-baseline gap-1" key={item.project}>
-          <span className="text-fg-2">{item.project}</span>
-          <CountBadge count={item.sessions} />
-        </li>
-      ))}
-      {rest.length > 0 ? (
-        <li className="flex items-baseline gap-1">
-          <span className="text-fg-2">{plural(rest.length, "more project", "more projects")}</span>
-          <CountBadge count={restCount} />
-        </li>
-      ) : null}
-    </ul>
-  );
-}
-
-/** The live answer to "what happens if I press it", and the one warning the run needs. */
-function ImpactPreview({
-  options,
-  impact,
-  error,
-  acrossProjects,
-}: {
-  options: CleanupOptions;
-  impact?: CleanupImpact;
-  error?: string | null;
-  acrossProjects: boolean;
-}) {
-  if (error) {
-    return (
-      <Alert data-testid="archived-cleanup-preview" role="status" variant="destructive">
-        <Info />
-        <AlertTitle>Couldn’t count archived sessions</AlertTitle>
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
-    );
-  }
-  if (!impact) {
-    return (
-      <Alert data-testid="archived-cleanup-preview" role="status">
-        <Spinner />
-        <AlertTitle>Counting archived sessions…</AlertTitle>
-      </Alert>
-    );
-  }
-  if (impact.total === 0) {
-    return (
-      <Alert data-testid="archived-cleanup-preview" role="status">
-        <Info />
-        <AlertTitle>Nothing to delete</AlertTitle>
-        <AlertDescription>{emptyReason(options)}</AlertDescription>
-      </Alert>
-    );
-  }
-  const kept =
-    impact.keptLive > 0
-      ? `${plural(impact.keptLive, "child session is", "child sessions are")} still in your lists, so ${impact.keptLive === 1 ? "it stays" : "they stay"}.`
-      : "";
-  return (
-    <Alert data-testid="archived-cleanup-preview" role="status" variant="destructive">
-      <Trash2 />
-      <AlertTitle className="tabular-nums">{cleanupHeadline(impact)}</AlertTitle>
-      <AlertDescription className="tabular-nums">
-        {cleanupDetail(options.what, impact, kept)}
-        {acrossProjects && impact.projects.length > 1 ? <ProjectBreakdown impact={impact} /> : null}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 function DeletingProgress({ done, total }: { done: number; total: number }) {
+  const locale = useLocale();
+
   return (
     <Progress
-      aria-label="Deleting sessions"
+      aria-label={m.session_sidebar_deleting_sessions({}, { locale })}
       className="rounded-lg bg-surface-2 px-3.5 py-3"
       data-testid="archived-cleanup-progress"
       max={total}
       value={done}
     >
-      <ProgressLabel>Deleting sessions…</ProgressLabel>
-      <ProgressValue>{() => `${done.toLocaleString()} of ${total.toLocaleString()}`}</ProgressValue>
+      <ProgressLabel>{m.session_sidebar_deleting_sessions_2({}, { locale })}</ProgressLabel>
+      <ProgressValue>
+        {() =>
+          m.session_sidebar_position_of_total(
+            {
+              position: done.toLocaleString(locale),
+              total: total.toLocaleString(locale),
+            },
+            { locale }
+          )
+        }
+      </ProgressValue>
     </Progress>
   );
 }
@@ -184,6 +114,8 @@ function CleanupForm({
   phase: Extract<CleanupPhase, { kind: "form" | "deleting" }>;
   onCancel: () => void;
 }) {
+  const locale = useLocale();
+
   const [typed, setTyped] = useState("");
   const deleting = phase.kind === "deleting";
   const locked = deleting || starting === true;
@@ -207,16 +139,17 @@ function CleanupForm({
       }}
     >
       <DialogHeader>
-        <DialogTitle>Clean up history</DialogTitle>
+        <DialogTitle>{m.session_sidebar_clean_up_history({}, { locale })}</DialogTitle>
         <DialogDescription>
-          Permanently deletes archived sessions in <strong className="text-fg">{scopeName}</strong>,
-          with their conversations. Sessions in your lists and in Later are never touched.
+          {m.session_sidebar_permanently_deletes_archived_sessions_in({}, { locale })}{" "}
+          <strong className="text-fg">{scopeName}</strong>
+          {m.session_sidebar_with_their_conversations_sessions_in_your_lists_and({}, { locale })}
         </DialogDescription>
       </DialogHeader>
       {/* A fieldset, not a Field: a Field fades every checkbox in it once one of them is locked. */}
       <FieldSet className="gap-0">
         <FieldLegend className="mb-2" id="archived-cleanup-what-label" variant="label">
-          What to delete
+          {m.session_sidebar_what_to_delete({}, { locale })}
         </FieldLegend>
         <WhatChecks
           counts={counts}
@@ -226,12 +159,14 @@ function CleanupForm({
         />
       </FieldSet>
       <Field>
-        <FieldLabel id="archived-cleanup-range-label">Archived</FieldLabel>
+        <FieldLabel id="archived-cleanup-range-label">
+          {m.session_sidebar_archived({}, { locale })}
+        </FieldLabel>
         <PillGroup
           aria-labelledby="archived-cleanup-range-label"
           className="flex-wrap"
           data-testid="archived-cleanup-range"
-          items={CLEANUP_RANGE_ITEMS.map(item => ({
+          items={CLEANUP_RANGE_ITEMS(locale).map(item => ({
             ...item,
             disabled: locked,
             testId: `archived-cleanup-range-${item.value}`,
@@ -246,21 +181,26 @@ function CleanupForm({
             data-testid="archived-cleanup-before"
             defaultTime={[0, 0]}
             disabled={locked}
-            formatValue={day => `Before ${formatCleanupDay(day)}`}
+            formatValue={day =>
+              m.session_sidebar_before_value({ value: formatCleanupDay(day, locale) }, { locale })
+            }
             id="archived-cleanup-before"
             onValueChange={before => update({ before: before && cleanupDay(before) })}
-            placeholder="Pick a date"
+            placeholder={m.session_sidebar_pick_a_date({}, { locale })}
             value={options.before}
           />
         ) : null}
         <FieldDescription>
-          {rangeKeeps(options)} Child sessions and subagents follow their main session.
+          {rangeKeeps(options, locale)}{" "}
+          {m.session_sidebar_child_sessions_and_subagents_follow_their_main_session({}, { locale })}
         </FieldDescription>
       </Field>
       {deleting ? (
         <Field>
           <DeletingProgress done={phase.done} total={phase.total} />
-          <FieldDescription>It keeps going if you close this.</FieldDescription>
+          <FieldDescription>
+            {m.session_sidebar_it_keeps_going_if_you_close_this({}, { locale })}
+          </FieldDescription>
         </Field>
       ) : (
         <>
@@ -282,7 +222,7 @@ function CleanupForm({
               type="button"
               variant="ghost"
             >
-              Stop
+              {m.session_sidebar_stop({}, { locale })}
             </Button>
             <Button
               data-testid="archived-cleanup-close"
@@ -291,7 +231,7 @@ function CleanupForm({
               variant="secondary"
             >
               <Spinner className="size-3" />
-              Close
+              {m.session_sidebar_close({}, { locale })}
             </Button>
           </>
         ) : (
@@ -302,7 +242,7 @@ function CleanupForm({
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.session_sidebar_cancel({}, { locale })}
             </Button>
             <Button
               data-testid="archived-cleanup-confirm"
@@ -315,7 +255,9 @@ function CleanupForm({
               ) : (
                 <Trash2 className="size-3" />
               )}
-              {total === 0 ? "Delete" : cleanupActionLabel({ total })}
+              {total === 0
+                ? m.session_sidebar_delete({}, { locale })
+                : cleanupActionLabel({ total }, locale)}
             </Button>
           </>
         )}
@@ -361,6 +303,8 @@ function PartialOutcome({
   onClose: () => void;
   onRetry?: () => void;
 }) {
+  const locale = useLocale();
+
   const failed = phase.failedThreads;
   const listed = phase.failed.length;
   return (
@@ -368,7 +312,7 @@ function PartialOutcome({
       actions={
         <>
           <Button onClick={onClose} variant="ghost">
-            Close
+            {m.session_sidebar_close({}, { locale })}
           </Button>
           <Button
             data-testid="archived-cleanup-retry"
@@ -377,12 +321,31 @@ function PartialOutcome({
             variant="destructive"
           >
             {starting ? <Spinner className="size-3" /> : <RotateCcw className="size-3" />}
-            Try {listed} again
+            {m.session_sidebar_try({}, { locale })} {listed}{" "}
+            {m.session_sidebar_again({}, { locale })}
           </Button>
         </>
       }
-      description={`Deleted ${phase.deleted.toLocaleString()} of ${plural(phase.total, "session", "sessions")}. The rest of ${failed === 1 ? "this thread stays" : `these ${failed.toLocaleString()} threads stay`} in Archived.`}
-      title="Some sessions weren’t deleted"
+      description={m.session_sidebar_deleted_progress_threads(
+        {
+          deleted: phase.deleted.toLocaleString(locale),
+          total: plural(
+            phase.total,
+            m.session_sidebar_session({}, { locale }),
+            m.session_sidebar_sessions_2({}, { locale }),
+            locale
+          ),
+          threads:
+            failed === 1
+              ? m.session_sidebar_this_thread_stays({}, { locale })
+              : m.session_sidebar_these_value_threads_stay(
+                  { value: failed.toLocaleString(locale) },
+                  { locale }
+                ),
+        },
+        { locale }
+      )}
+      title={m.session_sidebar_some_sessions_werent_deleted({}, { locale })}
     >
       <ul
         className="flex max-h-60 flex-col gap-1.5 overflow-y-auto rounded-lg bg-surface-2 px-3.5 py-3"
@@ -412,6 +375,8 @@ export function ArchivedCleanupDialog({
   onRetry,
   ...form
 }: ArchivedCleanupDialogProps) {
+  const locale = useLocale();
+
   const close = () => onOpenChange(false);
   const body = (() => {
     switch (phase.kind) {
@@ -430,7 +395,7 @@ export function ArchivedCleanupDialog({
             actions={
               <>
                 <Button onClick={close} variant="ghost">
-                  Cancel
+                  {m.session_sidebar_cancel({}, { locale })}
                 </Button>
                 <Button
                   data-testid="archived-cleanup-retry"
@@ -439,12 +404,15 @@ export function ArchivedCleanupDialog({
                   variant="destructive"
                 >
                   <RotateCcw className="size-3" />
-                  Try again
+                  {m.session_sidebar_try_again({}, { locale })}
                 </Button>
               </>
             }
-            description={`Nothing was deleted. ${phase.reason}`}
-            title="Couldn’t clean up history"
+            description={m.session_sidebar_nothing_was_deleted_reason(
+              { reason: phase.reason },
+              { locale }
+            )}
+            title={m.session_sidebar_couldnt_clean_up_history({}, { locale })}
           />
         );
       default:

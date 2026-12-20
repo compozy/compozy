@@ -1,4 +1,5 @@
 import { COMPOZY_CODE_THEMES } from "@compozy/ui/lib/code-theme";
+import { remarkTranslatedHeadings } from "./lib/translated-headings";
 import { defineConfig, s } from "velite";
 import rehypePrettyCode, { type Options as RehypePrettyCodeOptions } from "rehype-pretty-code";
 
@@ -22,7 +23,7 @@ export default defineConfig({
   collections: {
     posts: {
       name: "Post",
-      pattern: "posts/**/*.mdx",
+      pattern: ["posts/**/*.mdx", "posts-pt-BR/**/*.mdx"],
       schema: s
         .object({
           slug: s.path(),
@@ -42,23 +43,32 @@ export default defineConfig({
         })
         .transform(post => ({
           ...post,
-          permalink: `/blog/${post.slug.replace(/^posts\//, "")}`,
+          locale: post.slug.startsWith("posts-pt-BR/") ? ("pt-BR" as const) : ("en" as const),
+          slug: post.slug.replace(/^posts-pt-BR\//, "posts/"),
+          permalink: `/blog/${post.slug.replace(/^posts(?:-pt-BR)?\//, "")}`,
         })),
     },
     authors: {
       name: "Author",
-      pattern: "authors/*.yml",
-      schema: s.object({
-        handle: s.string(),
-        name: s.string(),
-        bio: s.string().max(280),
-        role: s.string().optional(),
-        avatar: s.string(),
-        github: s.string().url().optional(),
-      }),
+      pattern: ["authors/*.yml", "authors-pt-BR/*.yml"],
+      schema: s
+        .object({
+          file: s.path(),
+          handle: s.string(),
+          name: s.string(),
+          bio: s.string().max(280),
+          role: s.string().optional(),
+          avatar: s.string(),
+          github: s.string().url().optional(),
+        })
+        .transform(author => ({
+          ...author,
+          locale: author.file.startsWith("authors-pt-BR/") ? ("pt-BR" as const) : ("en" as const),
+        })),
     },
   },
   mdx: {
+    remarkPlugins: [remarkTranslatedHeadings],
     rehypePlugins: [[rehypePrettyCode, prettyCodeOptions]],
   },
 });

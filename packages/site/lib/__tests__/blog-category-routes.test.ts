@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { generateMetadata, generateStaticParams } from "@/app/blog/categories/[category]/page";
+import {
+  generateMetadata,
+  generateStaticParams,
+} from "@/app/[locale]/blog/categories/[category]/page";
 import { categoryLabel } from "@/components/blog/format";
 import { BLOG_CATEGORIES, postsByCategory } from "../blog";
 

@@ -1,12 +1,14 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
+
 import { Blobatar } from "@blobatar/react";
 import "blobatar/motion.css";
 import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
 
 import {
-  AGENT_AVATAR_STATE_LABEL,
+  agentAvatarStateLabels,
   type AgentAvatarAppearance,
   type AgentAvatarState,
 } from "../../lib/agent-avatar";
@@ -182,8 +184,9 @@ function AgentAvatar({
   style,
   ...props
 }: AgentAvatarProps) {
+  const locale = useLocale();
   const dot = quietIdle && state === "idle" ? undefined : DOT[state];
-  const spoken = [label, scope, state === "unknown" ? null : AGENT_AVATAR_STATE_LABEL[state]]
+  const spoken = [label, scope, state === "unknown" ? null : agentAvatarStateLabels(locale)[state]]
     .filter(Boolean)
     .join(", ");
   const badge = Math.max(12, Math.round(size * 0.36));

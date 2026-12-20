@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { Ban } from "@compozy/ui/icons";
 import { useContext } from "react";
@@ -34,6 +36,8 @@ export interface SingleProfileOfflineBodyProps {
 }
 
 export function SingleProfileOfflineBody(input: SingleProfileOfflineBodyProps) {
+  const locale = useLocale();
+
   const {
     props,
     dataScope,
@@ -63,7 +67,8 @@ export function SingleProfileOfflineBody(input: SingleProfileOfflineBodyProps) {
           testId={`${testIdPrefix}-label-groups-denied`}
           tone="warning"
         >
-          Access to sessions in {sourceCatalog.profileName} was denied.
+          {m.session_sidebar_access_to_sessions_in({}, { locale })} {sourceCatalog.profileName}{" "}
+          {m.session_sidebar_was_denied({}, { locale })}
         </SessionListComputerNote>
       </div>
     );
@@ -78,12 +83,15 @@ export function SingleProfileOfflineBody(input: SingleProfileOfflineBodyProps) {
     labelSources,
     mode: "list",
   });
-  const offlineBuckets = buildOfflineGroupedLabelBuckets({
-    computerFacet: facet,
-    fallbackFacet: facet,
-    groupRef,
-    byProfile: matched.byProfile.filter(entry => entry.sourceKey === sk),
-  });
+  const offlineBuckets = buildOfflineGroupedLabelBuckets(
+    {
+      computerFacet: facet,
+      fallbackFacet: facet,
+      groupRef,
+      byProfile: matched.byProfile.filter(entry => entry.sourceKey === sk),
+    },
+    locale
+  );
   return (
     <OfflineLabelSectionList
       offlineBuckets={offlineBuckets}

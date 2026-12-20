@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import type { DragEvent } from "react";
 import {
   Button,
@@ -63,7 +66,8 @@ function orderingItems(
   index: number,
   count: number,
   disabled: boolean,
-  onStepOrder: (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => void
+  onStepOrder: (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => void,
+  locale: Locale
 ) {
   return (
     <>
@@ -72,14 +76,14 @@ function orderingItems(
         onClick={() => onStepOrder(item, -1, groupId)}
       >
         <ArrowUp />
-        Move up
+        {m.session_labels_move_up({}, { locale })}
       </DropdownMenuItem>
       <DropdownMenuItem
         disabled={disabled || index >= count - 1}
         onClick={() => onStepOrder(item, 1, groupId)}
       >
         <ArrowDown />
-        Move down
+        {m.session_labels_move_down({}, { locale })}
       </DropdownMenuItem>
     </>
   );
@@ -100,6 +104,8 @@ function SettingsSectionHeaderLabel({
   open: boolean;
   onToggleFold: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="flex min-w-0 items-center gap-2">
       {groupDraggable ? (
@@ -122,7 +128,9 @@ function SettingsSectionHeaderLabel({
       </button>
       {group ? (
         <Pill size="xs" form="hollow">
-          {group.mode === "single" ? "Single" : "Multiple"}
+          {group.mode === "single"
+            ? m.session_labels_single({}, { locale })
+            : m.session_labels_multiple({}, { locale })}
         </Pill>
       ) : null}
     </span>
@@ -156,6 +164,8 @@ function SettingsSectionHeaderActions({
   onDeleteGroup: (group: SessionLabelGroupPayload) => void;
   onStepOrder: (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-1">
       <Button
@@ -163,7 +173,7 @@ function SettingsSectionHeaderActions({
         variant="quiet"
         className="pointer-coarse:size-9"
         disabled={!canMutate}
-        aria-label={`New label in ${groupName}`}
+        aria-label={m.session_labels_new_label_in_group_name({ group_name: groupName }, { locale })}
         onClick={() => onCreateLabel(groupId)}
       >
         <Plus />
@@ -172,7 +182,7 @@ function SettingsSectionHeaderActions({
         <DropdownMenu>
           <DropdownMenuTrigger
             id={`settings-label-group-actions-${group.id}`}
-            aria-label={`Actions for ${group.name}`}
+            aria-label={m.session_labels_actions_for_name({ name: group.name }, { locale })}
             disabled={stale}
             render={<Button variant="quiet" size="icon-sm" className="pointer-coarse:size-9" />}
           >
@@ -181,7 +191,7 @@ function SettingsSectionHeaderActions({
           <DropdownMenuContent align="end" className="min-w-48">
             <DropdownMenuItem disabled={!canMutate} onClick={() => onEditGroup(group)}>
               <Pencil />
-              Edit group
+              {m.session_labels_edit_group({}, { locale })}
             </DropdownMenuItem>
             {!searching
               ? orderingItems(
@@ -190,13 +200,14 @@ function SettingsSectionHeaderActions({
                   groupIndex,
                   groupCount,
                   !canMutate,
-                  onStepOrder
+                  onStepOrder,
+                  locale
                 )
               : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={!canMutate} onClick={() => onDeleteGroup(group)}>
               <Trash2 />
-              Delete group…
+              {m.session_labels_delete_group_2({}, { locale })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -226,6 +237,8 @@ function SettingsSectionLabelRow({
   startDrag: (item: SettingsDragItem) => (event: DragEvent) => void;
   endDrag: () => void;
 }) {
+  const locale = useLocale();
+
   const labelItem: SettingsDragItem = { kind: "label", id: label.id };
   const labelDraggable = canMutate && !props.searching;
   return (
@@ -277,7 +290,7 @@ function SettingsSectionLabelRow({
             size="icon-sm"
             className="pointer-coarse:size-9"
             disabled={!canMutate}
-            aria-label={`Edit ${label.name}`}
+            aria-label={m.session_labels_edit_name({ name: label.name }, { locale })}
             onClick={() => props.onEditLabel(label)}
           >
             <Pencil />
@@ -285,7 +298,7 @@ function SettingsSectionLabelRow({
           <DropdownMenu>
             <DropdownMenuTrigger
               id={`settings-label-actions-${label.id}`}
-              aria-label={`Actions for ${label.name}`}
+              aria-label={m.session_labels_actions_for_name({ name: label.name }, { locale })}
               disabled={props.stale}
               render={<Button variant="quiet" size="icon-sm" className="pointer-coarse:size-9" />}
             >
@@ -294,7 +307,7 @@ function SettingsSectionLabelRow({
             <DropdownMenuContent align="end" className="min-w-48">
               <DropdownMenuItem disabled={!canMutate} onClick={() => props.onEditLabel(label)}>
                 <Pencil />
-                Edit label
+                {m.session_labels_edit_label({}, { locale })}
               </DropdownMenuItem>
               {!props.searching
                 ? orderingItems(
@@ -303,7 +316,8 @@ function SettingsSectionLabelRow({
                     index,
                     labels.length,
                     !canMutate,
-                    props.onStepOrder
+                    props.onStepOrder,
+                    locale
                   )
                 : null}
               <DropdownMenuSeparator />
@@ -312,7 +326,7 @@ function SettingsSectionLabelRow({
                 onClick={() => props.onArchiveOrRestoreLabel(label)}
               >
                 <Archive />
-                Archive label
+                {m.session_labels_archive_label({}, { locale })}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -326,18 +340,18 @@ function SettingsSectionLabelRow({
           onClick={() => props.onArchiveOrRestoreLabel(label)}
         >
           <ArchiveRestore />
-          Restore
+          {m.session_labels_restore({}, { locale })}
         </Button>
       ) : null}
     </Item>
   );
 }
 
-function deriveSettingsSectionState(props: SessionLabelSettingsSectionProps) {
+function deriveSettingsSectionState(props: SessionLabelSettingsSectionProps, locale: Locale) {
   const { group, archivedView, searching, readonly, saving, stale, collapsed } = props;
   const groupId = group?.id ?? null;
   const groupKey = groupId ?? "ungrouped";
-  const groupName = group?.name ?? "Ungrouped";
+  const groupName = group?.name ?? m.session_labels_ungrouped({}, { locale });
   const showEditControls = !readonly && !archivedView;
   const canMutate = showEditControls && !saving && !stale;
   const groupDraggable = canMutate && !searching && group !== null;
@@ -355,6 +369,8 @@ function deriveSettingsSectionState(props: SessionLabelSettingsSectionProps) {
 
 /** One group (or Ungrouped) section inside Settings → Labels (`_uiux.md` §A). */
 export function SessionLabelSettingsSection(props: SessionLabelSettingsSectionProps) {
+  const locale = useLocale();
+
   const {
     group,
     groupIndex,
@@ -377,7 +393,7 @@ export function SessionLabelSettingsSection(props: SessionLabelSettingsSectionPr
   if (labels.length === 0 && (searching || archivedView)) return null;
 
   const { groupId, groupKey, groupName, showEditControls, canMutate, groupDraggable, open } =
-    deriveSettingsSectionState(props);
+    deriveSettingsSectionState(props, locale);
 
   const startDrag = (item: SettingsDragItem) => (event: DragEvent) => {
     event.stopPropagation();
@@ -468,7 +484,9 @@ export function SessionLabelSettingsSection(props: SessionLabelSettingsSectionPr
           ))
         : null}
       {open && labels.length === 0 ? (
-        <div className="px-5 py-4 text-small-body text-subtle">No labels in this group.</div>
+        <div className="px-5 py-4 text-small-body text-subtle">
+          {m.session_labels_no_labels_in_this_group({}, { locale })}
+        </div>
       ) : null}
     </ListGroup>
   );

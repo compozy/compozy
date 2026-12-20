@@ -11,7 +11,12 @@ import (
 const activityMessagesFeed = "activity-messages"
 
 func attachActivityMessages(
-	ctx context.Context, db *swarmStore, id string, graph *contracts.PanelBlock, selection swarmPanelSelection,
+	ctx context.Context,
+	db *swarmStore,
+	id string,
+	graph *contracts.PanelBlock,
+	selection swarmPanelSelection,
+	locale panelLanguage,
 ) error {
 	if !selection.graphFocused() {
 		return nil
@@ -30,13 +35,16 @@ func attachActivityMessages(
 	}
 	feed := panel.Feed(activityMessagesFeed, page.window, page.items...)
 	feed.Spans = []contracts.PanelSpan{{Type: panelSpanMention, Name: subject.From}}
-	feed.Title = "Messages involving " + subject.From
+	feed.Title = locale.format("swarm_messages_involving", map[string]any{paramMember: subject.From})
 	if subject.To != "" {
 		feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: panelSpanMention, Name: subject.To})
-		feed.Title = "Messages where " + subject.From + " mentioned " + subject.To
+		feed.Title = locale.format("swarm_messages_from", map[string]any{"from": subject.From, "to": subject.To})
 	}
-	feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Text: "Messages"})
-	feed.Text = "No messages recorded in the current replay window."
+	feed.Spans = append(
+		feed.Spans,
+		contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Text: locale.text("swarm_messages")},
+	)
+	feed.Text = locale.text("swarm_no_replay_messages")
 	graph.Blocks = []contracts.PanelBlock{feed}
 	return nil
 }

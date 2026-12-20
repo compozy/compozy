@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import {
   isRemoteComputerId,
   LOCAL_COMPUTER_ID,
@@ -108,17 +110,20 @@ export function statusLaneGroupTitle(
  * Empty buckets (confirmed `0` across every settled source) stay hidden; missing-axis sources
  * contribute their totals to `No {group}`.
  */
-export function buildBoardStatusLabelLanes(options: {
-  groupRef: SessionLabelRef;
-  facet: SharedLabelFacet | undefined;
-  sharedFacet: SharedLabelFacet | undefined;
-  activeSources: readonly SessionLabelSourceCatalog[];
-  sourceBuckets: ReadonlyMap<string, readonly SessionLabelBucket[]>;
-  missingAxisTotals: ReadonlyMap<string, number>;
-  multiSource: boolean;
-  offlineBuckets?: readonly OfflineGroupedLabelBucket[];
-  allOffline?: boolean;
-}): BoardStatusLabelLane[] {
+export function buildBoardStatusLabelLanes(
+  options: {
+    groupRef: SessionLabelRef;
+    facet: SharedLabelFacet | undefined;
+    sharedFacet: SharedLabelFacet | undefined;
+    activeSources: readonly SessionLabelSourceCatalog[];
+    sourceBuckets: ReadonlyMap<string, readonly SessionLabelBucket[]>;
+    missingAxisTotals: ReadonlyMap<string, number>;
+    multiSource: boolean;
+    offlineBuckets?: readonly OfflineGroupedLabelBucket[];
+    allOffline?: boolean;
+  },
+  locale: Locale
+): BoardStatusLabelLane[] {
   const {
     groupRef,
     facet,
@@ -260,7 +265,7 @@ export function buildBoardStatusLabelLanes(options: {
       archived: false,
       sourceQualification:
         multiSource && choice.bySource.size === 1
-          ? formatSharedChoiceTitle(choice, true)
+          ? formatSharedChoiceTitle(choice, true, locale)
               .slice(choice.label.name.length)
               .replace(/^ · /, "")
           : undefined,
@@ -303,7 +308,7 @@ export function buildBoardStatusLabelLanes(options: {
       bucket: { key: "none", isMissing: true, labelIdBySource },
       foldBucketId: null,
       testIdSuffix: "none",
-      name: `No ${groupTitle}`,
+      name: m.session_list_no_value({ value: groupTitle }, { locale }),
       color: null,
       archived: false,
       count: missingTotal,
@@ -404,15 +409,19 @@ export function boardStatusLaneEffectiveCount(options: {
 export function formatBoardStatusLaneAriaLabel(
   lane: BoardStatusLabelLane,
   displayCount: number | undefined,
-  partial: boolean
+  partial: boolean,
+  locale: Locale
 ): string {
   const parts = [lane.name];
-  if (lane.archived) parts.push("Archived");
+  if (lane.archived) parts.push(m.session_list_archived({}, { locale }));
   if (lane.sourceQualification) parts.push(lane.sourceQualification);
   const base = parts.join(" · ");
-  if (lane.offline) return `${base}, cached offline matches`;
-  if (displayCount === undefined) return `${base}, count unavailable`;
-  return partial ? `${base}, ${displayCount} (partial)` : `${base}, ${displayCount}`;
+  if (lane.offline) return m.session_list_base_cached_offline_matches({ base }, { locale });
+  if (displayCount === undefined)
+    return m.session_list_base_count_unavailable({ base }, { locale });
+  return partial
+    ? m.session_list_base_display_count_partial({ base, display_count: displayCount }, { locale })
+    : `${base}, ${displayCount}`;
 }
 
 /**

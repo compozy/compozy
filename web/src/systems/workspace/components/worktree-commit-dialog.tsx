@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { GitBranchIcon, GitCommitHorizontalIcon } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -51,10 +54,14 @@ interface WorktreeCommitDialogProps {
  * The staged prompt. It asks for text and says not to run anything, because
  * staging must never turn into an agent running git on the operator's behalf.
  */
-const PENDING_LABEL: Record<string, string> = {
-  commit: "Committing…",
-  commit_push: "Committing & pushing…",
-};
+const PENDING_LABEL = (locale: Locale): Record<string, string> => ({
+  get commit() {
+    return m.workspace_committing({}, { locale });
+  },
+  get commit_push() {
+    return m.workspace_committing_pushing({}, { locale });
+  },
+});
 
 type AgentStagedState = "staged" | "available" | "unbound" | undefined;
 
@@ -72,9 +79,13 @@ function commitDialogState(hookError: string | undefined, empty: boolean) {
   return empty ? "empty" : "scope";
 }
 
-function primaryLabel(primary: WorktreeExitLadderRow, isSubmitting: boolean): string {
+function primaryLabel(
+  primary: WorktreeExitLadderRow,
+  isSubmitting: boolean,
+  locale: Locale = getLocale()
+): string {
   if (!isSubmitting) return primary.label;
-  return PENDING_LABEL[primary.action] ?? primary.label;
+  return PENDING_LABEL(locale)[primary.action] ?? primary.label;
 }
 
 /** Offers the agent path: stage a prompt in the bound session, or start one. */
@@ -85,6 +96,8 @@ function CommitAgentAction({
 }: Pick<WorktreeCommitDialogProps, "onStagePrompt" | "onStartSession"> & {
   promptStaged: boolean;
 }) {
+  const locale = useLocale();
+
   if (onStagePrompt && promptStaged) {
     return (
       <p
@@ -92,7 +105,7 @@ function CommitAgentAction({
         className="text-form-hint text-muted-foreground"
         data-slot="worktree-commit-agent-staged"
       >
-        Prompt staged in the session composer.
+        {m.workspace_prompt_staged_in_the_session_composer({}, { locale })}
       </p>
     );
   }
@@ -107,10 +120,10 @@ function CommitAgentAction({
           type="button"
           variant="secondary"
         >
-          Have the agent write it
+          {m.workspace_have_the_agent_write_it({}, { locale })}
         </Button>
         <FieldDescription id="worktree-commit-agent-hint" className="grow basis-44">
-          You review and send the prompt in the session.
+          {m.workspace_you_review_and_send_the_prompt_in_the({}, { locale })}
         </FieldDescription>
       </div>
     );
@@ -124,7 +137,7 @@ function CommitAgentAction({
       type="button"
       variant="secondary"
     >
-      Start a session in this worktree
+      {m.workspace_start_a_session_in_this_worktree({}, { locale })}
     </Button>
   );
 }
@@ -193,6 +206,8 @@ export function WorktreeCommitDialog({
   promptStaged = false,
   onCommit,
 }: WorktreeCommitDialogProps) {
+  const locale = useLocale();
+
   const [message, setMessage] = useState("");
   const primary = actions[0];
   const alternatives = actions.slice(1);
@@ -216,23 +231,29 @@ export function WorktreeCommitDialog({
           eyebrow={worktreeName}
           icon={GitCommitHorizontalIcon}
           onClose={() => onOpenChange(false)}
-          title="Commit your changes"
+          title={m.workspace_commit_your_changes({}, { locale })}
         />
         <EntityDialogBody className="flex flex-col gap-4">
           {empty ? (
-            <Empty framed role="status" title={blockedReason ?? "Nothing to commit."} />
+            <Empty
+              framed
+              role="status"
+              title={blockedReason ?? m.workspace_nothing_to_commit({}, { locale })}
+            />
           ) : (
             <WorktreeScopeBlock scope={scope} />
           )}
           <Field>
-            <FieldLabel htmlFor="worktree-commit-message">Commit message</FieldLabel>
+            <FieldLabel htmlFor="worktree-commit-message">
+              {m.workspace_commit_message({}, { locale })}
+            </FieldLabel>
             <Textarea
               autoFocus
               dir="auto"
               disabled={isSubmitting}
               id="worktree-commit-message"
               onChange={event => setMessage(event.target.value)}
-              placeholder="Leave blank to use a default message."
+              placeholder={m.workspace_leave_blank_to_use_a_default_message({}, { locale })}
               rows={4}
               value={message}
             />
@@ -256,14 +277,14 @@ export function WorktreeCommitDialog({
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.workspace_cancel({}, { locale })}
             </Button>
             <SplitButton
               blocked={empty || !primary.enabled}
               blockedReason={empty ? blockedReason : primary.blockedReason}
               disabled={isSubmitting}
-              label={primaryLabel(primary, isSubmitting)}
-              menuLabel="Commit actions"
+              label={primaryLabel(primary, isSubmitting, locale)}
+              menuLabel={m.workspace_commit_actions({}, { locale })}
               onAction={() => onCommit(primary, message)}
             >
               {alternatives.map(row => (

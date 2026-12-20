@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { CatalogCard, Time, cn } from "@compozy/ui";
 
 import {
@@ -12,18 +15,19 @@ import { AutomationSentenceText, AutomationStartGlyph } from "./automation-row-p
 import { ProfileOwnerTag } from "@/systems/profiles";
 import { WorkspaceBadge } from "@/systems/workspace";
 
-const START_CAPTION = {
-  schedule: "Scheduled",
-  event: "On an event",
-  webhook: "Webhook",
-} as const;
+const startCaptionForLocale = (locale = getLocale()) =>
+  ({
+    schedule: m.automation_scheduled({}, { locale }),
+    event: m.automation_on_an_event({}, { locale }),
+    webhook: m.automation_webhook({}, { locale }),
+  }) as const;
 
-function cardCaption(view: AutomationView): string {
-  const parts: string[] = [START_CAPTION[view.start]];
-  if (view.retiredNote) parts.push("Retired");
-  else if (!view.enabled) parts.push("Off");
-  if (view.source === "config") parts.push("From config");
-  if (view.source === "package") parts.push("From package");
+function cardCaption(view: AutomationView, locale = getLocale()): string {
+  const parts: string[] = [startCaptionForLocale(locale)[view.start]];
+  if (view.retiredNote) parts.push(m.automation_retired({}, { locale }));
+  else if (!view.enabled) parts.push(m.automation_off({}, { locale }));
+  if (view.source === "config") parts.push(m.automation_from_config({}, { locale }));
+  if (view.source === "package") parts.push(m.automation_from_package({}, { locale }));
   return parts.join(" · ");
 }
 
@@ -35,8 +39,10 @@ export function AutomationCard({
   view: AutomationView;
   controls: AutomationItemControls;
 }) {
-  const stat = automationTimeStat(view);
-  const footLead = automationCardFootLead(stat);
+  const locale = useLocale();
+
+  const stat = automationTimeStat(view, locale);
+  const footLead = automationCardFootLead(stat, locale);
   return (
     <CatalogCard
       actionable
@@ -45,7 +51,7 @@ export function AutomationCard({
       data-testid={`automation-card-${view.kind}-${view.id}`}
     >
       <AutomationDetailLink
-        aria-label={`Open ${view.name}`}
+        aria-label={m.automation_open_name({ name: view.name }, { locale })}
         className="flex min-w-0 flex-col gap-3"
         search={controls.detailSearch}
         view={view}
@@ -65,7 +71,7 @@ export function AutomationCard({
                   identity={view.project}
                 />
               ) : null}
-              <span>{cardCaption(view)}</span>
+              <span>{cardCaption(view, locale)}</span>
               {view.owner ? (
                 <ProfileOwnerTag data-testid={`automation-profile-${view.id}`} owner={view.owner} />
               ) : null}

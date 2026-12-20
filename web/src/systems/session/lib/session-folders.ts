@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionCatalogPageResponse, SessionFolderPayload, SessionPayload } from "../types";
 import { isSubagentSession } from "./session-hierarchy";
 import {
@@ -12,6 +14,11 @@ import {
   sessionRowKeyFor,
 } from "./session-row-ref";
 import type { SessionFoldSet, SessionThreadFoldSet } from "./session-sidebar-scope";
+export {
+  MAX_SESSION_LAYOUT_ORDER,
+  changedSlotSlice,
+  pinnedReorderBatches,
+} from "./session-pin-order";
 
 /** One folder with the provenance threads it holds on the current page. */
 export interface SessionFolderSection {
@@ -134,7 +141,8 @@ export interface VisibleSessionOrderOptions {
  */
 export function visibleSessionOrder(
   sessions: readonly SessionPayload[],
-  options: VisibleSessionOrderOptions
+  options: VisibleSessionOrderOptions,
+  locale: Locale = getLocale()
 ): SessionPayload[] {
   const filtering = options.filtering ?? false;
   const ordered = (
@@ -142,7 +150,7 @@ export function visibleSessionOrder(
     folders: readonly SessionFolderPayload[] | undefined,
     folderOf: ReadonlyMap<string, string | null> | undefined
   ): SessionPayload[] => {
-    const threads = buildSessionListThreads(served, "");
+    const threads = buildSessionListThreads(served, "", undefined, locale);
     const visibleThreads = folders
       ? sectionsVisibleThreads(
           buildSessionListSections(threads, folders, {
@@ -199,75 +207,6 @@ export function placeId(
   const next = [...without];
   next.splice(position === "before" ? targetIndex : targetIndex + 1, 0, movedId);
   return next.length === ids.length && next.every((id, index) => id === ids[index]) ? null : next;
-}
-
-/** Daemon bound (`store.MaxSessionLayoutOrder`) on one manual or pinned reorder request. */
-export const MAX_SESSION_LAYOUT_ORDER = 500;
-
-/**
- * Minimal contiguous slice of `after` whose slots differ from `before`.
- * Because pinned reorder trades slots only among the listed IDs, unchanged prefix/suffix
- * pins need not be sent to the daemon.
- */
-export function changedSlotSlice(before: readonly string[], after: readonly string[]): string[] {
-  if (before.length !== after.length) return [...after];
-  let start = 0;
-  while (start < before.length && before[start] === after[start]) start += 1;
-  if (start === before.length) return [];
-  let end = before.length - 1;
-  while (end > start && before[end] === after[end]) end -= 1;
-  return after.slice(start, end + 1);
-}
-
-/**
- * Breaks a pinned-order permutation (`before` -> `after`) into sequential slot-trade requests
- * that each respect `maxOrder` (`MAX_SESSION_LAYOUT_ORDER`). Unchanged prefix/suffix pins are
- * omitted, and single-pin moves across more than `maxOrder` slots step in chunks of `maxOrder - 1`.
- */
-export function pinnedReorderBatches(
-  before: readonly string[],
-  after: readonly string[],
-  maxOrder = MAX_SESSION_LAYOUT_ORDER
-): string[][] {
-  if (before.length !== after.length || maxOrder < 2) return after.length > 0 ? [[...after]] : [];
-  let start = 0;
-  while (start < before.length && before[start] === after[start]) start += 1;
-  if (start === before.length) return [];
-  let end = before.length - 1;
-  while (end > start && before[end] === after[end]) end -= 1;
-  const cur = before.slice(start, end + 1);
-  const target = after.slice(start, end + 1);
-  if (cur.length <= maxOrder) return [target];
-
-  const step = maxOrder - 1;
-  const batches: string[][] = [];
-  // Fast path: one pin dragged down across more than `maxOrder` slots.
-  const movedDown =
-    target[target.length - 1] === cur[0] && cur.slice(1).every((id, index) => id === target[index]);
-  if (movedDown) {
-    const moved = cur[0]!;
-    const rest = cur.slice(1);
-    for (let cursor = 0; cursor < rest.length; cursor += step) {
-      const nextCursor = Math.min(rest.length, cursor + step);
-      batches.push([...rest.slice(cursor, nextCursor), moved]);
-    }
-    return batches;
-  }
-
-  // Handles one pin dragged up in ceil((n - 1) / (maxOrder - 1)) batches and any general permutation.
-  for (let index = 0; index < target.length; index += 1) {
-    const wanted = target[index]!;
-    let pos = cur.indexOf(wanted);
-    while (pos > index) {
-      const nextPos = Math.max(index, pos - step);
-      const shifted = cur.slice(nextPos, pos);
-      batches.push([wanted, ...shifted]);
-      cur.splice(pos, 1);
-      cur.splice(nextPos, 0, wanted);
-      pos = nextPos;
-    }
-  }
-  return batches;
 }
 
 /**
@@ -408,8 +347,8 @@ function withFolder(session: SessionPayload, folderId: string | null): SessionPa
 }
 
 /** Prototype-approved reason when a selection spans two computers (`list-bulk-two-computers`). */
-export const SESSION_BULK_MOVE_DIFFERENT_COMPUTERS =
-  "Sessions on different computers can't share a folder.";
+export const getSessionBulkMoveDifferentComputers =
+  m.session_list_sessions_on_different_computers_cant_share_a_folder;
 
 /** What a selection can move into a folder. */
 export interface SessionBulkMove {
@@ -429,7 +368,8 @@ export interface SessionBulkMove {
 export function sessionBulkMove(
   catalog: readonly SessionPayload[],
   selectedIds: ReadonlySet<string>,
-  visibleOrder: readonly string[]
+  visibleOrder: readonly string[],
+  locale: Locale = getLocale()
 ): SessionBulkMove {
   const rank = new Map(visibleOrder.map((id, index) => [id, index]));
   // Thread roots are computed per computer so colliding session ids never cross-link.
@@ -442,7 +382,12 @@ export function sessionBulkMove(
   }
   const roots = new Set<string>();
   for (const [computer, items] of byComputer) {
-    for (const thread of buildSessionListThreads(distinctSessionTargets(items), "")) {
+    for (const thread of buildSessionListThreads(
+      distinctSessionTargets(items),
+      "",
+      undefined,
+      locale
+    )) {
       roots.add(sessionOwnerKeyFor(thread.session, computer));
     }
   }
@@ -480,14 +425,19 @@ export function sessionBulkMoveIds(
 }
 
 /** Why the selection cannot move into a folder, or null when it can. */
-export function sessionBulkMoveBlockedReason(move: SessionBulkMove): string | null {
-  if (move.sessions.length === 0) return "Child sessions move with their parent.";
-  if (move.computerIds.length > 1) return SESSION_BULK_MOVE_DIFFERENT_COMPUTERS;
-  if (move.profileIds.length > 1) return "Select sessions from one profile to move them.";
+export function sessionBulkMoveBlockedReason(
+  move: SessionBulkMove,
+  locale: Locale = getLocale()
+): string | null {
+  if (move.sessions.length === 0)
+    return m.session_list_child_sessions_move_with_their_parent({}, { locale });
+  if (move.computerIds.length > 1) return getSessionBulkMoveDifferentComputers({}, { locale });
+  if (move.profileIds.length > 1)
+    return m.session_list_select_sessions_from_one_profile_to_move_them({}, { locale });
   return null;
 }
 
 /** "1 session" or "N sessions", for counts in menus, toasts, and the drag preview. */
-export function sessionCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "session" : "sessions"}`;
+export function sessionCountLabel(count: number, locale: Locale = getLocale()): string {
+  return `${count} ${count === 1 ? m.session_list_session({}, { locale }) : m.session_list_sessions({}, { locale })}`;
 }

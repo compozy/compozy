@@ -1,0 +1,52 @@
+---
+title: "compozy browser journal export"
+description: "Salvar um arquivo com o histórico de eventos do navegador."
+---
+
+## compozy browser journal export
+
+Salvar um arquivo com o histórico de eventos do navegador.
+
+```
+compozy browser journal export [flags]
+```
+
+### Opções
+
+```
+      --format string       formato
+  -h, --help                ajuda para export
+      --kind string         tipo
+      --out string          Novo arquivo para o artefato
+      --session-id string   ID da sessão
+      --since string        desde
+      --tab string          aba
+      --until string        até
+      --workspace string    ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy browser journal export -o json
+```

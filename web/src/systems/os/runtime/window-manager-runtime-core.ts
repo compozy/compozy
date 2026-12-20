@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { replaceEqualDeep, type QueryClient } from "@tanstack/react-query";
 import { shallowEqual } from "@xstate/store";
 
@@ -39,6 +40,8 @@ import {
   queryCacheEventChangesData,
   randomWindowManagerId,
   sameRuntimeBinding,
+  routeDependency,
+  type RouteDependency,
 } from "./window-manager-runtime-helpers";
 import { WindowManagerSnapshotRefresher } from "./window-manager-snapshot-refresher";
 
@@ -48,8 +51,6 @@ export interface WindowManagerRuntimeBinding {
   profileId: string;
   clientId: string;
 }
-
-type RouteDependency = Required<Pick<WindowRouteIntent, "windowId" | "instanceKey">>;
 
 /** A displaced instance is resolved in its original queue slot, before constructing the wire command. */
 export interface QueuedWindowCommand extends WindowManagerCommandInput {
@@ -236,7 +237,8 @@ export abstract class WindowManagerRuntimeCore {
               this.config(),
               this.reduceMotion,
               previous.activeDesktopId,
-              client.activeDesktopId
+              client.activeDesktopId,
+              getLocale()
             )
           : null,
     });
@@ -346,7 +348,7 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   private reportClientUnavailable(): void {
-    reportClientUnavailable();
+    reportClientUnavailable(getLocale());
     this.publish();
   }
 
@@ -356,15 +358,6 @@ export abstract class WindowManagerRuntimeCore {
     const { binding, routeIntents } = windowManagerStore.getSnapshot().context;
     if (!binding || !this.binding || !sameRuntimeBinding(binding, this.binding)) return;
     return routeIntents[id];
-  }
-
-  // Capture the projected owner before a later navigation can replace the intent.
-  private routeDependency(command: WindowManagerCommandInput): RouteDependency | undefined {
-    if (command.commandId !== "window.navigate") return;
-    const { window_id: id, route, instance_key: key } = command.payload;
-    if (route === undefined || key !== undefined || typeof id !== "string") return;
-    const instanceKey = this.routeIntent(id)?.instanceKey;
-    return instanceKey === undefined ? undefined : { windowId: id, instanceKey };
   }
 
   private startDispatch(command: WindowManagerCommandInput): Promise<boolean> | null {
@@ -383,7 +376,7 @@ export abstract class WindowManagerRuntimeCore {
     const deadline = AbortSignal.timeout(timeLeft);
     // A queued focus that a newer one replaces is not sent (window-manager-focus-turns).
     const ticket = this.focusTurns.admit(command);
-    const dependency = this.routeDependency(command);
+    const dependency = routeDependency(command, id => this.routeIntent(id));
     const run = () => this.runCommand(command, binding, deadline, ticket, dependency);
     const chained = this.commandChain.then(run, run);
     // Settled on a side branch, ahead of the next command and the completion, off their timing.
@@ -470,7 +463,7 @@ export abstract class WindowManagerRuntimeCore {
         if (command.commandId === "window.navigate") {
           this.navigationEvents.failed(binding, command, snapshot, error);
         }
-        reportCommandRefused(requestId, error, revision, binding);
+        reportCommandRefused(requestId, error, revision, binding, getLocale());
         if (windowManagerStore.getSnapshot().context.commandState.status === "conflict") {
           if (queued.resolveOpen && retry) {
             const recovered = this.awaitConflictRecovery(deadline);

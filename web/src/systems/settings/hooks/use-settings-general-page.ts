@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { SetStateAction } from "react";
 
 import {
@@ -24,26 +27,34 @@ import { useActiveWorkspace } from "@/systems/workspace";
 
 type GeneralConfig = SettingsGeneralSection["config"];
 
-function applyResultLabel(result: {
-  active_generation: number;
-  next_action: string;
-  restart_required?: boolean;
-  skipped?: boolean;
-  skipped_reason?: string;
-}) {
+function applyResultLabel(
+  result: {
+    active_generation: number;
+    next_action: string;
+    restart_required?: boolean;
+    skipped?: boolean;
+    skipped_reason?: string;
+  },
+  locale: Locale = getLocale()
+) {
   if (result.skipped) {
-    return result.skipped_reason ?? "No config changes detected";
+    return result.skipped_reason ?? m.settings_forms_no_config_changes_detected({}, { locale });
   }
   if (result.restart_required || result.next_action === "restart-daemon") {
-    return "Saved · restart required to apply";
+    return m.settings_forms_saved_restart_required_to_apply({}, { locale });
   }
   if (result.next_action === "new-session") {
-    return "Saved · new sessions use this config";
+    return m.settings_forms_saved_new_sessions_use_this_config({}, { locale });
   }
   if (result.next_action === "retry") {
-    return "Saved · reload required";
+    return m.settings_forms_saved_reload_required({}, { locale });
   }
-  return `Saved · active generation ${result.active_generation}`;
+  return m.settings_forms_saved_active_generation_active_generation(
+    {
+      active_generation: result.active_generation,
+    },
+    { locale }
+  );
 }
 
 function updateActionError(error: unknown): string | null {
@@ -74,6 +85,8 @@ function buildUpdateActions(
 }
 
 export function useSettingsGeneralPage() {
+  const locale = useLocale();
+
   const query = useSettingsGeneral();
   const productUpdate = useProductUpdate();
   const updateCancel = useCancelSettingsUpdate();
@@ -112,7 +125,7 @@ export function useSettingsGeneralPage() {
     mutation.mutate(body, {
       onSuccess: result => {
         // The mutation awaits the canonical refetch before releasing its submitted draft.
-        draftStore.markSaved(submittedDraft, result.revision, applyResultLabel(result));
+        draftStore.markSaved(submittedDraft, result.revision, applyResultLabel(result, locale));
       },
     });
   };
@@ -140,7 +153,7 @@ export function useSettingsGeneralPage() {
   const handleReload = () => {
     reload.mutate(undefined, {
       onSuccess: result => {
-        draftStore.setLastAppliedLabel(applyResultLabel(result));
+        draftStore.setLastAppliedLabel(applyResultLabel(result, locale));
       },
     });
   };

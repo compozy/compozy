@@ -1,11 +1,9 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-
 import type { SessionPayload } from "../types";
 import { sessionListParentId } from "./session-hierarchy";
 import {
-  SESSION_LABEL_MAX_ACTIVE,
-  SESSION_LABEL_MAX_GROUPS,
-  SESSION_LABEL_MAX_NAME_LENGTH,
   type SessionLabelGroupMode,
   type SessionLabelGroupPayload,
   type SessionLabelPayload,
@@ -13,79 +11,17 @@ import {
   type SessionLabelSourceCatalog,
 } from "./session-labels-types";
 import { sameSessionLabelRef } from "./session-labels-view-state";
+export {
+  normalizeLabelDraftKey,
+  unicodeCodePointCount,
+  hasControlCharacters,
+  validateLabelName,
+  validateLabelColor,
+  validateLabelDraft,
+  validateGroupDraft,
+} from "./session-label-validation";
 
 export const UNGROUPED_LABEL_GROUP_ID = "";
-
-/** Client-side draft comparison key (trim + NFC + lowercase). Cross-computer matching uses server `name_key`. */
-export function normalizeLabelDraftKey(name: string): string {
-  return name.trim().normalize("NFC").toLowerCase();
-}
-
-export function unicodeCodePointCount(value: string): number {
-  return [...value.trim().normalize("NFC")].length;
-}
-
-export function hasControlCharacters(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
-export function validateLabelName(
-  name: string,
-  peers: readonly { id: string; name: string; name_key?: string }[],
-  editingId?: string
-): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "Enter a name.";
-  if (hasControlCharacters(trimmed)) return "Remove control characters from the name.";
-  if (unicodeCodePointCount(trimmed) > SESSION_LABEL_MAX_NAME_LENGTH) {
-    return `Use ${SESSION_LABEL_MAX_NAME_LENGTH} characters or fewer.`;
-  }
-  const key = normalizeLabelDraftKey(trimmed);
-  if (
-    peers.some(peer => {
-      if (peer.id === editingId) return false;
-      const peerKey = peer.name_key ?? normalizeLabelDraftKey(peer.name);
-      return peerKey === key;
-    })
-  ) {
-    return "That name is already in use.";
-  }
-  return "";
-}
-
-export function validateLabelColor(color: string): string {
-  return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? "" : "Enter a six-digit hex color.";
-}
-
-export function validateLabelDraft(
-  draft: { id?: string; name: string; color: string },
-  activeLabels: readonly SessionLabelPayload[]
-): string {
-  const nameError = validateLabelName(draft.name, activeLabels, draft.id);
-  if (nameError) return nameError;
-  const colorError = validateLabelColor(draft.color);
-  if (colorError) return colorError;
-  if (!draft.id && activeLabels.length >= SESSION_LABEL_MAX_ACTIVE) {
-    return `Archive a label before adding another. This profile has ${SESSION_LABEL_MAX_ACTIVE} active labels.`;
-  }
-  return "";
-}
-
-export function validateGroupDraft(
-  draft: { id?: string; name: string },
-  groups: readonly SessionLabelGroupPayload[]
-): string {
-  const nameError = validateLabelName(draft.name, groups, draft.id);
-  if (nameError) return nameError;
-  if (!draft.id && groups.length >= SESSION_LABEL_MAX_GROUPS) {
-    return `This profile already has ${SESSION_LABEL_MAX_GROUPS} groups.`;
-  }
-  return "";
-}
 
 export function sourceCatalogKey(computerId: ComputerId, profileId: string): string {
   return `${normalizeComputerId(computerId)}\u0000${profileId.trim()}`;
@@ -455,15 +391,19 @@ export { orderAssignedLabels } from "./session-label-ui";
 
 export function formatSharedGroupTitle(
   facet: SharedLabelFacet,
-  allFacets: readonly SharedLabelFacet[]
+  allFacets: readonly SharedLabelFacet[],
+  locale: Locale
 ): string {
-  if (!facet.group) return "Ungrouped";
+  if (!facet.group) return m.session_list_ungrouped({}, { locale });
   const sameName = allFacets.some(
     other => other !== facet && other.group && other.group.name_key === facet.group!.name_key
   );
   if (!sameName) return facet.group.name;
   const firstSource = [...facet.bySource.values()][0];
-  const modeLabel = facet.group.mode === "single" ? "Single" : "Multiple";
+  const modeLabel =
+    facet.group.mode === "single"
+      ? m.session_list_single({}, { locale })
+      : m.session_list_multiple({}, { locale });
   const parts = [facet.group.name, modeLabel];
   if (facet.ambiguousOnComputer && firstSource) {
     parts.push(`${firstSource.computerName} · ${firstSource.profileName}`);
@@ -477,10 +417,14 @@ export function namedLabelGroupFacets(facets: readonly SharedLabelFacet[]): Shar
   return facets.filter(facet => facet.group !== null && facet.anchor !== null);
 }
 
-export function formatSharedChoiceTitle(choice: SharedLabelChoice, multiSource: boolean): string {
+export function formatSharedChoiceTitle(
+  choice: SharedLabelChoice,
+  multiSource: boolean,
+  locale: Locale
+): string {
   const first = [...choice.bySource.values()][0];
   const parts = [choice.label.name];
-  if (choice.archived) parts.push("Archived");
+  if (choice.archived) parts.push(m.session_list_archived({}, { locale }));
   if (choice.ambiguous && first) {
     parts.push(`${first.computerName} · ${first.profileName}`);
   } else if (multiSource && choice.bySource.size === 1 && first) {

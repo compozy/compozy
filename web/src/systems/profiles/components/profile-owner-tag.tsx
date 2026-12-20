@@ -1,8 +1,9 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { cn, Pill } from "@compozy/ui";
 
-import { ARCHIVED_OWNER_SUFFIX } from "../lib/profile-copy";
+import { archivedOwnerSuffix } from "../lib/profile-copy";
 import type { ProfileOwner } from "../lib/profile-scope";
 import { ProfileGlyph, type ProfileGlyphSize } from "./profile-glyph";
 
@@ -40,7 +41,8 @@ export function ProfileOwnerTag({
   size = "sm",
   ...props
 }: ProfileOwnerTagProps) {
-  const ownerLabel = owner.archived ? `${owner.name}${ARCHIVED_OWNER_SUFFIX}` : owner.name;
+  const locale = useLocale();
+  const ownerLabel = owner.archived ? `${owner.name}${archivedOwnerSuffix(locale)}` : owner.name;
   if (compact) {
     return (
       <ProfileGlyph

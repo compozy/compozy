@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { PopoverHeader, Skeleton, SkeletonRegion, SkeletonText, cn } from "@compozy/ui";
 
 import {
@@ -26,9 +28,11 @@ const CUE_WIDTHS = ["w-16", "w-20", "w-14"] as const;
  * place the rows will take.
  */
 export function ProviderUsageRowsSkeleton({ className }: { className?: string }) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading provider usage"
+      label={m.web_core_loading_provider_usage({}, { locale })}
       data-testid="provider-usage-loading"
       className={className}
     >

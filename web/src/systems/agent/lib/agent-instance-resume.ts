@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import type { AgentInstancePayload } from "../types";
 
 export interface AgentResumeFailure {
@@ -10,7 +12,7 @@ export class AgentResumeError extends Error {
   readonly failures: readonly AgentResumeFailure[];
 
   constructor(failures: readonly AgentResumeFailure[]) {
-    super(agentResumeFailureCopy(failures));
+    super(agentResumeFailureCopy(failures, getLocale()));
     this.name = "AgentResumeError";
     this.failures = failures;
   }
@@ -32,25 +34,40 @@ export async function resumeInOrder(
     } catch (error) {
       failures.push({
         instance,
-        message: error instanceof Error ? error.message : "It couldn't be resumed.",
+        message:
+          error instanceof Error
+            ? error.message
+            : m.agent_it_couldnt_be_resumed({}, { locale: getLocale() }),
       });
     }
   }
   if (failures.length > 0) throw new AgentResumeError(failures);
 }
 
-function nameList(names: readonly string[]) {
+function nameList(names: readonly string[], locale: Locale = getLocale()) {
   if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return m.agent_value_and_value_1(
+    {
+      value: String(names.slice(0, -1).join(", ")),
+      value_1: String(names.at(-1)),
+    },
+    { locale }
+  );
 }
 
 /** "Ops Lead and Release Watch didn't resume. <daemon reason>" */
-export function agentResumeFailureCopy(failures: readonly AgentResumeFailure[]) {
-  const names = nameList(failures.map(failure => failure.instance.label));
+export function agentResumeFailureCopy(
+  failures: readonly AgentResumeFailure[],
+  locale: Locale = getLocale()
+) {
+  const names = nameList(
+    failures.map(failure => failure.instance.label),
+    locale
+  );
   const reasons = new Set<string>();
   for (const failure of failures) {
     const reason = failure.message.trim();
     if (reason) reasons.add(reason);
   }
-  return [`${names} didn't resume.`, ...reasons].join(" ");
+  return [m.agent_names_didnt_resume({ names }, { locale }), ...reasons].join(" ");
 }

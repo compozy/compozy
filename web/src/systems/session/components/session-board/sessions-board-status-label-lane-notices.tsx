@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, TriangleAlert } from "@compozy/ui/icons";
 
 import { Alert, AlertActions, AlertDescription, Button } from "@compozy/ui";
@@ -18,6 +20,8 @@ export function SessionsBoardStatusLabelLaneNotices({
   onRetryCatalogs: () => void;
   onRetryHeads: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {notices.catalogFailedNames.length > 0 ? (
@@ -29,7 +33,7 @@ export function SessionsBoardStatusLabelLaneNotices({
         >
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>
-            Couldn&rsquo;t load session label definitions from{" "}
+            {m.session_board_couldnt_load_session_label_definitions_from({}, { locale })}{" "}
             {notices.catalogFailedNames.join(", ")}.
           </AlertDescription>
           <AlertActions>
@@ -40,7 +44,7 @@ export function SessionsBoardStatusLabelLaneNotices({
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.session_board_retry({}, { locale })}
             </Button>
           </AlertActions>
         </Alert>
@@ -54,7 +58,8 @@ export function SessionsBoardStatusLabelLaneNotices({
         >
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>
-            Couldn&rsquo;t load session label groups from {notices.headFailedNames.join(", ")}.
+            {m.session_board_couldnt_load_session_label_groups_from({}, { locale })}{" "}
+            {notices.headFailedNames.join(", ")}.
           </AlertDescription>
           <AlertActions>
             <Button
@@ -64,7 +69,7 @@ export function SessionsBoardStatusLabelLaneNotices({
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.session_board_retry({}, { locale })}
             </Button>
           </AlertActions>
         </Alert>
@@ -79,8 +84,14 @@ export function SessionsBoardStatusLabelLaneNotices({
           <Ban aria-hidden="true" />
           <AlertDescription>
             {notices.catalogDeniedNames.length > 0 && notices.headDeniedNames.length === 0
-              ? `Access denied for session label definitions on ${notices.catalogDeniedNames.join(", ")}.`
-              : `Access denied for ${notices.deniedNames.join(", ")}.`}
+              ? m.session_board_access_denied_for_session_label_definitions_on_value(
+                  { value: notices.catalogDeniedNames.join(", ") },
+                  { locale }
+                )
+              : m.session_board_access_denied_for_value(
+                  { value: notices.deniedNames.join(", ") },
+                  { locale }
+                )}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -91,8 +102,9 @@ export function SessionsBoardStatusLabelLaneNotices({
           role="status"
         >
           <AlertDescription>
-            Not counted &mdash; {notices.catalogUnsupportedNames.join(", ")} doesn&rsquo;t support
-            session labels yet.
+            {m.session_board_not_counted({}, { locale })}{" "}
+            {notices.catalogUnsupportedNames.join(", ")}{" "}
+            {m.session_board_doesnt_support_session_labels_yet({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -103,7 +115,8 @@ export function SessionsBoardStatusLabelLaneNotices({
           role="status"
         >
           <AlertDescription>
-            Offline cached view &mdash; not counted: {notices.offlineNames.join(", ")}.
+            {m.session_board_offline_cached_view_not_counted({}, { locale })}{" "}
+            {notices.offlineNames.join(", ")}.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -115,7 +128,8 @@ export function SessionsBoardStatusLabelLaneNotices({
         >
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>
-            Partial counts · Not counted: {notices.uncountedNames.join(", ")}
+            {m.session_board_partial_counts_not_counted({}, { locale })}{" "}
+            {notices.uncountedNames.join(", ")}
           </AlertDescription>
         </Alert>
       ) : null}
