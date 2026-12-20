@@ -410,6 +410,7 @@
     },
     "globals": {},
     "ignorePatterns": [
+        "internal/extension/scaffold_templates/**",
         "packages/i18n/generated/**",
         ".old_project/**",
         ".resources/**",
