@@ -134,6 +134,10 @@ func (m *Manager) openProfilePage(
 		_, _, ids := l.State()
 		first = len(ids) == 1
 	}
+	// An auto restore can inherit a desktop lease even when the viewer requested no desktop.
+	if remote := m.cfg.Runtime.Remote; kind == RuntimeDesktop && t.restore != nil && remote != nil && remote(ctx) {
+		return denied()
+	}
 	if auto && !first {
 		t.info.RuntimeReason = runtimeLeased
 	}

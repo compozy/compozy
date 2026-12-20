@@ -1007,6 +1007,40 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("A late crash reopened a closed tab.")
 		}
 	})
+	t.Run("Should deny a remote desktop restore without binding a guest or blocking headless tabs", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		saved, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		auto, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto, Reveal: true})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{saved.TabID: true, auto.TabID: true}, nil
+		}, nil))
+		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
+		_, err = m.Get(ctx, a, saved.TabID)
+		requireCode(t, err, ErrorCodePermissionDenied)
+		if len(desktop.pages) != 2 {
+			t.Fatal("The remote GET created a desktop guest.")
+		}
+		headlessTab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, headlessTab.TabID))
+		m.cfg.Runtime.Remote = nil
+		local, err := m.Get(ctx, a, saved.TabID)
+		requireOK(t, err)
+		if local.Runtime != RuntimeDesktop || len(desktop.pages) != 3 {
+			t.Fatal("The local viewer could not restore the saved desktop guest.")
+		}
+		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
+		_, err = m.Get(ctx, a, auto.TabID)
+		requireCode(t, err, ErrorCodePermissionDenied)
+		if len(desktop.pages) != 3 {
+			t.Fatal("The remote GET created a guest through the active desktop lease.")
+		}
+	})
 	t.Run("Should leave a saved windowless desktop tab dormant on relay connect", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

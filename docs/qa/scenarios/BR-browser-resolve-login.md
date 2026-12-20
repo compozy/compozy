@@ -24,6 +24,8 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
 4. Verify control returns and the session receives one `completed` outcome.
 5. Repeat with **Cancel**, then with a daemon restart during a pending request.
 6. Confirm the respective outcomes are `canceled` and `interrupted`. Check for stale requests or duplicate wakes.
+   - Defer session recovery until sign-in. Simulate a failed resume. Confirm the interrupted receipt stays pending after the next sweep.
+   - Repeat with an unavailable checkpoint journal. Confirm the daemon retains the receipt until a successful recovery.
 7. Compare the session card and the tab. Check the host, reason and remaining time.
    Keep the annotation panel closed. Verify that the sign-in banner names the session that requested access.
 8. Select **Done signing in** twice. Confirm that the agent receives only one outcome.

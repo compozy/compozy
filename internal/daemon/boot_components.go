@@ -137,19 +137,17 @@ func (d *Daemon) servingBootSteps(
 						)
 						return ctx.Err()
 					}
-					return resumeBootInterruptedSessions(ctx, state.sessions, *blocked)
+					if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked); err != nil {
+						return err
+					}
+					// The deferred queue continues after a failed step. Only a successful resume enables wakes.
+					if state.browser != nil {
+						state.browser.sessionsRecovered.Store(true)
+					}
+					return nil
 				})
 			},
 		},
-		{name: "enableBrowserLoginWakes", run: func() error {
-			if state.browser == nil {
-				return nil
-			}
-			return state.admitBootWork(ctx, func(context.Context) error {
-				state.browser.sessionsRecovered.Store(true)
-				return nil
-			})
-		}},
 		{name: "recoverBootMonitors", run: func() error { return recoverBootMonitors(ctx, state) }},
 		{name: "recoverBootSessionMoves", run: func() error { return recoverBootSessionMoves(ctx, state, cleanup) }},
 		{name: "recoverBootReplyWatches", run: func() error { return recoverBootReplyWatches(ctx, state) }},

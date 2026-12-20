@@ -36,6 +36,9 @@ Integrated Browser · S2 · US-001 · E2E-001
 16. Confirm that the recorded values and unsaved text remain unchanged.
 17. Restart the desktop app. Confirm that the restored page uses the desktop runtime and the same browser profile.
 18. Repeat with a remote viewer. Confirm that the remote viewer cannot activate a desktop guest on its own.
+   - Restart with a saved desktop tab. Connect the desktop relay before a local viewer opens the tab.
+   - Request the tab remotely with browser read access. Expect HTTP 403 and no new desktop guest.
+   - Open a headless tab in the same profile. Confirm that the remote request can use it.
 19. Open a streamed tab in Fill mode. Take control and enter unsaved text.
 20. Open the same tab in a second window as the same operator. Keep both windows visible.
 21. Confirm the second window shows **Shown in another window** and **Show here**. Switch focus twice.
