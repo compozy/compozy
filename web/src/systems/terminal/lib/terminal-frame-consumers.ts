@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 /**
  * Assembly of the frame-consumer pipeline behind one live terminal connection.
@@ -49,7 +49,7 @@ export interface TerminalFrameConsumers {
 
 export function createTerminalFrameConsumers(
   host: TerminalConsumerHost,
-  locale: Locale = getLocale()
+  locale: Locale
 ): TerminalFrameConsumers {
   const gapBuffer = new TerminalGapBuffer({
     write: bytes => host.write(bytes),
