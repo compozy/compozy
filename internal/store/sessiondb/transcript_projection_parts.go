@@ -109,7 +109,21 @@ func transcriptPartHeaderEqual(a, b transcript.UIMessagePart) bool {
 		a.State == b.State &&
 		a.ToolName == b.ToolName &&
 		a.ToolCallID == b.ToolCallID &&
+		a.CanonicalToolID == b.CanonicalToolID &&
+		a.ToolCategory == b.ToolCategory &&
+		a.ToolKind == b.ToolKind &&
+		a.MCPServer == b.MCPServer &&
+		a.MCPTool == b.MCPTool &&
+		a.ToolTarget == b.ToolTarget &&
+		a.ToolVisibility == b.ToolVisibility &&
+		a.ToolOutcome == b.ToolOutcome &&
+		a.ToolIdentityStrength == b.ToolIdentityStrength &&
+		toolPresentationEqual(a.ToolPresentation, b.ToolPresentation) &&
 		a.Preliminary == b.Preliminary
+}
+
+func toolPresentationEqual(a, b *transcript.ToolPresentationPart) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 type projectedMessage struct {

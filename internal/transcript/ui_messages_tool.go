@@ -1,15 +1,21 @@
 package transcript
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 func (b *uiMessageBuilder) applyToolCall(decoded *decodedStoredEvent) {
 	b.closeActiveStreamPart()
 	part, _ := b.ensureToolPart(decoded)
+	part.mergeStoredTool(decoded)
+	if part.State == uiToolStateOutput || part.State == uiToolStateError {
+		return
+	}
 	if input, ready := toolInputFromDecoded(decoded); ready {
 		part.State = uiToolStateAvailable
 		part.Input = input
@@ -24,15 +30,7 @@ func (b *uiMessageBuilder) applyToolCall(decoded *decodedStoredEvent) {
 func (b *uiMessageBuilder) applyToolResult(decoded *decodedStoredEvent) {
 	b.closeActiveStreamPart()
 	part, existed := b.ensureToolPart(decoded)
-	// Providers may announce a provisional title before the tool identity is
-	// known. Its final result owns the persisted display identity.
-	if name := strings.TrimSpace(decoded.parsed.ToolName); name != "" {
-		part.Type = toolPartType(name)
-		part.ToolName = ""
-	}
-	if title := strings.TrimSpace(decoded.agent.Title); title != "" {
-		part.Title = title
-	}
+	part.mergeStoredTool(decoded)
 	input := part.Input
 	if len(input) == 0 {
 		if next, ok := b.rememberedToolInput(decoded); ok {
@@ -156,4 +154,87 @@ func toolPartKind(toolName string) string {
 
 func toolPartType(toolName string) string {
 	return "tool-" + strings.TrimSpace(toolName)
+}
+
+// ToolPresentationPart contains the immutable presentation recorded for a call.
+type ToolPresentationPart struct {
+	Source  string `json:"source"`
+	Label   string `json:"label,omitempty"`
+	Preview string `json:"preview,omitempty"`
+}
+
+// ToolIdentity returns the display facts without the provider payload.
+func (part UIMessagePart) ToolIdentity() toolmeta.ToolIdentity {
+	return toolmeta.ToolIdentity{
+		CanonicalToolID: part.CanonicalToolID, Category: toolmeta.ToolCategory(part.ToolCategory),
+		ToolKind: part.ToolKind, MCPServer: part.MCPServer, MCPTool: part.MCPTool, Target: part.ToolTarget,
+		Visibility: toolmeta.ToolVisibility(part.ToolVisibility), Outcome: toolmeta.ToolOutcome(part.ToolOutcome),
+		Strength: part.ToolIdentityStrength,
+	}
+}
+
+// MergeToolIdentity applies the same ranking to materialized parts and prompt frames.
+func (part *UIMessagePart) MergeToolIdentity(next toolmeta.ToolIdentity, snapshot *toolmeta.ToolPresentationSnapshot) {
+	prev := part.ToolIdentity()
+	merged := toolmeta.MergeIdentity(prev, next)
+	if next.Strength > prev.Strength {
+		part.ToolPresentation = nil
+	}
+	if snapshot != nil && next.Strength >= prev.Strength {
+		presentation := ToolPresentationPart{Source: string(snapshot.Source), Label: snapshot.Label, Preview: snapshot.Preview}
+		if prior := part.ToolPresentation; prior != nil {
+			presentation.Source = cmp.Or(prior.Source, presentation.Source)
+			presentation.Label = cmp.Or(prior.Label, presentation.Label)
+			presentation.Preview = cmp.Or(prior.Preview, presentation.Preview)
+		}
+		part.ToolPresentation = &presentation
+	}
+	part.CanonicalToolID, part.ToolCategory, part.ToolKind = merged.CanonicalToolID, string(merged.Category), merged.ToolKind
+	part.MCPServer, part.MCPTool, part.ToolTarget = merged.MCPServer, merged.MCPTool, merged.Target
+	part.ToolVisibility, part.ToolOutcome, part.ToolIdentityStrength = string(merged.Visibility), string(merged.Outcome), merged.Strength
+}
+
+func (part *UIMessagePart) mergeStoredTool(decoded *decodedStoredEvent) {
+	event := decoded.agent
+	id := event.ToolIdentity()
+	if !event.ToolIdentityEnriched() {
+		facts := toolmeta.IdentityInput{ToolName: decoded.parsed.ToolName, ToolKind: event.ToolKind(), ProviderToolName: event.ProviderToolName(),
+			Title: event.Title, RawInput: decoded.parsed.ToolInput, ToolError: decoded.parsed.ToolError, IsResult: decoded.parsed.Type == acp.EventTypeToolResult}
+		if result := decoded.parsed.ToolResult; result != nil {
+			facts.RawResult = result.RawOutput
+		}
+		id = toolmeta.InferCanonicalIdentity(facts)
+	}
+	if decoded.parsed.Type == acp.EventTypeToolResult && id.Outcome == "" {
+		id.Outcome = toolmeta.ExtractHostedResultOutcome(nil, decoded.parsed.ToolError)
+	}
+	// Keep the provider spelling. Only a stronger name can replace a provisional label.
+	if name := strings.TrimSpace(decoded.parsed.ToolName); name != "" && id.Strength > part.ToolIdentityStrength && part.ToolIdentityStrength < 3 {
+		part.Type, part.ToolName = toolPartType(name), ""
+		part.Title = firstNonEmpty(strings.TrimSpace(event.Title), name)
+	}
+	part.MergeToolIdentity(id, event.ToolPresentation())
+}
+
+// ToolDecision links a terminal permission to one provider call.
+type ToolDecision struct {
+	CallID  string
+	Outcome toolmeta.ToolOutcome
+}
+
+// PermissionDecision prefers the proven provider link over a hosted approval UUID.
+func PermissionDecision(event acp.AgentEvent) ToolDecision {
+	return ToolDecision{
+		CallID:  cmp.Or(strings.TrimSpace(event.ProviderToolCallID()), strings.TrimSpace(event.ToolCallID)),
+		Outcome: toolmeta.PermissionOutcome(event.Decision, event.ResolvedByValue(), event.OriginalDenialActor()),
+	}
+}
+
+func (b *uiMessageBuilder) applyToolDecision(decision ToolDecision) {
+	index, ok := b.toolIndices[decision.CallID]
+	if !ok || decision.Outcome == "" || b.parts[index].ToolOutcome != "" {
+		return
+	}
+	part := b.partForUpdate(index)
+	part.MergeToolIdentity(toolmeta.ToolIdentity{Outcome: decision.Outcome}, nil)
 }
