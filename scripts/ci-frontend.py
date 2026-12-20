@@ -41,11 +41,15 @@ def changed_proto_paths():
         )
     except subprocess.CalledProcessError:
         return None
+    if proc is None or proc.stdout is None:
+        return []
     return [line.removeprefix('web/') for line in proc.stdout.splitlines() if line.strip()]
 
 
 def parse_proto_json(args):
     proc = subprocess.run(args, capture_output=True, text=True)
+    if proc is None or proc.stdout is None:
+        return 0, {}
     for line in reversed(proc.stdout.splitlines()):
         stripped = line.strip()
         if stripped.startswith('{'):
