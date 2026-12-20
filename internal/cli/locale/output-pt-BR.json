@@ -5157,5 +5157,15 @@
     "cli: probe runtime version for %q failed": "cli: falha ao identificar a versão do runtime em %q",
     "cli: runtime %q did not become ready after %s": "cli: o runtime %q não ficou pronto após %s",
     "1 attempt": "1 tentativa",
-    "%s attempts": "%s tentativas"
+    "%s attempts": "%s tentativas",
+    "cli: app diagnostic bundle command is required": "cli: informe o comando para gerar o pacote de diagnóstico do app",
+    "app diagnose: encode internal bundle result": "app diagnose: falha ao codificar o resultado do pacote interno",
+    "cli: app update transition command is required": "cli: informe o comando para mudar a etapa da atualização do app",
+    "cli: encode app update transition": "cli: falha ao codificar a mudança de etapa da atualização do app",
+    "cli: app update operation store is required": "cli: o armazenamento das operações de atualização do app é obrigatório",
+    "cli: unsupported app update transition action %q": "cli: a atualização do app não aceita a ação %q",
+    "cli: app update executor generation is required": "cli: informe a geração do executor da atualização do app",
+    "cli: a new restart deadline requires an installer handoff and a future time": "cli: para definir um novo prazo de reinicialização, transfira o controle ao instalador e informe um horário futuro",
+    "cli: parse app update watchdog deadline": "cli: falha ao interpretar o prazo de monitoramento da atualização do app",
+    "cli: resolve desktop app process identity": "cli: falha ao identificar o processo do app para desktop"
 }

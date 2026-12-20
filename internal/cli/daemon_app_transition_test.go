@@ -281,3 +281,30 @@ func TestExecuteDaemonAppTransition(t *testing.T) {
 		assertErrorContains(t, err, "parse app update watchdog deadline")
 	})
 }
+
+func TestDaemonAppTransitionLanguage(t *testing.T) {
+	t.Run("Should keep the action as supplied when the app update rejects it", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := executeDaemonAppTransition(t.Context(), newCLIUpdateOperationStore(t), fixedTestNow, os.Getpid(),
+			daemonAppTransitionOptions{action: "active"})
+		assertErrorContains(t, err, "unsupported app update transition action \"active\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "a atualização do app não aceita a ação \"active\"") {
+			t.Fatalf("human transition = %q", got)
+		}
+	})
+
+	t.Run("Should retain the watchdog value and time parse error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseOptionalAppWatchdog("active")
+		assertErrorContains(t, err, "parse app update watchdog deadline")
+		cause, ok := errors.AsType[*time.ParseError](err)
+		if !ok || cause.Value != "active" {
+			t.Fatalf("watchdog error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "prazo de monitoramento da atualização do app: "+cause.Error()) {
+			t.Fatalf("human watchdog error = %q", got)
+		}
+	})
+}
