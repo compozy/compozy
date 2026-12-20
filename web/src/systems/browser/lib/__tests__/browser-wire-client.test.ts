@@ -233,13 +233,21 @@ describe("BrowserWireClient", () => {
   it("paints with page coordinates and preserves the configured preset on a zoom change", async () => {
     const { socket, onFrame, onEvent } = await connect();
     const viewport = { mode: "preset", preset_id: "nest-hub", width: 1024, height: 600 };
-    const event = { type: "viewport", revision: 2, viewport, width: 512, height: 300, scale: 4 };
+    const event = {
+      type: "viewport",
+      revision: 2,
+      viewport,
+      width: 512,
+      height: 300,
+      scale: 4,
+      zoom: 2,
+    };
     socket?.receive(JSON.stringify(event));
     socket?.receive(JSON.stringify({ type: "frame_meta", generation: 1, revision: 2, scale: 4 }));
     socket?.receive(new ArrayBuffer(8));
     await vi.advanceTimersByTimeAsync(0);
     expect(onEvent).toHaveBeenCalledWith(event);
-    expect(onFrame.mock.calls[0]?.[2]).toEqual({ ...viewport, width: 512, height: 300 });
+    expect(onFrame.mock.calls[0]?.[2]).toEqual({ ...viewport, width: 512, height: 300, zoom: 2 });
   });
   it("discards a late decode and waits for the new document before accepting input", async () => {
     const gate = createDeferred<void>();

@@ -13,6 +13,7 @@ export interface StreamDisplay {
   theme?: string;
 }
 type FrameMeta = { revision: number; generation: number; scale: number };
+export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
 export type BrowserPoint = { x: number; y: number };
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
@@ -62,6 +63,7 @@ export type BrowserWireEvent =
       height?: number;
       revision?: number;
       scale?: number;
+      zoom?: number;
     }
   | ({ type: "frame_meta" } & FrameMeta)
   | { type: "navigation" }
@@ -94,7 +96,7 @@ export interface BrowserWireOptions {
   onFrame: (
     jpeg: ArrayBuffer,
     signal: AbortSignal,
-    viewport?: BrowserViewport
+    viewport?: BrowserFrameViewport
   ) => Promise<void> | void;
   onEvent: (event: BrowserWireEvent) => void;
   onTabMissing?: () => void;
@@ -130,7 +132,7 @@ export class BrowserWireClient {
   private painted = false;
   private paint = new AbortController();
   private meta?: FrameMeta;
-  private viewport?: BrowserViewport;
+  private viewport?: BrowserFrameViewport;
   private revision = 0;
   private scale?: number;
   private watchdog?: ReturnType<typeof setTimeout>;
@@ -372,8 +374,9 @@ export class BrowserWireClient {
         if (event.type === "viewport") {
           if (event.revision !== undefined && event.revision < this.revision) return;
           // The preview keeps its configured size. Input follows the page in CSS pixels.
-          const { viewport, width, height } = event;
-          this.viewport = width && height ? { ...viewport, width, height } : viewport;
+          const { viewport, width, height, zoom } = event;
+          const page = width && height ? { ...viewport, width, height } : viewport;
+          this.viewport = zoom ? { ...page, zoom } : page;
           this.revision = event.revision ?? 0;
           this.scale = event.scale;
           this.invalidatePaint();

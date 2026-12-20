@@ -308,7 +308,7 @@ export function BrowserPageOptions({
   onDismiss: () => void;
 }) {
   const [measure, box] = useMeasure<HTMLDivElement>();
-  const frame = browserFrameRect(box, viewport);
+  const frame = browserFrameRect(box, viewport, 1);
   const selected = menu.options.findIndex(entry => entry.selected);
   return (
     <Select

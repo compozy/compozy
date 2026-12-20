@@ -332,16 +332,9 @@ func (t *liveTab) nativeViewerSize(ctx context.Context, width, height int) error
 			return controlLost()
 		}
 		t.info.Viewport = v
+		event := t.info.viewportEvent(rev)
 		t.mu.Unlock()
-		t.broadcastMedia(
-			map[string]any{
-				fieldType:     fieldViewport,
-				fieldViewport: v,
-				"revision":    rev,
-				fieldWidth:    v.Width,
-				fieldHeight:   v.Height,
-			},
-		)
+		t.broadcastMedia(event)
 		return nil
 	})
 	return err

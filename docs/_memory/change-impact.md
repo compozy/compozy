@@ -23,6 +23,7 @@
   Hook names, hook payloads and config keys are unchanged.
 - **Web and desktop (Regime 3).** The streamed page renders at the viewer's device pixel ratio. A display move keeps the page sharp and input live.
   The stream wire removes the `gone` message and adds the `navigation` and `annotation_ended` events.
+  The `viewport` event adds optional `zoom`, so a frame paints and places the cursor with its own zoom.
   A page dialog or HTTP sign-in answer must send `dialog_id` and `document_gen`. The web client and daemon change together.
   The desktop keeps one persistent native guest per tab. Native downloads save to Downloads under a unique name with progress, done and failure toasts.
   Permission prompts use plain names. The window placement policy restores windows across display changes.

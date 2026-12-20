@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserDeviceToolbar } from "../browser-device-toolbar";
+import { BrowserAnnotationOverlay } from "../browser-annotation-overlay";
+import { AgentBrowserCursor } from "../agent-browser-cursor";
 import { acceptsStreamInput, renderFrame } from "../../hooks/use-headless-browser-surface";
 import {
   browserCanvasSize,
@@ -116,7 +118,7 @@ describe("BrowserDeviceToolbar", () => {
   });
   it.each([1.25, 2])("keeps explicit page zoom at %sx when the pane is larger", zoom => {
     const pane = { width: 1400, height: 800 };
-    const { frame, width, height } = browserCanvasSize(pane, viewport, 2, zoom);
+    const { frame, width, height } = browserCanvasSize(pane, { ...viewport, zoom }, 2);
     expect(frame.width).toBe(viewport.width * zoom);
     expect(frame.height).toBe(viewport.height * zoom);
     expect(width).toBe(frame.width * 2);
@@ -281,6 +283,46 @@ describe("BrowserDeviceToolbar", () => {
     expect(drawImage).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    {
+      source: "the frame before the tab query refreshes",
+      page: { ...viewport, zoom: 2 },
+      tabZoom: 1,
+    },
+    { source: "the tab when the daemon omits zoom", page: viewport, tabZoom: 2 },
+  ])("uses the zoom from $source for both paint and cursor", async ({ page, tabZoom }) => {
+    const { container } = render(<canvas />);
+    const canvas = container.querySelector("canvas")!;
+    Object.defineProperty(canvas, "getContext", { value: () => ({ drawImage: vi.fn() }) });
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close: vi.fn() }));
+    const display = {
+      cssWidth: 1600,
+      cssHeight: 900,
+      deviceWidth: 3200,
+      deviceHeight: 1800,
+      dpr: 2,
+    };
+    const painted = await renderFrame(
+      canvas,
+      new ArrayBuffer(1),
+      new AbortController().signal,
+      page,
+      display,
+      tabZoom
+    );
+    expect(painted?.zoom).toBe(2);
+    expect(canvas).toHaveStyle({ width: "1280px", height: "640px" });
+    expect(canvas.width).toBe(2560);
+    expect(canvas.height).toBe(1280);
+    measurePane(display.cssWidth, display.cssHeight);
+    const cursor = render(
+      <AgentBrowserCursor point={{ x: 100, y: 75 }} viewport={painted!} label="Reviewer" />
+    );
+    expect(cursor.container.querySelector("div[aria-hidden=true]")).toHaveStyle({
+      left: "360px",
+      top: "280px",
+    });
+  });
   it("allows a first press on a free page but blocks stale input during agent control", () => {
     const control = {
       owner: "unclaimed",
@@ -364,5 +406,40 @@ describe("BrowserDeviceToolbar", () => {
     const page = browserPageViewport(viewport, 1.25);
     expect(browserPoint(canvas, center, page)).toEqual({ x: 256, y: 128 });
     expect(browserPageViewport({ ...page, mode: "fill" }, 1.25)).toEqual({ ...page, mode: "fill" });
+  });
+  it("keeps the annotation and its picks on the frozen page when the pane grows", () => {
+    const resizePane = measurePane(800, 600);
+    const select = vi.fn();
+    render(
+      <BrowserAnnotationOverlay
+        viewport={{ mode: "fill", width: 800, height: 600 }}
+        zoom={1}
+        editor={{
+          busy: false,
+          tool: "select",
+          marks: [],
+          targets: [],
+          setMarks: vi.fn(),
+          setTargets: vi.fn(),
+          select,
+        }}
+      />
+    );
+    const svg = screen.getByRole("img", { name: "Visual annotation" });
+    const bounds = vi
+      .spyOn(svg, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const pick = (clientX: number, clientY: number) =>
+      fireEvent.pointerDown(svg, { button: 0, isPrimary: true, clientX, clientY });
+    pick(100, 75);
+    expect(select).toHaveBeenCalledExactlyOnceWith({ point: { x: 100, y: 75 }, append: false });
+    select.mockClear();
+    resizePane(1200, 900);
+    expect(svg).toHaveStyle({ left: "200px", top: "150px", width: "800px", height: "600px" });
+    bounds.mockReturnValue(new DOMRect(200, 150, 800, 600));
+    pick(90, 225);
+    expect(select).not.toHaveBeenCalled();
+    pick(300, 225);
+    expect(select).toHaveBeenCalledExactlyOnceWith({ point: { x: 100, y: 75 }, append: false });
   });
 });

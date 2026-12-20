@@ -72,5 +72,9 @@ Integrated Browser · S7 · US-013 · E2E-013
 52. Check that the canvas stays at 1139 × 663 with equal margins on opposite sides. Check the agent cursor position.
 53. End the turn without input. Check that the control strip clears the agent name and Fill matches the pane.
 54. Repeat steps 51 to 53 with a session stop, then with an idle timeout. Check the read-only viewer too.
+55. Start an annotation on an 800 × 600 page at 100% zoom. Select the element at (100, 75).
+56. Enlarge the pane to 1200 × 900. Select (300, 225). Check that the same element and outline remain selected.
+57. Click the margin. Check that the selection stays unchanged. End the annotation.
+58. Set zoom to 200%. Check that the first frame, the agent cursor and the page menu agree on the target.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.
