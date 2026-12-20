@@ -90,7 +90,7 @@ export function SessionListMissingMains({
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-small-body font-medium text-fg">{instance.label}</span>
               <span className="truncate text-eyebrow text-subtle">
-                {agentScopeLabel(instance.scope)}{" "}
+                {agentScopeLabel(instance.scope, locale)}{" "}
                 {m.session_sidebar_no_main_session({}, { locale })}
               </span>
             </div>

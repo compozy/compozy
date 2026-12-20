@@ -10,7 +10,7 @@ import { effectiveSessionListGroupBy } from "../lib/session-list-preferences";
 import { buildSessionListViewModel } from "../lib/session-list-view-builder";
 import {
   awaitingReads,
-  SESSION_LIST_MANUAL_SORT_NOTE,
+  sessionListManualSortNote,
   sessionListGroupFiltersFor,
   settledSearchCatalog,
 } from "../lib/session-list-view-helpers";
@@ -35,7 +35,7 @@ import { useSessionListLabelRead } from "./use-session-list-label-read";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import { useProjectFolderGroups } from "./use-workspace-layout";
 
-export { SESSION_LIST_MANUAL_SORT_NOTE };
+export { sessionListManualSortNote };
 export type { SessionListTotals } from "./use-session-list-groups";
 export type { SessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 export type { SessionListPinnedRead } from "./use-session-list-pinned-read";

@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -107,7 +108,7 @@ function KindShortcuts({ feed }: { feed: PanelFeed }) {
   );
 }
 
-function matchLabel(count: number, locale: string): string {
+function matchLabel(count: number, locale: Locale): string {
   return count === 1
     ? m.panels_1_match({}, { locale })
     : m.panels_value_matches({ value: count.toLocaleString(locale) }, { locale });

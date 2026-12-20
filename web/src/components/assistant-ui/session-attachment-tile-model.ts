@@ -5,7 +5,7 @@ import * as actions from "@compozy/i18n/messages/session_actions";
 import type { Attachment } from "@assistant-ui/react";
 
 import {
-  ATTACHMENT_ALLOWED_REASON,
+  attachmentAllowedReason,
   attachmentsFromPromptMessageParts,
   formatAttachmentSize,
 } from "@/systems/session/lib/attachment-kinds";
@@ -30,7 +30,7 @@ export function sessionAttachmentTileState(attachment: Attachment): SessionAttac
   if (attachment.status.type === "complete") return "ready";
   if (attachment.status.type === "requires-action") return "ready";
   if (attachment.status.type === "incomplete") {
-    if (attachment.status.message === ATTACHMENT_ALLOWED_REASON) return "rejected";
+    if (attachment.status.message === attachmentAllowedReason()) return "rejected";
     return "error";
   }
   return "ready";

@@ -217,9 +217,11 @@ function tabMenuTree(
     label: m.shell_close_2({}, { locale }),
     testId: `os-tab-close-menu-${tabId}`,
     // A bulk close that would close nothing is absent, not disabled (US-006.EC-4, S7).
-    children: CLOSE_SCOPES(locale)
-      .filter(item => reach[item.scope] > 0)
-      .map(item => actionItem(item.scope, item.label, () => bar.closeScoped(tabId, item.scope))),
+    children: CLOSE_SCOPES(locale).flatMap(item =>
+      reach[item.scope] > 0
+        ? [actionItem(item.scope, item.label, () => bar.closeScoped(tabId, item.scope))]
+        : []
+    ),
   };
 
   return tidyMenuTree(

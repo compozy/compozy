@@ -164,7 +164,7 @@ export function resolveSignInView(
     rateLimitRemainingSeconds?: number;
   } = {}
 ): ResolvedSignInView {
-  const { locale } = options;
+  const locale = options.locale ?? getLocale();
   const reason = status?.signed_out_reason ?? null;
   const isReauth = status?.state === "reauth_required";
   const isSuspended = reason === "account_suspended" || options.notice?.kind === "suspended";

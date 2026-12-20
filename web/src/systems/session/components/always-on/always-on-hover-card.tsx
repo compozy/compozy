@@ -224,7 +224,7 @@ export function AlwaysOnHoverCardContent({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-heading font-medium text-fg-strong">{instance.label}</span>
           <span className="truncate text-small-body text-muted-foreground">
-            {agentScopeLabel(instance.scope)}
+            {agentScopeLabel(instance.scope, locale)}
           </span>
         </div>
         {state === "unknown" ? null : (

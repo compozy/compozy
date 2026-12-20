@@ -82,7 +82,7 @@ function TabBarItem({
   return (
     <Tooltip>
       <TooltipTrigger render={button} />
-      <TooltipContent side="top">{dockItemAccessibleName(item)}</TooltipContent>
+      <TooltipContent side="top">{dockItemAccessibleName(item, locale)}</TooltipContent>
     </Tooltip>
   );
 }

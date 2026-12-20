@@ -8,7 +8,7 @@ import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { CenteredSurface } from "@/storybook/story-layout";
 import {
-  SESSION_LIST_MANUAL_SORT_NOTE,
+  sessionListManualSortNote,
   type SessionLifecycleActionHandlers,
   type SessionListGroupSpec,
   type SessionListViewModel,
@@ -267,7 +267,7 @@ function storyView(state: CatalogState, locale: Locale): SessionListViewModel {
         groups: [profileGroup(DEFAULT_OWNER, 3), profileGroup(MARKETING, 1)],
       };
     case "manual-note":
-      return { ...view, sortNote: SESSION_LIST_MANUAL_SORT_NOTE };
+      return { ...view, sortNote: sessionListManualSortNote("en") };
     case "aggregate":
       return { ...view, aggregate: true, scopeLabel: null };
     case "archived-paged":

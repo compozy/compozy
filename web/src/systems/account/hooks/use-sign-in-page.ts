@@ -45,6 +45,7 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const redirectTarget = sanitizeSignInRedirect(options.redirectTo) ?? "/";
+  const locale = useLocale();
 
   const statusQuery = useQuery(accountStatusOptions());
   const [marketingOptIn, setMarketingOptIn] = useState(false);
@@ -279,7 +280,6 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     [isGrace, redirectTarget, router]
   );
 
-  const locale = useLocale();
   const view = useMemo(
     () =>
       resolveSignInView(statusQuery.data, {

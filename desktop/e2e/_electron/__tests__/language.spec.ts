@@ -5,9 +5,11 @@ import { promisify } from "node:util";
 
 import type { Page } from "@playwright/test";
 
-import { MINIMUM_WINDOW_SIZE } from "../../../src/window/window-state-policy";
 import { expect, test, type DesktopInstance } from "../fixtures";
 import { completeOnboarding, readDiagnosticFile } from "../helpers";
+
+// The product window cannot shrink below this width (desktop/src/window/display-policy.ts).
+const MINIMUM_WINDOW_WIDTH = 900;
 
 const languages = [
   { tag: "en", name: "English", view: "View", zoom: "Zoom In", reset: "Actual Size" },
@@ -70,7 +72,7 @@ async function setDisplay(
       window.focus();
       return width;
     },
-    narrow ? MINIMUM_WINDOW_SIZE.width : null
+    narrow ? MINIMUM_WINDOW_WIDTH : null
   );
   await expect
     .poll(() =>

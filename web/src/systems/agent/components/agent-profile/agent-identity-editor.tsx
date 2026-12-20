@@ -145,6 +145,7 @@ function GeneratedPane({
 }
 
 function SymbolPane({ appearance, onPick }: Pick<PaneProps, "appearance" | "onPick">) {
+  const locale = useLocale();
   const { resolvedTheme } = useThemePreference();
   const catalog = useProfileIconCatalog();
   const color = appearance.color ?? SYMBOL_COLOR;

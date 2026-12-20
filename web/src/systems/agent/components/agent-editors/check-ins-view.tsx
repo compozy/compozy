@@ -112,6 +112,7 @@ function WorkspaceHealthCard({
   const locale = useLocale();
 
   const { settings, document } = model;
+  const watched = new Set(settings.looksAt);
   const [toggled, setToggled] = useState<{ scopeKey: string; open: boolean } | null>(null);
   const open = toggled?.scopeKey === scopeKey ? toggled.open : defaultOpen;
   const patch = (next: Partial<CheckInSettings>) => document.setForm({ ...document.form, ...next });
@@ -163,7 +164,7 @@ function WorkspaceHealthCard({
               <div className="flex flex-col divide-y divide-line-soft">
                 {LOOKS_AT(locale).map(item => (
                   <ToggleRow
-                    checked={settings.looksAt.includes(item.id)}
+                    checked={watched.has(item.id)}
                     disabled={disabled}
                     icon={item.icon}
                     key={item.id}

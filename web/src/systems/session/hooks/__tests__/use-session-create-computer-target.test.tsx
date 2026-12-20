@@ -9,7 +9,7 @@ import {
   manualSortNote,
   newFolderUnavailableReason,
   getSessionListManualSortMultiComputerNote,
-  SESSION_LIST_MANUAL_SORT_NOTE,
+  sessionListManualSortNote,
   getSessionListNewFolderMultiComputerNote,
 } from "../../lib/session-list-view-helpers";
 import { createSessionCreateStore } from "../../stores/session-create-store";
@@ -52,7 +52,7 @@ describe("View options, toolbar folder & manual-sort rules (T-F9)", () => {
   });
 
   it("Should name one computer in the manual-sort note when multiple computers are visible (O3)", () => {
-    expect(manualSortNote("manual", true, false)).toBe(SESSION_LIST_MANUAL_SORT_NOTE);
+    expect(manualSortNote("manual", true, false)).toBe(sessionListManualSortNote("en"));
     expect(manualSortNote("manual", true, true)).toBe(getSessionListManualSortMultiComputerNote());
     expect(getSessionListManualSortMultiComputerNote()).toBe(
       "Manual order applies inside one project and profile on one computer."

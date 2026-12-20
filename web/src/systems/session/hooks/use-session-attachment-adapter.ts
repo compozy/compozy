@@ -12,7 +12,7 @@ import {
   SessionAttachmentApiError,
   uploadSessionAttachment,
 } from "../adapters/session-attachment-api";
-import { ATTACHMENT_ALLOWED_REASON, SESSION_ATTACHMENT_PART_NAME } from "../lib/attachment-kinds";
+import { attachmentAllowedReason, SESSION_ATTACHMENT_PART_NAME } from "../lib/attachment-kinds";
 import {
   releaseComposerDraftFile,
   retainComposerDraftUpload,
@@ -53,7 +53,7 @@ function persistFailureMessage(error: unknown): string {
   if (error instanceof SessionAttachmentApiError) {
     if (error.statusCode === 413)
       return m.session_actions_file_exceeds_the_server_upload_limit({}, { locale: "en" });
-    if (error.statusCode === 415) return ATTACHMENT_ALLOWED_REASON;
+    if (error.statusCode === 415) return attachmentAllowedReason();
   }
   return m.session_actions_couldnt_save({}, { locale: "en" });
 }

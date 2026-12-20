@@ -211,7 +211,7 @@ export function SessionSentCard({
       header={
         <>
           <SessionMessagePartyLabel
-            verb={sessionPartyVerb(verb)}
+            verb={sessionPartyVerb(verb, locale)}
             party={target}
             onOpen={onOpenTarget}
           />

@@ -69,7 +69,7 @@ export type SessionPartyVerb =
   | "Sent to"
   | "Could not send to";
 
-const PARTY_VERB: Record<SessionPartyVerb, () => string> = {
+const PARTY_VERB: Record<SessionPartyVerb, typeof m.transcript_messages_message_from> = {
   "Message from": m.transcript_messages_message_from,
   "Reply from": m.transcript_messages_reply_from,
   "Sending to": m.transcript_messages_sending_to,
@@ -77,8 +77,8 @@ const PARTY_VERB: Record<SessionPartyVerb, () => string> = {
   "Could not send to": m.transcript_messages_could_not_send_to,
 };
 
-export function sessionPartyVerb(verb: SessionPartyVerb): string {
-  return PARTY_VERB[verb]();
+export function sessionPartyVerb(verb: SessionPartyVerb, locale: Locale): string {
+  return PARTY_VERB[verb]({}, { locale });
 }
 
 // While the label read is pending nothing is named, so each verb phrase
@@ -111,7 +111,7 @@ export function sessionPartyPhrase(
   locale: Locale
 ): string {
   if (party.pending) return PENDING_PHRASE(locale)[verb];
-  return `${sessionPartyVerb(verb)} ${party.title ?? getDeletedSessionLabel({}, { locale })}`;
+  return `${sessionPartyVerb(verb, locale)} ${party.title ?? getDeletedSessionLabel({}, { locale })}`;
 }
 
 /** The left-aligned card frame of agent-authored turns: the subagent card's grammar. */

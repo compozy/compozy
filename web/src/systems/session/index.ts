@@ -182,7 +182,7 @@ export {
   toSessionListSort,
   useSessionListGroups,
   useSessionListPreferences,
-  SESSION_LIST_MANUAL_SORT_NOTE,
+  sessionListManualSortNote,
   useSessionListView,
   useSessionPresence,
   type SessionAttentionClass,

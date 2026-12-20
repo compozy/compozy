@@ -149,6 +149,7 @@ function SymbolPane({
   appearance: AgentAvatarAppearance;
   onChange: (next: AgentAvatarAppearance) => void;
 }) {
+  const locale = useLocale();
   const { resolvedTheme } = useThemePreference();
   const catalog = useProfileIconCatalog();
   const color = appearance.color ?? SYMBOL_COLOR;

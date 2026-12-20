@@ -2,7 +2,10 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_files";
 import type { SessionPromptAttachment } from "../types";
 
-export const ATTACHMENT_ALLOWED_REASON = m.composer_files_allowed_types({}, { locale: "en" });
+/** The English rejection reason stored on an attachment; the tile matches it to show "rejected". */
+export function attachmentAllowedReason(): string {
+  return m.composer_files_allowed_types({}, { locale: "en" });
+}
 
 export const SESSION_ATTACHMENT_PART_NAME = "compozy-attachment";
 export const SESSION_ATTACHMENT_DATA_TYPE = `data-${SESSION_ATTACHMENT_PART_NAME}`;

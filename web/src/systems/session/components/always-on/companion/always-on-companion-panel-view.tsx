@@ -179,7 +179,7 @@ function CompanionPanelHeader({
               {instance.label}
             </h2>
             <Pill size="xs" tone="neutral">
-              {agentScopeLabel(instance.scope)}
+              {agentScopeLabel(instance.scope, locale)}
             </Pill>
           </div>
           {instance.provider ? (

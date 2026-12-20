@@ -132,7 +132,7 @@ function BrowserSettingsContent({
 }) {
   const locale = useLocale();
 
-  const api = browserSettingsApi(scope);
+  const api = browserSettingsApi(scope, locale);
   const preferences = useBrowserPreferences(scope.computerId);
   const profiles = useQuery(api.profiles);
   const policy = useQuery(api.policies);

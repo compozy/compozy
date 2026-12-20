@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 import {
   Button,
@@ -54,9 +55,10 @@ export function Desk({
   const [open, setOpen] = useState(palette !== undefined);
   const [query, setQuery] = useState(palette ?? "");
   const browser = active === "tab";
+  const locale = useLocale();
   const items = dockStripDescriptors().map(app => ({
     id: app.id,
-    name: app.title,
+    name: app.title(locale),
     icon: dockIconForApp(app),
     active: app.id === active,
     running: app.id === "session" || app.id === active,

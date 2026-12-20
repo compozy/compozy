@@ -32,7 +32,7 @@ import {
   SessionListModelFilterPanel,
 } from "./session-list-filter-values";
 
-const OPERATORS = (locale: Locale) => [
+const filterOperators = (locale: Locale) => [
   {
     value: SESSION_LIST_FILTER_OPERATORS.is,
     get label() {
@@ -47,7 +47,7 @@ const OPERATORS = (locale: Locale) => [
   },
 ];
 
-const TYPE_OPTIONS = (
+const typeOptions = (
   locale: Locale
 ): readonly { value: SessionListKind; label: string; icon: typeof Bot }[] => [
   {
@@ -114,7 +114,7 @@ export function sessionListFilterFields(
             label: m.session_sidebar_labels({}, { locale }),
             icon: <Icon as={Tag} size="sm" />,
             type: "multiselect" as const,
-            operators: OPERATORS(locale),
+            operators: filterOperators(locale),
             defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
             menuPopupClassName: "w-[min(320px,94vw)] overflow-hidden p-0",
             options: [],
@@ -134,10 +134,10 @@ export function sessionListFilterFields(
       label: m.session_sidebar_type({}, { locale }),
       icon: <Icon as={Blocks} size="sm" />,
       type: "multiselect",
-      operators: OPERATORS(locale),
+      operators: filterOperators(locale),
       defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
       customValueRenderer: chipValues,
-      options: TYPE_OPTIONS(locale).map(option => ({
+      options: typeOptions(locale).map(option => ({
         value: option.value,
         label: option.label,
         icon: <Icon as={option.icon} size="sm" />,
@@ -149,7 +149,7 @@ export function sessionListFilterFields(
       icon: <Icon as={UserRound} size="sm" />,
       type: "multiselect",
       searchable: true,
-      operators: OPERATORS(locale),
+      operators: filterOperators(locale),
       defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
       customValueRenderer: chipValues,
       options: agents.map(agent => ({
@@ -163,7 +163,7 @@ export function sessionListFilterFields(
       label: m.session_sidebar_model({}, { locale }),
       icon: <Icon as={Sparkles} size="sm" />,
       type: "multiselect",
-      operators: OPERATORS(locale),
+      operators: filterOperators(locale),
       defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
       customValueRenderer: values => <SessionListModelChipValues values={values} />,
       menuPopupClassName: "w-[min(320px,94vw)] overflow-hidden p-0",
@@ -180,7 +180,7 @@ export function sessionListFilterFields(
             icon: <Icon as={FolderGit2} size="sm" />,
             type: "multiselect" as const,
             searchable: true,
-            operators: OPERATORS(locale),
+            operators: filterOperators(locale),
             defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
             customValueRenderer: chipValues,
             options: projects.map(project => ({ value: project.id, label: project.name })),

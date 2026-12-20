@@ -38,8 +38,9 @@ export const SESSION_LIST_MIN_THREADS = 10;
 export const SESSION_LIST_MAX_AUTO_PAGES = 8;
 
 /** Shown in the toolbar while the stored `manual` sort cannot apply to what is listed. */
-export const SESSION_LIST_MANUAL_SORT_NOTE =
-  m.session_list_manual_order_applies_inside_one_project_and_profile({}, { locale: "en" });
+export function sessionListManualSortNote(locale: Locale): string {
+  return m.session_list_manual_order_applies_inside_one_project_and_profile({}, { locale });
+}
 
 /** Shown when multiple computers are visible (`O3`). */
 export const getSessionListManualSortMultiComputerNote =

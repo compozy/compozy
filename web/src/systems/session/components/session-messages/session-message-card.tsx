@@ -22,7 +22,7 @@ import {
 /** How the message reached the turn; queue and direct delivery show no chip (Gap 3). */
 export type SessionMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
 
-const DELIVERY_CHIP = (
+const deliveryChips = (
   locale: Locale
 ): Record<SessionMessageDelivery, { label: string; icon: ReactNode }> => ({
   pending: {
@@ -83,7 +83,7 @@ export function SessionMessageCard({
 }: SessionMessageCardProps) {
   const locale = useLocale();
 
-  const chip = delivery ? DELIVERY_CHIP(locale)[delivery] : null;
+  const chip = delivery ? deliveryChips(locale)[delivery] : null;
   const superseded = delivery === "superseded";
   const name = sessionPartyPhrase("Message from", sender, locale);
   return (
