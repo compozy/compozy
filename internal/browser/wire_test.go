@@ -463,7 +463,8 @@ func TestStreamInput(t *testing.T) {
 			}
 			close(ack)
 			requireOK(t, <-disconnected)
-			if view := tab.snapshot(); view.Viewport.Width != 900 || view.Control.Owner != Unclaimed || view.Control.Draining {
+			if view := tab.snapshot(); view.Viewport.Width != 900 || view.Control.Owner != Unclaimed ||
+				view.Control.Draining {
 				t.Fatalf("Disconnect lost the resized page: %+v", view)
 			}
 		})
@@ -502,7 +503,8 @@ func TestStreamInput(t *testing.T) {
 			tab.nav.command.Unlock()
 			close(ack)
 			requireOK(t, <-captured)
-			if view := tab.snapshot(); view.Loading || view.NavigationID != before.NavigationID || view.LoadError != nil {
+			if view := tab.snapshot(); view.Loading || view.NavigationID != before.NavigationID ||
+				view.LoadError != nil {
 				t.Fatalf("An expired navigation changed the page: %+v", view)
 			}
 		})

@@ -248,10 +248,7 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	driver := c.driver
 	c.mu.Unlock()
 
-	// Automatic transfers can start without lockAdmission. A sent Fill
-	// must publish before the CDP fence starts its drain deadline.
-	c.admission.Lock()
-	c.admission.Unlock()
+	c.awaitAdmission()
 	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), DrainTimeout)
 	defer cancel()
 	err := driver.FenceTakeover(drain, epoch)
@@ -275,6 +272,14 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 		notify(ctx, epoch)
 	}
 	return nil
+}
+
+// awaitAdmission waits for admitted input to finish. Automatic transfers can
+// start without lockAdmission, and a sent Fill must publish before the CDP
+// fence starts its drain deadline.
+func (c *SessionControl) awaitAdmission() {
+	c.admission.Lock()
+	defer c.admission.Unlock()
 }
 
 // Recover admits input only after a replacement target has a clean generation.
