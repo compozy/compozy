@@ -193,6 +193,60 @@ it("Should resolve omitted helper locales across aliases, barrels and local scop
   ).toEqual(["label", "local", "title"]);
 });
 
+describe("Hooks in directly called helpers", () => {
+  it("Should reject a hook in a conditional helper call inside JSX", () => {
+    const path = "web/src/report.tsx";
+    const source = `import { useLocale } from "@compozy/i18n/react";
+      const MAYBE_NOT_RECEIVED = (label: string) => {
+        const locale = useLocale();
+        return label + locale;
+      };
+      function Report({ show }) {
+        return <p>{show ? MAYBE_NOT_RECEIVED("name") : null}</p>;
+      }`;
+    expect(localeFindings(path, source)).toEqual([
+      { path, line: 3, name: "MAYBE_NOT_RECEIVED", kind: "direct hook helper" },
+    ]);
+  });
+
+  it("Should resolve direct calls across imports and identify each hook in the helper", () => {
+    const path = "web/src/title.tsx";
+    const files = new Map([
+      [
+        path,
+        `import React, { useId as readId } from "react";
+        export function Title() {
+          const id = readId();
+          const ref = React.useRef(null);
+          return <h1 id={id} ref={ref} />;
+        }`,
+      ],
+      [
+        "web/src/panel.tsx",
+        `import { Title as heading } from "./title";
+        export function Panel() { return (heading)(); }`,
+      ],
+    ]);
+    expect(projectFindings(files)).toEqual([
+      { path, line: 3, name: "Title", kind: "direct hook helper" },
+      { path, line: 4, name: "Title", kind: "direct hook helper" },
+    ]);
+  });
+
+  it("Should distinguish JSX, callbacks, nested hooks and shadowed names from direct calls", () => {
+    const source = `import { useId } from "react";
+      function Title() { return <h1 id={useId()} />; }
+      const Wrapper = () => {
+        function Child() { return <p id={useId()} />; }
+        return <Child />;
+      };
+      function render(Title) { return Title(); }
+      const registered = register(Title);
+      function Panel() { return <><Title />{Wrapper()}</>; }`;
+    expect(localeFindings("web/src/example.tsx", source)).toEqual([]);
+  });
+});
+
 describe("Indirect locale dependencies", () => {
   const messages = 'import * as m from "@compozy/i18n/messages/example";';
   const missing = source =>
