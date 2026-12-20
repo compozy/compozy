@@ -399,6 +399,24 @@ func (m *Manager) executeClose(ctx context.Context, a Actor, id string, raw []by
 	return out, err
 }
 
+// Only a failed checkpoint leaves the reserved tab open. Cleanup errors after retirement already have a close entry.
+func (t *liveTab) recordFailedClose(ctx context.Context, a Actor, reason CloseReason, started time.Time, cause error) {
+	if reason != CloseByUser && reason != CloseByAgent || t.manager.cfg.Journal == nil {
+		return
+	}
+	entry := journalOperation(opClose, nil)
+	entry.DurationMS = time.Since(started).Milliseconds()
+	journalResult(&entry, nil, cause)
+	entry.Detail = &JournalDetail{Action: string(reason)}
+	info := t.snapshot()
+	if info.VaultTainted || info.Control.LoginReqID != "" {
+		info.URL, info.Title = "", ""
+	}
+	if err := t.recordAt(ctx, a, info, entry); err != nil {
+		slog.WarnContext(ctx, "Cannot record the failed browser tab close.", fieldTabID, t.id, "error", err)
+	}
+}
+
 func unrecordedResult(out any) UnrecordedResult {
 	if action, ok := out.(ActResult); ok {
 		action.Outcome = journalUnrecorded

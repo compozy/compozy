@@ -475,14 +475,26 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		page.cookies = []Cookie{{Name: "saved", Session: true}}
 		requireOK(t, m.CheckpointTab(ctx, a, tab.TabID))
+		j := new(serviceJournal)
+		m.cfg.Journal = j
 		page.exportErr = errors.New("target crashed")
-		if err := m.Close(ctx, a, tab.TabID); err == nil {
-			t.Fatal("A live driver closed without its final checkpoint.")
+		if _, err := m.Execute(ctx, a, opClose, tab.TabID, nil); !errors.Is(err, page.exportErr) {
+			t.Fatalf("Close without the final checkpoint = %v", err)
+		}
+		if len(j.operations) != 1 || j.operations[0].Outcome != journalFailed ||
+			j.operations[0].ActorKind != ActorHuman || j.operations[0].Kind != opClose ||
+			j.operations[0].TabID != tab.TabID || j.operations[0].ErrorCode == "" {
+			t.Fatalf("Failed close attempt = %+v", j.operations)
 		}
 		page.endEvents(t)
 		m.cleanup.Wait()
 		_, err = m.Get(ctx, a, tab.TabID)
 		requireCloseReason(t, err, CloseCrashed)
+		if len(j.operations) != 2 || j.operations[1].Outcome != journalOK || j.operations[1].Kind != opClose ||
+			j.operations[1].ActorKind != ActorSystem || j.operations[1].TabID != tab.TabID ||
+			j.operations[1].Detail == nil || j.operations[1].Detail.Action != string(CloseCrashed) {
+			t.Fatalf("Crash after a failed close = %+v", j.operations)
+		}
 		if !page.isClosed() {
 			t.Fatal("The crashed driver is still open.")
 		}
@@ -706,6 +718,29 @@ func TestServiceRuntime(t *testing.T) {
 		if binding.Writer() != ActorHuman {
 			t.Fatal("Explicit takeover did not transfer control.")
 		}
+	})
+	t.Run("Should journal the redacted tab title on close before desktop reconnect", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		live.values.Register("private-value")
+		live.mu.Lock()
+		live.info.Title = "Report private-value"
+		live.mu.Unlock()
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		desktop.offline = true
+		requireOK(t, binding.Notify(ctx, "disconnected", false, 0, a.ID))
+		_, err = m.Execute(ctx, a, opClose, tab.TabID, nil)
+		requireOK(t, err)
+		tab.Title = "Report " + redacted
+		j.requireClose(t, tab, ActorHuman, CloseByUser)
 	})
 	t.Run("Should preserve tab origin, desktop intent and native size across relay loss", func(t *testing.T) {
 		t.Parallel()

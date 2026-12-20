@@ -214,6 +214,7 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	t.ready = false
 	m.dormant[t.id] = dormantTab{
 		publicURL: dormantPublicURL(info.URL, failed),
+		title:     t.values.Scrub(info.Title),
 		tainted:   info.VaultTainted,
 		loopRunID: t.owner.LoopRunID,
 		profile:   t.owner.ProfileID,

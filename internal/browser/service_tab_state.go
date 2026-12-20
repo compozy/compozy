@@ -195,10 +195,12 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	m.mu.Unlock()
 	var checkpointErr error
 	if reason != "" && !t.profile.Ephemeral {
+		started := time.Now()
 		release, err := m.prepareTabClose(ctx, t)
 		switch {
 		case err != nil:
 			if reason != CloseCrashed && reason != CloseByPage && reason != CloseBlocked {
+				t.recordFailedClose(ctx, a, reason, started, err)
 				m.mu.Lock()
 				t.ready = true
 				t.closing = false
