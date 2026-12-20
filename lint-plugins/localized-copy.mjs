@@ -123,8 +123,18 @@ export function copyFindings(path, source) {
           if (arg.type === "ObjectExpression") toastOptions.add(arg);
         }
       }
-      if (callee.type === "Identifier" && ["alert", "confirm", "prompt"].includes(callee.name)) {
-        inspect(node.arguments[0], callee.name);
+      if (callee.type !== "Identifier") return;
+      const [first, second] = node.arguments;
+      if (callee.name === "notifyUser" && first?.type === "ObjectExpression") {
+        for (const property of first.properties) {
+          if (propertyName(property) === "message") inspect(property.value, "message");
+        }
+      } else if (callee.name === "normalizeError") {
+        inspect(second, "fallback");
+      } else if (callee.name === "defaultApiErrorMessage") {
+        inspect(first, "fallback");
+      } else if (["alert", "confirm", "prompt"].includes(callee.name)) {
+        inspect(first, callee.name);
       }
     },
   }).visit(program);

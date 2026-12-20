@@ -53,6 +53,24 @@ describe("User-visible literals", () => {
     ).toEqual(["Retry in", "seconds", "Deleted", "File removed", "Home", "Recent chats"].sort());
   });
 
+  it("Should inspect notification messages and only the fallback arguments of error helpers", () => {
+    const source = [
+      'notifyUser({ message: failed ? "Upload failed" : copy.done(), tone: "info" });',
+      'normalizeError("Transport detail", "Cannot send input");',
+      'defaultApiErrorMessage("Cannot start session", response, "Daemon detail");',
+      'notifyUser({ "message": payload.message });',
+      "normalizeError(error, copy.failed());",
+      "defaultApiErrorMessage(fallback, response, error);",
+      'function kind() { return "trigger"; }',
+      'const payload = { message: "Transport detail" };',
+    ].join("\n");
+    expect(inspect(source).map(row => row.text)).toEqual([
+      "Upload failed",
+      "Cannot send input",
+      "Cannot start session",
+    ]);
+  });
+
   it("Should preserve protocol values, paths, internal IDs and user content", () => {
     const source = [
       'const item = { id: "Sign-in", href: "/workspaces/new", label: user.name, title: m.title() };',
