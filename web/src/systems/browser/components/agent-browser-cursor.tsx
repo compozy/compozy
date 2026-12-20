@@ -7,14 +7,16 @@ import type { BrowserViewport } from "../types";
 export function AgentBrowserCursor({
   point,
   viewport,
+  maxScale,
   label,
 }: {
   point: BrowserPoint;
   viewport: BrowserViewport;
+  maxScale?: number;
   label: string;
 }) {
   const [measure, box] = useMeasure<HTMLDivElement>();
-  const frame = browserFrameRect(box, viewport);
+  const frame = browserFrameRect(box, viewport, maxScale);
   return (
     <div ref={measure} className="pointer-events-none absolute inset-0">
       <div

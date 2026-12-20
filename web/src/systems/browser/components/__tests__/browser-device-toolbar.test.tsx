@@ -107,6 +107,20 @@ describe("BrowserDeviceToolbar", () => {
     expect(tall.frame).toEqual({ left: 0, top: 159.875, width: 320.5, height: 160.25 });
     expect(tall.width).toBe(Math.round(320.5 * dpr));
     expect(tall.height).toBe(Math.round(160.25 * dpr));
+    const pane = { width: 1239, height: 689 };
+    const page = { width: 1139, height: 663 };
+    const fixed = browserCanvasSize(pane, page, dpr);
+    expect(fixed.frame).toEqual({ left: 50, top: 13, ...page });
+    expect(fixed.width).toBe(page.width * dpr);
+    expect(fixed.height).toBe(page.height * dpr);
+  });
+  it.each([1.25, 2])("keeps explicit page zoom at %sx when the pane is larger", zoom => {
+    const pane = { width: 1400, height: 800 };
+    const { frame, width, height } = browserCanvasSize(pane, viewport, 2, zoom);
+    expect(frame.width).toBe(viewport.width * zoom);
+    expect(frame.height).toBe(viewport.height * zoom);
+    expect(width).toBe(frame.width * 2);
+    expect(height).toBe(frame.height * 2);
   });
 
   afterEach(() => {
@@ -169,6 +183,34 @@ describe("BrowserDeviceToolbar", () => {
     expect(props.onResize).toHaveBeenCalledTimes(2);
   });
 
+  it("shrinks a free Fill surface while the previous canvas is still visible", () => {
+    vi.useFakeTimers();
+    const resizePane = measurePane(1379, 728);
+    const onResize = vi.fn();
+    const { container } = render(
+      <BrowserDeviceToolbar
+        viewport={{ mode: "fill", width: 1379, height: 728 }}
+        open={false}
+        driving={false}
+        onResize={onResize}
+        onClose={vi.fn()}
+      >
+        <canvas width={2758} height={1456} style={{ width: 1379, height: 728 }} />
+      </BrowserDeviceToolbar>
+    );
+    const canvas = container.querySelector("canvas")!;
+    const preview = canvas.parentElement?.parentElement;
+    expect(preview).toHaveStyle({ width: "1379px", height: "728px" });
+    resizePane(1139, 663);
+    expect(preview).toHaveStyle({ width: "1139px", height: "663px" });
+    resizePane(1039, 600);
+    expect(preview).toHaveStyle({ width: "1039px", height: "600px" });
+    expect(canvas.style.width).toBe("1379px");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onResize).not.toHaveBeenCalled();
+  });
   it("leaves automatic Fill to the stream on a free page but allows an explicit resize", () => {
     const props = measuredFill();
     const { rerender } = render(<BrowserDeviceToolbar {...props} driving={false} />);
@@ -222,7 +264,7 @@ describe("BrowserDeviceToolbar", () => {
     await pending;
     expect(canvas.width).toBe(200);
     expect(drawImage).not.toHaveBeenCalled();
-    const display = { cssWidth: 900, cssHeight: 320, deviceWidth: 1800, deviceHeight: 640, dpr: 2 };
+    const display = { cssWidth: 900, cssHeight: 400, deviceWidth: 1800, deviceHeight: 800, dpr: 2 };
     const current = renderFrame(
       canvas,
       new ArrayBuffer(1),
@@ -235,6 +277,7 @@ describe("BrowserDeviceToolbar", () => {
     expect(canvas.width).toBe(1280);
     expect(canvas.height).toBe(640);
     expect(canvas.style.width).toBe("640px");
+    expect(canvas.style.height).toBe("320px");
     expect(drawImage).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(2);
   });

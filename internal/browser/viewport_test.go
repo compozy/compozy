@@ -93,7 +93,7 @@ func TestViewport(t *testing.T) {
 			t.Errorf("density exceeds the frame budget: %v", got)
 		}
 		d := displayRequest{CSSWidth: 500, CSSHeight: 500, DPR: 2}
-		if w, h := d.frameSize(box, 0); w != 1000 || h != 600 {
+		if w, h := d.frameSize(box, 0, 1); w != 1000 || h != 600 {
 			t.Errorf("letterboxed frame = %d x %d", w, h)
 		}
 		for _, dpr := range []float64{math.NaN(), math.Inf(1), -1, 0} {

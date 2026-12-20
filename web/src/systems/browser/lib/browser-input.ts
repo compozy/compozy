@@ -11,8 +11,9 @@ export function browserPageViewport(viewport: BrowserViewport, zoom = 1): Browse
 }
 
 // All offsets and dimensions are local CSS pixels. Only the backing store uses DPR.
-export function browserFrameRect(box: BrowserBox, viewport: BrowserBox) {
+export function browserFrameRect(box: BrowserBox, viewport: BrowserBox, maxScale = Infinity) {
   const scale = Math.min(
+    maxScale,
     box.width / Math.max(1, viewport.width),
     box.height / Math.max(1, viewport.height)
   );
@@ -21,8 +22,9 @@ export function browserFrameRect(box: BrowserBox, viewport: BrowserBox) {
   return { left: (box.width - width) / 2, top: (box.height - height) / 2, width, height };
 }
 
-export function browserCanvasSize(box: BrowserBox, viewport: BrowserBox, dpr: number) {
-  const frame = browserFrameRect(box, viewport);
+export function browserCanvasSize(box: BrowserBox, viewport: BrowserBox, dpr: number, zoom = 1) {
+  // Only page zoom can enlarge a streamed page. Leave excess pane space empty.
+  const frame = browserFrameRect(box, viewport, zoom);
   return {
     frame,
     width: Math.round(frame.width * dpr),

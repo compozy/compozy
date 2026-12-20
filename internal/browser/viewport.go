@@ -236,11 +236,14 @@ func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
 	return min(step*zoom, limit)
 }
 
-// Fit a shared page into the viewer box. Only the raster size includes DPR.
-func (d displayRequest) frameSize(v Viewport, capWidth int) (int, int) {
+// Fit a shared page into the viewer box. Only page zoom can enlarge it.
+func (d displayRequest) frameSize(v Viewport, capWidth int, zoom float64) (int, int) {
 	scale := 1.0
 	if d.DPR > 0 {
-		scale = d.DPR * min(d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
+		if zoom <= 0 {
+			zoom = 1
+		}
+		scale = d.DPR * min(zoom, d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
 	}
 	if capWidth > 0 {
 		scale = min(scale, float64(capWidth)/float64(v.Width))
