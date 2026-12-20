@@ -5320,5 +5320,7 @@
     "required flag %s not set": "informe a flag obrigatória %s",
     "unknown command %q for %q\n\nDid you mean this?\n%s": "comando %q desconhecido para %q\n\nVocê quis dizer?\n%s",
     "accepts between %s and %s arg(s), received %s": "o comando aceita entre %s e %s argumentos e recebeu %s",
-    "requires at least 1 arg(s), only received %s": "o comando exige pelo menos 1 argumento e recebeu %s"
+    "requires at least 1 arg(s), only received %s": "o comando exige pelo menos 1 argumento e recebeu %s",
+    "open: daemon is not running": "open: o daemon não está em execução",
+    "open: daemon did not report a valid HTTP address": "open: o daemon não informou um endereço HTTP válido"
 }

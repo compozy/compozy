@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -28,7 +27,7 @@ func newOpenCommand(deps commandDeps) *cobra.Command {
 			}
 			status, err := client.DaemonStatus(ctx)
 			if err != nil {
-				return fmt.Errorf("open: daemon is not running: %w", err)
+				return wrapCLIError("open: daemon is not running", err)
 			}
 			webURL, err := webUIURL(status)
 			if err != nil {
@@ -41,7 +40,7 @@ func newOpenCommand(deps commandDeps) *cobra.Command {
 
 func webUIURL(status DaemonStatus) (string, error) {
 	if status.HTTPHost == "" || status.HTTPPort == 0 {
-		return "", errors.New("open: daemon did not report a valid HTTP address")
+		return "", cliErrorf("open: daemon did not report a valid HTTP address")
 	}
 	return fmt.Sprintf("http://%s:%d", status.HTTPHost, status.HTTPPort), nil
 }

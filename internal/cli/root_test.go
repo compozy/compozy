@@ -6,6 +6,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -475,4 +476,31 @@ func TestDaemonUnavailableLanguage(t *testing.T) {
 			t.Fatalf("daemon diagnostic JSON = %s", data)
 		}
 	})
+}
+
+func TestOpenCommandLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name  string
+		cause error
+		want  string
+	}{
+		{"Should retain the connection error", errors.New("offline"), "open: o daemon não está em execução: offline"},
+		{"Should explain an incomplete address", nil, "open: o daemon não informou um endereço HTTP válido"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			deps := newTestDeps(t, &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				return DaemonStatus{}, item.cause
+			}})
+			deps.openBrowser = func(context.Context, string) error {
+				t.Fatal("unexpected browser launch")
+				return nil
+			}
+			var stderr bytes.Buffer
+			code := executeContextWithDeps(t.Context(), deps, []string{openCommandKey}, io.Discard, &stderr)
+			if code == 0 || !strings.Contains(stderr.String(), item.want) {
+				t.Fatalf("open error = %q, exit = %d", stderr.String(), code)
+			}
+		})
+	}
 }
