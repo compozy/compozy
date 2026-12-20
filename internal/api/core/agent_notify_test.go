@@ -119,7 +119,10 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 			"sess-child": {
 				ID:          "sess-child",
 				ProfileID:   store.DefaultProfileID,
+				AgentName:   "coder",
 				WorkspaceID: "ws-1",
+				Type:        session.SessionTypeSpawned,
+				State:       session.StateActive,
 				Lineage: &store.SessionLineage{
 					ParentSessionID: "sess-parent",
 					Kind:            store.LineageKindSpawn,

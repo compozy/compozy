@@ -277,7 +277,9 @@ export function createAttentionDeliveryEngine(
     const previous = lastDelivered.get(key);
     // A session owns one needs-you notification inside the window even when
     // the requested interaction changes from input to auth (or vice versa).
-    if (previous !== undefined && now - previous < NEEDS_YOU_DEDUP_MS) return;
+    // Only short-circuit at ingest when the window will still hold at flush
+    // time; drainNeedsYou enforces the exact delivery-time boundary.
+    if (previous !== undefined && now + DELIVERY_BATCH_MS - previous < NEEDS_YOU_DEDUP_MS) return;
     const existing = pendingNeedsYou.find(item => item.sessionId === key);
     if (existing !== undefined) {
       existing.workspaceId = edge.workspace_id;

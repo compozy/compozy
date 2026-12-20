@@ -355,10 +355,13 @@ func TestManagerAttentionCommitOrdering(t *testing.T) {
 				for len(events) > 0 {
 					if event := <-events; event.Attention != nil {
 						newerEvents++
+						if event.Attention.From != wantBadge || event.Attention.To != BadgeWaitingForAuth {
+							t.Fatalf("new permission event: %+v", event)
+						}
 					}
 				}
-				if newerEvents != 0 {
-					t.Fatalf("new permission events=%d, want zero for child session", newerEvents)
+				if newerEvents != 1 {
+					t.Fatalf("new permission events=%d, want one", newerEvents)
 				}
 			},
 		)
