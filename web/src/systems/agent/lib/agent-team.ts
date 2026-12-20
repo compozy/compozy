@@ -422,10 +422,13 @@ export function agentUsageLine(
           ? m.agent_last_used_last({ last }, { locale })
           : m.agent_starts_when_you_ask({}, { locale });
   if (!member.sessions) return state;
-  return (member.sessions === 1 ? m.agent_usage_sessions_one : m.agent_usage_sessions_many)({
-    count: member.sessions.toLocaleString(getLocale()),
-    state,
-  });
+  return (member.sessions === 1 ? m.agent_usage_sessions_one : m.agent_usage_sessions_many)(
+    {
+      count: member.sessions.toLocaleString(locale),
+      state,
+    },
+    { locale }
+  );
 }
 
 export const PULSE_DAYS = 14;

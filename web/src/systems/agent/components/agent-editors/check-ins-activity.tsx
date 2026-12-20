@@ -109,7 +109,7 @@ function thingsHeading(count: number, locale: Locale = getLocale()) {
   if (count === 0) return m.agent_editors_nothing_to_look_into_right_now({}, { locale });
   return (
     count === 1 ? m.agent_editors_would_check_count_one : m.agent_editors_would_check_count_many
-  )({ count: count.toLocaleString(getLocale()) });
+  )({ count: count.toLocaleString(locale) }, { locale });
 }
 
 /** S5: what each source's read returned, in the same words as its row. */

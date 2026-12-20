@@ -206,9 +206,12 @@ function describeEditor(editor: AgentSettingsEditorState, locale: Locale = getLo
     : permissionsBlocked
       ? m.agent_pick_a_permission_level_on_the_permissions_page({}, { locale })
       : saveBlocked && fieldErrorCount > 0
-        ? (fieldErrorCount === 1 ? m.agent_fix_fields_one : m.agent_fix_fields_many)({
-            count: fieldErrorCount.toLocaleString(getLocale()),
-          })
+        ? (fieldErrorCount === 1 ? m.agent_fix_fields_one : m.agent_fix_fields_many)(
+            {
+              count: fieldErrorCount.toLocaleString(locale),
+            },
+            { locale }
+          )
         : undefined;
   return {
     draft,

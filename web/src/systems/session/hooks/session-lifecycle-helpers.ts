@@ -165,7 +165,7 @@ export function reportActionError(
   locale: Locale
 ): void {
   const fallback = m.session_actions_failed_to_action_session(
-    { action: actionLabels[action]() },
+    { action: actionLabels[action]({}, { locale }) },
     { locale }
   );
   toast.error(error instanceof Error && error.message ? error.message : fallback);

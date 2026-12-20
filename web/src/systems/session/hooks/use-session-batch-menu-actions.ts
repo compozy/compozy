@@ -20,7 +20,10 @@ import { useSessionTitleOf } from "./use-session-display-title";
 
 type MenuBatchAction = "mark-seen" | "make-top-level" | "move-under";
 
-const SKIP_REASON: Record<MenuBatchAction, () => string> = {
+const SKIP_REASON: Record<
+  MenuBatchAction,
+  typeof m.session_actions_attention_needs_an_answer_or_is_already_seen
+> = {
   "mark-seen": m.session_actions_attention_needs_an_answer_or_is_already_seen,
   "make-top-level": m.session_actions_not_a_nested_user_session,
   "move-under": m.session_actions_cant_move_under_it,
@@ -71,7 +74,7 @@ export function useSessionBatchMenuActions(
     );
     const skipped = new Map<string, number>();
     const skippedCount = sessions.length - eligible.length;
-    if (skippedCount) skipped.set(SKIP_REASON[action](), skippedCount);
+    if (skippedCount) skipped.set(SKIP_REASON[action]({}, { locale }), skippedCount);
     if (!eligible.length) {
       toast.info(
         m.session_actions_no_sessions_value(

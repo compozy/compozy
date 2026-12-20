@@ -134,13 +134,15 @@ export function runSubagentBatch(
         await runSubagentVerb(verb, entry, processes);
       } catch (error) {
         if (goneIsDone?.(entry) && isSubagentRowGone(error)) return;
-        throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb](), locale));
+        throw new Error(
+          subagentActionErrorMessage(error, SUBAGENT_FAILED[verb]({}, { locale }), locale)
+        );
       }
     },
   });
 }
 
-const SUBAGENT_FAILED: Record<SubagentVerb, () => string> = {
+const SUBAGENT_FAILED: Record<SubagentVerb, typeof m.session_actions_couldnt_stop_the_subagent> = {
   stop: m.session_actions_couldnt_stop_the_subagent,
   archive: m.session_actions_couldnt_archive_the_subagent,
   unarchive: m.session_actions_couldnt_unarchive_the_subagent,
@@ -155,7 +157,7 @@ const actions = {
   delete: m.session_actions_delete,
   "mark-seen": m.session_actions_mark,
 };
-function past(verb: SubagentVerb, count: number) {
+function past(verb: SubagentVerb, count: number, locale: Locale) {
   const labels = {
     stop: count === 1 ? m.session_actions_stopped : m.session_actions_stopped_many,
     archive: count === 1 ? m.session_actions_archived : m.session_actions_archived_many,
@@ -164,7 +166,7 @@ function past(verb: SubagentVerb, count: number) {
     "mark-seen":
       count === 1 ? m.session_actions_marked_as_seen : m.session_actions_marked_as_seen_many,
   };
-  return labels[verb]();
+  return labels[verb]({}, { locale });
 }
 export const subagentCount = (count: number, locale: Locale) =>
   `${count} ${count === 1 ? m.session_actions_subagent({}, { locale }) : m.session_actions_subagents({}, { locale })}`;
@@ -196,19 +198,25 @@ export function reportSubagentBatch(
   const skipNote = subagentSkipNote(skipped, locale);
   if (results.length === 0) {
     if (skipNote)
-      toast.info(m.session_actions_no_subagents_value({ value: past(verb, 1) }, { locale }), {
-        description: skipNote,
-      });
+      toast.info(
+        m.session_actions_no_subagents_value({ value: past(verb, 1, locale) }, { locale }),
+        {
+          description: skipNote,
+        }
+      );
     return;
   }
   if (failures.length === 0) {
-    toast.success(`${subagentCount(done, locale)} ${past(verb, done)}`, { description: skipNote });
+    toast.success(`${subagentCount(done, locale)} ${past(verb, done, locale)}`, {
+      description: skipNote,
+    });
     return;
   }
   const titles = new Map(entries.map(entry => [entry.key, entry.subagent.title]));
   const details = failures
     .map(
-      result => `${titles.get(result.id) ?? result.id}: ${result.error ?? SUBAGENT_FAILED[verb]()}`
+      result =>
+        `${titles.get(result.id) ?? result.id}: ${result.error ?? SUBAGENT_FAILED[verb]({}, { locale })}`
     )
     .join("; ");
   const title =
@@ -216,14 +224,14 @@ export function reportSubagentBatch(
       ? m.session_actions_value_detail1_length_failed(
           {
             value: subagentCount(done, locale),
-            detail1: past(verb, done),
+            detail1: past(verb, done, locale),
             length: failures.length,
           },
           { locale }
         )
       : m.session_actions_couldnt_verb_count_suffix(
           {
-            verb: actions[verb](),
+            verb: actions[verb]({}, { locale }),
             count: subagentCount(failures.length, locale),
             suffix: verb === "mark-seen" ? m.session_actions_as_seen({}, { locale }) : "",
           },

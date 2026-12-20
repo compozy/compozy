@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { toast } from "@compozy/ui";
 
@@ -14,7 +15,7 @@ export type SessionCopyKind =
   | "Subagent title"
   | "IDs";
 
-const COPY_MESSAGES: Record<SessionCopyKind, { success: () => string; failure: () => string }> = {
+const COPY_MESSAGES = {
   "Session ID": {
     success: m.session_list_session_id_copied,
     failure: m.session_list_copy_session_id_failed,
@@ -50,7 +51,7 @@ const COPY_MESSAGES: Record<SessionCopyKind, { success: () => string; failure: (
     failure: m.session_list_copy_subagent_title_failed,
   },
   IDs: { success: m.session_list_ids_copied, failure: m.session_list_copy_ids_failed },
-};
+} satisfies Record<SessionCopyKind, { success: () => string; failure: () => string }>;
 
 /** Clipboard access itself can throw, and some hosts expose no clipboard. */
 export async function tryCopySessionText(value: string): Promise<boolean> {
@@ -67,6 +68,6 @@ export async function tryCopySessionText(value: string): Promise<boolean> {
 /** Use the same clipboard and toast policy for session actions. */
 export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
   const messages = COPY_MESSAGES[kind];
-  if (await tryCopySessionText(value)) toast.success(messages.success());
-  else toast.error(messages.failure());
+  if (await tryCopySessionText(value)) toast.success(messages.success({}, { locale: getLocale() }));
+  else toast.error(messages.failure({}, { locale: getLocale() }));
 }

@@ -43,7 +43,7 @@ function marketplaceServerStatus(
   const key = status?.trim();
   if (!key) return null;
   const word = statusWordsForLocale(locale)[key];
-  return word ? { key, ...word } : { key, label: formatStatusLabel(key), tone: "neutral" };
+  return word ? { key, ...word } : { key, label: formatStatusLabel(key, locale), tone: "neutral" };
 }
 
 interface InstalledServerStatus {

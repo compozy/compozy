@@ -126,9 +126,12 @@ function describe(
   }
   if (state.problems > 0) {
     return {
-      message: (state.problems === 1 ? m.settings_layout_issue_one : m.settings_layout_issue_many)({
-        count: state.problems.toLocaleString(getLocale()),
-      }),
+      message: (state.problems === 1 ? m.settings_layout_issue_one : m.settings_layout_issue_many)(
+        {
+          count: state.problems.toLocaleString(locale),
+        },
+        { locale }
+      ),
       tone: "destructive",
     };
   }

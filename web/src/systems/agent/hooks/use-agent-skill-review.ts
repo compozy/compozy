@@ -90,9 +90,9 @@ export function useAgentSkillReview(ref: AgentSkillReviewRef | null) {
     loadError: query.error,
     files,
     why: review ? skillReviewWhy(review) : undefined,
-    automatic: review ? skillAutomaticItems(review, files) : [],
+    automatic: review ? skillAutomaticItems(review, files, locale) : [],
     /** Edit reviews: proposed and installed "Runs automatically" counts. */
-    automaticComparison: automaticComparison(review),
+    automaticComparison: automaticComparison(review, locale),
     /** Evidence sessions the daemon no longer knows: shown as unavailable, not as links. */
     unavailableEvidenceSessionIds,
     state: review ? skillReviewState(review) : "pending",
@@ -130,12 +130,12 @@ function reviewProblems(review: AgentSkillReviewPayload | undefined, error: Erro
 }
 
 /** Edit reviews: the proposed and installed "Runs automatically" counts. */
-function automaticComparison(review: AgentSkillReviewPayload | undefined) {
+function automaticComparison(review: AgentSkillReviewPayload | undefined, locale: Locale) {
   const installed = review?.kind === "edit" ? review.base_runs_automatically : undefined;
   if (!review || !installed) return undefined;
   return {
-    proposed: skillAutomaticSummary(review.runs_automatically),
-    installed: skillAutomaticSummary(installed),
+    proposed: skillAutomaticSummary(review.runs_automatically, locale),
+    installed: skillAutomaticSummary(installed, locale),
   };
 }
 

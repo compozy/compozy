@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 
 import type { AuthoredFileKind } from "../stores/agent-authored-file-editor-store";
@@ -21,12 +22,12 @@ export function operationFailureFallback(
   kind: AuthoredFileKind,
   operation: keyof typeof failureMessages
 ) {
-  return failureMessages[operation]({ file: fileLabels[kind] });
+  return failureMessages[operation]({ file: fileLabels[kind] }, { locale: getLocale() });
 }
 
 export function operationSuccessMessage(
   kind: AuthoredFileKind,
   operation: keyof typeof successMessages
 ) {
-  return successMessages[operation]({ file: fileLabels[kind] });
+  return successMessages[operation]({ file: fileLabels[kind] }, { locale: getLocale() });
 }
