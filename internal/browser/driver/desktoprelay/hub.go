@@ -64,6 +64,7 @@ type Relay struct {
 	closed          bool
 	policy          Policy
 	purges          map[string]Purge
+	retries         map[string]*time.Timer
 	bindings        map[string]authorization
 	drivers         map[string]*Driver
 	lastGen         map[string]uint64
@@ -105,6 +106,7 @@ func (h *Hub) Connect(
 		purges: make(
 			map[string]Purge,
 		),
+		retries:  make(map[string]*time.Timer),
 		bindings: make(map[string]authorization),
 		drivers:  make(map[string]*Driver),
 		lastGen:  make(map[string]uint64),
@@ -138,6 +140,10 @@ func (r *Relay) invalidate() bool {
 	for _, d := range r.drivers {
 		d.invalidateLocked()
 	}
+	for _, timer := range r.retries {
+		timer.Stop()
+	}
+	clear(r.retries)
 	clear(r.bindings)
 	return true
 }
@@ -302,6 +308,21 @@ func (r *Relay) PendingPurges(ctx context.Context, rows []Purge) error {
 func (r *Relay) ack(ctx context.Context, e Envelope) error {
 	r.mu.Lock()
 	p, ok := r.purges[e.PurgeID]
+	if ok && !r.closed && e.OK != nil && !*e.OK && r.retries[p.ID] == nil {
+		r.retries[p.ID] = time.AfterFunc(time.Second, func() {
+			r.mu.Lock()
+			delete(r.retries, p.ID)
+			pending := !r.closed && r.purges[p.ID] == p
+			r.mu.Unlock()
+			if pending {
+				retry, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := r.send(retry, Envelope{Type: "pending_partition_purges", Purges: []Purge{p}}); err != nil {
+					_ = r.Close()
+				}
+			}
+		})
+	}
 	r.mu.Unlock()
 	if !ok || e.OK == nil || !*e.OK {
 		return nil
@@ -313,6 +334,10 @@ func (r *Relay) ack(ctx context.Context, e Envelope) error {
 	}
 	r.mu.Lock()
 	if r.purges[p.ID] == p {
+		if timer := r.retries[p.ID]; timer != nil {
+			timer.Stop()
+			delete(r.retries, p.ID)
+		}
 		delete(r.purges, p.ID)
 	}
 	r.mu.Unlock()

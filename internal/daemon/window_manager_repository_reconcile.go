@@ -159,7 +159,7 @@ func hasBrowserWindow(snapshot windowmanager.Snapshot) bool {
 func (r *windowManagerRepository) reconcileBrowserWindows(
 	ctx context.Context, workspaceID windowmanager.WorkspaceID, snapshot windowmanager.Snapshot,
 ) (windowmanager.Snapshot, bool, error) {
-	if r.browserTabs == nil || !hasBrowserWindow(snapshot) {
+	if r.browserTabs == nil || (workspaceID != windowmanager.GlobalDesktopWorkspaceID && !hasBrowserWindow(snapshot)) {
 		return snapshot, false, nil
 	}
 	var readErr error

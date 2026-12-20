@@ -110,6 +110,7 @@ export interface GuestPolicy {
 // Install exactly one set of request and permission handlers per Electron session.
 export class BrowserSession {
   readonly #guests = new Map<number, GuestPolicy>();
+  readonly #closeGuest = new Map<number, () => Promise<void>>();
   readonly #session: Session;
   readonly #grants: PartitionGrants;
   #purging = false;
@@ -193,12 +194,30 @@ export class BrowserSession {
     });
   }
 
-  attach(wc: WebContents, policy: GuestPolicy): void {
+  attach(wc: WebContents, policy: GuestPolicy, close = () => wc.close()): void {
     if (this.#purging || wc.session !== this.#session)
       throw new Error("Browser partition unavailable.");
     const id = wc.id;
     this.#guests.set(id, policy);
-    wc.once("destroyed", () => this.#guests.delete(id));
+    this.#closeGuest.set(id, () => {
+      if (wc.isDestroyed()) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        const destroyed = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        const timeout = setTimeout(() => {
+          wc.removeListener("destroyed", destroyed);
+          reject(new Error("Guest close timeout."));
+        }, 5_000);
+        wc.once("destroyed", destroyed);
+        close();
+      });
+    });
+    wc.once("destroyed", () => {
+      this.#guests.delete(id);
+      this.#closeGuest.delete(id);
+    });
     wc.on("will-navigate", event => {
       if (!policy.guard.staticAllowed(event.url, true)) event.preventDefault();
     });
@@ -276,10 +295,11 @@ export class BrowserSession {
     });
   }
 
-  async purge(): Promise<void> {
-    if (this.#guests.size || this.#purging) throw new Error("Browser partition is in use.");
+  async purge(closeGuests = false): Promise<void> {
+    if ((!closeGuests && this.#guests.size) || this.#purging) throw new Error("Browser partition is in use.");
     this.#purging = true;
     try {
+      if (closeGuests) await Promise.all([...this.#closeGuest.values()].map(close => close()));
       this.#grants.clear();
       await this.#session.clearStorageData();
       await this.#session.clearCache();

@@ -29,6 +29,8 @@ describe("browserApi", () => {
     expect(url.pathname).toBe("/c/runner/api/workspaces/store%202/browsers/tab%232/stream");
     expect(url.searchParams.get("ticket")).toBe("one+use");
     expect(url.searchParams.get("profile")).toBe("testing");
+    const user = new URL(browserStreamUrl({ ...scope, workspaceId: "@user" }, "brw_a", "once"));
+    expect(user.pathname).toBe("/c/runner/api/workspaces/@user/browsers/brw_a/stream");
   });
   it("sends the search to the selected tab and preserves the match index", async () => {
     const matches = { count: 4, active_index: 2, truncated: false };

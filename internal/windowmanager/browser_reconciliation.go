@@ -30,13 +30,29 @@ func ReconcileBrowserWindows(snapshot Snapshot, restorable func(RouteIntent, str
 		window.NavStack = slices.DeleteFunc(window.NavStack, func(route RouteIntent) bool {
 			return !keepRoute(route)
 		})
+		changed := before != len(window.NavStack)
+		if snapshot.WorkspaceID == GlobalDesktopWorkspaceID {
+			changed = unpinBrowserView(window.Route) || changed
+			for _, route := range window.NavStack {
+				changed = unpinBrowserView(route) || changed
+			}
+		}
 		// Static views can outlive the tab that opened them.
 		if window.InstanceKey != nil &&
 			(window.Route.Pathname == "/browser" || window.Route.Pathname == "/browser/journal") {
 			window.InstanceKey = nil
 			return true
 		}
-		return before != len(window.NavStack)
+		return changed
 	}
 	return reconcileWindowBindings(snapshot, keep, repair)
+}
+
+func unpinBrowserView(route RouteIntent) bool {
+	if route.Pathname != "/browser" && route.Pathname != "/browser/journal" {
+		return false
+	}
+	_, pinned := route.Search["workspace"]
+	delete(route.Search, "workspace")
+	return pinned
 }

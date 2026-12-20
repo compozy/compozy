@@ -230,6 +230,10 @@ export class CdpRelay {
           });
           return answer.response === 1 && !window.isDestroyed() && !contents.isDestroyed();
         },
+      }, () => {
+        const guest = this.#guests.get(tab_id);
+        if (guest?.contents === contents) guest.driver.close();
+        else contents.close();
       });
       const driver = new GuestDriver(contents, emit);
       this.#guests.set(tab_id, { driver, grant, contents, window });
@@ -333,32 +337,13 @@ export class CdpRelay {
     }
   }
 
-  async #closePartition(partition: string): Promise<void> {
-    const closed: Promise<void>[] = [];
-    for (const guest of this.#guests.values()) {
-      if (guest.grant.partition !== partition || guest.contents.isDestroyed()) continue;
-      closed.push(
-        new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error("Guest close timeout.")), 5_000);
-          guest.contents.once("destroyed", () => {
-            clearTimeout(timeout);
-            resolve();
-          });
-        })
-      );
-      guest.driver.close();
-    }
-    await Promise.all(closed);
-  }
-
   async #purge(purge_id: string, partition: string): Promise<void> {
     this.#purges.add(partition);
     for (const [id, grant] of this.#grants) {
       if (grant.partition === partition) this.#grants.delete(id);
     }
     try {
-      await this.#closePartition(partition);
-      await partitionSession(partition).purge();
+      await partitionSession(partition).purge(true);
       this.#purges.delete(partition);
       this.#send({ type: "purge_ack", purge_id, ok: true });
     } catch {

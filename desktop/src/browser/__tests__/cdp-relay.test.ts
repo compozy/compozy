@@ -309,6 +309,17 @@ it("closes live guests before acknowledging a partition purge", async () => {
   expect(f.partition.closeAllConnections).toHaveBeenCalledOnce();
 });
 
+it("retires guests from the previous relay before clearing a shared session", async () => {
+  const previous = await attached();
+  const replacement = fixture();
+  vi.mocked(session.fromPartition).mockReturnValue(previous.session);
+  replacement.receive(purge);
+  expect(await previous.next()).toMatchObject({ type: "detached", reason: "closed" });
+  expect(await replacement.next()).toEqual({ type: "purge_ack", purge_id: "clear", ok: true });
+  expect(previous.guest.close).toHaveBeenCalledOnce();
+  expect(previous.partition.clearStorageData).toHaveBeenCalledOnce();
+});
+
 it("revokes unused grants and blocks authorization until a failed purge succeeds", async () => {
   const f = fixture();
   const approved = await f.authorize();

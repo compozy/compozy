@@ -43,7 +43,9 @@ export function browserPath(scope: BrowserScope, path: string, params?: Params) 
       400,
       "invalid_request"
     );
-  const root = path.startsWith("/api/") ? "" : "/api/workspaces/" + segment(scope.workspaceId);
+  const root = path.startsWith("/api/")
+    ? ""
+    : "/api/workspaces/" + (scope.workspaceId === "@user" ? "@user" : segment(scope.workspaceId));
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries({ ...params, profile: scope.profile })) {
     if (value !== undefined && value !== "") query.set(key, String(value));
