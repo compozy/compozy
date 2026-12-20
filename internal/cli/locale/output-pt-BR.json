@@ -5060,7 +5060,7 @@
     "seconds requires an integer from 1 to 120 and a cpu, mutex or block profile": "use um valor inteiro de 1 a 120 em seconds e um perfil cpu, mutex ou block",
     "profiling: capture already active": "já há uma captura de perfil em andamento",
     "profiling: write %s: ": "falha ao gravar o perfil %s: ",
-    "cli: stopped waiting for daemon pid=%d; it may still be starting; inspect the runtime log before retrying": "cli: a espera pelo daemon pid=%d terminou. Ele ainda pode estar iniciando. Consulte o log do runtime antes de tentar novamente.",
+    "cli: stopped waiting for daemon pid=%d; it may still be starting; inspect the runtime log before retrying": "cli: a espera pelo daemon pid=%d terminou. Ele ainda pode estar iniciando. Consulte o log do runtime antes de tentar novamente",
     "cli: resolve detached update executor identity": "cli: falha ao identificar o processo de atualização em segundo plano",
     "cli: daemon already running (pid=%d)": "cli: o daemon já está em execução (pid=%d)",
     "cli: detached daemon process is required": "cli: é necessário um processo do daemon em segundo plano",
