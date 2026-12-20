@@ -38,15 +38,19 @@ type TabProps = { app: BrowserWindowOptions; id: string };
 
 function TabBody({ app, id }: TabProps) {
   const { cached, inspect, pages, listed, snapshot } = useSavedTab(app, id);
-  if (!cached.error && snapshot?.state === "dormant")
+  if (snapshot?.state === "dormant") {
+    if (isMissingTab(cached.error))
+      return <MissingTab app={app} tab={snapshot} error={cached.error} />;
     return (
       <DormantTab
         app={app}
         tab={snapshot}
+        error={cached.error}
         pending={cached.isFetching}
         onReopen={() => void cached.refetch({ cancelRefetch: false })}
       />
     );
+  }
   if (inspect && !snapshot) {
     if (pages.isError)
       return (
@@ -60,47 +64,66 @@ function TabBody({ app, id }: TabProps) {
       );
     if (pages.isPending || pages.hasNextPage) return <BrowserWindowSkeleton page />;
   }
-  return <LiveTab app={app} id={id} resuming={listed?.state === "dormant"} />;
+  return (
+    <LiveTab
+      app={app}
+      id={id}
+      resuming={listed?.state === "dormant" || cached.isFetchedAfterMount}
+    />
+  );
 }
 
 function DormantTab({
   app,
   tab,
+  error,
   pending,
   onReopen,
 }: {
   app: BrowserWindowOptions;
   tab: BrowserTab;
+  error: Error | null;
   pending: boolean;
   onReopen: () => void;
 }) {
-  const title = tab.vault_tainted ? "Browser" : tab.title || "Browser";
-  useTopbarSlot({ tabLabel: "Dormant · " + title });
-  const active = app.focused && app.visible !== false;
-  const wasActive = useRef(active);
+  const active = Boolean(app.focused && app.visible !== false && !app.readOnly);
+  // An earlier Start or Journal prefetch can already have failed for this selection.
+  const wasActive = useRef(active && Boolean(error));
   useEffect(() => {
-    if (wasActive.current === false && active && !app.readOnly && !pending) onReopen();
+    if (!wasActive.current && active && !pending) onReopen();
     wasActive.current = active;
-  }, [active, app.readOnly, pending, onReopen]);
+  }, [active, pending, onReopen]);
+  const title = tab.vault_tainted ? "Browser" : tab.title || "Browser";
+  useTopbarSlot({ tabLabel: error ? "Browser" : "Dormant · " + title });
+  const retry = app.readOnly ? undefined : onReopen;
+  if (error)
+    return (
+      <BrowserViewportState
+        state="unavailable"
+        description={error.message}
+        onRetry={retry}
+        pending={pending}
+        onBrowser={app.onOpenStart}
+      />
+    );
+  if (active || pending) return <BrowserWindowSkeleton page />;
   return (
     <>
       <BrowserControlStrip state="dormant" agent="" detail={title} />
-      <BrowserViewportState
-        state="dormant"
-        pending={pending}
-        onRetry={app.readOnly ? undefined : onReopen}
-        onBrowser={app.onOpenStart}
-      />
+      <BrowserViewportState state="dormant" onRetry={retry} onBrowser={app.onOpenStart} />
     </>
   );
+}
+
+function isMissingTab(error: Error | null): error is BrowserApiError {
+  return error instanceof BrowserApiError && error.code === "browser_tab_not_found";
 }
 
 function LiveTab({ app, id, resuming }: TabProps & { resuming: boolean }) {
   const tab = useLiveTab(app, id, resuming);
   if (tab.isPending) return <BrowserWindowSkeleton page />;
   const error = tab.error;
-  if (error instanceof BrowserApiError && error.code === "browser_tab_not_found")
-    return <MissingTab app={app} tab={tab.data} error={error} />;
+  if (isMissingTab(error)) return <MissingTab app={app} tab={tab.data} error={error} />;
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
   if (!tab.data || tab.data.state === "dormant" || denied)
     return (
