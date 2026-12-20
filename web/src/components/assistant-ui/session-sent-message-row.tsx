@@ -108,7 +108,7 @@ export function SessionSentMessageRowView({ row }: { row: SessionSentMessageRow 
   const reply = sentReplyState(part, messages);
   const timestamp = row.timestamp ? Date.parse(row.timestamp) : Number.NaN;
   return (
-    <div data-testid="session-sent-message-row" className="flex min-w-0 flex-col py-1">
+    <div data-testid="session-sent-message-row" className="flex min-w-0 flex-col">
       <SessionSentCard
         target={target}
         callState={callState(part, tool)}

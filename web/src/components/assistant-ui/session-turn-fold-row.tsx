@@ -46,9 +46,9 @@ export function SessionTurnFoldRowView({
       <div
         data-testid={failed ? "turn-fold-failed" : "turn-fold-interrupted"}
         data-cause={row.cause}
-        className="mb-2.5 flex min-w-0 flex-col gap-1 border-b border-line pb-1.5"
+        className="flex min-w-0 flex-col gap-transcript-inline-gap border-b border-line pb-1.5"
       >
-        <div className="flex min-w-0 flex-col gap-0.5">{children}</div>
+        <div className="flex min-w-0 flex-col gap-transcript-inline-gap">{children}</div>
         <div
           data-testid="turn-fold-open-label"
           className={cn(
@@ -63,7 +63,7 @@ export function SessionTurnFoldRowView({
     );
   }
   return (
-    <div data-open={expanded} data-cause={row.cause} className="mb-2.5 min-w-0">
+    <div data-open={expanded} data-cause={row.cause} className="min-w-0">
       <TranscriptDisclosure
         data-testid="turn-fold-row"
         className="min-w-0 max-w-full"
@@ -85,7 +85,11 @@ export function SessionTurnFoldRowView({
         hidden={!expanded}
         aria-hidden={!expanded}
         inert={!expanded}
-        className={expanded ? "session-fold-body session-rail flex min-w-0 flex-col" : undefined}
+        className={
+          expanded
+            ? "session-fold-body session-rail flex min-w-0 flex-col gap-transcript-inline-gap pt-transcript-inline-gap"
+            : undefined
+        }
       >
         {expanded ? children : null}
       </div>

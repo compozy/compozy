@@ -243,7 +243,7 @@ export function SessionThread({
       data-thread-root=""
     >
       <ThreadScrollStoreContext.Provider value={scrollStore}>
-        <SessionTurnOutcomesProvider activeTurnId={activeTurnId}>
+        <SessionTurnOutcomesProvider activeTurnId={activeTurnId} running={thread.runtimeRunning}>
           <SteerProvenanceProvider>
             <SessionThreadReadOnlyProvider readOnly={readOnly}>
               <SessionThreadLiveDataProvider liveDataEnabled={liveDataEnabled}>
@@ -272,7 +272,10 @@ export function SessionThread({
                     messageTrail={messageTrail}
                     emptyState={emptyState}
                   />
-                  <ThreadContentRail inset={contentInset} className="pt-2">
+                  <ThreadContentRail
+                    inset={contentInset}
+                    className="flex flex-col gap-transcript-inline-gap"
+                  >
                     <SessionGoalCommandErrorNotice sessionId={sessionId} />
                     {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
                     <SessionTransportHistoryResetNotice />

@@ -94,7 +94,7 @@ export function ThinkingBlock({
           data-testid="thinking-trigger"
           aria-expanded={open}
           onClick={toggle}
-          className="flex w-full min-w-0 items-center rounded-sm px-1 py-0.5 text-left focus-visible:shadow-focus-ring focus-visible:outline-none"
+          className="flex min-h-transcript-line w-full min-w-0 items-center rounded-sm px-1 text-left focus-visible:shadow-focus-ring focus-visible:outline-none"
         >
           {preview ? (
             <span className="session-thinking-pulse min-w-0 truncate text-small-body text-subtle">

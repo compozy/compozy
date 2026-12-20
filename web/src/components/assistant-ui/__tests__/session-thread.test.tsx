@@ -2215,6 +2215,199 @@ describe("SessionThread transcript states", () => {
     expect(pieces.at(-1)).toHaveClass("pb-transcript-turn-gap");
   });
 
+  // Invariant: dock-only pending clarify and generic permission events render no
+  // empty assistant shell, consecutive agent-side messages across differing turn
+  // ids (such as `clarify:req-...` receipts) join into one inline rhythm, and an
+  // active running tail keeps inline spacing directly above the live status row.
+  it("Should omit dock-only pending interaction shells and keep uniform spacing across split agent messages", async () => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-1-a",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "call-1",
+            state: "output-available",
+            input: { file_path: "a.ts" },
+            output: { content: "ok" },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "clarify-pending",
+        role: "assistant",
+        metadata: { turn_id: "clarify:req-pending" },
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "clarify",
+              session_id: primarySessionFixture.id,
+              turn_id: "clarify:req-pending",
+              raw: {
+                status: "pending",
+                request: {
+                  request_id: "req-pending",
+                  question: "Which option?",
+                },
+              },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "perm-pending-generic",
+        role: "assistant",
+        metadata: { turn_id: "perm:req-perm" },
+        parts: [
+          {
+            type: "data-compozy-permission",
+            data: {
+              type: "permission",
+              request_id: "req-perm",
+              tool_name: "Write",
+              turn_id: "perm:req-perm",
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "turn-1-b",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [
+          {
+            type: "tool-TodoWrite",
+            toolCallId: "call-2",
+            state: "output-available",
+            input: { todos: [] },
+            output: { ok: true },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "clarify-resolved",
+        role: "assistant",
+        metadata: { turn_id: "clarify:req-resolved" },
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "clarify",
+              session_id: primarySessionFixture.id,
+              turn_id: "clarify:req-resolved",
+              raw: {
+                status: "resolved",
+                request: {
+                  request_id: "req-resolved",
+                  question: "Confirm?",
+                },
+                answer: { choice: null, text: "Yes", fallback: false },
+              },
+            },
+          },
+        ],
+      } as unknown as SessionMessage,
+      {
+        id: "turn-1-c",
+        role: "assistant",
+        metadata: { turn_id: "turn-1" },
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "call-3",
+            state: "output-available",
+            input: { file_path: "b.ts" },
+            output: { content: "ok" },
+          },
+        ],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(transcript),
+      isSessionRunning: true,
+      statusSession: {
+        ...runningStatusSession("2026-07-07T12:00:00Z"),
+        activity: {
+          ...runningStatusSession("2026-07-07T12:00:00Z").activity!,
+          turn_id: "turn-1",
+        },
+      },
+    });
+
+    await screen.findByTestId("clarification-receipt");
+    const pieces = screen.getAllByTestId("assistant-message");
+    // The two dock-only pending interaction messages mount no empty shells.
+    expect(pieces).toHaveLength(4);
+    for (const piece of pieces) expect(piece).not.toBeEmptyDOMElement();
+    // Consecutive agent pieces (including the clarify receipt with its own turn_id)
+    // keep the inline rhythm without re-adding top padding.
+    for (const piece of pieces.slice(0, -1)) {
+      expect(piece).toHaveClass("pb-transcript-inline-gap");
+    }
+    for (const piece of pieces.slice(1)) {
+      expect(piece).not.toHaveClass("pt-1");
+    }
+    // The active tail directly above the live status row uses inline spacing, not turn gap.
+    expect(pieces.at(-1)).toHaveClass("pb-transcript-message-y");
+    expect(pieces.at(-1)).not.toHaveClass("pb-transcript-turn-gap");
+    const workingRow = screen.getByTestId("session-working-row");
+    expect(workingRow.closest('[data-testid="thread-content-rail"]')).not.toHaveClass("pt-2");
+  });
+
+  it("Should keep turn gaps at operator and monitor wake boundaries", async () => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "a-1",
+        role: "assistant",
+        parts: [{ type: "text", text: "First answer.", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "u-1",
+        role: "user",
+        metadata: { operator_prompt: true },
+        parts: [{ type: "text", text: "Follow-up", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "a-2",
+        role: "assistant",
+        parts: [{ type: "text", text: "Second answer.", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "wake-1",
+        role: "assistant",
+        metadata: {
+          synthetic: {
+            kind: "monitor",
+            wake_event_id: "mon-1",
+            reason: "monitor_exit",
+            summary: "build",
+          },
+        },
+        parts: [{ type: "text", text: "monitor fired", state: "done" }],
+      } as unknown as SessionMessage,
+      {
+        id: "a-3",
+        role: "assistant",
+        parts: [{ type: "text", text: "Third answer.", state: "done" }],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    await screen.findByText("Third answer.");
+    const pieces = screen.getAllByTestId("assistant-message");
+    expect(pieces).toHaveLength(3);
+    for (const piece of pieces) {
+      expect(piece).toHaveClass("pt-1");
+      expect(piece).toHaveClass("pb-transcript-turn-gap");
+    }
+  });
+
   it("Should hide the pending receipt once the real message is loaded and carry the newer marker's truth", async () => {
     const pendingMarker = {
       id: "pending",

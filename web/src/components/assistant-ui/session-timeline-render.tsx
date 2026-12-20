@@ -167,7 +167,7 @@ function SessionWorkRowView({ row }: { row: SessionWorkRow }) {
     );
   }
   return (
-    <div data-testid="work-row" className="flex min-w-0 flex-col gap-0.5">
+    <div data-testid="work-row" className="flex min-w-0 flex-col gap-transcript-inline-gap">
       {row.entries.map(entry => (
         <SessionWorkEntryView
           key={`${entry.kind}:${entry.id}`}

@@ -389,19 +389,25 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
   const locale = useLocale();
   const { data, instance, instances, agent, digest, resumable, leads, unsure } =
     useSessionReportPart(published);
+  const showDigest = Boolean(leads && digest);
+  const showBody = !digest?.foldedIds.has(data.report_id);
+  const showUnsure = Boolean(unsure && data.kind !== "proposal");
+  if (!showDigest && !showBody && !showUnsure) {
+    return null;
+  }
   return (
     <div
-      className="flex min-w-0 flex-col gap-5 py-2 wrap-anywhere"
+      className="flex min-w-0 flex-col gap-5 wrap-anywhere"
       data-testid={`session-report-${data.kind}`}
     >
-      {leads && digest ? (
+      {showDigest && digest ? (
         <AwayDigest
           action={digest.paused && resumable ? <ResumeAction instances={[resumable]} /> : undefined}
           agent={agent}
           digest={digest}
         />
       ) : null}
-      {digest?.foldedIds.has(data.report_id) ? null : (
+      {showBody ? (
         <ReportBody
           agent={agent}
           data={data}
@@ -409,8 +415,8 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
           instances={instances}
           unsure={unsure}
         />
-      )}
-      {unsure && data.kind !== "proposal" ? (
+      ) : null}
+      {showUnsure ? (
         <p className="text-eyebrow text-subtle">
           {m.session_background_this_may_not_have_reached_label({ label: agent.label }, { locale })}
         </p>
