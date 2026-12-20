@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
@@ -39,7 +40,7 @@ export function DesktopGate({ children }: { children: ReactNode }) {
   }
 
   if (onboarding.isError) {
-    const view = gateErrorView(onboarding.error);
+    const view = gateErrorView(onboarding.error, locale);
     return (
       <GateFrame testId="onboarding-gate-error">
         <Empty
@@ -96,18 +97,21 @@ interface GateErrorView {
  * guard), so the operator reads it verbatim; any other failure keeps runtime
  * messages off screen because they may contain secrets.
  */
-function gateErrorView(error: unknown): GateErrorView {
+function gateErrorView(error: unknown, locale: Locale = getLocale()): GateErrorView {
   const refusal =
     error instanceof OnboardingApiError && error.status === 403 ? error.message.trim() : "";
   if (refusal) {
-    return { title: m.shell_compozy_os_refused_this_connection(), description: refusal };
+    return {
+      title: m.shell_compozy_os_refused_this_connection({}, { locale }),
+      description: refusal,
+    };
   }
   return {
-    title: m.shell_compozy_os_isnt_responding(),
-    description: m.shell_make_sure_compozy_os_is_running_then_try(),
+    title: m.shell_compozy_os_isnt_responding({}, { locale }),
+    description: m.shell_make_sure_compozy_os_is_running_then_try({}, { locale }),
     cause:
       error instanceof Error
-        ? m.shell_compozy_os_couldnt_confirm_whether_setup_is_complete()
+        ? m.shell_compozy_os_couldnt_confirm_whether_setup_is_complete({}, { locale })
         : undefined,
   };
 }

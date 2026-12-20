@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { z } from "zod";
 
@@ -55,7 +56,7 @@ const layoutNodeSchema: z.ZodType<WindowManagerLayoutNode> = z.lazy(() =>
         weights: z.array(z.number().finite().positive()).min(2),
       })
       .refine(node => node.children.length === node.weights.length, {
-        error: () => m.settings_layout_invalid_weights(),
+        error: () => m.settings_layout_invalid_weights({}, { locale: getLocale() }),
       })
       .transform((node): WindowManagerLayoutNode => ({
         id: node.id,
@@ -191,7 +192,10 @@ const profileSourceSchema = z
     }
     context.addIssue({
       code: "custom",
-      message: m.settings_layout_unsupported_version({ version: String(version) }),
+      message: m.settings_layout_unsupported_version(
+        { version: String(version) },
+        { locale: getLocale() }
+      ),
     });
     return z.NEVER;
   });

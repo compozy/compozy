@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 // Why a session reads "Needs attention" (#760). The daemon raises the badge for
 // a stop it could not verify (`attention`), for a child whose turn ended without
@@ -23,38 +24,38 @@ export interface SessionAttentionReason {
   detail: string;
 }
 
-const SIGNAL_NOUN: Record<SessionWorkSignalKind, string> = {
+const SIGNAL_NOUN = (locale: Locale): Record<SessionWorkSignalKind, string> => ({
   get agent_progress() {
-    return m.session_status_agent_progress();
+    return m.session_status_agent_progress({}, { locale });
   },
   get tool_running() {
-    return m.session_status_running_tool();
+    return m.session_status_running_tool({}, { locale });
   },
   get active_child() {
-    return m.session_status_subagent();
+    return m.session_status_subagent({}, { locale });
   },
   get loop_run() {
-    return m.session_status_loop_run();
+    return m.session_status_loop_run({}, { locale });
   },
   get task_lease() {
-    return m.session_status_task_lease();
+    return m.session_status_task_lease({}, { locale });
   },
   get scheduled_wait() {
-    return m.session_status_scheduled_wait();
+    return m.session_status_scheduled_wait({}, { locale });
   },
   get active_monitor() {
-    return m.session_status_monitor();
+    return m.session_status_monitor({}, { locale });
   },
   get awaiting_reply() {
-    return m.session_status_awaited_reply();
+    return m.session_status_awaited_reply({}, { locale });
   },
   get held_permission() {
-    return m.session_status_pending_permission();
+    return m.session_status_pending_permission({}, { locale });
   },
   get held_input() {
-    return m.session_status_held_input();
+    return m.session_status_held_input({}, { locale });
   },
-};
+});
 
 const getStopReason = m.session_status_stop_not_confirmed;
 
@@ -68,23 +69,26 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function signalNoun(kind: string): string {
-  return SIGNAL_NOUN[kind as SessionWorkSignalKind] ?? kind.replaceAll("_", " ");
+function signalNoun(kind: string, locale: Locale = getLocale()): string {
+  return SIGNAL_NOUN(locale)[kind as SessionWorkSignalKind] ?? kind.replaceAll("_", " ");
 }
 
 type SourceState = NonNullable<SessionPayload["supervision"]>["sources"][number];
 
-function sourceSummary(source: SourceState): string {
-  const noun = signalNoun(source.kind);
+function sourceSummary(source: SourceState, locale: Locale = getLocale()): string {
+  const noun = signalNoun(source.kind, locale);
   if (source.state === "attention")
-    return source.error?.trim() || m.session_status_value_is_blocked({ value: capitalize(noun) });
+    return (
+      source.error?.trim() ||
+      m.session_status_value_is_blocked({ value: capitalize(noun) }, { locale })
+    );
   if (source.state === "stale")
-    return m.session_status_value_went_stale({ value: capitalize(noun) });
-  return m.session_status_cant_check_noun({ noun });
+    return m.session_status_value_went_stale({ value: capitalize(noun) }, { locale });
+  return m.session_status_cant_check_noun({ noun }, { locale });
 }
 
-function sourceDetail(source: SourceState): string {
-  const summary = sourceSummary(source);
+function sourceDetail(source: SourceState, locale: Locale = getLocale()): string {
+  const summary = sourceSummary(source, locale);
   const error = source.error?.trim();
   return source.state !== "attention" && error ? `${summary}: ${error}` : summary;
 }
@@ -98,7 +102,8 @@ const SOURCE_RANK: Record<string, number> = { attention: 0, stale: 1, unknown: 2
  */
 export function sessionAttentionReason(
   session: AttentionSource,
-  badge: string
+  badge: string,
+  locale: Locale = getLocale()
 ): SessionAttentionReason | null {
   if (session.returned_from_later_at) {
     if (badge === "needs-attention" && session.attention === ENDED_EARLY_ATTENTION) {
@@ -123,8 +128,8 @@ export function sessionAttentionReason(
     .filter(source => source.state in SOURCE_RANK)
     .sort((a, b) => SOURCE_RANK[a.state]! - SOURCE_RANK[b.state]!);
   for (const source of sources) {
-    lines.push(sourceDetail(source));
-    summaries.push(sourceSummary(source));
+    lines.push(sourceDetail(source, locale));
+    summaries.push(sourceSummary(source, locale));
   }
   if (summaries.length === 0) return null;
   const more = summaries.length - 1;

@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 import { toast } from "@compozy/ui";
 
@@ -98,14 +99,18 @@ export function buildLockedRequest(
 export async function copyDiscardedPrompt(draftText: string): Promise<void> {
   try {
     if (!navigator.clipboard?.writeText) {
-      throw new Error(m.session_management_clipboard_access_is_unavailable());
+      throw new Error(
+        m.session_management_clipboard_access_is_unavailable({}, { locale: getLocale() })
+      );
     }
     await navigator.clipboard.writeText(draftText);
-    toast.message(m.session_management_discarded_prompt_copied(), { duration: 2500 });
+    toast.message(m.session_management_discarded_prompt_copied({}, { locale: getLocale() }), {
+      duration: 2500,
+    });
   } catch {
-    toast.error(m.session_management_couldnt_copy_discarded_prompt(), {
+    toast.error(m.session_management_couldnt_copy_discarded_prompt({}, { locale: getLocale() }), {
       action: {
-        label: m.session_management_try_again(),
+        label: m.session_management_try_again({}, { locale: getLocale() }),
         onClick: () => {
           void copyDiscardedPrompt(draftText);
         },
@@ -116,21 +121,31 @@ export async function copyDiscardedPrompt(draftText: string): Promise<void> {
 
 export function showRewindReceiptToast(
   result: SessionRewindResult,
-  preview: SessionRewindPreviewResponse
+  preview: SessionRewindPreviewResponse,
+  locale: Locale = getLocale()
 ): void {
   const turns = result.rewind.discarded_turns ?? preview.discarded_turns;
-  const turnWord = turns === 1 ? m.session_management_turn() : m.session_management_turns();
+  const turnWord =
+    turns === 1
+      ? m.session_management_turn({}, { locale })
+      : m.session_management_turns({}, { locale });
   const filesRestored = result.rewind.files_restored === true;
   const fileCount = result.rewind.restored_files?.length ?? preview.total_files_to_restore;
-  const fileWord = fileCount === 1 ? m.session_management_file() : m.session_management_files();
+  const fileWord =
+    fileCount === 1
+      ? m.session_management_file({}, { locale })
+      : m.session_management_files({}, { locale });
   const message = filesRestored
-    ? m.session_management_rewound_turns_turn_word_and_restored_file_count({
-        turns,
-        turn_word: turnWord,
-        file_count: fileCount,
-        file_word: fileWord,
-      })
-    : m.session_management_rewound_turns_turn_word({ turns, turn_word: turnWord });
+    ? m.session_management_rewound_turns_turn_word_and_restored_file_count(
+        {
+          turns,
+          turn_word: turnWord,
+          file_count: fileCount,
+          file_word: fileWord,
+        },
+        { locale }
+      )
+    : m.session_management_rewound_turns_turn_word({ turns, turn_word: turnWord }, { locale });
 
   const draftText = result.rewind.draft_text;
   const hasDraftText = draftText.trim().length > 0;
@@ -139,7 +154,7 @@ export function showRewindReceiptToast(
     hasDraftText
       ? {
           action: {
-            label: m.session_management_copy_discarded_prompt(),
+            label: m.session_management_copy_discarded_prompt({}, { locale }),
             onClick: () => {
               void copyDiscardedPrompt(draftText);
             },

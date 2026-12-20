@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight } from "@compozy/ui/icons";
@@ -15,29 +16,30 @@ export interface HelpMenuProps {
   onRun: (commandId: string) => void;
 }
 
-const EXTERNAL_LINKS = [
-  {
-    id: "documentation",
-    get label() {
-      return m.shell_documentation();
+const EXTERNAL_LINKS = (locale: Locale) =>
+  [
+    {
+      id: "documentation",
+      get label() {
+        return m.shell_documentation({}, { locale });
+      },
+      href: "https://compozy.com/docs/",
     },
-    href: "https://compozy.com/docs/",
-  },
-  {
-    id: "marketplace",
-    get label() {
-      return m.shell_marketplace();
+    {
+      id: "marketplace",
+      get label() {
+        return m.shell_marketplace({}, { locale });
+      },
+      href: "https://compozy.com/marketplace/",
     },
-    href: "https://compozy.com/marketplace/",
-  },
-  {
-    id: "changelog",
-    get label() {
-      return m.shell_whats_new();
+    {
+      id: "changelog",
+      get label() {
+        return m.shell_whats_new({}, { locale });
+      },
+      href: "https://compozy.com/changelog/",
     },
-    href: "https://compozy.com/changelog/",
-  },
-] as const;
+  ] as const;
 
 const ISSUES_URL = "https://github.com/compozy/compozy/issues";
 
@@ -63,7 +65,7 @@ export function HelpMenu({ open, onOpenChange, onRun }: HelpMenuProps) {
             },
             {
               id: "links",
-              content: EXTERNAL_LINKS.map(link => (
+              content: EXTERNAL_LINKS(locale).map(link => (
                 <ExternalMenuItem
                   key={link.id}
                   testId={`os-menu-${link.id}`}

@@ -79,7 +79,7 @@ export function ImpactPreview({
       <Alert data-testid="archived-cleanup-preview" role="status">
         <Info />
         <AlertTitle>{m.session_sidebar_nothing_to_delete({}, { locale })}</AlertTitle>
-        <AlertDescription>{emptyReason(options)}</AlertDescription>
+        <AlertDescription>{emptyReason(options, locale)}</AlertDescription>
       </Alert>
     );
   }
@@ -103,9 +103,9 @@ export function ImpactPreview({
   return (
     <Alert data-testid="archived-cleanup-preview" role="status" variant="destructive">
       <Trash2 />
-      <AlertTitle className="tabular-nums">{cleanupHeadline(impact)}</AlertTitle>
+      <AlertTitle className="tabular-nums">{cleanupHeadline(impact, locale)}</AlertTitle>
       <AlertDescription className="tabular-nums">
-        {cleanupDetail(options.what, impact, kept)}
+        {cleanupDetail(options.what, impact, kept, locale)}
         {acrossProjects && impact.projects.length > 1 ? <ProjectBreakdown impact={impact} /> : null}
       </AlertDescription>
     </Alert>

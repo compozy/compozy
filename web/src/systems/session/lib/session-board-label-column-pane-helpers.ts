@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -236,23 +237,26 @@ export function buildBoardColumnSlotEntries(
   }));
 }
 
-export function aggregateBoardColumnPaneSlots(input: {
-  column: SessionBoardLabelColumnIdentity;
-  collapsed: boolean;
-  scope: DataScope | null;
-  queryClient: QueryClient | undefined;
-  sourcePlans: readonly BoardColumnSourcePlan[];
-  slots: readonly BoardColumnRawSlot[];
-  queries: readonly BoardColumnQueryResult[];
-  activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
-  restartingKeys: ReadonlySet<string>;
-  validCountByKey: ReadonlyMap<string, number>;
-  headStatusBySource?: ReadonlyMap<string, HeadBucketStatus>;
-  sortContext: ReturnType<typeof resolveBoardLabelSortContextForCatalogs>;
-  labelView: SessionLabelViewState;
-  labelSources: SessionLabelSourcesModel;
-  boardSort: SessionListSort;
-}) {
+export function aggregateBoardColumnPaneSlots(
+  input: {
+    column: SessionBoardLabelColumnIdentity;
+    collapsed: boolean;
+    scope: DataScope | null;
+    queryClient: QueryClient | undefined;
+    sourcePlans: readonly BoardColumnSourcePlan[];
+    slots: readonly BoardColumnRawSlot[];
+    queries: readonly BoardColumnQueryResult[];
+    activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
+    restartingKeys: ReadonlySet<string>;
+    validCountByKey: ReadonlyMap<string, number>;
+    headStatusBySource?: ReadonlyMap<string, HeadBucketStatus>;
+    sortContext: ReturnType<typeof resolveBoardLabelSortContextForCatalogs>;
+    labelView: SessionLabelViewState;
+    labelSources: SessionLabelSourcesModel;
+    boardSort: SessionListSort;
+  },
+  locale: Locale = getLocale()
+) {
   const {
     column,
     collapsed,
@@ -336,7 +340,8 @@ export function aggregateBoardColumnPaneSlots(input: {
     if (q.isFetching && slot.cursor) isFetchingNextPage = true;
     if (pageIndex >= (validCountByKey.get(slot.sk) ?? 0)) return;
     const page = q.data;
-    if (!page || !isValidSessionCatalogPageLabelContract(slot.filters, page)) return;
+    if (!page || !isValidSessionCatalogPageLabelContract(slot.filters, page, undefined, locale))
+      return;
     if (slot.cursor) {
       let validatedCursors = validatedCursorsBySource.get(slot.sk);
       if (!validatedCursors) {
@@ -398,13 +403,16 @@ export function aggregateBoardColumnPaneSlots(input: {
   });
   if (!allFrontiersKnown) isLoading = true;
 
-  const { sessions: roots, nextTarget } = mergeBoardOrderedEntries({
-    entries: mergeEntries,
-    sortGroup: labelView.sortGroup,
-    facets: sortContext.facets.length > 0 ? sortContext.facets : labelSources.facets,
-    sortFacet: sortContext.sortFacet,
-    boardSort,
-  });
+  const { sessions: roots, nextTarget } = mergeBoardOrderedEntries(
+    {
+      entries: mergeEntries,
+      sortGroup: labelView.sortGroup,
+      facets: sortContext.facets.length > 0 ? sortContext.facets : labelSources.facets,
+      sortFacet: sortContext.sortFacet,
+      boardSort,
+    },
+    locale
+  );
   const hasPendingDiscovery = sourcePlans.some(
     plan =>
       (plan.src.status === "ok" || plan.src.status === "loading") &&
@@ -450,29 +458,35 @@ export function aggregateBoardColumnPaneSlots(input: {
   };
 }
 
-export function retryBoardColumnFailedTargets(input: {
-  retryTargets: ReadonlyArray<{ sk: string; index: number; filters: SessionListFilters }>;
-  slots: readonly BoardColumnRawSlot[];
-  queries: readonly BoardColumnQueryResult[];
-  gateStore: LabeledCatalogGateStore | null;
-  capturedResetKey: string;
-  setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
-}) {
+export function retryBoardColumnFailedTargets(
+  input: {
+    retryTargets: ReadonlyArray<{ sk: string; index: number; filters: SessionListFilters }>;
+    slots: readonly BoardColumnRawSlot[];
+    queries: readonly BoardColumnQueryResult[];
+    gateStore: LabeledCatalogGateStore | null;
+    capturedResetKey: string;
+    setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
+  },
+  locale: Locale = getLocale()
+) {
   const { retryTargets, slots, queries, gateStore, capturedResetKey, setPagingState } = input;
   if (retryTargets.length === 0) return;
   for (const target of retryTargets) {
     const slot = slots[target.index];
     const headQuery = queries[target.index];
     if (!slot?.enabled || !headQuery) continue;
-    retryGatedBoardLabelHead({
-      gateStore,
-      computerId: slot.src.computerId,
-      key: target.sk,
-      filters: target.filters,
-      capturedResetKey,
-      refetch: () => headQuery.refetch(),
-      setPagingState,
-    });
+    retryGatedBoardLabelHead(
+      {
+        gateStore,
+        computerId: slot.src.computerId,
+        key: target.sk,
+        filters: target.filters,
+        capturedResetKey,
+        refetch: () => headQuery.refetch(),
+        setPagingState,
+      },
+      locale
+    );
   }
 }
 

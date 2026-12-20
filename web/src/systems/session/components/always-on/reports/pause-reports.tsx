@@ -82,7 +82,7 @@ export function PauseNotice({
 }) {
   const locale = useLocale();
 
-  const waiting = heldPhrase(held);
+  const waiting = heldPhrase(held, locale);
   return (
     <Notice
       actions={action}
@@ -200,7 +200,7 @@ export function ContextBlockedReport({
   const locale = useLocale();
 
   const [open, setOpen] = useState(false);
-  const phrases = blockerPhrases(blockers);
+  const phrases = blockerPhrases(blockers, locale);
   const lead = phrases[0];
   return (
     <Notice

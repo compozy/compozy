@@ -53,7 +53,7 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
   });
 
   const needingAuthorization = page.servers.filter(
-    server => authorizeLabel(server) !== null
+    server => authorizeLabel(server, locale) !== null
   ).length;
   const fromExtensions = page.servers.filter(isExtensionOwnedMCPServer).length;
   const waitingApproval = page.servers.filter(isMCPApprovalWaiting).length;

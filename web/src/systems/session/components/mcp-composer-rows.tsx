@@ -116,10 +116,12 @@ function CompozyRow({
   acting: boolean;
   active: boolean;
 }) {
-  const view = sessionMCPStateView(row.state);
+  const locale = useLocale();
+
+  const view = sessionMCPStateView(row.state, locale);
   let side: ReactNode = <span className={SIDE_TEXT}>{view.label}</span>;
   if (row.state === "ready") {
-    side = <span className={SIDE_TEXT}>{sessionMCPToolCount(row.tool_count)}</span>;
+    side = <span className={SIDE_TEXT}>{sessionMCPToolCount(row.tool_count, locale)}</span>;
   } else if (row.state === "applies_next_message") {
     side = (
       <span className="flex shrink-0 items-center gap-1.5 text-meta text-muted-foreground">
@@ -209,7 +211,9 @@ function RuntimeSection({
 }
 
 function RuntimeRow({ row, runtime }: { row: SessionRuntimeMCPRow; runtime: string }) {
-  const view = sessionMCPRuntimeStateView(row, runtime);
+  const locale = useLocale();
+
+  const view = sessionMCPRuntimeStateView(row, runtime, locale);
   return (
     <li
       className={cn(ROW, view?.quiet && "opacity-60")}

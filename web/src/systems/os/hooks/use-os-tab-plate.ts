@@ -47,7 +47,7 @@ export function useOsTabPlate({ members, pinned, active, sessionOf, width }: OsT
   const lead = members[0]!;
   const title = useOsWindowTitle(lead, sessionOf(lead));
   const crumbs = useWindowMemberSlot(ensureWindowSlotStore(lead.id))?.crumbs;
-  const signal = tabSignal(members.map(member => sessionSignal(sessionOf(member))));
+  const signal = tabSignal(members.map(member => sessionSignal(sessionOf(member), locale)));
   const pending = pendingCount(members, sessionOf);
   const label =
     members.length > 1

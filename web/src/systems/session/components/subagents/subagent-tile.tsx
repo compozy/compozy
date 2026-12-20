@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { KindIcon, StateGlyph } from "@compozy/ui";
 
 import { AgentIdentityMark } from "@/systems/agent/components/agent-identity-mark";
@@ -16,8 +17,10 @@ export function SubagentTile({
   subagent: SubagentView;
   stale?: boolean;
 }) {
+  const locale = useLocale();
+
   const { agent, provider } = subagent.runtime;
-  const display = subagentDisplay(subagent, { stale });
+  const display = subagentDisplay(subagent, { stale }, locale);
   return (
     <span className="relative inline-grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2">
       {agent && subagent.origin === "delegated" ? (

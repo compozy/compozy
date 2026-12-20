@@ -43,7 +43,7 @@ export function ReadOnlyNotice({ agent }: { agent: AgentPayload }) {
       <Info aria-hidden="true" className="size-4" />
       <AlertDescription>
         {m.agent_editors_format_agent_owner_owns_this_agent_so_you(
-          { format_agent_owner: String(formatAgentOwner(agent)) },
+          { format_agent_owner: String(formatAgentOwner(agent, locale)) },
           { locale }
         )}
       </AlertDescription>
@@ -52,10 +52,12 @@ export function ReadOnlyNotice({ agent }: { agent: AgentPayload }) {
 }
 
 export function FileBlockNotice({ block }: { block: FileBlock }) {
+  const locale = useLocale();
+
   return (
     <Alert variant="info">
       <Info aria-hidden="true" className="size-4" />
-      <AlertDescription>{fileBlockCopy(block)}</AlertDescription>
+      <AlertDescription>{fileBlockCopy(block, locale)}</AlertDescription>
     </Alert>
   );
 }

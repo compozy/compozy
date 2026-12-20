@@ -70,12 +70,13 @@ export function useComputers({
   const computerViews = useMemo(
     () =>
       computers.map(computer =>
-        toComputerView(computer, { locale, load: hostResources.get(computer.id) })
+        toComputerView(computer, { locale, load: hostResources.get(computer.id) }, locale)
       ),
     [computers, hostResources, locale]
   );
   const localView = useMemo(
-    () => toLocalComputerView(local, { locale, load: hostResources.get(LOCAL_COMPUTER_ID) }),
+    () =>
+      toLocalComputerView(local, { locale, load: hostResources.get(LOCAL_COMPUTER_ID) }, locale),
     [local, hostResources, locale]
   );
 

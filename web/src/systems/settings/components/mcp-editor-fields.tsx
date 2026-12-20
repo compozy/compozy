@@ -152,7 +152,7 @@ export function MCPTargetField({
       >
         {availableTargets.map(candidate => (
           <NativeSelectOption key={candidate} value={candidate}>
-            {mcpTargetLabel(candidate)}
+            {mcpTargetLabel(candidate, locale)}
           </NativeSelectOption>
         ))}
       </NativeSelect>

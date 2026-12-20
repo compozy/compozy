@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_states";
 import { VoiceTranscriptionError } from "../adapters/session-voice-api";
 import type { Part } from "./voice-dictation-types";
@@ -47,54 +48,73 @@ export function voiceRecordingSupported(): boolean {
 }
 
 /** Why capture ended before the operator finished, or null when it did not. */
-export function captureEndedNotice(microphoneLost: boolean, part: Part): string | null {
+export function captureEndedNotice(
+  microphoneLost: boolean,
+  part: Part,
+  locale: Locale = getLocale()
+): string | null {
   if (microphoneLost)
-    return m.composer_states_the_microphone_disconnected_transcribing_what_was_recorded();
+    return m.composer_states_the_microphone_disconnected_transcribing_what_was_recorded(
+      {},
+      { locale }
+    );
   if (part.captureFailed)
-    return m.composer_states_recording_stopped_early_with_an_error_transcribing_what();
+    return m.composer_states_recording_stopped_early_with_an_error_transcribing_what(
+      {},
+      { locale }
+    );
   return null;
 }
 
 export const getFallbackMicrophoneNotice =
   m.composer_states_the_chosen_microphone_is_not_available_recording_from;
 
-export function microphoneErrorMessage(error: unknown): string {
+export function microphoneErrorMessage(error: unknown, locale: Locale = getLocale()): string {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return m.composer_states_microphone_access_was_blocked_allow_it_for_this();
+    return m.composer_states_microphone_access_was_blocked_allow_it_for_this({}, { locale });
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
-    return m.composer_states_no_microphone_was_found();
+    return m.composer_states_no_microphone_was_found({}, { locale });
   }
   if (name === "NotReadableError") {
-    return m.composer_states_the_microphone_is_in_use_by_another_app();
+    return m.composer_states_the_microphone_is_in_use_by_another_app({}, { locale });
   }
-  return m.composer_states_couldnt_start_the_microphone();
+  return m.composer_states_couldnt_start_the_microphone({}, { locale });
 }
 
-export function transcriptionErrorMessage(error: unknown): string {
+export function transcriptionErrorMessage(error: unknown, locale: Locale = getLocale()): string {
   if (error instanceof VoiceTranscriptionError) {
     if (error.statusCode === 503) {
-      return m.composer_states_dictation_is_off_set_session_voice_endpoint_in();
+      return m.composer_states_dictation_is_off_set_session_voice_endpoint_in({}, { locale });
     }
     if (error.statusCode === 413)
-      return m.composer_states_the_recording_is_too_long_to_transcribe();
+      return m.composer_states_the_recording_is_too_long_to_transcribe({}, { locale });
     if (error.statusCode === 504)
-      return m.composer_states_the_speech_to_text_service_took_too_long();
+      return m.composer_states_the_speech_to_text_service_took_too_long({}, { locale });
     if (error.statusCode === 502) {
-      return m.composer_states_the_speech_to_text_service_couldnt_transcribe_the();
+      return m.composer_states_the_speech_to_text_service_couldnt_transcribe_the({}, { locale });
     }
     return error.message;
   }
-  return m.composer_states_couldnt_transcribe_the_recording();
+  return m.composer_states_couldnt_transcribe_the_recording({}, { locale });
 }
 
 /** Tells the operator that some parts failed and that their audio is kept for a retry. */
-export function untranscribedMessage(failed: number, error: unknown): string {
+export function untranscribedMessage(
+  failed: number,
+  error: unknown,
+  locale: Locale = getLocale()
+): string {
   const parts =
-    failed === 1 ? m.composer_states_1_part() : m.composer_states_failed_parts({ failed });
-  return m.composer_states_parts_of_the_dictation_couldnt_be_transcribed_detail1({
-    parts,
-    detail1: transcriptionErrorMessage(error),
-  });
+    failed === 1
+      ? m.composer_states_1_part({}, { locale })
+      : m.composer_states_failed_parts({ failed }, { locale });
+  return m.composer_states_parts_of_the_dictation_couldnt_be_transcribed_detail1(
+    {
+      parts,
+      detail1: transcriptionErrorMessage(error, locale),
+    },
+    { locale }
+  );
 }

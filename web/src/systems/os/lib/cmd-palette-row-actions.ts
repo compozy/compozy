@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { paletteSectionLabel } from "./palette-section-label";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { OsPaletteDomainRow } from "../hooks/use-os-palette-domain-search";
@@ -18,11 +19,11 @@ import { normalizeRankingText } from "./ranking/normalize";
  * this panel unchanged (ADR-004) instead of growing a second action vocabulary.
  */
 
-export function paletteMetaSection() {
-  return m.shell_commands_command();
+export function paletteMetaSection(locale: Locale = getLocale()) {
+  return m.shell_commands_command({}, { locale });
 }
-export function palettePanelEmptyCopy() {
-  return m.shell_commands_no_actions_match();
+export function palettePanelEmptyCopy(locale: Locale = getLocale()) {
+  return m.shell_commands_no_actions_match({}, { locale });
 }
 
 export type PaletteRowActionIntent =
@@ -102,15 +103,16 @@ function keysFor(
 function metaActions(
   command: ResolvedPaletteCommand,
   registry: PaletteRegistry,
-  pins: readonly string[]
+  pins: readonly string[],
+  locale: Locale = getLocale()
 ): readonly PaletteRowAction[] {
   const pinned = pins.includes(command.id);
   const actions: PaletteRowAction[] = [
     {
       id: "meta.pin",
-      title: pinned ? m.shell_commands_unpin() : m.shell_commands_pin(),
+      title: pinned ? m.shell_commands_unpin({}, { locale }) : m.shell_commands_pin({}, { locale }),
       icon: pinned ? "pin-off" : "pin",
-      section: paletteMetaSection(),
+      section: paletteMetaSection(locale),
       primary: false,
       destructive: false,
       chords: [],
@@ -124,9 +126,9 @@ function metaActions(
     actions.push(
       {
         id: "meta.alias",
-        title: m.shell_commands_set_alias(),
+        title: m.shell_commands_set_alias({}, { locale }),
         icon: "text-cursor-input",
-        section: paletteMetaSection(),
+        section: paletteMetaSection(locale),
         primary: false,
         destructive: false,
         chords: [],
@@ -135,9 +137,9 @@ function metaActions(
       },
       {
         id: "meta.shortcut",
-        title: m.shell_commands_set_shortcut(),
+        title: m.shell_commands_set_shortcut({}, { locale }),
         icon: "keyboard",
-        section: paletteMetaSection(),
+        section: paletteMetaSection(locale),
         primary: false,
         destructive: false,
         chords: [],
@@ -152,13 +154,14 @@ function metaActions(
 function commandModel(
   command: ResolvedPaletteCommand,
   registry: PaletteRegistry,
-  pins: readonly string[]
+  pins: readonly string[],
+  locale: Locale = getLocale()
 ): PaletteRowActionModel {
   const sections: PaletteRowActionSection[] = [];
   // An unavailable command lists meta-actions and its reason only — nothing that
   // would fire against a target the runtime already refused (US-014.EC-2).
   if (command.available) {
-    const group = command.section.trim() || m.shell_commands_command();
+    const group = command.section.trim() || m.shell_commands_command({}, { locale });
     const section = command.source === "core" ? paletteSectionLabel(group) : group;
     sections.push({
       title: section,
@@ -178,8 +181,8 @@ function commandModel(
     });
   }
   sections.push({
-    title: paletteMetaSection(),
-    actions: metaActions(command, registry, pins),
+    title: paletteMetaSection(locale),
+    actions: metaActions(command, registry, pins, locale),
   });
   return {
     key: command.id,
@@ -190,21 +193,24 @@ function commandModel(
   };
 }
 
-function sessionModel(session: OsPaletteSessionResult): PaletteRowActionModel {
+function sessionModel(
+  session: OsPaletteSessionResult,
+  locale: Locale = getLocale()
+): PaletteRowActionModel {
   return {
     key: `session:${session.sessionId}`,
     title: session.title,
     available: !session.busy,
-    reason: session.busy ? m.shell_commands_loading_sessions_2() : "",
+    reason: session.busy ? m.shell_commands_loading_sessions_2({}, { locale }) : "",
     sections: [
       {
-        title: m.shell_commands_session(),
+        title: m.shell_commands_session({}, { locale }),
         actions: [
           {
             id: "session.land",
-            title: m.shell_commands_land_session(),
+            title: m.shell_commands_land_session({}, { locale }),
             icon: "square-terminal",
-            section: m.shell_commands_session(),
+            section: m.shell_commands_session({}, { locale }),
             primary: true,
             destructive: false,
             chords: [],
@@ -217,7 +223,11 @@ function sessionModel(session: OsPaletteSessionResult): PaletteRowActionModel {
   };
 }
 
-function tabModel(tab: OsPaletteTabResult, registry: PaletteRegistry): PaletteRowActionModel {
+function tabModel(
+  tab: OsPaletteTabResult,
+  registry: PaletteRegistry,
+  locale: Locale = getLocale()
+): PaletteRowActionModel {
   const closeKeys = keysFor(registry, "window.close");
   return {
     key: `tab:${tab.windowId}`,
@@ -226,13 +236,13 @@ function tabModel(tab: OsPaletteTabResult, registry: PaletteRegistry): PaletteRo
     reason: "",
     sections: [
       {
-        title: m.shell_commands_tab(),
+        title: m.shell_commands_tab({}, { locale }),
         actions: [
           {
             id: "tab.go",
-            title: m.shell_commands_go_to_tab(),
+            title: m.shell_commands_go_to_tab({}, { locale }),
             icon: "arrow-right",
-            section: m.shell_commands_tab(),
+            section: m.shell_commands_tab({}, { locale }),
             primary: true,
             destructive: false,
             chords: [],
@@ -241,9 +251,9 @@ function tabModel(tab: OsPaletteTabResult, registry: PaletteRegistry): PaletteRo
           },
           {
             id: "tab.close",
-            title: m.shell_commands_close_tab(),
+            title: m.shell_commands_close_tab({}, { locale }),
             icon: "x-square",
-            section: m.shell_commands_tab(),
+            section: m.shell_commands_tab({}, { locale }),
             primary: false,
             destructive: false,
             // Closing a tab is reopenable, so it borrows the window-close chord
@@ -258,13 +268,16 @@ function tabModel(tab: OsPaletteTabResult, registry: PaletteRegistry): PaletteRo
   };
 }
 
-function worktreeModel(entry: OsPaletteWorktreeResult): PaletteRowActionModel {
+function worktreeModel(
+  entry: OsPaletteWorktreeResult,
+  locale: Locale = getLocale()
+): PaletteRowActionModel {
   const actions: PaletteRowAction[] = [
     {
       id: "worktree.scope",
-      title: m.shell_commands_scope_to_worktree(),
+      title: m.shell_commands_scope_to_worktree({}, { locale }),
       icon: "folder",
-      section: m.shell_commands_worktree(),
+      section: m.shell_commands_worktree({}, { locale }),
       primary: true,
       destructive: false,
       chords: [],
@@ -277,9 +290,9 @@ function worktreeModel(entry: OsPaletteWorktreeResult): PaletteRowActionModel {
   if (entry.worktree !== null || entry.discovered) {
     actions.push({
       id: "worktree.remove",
-      title: m.shell_commands_remove_worktree(),
+      title: m.shell_commands_remove_worktree({}, { locale }),
       icon: "trash-2",
-      section: m.shell_commands_worktree(),
+      section: m.shell_commands_worktree({}, { locale }),
       primary: false,
       destructive: true,
       chords: [],
@@ -292,11 +305,11 @@ function worktreeModel(entry: OsPaletteWorktreeResult): PaletteRowActionModel {
     title: entry.name,
     available: true,
     reason: "",
-    sections: [{ title: m.shell_commands_worktree(), actions }],
+    sections: [{ title: m.shell_commands_worktree({}, { locale }), actions }],
   };
 }
 
-function domainModel(row: OsPaletteDomainRow): PaletteRowActionModel {
+function domainModel(row: OsPaletteDomainRow, locale: Locale = getLocale()): PaletteRowActionModel {
   return {
     key: row.key,
     title: row.label,
@@ -304,15 +317,15 @@ function domainModel(row: OsPaletteDomainRow): PaletteRowActionModel {
     reason: "",
     sections: [
       {
-        title: m.shell_commands_open(),
+        title: m.shell_commands_open({}, { locale }),
         actions: [
           {
             id: "domain.open",
             title: row.worktreeSelection
-              ? m.shell_commands_scope_to({ label: row.label })
-              : m.shell_commands_open_2({ label: row.label }),
+              ? m.shell_commands_scope_to({ label: row.label }, { locale })
+              : m.shell_commands_open_2({ label: row.label }, { locale }),
             icon: "arrow-right",
-            section: m.shell_commands_open(),
+            section: m.shell_commands_open({}, { locale }),
             primary: true,
             destructive: false,
             chords: [],
@@ -333,22 +346,21 @@ function domainModel(row: OsPaletteDomainRow): PaletteRowActionModel {
  * (US-014.AC-3, ADR-001). Entity rows carry their domain actions instead —
  * rendering the meta trio there would be three controls that cannot work.
  */
-export function paletteRowActions({
-  subject,
-  registry,
-  pins,
-}: PaletteRowActionInput): PaletteRowActionModel {
+export function paletteRowActions(
+  { subject, registry, pins }: PaletteRowActionInput,
+  locale: Locale = getLocale()
+): PaletteRowActionModel {
   switch (subject.kind) {
     case "command":
-      return commandModel(subject.command, registry, pins);
+      return commandModel(subject.command, registry, pins, locale);
     case "session":
-      return sessionModel(subject.session);
+      return sessionModel(subject.session, locale);
     case "tab":
-      return tabModel(subject.tab, registry);
+      return tabModel(subject.tab, registry, locale);
     case "worktree":
-      return worktreeModel(subject.entry);
+      return worktreeModel(subject.entry, locale);
     case "domain":
-      return domainModel(subject.row);
+      return domainModel(subject.row, locale);
   }
 }
 

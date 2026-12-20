@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -33,17 +34,17 @@ export interface HostedPhoneApprovalItem {
   kind: "permission" | "clarify";
 }
 
-function formatUpdatedAge(iso: string | undefined): string {
+function formatUpdatedAge(iso: string | undefined, locale: Locale = getLocale()): string {
   if (!iso) return "";
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return "";
   const seconds = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
-  if (seconds < 60) return m.computers_now();
+  if (seconds < 60) return m.computers_now({}, { locale });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return m.computers_minutes_m({ minutes });
+  if (minutes < 60) return m.computers_minutes_m({ minutes }, { locale });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return m.computers_hours_h({ hours });
-  return m.computers_value_d({ value: String(Math.floor(hours / 24)) });
+  if (hours < 24) return m.computers_hours_h({ hours }, { locale });
+  return m.computers_value_d({ value: String(Math.floor(hours / 24)) }, { locale });
 }
 
 function sessionStatusTone(
@@ -62,14 +63,17 @@ function sessionStatusTone(
   return "faint";
 }
 
-function sessionStatusLabel(session: SessionPayload): string {
+function sessionStatusLabel(session: SessionPayload, locale: Locale = getLocale()): string {
   const badge = toSessionBadge(session.badge);
-  if (badge === "waiting-for-auth") return m.computers_needs_approval();
-  if (badge === "waiting-for-input") return m.computers_needs_input();
-  if (badge === "failed" || badge === "hung" || badge === "unhealthy") return m.computers_error();
-  if (badge === "running" || session.state === "starting") return m.computers_running();
-  if (session.state === "stopped" || badge === "stopped") return m.computers_stopped();
-  return m.computers_idle();
+  if (badge === "waiting-for-auth") return m.computers_needs_approval({}, { locale });
+  if (badge === "waiting-for-input") return m.computers_needs_input({}, { locale });
+  if (badge === "failed" || badge === "hung" || badge === "unhealthy")
+    return m.computers_error({}, { locale });
+  if (badge === "running" || session.state === "starting")
+    return m.computers_running({}, { locale });
+  if (session.state === "stopped" || badge === "stopped")
+    return m.computers_stopped({}, { locale });
+  return m.computers_idle({}, { locale });
 }
 
 export interface HostedPhoneSessionListProps {
@@ -157,8 +161,8 @@ export function HostedPhoneSessionList({
           : m.computers_user({}, { locale });
         const reason = pendingInteractionReason(session);
         const tone = sessionStatusTone(session);
-        const statusText = sessionStatusLabel(session);
-        const age = formatUpdatedAge(session.updated_at);
+        const statusText = sessionStatusLabel(session, locale);
+        const age = formatUpdatedAge(session.updated_at, locale);
 
         return (
           <button

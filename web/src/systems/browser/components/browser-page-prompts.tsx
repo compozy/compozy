@@ -122,7 +122,9 @@ export function BrowserPagePrompts({
         await browserApi.uploads(scope, tab.tab_id, chooser.chooser_id, files);
         onRefresh();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : m.browser_upload_failed());
+        toast.error(
+          error instanceof Error ? error.message : m.browser_upload_failed({}, { locale })
+        );
       } finally {
         setBusy(false);
       }

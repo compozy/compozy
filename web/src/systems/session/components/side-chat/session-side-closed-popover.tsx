@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as sideMessages from "@compozy/i18n/messages/composer_states";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_side";
@@ -19,9 +20,9 @@ import type { SessionSideItem } from "../../adapters/session-side-api";
 import type { SessionSidesClosedStatus } from "../../hooks/use-session-sides";
 import { sideChatTitle } from "../../lib/session-side";
 
-function subagentCount(count: number): string {
+function subagentCount(count: number, locale: Locale = getLocale()): string {
   if (count === 0) return "";
-  return ` · ${count} ${count === 1 ? m.session_side_subagent_2() : m.session_side_subagents_2()}`;
+  return ` · ${count} ${count === 1 ? m.session_side_subagent_2({}, { locale }) : m.session_side_subagents_2({}, { locale })}`;
 }
 
 function ClosedRow({
@@ -47,7 +48,7 @@ function ClosedRow({
         <span className="truncate text-small-body font-medium text-fg">{title}</span>
         <span className="text-micro text-subtle">
           {side.agent_name}
-          {subagentCount(side.owned_subagent_count)}
+          {subagentCount(side.owned_subagent_count, locale)}
         </span>
       </div>
       {readOnly ? null : (

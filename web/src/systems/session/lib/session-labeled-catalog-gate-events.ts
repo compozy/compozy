@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { Query, QueryCacheNotifyEvent, QueryClient } from "@tanstack/react-query";
 
 import {
@@ -32,24 +33,27 @@ import {
 } from "./session-unlabeled-catalog-denial";
 
 /** Processes a labeled catalog query `error` cache event; returns `true` when listeners should emit. */
-export function applyLabeledCatalogErrorEvent(input: {
-  state: LabeledGateState;
-  headDenials: LabeledHeadDenialTracker;
-  computerDenials: UnlabeledCatalogDenialStore;
-  query: Query<unknown, Error, unknown, readonly unknown[]>;
-  info: LabeledCatalogKeyInfo;
-  error: unknown;
-  existing: LabeledCatalogGateEntry | undefined;
-  selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
-  startedEpoch: number;
-  minDenialEpoch: number;
-  recordAndPurgeFamily: (info: LabeledCatalogKeyInfo, err: Error) => void;
-  recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
-  recordHeadDenialIfHead: (
-    info: LabeledCatalogKeyInfo,
-    query: Query<unknown, Error, unknown, readonly unknown[]>
-  ) => boolean;
-}): boolean {
+export function applyLabeledCatalogErrorEvent(
+  input: {
+    state: LabeledGateState;
+    headDenials: LabeledHeadDenialTracker;
+    computerDenials: UnlabeledCatalogDenialStore;
+    query: Query<unknown, Error, unknown, readonly unknown[]>;
+    info: LabeledCatalogKeyInfo;
+    error: unknown;
+    existing: LabeledCatalogGateEntry | undefined;
+    selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
+    startedEpoch: number;
+    minDenialEpoch: number;
+    recordAndPurgeFamily: (info: LabeledCatalogKeyInfo, err: Error) => void;
+    recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
+    recordHeadDenialIfHead: (
+      info: LabeledCatalogKeyInfo,
+      query: Query<unknown, Error, unknown, readonly unknown[]>
+    ) => boolean;
+  },
+  locale: Locale = getLocale()
+): boolean {
   const {
     state,
     headDenials,
@@ -72,19 +76,26 @@ export function applyLabeledCatalogErrorEvent(input: {
     return deleteLabeledGateState(state, info.gateHash);
   }
   const { err, deniedNow, staleContinuation, shouldGate, nextKind, fromHead } =
-    resolveLabeledCatalogErrorTransition({
-      info,
-      error,
-      hadData: query.state.data !== undefined,
-      existing,
-      selectorDenied,
-      existingError: state.errors.get(info.gateHash),
-    });
+    resolveLabeledCatalogErrorTransition(
+      {
+        info,
+        error,
+        hadData: query.state.data !== undefined,
+        existing,
+        selectorDenied,
+        existingError: state.errors.get(info.gateHash),
+      },
+      locale
+    );
   const preDenial =
     (minDenialEpoch > 0 && startedEpoch <= minDenialEpoch) ||
     computerDenials.isQueryPreDenial(info.computerId, query.queryHash);
   if (!deniedNow && preDenial) {
-    purgeLabeledCatalogQueryData(query, selectorDenied?.error ?? defaultLabeledCatalogGateError());
+    purgeLabeledCatalogQueryData(
+      query,
+      selectorDenied?.error ?? defaultLabeledCatalogGateError(locale),
+      locale
+    );
     return false;
   }
   if (!shouldGate) return false;
@@ -95,7 +106,7 @@ export function applyLabeledCatalogErrorEvent(input: {
       // A denied continuation still invalidates its own pagination chain.
       recordAndPurgeFamily(info, err);
     } else {
-      purgeLabeledCatalogQueryData(query, selectorDenied.error);
+      purgeLabeledCatalogQueryData(query, selectorDenied.error, locale);
     }
     return false;
   }
@@ -133,22 +144,25 @@ export function applyLabeledCatalogErrorEvent(input: {
 }
 
 /** Processes a labeled catalog query `success` cache event; returns `true` when listeners should emit. */
-export function applyLabeledCatalogSuccessEvent(input: {
-  queryClient: QueryClient;
-  state: LabeledGateState;
-  headDenials: LabeledHeadDenialTracker;
-  computerDenials: UnlabeledCatalogDenialStore;
-  query: Query<unknown, Error, unknown, readonly unknown[]>;
-  info: LabeledCatalogKeyInfo;
-  action: { manual?: boolean; data: unknown };
-  existing: LabeledCatalogGateEntry | undefined;
-  selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
-  startedEpoch: number;
-  headDeniedEpoch: number;
-  headBarrierEpoch: number;
-  minDenialEpoch: number;
-  recordAndPurgeFamily: (info: LabeledCatalogKeyInfo, err: Error) => void;
-}): boolean {
+export function applyLabeledCatalogSuccessEvent(
+  input: {
+    queryClient: QueryClient;
+    state: LabeledGateState;
+    headDenials: LabeledHeadDenialTracker;
+    computerDenials: UnlabeledCatalogDenialStore;
+    query: Query<unknown, Error, unknown, readonly unknown[]>;
+    info: LabeledCatalogKeyInfo;
+    action: { manual?: boolean; data: unknown };
+    existing: LabeledCatalogGateEntry | undefined;
+    selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
+    startedEpoch: number;
+    headDeniedEpoch: number;
+    headBarrierEpoch: number;
+    minDenialEpoch: number;
+    recordAndPurgeFamily: (info: LabeledCatalogKeyInfo, err: Error) => void;
+  },
+  locale: Locale = getLocale()
+): boolean {
   const {
     queryClient,
     state,
@@ -175,7 +189,11 @@ export function applyLabeledCatalogSuccessEvent(input: {
     ) {
       return false;
     }
-    purgeLabeledCatalogQueryData(query, state.errors.get(info.gateHash) ?? selectorDenied?.error);
+    purgeLabeledCatalogQueryData(
+      query,
+      state.errors.get(info.gateHash) ?? selectorDenied?.error,
+      locale
+    );
     return false;
   }
   // `#825` Rule 2: drop any late `200` whose fetch started before the latest denial/reset epoch.
@@ -190,7 +208,8 @@ export function applyLabeledCatalogSuccessEvent(input: {
     ) {
       purgeLabeledCatalogQueryData(
         query,
-        selectorDenied?.error ?? defaultLabeledCatalogGateError()
+        selectorDenied?.error ?? defaultLabeledCatalogGateError(locale),
+        locale
       );
     } else {
       resetStaleLabeledQuery(queryClient, query);
@@ -226,12 +245,15 @@ export function applyLabeledCatalogSuccessEvent(input: {
     }
     if (existing?.kind === "retryable") {
       if (info.isMultiPage) {
-        const decision = classifyMultiPageSuccess({
-          info,
-          data: action.data,
-          existing,
-          selectorDenied,
-        });
+        const decision = classifyMultiPageSuccess(
+          {
+            info,
+            data: action.data,
+            existing,
+            selectorDenied,
+          },
+          locale
+        );
         if (decision.kind === "invalid_contract") {
           recordAndPurgeFamily(info, decision.err);
           if (!isEqualGateEntry(existing, decision.nextEntry)) {
@@ -246,14 +268,21 @@ export function applyLabeledCatalogSuccessEvent(input: {
     return false;
   }
   if (info.isMultiPage) {
-    const decision = classifyMultiPageSuccess({
-      info,
-      data: action.data,
-      existing,
-      selectorDenied,
-    });
+    const decision = classifyMultiPageSuccess(
+      {
+        info,
+        data: action.data,
+        existing,
+        selectorDenied,
+      },
+      locale
+    );
     if (decision.kind === "purge_continuation") {
-      purgeLabeledCatalogQueryData(query, state.errors.get(info.gateHash) ?? selectorDenied?.error);
+      purgeLabeledCatalogQueryData(
+        query,
+        state.errors.get(info.gateHash) ?? selectorDenied?.error,
+        locale
+      );
       return false;
     }
     if (decision.kind === "invalid_contract") {
@@ -264,7 +293,8 @@ export function applyLabeledCatalogSuccessEvent(input: {
           state,
           info.computerId,
           info.denialSelectorHash,
-          decision.err
+          decision.err,
+          locale
         );
       }
       if (!isEqualGateEntry(existing, decision.nextEntry)) {
@@ -322,20 +352,23 @@ export function applyValidatedHeadAcceptance(input: {
 }
 
 /** Dispatches a single TanStack QueryCache event against `LabeledGateState`; returns `true` to emit. */
-export function dispatchLabeledCatalogCacheEvent(input: {
-  event: QueryCacheNotifyEvent;
-  queryClient: QueryClient;
-  state: LabeledGateState;
-  headDenials: LabeledHeadDenialTracker;
-  computerDenials: UnlabeledCatalogDenialStore;
-  nextEventEpoch: () => number;
-  recordAndPurgeFamily: (info: LabeledCatalogKeyInfo, err: Error) => void;
-  recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
-  recordHeadDenialIfHead: (
-    info: LabeledCatalogKeyInfo,
-    query: Query<unknown, Error, unknown, readonly unknown[]>
-  ) => boolean;
-}): boolean {
+export function dispatchLabeledCatalogCacheEvent(
+  input: {
+    event: QueryCacheNotifyEvent;
+    queryClient: QueryClient;
+    state: LabeledGateState;
+    headDenials: LabeledHeadDenialTracker;
+    computerDenials: UnlabeledCatalogDenialStore;
+    nextEventEpoch: () => number;
+    recordAndPurgeFamily: (info: LabeledCatalogKeyInfo, err: Error) => void;
+    recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
+    recordHeadDenialIfHead: (
+      info: LabeledCatalogKeyInfo,
+      query: Query<unknown, Error, unknown, readonly unknown[]>
+    ) => boolean;
+  },
+  locale: Locale = getLocale()
+): boolean {
   const {
     event,
     queryClient,
@@ -443,7 +476,8 @@ export function dispatchLabeledCatalogCacheEvent(input: {
             event.query,
             state.errors.get(info.gateHash) ??
               selectorDenied?.error ??
-              defaultLabeledCatalogGateError()
+              defaultLabeledCatalogGateError(locale),
+            locale
           );
         } else {
           resetStaleLabeledQuery(queryClient, event.query);
@@ -453,40 +487,46 @@ export function dispatchLabeledCatalogCacheEvent(input: {
     return false;
   }
   if (event.action.type === "error") {
-    return applyLabeledCatalogErrorEvent({
-      state,
-      headDenials,
-      computerDenials,
-      query: event.query,
-      info,
-      error: event.action.error,
-      existing,
-      selectorDenied,
-      startedEpoch,
-      minDenialEpoch,
-      recordAndPurgeFamily,
-      recordSelectorDenial,
-      recordHeadDenialIfHead,
-    });
+    return applyLabeledCatalogErrorEvent(
+      {
+        state,
+        headDenials,
+        computerDenials,
+        query: event.query,
+        info,
+        error: event.action.error,
+        existing,
+        selectorDenied,
+        startedEpoch,
+        minDenialEpoch,
+        recordAndPurgeFamily,
+        recordSelectorDenial,
+        recordHeadDenialIfHead,
+      },
+      locale
+    );
   }
   if (event.action.type === "success") {
     state.currentData.set(event.query, event.query.state.data);
-    return applyLabeledCatalogSuccessEvent({
-      queryClient,
-      state,
-      headDenials,
-      computerDenials,
-      query: event.query,
-      info,
-      action: event.action,
-      existing,
-      selectorDenied,
-      startedEpoch,
-      headDeniedEpoch,
-      headBarrierEpoch,
-      minDenialEpoch,
-      recordAndPurgeFamily,
-    });
+    return applyLabeledCatalogSuccessEvent(
+      {
+        queryClient,
+        state,
+        headDenials,
+        computerDenials,
+        query: event.query,
+        info,
+        action: event.action,
+        existing,
+        selectorDenied,
+        startedEpoch,
+        headDeniedEpoch,
+        headBarrierEpoch,
+        minDenialEpoch,
+        recordAndPurgeFamily,
+      },
+      locale
+    );
   }
   return false;
 }

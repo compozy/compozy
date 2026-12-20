@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_labels";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -40,14 +41,15 @@ export interface SessionLabelMarksProps {
 
 function formatAssignedLabelNames(
   ordered: readonly SessionLabelPayload[],
-  groups: readonly SessionLabelGroupPayload[]
+  groups: readonly SessionLabelGroupPayload[],
+  locale: Locale = getLocale()
 ) {
   const groupNames = new Map(groups.map(group => [group.id, group.name]));
   return ordered.map(label =>
     [
       label.group_id ? groupNames.get(label.group_id) : "",
       label.name,
-      label.archived ? m.session_labels_archived() : "",
+      label.archived ? m.session_labels_archived({}, { locale }) : "",
     ]
       .filter(Boolean)
       .join(", ")
@@ -112,7 +114,7 @@ export function SessionLabelMarks({
   if (ordered.length === 0) return null;
 
   const displayed = ordered.slice(0, limit);
-  const names = formatAssignedLabelNames(ordered, groups);
+  const names = formatAssignedLabelNames(ordered, groups, locale);
   const more = ordered.length - displayed.length;
   const enabled = editable && onOpenPicker !== undefined;
 

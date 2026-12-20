@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { stripMarkdownLineMarkers } from "./markdown-plain-text";
 
@@ -11,27 +12,30 @@ export interface QueuedPromptPreview {
   text: string;
 }
 
-const EMPTY_PREVIEW: QueuedPromptPreview = {
+const EMPTY_PREVIEW = (locale: Locale): QueuedPromptPreview => ({
   kind: "text",
   get text() {
-    return m.transcript_status_queued_message();
+    return m.transcript_status_queued_message({}, { locale });
   },
-};
+});
 const FENCE_PATTERN = /^(?:`{3,}|~{3,})/;
 
-export function queuedPromptPreview(text: string): QueuedPromptPreview {
+export function queuedPromptPreview(
+  text: string,
+  locale: Locale = getLocale()
+): QueuedPromptPreview {
   const lines = text.split(/\r?\n/).map(line => line.trim());
   const firstIndex = lines.findIndex(line => line.length > 0);
   if (firstIndex < 0) {
-    return EMPTY_PREVIEW;
+    return EMPTY_PREVIEW(locale);
   }
   const first = lines[firstIndex]!;
   if (FENCE_PATTERN.test(first)) {
     const inside = lines
       .slice(firstIndex + 1)
       .find(line => line.length > 0 && !FENCE_PATTERN.test(line));
-    return { kind: "code", text: inside ?? m.transcript_status_code_block() };
+    return { kind: "code", text: inside ?? m.transcript_status_code_block({}, { locale }) };
   }
   const normalized = stripMarkdownLineMarkers(first);
-  return normalized.length > 0 ? { kind: "text", text: normalized } : EMPTY_PREVIEW;
+  return normalized.length > 0 ? { kind: "text", text: normalized } : EMPTY_PREVIEW(locale);
 }

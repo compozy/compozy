@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Transcript component actions (`_uiux.md` S4, S5): which action kinds the session host runs,
 // whether a block has any action the daemon must authorize, and the operator-facing sentence
@@ -55,45 +56,54 @@ export function blockHasHostActions(block: TranscriptBlock): boolean {
 
 const INVALID_INPUT = "component_action_invalid_input";
 
-const ACTION_FAILURES: Record<string, string> = {
+const ACTION_FAILURES = (locale: Locale): Record<string, string> => ({
   get component_action_forbidden() {
-    return m.transcript_status_the_extension_isnt_allowed_to_run_this_action();
+    return m.transcript_status_the_extension_isnt_allowed_to_run_this_action({}, { locale });
   },
   get component_extension_inactive() {
-    return m.transcript_status_the_extension_is_disabled();
+    return m.transcript_status_the_extension_is_disabled({}, { locale });
   },
   get [INVALID_INPUT]() {
-    return m.transcript_status_the_extension_rejected_the_actions_input();
+    return m.transcript_status_the_extension_rejected_the_actions_input({}, { locale });
   },
   get component_action_stale() {
-    return m.transcript_status_the_card_changed_check_it_and_try_again();
+    return m.transcript_status_the_card_changed_check_it_and_try_again({}, { locale });
   },
   get component_action_not_found() {
-    return m.transcript_status_this_action_is_no_longer_on_the_card();
+    return m.transcript_status_this_action_is_no_longer_on_the_card({}, { locale });
   },
   get component_block_not_found() {
-    return m.transcript_status_this_card_is_no_longer_in_the_session();
+    return m.transcript_status_this_card_is_no_longer_in_the_session({}, { locale });
   },
-};
+});
 
 /** The sentence under a failed action's toast; the daemon message for an unknown code. */
-export function componentActionFailure(error: unknown): string {
+export function componentActionFailure(error: unknown, locale: Locale = getLocale()): string {
   const code = error instanceof SessionApiError ? error.code : null;
-  if (code && Object.hasOwn(ACTION_FAILURES, code)) return ACTION_FAILURES[code] ?? "";
-  return error instanceof Error ? error.message : m.transcript_status_something_went_wrong();
+  if (code && Object.hasOwn(ACTION_FAILURES(locale), code))
+    return ACTION_FAILURES(locale)[code] ?? "";
+  return error instanceof Error
+    ? error.message
+    : m.transcript_status_something_went_wrong({}, { locale });
 }
 
 /**
  * The toast of a refused action. Invalid input reads "Action failed: invalid input" with the
  * action title (US-006.EC-4). Other refusals name the action and give the reason.
  */
-export function toastComponentActionFailure(title: string, error: unknown): void {
+export function toastComponentActionFailure(
+  title: string,
+  error: unknown,
+  locale: Locale = getLocale()
+): void {
   if (error instanceof SessionApiError && error.code === INVALID_INPUT) {
-    toast.error(m.transcript_status_action_failed_invalid_input(), { description: title });
+    toast.error(m.transcript_status_action_failed_invalid_input({}, { locale }), {
+      description: title,
+    });
     return;
   }
-  toast.error(m.transcript_status_couldnt_run_title({ title }), {
-    description: componentActionFailure(error),
+  toast.error(m.transcript_status_couldnt_run_title({ title }, { locale }), {
+    description: componentActionFailure(error, locale),
   });
 }
 
@@ -135,25 +145,26 @@ export async function settleComponentApproval(
 
 /** The operator-facing outcome of a decided approval; `null` when the operator denied it. */
 export function componentApprovalOutcome(
-  status: ComponentToolApprovalStatus
+  status: ComponentToolApprovalStatus,
+  locale: Locale = getLocale()
 ): { tone: "success" | "error"; message: string } | null {
   if (status.approval_status === "denied") return null;
   if (status.approval_status === "timeout") {
     return {
       tone: "error",
-      message: m.transcript_status_the_approval_expired_the_action_did_not_run(),
+      message: m.transcript_status_the_approval_expired_the_action_did_not_run({}, { locale }),
     };
   }
   if (status.approval_status === "canceled") {
-    return { tone: "error", message: m.transcript_status_canceled() };
+    return { tone: "error", message: m.transcript_status_canceled({}, { locale }) };
   }
   if (status.execution_status === "completed")
-    return { tone: "success", message: m.transcript_status_done() };
+    return { tone: "success", message: m.transcript_status_done({}, { locale }) };
   if (status.execution_status === "uncertain") {
     return {
       tone: "error",
-      message: m.transcript_status_the_actions_result_could_not_be_confirmed(),
+      message: m.transcript_status_the_actions_result_could_not_be_confirmed({}, { locale }),
     };
   }
-  return { tone: "error", message: m.transcript_status_the_action_failed() };
+  return { tone: "error", message: m.transcript_status_the_action_failed({}, { locale }) };
 }

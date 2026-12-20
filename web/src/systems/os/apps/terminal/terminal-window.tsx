@@ -245,7 +245,9 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
       detachedTtl={terminalSettings?.detached_ttl}
       exitRetentionMs={parsePositiveDurationMilliseconds(terminalSettings?.exit_retention)}
       headerStatusExtra={
-        remoteComputer ? <ComputerChip computer={toComputerView(remoteComputer)} /> : undefined
+        remoteComputer ? (
+          <ComputerChip computer={toComputerView(remoteComputer, undefined, locale)} />
+        ) : undefined
       }
       inputRequestTitles={new Map(terminals.map(terminal => [terminal.id, terminal.title]))}
       inputRequests={inputRequests.data ?? []}
@@ -396,7 +398,7 @@ function TerminalWindowError({
   const locale = useLocale();
   const description =
     error instanceof TerminalApiError
-      ? remoteRejectionMessage(error.code, error.message, error.details)
+      ? remoteRejectionMessage(error.code, error.message, error.details, locale)
       : error instanceof Error
         ? error.message
         : undefined;

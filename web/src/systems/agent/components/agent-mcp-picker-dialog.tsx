@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { useId, type ReactNode } from "react";
@@ -41,8 +41,8 @@ export interface AgentMCPPickerDialogProps {
   onClose: () => void;
 }
 
-function saveLabel(count: number) {
-  if (count === 0) return m.agent_save();
+function saveLabel(count: number, locale: Locale = getLocale()) {
+  if (count === 0) return m.agent_save({}, { locale });
   return (count === 1 ? m.agent_save_servers_one : m.agent_save_servers_many)({
     count: count.toLocaleString(getLocale()),
   });
@@ -120,7 +120,7 @@ export function AgentMCPPickerDialog({
             </Button>
           }
           onCancel={onClose}
-          primaryLabel={saveLabel(checkedCount)}
+          primaryLabel={saveLabel(checkedCount, locale)}
           onPrimary={onSave}
           primaryTestId="agent-mcp-picker-save"
         />

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
 import { CircleAlert, KeyRound, RotateCw, Settings2, Terminal } from "@compozy/ui/icons";
@@ -46,43 +47,47 @@ function Suggestion({
   );
 }
 
-function issueSuggestion(failureClass: string | undefined, local: boolean) {
+function issueSuggestion(
+  failureClass: string | undefined,
+  local: boolean,
+  locale: Locale = getLocale()
+) {
   switch (failureClass) {
     case "auth":
       return (
         <Suggestion icon={KeyRound}>
-          {m.settings_mcp_check_that_its_key_is_set_and_still()}
+          {m.settings_mcp_check_that_its_key_is_set_and_still({}, { locale })}
         </Suggestion>
       );
     case "response_too_large":
       return (
         <Suggestion icon={Settings2}>
-          {m.settings_mcp_reduce_the_number_of_tools_the_server_returns()}
+          {m.settings_mcp_reduce_the_number_of_tools_the_server_returns({}, { locale })}
         </Suggestion>
       );
     case "schema":
       return (
         <Suggestion icon={Settings2}>
-          {m.settings_mcp_check_the_tool_schemas_on_the_server()}
+          {m.settings_mcp_check_the_tool_schemas_on_the_server({}, { locale })}
         </Suggestion>
       );
     case "timeout":
       return (
         <Suggestion icon={RotateCw}>
-          {m.settings_mcp_check_that_the_server_responds_in_time()}
+          {m.settings_mcp_check_that_the_server_responds_in_time({}, { locale })}
         </Suggestion>
       );
     case "transport":
       return (
         <Suggestion icon={Settings2}>
-          {m.settings_mcp_check_the_server_address_and_network_connection()}
+          {m.settings_mcp_check_the_server_address_and_network_connection({}, { locale })}
         </Suggestion>
       );
     case "command":
     case undefined:
       return local ? (
         <Suggestion icon={Terminal}>
-          {m.settings_mcp_make_sure_its_command_runs_on_this_computer()}
+          {m.settings_mcp_make_sure_its_command_runs_on_this_computer({}, { locale })}
         </Suggestion>
       ) : null;
     default:
@@ -105,7 +110,7 @@ export function MCPIssuePanel({
 }: MCPIssuePanelProps) {
   const locale = useLocale();
 
-  const suggestion = issueSuggestion(failureClass, local);
+  const suggestion = issueSuggestion(failureClass, local, locale);
   return (
     <PopoverPanel
       data-testid="mcp-issue-panel"

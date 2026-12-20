@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { MessagePrimitive, useAuiState } from "@assistant-ui/react";
@@ -188,47 +189,47 @@ export function SessionReplyMessage({ reply }: { reply: SessionReplyMeta }) {
   );
 }
 
-const MONITOR_WAKE_OUTCOME: Record<SessionMonitorWakeReason, string> = {
+const MONITOR_WAKE_OUTCOME = (locale: Locale): Record<SessionMonitorWakeReason, string> => ({
   get exit() {
-    return m.web_chat_process_exited();
+    return m.web_chat_process_exited({}, { locale });
   },
   get match() {
-    return m.web_chat_output_matched();
+    return m.web_chat_output_matched({}, { locale });
   },
   get timeout() {
-    return m.web_chat_timed_out();
+    return m.web_chat_timed_out({}, { locale });
   },
   get stalled() {
-    return m.web_chat_output_ended();
+    return m.web_chat_output_ended({}, { locale });
   },
   get timer_elapsed() {
-    return m.web_chat_timer_elapsed();
+    return m.web_chat_timer_elapsed({}, { locale });
   },
   get terminal_unavailable() {
-    return m.web_chat_terminal_unavailable();
+    return m.web_chat_terminal_unavailable({}, { locale });
   },
   get pull_request_changed() {
-    return m.web_chat_pull_request_changed();
+    return m.web_chat_pull_request_changed({}, { locale });
   },
   get pull_request_merged() {
-    return m.web_chat_pull_request_merged();
+    return m.web_chat_pull_request_merged({}, { locale });
   },
   get pull_request_closed() {
-    return m.web_chat_pull_request_closed();
+    return m.web_chat_pull_request_closed({}, { locale });
   },
   get forge_unavailable() {
-    return m.web_chat_pull_request_unavailable();
+    return m.web_chat_pull_request_unavailable({}, { locale });
   },
   get fire_cap_reached() {
-    return m.web_chat_wake_limit_reached();
+    return m.web_chat_wake_limit_reached({}, { locale });
   },
   get condition_met() {
-    return m.web_chat_sessions_settled();
+    return m.web_chat_sessions_settled({}, { locale });
   },
   get unknown() {
-    return m.web_chat_fired();
+    return m.web_chat_fired({}, { locale });
   },
-};
+});
 
 /**
  * A monitor the agent registered fired and woke this session: a hairline in the
@@ -238,7 +239,7 @@ const MONITOR_WAKE_OUTCOME: Record<SessionMonitorWakeReason, string> = {
 export function SessionMonitorWakeMessage({ wake }: { wake: SessionMonitorWakeMeta }) {
   const locale = useLocale();
 
-  const outcome = MONITOR_WAKE_OUTCOME[wake.reason];
+  const outcome = MONITOR_WAKE_OUTCOME(locale)[wake.reason];
   const description = wake.description || wake.monitorId;
   return (
     <MessagePrimitive.Root className="w-full min-w-0" data-synthetic="monitor">

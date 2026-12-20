@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
@@ -114,6 +115,8 @@ export function useOsPaletteExecution({
   runAction,
   runCommand,
 }: UseOsPaletteExecutionOptions): OsPaletteExecutionModel {
+  const locale = useLocale();
+
   const entry = useSelector(cmdPaletteExecutionStore, snapshot => snapshot.context.entry);
   const draft = useSelector(cmdPaletteExecutionStore, snapshot => snapshot.context.draft);
   /** The row the panel was opened for; openness is derived from it. */
@@ -122,7 +125,8 @@ export function useOsPaletteExecution({
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
   const liveCommand = entry === null ? null : (registry.byId.get(entry.commandId) ?? null);
-  const model = selected === null ? null : paletteRowActions({ subject: selected, registry, pins });
+  const model =
+    selected === null ? null : paletteRowActions({ subject: selected, registry, pins }, locale);
 
   /*
    * The argument step is derived, not seeded: the fields are a pure function of
@@ -158,11 +162,14 @@ export function useOsPaletteExecution({
           destructive: entry.destructive,
           invalidatedReason:
             liveCommand === null
-              ? m.shell_commands_target_changed_this_command_is_no_longer_available()
+              ? m.shell_commands_target_changed_this_command_is_no_longer_available({}, { locale })
               : liveCommand.available
                 ? ""
                 : liveCommand.reason.trim() ||
-                  m.shell_commands_target_changed_this_command_is_no_longer_available(),
+                  m.shell_commands_target_changed_this_command_is_no_longer_available(
+                    {},
+                    { locale }
+                  ),
         }
       : null;
 
@@ -209,7 +216,7 @@ export function useOsPaletteExecution({
       if (args !== null) cancel();
       return null;
     }
-    const submission = submitArgs(args);
+    const submission = submitArgs(args, locale);
     if (submission.values === null) {
       cmdPaletteExecutionStore.trigger.argsDrafted({
         draft: { commandId: liveCommand.id, state: submission.state },
@@ -291,7 +298,7 @@ export function useOsPaletteExecution({
     changeArg: (name, value) => {
       if (args === null || liveCommand === null) return;
       cmdPaletteExecutionStore.trigger.argsDrafted({
-        draft: { commandId: liveCommand.id, state: setArgValue(args, name, value) },
+        draft: { commandId: liveCommand.id, state: setArgValue(args, name, value, locale) },
       });
     },
     submit,

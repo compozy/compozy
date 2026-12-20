@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import { paletteStatusLabel } from "../lib/palette-status-label";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { PaletteDomainChip } from "../components/os-palette-domain-chips";
@@ -43,16 +43,23 @@ export function domainEmptyMessage(
   query: string,
   filter: string,
   loading: boolean,
-  error: string | null
+  error: string | null,
+  locale: Locale = getLocale()
 ): string {
-  if (loading) return m.shell_commands_loading({ title: title.toLocaleLowerCase() });
+  if (loading) return m.shell_commands_loading({ title: title.toLocaleLowerCase() }, { locale });
   if (error) return error;
   if (query.trim() !== "")
-    return m.shell_commands_no_match({ title: title.toLocaleLowerCase(), query: query.trim() });
+    return m.shell_commands_no_match(
+      { title: title.toLocaleLowerCase(), query: query.trim() },
+      { locale }
+    );
   if (filter !== "all")
-    return m.shell_commands_no_are({
-      title: title.toLocaleLowerCase(),
-      filterLabel: filterLabel(filter).toLocaleLowerCase(),
-    });
-  return m.shell_commands_no_yet({ title: title.toLocaleLowerCase() });
+    return m.shell_commands_no_are(
+      {
+        title: title.toLocaleLowerCase(),
+        filterLabel: filterLabel(filter).toLocaleLowerCase(),
+      },
+      { locale }
+    );
+  return m.shell_commands_no_yet({ title: title.toLocaleLowerCase() }, { locale });
 }

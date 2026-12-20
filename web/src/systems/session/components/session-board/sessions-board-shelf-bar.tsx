@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { Archive, ChevronRight, CircleSlash, Bookmark, type LucideIcon } from "@compozy/ui/icons";
@@ -26,32 +27,32 @@ interface ShelfCopy {
   failed: string;
 }
 
-const SHELF_COPY: Record<SessionsBoardShelfId, ShelfCopy> = {
+const SHELF_COPY = (locale: Locale): Record<SessionsBoardShelfId, ShelfCopy> => ({
   archive: {
     icon: Archive,
     get label() {
-      return m.session_board_archive();
+      return m.session_board_archive({}, { locale });
     },
     get loading() {
-      return m.session_board_loading_archived_sessions();
+      return m.session_board_loading_archived_sessions({}, { locale });
     },
     get failed() {
-      return m.session_board_couldnt_load_archived_sessions();
+      return m.session_board_couldnt_load_archived_sessions({}, { locale });
     },
   },
   later: {
     icon: Bookmark,
     get label() {
-      return m.session_board_later();
+      return m.session_board_later({}, { locale });
     },
     get loading() {
-      return m.session_board_loading_sessions_in_later();
+      return m.session_board_loading_sessions_in_later({}, { locale });
     },
     get failed() {
-      return m.session_board_couldnt_load_sessions_in_later();
+      return m.session_board_couldnt_load_sessions_in_later({}, { locale });
     },
   },
-};
+});
 
 export interface SessionsBoardShelfBarProps {
   /** Which bar: archived sessions, or the sessions parked in Later. */
@@ -80,7 +81,7 @@ export function SessionsBoardShelfBar({
 
   const BoardCard = slottedCard(use(SessionBoardCardSlot));
   const bodyId = useId();
-  const copy = SHELF_COPY[shelf];
+  const copy = SHELF_COPY(locale)[shelf];
   const testId = `sessions-board-${shelf}`;
   const { open, toggle } = useSessionsBoardShelfSelection(
     shelf,

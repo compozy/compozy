@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { DiffViewerChangeType, DiffViewerItem, FileTreeDecorations } from "@compozy/ui";
 
@@ -170,10 +170,14 @@ export function changesHeadLabel(head: SessionChangesSummary["head"]): string {
 }
 
 /** The "No changes" sentence for the active scope (US-007.EC-1). */
-export function noChangesText(scope: SessionChangesScope, base: string): string {
+export function noChangesText(
+  scope: SessionChangesScope,
+  base: string,
+  locale: Locale = getLocale()
+): string {
   return scope === "uncommitted" || !base
-    ? m.session_status_no_uncommitted_changes()
-    : m.session_status_no_changes_against_base({ base });
+    ? m.session_status_no_uncommitted_changes({}, { locale })
+    : m.session_status_no_changes_against_base({ base }, { locale });
 }
 
 const NUMBER = {

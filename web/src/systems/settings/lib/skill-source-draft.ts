@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import type { SettingsSkillSource } from "../types";
 
@@ -67,20 +68,21 @@ export function validateSkillSourceEntry(
     customEntries: readonly string[];
     sources: readonly SettingsSkillSource[];
     workspaceScope: boolean;
-  }
+  },
+  locale: Locale = getLocale()
 ): SkillSourceEntryError | null {
   const trimmed = entry.trim();
   if (trimmed === "") return null;
   if (!options.workspaceScope && isWorkspaceRelative(trimmed)) {
     return {
-      message: m.settings_forms_folders_inside_a_project_can_only_be_added(),
+      message: m.settings_forms_folders_inside_a_project_can_only_be_added({}, { locale }),
       code: "invalid_source_path",
     };
   }
   const owner = owningSource(trimmed, options.customEntries, options.sources);
   if (owner !== null) {
     return {
-      message: m.settings_forms_this_folder_is_already_on_the_list_as({ owner }),
+      message: m.settings_forms_this_folder_is_already_on_the_list_as({ owner }, { locale }),
       code: "duplicate_skill_source",
     };
   }

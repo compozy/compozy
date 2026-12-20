@@ -117,16 +117,21 @@ function stateNote(state: string, locale = getLocale()): string | null {
 const FOCUS_RULES: { states: string[]; reason: (nodeId: string) => string }[] = [
   {
     states: ["control_pending", "quarantined"],
-    reason: nodeId => m.loops_centred_on_nodeid_the_step_waiting_on_you({ nodeId }),
+    reason: nodeId =>
+      m.loops_centred_on_nodeid_the_step_waiting_on_you({ nodeId }, { locale: getLocale() }),
   },
   {
     states: ["failed"],
-    reason: nodeId => m.loops_centred_on_nodeid_the_step_that_failed({ nodeId }),
+    reason: nodeId =>
+      m.loops_centred_on_nodeid_the_step_that_failed({ nodeId }, { locale: getLocale() }),
   },
-  { states: ["running"], reason: nodeId => m.loops_centred_on_nodeid_running_now({ nodeId }) },
+  {
+    states: ["running"],
+    reason: nodeId => m.loops_centred_on_nodeid_running_now({ nodeId }, { locale: getLocale() }),
+  },
   {
     states: ["retrying", "waiting"],
-    reason: nodeId => m.loops_centred_on_nodeid_waiting({ nodeId }),
+    reason: nodeId => m.loops_centred_on_nodeid_waiting({ nodeId }, { locale: getLocale() }),
   },
 ];
 

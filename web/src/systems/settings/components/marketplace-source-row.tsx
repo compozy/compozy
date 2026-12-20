@@ -153,7 +153,7 @@ function MarketplaceSourceSummary({
           </span>
         ) : wasRead ? (
           <Pill data-testid={`${testId}-count`} size="xs">
-            {marketplaceSourceCountLabel(source)}
+            {marketplaceSourceCountLabel(source, locale)}
           </Pill>
         ) : null}
         {alwaysOn ? (
@@ -187,7 +187,7 @@ function MarketplaceSourceDetails({
   const locale = useLocale();
 
   const testId = marketplaceSourceTestId(source.name);
-  const origin = marketplaceSourceOrigin(source);
+  const origin = marketplaceSourceOrigin(source, locale);
   const degraded = marketplaceSourceDegraded(source);
   const wasRead = marketplaceSourceWasRead(source);
   const reason = marketplaceSourceReason(source);
@@ -228,7 +228,7 @@ function MarketplaceSourceDetails({
             data-testid={`${testId}-plugins`}
             label={m.settings_forms_plugins({}, { locale })}
           >
-            {marketplaceSourcePluginsLine(source)}
+            {marketplaceSourcePluginsLine(source, locale)}
           </PropertyRow>
         ) : null}
         {degraded && reason ? (
@@ -313,19 +313,21 @@ function MarketplaceSourceRecoveryNotice({ source }: Pick<MarketplaceSourceRowPr
   const locale = useLocale();
 
   const testId = marketplaceSourceTestId(source.name);
-  const origin = marketplaceSourceOrigin(source);
+  const origin = marketplaceSourceOrigin(source, locale);
   const degraded = marketplaceSourceDegraded(source);
   const wasRead = marketplaceSourceWasRead(source);
   return (
     <>
       {degraded ? (
         <p className="text-small-body text-fg" data-testid={`${testId}-sentence`}>
-          <span className="font-medium">{marketplaceSourceDegradedSentence(source, origin)}</span>
+          <span className="font-medium">
+            {marketplaceSourceDegradedSentence(source, origin, locale)}
+          </span>
           {wasRead && source.plugins > 0 ? (
             <>
               {" "}
               {m.settings_forms_its({}, { locale })}
-              {marketplaceSourceCountLabel(source)}
+              {marketplaceSourceCountLabel(source, locale)}
               {m.settings_forms_still_show_in_the_marketplace_from_the_last({}, { locale })}
               {source.last_read_at ? <Time iso={source.last_read_at} /> : null}.
             </>
@@ -335,7 +337,7 @@ function MarketplaceSourceRecoveryNotice({ source }: Pick<MarketplaceSourceRowPr
       {!source.enabled && !wasRead ? (
         <p className="text-small-body text-muted-foreground" data-testid={`${testId}-sentence`}>
           {m.settings_forms_turn_it_on_to_read_its_plugin_list({}, { locale })}{" "}
-          {marketplaceSourceNoun(origin)}
+          {marketplaceSourceNoun(origin, locale)}
           {m.settings_forms_until_then({}, { locale })}
         </p>
       ) : null}

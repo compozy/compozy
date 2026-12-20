@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
@@ -36,7 +37,12 @@ import { shareTranscriptData } from "./session-transcript-sharing";
  * a focus refetch) reconciles with what the stream applied meanwhile instead of
  * replacing it, because the stream will not carry those entries again.
  */
-export function sessionTranscriptOptions(workspace: string, id: string, computerId?: ComputerId) {
+export function sessionTranscriptOptions(
+  workspace: string,
+  id: string,
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
+) {
   const queryKey = sessionKeys.forComputer(computerId).transcript(workspace, id);
   // A caught-up stream owns this page set. Refocusing an idle live session must
   // not walk its retained history again; explicit invalidations still reread it.
@@ -50,7 +56,9 @@ export function sessionTranscriptOptions(workspace: string, id: string, computer
         ? await fetchSessionTranscript(workspace, id, request, signal, computerId)
         : await fetchSessionTranscript(workspace, id, request, signal);
       if (!transcriptPageMatchesFence(response, pageParam)) {
-        throw new Error(m.session_status_session_transcript_changed_while_loading_older_messages());
+        throw new Error(
+          m.session_status_session_transcript_changed_while_loading_older_messages({}, { locale })
+        );
       }
       const page = transcriptPageFromResponse(response);
       if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);

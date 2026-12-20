@@ -229,13 +229,16 @@ export function useSessionLifecycleActions(
     sessions: readonly SessionPayload[],
     { onSettled, skipped: alsoSkipped }: SessionBatchExtras = {}
   ) => {
-    const { eligible, skipped } = splitBatchTargets(action, sessions, alsoSkipped);
+    const { eligible, skipped } = splitBatchTargets(action, sessions, alsoSkipped, locale);
     if (eligible.length === 0) {
       onSettled?.([]);
-      const skipNote = batchSkipNote(skipped);
+      const skipNote = batchSkipNote(skipped, locale);
       if (skipNote)
         toast.info(
-          m.session_actions_no_sessions_value({ value: batchVerbPast(action) }, { locale }),
+          m.session_actions_no_sessions_value(
+            { value: batchVerbPast(action, undefined, locale) },
+            { locale }
+          ),
           { description: skipNote }
         );
       return;
@@ -247,7 +250,7 @@ export function useSessionLifecycleActions(
     ) => {
       void runBatch(action, eligible, [], processes, readErrors, trees).then(results => {
         if (!results) return;
-        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf);
+        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf, locale);
         onSettled?.(results);
       });
     };
@@ -290,7 +293,7 @@ export function useSessionLifecycleActions(
     deleteTarget.onSelectionChange?.(failures.map(result => result.id));
     if (failures.length === 0) {
       setDeleteTarget(target => (target ? { ...target, open: false } : null));
-      reportDeletedSessions(results, subagentResults);
+      reportDeletedSessions(results, subagentResults, locale);
     } else
       narrowDeleteTarget(
         deleteTarget.sessions.flatMap(session => {
@@ -318,7 +321,7 @@ export function useSessionLifecycleActions(
     remove.mutate(
       { ...withComputer(deleteSession), ...policy, ...descendantsOf(deleteSession, trees) },
       {
-        onError: error => reportActionError("delete", error),
+        onError: error => reportActionError("delete", error, locale),
         onSuccess: () => {
           setDeleteTarget(current =>
             current?.sessions[0] && sessionRowKeyFor(current.sessions[0]) === deleteKey
@@ -368,7 +371,7 @@ export function useSessionLifecycleActions(
       deleteTarget.onSelectionChange?.(failed);
       if (failed.length > 0) return;
       setDeleteTarget(target => (target ? { ...target, open: false } : null));
-      reportDeletedSessions(batchResults, results);
+      reportDeletedSessions(batchResults, results, locale);
     });
     return true;
   };
@@ -402,7 +405,7 @@ export function useSessionLifecycleActions(
     rename.mutate(
       { ...withComputer(renameTarget), name },
       {
-        onError: error => reportActionError("rename", error),
+        onError: error => reportActionError("rename", error, locale),
         onSuccess: () => {
           setRenameTarget(current =>
             current && sessionRowKeyFor(current) === renameKey ? null : current
@@ -427,20 +430,20 @@ export function useSessionLifecycleActions(
         void askAboutProcesses("stop", [session], processes =>
           stop.mutate(
             { ...withComputer(session), ...(processes ? { processes } : {}) },
-            { onError: error => reportActionError("stop", error) }
+            { onError: error => reportActionError("stop", error, locale) }
           )
         ),
       onArchive: session =>
         void askAboutProcesses("archive", [session], (processes, _readErrors, trees) =>
           archive.mutate(archiveTarget(withComputer(session), processes, trees), {
-            onError: error => reportActionError("archive", error),
+            onError: error => reportActionError("archive", error, locale),
             onSuccess: () => void notifyArchived(session, trees),
           })
         ),
       onUnarchive: session => {
         cancelDeletePrepare();
         unarchive.mutate(withComputer(session), {
-          onError: error => reportActionError("unarchive", error),
+          onError: error => reportActionError("unarchive", error, locale),
         });
       },
       onDelete: session => prepareDelete([session], false),
@@ -475,7 +478,8 @@ export function useSessionLifecycleActions(
               settled.flatMap(result => (result.status === "failed" ? [result.id] : []))
             );
           }
-          if (deleteTarget.bulk) reportDeletedSessions(batchResults, subagentDeletes.results);
+          if (deleteTarget.bulk)
+            reportDeletedSessions(batchResults, subagentDeletes.results, locale);
           subagentDeletes.clear();
           closeDeleteTarget();
         }

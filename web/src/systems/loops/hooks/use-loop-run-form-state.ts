@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -122,7 +123,10 @@ export const loopRunFormLogic = createStoreLogic<
         return;
       }
       enqueue.effect(() =>
-        notifyUser({ message: errorMessage(event.error, m.loops_dry_run_failed()), tone: "error" })
+        notifyUser({
+          message: errorMessage(event.error, m.loops_dry_run_failed({}, { locale: getLocale() })),
+          tone: "error",
+        })
       );
       return {
         ...current,
@@ -162,7 +166,7 @@ export const loopRunFormLogic = createStoreLogic<
       }
       enqueue.effect(() =>
         notifyUser({
-          message: m.loops_dry_run_passed_inputs_valid_plan_rendered(),
+          message: m.loops_dry_run_passed_inputs_valid_plan_rendered({}, { locale: getLocale() }),
           tone: "success",
         })
       );
@@ -179,7 +183,7 @@ export const loopRunFormLogic = createStoreLogic<
         notifyUser({
           message: errorMessage(
             event.error,
-            m.loops_failed_to_run_loopname({ loopName: event.loopName })
+            m.loops_failed_to_run_loopname({ loopName: event.loopName }, { locale: getLocale() })
           ),
           tone: "error",
         })
@@ -223,12 +227,12 @@ export const loopRunFormLogic = createStoreLogic<
         return;
       }
       const started = event.runId
-        ? m.loops_run_started_runid({ runId: event.runId })
-        : m.loops_run_started();
+        ? m.loops_run_started_runid({ runId: event.runId }, { locale: getLocale() })
+        : m.loops_run_started({}, { locale: getLocale() });
       enqueue.effect(() =>
         notifyUser({
           message: event.ownerProfile
-            ? `${started}. ${createdInProfileToast(event.ownerProfile)}`
+            ? `${started}. ${createdInProfileToast(event.ownerProfile, getLocale())}`
             : started,
           tone: "success",
         })

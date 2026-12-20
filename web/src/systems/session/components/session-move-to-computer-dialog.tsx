@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -63,15 +64,18 @@ export function SessionMoveToComputerDialog({
   );
 }
 
-function moveDialogSubmit(dialog: SessionMoveDialogState) {
+function moveDialogSubmit(dialog: SessionMoveDialogState, locale: Locale = getLocale()) {
   switch (dialog.phase) {
     case "writers-changed":
-      return { label: m.session_moves_stop_and_move(), submit: dialog.confirmWriters };
+      return {
+        label: m.session_moves_stop_and_move({}, { locale }),
+        submit: dialog.confirmWriters,
+      };
     case "failed":
-      return { label: m.session_moves_try_again(), submit: dialog.retry };
+      return { label: m.session_moves_try_again({}, { locale }), submit: dialog.retry };
     case "progress":
       return {
-        label: m.session_moves_move_to_name({ name: dialog.targetName }),
+        label: m.session_moves_move_to_name({ name: dialog.targetName }, { locale }),
         submit: dialog.submit,
       };
     default:
@@ -96,7 +100,7 @@ function MoveDialogContent({
 
   const { model, phase, progress } = dialog;
   const hold = model.releaseHold;
-  const { label, submit } = moveDialogSubmit(dialog);
+  const { label, submit } = moveDialogSubmit(dialog, locale);
   const refusal = dialog.preflightError
     ? { message: dialog.preflightError }
     : dialog.sessionRefusal;

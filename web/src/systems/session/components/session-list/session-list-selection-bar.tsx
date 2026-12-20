@@ -52,7 +52,7 @@ export function SessionListSelectionBar({
     ? m.session_sidebar_clear_selection({}, { locale })
     : m.session_sidebar_select_all({}, { locale });
   const deleteLabel = m.session_sidebar_delete_value(
-    { value: selectionMembersLabel(count, verbs.subagents?.count) },
+    { value: selectionMembersLabel(count, verbs.subagents?.count, locale) },
     { locale }
   );
   return (
@@ -97,7 +97,7 @@ export function SessionListSelectionBar({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={m.session_sidebar_edit_labels_for_value(
-                  { value: selectionMembersLabel(verbs.labelable ?? 0) },
+                  { value: selectionMembersLabel(verbs.labelable ?? 0, undefined, locale) },
                   { locale }
                 )}
                 disabled={disabled}

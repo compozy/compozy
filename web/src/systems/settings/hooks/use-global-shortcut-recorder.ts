@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
@@ -47,7 +48,9 @@ export function useGlobalShortcutRecorder(
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        store.trigger.cancelled({ announcement: m.settings_layout_recording_cancelled() });
+        store.trigger.cancelled({
+          announcement: m.settings_layout_recording_cancelled({}, { locale: getLocale() }),
+        });
         return;
       }
       const chord = chordFromKeyboardEvent(event);
@@ -55,7 +58,10 @@ export function useGlobalShortcutRecorder(
         if (!["Meta", "Control", "Alt", "Shift"].includes(event.key)) {
           event.preventDefault();
           store.trigger.announced({
-            announcement: m.settings_layout_a_shortcut_needs_at_least_one_modifier_key(),
+            announcement: m.settings_layout_a_shortcut_needs_at_least_one_modifier_key(
+              {},
+              { locale: getLocale() }
+            ),
           });
         }
         return;
@@ -71,17 +77,23 @@ export function useGlobalShortcutRecorder(
         .then(() => {
           store.trigger.conflictDismissed();
           store.trigger.announced({
-            announcement: m.settings_layout_global_hotkey_set_to_shortcut_label({
-              shortcut_label: String(shortcutLabel(chord)),
-            }),
+            announcement: m.settings_layout_global_hotkey_set_to_shortcut_label(
+              {
+                shortcut_label: String(shortcutLabel(chord)),
+              },
+              { locale: getLocale() }
+            ),
           });
         })
         .catch((cause: unknown) => {
           if (cause instanceof WindowManagerSettingsError && cause.code === "shortcut_conflict") {
             store.trigger.conflictSet({
-              announcement: m.settings_layout_shortcut_label_is_already_used_by_another_command({
-                shortcut_label: String(shortcutLabel(chord)),
-              }),
+              announcement: m.settings_layout_shortcut_label_is_already_used_by_another_command(
+                {
+                  shortcut_label: String(shortcutLabel(chord)),
+                },
+                { locale: getLocale() }
+              ),
               conflict: withExpectedRevisionOption(
                 { commandId, chord, owner: cause.owner ?? "", desired },
                 expectedRevision
@@ -93,7 +105,7 @@ export function useGlobalShortcutRecorder(
             error:
               cause instanceof Error
                 ? cause.message
-                : m.settings_layout_unable_to_save_the_global_hotkey(),
+                : m.settings_layout_unable_to_save_the_global_hotkey({}, { locale: getLocale() }),
           });
         });
     };

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 import type {
   SessionProcessKind,
@@ -30,29 +31,29 @@ export function sessionsRunningProcesses(sessions: readonly SessionProcessSummar
   return sessions.reduce((total, session) => total + sessionRunningProcesses(session), 0);
 }
 
-export function processCountLabel(count: number): string {
-  return `${count} ${count === 1 ? m.session_management_process() : m.session_management_processes()}`;
+export function processCountLabel(count: number, locale: Locale = getLocale()): string {
+  return `${count} ${count === 1 ? m.session_management_process({}, { locale }) : m.session_management_processes({}, { locale })}`;
 }
 
 /** Composer trigger aria: "Processes, {N} running". */
-export function processControlLabel(count: number): string {
-  return m.session_management_processes_count_running({ count });
+export function processControlLabel(count: number, locale: Locale = getLocale()): string {
+  return m.session_management_processes_count_running({ count }, { locale });
 }
 
-const KIND_LABELS: Record<SessionProcessKind, string> = {
+const KIND_LABELS = (locale: Locale): Record<SessionProcessKind, string> => ({
   get background() {
-    return m.session_management_background();
+    return m.session_management_background({}, { locale });
   },
   get terminal() {
-    return m.session_management_terminal();
+    return m.session_management_terminal({}, { locale });
   },
   get tool() {
-    return m.session_management_tool_call();
+    return m.session_management_tool_call({}, { locale });
   },
-};
+});
 
-export function processKindLabel(kind: SessionProcessKind): string {
-  return KIND_LABELS[kind] ?? kind;
+export function processKindLabel(kind: SessionProcessKind, locale: Locale = getLocale()): string {
+  return KIND_LABELS(locale)[kind] ?? kind;
 }
 
 /** The command line as one row: newlines folded so a heredoc cannot push the row open. */
@@ -194,8 +195,8 @@ export function buildProcessTrees(
   );
 }
 
-export function processHelperCountLabel(count: number): string {
-  return `+${count} ${count === 1 ? m.session_management_helper() : m.session_management_helpers()}`;
+export function processHelperCountLabel(count: number, locale: Locale = getLocale()): string {
+  return `+${count} ${count === 1 ? m.session_management_helper({}, { locale }) : m.session_management_helpers({}, { locale })}`;
 }
 
 /** The program a helper runs, by name: `Google Chrome Helper (Renderer)`, not its bundle path. */
@@ -206,13 +207,17 @@ function processProgramName(process: Pick<SessionProcessPayload, "argv0" | "comm
 
 /** A tree's helpers folded by program: eight Chrome helpers read as three lines. */
 export function processHelperGroups(
-  helpers: readonly SessionProcessPayload[]
+  helpers: readonly SessionProcessPayload[],
+  locale: Locale = getLocale()
 ): { program: string; count: number; title: string }[] {
   const groups = new Map<string, { program: string; count: number; title: string }>();
   for (const helper of helpers) {
     const program = processProgramName(helper);
     const group = groups.get(program);
-    const line = m.session_management_pid_pid_command({ pid: helper.pid, command: helper.command });
+    const line = m.session_management_pid_pid_command(
+      { pid: helper.pid, command: helper.command },
+      { locale }
+    );
     if (group) {
       group.count += 1;
       group.title = `${group.title}\n${line}`;
@@ -263,27 +268,31 @@ const OUTCOME_COPY: Record<Exclude<SessionProcessResult["outcome"], "terminated"
  */
 export function processStopReport(
   results: readonly SessionProcessResult[],
-  commandFor: (result: SessionProcessResult) => string
+  commandFor: (result: SessionProcessResult) => string,
+  locale: Locale = getLocale()
 ): ProcessStopReport {
   const isDone = (result: SessionProcessResult) =>
     result.outcome === "terminated" || result.outcome === "already_exited";
   const done = results.filter(isDone);
   const refused = results.filter(result => !isDone(result));
   if (results.length === 0)
-    return { tone: "info", title: m.session_management_nothing_was_running() };
+    return { tone: "info", title: m.session_management_nothing_was_running({}, { locale }) };
   if (refused.length === 0) {
     if (done.every(result => result.outcome === "already_exited")) {
       return {
         tone: "info",
         title:
           done.length === 1
-            ? m.session_management_process_already_exited()
-            : m.session_management_processes_already_exited(),
+            ? m.session_management_process_already_exited({}, { locale })
+            : m.session_management_processes_already_exited({}, { locale }),
       };
     }
     return {
       tone: "success",
-      title: m.session_management_value_stopped({ value: processCountLabel(done.length) }),
+      title: m.session_management_value_stopped(
+        { value: processCountLabel(done.length, locale) },
+        { locale }
+      ),
     };
   }
   const description = refused
@@ -299,11 +308,17 @@ export function processStopReport(
     tone: "error",
     title:
       done.length > 0
-        ? m.session_management_value_stopped_length_not_stopped({
-            value: processCountLabel(done.length),
-            length: refused.length,
-          })
-        : m.session_management_couldnt_stop_value({ value: processCountLabel(refused.length) }),
+        ? m.session_management_value_stopped_length_not_stopped(
+            {
+              value: processCountLabel(done.length, locale),
+              length: refused.length,
+            },
+            { locale }
+          )
+        : m.session_management_couldnt_stop_value(
+            { value: processCountLabel(refused.length, locale) },
+            { locale }
+          ),
     description,
   };
 }

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector } from "@xstate/store-react";
 
@@ -29,19 +31,20 @@ export function isClarificationTerminalGone(error: unknown): boolean {
 function retryableErrorMessage(
   error: unknown,
   kind: "answer" | "cancel" | null,
-  single: boolean
+  single: boolean,
+  locale: Locale = getLocale()
 ): string | null {
   if (error == null || isClarificationTerminalGone(error)) return null;
   // Retryable causes span 400, 503 and the network, so the copy names no single cause. Controls
   // stay enabled and the drafts stay, so a second press is the retry.
   if (kind === "cancel") {
     return single
-      ? m.session_actions_couldnt_cancel_the_question_try_again()
-      : m.session_actions_couldnt_cancel_the_questions_try_again();
+      ? m.session_actions_couldnt_cancel_the_question_try_again({}, { locale })
+      : m.session_actions_couldnt_cancel_the_questions_try_again({}, { locale });
   }
   return single
-    ? m.session_actions_couldnt_send_your_answer_try_again()
-    : m.session_actions_couldnt_send_your_answers_try_again();
+    ? m.session_actions_couldnt_send_your_answer_try_again({}, { locale })
+    : m.session_actions_couldnt_send_your_answers_try_again({}, { locale });
 }
 
 export interface UseSessionQuestionnaireOptions {
@@ -67,6 +70,8 @@ export function useSessionQuestionnaire({
   panelAvailable = true,
   onResolved,
 }: UseSessionQuestionnaireOptions) {
+  const locale = useLocale();
+
   const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
   const region = useSessionRightRegion(panelAvailable ? sessionId : "");
   const questionnaire = questionnaireFromPending(clarification);
@@ -101,7 +106,8 @@ export function useSessionQuestionnaire({
     errorMessage: retryableErrorMessage(
       submission.error,
       submission.kind,
-      questionnaire.questions.length === 1
+      questionnaire.questions.length === 1,
+      locale
     ),
   });
 }

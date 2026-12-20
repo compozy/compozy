@@ -1,4 +1,5 @@
-import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useSelector } from "@xstate/store-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -43,6 +44,8 @@ export interface UseAgentSettingsPageOptions {
 }
 
 export function useAgentSettingsPage({ name, section }: UseAgentSettingsPageOptions) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const { destination } = useProfileReadScope();
   // The window's scope: a bound agent window edits that project's (or User's) agent.
@@ -60,7 +63,11 @@ export function useAgentSettingsPage({ name, section }: UseAgentSettingsPageOpti
   // Edits kept from an editor of this agent that went away unsaved come back as unsaved (#1653);
   // a store replaced under the same key (a reload, following the server) does not resume them.
   const create = (retained?: AgentSettingsEditorState) =>
-    createAgentSettingsEditorLogic().createStore({ resourceKey, agent: agentQuery.data, retained });
+    createAgentSettingsEditorLogic(locale).createStore({
+      resourceKey,
+      agent: agentQuery.data,
+      retained,
+    });
   const resume = () => create(retainedEditorDraft<AgentSettingsEditorState>(draftKey));
   const { replace, store } = useStoreBinding(
     resourceKey,
@@ -83,7 +90,7 @@ export function useAgentSettingsPage({ name, section }: UseAgentSettingsPageOpti
     saveBlockedCaption,
     permissionsBlocked,
     error,
-  } = describeEditor(editor);
+  } = describeEditor(editor, locale);
 
   const guard = useUnsavedGuard({
     dirty,
@@ -183,10 +190,10 @@ function useAgentSettingsProviders(origin: string | undefined, runtimeWorkspaceI
   return { providerOptions, providersLoading };
 }
 
-function describeEditor(editor: AgentSettingsEditorState) {
+function describeEditor(editor: AgentSettingsEditorState, locale: Locale = getLocale()) {
   const draft = editor.draft;
   const dirty = isAgentSettingsEditorDirty(editor);
-  const validation = draft ? validateAgentSettingsDraft(draft) : null;
+  const validation = draft ? validateAgentSettingsDraft(draft, locale) : null;
   const canSave = Boolean(validation?.canSave);
   const mutationDenied = editor.phase === "denied";
   const error = "error" in editor ? editor.error : null;
@@ -195,9 +202,9 @@ function describeEditor(editor: AgentSettingsEditorState) {
   // The level picker lives only on the Permissions page, so name it instead of a bare count.
   const permissionsBlocked = saveBlocked && Boolean(validation?.fields.permissions);
   const saveBlockedCaption = mutationDenied
-    ? m.agent_editing_is_not_permitted_for_this_agent()
+    ? m.agent_editing_is_not_permitted_for_this_agent({}, { locale })
     : permissionsBlocked
-      ? m.agent_pick_a_permission_level_on_the_permissions_page()
+      ? m.agent_pick_a_permission_level_on_the_permissions_page({}, { locale })
       : saveBlocked && fieldErrorCount > 0
         ? (fieldErrorCount === 1 ? m.agent_fix_fields_one : m.agent_fix_fields_many)({
             count: fieldErrorCount.toLocaleString(getLocale()),

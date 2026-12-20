@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { describeCost } from "@/lib/cost-provenance";
@@ -23,30 +23,46 @@ const VISIBLE_TURNS = 50;
 type Turn = SessionUsageTurnsResponse["turns"][number];
 
 /** "in · out · cache" plus what CompozyOS delivered; absent counters have no clause. */
-function turnDetails(turn: Turn): string[] {
+function turnDetails(turn: Turn, locale: Locale = getLocale()): string[] {
   const usage = turn.usage;
   const parts: string[] = [];
   if (usage?.input_tokens != null)
-    parts.push(m.session_inspector_in_value({ value: formatContextTokens(usage.input_tokens) }));
+    parts.push(
+      m.session_inspector_in_value({ value: formatContextTokens(usage.input_tokens) }, { locale })
+    );
   if (usage?.output_tokens != null)
-    parts.push(m.session_inspector_out_value({ value: formatContextTokens(usage.output_tokens) }));
+    parts.push(
+      m.session_inspector_out_value({ value: formatContextTokens(usage.output_tokens) }, { locale })
+    );
   if (usage?.cache_read_tokens != null)
     parts.push(
-      m.session_inspector_cache_value({ value: formatContextTokens(usage.cache_read_tokens) })
+      m.session_inspector_cache_value(
+        { value: formatContextTokens(usage.cache_read_tokens) },
+        { locale }
+      )
     );
   if (usage?.cache_write_tokens != null)
     parts.push(
-      m.session_inspector_cache_write_value({
-        value: formatContextTokens(usage.cache_write_tokens),
-      })
+      m.session_inspector_cache_write_value(
+        {
+          value: formatContextTokens(usage.cache_write_tokens),
+        },
+        { locale }
+      )
     );
   if (usage?.total_tokens != null && usage.input_tokens == null && usage.output_tokens == null)
     parts.push(
-      m.session_inspector_value_tokens({ value: formatContextTokens(usage.total_tokens) })
+      m.session_inspector_value_tokens(
+        { value: formatContextTokens(usage.total_tokens) },
+        { locale }
+      )
     );
   if (turn.injected)
     parts.push(
-      m.session_inspector_value_injected({ value: formatContextTokens(turn.injected.tokens) })
+      m.session_inspector_value_injected(
+        { value: formatContextTokens(turn.injected.tokens) },
+        { locale }
+      )
     );
   return parts;
 }
@@ -57,13 +73,16 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
   const usage = turn.usage;
   const context = usage?.context_used;
   // Per-turn ACP cost is an agent report, not a catalog estimate.
-  const cost = describeCost({
-    status: usage?.cost_amount != null ? "actual" : undefined,
-    source: "agent_reported",
-    amount: usage?.cost_amount,
-    currency: usage?.cost_currency,
-  });
-  const details = turnDetails(turn);
+  const cost = describeCost(
+    {
+      status: usage?.cost_amount != null ? "actual" : undefined,
+      source: "agent_reported",
+      amount: usage?.cost_amount,
+      currency: usage?.cost_currency,
+    },
+    locale
+  );
+  const details = turnDetails(turn, locale);
   return (
     <li
       className="grid grid-cols-[3.75rem_minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1.75 text-form-label text-muted-foreground"
@@ -131,9 +150,13 @@ function SessionContextCompactionMarker({ marker }: { marker: SessionCompactionM
   );
 }
 
-function turnsMeta(count: number, unavailable: boolean): string | undefined {
+function turnsMeta(
+  count: number,
+  unavailable: boolean,
+  locale: Locale = getLocale()
+): string | undefined {
   if (count > 0)
-    return `${count.toLocaleString(getLocale())} ${count === 1 ? m.session_inspector_turn_2() : m.session_inspector_turns_2()}`;
+    return `${count.toLocaleString(getLocale())} ${count === 1 ? m.session_inspector_turn_2({}, { locale }) : m.session_inspector_turns_2({}, { locale })}`;
   return unavailable ? "unavailable" : undefined;
 }
 
@@ -163,7 +186,7 @@ export function SessionContextTurnsSection({
       key: `turn/${turn.turn_id}`,
       content: <SessionContextTurnRow turn={turn} />,
     })),
-    ...describeSessionCompactionMarkers(data).flatMap(marker => {
+    ...describeSessionCompactionMarkers(data, locale).flatMap(marker => {
       if (capped && marker.sequence < oldest) return [];
       return [
         {
@@ -177,7 +200,7 @@ export function SessionContextTurnsSection({
   return (
     <SessionInspectorSection data-testid="session-context-turns">
       <Collapsible defaultOpen={defaultOpen}>
-        <SessionInspectorDisclosureHead meta={turnsMeta(turns.length, unavailable)}>
+        <SessionInspectorDisclosureHead meta={turnsMeta(turns.length, unavailable, locale)}>
           {m.session_inspector_turns({}, { locale })}
         </SessionInspectorDisclosureHead>
         <CollapsibleContent className="flex flex-col gap-2.25 pt-2.25">
@@ -200,7 +223,7 @@ export function SessionContextTurnsSection({
                   <Button variant="ghost" size="xs" onClick={() => setShowAll(true)}>
                     {m.session_inspector_show_earlier_turns({}, { locale })}
                     <span className="font-mono text-mono-id tabular-nums text-faint">
-                      {(turns.length - VISIBLE_TURNS).toLocaleString(getLocale())}
+                      {(turns.length - VISIBLE_TURNS).toLocaleString(locale)}
                     </span>
                   </Button>
                 </div>

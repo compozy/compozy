@@ -282,8 +282,8 @@ function computersSettingsMeta(
             {connectedCount.toLocaleString(locale)}
           </span>{" "}
           {connectedCount === 1
-            ? m.web_routes_computer_connected()
-            : m.web_routes_computers_connected()}
+            ? m.web_routes_computer_connected({}, { locale })
+            : m.web_routes_computers_connected({}, { locale })}
         </span>
       ),
     },
@@ -294,7 +294,7 @@ function computersSettingsMeta(
             content: (
               <span data-testid="computers-needs-pro-count">
                 {needsProCount.toLocaleString(locale)}
-                {m.web_routes_need_pro()}
+                {m.web_routes_need_pro({}, { locale })}
               </span>
             ),
           },
@@ -309,9 +309,9 @@ function computersSettingsMeta(
             content: (
               <span data-testid="computers-free-slot">
                 {view.account.remoteComputersUsed}
-                {m.web_routes_of()}
+                {m.web_routes_of({}, { locale })}
                 {view.account.remoteComputersLimit}
-                {m.web_routes_remote_computers_used()}
+                {m.web_routes_remote_computers_used({}, { locale })}
               </span>
             ),
           },
@@ -322,7 +322,9 @@ function computersSettingsMeta(
           {
             key: "remote-enabled",
             content: (
-              <span data-testid="computers-remote-on">{m.web_routes_remote_access_on()}</span>
+              <span data-testid="computers-remote-on">
+                {m.web_routes_remote_access_on({}, { locale })}
+              </span>
             ),
           },
         ]

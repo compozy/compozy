@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow, Progress, cn } from "@compozy/ui";
@@ -21,29 +22,31 @@ import { LayoutColumnsDiagram, LayoutRowsDiagram } from "./layout-node-diagrams"
  * of what the words suggest. The mapping lives here, once; the UI never says
  * "axis".
  */
-const ORIENTATIONS: ReadonlyArray<{
+const ORIENTATIONS = (
+  locale: Locale
+): ReadonlyArray<{
   axis: WindowManagerLayoutAxis;
   label: string;
   unit: string;
   Diagram: typeof LayoutRowsDiagram;
-}> = [
+}> => [
   {
     axis: "vertical",
     get label() {
-      return m.settings_layout_rows();
+      return m.settings_layout_rows({}, { locale });
     },
     get unit() {
-      return m.settings_layout_row();
+      return m.settings_layout_row({}, { locale });
     },
     Diagram: LayoutRowsDiagram,
   },
   {
     axis: "horizontal",
     get label() {
-      return m.settings_layout_columns();
+      return m.settings_layout_columns({}, { locale });
     },
     get unit() {
-      return m.settings_layout_column();
+      return m.settings_layout_column({}, { locale });
     },
     Diagram: LayoutColumnsDiagram,
   },
@@ -64,14 +67,14 @@ interface LayoutInspectorSplitProps {
 export function LayoutInspectorSplit({ root, split, onRootChange }: LayoutInspectorSplitProps) {
   const locale = useLocale();
 
-  const current = ORIENTATIONS.find(orientation => orientation.axis === split.axis);
+  const current = ORIENTATIONS(locale).find(orientation => orientation.axis === split.axis);
 
   return (
     <>
       <section className="flex flex-col gap-2">
         <Eyebrow className="text-faint">{m.settings_layout_split_as({}, { locale })}</Eyebrow>
         <div className="flex flex-wrap gap-1.5">
-          {ORIENTATIONS.map(orientation => (
+          {ORIENTATIONS(locale).map(orientation => (
             <button
               aria-pressed={orientation.axis === split.axis}
               className={cn(

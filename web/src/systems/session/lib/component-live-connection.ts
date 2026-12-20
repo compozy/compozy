@@ -2,6 +2,7 @@
 // frames, send handler events, and close. The owning hook decides when a block holds a session;
 // this connection only reports frames and how the session ended.
 
+import { getLocale } from "@compozy/i18n";
 import type { TranscriptBlock } from "@compozy/ui";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
@@ -146,7 +147,7 @@ export class ComponentLiveConnection {
   private receive(frame: SessionComponentLiveFrame): void {
     if (this.ended) return;
     try {
-      this.frame = applyComponentLiveFrame(this.frame, frame, this.snapshot.footer);
+      this.frame = applyComponentLiveFrame(this.frame, frame, this.snapshot.footer, getLocale());
     } catch (error) {
       console.warn("Live component frame was not applied", error);
       this.end("lost");

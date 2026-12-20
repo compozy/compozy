@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -112,7 +113,8 @@ function activate(
   jump: AttentionJump,
   openBell: () => void,
   resolve: AttentionDeliveryContext["resolve"],
-  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void
+  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void,
+  locale: Locale = getLocale()
 ): void {
   if (delivery.kind === "mcp-auth") {
     openMCPAuth(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
@@ -125,9 +127,12 @@ function activate(
     openBell();
     return;
   }
-  if (delivery.kind === "needs-you" && !isNeedsYouBadge(resolve(delivery.target.id)?.badge)) {
+  if (
+    delivery.kind === "needs-you" &&
+    !isNeedsYouBadge(resolve(delivery.target.id)?.badge, locale)
+  ) {
     notifyUser({
-      message: m.shell_commands_this_session_no_longer_needs_attention(),
+      message: m.shell_commands_this_session_no_longer_needs_attention({}, { locale }),
       tone: "info",
     });
   }
@@ -252,7 +257,7 @@ export function useAttentionNotifier({
           kind: "delivery",
           delivery,
           onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
+            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth, locale),
         });
       }
     }
@@ -261,9 +266,9 @@ export function useAttentionNotifier({
     if (systemNotificationsArmed(policy.system) && !appActive) {
       for (const delivery of batch) {
         showSystemNotification({
-          ...systemNotificationContent(delivery, name => identityOfRef.current(name).label),
+          ...systemNotificationContent(delivery, name => identityOfRef.current(name).label, locale),
           onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
+            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth, locale),
         });
       }
     }

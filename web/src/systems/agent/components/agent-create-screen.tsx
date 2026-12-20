@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { Bot, CircleAlert } from "@compozy/ui/icons";
@@ -80,9 +81,12 @@ function outcome(
   draft: AgentCreateDialogDraft,
   blocked: boolean,
   isSubmitting: boolean,
-  workspaceName: string | null
+  workspaceName: string | null,
+  locale: Locale = getLocale()
 ) {
-  const creating = isSubmitting ? m.agent_creating() : m.agent_create_agent();
+  const creating = isSubmitting
+    ? m.agent_creating({}, { locale })
+    : m.agent_create_agent({}, { locale });
   if (draft.kind === "on_demand") {
     const scope = draft.scope === "workspace" ? "project" : "user";
     return {
@@ -97,12 +101,18 @@ function outcome(
       ),
     };
   }
-  if (blocked) return { primary: creating, hint: m.agent_you_can_start_it_from_its_page_later() };
+  if (blocked)
+    return {
+      primary: creating,
+      hint: m.agent_you_can_start_it_from_its_page_later({}, { locale }),
+    };
   if (draft.place === AGENT_PLACE_LATER) {
-    return { primary: creating, hint: m.agent_nothing_runs_until_you_add_it_to_a() };
+    return { primary: creating, hint: m.agent_nothing_runs_until_you_add_it_to_a({}, { locale }) };
   }
   return {
-    primary: isSubmitting ? m.agent_starting() : m.agent_create_and_start(),
+    primary: isSubmitting
+      ? m.agent_starting({}, { locale })
+      : m.agent_create_and_start({}, { locale }),
     hint: undefined,
   };
 }
@@ -113,11 +123,14 @@ function createdAgentName(draft: AgentCreateDialogDraft) {
   return draft.displayName.trim() || agentCreateSlug(draft);
 }
 
-function screenTitle(screen: AgentCreateScreenProps) {
+function screenTitle(screen: AgentCreateScreenProps, locale: Locale = getLocale()) {
   if (screen.startFailure) return createdAgentName(screen.draft);
   return screen.duplicateSourceName
-    ? m.agent_duplicate_duplicate_source_name({ duplicate_source_name: screen.duplicateSourceName })
-    : m.agent_new_agent();
+    ? m.agent_duplicate_duplicate_source_name(
+        { duplicate_source_name: screen.duplicateSourceName },
+        { locale }
+      )
+    : m.agent_new_agent({}, { locale });
 }
 
 function applyStarterTemplate(
@@ -251,7 +264,7 @@ function AgentCreateFooter({
   const locale = useLocale();
 
   const { draft, startFailure, isSubmitting, workspaceName } = screen;
-  const { primary, hint } = outcome(draft, blocked, isSubmitting, workspaceName);
+  const { primary, hint } = outcome(draft, blocked, isSubmitting, workspaceName, locale);
   return (
     <EntityDialogFooter
       cancelDisabled={isSubmitting}
@@ -274,12 +287,16 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
 
   const { open, onOpenChange, draft, startFailure = null, isSubmitting } = screen;
   const { hasActiveWorkspace, providerOptions, providersError, providersLoading } = screen;
-  const validation = validateAgentCreateDraft(draft, {
-    hasActiveWorkspace,
-    providerOptions,
-    providersError,
-    providersLoading,
-  });
+  const validation = validateAgentCreateDraft(
+    draft,
+    {
+      hasActiveWorkspace,
+      providerOptions,
+      providersError,
+      providersLoading,
+    },
+    locale
+  );
   const view = useAgentCreateViewState({
     draft,
     entrySeed: screen.entrySeed,
@@ -312,7 +329,7 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
             }
             icon={Bot}
             onClose={isSubmitting ? undefined : close}
-            title={screenTitle(screen)}
+            title={screenTitle(screen, locale)}
           />
           <form className="contents" onSubmit={view.handleSubmit}>
             <div className="min-h-0 overflow-y-auto @4xl/agent-create:grid @4xl/agent-create:grid-cols-[minmax(0,1fr)_23rem] @4xl/agent-create:overflow-hidden">

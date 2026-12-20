@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
@@ -40,14 +41,18 @@ export async function fetchVoiceStatus(
   const { data, error, response } = await apiClientFor(computerId).GET("/api/voice", { signal });
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage(m.session_api_couldnt_read_dictation_status(), response, error),
+      defaultApiErrorMessage(
+        m.session_api_couldnt_read_dictation_status({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
   const payload = requireResponseData(
     data,
     response,
-    m.session_api_couldnt_read_dictation_status()
+    m.session_api_couldnt_read_dictation_status({}, { locale: getLocale() })
   );
   return {
     enabled: payload.enabled,
@@ -88,12 +93,20 @@ export async function fetchVoiceLocalModel(signal?: AbortSignal): Promise<VoiceL
   });
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage(m.session_api_couldnt_read_the_dictation_model(), response, error),
+      defaultApiErrorMessage(
+        m.session_api_couldnt_read_the_dictation_model({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
   return toLocalModel(
-    requireResponseData(data, response, m.session_api_couldnt_read_the_dictation_model())
+    requireResponseData(
+      data,
+      response,
+      m.session_api_couldnt_read_the_dictation_model({}, { locale: getLocale() })
+    )
   );
 }
 
@@ -102,12 +115,20 @@ export async function downloadVoiceLocalModel(): Promise<VoiceLocalModel> {
   const { data, error, response } = await apiClientFor(undefined).POST("/api/voice/local-model");
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage(m.session_api_couldnt_download_the_dictation_model(), response, error),
+      defaultApiErrorMessage(
+        m.session_api_couldnt_download_the_dictation_model({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
   return toLocalModel(
-    requireResponseData(data, response, m.session_api_couldnt_download_the_dictation_model())
+    requireResponseData(
+      data,
+      response,
+      m.session_api_couldnt_download_the_dictation_model({}, { locale: getLocale() })
+    )
   );
 }
 
@@ -116,12 +137,20 @@ export async function removeVoiceLocalModel(): Promise<VoiceLocalModel> {
   const { data, error, response } = await apiClientFor(undefined).DELETE("/api/voice/local-model");
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage(m.session_api_couldnt_remove_the_dictation_model(), response, error),
+      defaultApiErrorMessage(
+        m.session_api_couldnt_remove_the_dictation_model({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
   return toLocalModel(
-    requireResponseData(data, response, m.session_api_couldnt_remove_the_dictation_model())
+    requireResponseData(
+      data,
+      response,
+      m.session_api_couldnt_remove_the_dictation_model({}, { locale: getLocale() })
+    )
   );
 }
 
@@ -163,9 +192,17 @@ export async function transcribeVoiceRecording(
   );
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage(m.session_api_couldnt_transcribe_the_recording(), response, error),
+      defaultApiErrorMessage(
+        m.session_api_couldnt_transcribe_the_recording({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.session_api_couldnt_transcribe_the_recording()).text;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_couldnt_transcribe_the_recording({}, { locale: getLocale() })
+  ).text;
 }

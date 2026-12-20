@@ -63,7 +63,7 @@ export function ComponentBlockRow({ part, toolName }: ComponentBlockRowProps) {
   const locale = useLocale();
 
   const live = useComponentLiveBlock(part);
-  const provenance = componentProvenance(part, toolName);
+  const provenance = componentProvenance(part, toolName, locale);
   let body: ReactNode;
   if (part.status === "pending") {
     body = (

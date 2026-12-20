@@ -80,7 +80,7 @@ export function SessionsBoardSelection({
         role="status"
       >
         {count > 0
-          ? m.session_board_value_selected({ value: sessionCountLabel(count) }, { locale })
+          ? m.session_board_value_selected({ value: sessionCountLabel(count, locale) }, { locale })
           : ""}
       </span>
       {bulk.folderMove ? (

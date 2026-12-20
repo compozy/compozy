@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueries } from "@tanstack/react-query";
 
@@ -28,7 +30,8 @@ interface WorkspaceSessionActivityResult {
 
 export function workspaceSessionActivityFromResults(
   workspaceIds: readonly string[],
-  results: readonly WorkspaceSessionActivityResult[]
+  results: readonly WorkspaceSessionActivityResult[],
+  locale: Locale = getLocale()
 ): WorkspaceSessionActivityMap {
   const activity: WorkspaceSessionActivityMap = {};
   workspaceIds.forEach((workspaceId, index) => {
@@ -39,7 +42,7 @@ export function workspaceSessionActivityFromResults(
         message:
           result.error instanceof Error
             ? result.error.message
-            : m.session_actions_session_activity_is_unavailable(),
+            : m.session_actions_session_activity_is_unavailable({}, { locale }),
       };
       return;
     }
@@ -72,6 +75,8 @@ export function useWorkspaceSessionActivity(
   workspaces: readonly WorkspacePayload[],
   enabled = true
 ): WorkspaceSessionActivityMap {
+  const locale = useLocale();
+
   const workspaceIds = workspaces.flatMap(workspace => {
     const workspaceId = workspace.id.trim();
     return workspaceId === "" ? [] : [workspaceId];
@@ -97,5 +102,5 @@ export function useWorkspaceSessionActivity(
     })),
   });
 
-  return workspaceSessionActivityFromResults(workspaceIds, results);
+  return workspaceSessionActivityFromResults(workspaceIds, results, locale);
 }

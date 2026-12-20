@@ -168,7 +168,7 @@ export function CheckInActions({
   const patch = patchAuthority(model);
   const { actions } = model.settings.authority;
   const ids = actions.map(action => action.id);
-  const problem = checkInActionsProblem(actions);
+  const problem = checkInActionsProblem(actions, locale);
   return (
     <SettingRow
       help={m.agent_editors_what_a_check_in_can_propose_doing_you({}, { locale })}

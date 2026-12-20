@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 /** S9: read the whole proposed skill, file by file, and decide here. */
@@ -34,29 +35,30 @@ import { AgentSkillLesson } from "./agent-skill-lesson";
 
 type ReadMode = "read" | "source" | "diff";
 
-const MODE_LABEL: Record<ReadMode, string> = {
+const MODE_LABEL = (locale: Locale): Record<ReadMode, string> => ({
   get read() {
-    return m.agent_read();
+    return m.agent_read({}, { locale });
   },
   get source() {
-    return m.agent_source();
+    return m.agent_source({}, { locale });
   },
   get diff() {
-    return m.agent_changes();
+    return m.agent_changes({}, { locale });
   },
-};
+});
 
-const CHANGE_LABEL = {
-  get added() {
-    return m.agent_added();
-  },
-  get removed() {
-    return m.agent_removed();
-  },
-  get modified() {
-    return m.agent_modified();
-  },
-} as const;
+const CHANGE_LABEL = (locale: Locale) =>
+  ({
+    get added() {
+      return m.agent_added({}, { locale });
+    },
+    get removed() {
+      return m.agent_removed({}, { locale });
+    },
+    get modified() {
+      return m.agent_modified({}, { locale });
+    },
+  }) as const;
 
 const NO_EVIDENCE_SESSIONS: readonly string[] = [];
 
@@ -69,6 +71,8 @@ function ReadToggle({
   mode: ReadMode;
   onMode: (mode: ReadMode) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="ml-auto flex items-center gap-1">
       {modes.map(value => (
@@ -80,7 +84,7 @@ function ReadToggle({
           type="button"
           variant={mode === value ? "secondary" : "quiet"}
         >
-          {MODE_LABEL[value]}
+          {MODE_LABEL(locale)[value]}
         </Button>
       ))}
     </div>
@@ -171,7 +175,8 @@ function fileReadModes(file: SkillReviewFile): ReadMode[] {
 function FilePills({ file }: { file: SkillReviewFile }) {
   const locale = useLocale();
 
-  const change = file.change && file.change !== "unchanged" ? CHANGE_LABEL[file.change] : null;
+  const change =
+    file.change && file.change !== "unchanged" ? CHANGE_LABEL(locale)[file.change] : null;
   return (
     <>
       {change ? <Pill size="sm">{change}</Pill> : null}

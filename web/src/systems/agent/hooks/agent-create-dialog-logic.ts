@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 
@@ -201,7 +202,10 @@ export const agentCreateDialogLogic = createStoreLogic<
         } catch (error) {
           trigger.navigationFailed({
             attempt: event.attempt,
-            error: errorMessage(error, m.agent_failed_to_open_the_created_agent()),
+            error: errorMessage(
+              error,
+              m.agent_failed_to_open_the_created_agent({}, { locale: getLocale() })
+            ),
           });
         }
       });

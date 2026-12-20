@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
@@ -25,6 +26,8 @@ export function useAgentInstanceSchedules(
   instance: AgentInstancePayload | null,
   computerId: ComputerId = LOCAL_COMPUTER_ID
 ) {
+  const locale = useLocale();
+
   const scope = instance?.workspace_id ? ("workspace" as const) : ("global" as const);
   const instanceProfile = instance?.profile_name || "";
   const remoteScope = isRemoteComputerId(computerId) ? { computerId } : {};
@@ -67,7 +70,7 @@ export function useAgentInstanceSchedules(
       ...(instanceProfile ? { profile: instanceProfile } : {}),
       ...remoteScope,
     });
-    toast.success(m.agent_editors_added_schedule_name({ name: created.name }));
+    toast.success(m.agent_editors_added_schedule_name({ name: created.name }, { locale }));
     return created;
   };
 
@@ -79,7 +82,7 @@ export function useAgentInstanceSchedules(
       ...remoteScope,
       data: updateJobRequestFromScheduleDraft(draft),
     });
-    toast.success(m.agent_editors_updated_schedule_name({ name: updated.name }));
+    toast.success(m.agent_editors_updated_schedule_name({ name: updated.name }, { locale }));
     return updated;
   };
 
@@ -100,7 +103,7 @@ export function useAgentInstanceSchedules(
       profile: job.profile_name || instanceProfile || "default",
       ...remoteScope,
     });
-    toast.message(m.agent_editors_deleted_schedule_name({ name: job.name }));
+    toast.message(m.agent_editors_deleted_schedule_name({ name: job.name }, { locale }));
   };
 
   return {

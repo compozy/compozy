@@ -114,7 +114,7 @@ export function VaultEditor({
           help={
             nameHelp ?? m.vault_enter_the_namespace_and_path_for_example_browser({}, { locale })
           }
-          error={browserSecretNameError(savedAs)}
+          error={browserSecretNameError(savedAs, locale)}
           helpLabel={m.vault_about_name({}, { locale })}
           description={
             savedAs ? (

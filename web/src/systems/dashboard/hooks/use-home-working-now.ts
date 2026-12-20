@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLoopRunsList, type LoopRunRecord } from "@/systems/loops";
 import { sessionBadgeSignal, useSessions, type SessionPayload } from "@/systems/session";
@@ -24,6 +26,8 @@ export function useHomeWorkingNow(
   enabled: boolean,
   workspaceNames: ReadonlyMap<string, string> = NO_NAMES
 ): HomeWorkingNowModel {
+  const locale = useLocale();
+
   const projectOf =
     scope.dataScope.kind === "all"
       ? (workspaceId: string | undefined) => ({
@@ -45,13 +49,13 @@ export function useHomeWorkingNow(
 
   const sessionRows = sessionsQuery.data ?? [];
   const sessions: HomeRunCardModel[] = sessionRows.map(session => ({
-    ...workingSessionCard(session, sessionsAtMs),
+    ...workingSessionCard(session, sessionsAtMs, locale),
     ...projectOf(session.workspace_id),
   }));
 
   const loopRows = loopRunsQuery.data?.runs ?? [];
   const loops: HomeRunCardModel[] = loopRows.map(run => ({
-    ...workingLoopCard(run, loopsAtMs),
+    ...workingLoopCard(run, loopsAtMs, locale),
     ...projectOf(run.workspace_id),
   }));
 
@@ -107,7 +111,11 @@ function firstErrorMessage(...errors: unknown[]): string | null {
   return null;
 }
 
-function workingSessionCard(session: SessionPayload, sessionsAtMs: number): HomeRunCardModel {
+function workingSessionCard(
+  session: SessionPayload,
+  sessionsAtMs: number,
+  locale: Locale = getLocale()
+): HomeRunCardModel {
   const activity = session.activity;
   return {
     key: `session:${session.id}`,
@@ -117,10 +125,10 @@ function workingSessionCard(session: SessionPayload, sessionsAtMs: number): Home
     title: session.name?.trim() ? session.name : session.agent_name,
     subtitle:
       session.badge === "waiting"
-        ? sessionBadgeSignal(session.badge, session.waiting_on).displayLabel
+        ? sessionBadgeSignal(session.badge, session.waiting_on, locale).displayLabel
         : activity?.current_tool?.trim()
-          ? m.dashboard_running_current_tool({ current_tool: activity.current_tool })
-          : m.dashboard_working_on_the_current_turn(),
+          ? m.dashboard_running_current_tool({ current_tool: activity.current_tool }, { locale })
+          : m.dashboard_working_on_the_current_turn({}, { locale }),
     elapsedBaseSeconds: elapsedSecondsSince(
       Math.floor(sessionsAtMs / 1000),
       activity?.turn_started_at ?? session.created_at ?? ""
@@ -130,34 +138,41 @@ function workingSessionCard(session: SessionPayload, sessionsAtMs: number): Home
   };
 }
 
-function loopRunLeadLabel(run: LoopRunRecord): string {
+function loopRunLeadLabel(run: LoopRunRecord, locale: Locale = getLocale()): string {
   switch (run.status) {
     case "needs-approval":
-      return m.dashboard_waiting_on_you();
+      return m.dashboard_waiting_on_you({}, { locale });
     case "paused":
-      return m.dashboard_paused();
+      return m.dashboard_paused({}, { locale });
     case "watching":
-      return m.dashboard_watching();
+      return m.dashboard_watching({}, { locale });
     case "queued":
-      return m.dashboard_queued();
+      return m.dashboard_queued({}, { locale });
     default: {
       const round = run.progress.round || run.generation || 1;
-      return m.dashboard_round_round({ round });
+      return m.dashboard_round_round({ round }, { locale });
     }
   }
 }
 
-function workingLoopCard(run: LoopRunRecord, fetchedAtMs: number): HomeRunCardModel {
+function workingLoopCard(
+  run: LoopRunRecord,
+  fetchedAtMs: number,
+  locale: Locale = getLocale()
+): HomeRunCardModel {
   const stepsDone = run.progress.steps_done;
   const stepsTotal = run.progress.steps_total;
-  const lead = loopRunLeadLabel(run);
+  const lead = loopRunLeadLabel(run, locale);
   const subtitle =
     stepsTotal > 0
-      ? m.dashboard_lead_steps_done_of_steps_total_steps({
-          lead,
-          steps_done: stepsDone,
-          steps_total: stepsTotal,
-        })
+      ? m.dashboard_lead_steps_done_of_steps_total_steps(
+          {
+            lead,
+            steps_done: stepsDone,
+            steps_total: stepsTotal,
+          },
+          { locale }
+        )
       : lead;
   const loopStatus: "running" | "waiting" =
     run.status === "needs-approval" || run.status === "paused" || run.status === "watching"

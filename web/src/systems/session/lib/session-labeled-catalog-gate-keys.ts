@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
@@ -50,7 +51,8 @@ export const LABELED_CATALOG_GATED_QUERY_OPTIONS = {
   refetchInterval: false,
 } as const;
 
-const DEFAULT_GATED_ERROR = new Error(m.session_list_labeled_session_catalog_unavailable());
+const DEFAULT_GATED_ERROR = (locale: Locale) =>
+  new Error(m.session_list_labeled_session_catalog_unavailable({}, { locale }));
 
 /**
  * `#849/#857`: cancels any in-flight fetch on a label-constrained query with `revert: false` so a
@@ -66,11 +68,13 @@ export function cancelLabeledCatalogQueryWithoutRevert(
 
 export function purgeLabeledCatalogQueryData(
   query: Query<unknown, Error, unknown, readonly unknown[]>,
-  preserveError?: Error
+  preserveError?: Error,
+  locale: Locale = getLocale()
 ): void {
   cancelLabeledCatalogQueryWithoutRevert(query);
   const effectiveError =
-    preserveError ?? (query.state.error instanceof Error ? query.state.error : DEFAULT_GATED_ERROR);
+    preserveError ??
+    (query.state.error instanceof Error ? query.state.error : DEFAULT_GATED_ERROR(locale));
   const needsPurge =
     query.state.fetchStatus !== "idle" ||
     query.state.data !== undefined ||
@@ -105,12 +109,13 @@ export function purgeLabeledCatalogFamilyQueries(
   gateHash: string,
   prefix: readonly unknown[],
   isMultiPage: boolean,
-  preserveError?: Error
+  preserveError?: Error,
+  locale: Locale = getLocale()
 ): void {
   const cache = queryClient.getQueryCache();
   if (!isMultiPage) {
     const query = cache.findAll({ predicate: q => q.queryHash === gateHash })[0];
-    if (query) purgeLabeledCatalogQueryData(query, preserveError);
+    if (query) purgeLabeledCatalogQueryData(query, preserveError, locale);
     return;
   }
   const queries = cache.findAll({
@@ -118,7 +123,7 @@ export function purgeLabeledCatalogFamilyQueries(
     predicate: q => classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
   });
   for (const query of queries) {
-    purgeLabeledCatalogQueryData(query, preserveError);
+    purgeLabeledCatalogQueryData(query, preserveError, locale);
   }
 }
 
@@ -126,7 +131,8 @@ export function purgeDeniedSelectorQueries(
   queryClient: QueryClient,
   computerId: string,
   denialSelectorHash: string,
-  preserveError?: Error
+  preserveError?: Error,
+  locale: Locale = getLocale()
 ): void {
   const queries = queryClient.getQueryCache().findAll({
     queryKey: ["computer", computerId, "sessions", "list"],
@@ -134,7 +140,7 @@ export function purgeDeniedSelectorQueries(
       classifyLabeledCatalogKey(q.queryKey)?.denialSelectorHash === denialSelectorHash,
   });
   for (const query of queries) {
-    purgeLabeledCatalogQueryData(query, preserveError);
+    purgeLabeledCatalogQueryData(query, preserveError, locale);
   }
 }
 
@@ -197,7 +203,8 @@ export function resolveLabeledCatalogQueryComputerId(
 export function resolveInvalidLabeledPageGate(
   existing: LabeledCatalogGateEntry | undefined,
   selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined,
-  isHead: boolean
+  isHead: boolean,
+  locale: Locale = getLocale()
 ): { err: Error; nextEntry: LabeledCatalogGateEntry } {
   const nextKind: LabeledCatalogGateEntry["kind"] =
     isHead && (existing?.kind === "denied" || selectorDenied !== undefined)
@@ -206,21 +213,24 @@ export function resolveInvalidLabeledPageGate(
   return {
     err: new Error(
       isHead
-        ? m.session_list_invalid_labeled_catalog_head_page()
-        : m.session_list_invalid_labeled_catalog_continuation_page()
+        ? m.session_list_invalid_labeled_catalog_head_page({}, { locale })
+        : m.session_list_invalid_labeled_catalog_continuation_page({}, { locale })
     ),
     nextEntry: { kind: nextKind, retrying: false, fromHead: isHead },
   };
 }
 
-export function resolveLabeledCatalogErrorTransition(input: {
-  info: LabeledCatalogKeyInfo;
-  error: unknown;
-  hadData: boolean;
-  existing: LabeledCatalogGateEntry | undefined;
-  selectorDenied: { error: Error } | undefined;
-  existingError: Error | undefined;
-}): {
+export function resolveLabeledCatalogErrorTransition(
+  input: {
+    info: LabeledCatalogKeyInfo;
+    error: unknown;
+    hadData: boolean;
+    existing: LabeledCatalogGateEntry | undefined;
+    selectorDenied: { error: Error } | undefined;
+    existingError: Error | undefined;
+  },
+  locale: Locale = getLocale()
+): {
   shouldGate: boolean;
   deniedNow: boolean;
   staleContinuation: boolean;
@@ -256,12 +266,12 @@ export function resolveLabeledCatalogErrorTransition(input: {
   const err =
     error instanceof Error
       ? error
-      : (existingError ?? selectorDenied?.error ?? defaultLabeledCatalogGateError());
+      : (existingError ?? selectorDenied?.error ?? defaultLabeledCatalogGateError(locale));
   return { shouldGate, deniedNow, staleContinuation, nextKind, fromHead, err };
 }
 
-export function defaultLabeledCatalogGateError(): Error {
-  return DEFAULT_GATED_ERROR;
+export function defaultLabeledCatalogGateError(locale: Locale = getLocale()): Error {
+  return DEFAULT_GATED_ERROR(locale);
 }
 
 export function isLabeledCatalogDeniedError(error: unknown): boolean {

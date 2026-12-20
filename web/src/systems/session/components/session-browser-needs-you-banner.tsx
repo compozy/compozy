@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow, toast } from "@compozy/ui";
@@ -56,7 +55,7 @@ export function SessionBrowserNeedsYouBanner({
       <p className="wrap-anywhere">{request.reason}</p>
       <time dateTime={request.deadline_at} className="text-meta text-muted-foreground">
         {m.session_work_expires_at({}, { locale })}{" "}
-        {new Date(request.deadline_at).toLocaleTimeString(getLocale())}
+        {new Date(request.deadline_at).toLocaleTimeString(locale)}
       </time>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" onClick={() => openBrowser(request.tab_id)}>

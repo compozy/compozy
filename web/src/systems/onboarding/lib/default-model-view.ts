@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/onboarding";
 import type {
   OnboardingAuthMode,
@@ -54,19 +55,23 @@ export interface OnboardingModelSelection {
 
 function reasoningLabelFor(
   selectedModel: RuntimeModelOption | undefined,
-  reasoning: OnboardingRuntimeDraft["reasoning"]
+  reasoning: OnboardingRuntimeDraft["reasoning"],
+  locale: Locale = getLocale()
 ): string | null {
   // `none` is not a selectable stop, so a model advertising only it has no levels.
   const selectableEfforts = selectedModel?.efforts.filter(effort => effort !== "none") ?? [];
   if (selectableEfforts.length === 0) return null;
-  return reasoning === "" ? m.onboarding_default_effort() : reasoningEffortLabel(reasoning);
+  return reasoning === ""
+    ? m.onboarding_default_effort({}, { locale })
+    : reasoningEffortLabel(reasoning);
 }
 
 /** Display names and effort label for the draft's provider/model pick. */
 export function onboardingModelSelection(
   draft: OnboardingRuntimeDraft,
   runtimeProviders: RuntimeProviderOption[],
-  runtimeModels: RuntimeModelOption[]
+  runtimeModels: RuntimeModelOption[],
+  locale: Locale = getLocale()
 ): OnboardingModelSelection {
   const selectedModel = runtimeModels.find(
     entry => entry.provider === draft.provider && entry.id === draft.model
@@ -77,7 +82,7 @@ export function onboardingModelSelection(
     selectedModel,
     providerName,
     modelName: selectedModel?.name ?? draft.model,
-    reasoningLabel: reasoningLabelFor(selectedModel, draft.reasoning),
+    reasoningLabel: reasoningLabelFor(selectedModel, draft.reasoning, locale),
   };
 }
 
@@ -109,7 +114,8 @@ function loadError(load: OnboardingSettingsLoad, fallback: string): string | nul
 
 /** Validity of the default-model step: provider settings, profile defaults, and credential target. */
 export function onboardingConfigurationState(
-  input: OnboardingConfigurationInput
+  input: OnboardingConfigurationInput,
+  locale: Locale = getLocale()
 ): OnboardingConfigurationState {
   const { provider, providerDetail, persona } = input;
   const hasProvider = provider.length > 0;
@@ -120,16 +126,16 @@ export function onboardingConfigurationState(
   // The semantic flag, not its sentence, is what the field's invalid state reads.
   const missingEnvVar = hasProvider && providerDetail.isSuccess && missingBoundSecretTarget;
   const providerSettingsError = hasProvider
-    ? loadError(providerDetail, m.onboarding_failed_to_load_provider_settings())
+    ? loadError(providerDetail, m.onboarding_failed_to_load_provider_settings({}, { locale }))
     : null;
   const credentialTargetError = missingEnvVar
-    ? m.onboarding_enter_the_environment_variable_the_provider_expects()
+    ? m.onboarding_enter_the_environment_variable_the_provider_expects({}, { locale })
     : null;
   return {
     missingEnvVar,
     configurationError:
       providerSettingsError ??
-      loadError(persona, m.onboarding_failed_to_load_profile_defaults()) ??
+      loadError(persona, m.onboarding_failed_to_load_profile_defaults({}, { locale })) ??
       credentialTargetError,
     canCommit:
       provider.trim().length > 0 &&

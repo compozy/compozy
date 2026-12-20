@@ -153,10 +153,10 @@ function useMarketplaceActionController(
     // The row itself now reads Set up or Ready; the toast only links the Installed view.
     toast.success(message, {
       ...(needsAuthorization
-        ? { description: m.marketplace_needs_authorization_before_it_can_run() }
+        ? { description: m.marketplace_needs_authorization_before_it_can_run({}, { locale }) }
         : {}),
       action: {
-        label: m.marketplace_view_installed(),
+        label: m.marketplace_view_installed({}, { locale }),
         onClick: () => void navigate({ search: {}, to: "/marketplace/installed" }),
       },
     });
@@ -188,7 +188,7 @@ function useMarketplaceActionController(
       toast.error(
         marketplaceErrorMessage(
           error,
-          m.marketplace_failed_to_update_name({ name: item.extension.name })
+          m.marketplace_failed_to_update_name({ name: item.extension.name }, { locale })
         )
       );
     }
@@ -354,7 +354,10 @@ function useMarketplaceActionController(
           workspaceId: extension.workspace_id ?? null,
         });
         toast.error(
-          m.marketplace_added_name_but_couldnt_turn_it_on({ name: selected.entry.name }),
+          m.marketplace_added_name_but_couldnt_turn_it_on(
+            { name: selected.entry.name },
+            { locale }
+          ),
           {
             description: enableError.error,
             duration: ENABLE_FAILURE_TOAST_MS,

@@ -39,7 +39,7 @@ export function DesktopOverviewTabRow({
   const locale = useLocale();
   const lead = members[0]!;
   const title = useOsWindowTitle(lead, sessionOf(lead));
-  const signal = tabSignal(members.map(member => sessionSignal(sessionOf(member))));
+  const signal = tabSignal(members.map(member => sessionSignal(sessionOf(member), locale)));
   const label =
     members.length > 1
       ? m.shell_and_more({ title, detail: members.length - 1 }, { locale })

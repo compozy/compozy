@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/vault";
 import type { Filter, FilterFieldsConfig } from "@compozy/ui";
 
@@ -17,11 +18,11 @@ export interface VaultFilterHandlers {
  * filters by namespace server-side, so the chip's value maps straight to the
  * `namespace` query param — no client-side re-filtering.
  */
-export function buildVaultFilterFields(): FilterFieldsConfig<string> {
+export function buildVaultFilterFields(locale: Locale = getLocale()): FilterFieldsConfig<string> {
   return [
     {
       key: "namespace",
-      label: m.vault_namespace(),
+      label: m.vault_namespace({}, { locale }),
       type: "select",
       options: VAULT_NAMESPACES.map(value => ({ value, label: value })),
     },

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronUp, SquareTerminal } from "@compozy/ui/icons";
@@ -112,6 +113,8 @@ function PermissionDockHead({
   catalogTitle?: string;
   terminalDetail: ReturnType<typeof terminalPermissionDetail>;
 }) {
+  const locale = useLocale();
+
   return (
     <Dock.Head className="flex-nowrap">
       {asker ?? (
@@ -132,7 +135,7 @@ function PermissionDockHead({
         <Dock.Title data-testid="permission-dock-title" title={permission.toolId ?? undefined}>
           {terminalDetail
             ? terminalAskTitle(terminalDetail, agentName, catalogTitle)
-            : genericAskTitle(permission.toolName, agentName)}
+            : genericAskTitle(permission.toolName, agentName, locale)}
         </Dock.Title>
         {origin}
       </span>
@@ -146,11 +149,16 @@ function PermissionDockHead({
 }
 
 /** "Allow Claude to edit file?" for known or raw tool ids; a readable runtime title leads as is. */
-function genericAskTitle(toolName: string, agentName: string): string {
-  const phrase = toolAskPhrase(toolName);
+function genericAskTitle(
+  toolName: string,
+  agentName: string,
+  locale: Locale = getLocale()
+): string {
+  const phrase = toolAskPhrase(toolName, locale);
   if (phrase === null) return toolName;
-  const subject = agentName === "The agent" ? m.transcript_cards_the_agent() : agentName;
-  return m.transcript_cards_allow_action({ subject, action: phrase });
+  const subject =
+    agentName === "The agent" ? m.transcript_cards_the_agent({}, { locale }) : agentName;
+  return m.transcript_cards_allow_action({ subject, action: phrase }, { locale });
 }
 
 function PermissionDockBody({

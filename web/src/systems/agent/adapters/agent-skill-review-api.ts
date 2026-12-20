@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
@@ -64,24 +65,32 @@ export async function fetchAgentSkillReview(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw failure(m.agent_failed_to_fetch_the_skill_review(), response, error);
+    throw failure(
+      m.agent_failed_to_fetch_the_skill_review({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.agent_failed_to_fetch_the_skill_review()).review;
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_the_skill_review({}, { locale: getLocale() })
+  ).review;
 }
 
 export type AgentSkillReviewDecision = "approve" | "reject" | "revert";
 
-const DECISION_FALLBACK: Record<AgentSkillReviewDecision, string> = {
+const DECISION_FALLBACK = (locale: Locale): Record<AgentSkillReviewDecision, string> => ({
   get approve() {
-    return m.agent_failed_to_approve();
+    return m.agent_failed_to_approve({}, { locale });
   },
   get reject() {
-    return m.agent_failed_to_reject();
+    return m.agent_failed_to_reject({}, { locale });
   },
   get revert() {
-    return m.agent_failed_to_revert();
+    return m.agent_failed_to_revert({}, { locale });
   },
-};
+});
 
 /** Approves, rejects or reverts the exact contents the operator read, named by their digest. */
 export async function decideAgentSkillReview(
@@ -99,7 +108,7 @@ export async function decideAgentSkillReview(
       : decision === "revert"
         ? await apiClientFor(ref.computerId).POST("/api/agent-skill-reviews/{id}/revert", options)
         : await apiClientFor(ref.computerId).POST("/api/agent-skill-reviews/{id}/reject", options);
-  const fallback = DECISION_FALLBACK[decision];
+  const fallback = DECISION_FALLBACK(getLocale())[decision];
   if (apiRequestFailed(response, error)) throw failure(fallback, response, error);
   return requireResponseData(data, response, fallback).review;
 }

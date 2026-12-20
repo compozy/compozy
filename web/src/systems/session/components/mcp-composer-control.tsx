@@ -115,6 +115,8 @@ function MCPComposerBody({
 > & {
   summary: SessionMCPSummary;
 }) {
+  const locale = useLocale();
+
   if (data === null) {
     // Without an answer there is nothing to call ready: a failed read says so, never a count.
     if (failed) return <MCPComposerLoadError onRetry={onRetry} />;
@@ -124,7 +126,7 @@ function MCPComposerBody({
   return (
     <MCPComposerRows
       {...rows}
-      view={sessionMCPControlView(data)}
+      view={sessionMCPControlView(data, locale)}
       runtimeMCP={data.runtime_servers.runtime_mcp}
       runtimeOpen={runtimeOpen}
     />
@@ -146,11 +148,13 @@ export function MCPComposerControl({
   rowPanel,
   ...body
 }: MCPComposerControlProps) {
+  const locale = useLocale();
+
   const { summary, data, failed = false } = body;
   if (summary === null) return null;
   const reloadFailed = sessionMCPReloadFailed(summary, data);
   const warn = summary.attention > 0 || reloadFailed;
-  const label = sessionMCPControlLabel(summary, { reloadFailed });
+  const label = sessionMCPControlLabel(summary, { reloadFailed }, locale);
   // The open header reads the same MCP snapshot as the rows below it, so its caption never
   // promises a change that the rows' reload alert says has failed.
   const note = sessionMCPHeaderNote({

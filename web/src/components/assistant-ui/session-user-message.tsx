@@ -151,7 +151,8 @@ export function UserMessage() {
     message.metadata,
     context?.workspaceId ?? "",
     context?.sessionId ?? "",
-    computerId
+    computerId,
+    locale
   );
   const hasText = userMessageHasText(message.content);
   const arrival = parseSessionMoveArrival(firstText(message.content));

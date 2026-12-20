@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -50,20 +51,20 @@ const ARRANGE_COMMANDS = [
 const BALANCE_COMMAND = "layout.balance";
 type SwapDirection = (typeof SWAP_DIRECTIONS)[number];
 /** Window › Swap: one destination per direction, labelled by the side it trades with. */
-const SWAP_LABELS: Record<SwapDirection, string> = {
+const SWAP_LABELS = (locale: Locale): Record<SwapDirection, string> => ({
   get left() {
-    return m.shell_left();
+    return m.shell_left({}, { locale });
   },
   get right() {
-    return m.shell_right();
+    return m.shell_right({}, { locale });
   },
   get up() {
-    return m.shell_up();
+    return m.shell_up({}, { locale });
   },
   get down() {
-    return m.shell_down();
+    return m.shell_down({}, { locale });
   },
-};
+});
 /** The swap family shares one availability (a window in a split), read from its first id. */
 const SWAP_FAMILY_COMMAND = "window.swap.left";
 function swapCommandId(direction: SwapDirection): string {
@@ -121,6 +122,8 @@ function SwapDirectionItem({
   direction: SwapDirection;
   onRun: (commandId: string) => void;
 }) {
+  const locale = useLocale();
+
   const commandId = swapCommandId(direction);
   const command = usePaletteCommand(commandId);
   if (command === null) return null;
@@ -130,7 +133,7 @@ function SwapDirectionItem({
       disabled={!command.available}
       onClick={() => onRun(commandId)}
     >
-      <span className="min-w-0 flex-1 truncate">{SWAP_LABELS[direction]}</span>
+      <span className="min-w-0 flex-1 truncate">{SWAP_LABELS(locale)[direction]}</span>
       {command.chords.length > 0 ? <MenubarShortcut>{command.chords[0]}</MenubarShortcut> : null}
     </MenubarItem>
   );

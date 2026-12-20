@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Pure attention derivation for the shell: bell sections, badge counts, and the
@@ -228,12 +228,12 @@ export interface OsAttentionSummary {
   finished: number;
 }
 
-const LOOP_NODE_ATTENTION_ROWS: readonly OsLoopNodeAttentionRow[] = [
+const LOOP_NODE_ATTENTION_ROWS = (locale: Locale): readonly OsLoopNodeAttentionRow[] => [
   {
     kind: "loop-node",
     id: "waiting",
     get title() {
-      return m.shell_commands_loop_nodes_waiting_on_you();
+      return m.shell_commands_loop_nodes_waiting_on_you({}, { locale });
     },
     state: "waiting",
   },
@@ -241,20 +241,20 @@ const LOOP_NODE_ATTENTION_ROWS: readonly OsLoopNodeAttentionRow[] = [
     kind: "loop-node",
     id: "attention",
     get title() {
-      return m.shell_commands_loop_nodes_needing_attention();
+      return m.shell_commands_loop_nodes_needing_attention({}, { locale });
     },
     state: "attention",
   },
 ];
 
 /** The needs-you class: a question, a permission gate, or a failure. */
-export function isNeedsYouSession(session: SessionPayload): boolean {
-  return isNeedsYouBadge(session.badge);
+export function isNeedsYouSession(session: SessionPayload, locale: Locale = getLocale()): boolean {
+  return isNeedsYouBadge(session.badge, locale);
 }
 
 /** Finished-unseen work — the bell's second section. */
-export function isFinishedSession(session: SessionPayload): boolean {
-  return isFinishedBadge(session.badge);
+export function isFinishedSession(session: SessionPayload, locale: Locale = getLocale()): boolean {
+  return isFinishedBadge(session.badge, locale);
 }
 
 function visibleCount(count: number, stale: boolean): number | undefined {
@@ -297,16 +297,21 @@ export interface DeriveAttentionSectionsInput {
  * title wins; `done` carries the one phrase that explains the marker; anything
  * else falls back to the exact state word rather than inventing a sentence.
  */
-function rowReason(session: SessionPayload, badge: SessionBadgeToken): string {
+function rowReason(
+  session: SessionPayload,
+  badge: SessionBadgeToken,
+  locale: Locale = getLocale()
+): string {
   const pending = pendingInteractionReason(session);
   if (pending !== null) return pending;
-  if (badge === "done") return m.shell_commands_finished_while_you_were_away_2();
-  return sessionBadgeSignal(badge).label;
+  if (badge === "done") return m.shell_commands_finished_while_you_were_away_2({}, { locale });
+  return sessionBadgeSignal(badge, undefined, locale).label;
 }
 
 function toSessionRow(
   session: SessionPayload,
-  input: DeriveAttentionSectionsInput
+  input: DeriveAttentionSectionsInput,
+  locale: Locale = getLocale()
 ): OsSessionAttentionRow {
   const workspaceId = session.workspace_id ?? "";
   const badge = toSessionBadge(session.badge);
@@ -318,7 +323,7 @@ function toSessionRow(
     workspaceId,
     workspaceLabel: input.workspaceLabels.get(workspaceId) ?? workspaceId,
     badge,
-    reason: rowReason(session, badge),
+    reason: rowReason(session, badge, locale),
     changedAt: session.attention_changed_at ?? session.updated_at,
     muted: input.mutedWorkspaceIds.has(workspaceId),
     stale: input.sessionRowsStale,
@@ -329,13 +334,20 @@ function toSessionRow(
  * Needs you first, Finished second; inside each, the newest transition first.
  * Sections render only when populated — no empty headers.
  */
-export function deriveAttentionSections(input: DeriveAttentionSectionsInput): OsAttentionSections {
-  const needsYouSessions = input.sessions.filter(isNeedsYouSession).sort(compareAttentionRecency);
-  const finishedSessions = input.sessions.filter(isFinishedSession).sort(compareAttentionRecency);
+export function deriveAttentionSections(
+  input: DeriveAttentionSectionsInput,
+  locale: Locale = getLocale()
+): OsAttentionSections {
+  const needsYouSessions = input.sessions
+    .filter(item => isNeedsYouSession(item, locale))
+    .sort(compareAttentionRecency);
+  const finishedSessions = input.sessions
+    .filter(item => isFinishedSession(item, locale))
+    .sort(compareAttentionRecency);
 
   const loopRows: OsLoopNodeAttentionRow[] = [];
-  if (input.loopWaitingPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS[0]);
-  if (input.loopAttentionPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS[1]);
+  if (input.loopWaitingPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS(locale)[0]);
+  if (input.loopAttentionPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS(locale)[1]);
 
   const requestRows: OsLoopRequestAttentionRow[] = (input.loopRequests ?? []).map(
     ({ request, workspaceId, workspaceLabel, stale }) => ({
@@ -375,12 +387,12 @@ export function deriveAttentionSections(input: DeriveAttentionSectionsInput): Os
 
   return {
     needsYou: [
-      ...needsYouSessions.map(session => toSessionRow(session, input)),
+      ...needsYouSessions.map(session => toSessionRow(session, input, locale)),
       ...requestRows,
       ...loopRows,
       ...terminalRows,
     ],
-    finished: finishedSessions.map(session => toSessionRow(session, input)),
+    finished: finishedSessions.map(session => toSessionRow(session, input, locale)),
   };
 }
 

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { apiBaseUrl, clientID, computerApiPath, daemonFetch } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -51,7 +52,7 @@ export function dismissAgentInstanceProposal(
     ref,
     `/reports/${encodeURIComponent(reportId)}/dismiss`,
     { proposal },
-    m.agent_couldnt_dismiss_this_proposal(),
+    m.agent_couldnt_dismiss_this_proposal({}, { locale: getLocale() }),
     computerId
   );
 }
@@ -67,7 +68,7 @@ export function snoozeAgentInstanceProposal(
     ref,
     `/reports/${encodeURIComponent(reportId)}/snooze`,
     { proposal, until },
-    m.agent_couldnt_snooze_this_proposal(),
+    m.agent_couldnt_snooze_this_proposal({}, { locale: getLocale() }),
     computerId
   );
 }
@@ -82,7 +83,7 @@ export function unsnoozeAgentInstanceProposal(
     ref,
     `/reports/${encodeURIComponent(reportId)}/unsnooze`,
     { proposal },
-    m.agent_couldnt_unsnooze_this_proposal(),
+    m.agent_couldnt_unsnooze_this_proposal({}, { locale: getLocale() }),
     computerId
   );
 }
@@ -105,7 +106,7 @@ export function runAgentInstanceReadPreview(
       ...(params.instruction !== undefined ? { instruction: params.instruction } : {}),
       ...(params.required_reads !== undefined ? { required_reads: params.required_reads } : {}),
     },
-    m.agent_couldnt_start_this_read_preview(),
+    m.agent_couldnt_start_this_read_preview({}, { locale: getLocale() }),
     computerId
   );
 }

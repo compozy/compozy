@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
@@ -61,7 +62,10 @@ const SHELL_OPS: ReadonlyMap<string, PaletteClientOpHandler> = new Map<
         await bridge.toggleDevTools(tabId);
       } catch {
         notifyUser({
-          message: m.shell_commands_could_not_toggle_dev_tools_for_this_browser(),
+          message: m.shell_commands_could_not_toggle_dev_tools_for_this_browser(
+            {},
+            { locale: getLocale() }
+          ),
           tone: "error",
         });
       }

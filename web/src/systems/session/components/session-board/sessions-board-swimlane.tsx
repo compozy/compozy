@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
@@ -37,8 +38,8 @@ import {
 } from "./sessions-board-frame";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 
-function laneName(lane: SessionsBoardLane): string {
-  return lane.group.badge?.name ?? lane.group.owner?.name ?? m.session_board_group();
+function laneName(lane: SessionsBoardLane, locale: Locale = getLocale()): string {
+  return lane.group.badge?.name ?? lane.group.owner?.name ?? m.session_board_group({}, { locale });
 }
 
 function swimlaneReadConfig(lane: SessionsBoardLane, open: boolean) {
@@ -115,6 +116,8 @@ export function SessionsBoardSwimlane({
 }: Omit<SessionsBoardColumnsRowProps, "columns" | "layout" | "regionPrefix" | "testIdPrefix"> & {
   lane: SessionsBoardLane;
 }) {
+  const locale = useLocale();
+
   const empty = lane.group.total === 0;
   const open = !lane.collapsed && !empty;
   const computerId = lane.group.computerId;
@@ -133,7 +136,7 @@ export function SessionsBoardSwimlane({
     multiLaneColumns: multiLane.columns,
     singleColumns,
   });
-  const name = laneName(lane);
+  const name = laneName(lane, locale);
   const testId = `sessions-board-lane-${lane.group.key}`;
   // The lane's select-all covers the cards its columns show; a folded column shows none.
   const shownIds = computeSwimlaneShownIds({
@@ -171,7 +174,7 @@ export function SessionsBoardSwimlane({
       ) : null}
       {empty && !lane.collapsed ? (
         <p className="px-1 text-small-body text-muted-foreground" data-testid={`${testId}-empty`}>
-          {sessionListGroupEmptyMessage(lane.group, "active")}
+          {sessionListGroupEmptyMessage(lane.group, "active", locale)}
         </p>
       ) : null}
     </section>
@@ -191,7 +194,7 @@ function SessionsBoardLaneToggle({
 
   const waiting = lane.group.instancesNeedingAttention;
   const projectLane = lane.group.kind === "project" && lane.group.scope.kind === "project";
-  const signal = lane.collapsed ? sessionListGroupSignalLabel(lane.group) : null;
+  const signal = lane.collapsed ? sessionListGroupSignalLabel(lane.group, locale) : null;
   const mark =
     lane.group.computerName && lane.group.computerPlatform && lane.group.computerIconKind ? (
       <ComputerMark iconKind={lane.group.computerIconKind} platform={lane.group.computerPlatform} />

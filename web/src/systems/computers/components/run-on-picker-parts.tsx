@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { Scale } from "@compozy/ui/icons";
@@ -95,10 +96,14 @@ export function RunOnTriggerInner({
   );
 }
 
-function autoDescription(autoLoading: boolean, autoResolution: RunOnAutoSummary | null): string {
-  if (autoLoading) return m.computers_checking_eligible_computers();
-  if (autoResolution) return m.computers_picks_the_least_busy_computer();
-  return m.computers_no_computer_can_run_this_project_9();
+function autoDescription(
+  autoLoading: boolean,
+  autoResolution: RunOnAutoSummary | null,
+  locale: Locale = getLocale()
+): string {
+  if (autoLoading) return m.computers_checking_eligible_computers({}, { locale });
+  if (autoResolution) return m.computers_picks_the_least_busy_computer({}, { locale });
+  return m.computers_no_computer_can_run_this_project_9({}, { locale });
 }
 
 function RunOnAutoItem({
@@ -148,7 +153,7 @@ function RunOnAutoItem({
             healthy ? "text-muted-foreground" : "text-warning"
           )}
         >
-          {autoDescription(autoLoading, autoResolution)}
+          {autoDescription(autoLoading, autoResolution, locale)}
         </span>
       </span>
     </CommandItem>

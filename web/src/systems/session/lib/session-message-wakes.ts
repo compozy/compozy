@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import {
   sessionMessageMetadata,
@@ -13,26 +14,30 @@ export interface SessionChildWake {
   outcome: string;
 }
 
-function childOutcome(kind: string, reason: string | undefined): string | null {
-  if (kind === "session_ended_early") return m.transcript_status_stopped_early();
+function childOutcome(
+  kind: string,
+  reason: string | undefined,
+  locale: Locale = getLocale()
+): string | null {
+  if (kind === "session_ended_early") return m.transcript_status_stopped_early({}, { locale });
   // Explicit notify_creator wakes predate the kind discriminator.
   if (kind !== "" && kind !== "session_child" && kind !== "session_child_settled") return null;
   switch (reason) {
     case "needs_attention":
-      return m.transcript_status_needs_attention();
+      return m.transcript_status_needs_attention({}, { locale });
     case "stopped":
-      return m.transcript_status_stopped();
+      return m.transcript_status_stopped({}, { locale });
     case "failed":
-      return m.transcript_status_failed();
+      return m.transcript_status_failed({}, { locale });
     case "completed":
-      return m.transcript_status_completed();
+      return m.transcript_status_completed({}, { locale });
     default:
       return null;
   }
 }
 
 /** One visibility decision for thread routing, empty state and consecutive sender grouping. */
-export function sessionMessageWake(metadata: unknown) {
+export function sessionMessageWake(metadata: unknown, locale: Locale = getLocale()) {
   const synthetic = sessionMessageMetadata(metadata)?.synthetic;
   if (!isRecord(synthetic)) return null;
   const reply = sessionReplyMeta(metadata);
@@ -46,7 +51,7 @@ export function sessionMessageWake(metadata: unknown) {
     return { kind: "subagent" } as const;
   }
   const sessionId = stringField(synthetic, "child_session_id")?.trim();
-  const outcome = childOutcome(kind, reason);
+  const outcome = childOutcome(kind, reason, locale);
   if (!sessionId || !outcome) return null;
   const child: SessionChildWake = {
     sessionId,

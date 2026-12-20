@@ -45,6 +45,8 @@ function RuntimeGroupIdentity({
   headingId: string;
   testId: string;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <ProviderLogo provider={snapshot.runtime} />
@@ -56,7 +58,7 @@ function RuntimeGroupIdentity({
           {isRuntimeUnreadable(snapshot) ? null : <Pill mono>{snapshot.servers.length}</Pill>}
         </span>
         <span className="text-form-hint wrap-anywhere text-subtle" data-testid={`${testId}-phrase`}>
-          {runtimeHeaderPhrase(snapshot)}
+          {runtimeHeaderPhrase(snapshot, locale)}
           {snapshot.config_files.length > 0 ? ` · ${snapshot.config_files.join(", ")}` : ""}
         </span>
       </div>
@@ -73,7 +75,7 @@ function RuntimeGroupUnreadable({ snapshot }: { snapshot: RuntimeMCPSnapshot }) 
       <div className="flex min-w-0 flex-col">
         <span className="text-fg">
           {m.settings_mcp_couldnt_read({}, { locale })}
-          {unreadableFileLabel(snapshot)}
+          {unreadableFileLabel(snapshot, locale)}
         </span>
         <span className="text-form-hint wrap-anywhere text-subtle">
           {snapshot.read_error ? `${snapshot.read_error}. ` : ""}

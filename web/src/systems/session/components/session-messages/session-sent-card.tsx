@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, CornerDownRight, Pause, Scissors } from "@compozy/ui/icons";
@@ -33,33 +34,37 @@ const VERB: Record<SessionSentCallState, SessionPartyVerb> = {
   failed: "Could not send to",
 };
 
-const REPLY_WORD: Record<Exclude<SessionSentReplyState, "none">, string> = {
+const REPLY_WORD = (locale: Locale): Record<Exclude<SessionSentReplyState, "none">, string> => ({
   get waiting() {
-    return m.transcript_messages_waiting_for_reply();
+    return m.transcript_messages_waiting_for_reply({}, { locale });
   },
   get completed() {
-    return m.transcript_messages_replied();
+    return m.transcript_messages_replied({}, { locale });
   },
   get failed() {
-    return m.transcript_messages_failed();
+    return m.transcript_messages_failed({}, { locale });
   },
   get canceled() {
-    return m.transcript_messages_canceled();
+    return m.transcript_messages_canceled({}, { locale });
   },
   get dropped() {
-    return m.transcript_messages_dropped();
+    return m.transcript_messages_dropped({}, { locale });
   },
   get expired() {
-    return m.transcript_messages_no_reply();
+    return m.transcript_messages_no_reply({}, { locale });
   },
   get unknown() {
-    return m.transcript_messages_unknown();
+    return m.transcript_messages_unknown({}, { locale });
   },
-};
+});
 
-function sentReplyDescription(callState: SessionSentCallState, reply: SessionSentReplyState) {
+function sentReplyDescription(
+  callState: SessionSentCallState,
+  reply: SessionSentReplyState,
+  locale: Locale = getLocale()
+) {
   if (callState !== "sent" || reply === "none") return null;
-  return REPLY_WORD[reply].toLowerCase();
+  return REPLY_WORD(locale)[reply].toLowerCase();
 }
 
 const REPLY_TONE: Record<SessionReplyOutcome, StatusDotTone> = {
@@ -109,7 +114,7 @@ function SessionSentReply({
       data-state={reply}
     >
       <StatusDot tone={tone} className={cn(reply === "waiting" && !reduced && "animate-pulse")} />
-      {REPLY_WORD[reply]}
+      {REPLY_WORD(locale)[reply]}
     </span>
   );
 }
@@ -177,9 +182,9 @@ export function SessionSentCard({
   const failed = callState === "failed";
   const verb = VERB[callState];
   const body = failed ? (error ?? text) : text;
-  const replyWord = sentReplyDescription(callState, reply);
+  const replyWord = sentReplyDescription(callState, reply, locale);
   const showHeld = held && !failed;
-  const name = `${sessionPartyPhrase(verb, target)}${showHeld ? m.transcript_messages_held_until_it_resumes_2({}, { locale }) : ""}`;
+  const name = `${sessionPartyPhrase(verb, target, locale)}${showHeld ? m.transcript_messages_held_until_it_resumes_2({}, { locale }) : ""}`;
   return (
     <SessionMessageFrame
       aria-label={replyWord ? `${name}, ${replyWord}` : name}

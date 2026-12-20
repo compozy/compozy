@@ -1,4 +1,4 @@
-import type { Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import type { WorktreeRemovalBatch } from "@/systems/workspace";
@@ -211,13 +211,16 @@ function OsWorkspacesStage({
 }: OsWorkspacesStageProps) {
   const locale = useLocale();
   const { tree, empty, entries, readySelectedWorktreeKey, canCreate, menuModelByKey } =
-    projectWorkspacesStage({
-      workspaces,
-      worktreesByWorkspace,
-      selectedWorktreeId,
-      activeWorkspaceId,
-      onCreateWorktree,
-    });
+    projectWorkspacesStage(
+      {
+        workspaces,
+        worktreesByWorkspace,
+        selectedWorktreeId,
+        activeWorkspaceId,
+        onCreateWorktree,
+      },
+      locale
+    );
 
   const activateEntry = (entry: WorkspacesSwitcherEntry) => {
     if (entry.kind === "add") {
@@ -396,22 +399,25 @@ function OsWorkspacesStage({
 }
 
 /** Derives represented navigation and counts, treating only ready selected worktrees as current. */
-function projectWorkspacesStage({
-  workspaces,
-  worktreesByWorkspace,
-  selectedWorktreeId,
-  activeWorkspaceId,
-  onCreateWorktree,
-}: Pick<
-  OsWorkspacesStageProps,
-  | "workspaces"
-  | "worktreesByWorkspace"
-  | "selectedWorktreeId"
-  | "activeWorkspaceId"
-  | "onCreateWorktree"
->) {
+function projectWorkspacesStage(
+  {
+    workspaces,
+    worktreesByWorkspace,
+    selectedWorktreeId,
+    activeWorkspaceId,
+    onCreateWorktree,
+  }: Pick<
+    OsWorkspacesStageProps,
+    | "workspaces"
+    | "worktreesByWorkspace"
+    | "selectedWorktreeId"
+    | "activeWorkspaceId"
+    | "onCreateWorktree"
+  >,
+  locale: Locale = getLocale()
+) {
   const tree = worktreesByWorkspace
-    ? groupWorkspaceTree(workspaces, worktreesByWorkspace)
+    ? groupWorkspaceTree(workspaces, worktreesByWorkspace, locale)
     : workspaces.map(flatNode);
   const empty = tree.length === 0;
   const entries: WorkspacesSwitcherEntry[] = empty

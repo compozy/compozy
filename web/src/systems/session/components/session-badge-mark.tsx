@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
@@ -56,17 +57,30 @@ interface DescendantOverlay {
 function descendantOverlay(
   ownState: StateGlyphState,
   descendantsRunning: boolean,
-  descendantsEscalation: SessionDescendantsEscalation | null
+  descendantsEscalation: SessionDescendantsEscalation | null,
+  locale: Locale = getLocale()
 ): DescendantOverlay {
   const own = ESCALATION_STATES.has(ownState);
   if (descendantsEscalation === "attention" && ownState !== "attention") {
-    return { glyph: "attention", below: m.transcript_needs_you_below(), descendants: "attention" };
+    return {
+      glyph: "attention",
+      below: m.transcript_needs_you_below({}, { locale }),
+      descendants: "attention",
+    };
   }
   if (descendantsEscalation === "failed" && !own) {
-    return { glyph: "failed", below: m.transcript_failed_below(), descendants: "failed" };
+    return {
+      glyph: "failed",
+      below: m.transcript_failed_below({}, { locale }),
+      descendants: "failed",
+    };
   }
   if (descendantsRunning && ownState !== "running" && !own) {
-    return { glyph: "running", below: m.transcript_working_below(), descendants: "running" };
+    return {
+      glyph: "running",
+      below: m.transcript_working_below({}, { locale }),
+      descendants: "running",
+    };
   }
   return { glyph: ownState, below: "", descendants: undefined };
 }
@@ -86,8 +100,13 @@ export function SessionBadgeMark({
 }: SessionBadgeMarkProps) {
   const locale = useLocale();
 
-  const signal = sessionBadgeSignal(badge, waitingOn);
-  const overlay = descendantOverlay(signal.state, descendantsRunning, descendantsEscalation);
+  const signal = sessionBadgeSignal(badge, waitingOn, locale);
+  const overlay = descendantOverlay(
+    signal.state,
+    descendantsRunning,
+    descendantsEscalation,
+    locale
+  );
   return (
     <span
       role="img"
@@ -120,7 +139,7 @@ export function SessionBadgeGlyph({
 }: SessionBadgeGlyphProps) {
   const locale = useLocale();
 
-  const signal = sessionBadgeSignal(badge, waitingOn);
+  const signal = sessionBadgeSignal(badge, waitingOn, locale);
   return (
     <span
       role="img"

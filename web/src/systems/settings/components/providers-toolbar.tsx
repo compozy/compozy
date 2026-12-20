@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -13,32 +14,32 @@ import {
 
 import type { ProviderStateLabel } from "../lib/provider-state";
 
-const STATUS_LABEL: Record<ProviderStateLabel | "all", string> = {
+const STATUS_LABEL = (locale: Locale): Record<ProviderStateLabel | "all", string> => ({
   get all() {
-    return m.settings_providers_all();
+    return m.settings_providers_all({}, { locale });
   },
   get installed() {
-    return m.settings_providers_ready();
+    return m.settings_providers_ready({}, { locale });
   },
   get unconfigured() {
-    return m.settings_providers_needs_setup();
+    return m.settings_providers_needs_setup({}, { locale });
   },
   get "binary-missing"() {
-    return m.settings_providers_not_installed();
+    return m.settings_providers_not_installed({}, { locale });
   },
   get "needs-sign-in"() {
-    return m.settings_providers_needs_sign_in();
+    return m.settings_providers_needs_sign_in({}, { locale });
   },
   get "auth-unknown"() {
-    return m.settings_providers_sign_in_unverified();
+    return m.settings_providers_sign_in_unverified({}, { locale });
   },
   get "auth-unavailable"() {
-    return m.settings_providers_sign_in_unavailable();
+    return m.settings_providers_sign_in_unavailable({}, { locale });
   },
   get disabled() {
-    return m.settings_providers_disabled();
+    return m.settings_providers_disabled({}, { locale });
   },
-};
+});
 
 export interface ProvidersToolbarProps {
   nameQuery: string;
@@ -78,7 +79,7 @@ export function ProvidersToolbar({
               <span aria-hidden="true" className="text-faint">
                 :
               </span>
-              <span className="font-medium">{STATUS_LABEL[statusValue]}</span>
+              <span className="font-medium">{STATUS_LABEL(locale)[statusValue]}</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               <DropdownMenuRadioGroup
@@ -87,15 +88,17 @@ export function ProvidersToolbar({
                 }
                 value={statusValue}
               >
-                {(Object.keys(STATUS_LABEL) as Array<ProviderStateLabel | "all">).map(value => (
-                  <DropdownMenuRadioItem
-                    data-testid={`settings-providers-status-${value}`}
-                    key={value}
-                    value={value}
-                  >
-                    {STATUS_LABEL[value]}
-                  </DropdownMenuRadioItem>
-                ))}
+                {(Object.keys(STATUS_LABEL(locale)) as Array<ProviderStateLabel | "all">).map(
+                  value => (
+                    <DropdownMenuRadioItem
+                      data-testid={`settings-providers-status-${value}`}
+                      key={value}
+                      value={value}
+                    >
+                      {STATUS_LABEL(locale)[value]}
+                    </DropdownMenuRadioItem>
+                  )
+                )}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>

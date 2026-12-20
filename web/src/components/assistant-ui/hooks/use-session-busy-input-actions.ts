@@ -136,7 +136,7 @@ export function useSessionBusyInputActions({
       await onReplaceQueuedPrompt(prompt, composeQuotedPrompt(text, quote));
       return "replaced";
     } catch (error) {
-      const reason = describeQueuedPromptRefusal(error, "edit");
+      const reason = describeQueuedPromptRefusal(error, "edit", locale);
       const refusal = sessionBusyInputRefusalFromError(error);
       if (refusal?.code === "entry_dispatching") {
         // The strip decides whether this is still the visible editor that started Save.

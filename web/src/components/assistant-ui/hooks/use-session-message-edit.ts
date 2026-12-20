@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
@@ -42,6 +43,8 @@ const editLogic = createStoreLogic({
 
 /** The edit belongs to the composer, which survives removal of the selected transcript row. */
 export function useSessionMessageEdit(composer: SessionComposerState): SessionMessageEdit {
+  const locale = useLocale();
+
   const aui = useAui();
   const runtime = useSessionRuntimeRenderContext();
   const computerId = useCurrentComputerId();
@@ -118,11 +121,11 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
         });
       } catch (error) {
         store.trigger.settled({ accepted: false });
-        toast.error(m.web_chat_couldnt_edit_this_message(), {
+        toast.error(m.web_chat_couldnt_edit_this_message({}, { locale }), {
           description:
             error instanceof Error
               ? error.message
-              : m.web_chat_refresh_the_conversation_and_try_again(),
+              : m.web_chat_refresh_the_conversation_and_try_again({}, { locale }),
         });
         return;
       }
@@ -131,7 +134,7 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
         try {
           await runtime.sendDetachedPrompt(message);
         } catch (error) {
-          toast.error(m.web_chat_couldnt_send_the_edited_message(), {
+          toast.error(m.web_chat_couldnt_send_the_edited_message({}, { locale }), {
             description: error instanceof Error ? error.message : undefined,
           });
           if (!isSendAcknowledgmentLost(error)) return;

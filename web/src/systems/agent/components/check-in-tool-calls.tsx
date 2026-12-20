@@ -25,7 +25,9 @@ import type { AgentInstanceReadStatus, ReadEvidence, UnsatisfiedRead } from "../
 
 /** Durable per-job or per-check read-verification pill (`Verified clean`, `Incomplete read`, `Tool error`, etc.). */
 export function JobReadStatusPill({ status }: { status: string | null | undefined }) {
-  const meta = readStatusMeta(status);
+  const locale = useLocale();
+
+  const meta = readStatusMeta(status, locale);
   if (!meta) return null;
   return (
     <Pill size="xs" tone={meta.tone}>
@@ -63,7 +65,7 @@ export function IncompleteReadAlert({
             {unsatisfied.map(item => (
               <li key={`${item.read_id}:${item.reason}`}>
                 <span className="font-medium text-fg">{item.read_id}</span>
-                <span> — {unsatisfiedReadReasonLabel(item.reason)} </span>
+                <span> — {unsatisfiedReadReasonLabel(item.reason, locale)} </span>
                 <span className="font-mono text-mono-id text-subtle">({item.reason})</span>
               </li>
             ))}
@@ -132,7 +134,7 @@ export function CheckInToolCallRows({ calls }: { calls: readonly CheckInToolCall
       aria-label={m.agent_editors_tool_calls({}, { locale })}
       className="flex flex-col divide-y divide-line-soft"
     >
-      {toolCallRows(calls).map(row => (
+      {toolCallRows(calls, locale).map(row => (
         <li className="flex flex-col gap-1 py-1.5" key={row.key}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
@@ -208,7 +210,9 @@ export function CheckInToolCallsDisclosure({
   className?: string;
   children: ReactNode;
 }) {
-  const line = toolCallLine(summary);
+  const locale = useLocale();
+
+  const line = toolCallLine(summary, locale);
   if (!line) return null;
   const hasErrors = toolCallSummaryHasErrors(summary);
   return (
@@ -326,7 +330,9 @@ export function ReportToolCalls({
   unsatisfiedReads?: readonly UnsatisfiedRead[];
   defaultOpen?: boolean;
 }) {
-  const line = toolCallLine(summary);
+  const locale = useLocale();
+
+  const line = toolCallLine(summary, locale);
   const unsatisfied = unsatisfiedReads ?? [];
   const evidence = readEvidence ?? [];
   const hasIncomplete = readStatus === "incomplete_read" || unsatisfied.length > 0;

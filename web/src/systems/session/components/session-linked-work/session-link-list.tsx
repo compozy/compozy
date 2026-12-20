@@ -88,7 +88,10 @@ export function SessionLinkList(list: SessionLinkListProps) {
   const locale = useLocale();
 
   const { items, query } = list;
-  const groups = groupLinks(items.filter(item => matchesLink(item, query)));
+  const groups = groupLinks(
+    items.filter(item => matchesLink(item, query)),
+    locale
+  );
   const foldDone = items.length >= LIST_FOLD_DONE_MIN && query === "";
   if (groups.length === 0) {
     return (

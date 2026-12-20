@@ -90,7 +90,9 @@ export function OsWorkspaceTile({
   const locale = useLocale();
   const identity = current ? m.shell_current({ name }, { locale }) : name;
   const label =
-    workingSessions > 0 ? `${identity}, ${workspaceWorkingLabel(workingSessions)}` : identity;
+    workingSessions > 0
+      ? `${identity}, ${workspaceWorkingLabel(workingSessions, locale)}`
+      : identity;
   return (
     <button
       type="button"

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -170,12 +171,14 @@ function RewindFileEligibilityNotice({
   recoveringCheckout: boolean;
   onRecoverCheckout?: () => void;
 }) {
+  const locale = useLocale();
+
   if (!preview.fileRestoreEligible) {
     return (
       <div className="flex flex-col gap-3">
         <Alert data-testid="rewind-file-ineligible-alert" role="status" variant="warning">
           <TriangleAlert aria-hidden="true" />
-          <AlertDescription>{ineligibleRewindMessage(preview)}</AlertDescription>
+          <AlertDescription>{ineligibleRewindMessage(preview, locale)}</AlertDescription>
         </Alert>
         {showPreviewRecoveryPanel ? (
           <RewindRecoveryPanel
@@ -222,15 +225,18 @@ export interface RewindReadyBodyProps {
   onSwitchToConversationOnly?: () => void;
 }
 
-function deriveReadyBodyState(props: RewindReadyBodyProps) {
+function deriveReadyBodyState(props: RewindReadyBodyProps, locale: Locale = getLocale()) {
   const { preview, error, submitting, recoveringCheckout } = props;
   return {
     filesEligible: preview.fileRestoreEligible && preview.totalFilesToRestore > 0,
-    turnLabel: preview.discardedTurns === 1 ? m.session_dialogs_turn() : m.session_dialogs_turns(),
+    turnLabel:
+      preview.discardedTurns === 1
+        ? m.session_dialogs_turn({}, { locale })
+        : m.session_dialogs_turns({}, { locale }),
     messageLabel:
       preview.discardedMessages === 1
-        ? m.session_dialogs_message_2()
-        : m.session_dialogs_messages(),
+        ? m.session_dialogs_message_2({}, { locale })
+        : m.session_dialogs_messages({}, { locale }),
     resolvedRecoveryRoot: preview.recoveryCheckoutRoot ?? props.recoveryCheckoutRoot,
     resolvedRecoveryToken: preview.recoveryToken ?? props.recoveryToken,
     controlsDisabled:
@@ -246,7 +252,7 @@ export function RewindReadyBody(props: RewindReadyBodyProps) {
   const locale = useLocale();
 
   const { preview, mode, error, attemptLocked, submitting, recoveringCheckout } = props;
-  const state = deriveReadyBodyState(props);
+  const state = deriveReadyBodyState(props, locale);
 
   return (
     <div className="flex flex-col gap-4">

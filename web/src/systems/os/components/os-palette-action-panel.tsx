@@ -142,7 +142,7 @@ export function PaletteActionPanel({
           <CommandList className="max-h-64 px-1 pt-2 pb-1">
             {visible.length === 0 ? (
               <CommandEmpty data-testid="os-palette-action-empty">
-                {palettePanelEmptyCopy()}
+                {palettePanelEmptyCopy(locale)}
               </CommandEmpty>
             ) : null}
             {sections.map((section, index) => (

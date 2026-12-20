@@ -72,13 +72,15 @@ export function useAccountLifecycleMutations({
       queryClient.setQueryData(accountKeys.status(), updated);
       toast.success(
         updated.marketing_opt_in
-          ? m.account_subscribed_to_product_news_and_offers()
-          : m.account_unsubscribed_from_product_news_and_offers()
+          ? m.account_subscribed_to_product_news_and_offers({}, { locale })
+          : m.account_unsubscribed_from_product_news_and_offers({}, { locale })
       );
     },
     onError: err => {
       toast.error(
-        err instanceof Error ? err.message : m.account_failed_to_update_email_preference_9()
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_update_email_preference_9({}, { locale })
       );
     },
   });
@@ -93,7 +95,9 @@ export function useAccountLifecycleMutations({
     },
     onError: err => {
       setCreateTokenError(
-        err instanceof Error ? err.message : m.account_failed_to_create_account_token_9()
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_create_account_token_9({}, { locale })
       );
     },
   });
@@ -104,10 +108,14 @@ export function useAccountLifecycleMutations({
     onSettled: () => setRevokingTokenId(null),
     onSuccess: (_data, token) => {
       void queryClient.invalidateQueries({ queryKey: accountKeys.tokens() });
-      toast.success(m.account_revoked_account_token_name({ name: token.name }));
+      toast.success(m.account_revoked_account_token_name({ name: token.name }, { locale }));
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : m.account_failed_to_revoke_account_token());
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_revoke_account_token({}, { locale })
+      );
     },
   });
 
@@ -121,7 +129,9 @@ export function useAccountLifecycleMutations({
     },
     onError: err => {
       toast.error(
-        err instanceof Error ? err.message : m.account_failed_to_dismiss_sign_in_notices_9()
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_dismiss_sign_in_notices_9({}, { locale })
       );
     },
   });
@@ -143,14 +153,16 @@ export function useAccountLifecycleMutations({
     },
     onError: err => {
       if (err instanceof AccountApiError && err.code === "confirm_email_mismatch") {
-        setDeleteError(m.account_that_email_doesnt_match_this_account());
+        setDeleteError(m.account_that_email_doesnt_match_this_account({}, { locale }));
         return;
       }
       if (err instanceof AccountApiError && err.code === "account_deleting") {
-        setDeleteError(m.account_your_account_is_being_deleted_try_again_in());
+        setDeleteError(m.account_your_account_is_being_deleted_try_again_in({}, { locale }));
         return;
       }
-      setDeleteError(err instanceof Error ? err.message : m.account_failed_to_delete_account_9());
+      setDeleteError(
+        err instanceof Error ? err.message : m.account_failed_to_delete_account_9({}, { locale })
+      );
     },
   });
 

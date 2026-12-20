@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import type { ProfileMutationScopeParams } from "@/systems/profiles";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -36,11 +37,17 @@ export function buildLoopStreamUrl(
 ): string {
   const trimmedWorkspace = workspaceId.trim();
   if (trimmedWorkspace === "") {
-    throw new LoopsApiError(m.loops_workspace_id_is_required_to_build_stream_url(), 400);
+    throw new LoopsApiError(
+      m.loops_workspace_id_is_required_to_build_stream_url({}, { locale: getLocale() }),
+      400
+    );
   }
   const trimmedRun = runId.trim();
   if (trimmedRun === "") {
-    throw new LoopsApiError(m.loops_loop_run_id_is_required_to_build_stream(), 400);
+    throw new LoopsApiError(
+      m.loops_loop_run_id_is_required_to_build_stream({}, { locale: getLocale() }),
+      400
+    );
   }
   const path = `/api/workspaces/${encodeURIComponent(trimmedWorkspace)}/loop-runs/${encodeURIComponent(
     trimmedRun
@@ -80,24 +87,36 @@ export async function runLoop(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     if (response.status === 422) {
       const validation = inputValidationPayload(error);
       if (validation) throw new LoopInputValidationError(validation);
     }
     if (response.status === 409) {
       throw new LoopsApiError(
-        defaultApiErrorMessage(m.loops_loop_name_is_already_running({ name }), response, error),
+        defaultApiErrorMessage(
+          m.loops_loop_name_is_already_running({ name }, { locale: getLocale() }),
+          response,
+          error
+        ),
         409
       );
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage(m.loops_failed_to_run_loop_name({ name }), response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_run_loop_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.loops_failed_to_run_loop_name({ name }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_run_loop_name({ name }, { locale: getLocale() })
+  );
 }
 
 /**
@@ -136,12 +155,20 @@ export async function listLoopRuns(
 
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_runs(), response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_loop_runs({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_runs());
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_loop_runs({}, { locale: getLocale() })
+  );
 }
 
 export async function getLoopRun(
@@ -160,14 +187,25 @@ export async function getLoopRun(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new LoopsApiError(m.loops_loop_run_not_found_runid({ runId }), 404);
+      throw new LoopsApiError(
+        m.loops_loop_run_not_found_runid({ runId }, { locale: getLocale() }),
+        404
+      );
     throw new LoopsApiError(
-      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_run_runid({ runId }), response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_loop_run_runid({ runId }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_run_runid({ runId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_loop_run_runid({ runId }, { locale: getLocale() })
+  );
 }
 
 function loopRunControlError(
@@ -177,12 +215,15 @@ function loopRunControlError(
   error: unknown
 ): LoopsApiError {
   if (response.status === 404)
-    return new LoopsApiError(m.loops_loop_run_not_found_runid({ runId }), 404);
+    return new LoopsApiError(
+      m.loops_loop_run_not_found_runid({ runId }, { locale: getLocale() }),
+      404
+    );
   if (response.status === 409 || response.status === 422) {
     const { code, details } = reasonEnvelope(error);
     return new LoopLifecycleConflictError(
       defaultApiErrorMessage(
-        m.loops_cannot_action_loop_run_runid({ action, runId }),
+        m.loops_cannot_action_loop_run_runid({ action, runId }, { locale: getLocale() }),
         response,
         error
       ),
@@ -193,7 +234,7 @@ function loopRunControlError(
   }
   return new LoopsApiError(
     defaultApiErrorMessage(
-      m.loops_failed_to_action_loop_run_runid({ action, runId }),
+      m.loops_failed_to_action_loop_run_runid({ action, runId }, { locale: getLocale() }),
       response,
       error
     ),
@@ -216,9 +257,13 @@ export async function pauseLoopRun(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw loopRunControlError(m.loops_pause_3(), runId, response, error);
+    throw loopRunControlError(m.loops_pause_3({}, { locale: getLocale() }), runId, response, error);
   }
-  return requireResponseData(data, response, m.loops_failed_to_pause_loop_run_runid({ runId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_pause_loop_run_runid({ runId }, { locale: getLocale() })
+  );
 }
 
 export async function resumeLoopRun(
@@ -236,9 +281,18 @@ export async function resumeLoopRun(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw loopRunControlError(m.loops_resume_2(), runId, response, error);
+    throw loopRunControlError(
+      m.loops_resume_2({}, { locale: getLocale() }),
+      runId,
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.loops_failed_to_resume_loop_run_runid({ runId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_resume_loop_run_runid({ runId }, { locale: getLocale() })
+  );
 }
 
 export async function cancelLoopRun(
@@ -256,9 +310,18 @@ export async function cancelLoopRun(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw loopRunControlError(m.loops_cancel_3(), runId, response, error);
+    throw loopRunControlError(
+      m.loops_cancel_3({}, { locale: getLocale() }),
+      runId,
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.loops_failed_to_cancel_loop_run_runid({ runId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_cancel_loop_run_runid({ runId }, { locale: getLocale() })
+  );
 }
 
 export async function approveLoopRun(
@@ -279,11 +342,14 @@ export async function approveLoopRun(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new LoopsApiError(m.loops_loop_run_not_found_runid({ runId }), 404);
+      throw new LoopsApiError(
+        m.loops_loop_run_not_found_runid({ runId }, { locale: getLocale() }),
+        404
+      );
     if (response.status === 409 || response.status === 422) {
       throw new LoopsApiError(
         defaultApiErrorMessage(
-          m.loops_cannot_record_gate_decision_for_run_runid({ runId }),
+          m.loops_cannot_record_gate_decision_for_run_runid({ runId }, { locale: getLocale() }),
           response,
           error
         ),
@@ -291,10 +357,18 @@ export async function approveLoopRun(
       );
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage(m.loops_failed_to_approve_loop_run_runid({ runId }), response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_approve_loop_run_runid({ runId }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.loops_failed_to_approve_loop_run_runid({ runId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_approve_loop_run_runid({ runId }, { locale: getLocale() })
+  );
 }

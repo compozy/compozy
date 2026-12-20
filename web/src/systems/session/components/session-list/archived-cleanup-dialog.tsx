@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
@@ -85,8 +84,8 @@ function DeletingProgress({ done, total }: { done: number; total: number }) {
         {() =>
           m.session_sidebar_position_of_total(
             {
-              position: done.toLocaleString(getLocale()),
-              total: total.toLocaleString(getLocale()),
+              position: done.toLocaleString(locale),
+              total: total.toLocaleString(locale),
             },
             { locale }
           )
@@ -192,7 +191,7 @@ function CleanupForm({
           />
         ) : null}
         <FieldDescription>
-          {rangeKeeps(options)}{" "}
+          {rangeKeeps(options, locale)}{" "}
           {m.session_sidebar_child_sessions_and_subagents_follow_their_main_session({}, { locale })}
         </FieldDescription>
       </Field>
@@ -258,7 +257,7 @@ function CleanupForm({
               )}
               {total === 0
                 ? m.session_sidebar_delete({}, { locale })
-                : cleanupActionLabel({ total })}
+                : cleanupActionLabel({ total }, locale)}
             </Button>
           </>
         )}
@@ -329,7 +328,7 @@ function PartialOutcome({
       }
       description={m.session_sidebar_deleted_progress_threads(
         {
-          deleted: phase.deleted.toLocaleString(getLocale()),
+          deleted: phase.deleted.toLocaleString(locale),
           total: plural(
             phase.total,
             m.session_sidebar_session({}, { locale }),
@@ -339,7 +338,7 @@ function PartialOutcome({
             failed === 1
               ? m.session_sidebar_this_thread_stays({}, { locale })
               : m.session_sidebar_these_value_threads_stay(
-                  { value: failed.toLocaleString(getLocale()) },
+                  { value: failed.toLocaleString(locale) },
                   { locale }
                 ),
         },

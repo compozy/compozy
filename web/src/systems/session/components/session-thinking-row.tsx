@@ -168,7 +168,7 @@ function WorkingStatusLine({
           <span className="inline-flex min-w-0 max-w-full items-center">
             <SessionStatusSeparator />
             <span data-testid="session-working-agents" className="shrink-0 whitespace-nowrap">
-              {agentCountLabel(status.agentCount)}
+              {agentCountLabel(status.agentCount, locale)}
             </span>
           </span>
         ) : null}
@@ -306,14 +306,17 @@ export function SessionThinkingRow({
   const locale = useLocale();
 
   const now = useSecondClock(false);
-  const status = deriveWorkingStatus({
-    session,
-    running,
-    thinking,
-    lastTurn,
-    nowMs: now,
-    subagents,
-  });
+  const status = deriveWorkingStatus(
+    {
+      session,
+      running,
+      thinking,
+      lastTurn,
+      nowMs: now,
+      subagents,
+    },
+    locale
+  );
   if (stopping) {
     return (
       <div role="status" data-testid="session-stopping-row" className={ROW_CLASS}>

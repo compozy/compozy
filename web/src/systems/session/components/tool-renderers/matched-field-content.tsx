@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { Eyebrow } from "@compozy/ui";
 
@@ -5,17 +7,17 @@ import { matchedToolFieldText, type SessionToolBodyField } from "../../lib/tool-
 import type { UIMessage } from "../../types";
 import { DetailPayload } from "./detail-payload";
 
-const FIELD_LABELS: Record<SessionToolBodyField, string> = {
+const FIELD_LABELS = (locale: Locale): Record<SessionToolBodyField, string> => ({
   get error() {
-    return m.transcript_cards_error();
+    return m.transcript_cards_error({}, { locale });
   },
   get input() {
-    return m.transcript_cards_input();
+    return m.transcript_cards_input({}, { locale });
   },
   get output() {
-    return m.transcript_cards_output();
+    return m.transcript_cards_output({}, { locale });
   },
-};
+});
 
 /**
  * The field a find jump matched (S8), shown in full beside the tool's own
@@ -30,6 +32,8 @@ export function MatchedToolFieldContent({
   message: UIMessage;
   field: SessionToolBodyField;
 }) {
+  const locale = useLocale();
+
   const text = matchedToolFieldText(message, field);
   if (text === null) return null;
   return (
@@ -38,7 +42,7 @@ export function MatchedToolFieldContent({
       data-field={field}
       data-testid="tool-matched-field"
     >
-      <Eyebrow className="text-subtle">{FIELD_LABELS[field]}</Eyebrow>
+      <Eyebrow className="text-subtle">{FIELD_LABELS(locale)[field]}</Eyebrow>
       <DetailPayload
         className={field === "error" ? "text-destructive" : "text-subtle"}
         defaultExpanded

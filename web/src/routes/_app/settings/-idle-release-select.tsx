@@ -10,41 +10,43 @@ function parseDurationSeconds(raw: string): number {
   return (parsePositiveDurationMilliseconds(raw.trim()) ?? 0) / 1000;
 }
 
-const IDLE_RELEASE_PRESETS: ReadonlyArray<{ seconds: number; label: string }> = [
+const IDLE_RELEASE_PRESETS = (
+  locale: Locale
+): ReadonlyArray<{ seconds: number; label: string }> => [
   {
     seconds: 0,
     get label() {
-      return m.web_routes_never();
+      return m.web_routes_never({}, { locale });
     },
   },
   {
     seconds: 15 * 60,
     get label() {
-      return m.web_routes_15_minutes();
+      return m.web_routes_15_minutes({}, { locale });
     },
   },
   {
     seconds: 30 * 60,
     get label() {
-      return m.web_routes_30_minutes();
+      return m.web_routes_30_minutes({}, { locale });
     },
   },
   {
     seconds: 60 * 60,
     get label() {
-      return m.web_routes_1_hour();
+      return m.web_routes_1_hour({}, { locale });
     },
   },
   {
     seconds: 4 * 60 * 60,
     get label() {
-      return m.web_routes_4_hours();
+      return m.web_routes_4_hours({}, { locale });
     },
   },
   {
     seconds: 24 * 60 * 60,
     get label() {
-      return m.web_routes_1_day();
+      return m.web_routes_1_day({}, { locale });
     },
   },
 ];
@@ -84,7 +86,7 @@ export function IdleReleaseSelect({
   const locale = useLocale();
 
   const seconds = parseDurationSeconds(value);
-  const preset = IDLE_RELEASE_PRESETS.find(option => option.seconds === seconds);
+  const preset = IDLE_RELEASE_PRESETS(locale).find(option => option.seconds === seconds);
   return (
     <NativeSelect
       {...association}
@@ -98,7 +100,7 @@ export function IdleReleaseSelect({
       size="sm"
       value={preset ? String(preset.seconds) : CUSTOM_DURATION}
     >
-      {IDLE_RELEASE_PRESETS.map(option => (
+      {IDLE_RELEASE_PRESETS(locale).map(option => (
         <NativeSelectOption key={option.seconds} value={String(option.seconds)}>
           {option.label}
         </NativeSelectOption>

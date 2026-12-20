@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
 
@@ -27,20 +29,20 @@ type ForkRefusal =
   | { kind: "fence_conflict" }
   | { kind: "message"; text: string };
 
-function refusalText(refusal: ForkRefusal | null): string | null {
+function refusalText(refusal: ForkRefusal | null, locale: Locale = getLocale()): string | null {
   if (refusal?.kind === "fence_conflict")
-    return m.session_actions_transcript_changed_reopen_to_fork_from_the_current();
+    return m.session_actions_transcript_changed_reopen_to_fork_from_the_current({}, { locale });
   if (refusal?.kind === "message") return refusal.text;
   return null;
 }
 
 /** `null` when the operator left: nothing is drawn. */
-function forkRefusal(error: Error): ForkRefusal | null {
+function forkRefusal(error: Error, locale: Locale = getLocale()): ForkRefusal | null {
   if (error instanceof SessionApiError) {
     if (error.code === "session_turn_in_progress") return { kind: "turn_unsettled" };
     if (error.code === "session_fence_conflict") return { kind: "fence_conflict" };
   }
-  const text = sessionDeriveFailureText(error);
+  const text = sessionDeriveFailureText(error, locale);
   return text === null ? null : { kind: "message", text };
 }
 
@@ -71,6 +73,8 @@ export function useSessionForkDialog({
   onClose,
   placement: handlers,
 }: UseSessionForkDialogInput) {
+  const locale = useLocale();
+
   const [refusal, setRefusal] = useState<ForkRefusal | null>(null);
   const idempotencyKey = useSessionDeriveIdempotencyKey();
   const messageId = point?.messageId.trim() ?? "";
@@ -124,7 +128,10 @@ export function useSessionForkDialog({
           if (result.derived.child_deleted || !result.session) {
             setRefusal({
               kind: "message",
-              text: m.session_actions_the_session_this_request_already_created_was_deleted(),
+              text: m.session_actions_the_session_this_request_already_created_was_deleted(
+                {},
+                { locale }
+              ),
             });
             return;
           }
@@ -133,7 +140,7 @@ export function useSessionForkDialog({
         },
         onError: error => {
           committedChild.noteFailure(error);
-          setRefusal(forkRefusal(error));
+          setRefusal(forkRefusal(error, locale));
         },
       }
     );
@@ -151,8 +158,10 @@ export function useSessionForkDialog({
     previewView: preview.view,
     retryPreview: preview.retry,
     nativeClone,
-    previewRefusal: cutUnsettled ? m.session_actions_that_turn_hasnt_settled_yet() : null,
-    submitError: refusalText(refusal),
+    previewRefusal: cutUnsettled
+      ? m.session_actions_that_turn_hasnt_settled_yet({}, { locale })
+      : null,
+    submitError: refusalText(refusal, locale),
     fenceConflict,
     isSubmitting,
     canSubmit,

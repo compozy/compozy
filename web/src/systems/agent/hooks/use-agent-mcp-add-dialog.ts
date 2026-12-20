@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -51,15 +52,18 @@ export function useAgentMCPAddDialog({
   // Taken names are what Save would keep: saved servers plus the picks still checked. A staged
   // name the person unchecked is free again.
   const used = new Set([...saved, ...pickedAdditions().map(server => server.name)]);
-  const rows = agentMCPPickerRows({
-    entries: servers.data?.mcp_servers ?? [],
-    agent,
-    additions,
-    overrides,
-  });
+  const rows = agentMCPPickerRows(
+    {
+      entries: servers.data?.mcp_servers ?? [],
+      agent,
+      additions,
+      overrides,
+    },
+    locale
+  );
   const visibleRows = filterAgentMCPPickerRows(rows, query);
   const checkedCount = rows.filter(row => row.checked).length;
-  const validation = validateDraft(draft);
+  const validation = validateDraft(draft, locale);
   const nameConflict = used.has(draft.name.trim());
   const errors = nameConflict
     ? { ...validation.errors, name: m.agent_this_agent_already_has_this_server({}, { locale }) }
@@ -74,7 +78,9 @@ export function useAgentMCPAddDialog({
       ? m.agent_header_names_must_be_unique({}, { locale })
       : null;
   const headerErrors = headers.map(header =>
-    draft.transport === "http" ? validateHeaderCredential(header, draft.oauth.enabled) : null
+    draft.transport === "http"
+      ? validateHeaderCredential(header, draft.oauth.enabled, locale)
+      : null
   );
   const validHeaders =
     draft.transport !== "http" ||
@@ -118,17 +124,22 @@ export function useAgentMCPAddDialog({
 }
 
 /** Mirrors the daemon header policy before a connection becomes a pending addition. */
-function validateHeaderCredential(header: { key: string; value: string }, oauthEnabled: boolean) {
+function validateHeaderCredential(
+  header: { key: string; value: string },
+  oauthEnabled: boolean,
+  locale: Locale = getLocale()
+) {
   const name = header.key.trim();
   if (name && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name))
-    return m.agent_use_a_valid_http_header_name();
+    return m.agent_use_a_valid_http_header_name({}, { locale });
   const normalized = name.toLowerCase();
   if (normalized === "content-type" || normalized.startsWith("mcp-"))
-    return m.agent_this_header_is_managed_by_the_mcp_connection();
+    return m.agent_this_header_is_managed_by_the_mcp_connection({}, { locale });
   if (["cookie", "proxy-authorization", "set-cookie"].includes(normalized))
-    return m.agent_use_authorization_for_header_credentials();
+    return m.agent_use_authorization_for_header_credentials({}, { locale });
   if (normalized === "authorization" && oauthEnabled)
-    return m.agent_authorization_is_managed_by_oauth();
-  if (/[\r\n]/.test(header.value)) return m.agent_remove_line_breaks_from_the_header_value();
+    return m.agent_authorization_is_managed_by_oauth({}, { locale });
+  if (/[\r\n]/.test(header.value))
+    return m.agent_remove_line_breaks_from_the_header_value({}, { locale });
   return null;
 }

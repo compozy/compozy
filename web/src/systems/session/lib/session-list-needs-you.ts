@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { SessionListFilters, SessionPayload } from "../types";
 import type { SessionListSort } from "./session-list-preferences";
 import { buildSessionListThreads } from "./session-list-threads";
@@ -59,10 +60,11 @@ export function resolveEffectiveTopTab(
 /** Tabular count shown in the `Needs you` tab; omitted while searching. */
 export function sessionListNeedsYouCount(
   read: { sessions: readonly SessionPayload[]; more: boolean },
-  filtering: boolean
+  filtering: boolean,
+  locale: Locale = getLocale()
 ): number | string | null {
   if (filtering) return null;
-  const loaded = buildSessionListThreads(read.sessions, "").length;
+  const loaded = buildSessionListThreads(read.sessions, "", undefined, locale).length;
   return read.more ? `${Math.max(SESSION_LIST_NEEDS_YOU_LIMIT, loaded)}+` : loaded;
 }
 

@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { LockKeyhole } from "@compozy/ui/icons";
@@ -36,29 +37,30 @@ export interface OsShortcutsDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const SURFACE_LOCAL_ROWS = [
-  {
-    id: "permission.decide",
-    get label() {
-      return m.shell_approve_deny_permission();
+const SURFACE_LOCAL_ROWS = (locale: Locale) =>
+  [
+    {
+      id: "permission.decide",
+      get label() {
+        return m.shell_approve_deny_permission({}, { locale });
+      },
+      keys: ["1", "4"],
     },
-    keys: ["1", "4"],
-  },
-  {
-    id: "composer.steer",
-    get label() {
-      return m.shell_steer_the_agent();
+    {
+      id: "composer.steer",
+      get label() {
+        return m.shell_steer_the_agent({}, { locale });
+      },
+      keys: ["meta+Enter"],
     },
-    keys: ["meta+Enter"],
-  },
-  {
-    id: "composer.focus",
-    get label() {
-      return m.shell_focus_composer();
+    {
+      id: "composer.focus",
+      get label() {
+        return m.shell_focus_composer({}, { locale });
+      },
+      keys: ["/"],
     },
-    keys: ["/"],
-  },
-] as const;
+  ] as const;
 
 /** Live daemon keymap plus the current surface's fixed, read-only controls. */
 export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps) {
@@ -71,7 +73,8 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
   const rows = deriveShortcutCheatsheet(
     windowManagerConfig?.effectiveShortcuts ?? {},
     overrides,
-    registryShortcutActions(registry)
+    registryShortcutActions(registry),
+    locale
   );
   const primaryModifier = primaryShortcutModifier(
     typeof navigator === "undefined" ? "" : navigator.platform
@@ -79,7 +82,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
   // Grouped by contributing source, then by area. The source band is drawn only
   // when something beyond core contributes, so a core-only install keeps the
   // plain area grid instead of gaining a header that names nothing.
-  const sourceGroups = groupShortcutRowsBySource(rows);
+  const sourceGroups = groupShortcutRowsBySource(rows, locale);
   const showSourceBands = sourceGroups.length > 1;
 
   const openShortcutSettings = () => {
@@ -166,7 +169,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
                 {m.shell_in_this_surface_session_window({}, { locale })}
               </Eyebrow>
               <dl className="grid overflow-hidden rounded-lg bg-sunken @2xl/shortcuts:grid-cols-3">
-                {SURFACE_LOCAL_ROWS.map(row => (
+                {SURFACE_LOCAL_ROWS(locale).map(row => (
                   <div
                     className="flex min-h-9 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line-soft px-3 py-1.5 first:border-t-0 @2xl/shortcuts:border-t-0 @2xl/shortcuts:border-s @2xl/shortcuts:first:border-s-0"
                     data-testid={`os-shortcut-local-${row.id}`}

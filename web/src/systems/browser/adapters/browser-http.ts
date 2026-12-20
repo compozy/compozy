@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { computerApiBaseUrl, computerApiPath, daemonFetch } from "@/lib/api-client";
 import { isAutoComputerId } from "@/lib/computer-scope";
@@ -17,7 +18,11 @@ export class BrowserApiError extends Error {
 
 export function segment(id: string) {
   if (!id?.trim() || id === "." || id === "..")
-    throw new BrowserApiError(m.browser_select_a_browser_resource(), 400, "invalid_request");
+    throw new BrowserApiError(
+      m.browser_select_a_browser_resource({}, { locale: getLocale() }),
+      400,
+      "invalid_request"
+    );
   return encodeURIComponent(id);
 }
 
@@ -30,7 +35,11 @@ type Options = {
 };
 export function browserPath(scope: BrowserScope, path: string, params?: Params) {
   if (isAutoComputerId(scope.computerId))
-    throw new BrowserApiError(m.browser_select_a_computer(), 400, "invalid_request");
+    throw new BrowserApiError(
+      m.browser_select_a_computer({}, { locale: getLocale() }),
+      400,
+      "invalid_request"
+    );
   const root = path.startsWith("/api/") ? "" : "/api/workspaces/" + segment(scope.workspaceId);
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries({ ...params, profile: scope.profile })) {
@@ -54,7 +63,9 @@ async function failure(response: Response) {
   const error = data?.error ?? data;
   const message = typeof error === "string" ? error : error?.message;
   return new BrowserApiError(
-    typeof message === "string" ? message : m.browser_the_browser_request_failed(),
+    typeof message === "string"
+      ? message
+      : m.browser_the_browser_request_failed({}, { locale: getLocale() }),
     response.status,
     String(error?.code ?? data?.code ?? "browser_failed"),
     error?.remediation_command
@@ -84,7 +95,7 @@ export async function json<T>(scope: BrowserScope, path: string, options: Option
   const value: unknown = await response.json().catch(() => null);
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new BrowserApiError(
-      m.browser_the_daemon_returned_an_invalid_browser_response(),
+      m.browser_the_daemon_returned_an_invalid_browser_response({}, { locale: getLocale() }),
       response.status,
       "invalid_response"
     );

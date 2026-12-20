@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { checkInDurationLabel } from "../../lib/agent-check-in-tool-calls";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
@@ -39,18 +40,21 @@ import { EditorCard } from "./rich-controls";
 
 type OccurrenceToolCall = AgentInstanceOccurrence["tool_calls"][number];
 
-function previewStatusPill(occurrence: AgentInstanceOccurrence): { label: string; tone: PillTone } {
+function previewStatusPill(
+  occurrence: AgentInstanceOccurrence,
+  locale: Locale = getLocale()
+): { label: string; tone: PillTone } {
   const unsatisfied = occurrence.unsatisfied_reads ?? [];
   if (occurrence.read_status === "incomplete_read" || unsatisfied.length > 0) {
-    return { label: m.agent_editors_incomplete_read(), tone: "warning" };
+    return { label: m.agent_editors_incomplete_read({}, { locale }), tone: "warning" };
   }
   if (occurrence.read_status === "failed" || occurrence.result === "failed") {
-    return { label: m.agent_editors_failed(), tone: "destructive" };
+    return { label: m.agent_editors_failed({}, { locale }), tone: "destructive" };
   }
   if (occurrence.read_status === "skipped" || occurrence.result === "skipped") {
-    return { label: m.agent_editors_skipped(), tone: "neutral" };
+    return { label: m.agent_editors_skipped({}, { locale }), tone: "neutral" };
   }
-  return { label: m.agent_editors_verified_clean(), tone: "success" };
+  return { label: m.agent_editors_verified_clean({}, { locale }), tone: "success" };
 }
 
 function toolLabel(toolId: string): string {
@@ -222,7 +226,7 @@ function PreviewReadFinishedResult({
 }) {
   const locale = useLocale();
 
-  const status = previewStatusPill(occurrence);
+  const status = previewStatusPill(occurrence, locale);
   const proposals = occurrence.preview_proposals ?? [];
   return (
     <div

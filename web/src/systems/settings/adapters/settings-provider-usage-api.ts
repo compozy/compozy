@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import {
   apiClient,
@@ -26,7 +27,7 @@ export async function getSettingsProviderUsage(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_providers_failed_to_load_provider_usage_settings(),
+        m.settings_providers_failed_to_load_provider_usage_settings({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -36,7 +37,7 @@ export async function getSettingsProviderUsage(
   return requireResponseData(
     data,
     response,
-    m.settings_providers_failed_to_load_provider_usage_settings()
+    m.settings_providers_failed_to_load_provider_usage_settings({}, { locale: getLocale() })
   );
 }
 
@@ -58,7 +59,7 @@ export async function updateSettingsProviderUsage(
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_providers_failed_to_update_provider_usage_settings(),
+      m.settings_providers_failed_to_update_provider_usage_settings({}, { locale: getLocale() }),
       response,
       error
     );
@@ -66,6 +67,6 @@ export async function updateSettingsProviderUsage(
   return requireResponseData(
     data,
     response,
-    m.settings_providers_failed_to_update_provider_usage_settings()
+    m.settings_providers_failed_to_update_provider_usage_settings({}, { locale: getLocale() })
   );
 }

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -174,17 +175,31 @@ interface MemberCellControls {
 }
 
 /** The grid label, tooltip and controls share the same disclosure rules. */
-function memberCellDisplay(cell: PanelMemberCell, bound: PanelBoundSession) {
+function memberCellDisplay(
+  cell: PanelMemberCell,
+  bound: PanelBoundSession,
+  locale: Locale = getLocale()
+) {
   if (cell.row.session_id && bound.kind === "unavailable") {
-    return { name: m.panels_session_unavailable(), mark: "lock", facts: null, disabled: true };
+    return {
+      name: m.panels_session_unavailable({}, { locale }),
+      mark: "lock",
+      facts: null,
+      disabled: true,
+    };
   }
   if (cell.row.session_id && bound.kind === "loading") {
-    return { name: m.panels_loading_member(), mark: "loading", facts: null, disabled: true };
+    return {
+      name: m.panels_loading_member({}, { locale }),
+      mark: "loading",
+      facts: null,
+      disabled: true,
+    };
   }
   return {
     name: cell.row.title,
     mark: "avatar",
-    facts: bound.kind === "live" ? panelSessionFacts(bound.session) : null,
+    facts: bound.kind === "live" ? panelSessionFacts(bound.session, locale) : null,
     disabled: false,
   };
 }
@@ -196,9 +211,11 @@ function LiveMemberCell({
   cell: PanelMemberCell;
   controls: MemberCellControls;
 }) {
+  const locale = useLocale();
+
   const { workspaceId } = usePanelBlockHost();
   const bound = usePanelBoundSession(cell.row.session_id ?? "", workspaceId);
-  const { name, mark, facts, disabled } = memberCellDisplay(cell, bound);
+  const { name, mark, facts, disabled } = memberCellDisplay(cell, bound, locale);
   return (
     <Tooltip>
       <TooltipTrigger

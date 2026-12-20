@@ -171,7 +171,9 @@ export function WorkspaceMenu({
   const locale = useLocale();
   const focusedProjectId =
     breadthMode === "focused" && focus.kind === "project" ? focus.workspaceId : undefined;
-  const tree = worktreesByWorkspace ? groupWorkspaceTree(workspaces, worktreesByWorkspace) : null;
+  const tree = worktreesByWorkspace
+    ? groupWorkspaceTree(workspaces, worktreesByWorkspace, locale)
+    : null;
   const nodeByWorkspaceId = new Map(tree?.map(node => [node.workspace.id, node]) ?? []);
   const orderedWorkspaces = tree?.map(node => node.workspace) ?? workspaces;
 

@@ -71,7 +71,10 @@ export function useExtensionInstallDialog(
         : m.marketplace_ref_installed({ ref: request.ref }, { locale });
     toast.success(message, {
       action: options.onInstalled
-        ? { label: m.marketplace_view_installed(), onClick: () => options.onInstalled?.() }
+        ? {
+            label: m.marketplace_view_installed({}, { locale }),
+            onClick: () => options.onInstalled?.(),
+          }
         : undefined,
     });
   };
@@ -135,7 +138,7 @@ export function useExtensionInstallDialog(
               setPreviewError(
                 error instanceof Error
                   ? error.message
-                  : m.marketplace_the_extension_could_not_be_previewed()
+                  : m.marketplace_the_extension_could_not_be_previewed({}, { locale })
               );
             })
             .finally(() => setPreviewPending(false));

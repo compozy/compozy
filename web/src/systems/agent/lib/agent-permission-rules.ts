@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import type { AgentPayload } from "../types";
 
@@ -146,7 +147,8 @@ function globWellFormed(path: string): boolean {
 /** A daemon refusal of `permission_rules[i]`, placed on the row it names. */
 export function permissionRuleErrorFromDaemon(
   message: string | null | undefined,
-  rules: readonly PermissionRuleDraft[]
+  rules: readonly PermissionRuleDraft[],
+  locale: Locale = getLocale()
 ): { id: string; message: string } | null {
   const match = message?.match(/permission_rules\[(\d+)\](?:\.(\w+))?/u);
   const rule = match ? rules[Number(match[1])] : undefined;
@@ -155,33 +157,46 @@ export function permissionRuleErrorFromDaemon(
     id: rule.id,
     message:
       match[2] !== "path"
-        ? m.agent_editors_compozyos_cant_save_this_exception_check_its_action()
+        ? m.agent_editors_compozyos_cant_save_this_exception_check_its_action({}, { locale })
         : /relative/u.test(message ?? "")
-          ? m.agent_editors_use_a_path_inside_the_project_such_as()
-          : m.agent_editors_close_every_and_in_this_pattern_such_as({
-              brace: "{",
-              example: "src/{app,lib}",
-            }),
+          ? m.agent_editors_use_a_path_inside_the_project_such_as({}, { locale })
+          : m.agent_editors_close_every_and_in_this_pattern_such_as(
+              {
+                brace: "{",
+                example: "src/{app,lib}",
+              },
+              { locale }
+            ),
   };
 }
 
 /** The first rule that can't be saved, with the reason to show beside it. */
 export function invalidPermissionRule(
-  rules: readonly PermissionRuleDraft[]
+  rules: readonly PermissionRuleDraft[],
+  locale: Locale = getLocale()
 ): { id: string; message: string } | null {
   for (const rule of rules) {
     if (!pathInsideProject(rule.path))
-      return { id: rule.id, message: m.agent_editors_use_a_path_inside_the_project_such_as() };
+      return {
+        id: rule.id,
+        message: m.agent_editors_use_a_path_inside_the_project_such_as({}, { locale }),
+      };
     if (!globWellFormed(rule.path))
       return {
         id: rule.id,
-        message: m.agent_editors_close_every_and_in_this_pattern_such_as({
-          brace: "{",
-          example: "src/{app,lib}",
-        }),
+        message: m.agent_editors_close_every_and_in_this_pattern_such_as(
+          {
+            brace: "{",
+            example: "src/{app,lib}",
+          },
+          { locale }
+        ),
       };
     if (rule.kind === "any" && !rule.path.trim()) {
-      return { id: rule.id, message: m.agent_editors_pick_an_action_or_a_folder_for_this() };
+      return {
+        id: rule.id,
+        message: m.agent_editors_pick_an_action_or_a_folder_for_this({}, { locale }),
+      };
     }
   }
   return null;

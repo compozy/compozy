@@ -168,12 +168,12 @@ function feedbackView(feedback: ComposerFeedback, locale: Locale): FeedbackNoteV
     // only says so — never "Not sent".
     return {
       Glyph: TriangleAlert,
-      ...splitSentence(describeSessionBusyInputUnconfirmed(feedback.message)),
+      ...splitSentence(describeSessionBusyInputUnconfirmed(feedback.message, locale)),
       suffix: null,
       tone: "warning",
     };
   }
-  const sentence = describeSessionBusyInputRefusal(feedback.refusal);
+  const sentence = describeSessionBusyInputRefusal(feedback.refusal, locale);
   const separator = sentence.indexOf(" — ");
   // A disconnect is the client refusing before any request left: info, no code suffix.
   const disconnected = feedback.refusal.code === "disconnected";

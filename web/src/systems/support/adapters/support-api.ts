@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import {
   apiBaseUrl,
@@ -30,12 +31,19 @@ export async function createSupportBundle(
   });
   if (apiRequestFailed(response, error)) {
     throw new SupportApiError(
-      defaultApiErrorMessage(m.web_core_failed_to_create_support_bundle(), response, error),
+      defaultApiErrorMessage(
+        m.web_core_failed_to_create_support_bundle({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.web_core_failed_to_create_support_bundle())
-    .operation;
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_create_support_bundle({}, { locale: getLocale() })
+  ).operation;
 }
 
 export async function getSupportBundle(
@@ -48,12 +56,19 @@ export async function getSupportBundle(
   });
   if (apiRequestFailed(response, error)) {
     throw new SupportApiError(
-      defaultApiErrorMessage(m.web_core_failed_to_load_support_bundle_status(), response, error),
+      defaultApiErrorMessage(
+        m.web_core_failed_to_load_support_bundle_status({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.web_core_failed_to_load_support_bundle_status())
-    .operation;
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_load_support_bundle_status({}, { locale: getLocale() })
+  ).operation;
 }
 
 export async function downloadSupportBundle(
@@ -65,7 +80,10 @@ export async function downloadSupportBundle(
     { signal }
   );
   if (!response.ok) {
-    let message = m.web_core_failed_to_download_support_bundle_status({ status: response.status });
+    let message = m.web_core_failed_to_download_support_bundle_status(
+      { status: response.status },
+      { locale: getLocale() }
+    );
     try {
       const payload = (await response.json()) as unknown;
       if (payload && typeof payload === "object") {

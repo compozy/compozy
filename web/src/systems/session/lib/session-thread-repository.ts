@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   ExportedMessageRepository,
   type ThreadMessage,
@@ -118,7 +119,8 @@ function threadPartMetadata(
 function toToolPart(
   record: Record<string, unknown>,
   type: string,
-  partIndex?: number
+  partIndex?: number,
+  locale: Locale = getLocale()
 ): ThreadContentPart {
   const toolName = type.slice("tool-".length).trim() || stringField(record, "toolName") || "tool";
   const toolCallId =
@@ -134,7 +136,7 @@ function toToolPart(
     toolTitle: stringField(record, "title"),
     args: toJSONObject(input),
     argsText: jsonText(input),
-    result: toolPartResult(record, isError),
+    result: toolPartResult(record, isError, locale),
     isError,
     ...threadPartMetadata(record, partIndex),
   } as ThreadContentPart;
@@ -220,7 +222,8 @@ const NO_BOUNDARY_FACTS: MessageBoundaryFacts = { toolCallTimes: new Map() };
 function toThreadPart(
   sourcePart: SessionMessagePart,
   partIndex?: number,
-  facts: MessageBoundaryFacts = NO_BOUNDARY_FACTS
+  facts: MessageBoundaryFacts = NO_BOUNDARY_FACTS,
+  locale: Locale = getLocale()
 ): ThreadContentPart | null {
   if (!isRecord(sourcePart)) {
     return null;
@@ -268,7 +271,7 @@ function toThreadPart(
   }
 
   if (type.startsWith("tool-")) {
-    return toToolPart(part, type, partIndex);
+    return toToolPart(part, type, partIndex, locale);
   }
 
   if (type === "file") {
@@ -314,12 +317,15 @@ function toThreadMetadata(message: SessionMessage): ThreadMessageLike["metadata"
   return { custom: message.metadata };
 }
 
-export function toThreadMessageLikes(messages: SessionMessage[]): ThreadMessageLike[] {
+export function toThreadMessageLikes(
+  messages: SessionMessage[],
+  locale: Locale = getLocale()
+): ThreadMessageLike[] {
   return messages.map(message => {
     const facts = messageBoundaryFacts(message);
     const parts =
       message.parts
-        ?.map((part, index) => toThreadPart(part, index, facts))
+        ?.map((part, index) => toThreadPart(part, index, facts, locale))
         .filter(part => part !== null) ?? [];
     const role = toThreadRole(message.role, parts);
     const status = role === "assistant" ? (message as SessionMessageWithStatus).status : undefined;
@@ -334,12 +340,15 @@ export function toThreadMessageLikes(messages: SessionMessage[]): ThreadMessageL
   });
 }
 
-function toReadonlyThreadMessage(message: SessionMessage): ThreadMessage {
+function toReadonlyThreadMessage(
+  message: SessionMessage,
+  locale: Locale = getLocale()
+): ThreadMessage {
   const cached = threadMessageBySource.get(message);
   if (cached) return cached;
 
   const repository: { messages: ExportedThreadMessageItem[] } = ExportedMessageRepository.fromArray(
-    toThreadMessageLikes([message])
+    toThreadMessageLikes([message], locale)
   );
   const converted = repository.messages[0]?.message;
   if (!converted) {
@@ -371,12 +380,15 @@ function shareSequence(
   return messages;
 }
 
-export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMessage[] {
+export function toReadonlyThreadMessages(
+  messages: SessionMessage[],
+  locale: Locale = getLocale()
+): ThreadMessage[] {
   if (messages.length === 0) return emptyThreadMessages;
 
   // A streaming replacement has a new tail, so it cannot match any held view.
   // Only index prefixes when different histories actually share that tail.
-  const result = messages.map(toReadonlyThreadMessage);
+  const result = messages.map(item => toReadonlyThreadMessage(item, locale));
   const tail = result[result.length - 1]!;
   const known = sequencesByTail.get(tail);
   if (known && "children" in known) return shareSequence(known, result);
@@ -400,12 +412,13 @@ export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMess
 const threadByTranscript = new WeakMap<SessionTranscriptData, ThreadMessage[]>();
 
 export function threadMessagesForTranscript(
-  data: SessionTranscriptData | undefined
+  data: SessionTranscriptData | undefined,
+  locale: Locale = getLocale()
 ): ThreadMessage[] {
   if (!data) return emptyThreadMessages;
   const cached = threadByTranscript.get(data);
   if (cached) return cached;
-  const messages = toReadonlyThreadMessages(flattenTranscriptMessages(data));
+  const messages = toReadonlyThreadMessages(flattenTranscriptMessages(data), locale);
   threadByTranscript.set(data, messages);
   return messages;
 }

@@ -90,7 +90,7 @@ export function useLoopConfigure({
 
   function handleReset() {
     setDraft(resetConfigDraft(descriptors, effectiveConfig));
-    toast.success(m.loops_reset_to_loop_defaults());
+    toast.success(m.loops_reset_to_loop_defaults({}, { locale }));
   }
 
   function handleSave() {
@@ -102,14 +102,14 @@ export function useLoopConfigure({
       },
       {
         onSuccess: () => {
-          toast.success(m.loops_configuration_saved_applies_to_future_runs());
+          toast.success(m.loops_configuration_saved_applies_to_future_runs({}, { locale }));
           onSaved?.();
         },
         onError: error =>
           toast.error(
             error instanceof Error
               ? error.message
-              : m.loops_failed_to_save_name_configuration({ name: loop.name })
+              : m.loops_failed_to_save_name_configuration({ name: loop.name }, { locale })
           ),
       }
     );

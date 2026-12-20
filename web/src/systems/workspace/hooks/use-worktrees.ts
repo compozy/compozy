@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/workspace";
 import {
   useMutation,
@@ -137,6 +139,8 @@ function reconcileThenInvalidate(
 }
 
 export function useCreateWorktree(workspaceID: string, computerId?: ComputerId) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const scopedComputerId = useCurrentComputerId(computerId);
   // Stamped with the acting profile — `default` while the aggregate is on.
@@ -154,7 +158,10 @@ export function useCreateWorktree(workspaceID: string, computerId?: ComputerId) 
       // rather than the one we asked for — an echoed request could never
       // surface a misfile (US-012.AC-2).
       if (aggregate) {
-        notifyUser({ message: createdInProfileToast(worktree.profile_name), tone: "success" });
+        notifyUser({
+          message: createdInProfileToast(worktree.profile_name, locale),
+          tone: "success",
+        });
       }
       return reconcileThenInvalidate(queryClient, workspaceID, worktree, scopedComputerId);
     },
@@ -212,23 +219,26 @@ interface WorktreeCleanupVariables {
 function reportBranchOutcome(
   outcome: WorktreeBranchOutcome | null,
   forced: boolean,
-  forceDelete: () => Promise<WorktreeBranchOutcome | null>
+  forceDelete: () => Promise<WorktreeBranchOutcome | null>,
+  locale: Locale = getLocale()
 ): void {
   if (!outcome) return;
   const retry = !outcome.deleted && outcome.reason === "not_fully_merged" && !forced;
   notifyUser({
-    message: describeBranchOutcome(outcome),
+    message: describeBranchOutcome(outcome, locale),
     tone: outcome.deleted ? "success" : "warning",
     action: retry
       ? {
-          label: m.workspace_delete_anyway(),
+          label: m.workspace_delete_anyway({}, { locale }),
           onClick: () => {
             void forceDelete().then(
-              next => reportBranchOutcome(next, true, forceDelete),
+              next => reportBranchOutcome(next, true, forceDelete, locale),
               (error: unknown) =>
                 notifyUser({
                   message:
-                    error instanceof Error ? error.message : m.workspace_branch_deletion_failed(),
+                    error instanceof Error
+                      ? error.message
+                      : m.workspace_branch_deletion_failed({}, { locale }),
                   tone: "error",
                 })
             );
@@ -240,6 +250,8 @@ function reportBranchOutcome(
 
 /** Removes one authorized checkout and clears only its matching UI scope after success. */
 export function useRemoveWorktree(workspaceID: string, profile?: string, computerId?: ComputerId) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const scopedComputerId = useCurrentComputerId(computerId);
   const remoteScope = isRemoteComputerId(scopedComputerId) ? { computerId: scopedComputerId } : {};
@@ -248,13 +260,17 @@ export function useRemoveWorktree(workspaceID: string, profile?: string, compute
     mutationFn: ({ worktreeID, force, deleteBranch }: WorktreeCleanupVariables) =>
       removeWorktree(workspaceID, worktreeID, { force, deleteBranch, profile, ...remoteScope }),
     onSuccess: (outcome, variables) => {
-      reportBranchOutcome(outcome, Boolean(variables.force), () =>
-        removeWorktree(workspaceID, variables.worktreeID, {
-          force: true,
-          deleteBranch: true,
-          profile,
-          ...remoteScope,
-        })
+      reportBranchOutcome(
+        outcome,
+        Boolean(variables.force),
+        () =>
+          removeWorktree(workspaceID, variables.worktreeID, {
+            force: true,
+            deleteBranch: true,
+            profile,
+            ...remoteScope,
+          }),
+        locale
       );
       if (!isRemoteComputerId(scopedComputerId)) {
         activeWorkspaceStore.trigger.worktreeRemoved({
@@ -276,6 +292,8 @@ export function useRemoveWorktree(workspaceID: string, profile?: string, compute
 
 /** Dismisses retained metadata and refreshes the catalog without deleting session/run history. */
 export function useDismissWorktree(workspaceID: string, profile?: string, computerId?: ComputerId) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const scopedComputerId = useCurrentComputerId(computerId);
   const remoteScope = isRemoteComputerId(scopedComputerId) ? { computerId: scopedComputerId } : {};
@@ -284,13 +302,17 @@ export function useDismissWorktree(workspaceID: string, profile?: string, comput
     mutationFn: ({ worktreeID, force, deleteBranch }: WorktreeCleanupVariables) =>
       dismissWorktree(workspaceID, worktreeID, { force, deleteBranch, profile, ...remoteScope }),
     onSuccess: (outcome, variables) => {
-      reportBranchOutcome(outcome, Boolean(variables.force), () =>
-        dismissWorktree(workspaceID, variables.worktreeID, {
-          force: true,
-          deleteBranch: true,
-          profile,
-          ...remoteScope,
-        })
+      reportBranchOutcome(
+        outcome,
+        Boolean(variables.force),
+        () =>
+          dismissWorktree(workspaceID, variables.worktreeID, {
+            force: true,
+            deleteBranch: true,
+            profile,
+            ...remoteScope,
+          }),
+        locale
       );
       if (!isRemoteComputerId(scopedComputerId)) {
         activeWorkspaceStore.trigger.worktreeRemoved({

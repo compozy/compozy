@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/agent";
 import { useSelector } from "@xstate/store-react";
 import { useMemo } from "react";
@@ -35,8 +37,8 @@ export interface UseEditorDocumentArgs<TForm> {
   savedCopy: string;
 }
 
-function problemOf(error: unknown) {
-  return error instanceof Error ? error.message : m.agent_couldnt_save_try_again();
+function problemOf(error: unknown, locale: Locale = getLocale()) {
+  return error instanceof Error ? error.message : m.agent_couldnt_save_try_again({}, { locale });
 }
 
 /**
@@ -53,6 +55,8 @@ export function useEditorDocument<TForm>({
   reread,
   savedCopy,
 }: UseEditorDocumentArgs<TForm>) {
+  const locale = useLocale();
+
   const draftKey = retainedDraftKey("document", resourceKey);
   // Edits kept from an editor of this file that went away unsaved come back as unsaved (#1653);
   // a store replaced under the same key (a reload, following the server) does not resume them.
@@ -101,16 +105,16 @@ export function useEditorDocument<TForm>({
         snapshot: await write(source, digest),
         submitted: { form: current.form, raw: current.raw },
       });
-      toast.message(current.conflict ? m.agent_kept_your_version() : savedCopy);
+      toast.message(current.conflict ? m.agent_kept_your_version({}, { locale }) : savedCopy);
     } catch (error) {
       if (!isAgentDigestConflict(error)) {
-        store.trigger.saveFailed({ problem: problemOf(error) });
+        store.trigger.saveFailed({ problem: problemOf(error, locale) });
         return;
       }
       try {
         store.trigger.conflicted({ theirs: await reread() });
       } catch (rereadError) {
-        store.trigger.saveFailed({ problem: problemOf(rereadError) });
+        store.trigger.saveFailed({ problem: problemOf(rereadError, locale) });
       }
     }
   };

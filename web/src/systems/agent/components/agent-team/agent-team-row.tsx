@@ -80,7 +80,10 @@ export function AgentTeamRow({
           </ListingRow.Name>
           <ListingRow.Meta>
             {alwaysOn ? (
-              <AgentNowLine lastCheckIn={agentLastCheckIn(member.places)} member={member} />
+              <AgentNowLine
+                lastCheckIn={agentLastCheckIn(member.places, undefined, locale)}
+                member={member}
+              />
             ) : (
               <span className="min-w-0 truncate text-small-body text-muted-foreground">
                 {member.description}
@@ -101,7 +104,7 @@ export function AgentTeamRow({
         ) : (
           <>
             <span className="min-w-0 text-end text-eyebrow wrap-anywhere text-muted-foreground tabular-nums">
-              {agentUsageLine(member)}
+              {agentUsageLine(member, undefined, locale)}
             </span>
             <AgentFleetNewSessionButton
               agentName={member.name}

@@ -43,7 +43,7 @@ export function TerminalRetentionSettingsSection({
             data-testid="settings-terminal-detached-ttl"
             onChange={event => {
               const value = event.target.value;
-              onValidationError?.("detached_ttl", validatePositiveDuration(value));
+              onValidationError?.("detached_ttl", validatePositiveDuration(value, locale));
               patch("detached_ttl", value);
             }}
             placeholder={m.settings_forms_e_g_24h({}, { locale })}
@@ -61,7 +61,7 @@ export function TerminalRetentionSettingsSection({
             data-testid="settings-terminal-exit-retention"
             onChange={event => {
               const value = event.target.value;
-              onValidationError?.("exit_retention", validatePositiveDuration(value));
+              onValidationError?.("exit_retention", validatePositiveDuration(value, locale));
               patch("exit_retention", value);
             }}
             placeholder={m.settings_forms_e_g_15m({}, { locale })}

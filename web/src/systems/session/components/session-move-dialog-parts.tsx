@@ -273,7 +273,7 @@ export function SessionMoveHeadsUp({
             <Alert data-note={note.kind} key={note.kind} role="status" variant="warning">
               <TriangleAlert aria-hidden="true" />
               <AlertDescription className="text-fg">
-                {sessionMoveNoteText(note, sourceName, targetName)}
+                {sessionMoveNoteText(note, sourceName, targetName, locale)}
               </AlertDescription>
             </Alert>
           );
@@ -296,7 +296,7 @@ export function SessionMoveHeadsUp({
                 label={m.session_moves_why_the_branch_name_changes({}, { locale })}
                 side="top"
               >
-                {sessionMoveNoteText(note, sourceName, targetName)}
+                {sessionMoveNoteText(note, sourceName, targetName, locale)}
               </HelpTip>
             </div>
           );
@@ -331,7 +331,7 @@ export function SessionMoveHeadsUp({
                 label={m.session_moves_about_moving_during_a_turn({}, { locale })}
                 side="top"
               >
-                {sessionMoveNoteText(note, sourceName, targetName)}{" "}
+                {sessionMoveNoteText(note, sourceName, targetName, locale)}{" "}
                 {m.session_moves_sending_another_message_cancels_the_pending_move({}, { locale })}
               </HelpTip>
             </div>
@@ -344,7 +344,9 @@ export function SessionMoveHeadsUp({
             key={note.kind}
           >
             <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
-            <span className="min-w-0">{sessionMoveNoteText(note, sourceName, targetName)}</span>
+            <span className="min-w-0">
+              {sessionMoveNoteText(note, sourceName, targetName, locale)}
+            </span>
           </div>
         );
       })}
@@ -362,6 +364,8 @@ export function SessionMoveNotes({
   sourceName: string;
   targetName: string;
 }) {
+  const locale = useLocale();
+
   // EC-7: the dialog says before confirm that ignored files are not copied, so this note stays
   // visible instead of inside a help tip.
   const quiet = notes.filter(
@@ -383,7 +387,7 @@ export function SessionMoveNotes({
           >
             <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
             <span className="min-w-0 wrap-anywhere">
-              {sessionMoveNoteText(note, sourceName, targetName)}
+              {sessionMoveNoteText(note, sourceName, targetName, locale)}
             </span>
           </li>
         );

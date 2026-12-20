@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -9,7 +10,7 @@ export const Route = createFileRoute("/_app/settings/provider-usage")({
     topbar: {
       crumb: {
         get label() {
-          return m.web_routes_provider_usage();
+          return m.web_routes_provider_usage({}, { locale: getLocale() });
         },
       },
     },

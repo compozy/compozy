@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { DataScope } from "@/systems/workspace";
 
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
@@ -46,11 +47,14 @@ export interface TogetherDeniedFailure {
 
 export function isFailedTogetherLabelSlot(
   filters: SessionListFilters,
-  query: Pick<TogetherLabelQueryResultState, "data" | "isError"> | undefined
+  query: Pick<TogetherLabelQueryResultState, "data" | "isError"> | undefined,
+  locale: Locale = getLocale()
 ): boolean {
   if (!query) return false;
   if (query.isError) return true;
-  return Boolean(query.data && !isValidSessionCatalogPageLabelContract(filters, query.data));
+  return Boolean(
+    query.data && !isValidSessionCatalogPageLabelContract(filters, query.data, undefined, locale)
+  );
 }
 
 /**
@@ -63,12 +67,15 @@ export function isFailedTogetherLabelSlot(
  *   recovers only when an explicit retry or non-manual network query fetch delivers a valid
  *   page-1 (`cursor: undefined`) response.
  */
-export function reconcileTogetherLabelFailures(options: {
-  slots: readonly TogetherLabelQuerySlotState[];
-  queries: readonly (TogetherLabelQueryResultState | undefined)[];
-  previousFailed: Readonly<Record<string, TogetherLabelSpecFailure>>;
-  previousBySource: Readonly<Record<string, string[]>>;
-}): {
+export function reconcileTogetherLabelFailures(
+  options: {
+    slots: readonly TogetherLabelQuerySlotState[];
+    queries: readonly (TogetherLabelQueryResultState | undefined)[];
+    previousFailed: Readonly<Record<string, TogetherLabelSpecFailure>>;
+    previousBySource: Readonly<Record<string, string[]>>;
+  },
+  locale: Locale = getLocale()
+): {
   failed: Record<string, TogetherLabelSpecFailure>;
   bySource: Record<string, string[]>;
   changed: boolean;
@@ -83,7 +90,7 @@ export function reconcileTogetherLabelFailures(options: {
     if (slot.cursor === undefined && slot.active) {
       activeHeadSpecs.add(slot.specKey);
     }
-    if (!slot.active || !isFailedTogetherLabelSlot(slot.filters, query)) continue;
+    if (!slot.active || !isFailedTogetherLabelSlot(slot.filters, query, locale)) continue;
     const kind = isDeniedLabelReadError(query?.error) ? "denied" : "error";
     if (detectedBySpec.get(slot.specKey) !== "denied") {
       detectedBySpec.set(slot.specKey, kind);
@@ -135,33 +142,36 @@ export function buildTogetherFlatAvailability<
     isError: boolean;
     refetch: () => Promise<{ data?: SessionCatalogPageResponse; isError: boolean }>;
   },
->(options: {
-  sources: readonly ComputerSessionsSource[];
-  querySpecs: readonly {
-    specKey: string;
-    profileId?: string;
-    source: ComputerSessionsSource;
-    emptyRemoteMatch: boolean;
-  }[];
-  slots: readonly {
-    specKey: string;
-    cursor: string | undefined;
-    source: ComputerSessionsSource;
-    filters: SessionListFilters;
-    emptyRemoteMatch: boolean;
-  }[];
-  queries: readonly TQuery[];
-  scope: DataScope | null;
-  enabled: boolean;
-  includeSourceFailures: boolean;
-  hasLabelConstraints: boolean;
-  failedSpecs: Readonly<Record<string, TogetherLabelSpecFailure>>;
-  onRetrySpec: (
-    specKey: string,
-    headQuery: TQuery | undefined,
-    headFilters: SessionListFilters | undefined
-  ) => void;
-}): {
+>(
+  options: {
+    sources: readonly ComputerSessionsSource[];
+    querySpecs: readonly {
+      specKey: string;
+      profileId?: string;
+      source: ComputerSessionsSource;
+      emptyRemoteMatch: boolean;
+    }[];
+    slots: readonly {
+      specKey: string;
+      cursor: string | undefined;
+      source: ComputerSessionsSource;
+      filters: SessionListFilters;
+      emptyRemoteMatch: boolean;
+    }[];
+    queries: readonly TQuery[];
+    scope: DataScope | null;
+    enabled: boolean;
+    includeSourceFailures: boolean;
+    hasLabelConstraints: boolean;
+    failedSpecs: Readonly<Record<string, TogetherLabelSpecFailure>>;
+    onRetrySpec: (
+      specKey: string,
+      headQuery: TQuery | undefined,
+      headFilters: SessionListFilters | undefined
+    ) => void;
+  },
+  locale: Locale = getLocale()
+): {
   failed: TogetherRetryableFailure[];
   denied: TogetherDeniedFailure[];
   unavailableSpecKeys: ReadonlySet<string>;
@@ -214,7 +224,8 @@ export function buildTogetherFlatAvailability<
           const slot = slots[index]!;
           const query = queries[index];
           if (slot.source.key !== source.key || slot.emptyRemoteMatch) continue;
-          if (query && isFailedTogetherLabelSlot(slot.filters, query)) failedPages.push(query);
+          if (query && isFailedTogetherLabelSlot(slot.filters, query, locale))
+            failedPages.push(query);
         }
       }
       if (failedPages.length === 0 && (!includeSourceFailures || source.read !== "failed")) {

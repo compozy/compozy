@@ -83,12 +83,15 @@ export function SingleProfileOfflineBody(input: SingleProfileOfflineBodyProps) {
     labelSources,
     mode: "list",
   });
-  const offlineBuckets = buildOfflineGroupedLabelBuckets({
-    computerFacet: facet,
-    fallbackFacet: facet,
-    groupRef,
-    byProfile: matched.byProfile.filter(entry => entry.sourceKey === sk),
-  });
+  const offlineBuckets = buildOfflineGroupedLabelBuckets(
+    {
+      computerFacet: facet,
+      fallbackFacet: facet,
+      groupRef,
+      byProfile: matched.byProfile.filter(entry => entry.sourceKey === sk),
+    },
+    locale
+  );
   return (
     <OfflineLabelSectionList
       offlineBuckets={offlineBuckets}

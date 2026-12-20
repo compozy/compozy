@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -63,7 +64,7 @@ export function useSessionListBulkFolders(options: {
   const locale = useLocale();
 
   const { source } = options;
-  const { move, selectionPair, pairBlockedReason } = bulkFolderSelection(options);
+  const { move, selectionPair, pairBlockedReason } = bulkFolderSelection(options, locale);
   const [pending, setPending] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [preview, setPreview] = useState<HTMLElement | null>(null);
@@ -80,7 +81,7 @@ export function useSessionListBulkFolders(options: {
       ? blockedFolderMove(pairBlockedReason, options.selectedIds, move.sessions.length, setPreview)
       : null;
   }
-  const blockedReason = pairBlockedReason ?? sessionBulkMoveBlockedReason(move);
+  const blockedReason = pairBlockedReason ?? sessionBulkMoveBlockedReason(move, locale);
   const folderIds = move.sessions.map(sessionFolderId);
   /** Writes the move of every selected root not already in `folderId`; resolves once settled. */
   const run = (target: SessionListLayout, folderId: string | null, name?: string) => {
@@ -99,7 +100,7 @@ export function useSessionListBulkFolders(options: {
               );
         toast.success(
           m.session_actions_moved_value_destination(
-            { value: sessionCountLabel(ids.length), destination },
+            { value: sessionCountLabel(ids.length, locale), destination },
             { locale }
           )
         );
@@ -160,18 +161,21 @@ export function useSessionListBulkFolders(options: {
   };
 }
 
-function bulkFolderSelection({
-  source,
-  sessions,
-  selectedIds,
-  visibleOrder,
-}: {
-  source: SessionBulkFolderSource;
-  sessions: readonly SessionPayload[];
-  selectedIds: ReadonlySet<string>;
-  visibleOrder: readonly string[];
-}) {
-  const move = sessionBulkMove(sessions, selectedIds, visibleOrder);
+function bulkFolderSelection(
+  {
+    source,
+    sessions,
+    selectedIds,
+    visibleOrder,
+  }: {
+    source: SessionBulkFolderSource;
+    sessions: readonly SessionPayload[];
+    selectedIds: ReadonlySet<string>;
+    visibleOrder: readonly string[];
+  },
+  locale: Locale = getLocale()
+) {
+  const move = sessionBulkMove(sessions, selectedIds, visibleOrder, locale);
   const pairs = selectionPairs(move.sessions, source.pairOf);
   const distinctComputers = new Set(
     move.sessions.map(session => {
@@ -183,7 +187,7 @@ function bulkFolderSelection({
     distinctComputers.size > 1
       ? getSessionBulkMoveDifferentComputers()
       : pairs.length > 1
-        ? m.session_actions_select_sessions_from_one_project_and_profile_to()
+        ? m.session_actions_select_sessions_from_one_project_and_profile_to({}, { locale })
         : null;
   return { move, selectionPair: pairs.length === 1 ? (pairs[0] ?? null) : null, pairBlockedReason };
 }

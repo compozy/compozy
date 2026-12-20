@@ -90,7 +90,7 @@ export function MCPEditorMoreOptions({
             label={m.settings_mcp_used_in({}, { locale })}
             valueProps={{ "data-testid": "settings-mcp-servers-editor-scope-fact" }}
           >
-            {mcpScopeWords(scope, { projectName, profile: entry?.profile })}
+            {mcpScopeWords(scope, { projectName, profile: entry?.profile }, locale)}
           </MetadataListRow>
           {statusLabel ? (
             <MetadataListRow

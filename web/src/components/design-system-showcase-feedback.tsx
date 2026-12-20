@@ -104,8 +104,8 @@ export function FeedbackSection() {
               <Button
                 size="sm"
                 onClick={() =>
-                  toast.message(m.design_showcase_toast_fired(), {
-                    description: m.design_showcase_sonner_works_out_of_the_box(),
+                  toast.message(m.design_showcase_toast_fired({}, { locale }), {
+                    description: m.design_showcase_sonner_works_out_of_the_box({}, { locale }),
                   })
                 }
               >

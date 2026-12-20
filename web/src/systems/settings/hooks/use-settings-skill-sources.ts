@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useEffect, useState } from "react";
 
@@ -129,6 +130,8 @@ function pendingInheritKey(override: unknown): SkillSourceKey | null {
 export function useSettingsSkillSources(
   input: SettingsSkillSourcesInput
 ): SettingsSkillSourcesModel {
+  const locale = useLocale();
+
   const { envelope, draft, filter, scopeKey } = input;
   const workspaceScope = envelope?.scope === "workspace";
   const repositoryProfileScope =
@@ -190,7 +193,7 @@ export function useSettingsSkillSources(
           body: withExpectedRevision({ config }, expectedRevision),
           filter,
         }),
-      label: m.settings_forms_saved_applied_immediately(),
+      label: m.settings_forms_saved_applied_immediately({}, { locale }),
       submittedRevision: expectedRevision,
     });
   };
@@ -221,7 +224,7 @@ export function useSettingsSkillSources(
           body: withExpectedRevision({ override }, expectedRevision),
           filter,
         }),
-      label: m.settings_forms_saved_applied_immediately(),
+      label: m.settings_forms_saved_applied_immediately({}, { locale }),
       submittedRevision: expectedRevision,
     });
   };
@@ -247,7 +250,8 @@ export function useSettingsSkillSources(
   const saveDetail = errorDetail(sourcesMutation.error);
   const measuredGroups = groupSkillSources(
     envelope?.sources ?? [],
-    envelope?.runtime_available ?? false
+    envelope?.runtime_available ?? false,
+    locale
   );
   const enabledPresets = new Set(draft?.sources ?? []);
   const customEntries = new Set(draft?.custom_sources ?? []);
@@ -279,11 +283,15 @@ export function useSettingsSkillSources(
     removeCustom: path =>
       editDraft("custom_sources", removeSkillSourceEntry(draft?.custom_sources ?? [], path)),
     validateEntry: entry =>
-      validateSkillSourceEntry(entry, {
-        customEntries: draft?.custom_sources ?? [],
-        sources: envelope?.sources ?? [],
-        workspaceScope,
-      }),
+      validateSkillSourceEntry(
+        entry,
+        {
+          customEntries: draft?.custom_sources ?? [],
+          sources: envelope?.sources ?? [],
+          workspaceScope,
+        },
+        locale
+      ),
     customize: key => {
       if (envelope === null || readOnly) return;
       input.onSourcesTouched?.();

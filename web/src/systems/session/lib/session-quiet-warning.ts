@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Duration words for a supervision quiet episode: the live "quiet for 12m"
 // segment on the working row and the frozen "no work for 40 minutes" of a
@@ -26,17 +27,17 @@ function pluralize(value: number, unit: string): string {
 }
 
 /** Spelled-out duration for a sentence ("30 minutes", "1 hour 10 minutes", "45 seconds"). */
-export function formatQuietDurationWords(ms: number): string {
+export function formatQuietDurationWords(ms: number, locale: Locale = getLocale()): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1_000));
   if (totalSeconds < 60) {
-    return pluralize(totalSeconds, m.transcript_status_second());
+    return pluralize(totalSeconds, m.transcript_status_second({}, { locale }));
   }
   const hours = Math.floor(totalSeconds / 3_600);
   const minutes = Math.floor((totalSeconds % 3_600) / 60);
   if (hours > 0) {
     return minutes > 0
-      ? `${pluralize(hours, m.transcript_status_hour())} ${pluralize(minutes, m.transcript_status_minute())}`
-      : pluralize(hours, m.transcript_status_hour());
+      ? `${pluralize(hours, m.transcript_status_hour({}, { locale }))} ${pluralize(minutes, m.transcript_status_minute({}, { locale }))}`
+      : pluralize(hours, m.transcript_status_hour({}, { locale }));
   }
-  return pluralize(minutes, m.transcript_status_minute());
+  return pluralize(minutes, m.transcript_status_minute({}, { locale }));
 }

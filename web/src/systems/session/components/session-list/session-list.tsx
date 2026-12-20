@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
@@ -84,15 +85,18 @@ export interface SessionListProps {
 
 type MultiComputerListState = ReturnType<typeof useSessionListComputers>;
 
-function resolveToolbarNewFolder(input: {
-  multiComputerVisible: boolean;
-  scopedRemoteSource: ComputerSessionsSource | null;
-  view: SessionListViewModel;
-  hasSessionLayout: boolean;
-  hasProjectLayout: boolean;
-  openSessionFolder: () => void;
-  openProjectFolder: () => void;
-}): { onNewFolder?: () => void; newFolderUnavailable: string | null } {
+function resolveToolbarNewFolder(
+  input: {
+    multiComputerVisible: boolean;
+    scopedRemoteSource: ComputerSessionsSource | null;
+    view: SessionListViewModel;
+    hasSessionLayout: boolean;
+    hasProjectLayout: boolean;
+    openSessionFolder: () => void;
+    openProjectFolder: () => void;
+  },
+  locale: Locale = getLocale()
+): { onNewFolder?: () => void; newFolderUnavailable: string | null } {
   const {
     multiComputerVisible,
     scopedRemoteSource,
@@ -116,8 +120,8 @@ function resolveToolbarNewFolder(input: {
     return {
       onNewFolder: undefined,
       newFolderUnavailable: operable
-        ? m.session_sidebar_group_by_project_to_add_folders()
-        : m.session_sidebar_folders_arent_available_on_this_computer_right_now(),
+        ? m.session_sidebar_group_by_project_to_add_folders({}, { locale })
+        : m.session_sidebar_folders_arent_available_on_this_computer_right_now({}, { locale }),
     };
   }
   const onNewFolder = hasSessionLayout
@@ -225,7 +229,7 @@ function SessionListCore({
   // The read the Pinned rows, the toolbar count and the header count all share: every computer's
   // pins where several are in view, else the list's own.
   const pinnedRead = multi?.multiComputerPinned ?? view.pinned;
-  const visibleCount = sessionListVisibleCount(view, pinnedRead, threads, normalizedFilter);
+  const visibleCount = sessionListVisibleCount(view, pinnedRead, threads, normalizedFilter, locale);
   const filtering = normalizedFilter !== "";
   const { collapsedThreads, subagentThreads } = sessionThreadFolds({
     collapsedThreadIds,
@@ -290,15 +294,18 @@ function SessionListCore({
 
   const toolbarNewSession = () => openToolbarSession(onNewSession, toolbarComputer);
 
-  const toolbarNewFolder = resolveToolbarNewFolder({
-    multiComputerVisible,
-    scopedRemoteSource,
-    view,
-    hasSessionLayout: layout !== undefined,
-    hasProjectLayout: projectLayout !== undefined,
-    openSessionFolder: () => folders.setDialog({ kind: "create" }),
-    openProjectFolder: () => setProjectFolderDialog({ kind: "create" }),
-  });
+  const toolbarNewFolder = resolveToolbarNewFolder(
+    {
+      multiComputerVisible,
+      scopedRemoteSource,
+      view,
+      hasSessionLayout: layout !== undefined,
+      hasProjectLayout: projectLayout !== undefined,
+      openSessionFolder: () => folders.setDialog({ kind: "create" }),
+      openProjectFolder: () => setProjectFolderDialog({ kind: "create" }),
+    },
+    locale
+  );
 
   const { effectiveLaterCount } = listComputerCounts(view, multi, scopedRemoteSource);
   const labelGroupsLookup = (
@@ -330,7 +337,7 @@ function SessionListCore({
                 computerLayout={computerLayoutOption}
                 disableAlwaysOnCreate={isRemoteOrMulti}
                 laterCount={effectiveLaterCount}
-                pinnedCount={sessionListPinnedToggleCount(pinnedRead, filtering)}
+                pinnedCount={sessionListPinnedToggleCount(pinnedRead, filtering, locale)}
                 view={view}
                 onNewSession={toolbarNewSession}
                 {...toolbarNewFolder}
@@ -460,10 +467,12 @@ function sessionListVisibleCount(
   view: SessionListViewModel,
   pinnedRead: SessionListViewModel["pinned"],
   threads: ReturnType<typeof buildSessionListThreads>,
-  filter: string
+  filter: string,
+  locale: Locale = getLocale()
 ): number | null {
   // The Pinned shelf counts pins, as its toggle does: a carried session lists under its pin.
-  if (view.shelf === "pinned") return sessionListPinnedToggleCount(pinnedRead, false) ?? null;
+  if (view.shelf === "pinned")
+    return sessionListPinnedToggleCount(pinnedRead, false, locale) ?? null;
   const pinned = pinnedRead?.sessions.length ?? 0;
   if (view.groupBy === "none") {
     return countThreadSessions(threads) - contextRowCount(view, threads) + pinned;

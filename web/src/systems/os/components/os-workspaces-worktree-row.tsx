@@ -121,7 +121,7 @@ export function OsWorkspacesWorktreeRow({
         <DropdownMenuContent align="end" side="bottom" className="min-w-42">
           <DropdownMenuItem
             data-testid={`os-workspaces-worktree-copy-${entry.key}`}
-            onClick={() => copyWorktreePath(entry.path)}
+            onClick={() => copyWorktreePath(entry.path, locale)}
           >
             <Copy className="size-deck-glyph text-subtle" />
             {m.shell_copy_path({}, { locale })}

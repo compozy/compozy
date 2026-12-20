@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import {
   Archive,
@@ -141,21 +142,22 @@ export const SESSION_MENU_ACTIONS = {
       return m.session_list_stop();
     },
     icon: Square,
-    eligible: (session: SessionPayload) => batchSkipReason("stop", session) === null,
+    eligible: (session: SessionPayload) => batchSkipReason("stop", session, getLocale()) === null,
   },
   later: {
     get label() {
       return m.session_list_move_to_later();
     },
     icon: Bookmark,
-    eligible: (session: SessionPayload) => batchSkipReason("later", session) === null,
+    eligible: (session: SessionPayload) => batchSkipReason("later", session, getLocale()) === null,
   },
   "back-from-later": {
     get label() {
       return m.session_list_back_from_later();
     },
     icon: Undo2,
-    eligible: (session: SessionPayload) => batchSkipReason("back-from-later", session) === null,
+    eligible: (session: SessionPayload) =>
+      batchSkipReason("back-from-later", session, getLocale()) === null,
   },
   archive: {
     get label() {
@@ -165,7 +167,8 @@ export const SESSION_MENU_ACTIONS = {
       return m.session_list_archive();
     },
     icon: Archive,
-    eligible: (session: SessionPayload) => batchSkipReason("archive", session) === null,
+    eligible: (session: SessionPayload) =>
+      batchSkipReason("archive", session, getLocale()) === null,
   },
   unarchive: {
     get label() {
@@ -175,7 +178,8 @@ export const SESSION_MENU_ACTIONS = {
       return m.session_list_unarchive();
     },
     icon: RotateCcw,
-    eligible: (session: SessionPayload) => batchSkipReason("unarchive", session) === null,
+    eligible: (session: SessionPayload) =>
+      batchSkipReason("unarchive", session, getLocale()) === null,
   },
   clear: {
     get label() {
@@ -203,26 +207,34 @@ export type SessionBatchMenuActionId = {
 }[SessionMenuActionId];
 
 /** Row wording names the stop-first archive consequence for live sessions. */
-export function sessionRowAction(id: SessionMenuActionId, session: SessionPayload) {
+export function sessionRowAction(
+  id: SessionMenuActionId,
+  session: SessionPayload,
+  locale: Locale = getLocale()
+) {
   const definition = SESSION_MENU_ACTIONS[id];
   return {
     id,
     label:
       id === "archive" && session.state !== "stopped"
-        ? m.session_list_stop_and_archive_session()
+        ? m.session_list_stop_and_archive_session({}, { locale })
         : definition.label,
     icon: definition.icon,
   };
 }
 
 /** Selection wording and eligibility come from the same definitions as row actions. */
-export function sessionBatchAction(id: SessionBatchMenuActionId, liveArchive = false) {
+export function sessionBatchAction(
+  id: SessionBatchMenuActionId,
+  liveArchive = false,
+  locale: Locale = getLocale()
+) {
   const definition = SESSION_MENU_ACTIONS[id];
   return {
     id,
     label:
       id === "archive" && liveArchive
-        ? m.session_list_stop_and_archive()
+        ? m.session_list_stop_and_archive({}, { locale })
         : "batchLabel" in definition
           ? definition.batchLabel
           : definition.label,

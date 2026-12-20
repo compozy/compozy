@@ -1,7 +1,7 @@
 // Same-turn work projection. Mixed activity retains chronological order in one
 // disclosure; tool-only activity keeps the existing live/settled presentation.
 
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 
@@ -69,7 +69,8 @@ export function workRowsFromCluster(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
   atActiveTail: boolean,
-  usedGroupIds: Set<string>
+  usedGroupIds: Set<string>,
+  locale: Locale = getLocale()
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   // A supervised terminal splits the display, but the surrounding calls still
@@ -124,9 +125,9 @@ export function workRowsFromCluster(
               ),
             ]
           : []),
-        ...(running ? [m.web_chat_running_running({ running })] : []),
+        ...(running ? [m.web_chat_running_running({ running }, { locale })] : []),
         ...(thinking ? [m.web_chat_thinking({}, { locale })] : []),
-        ...(stopped ? [m.web_chat_stopped_stopped({ stopped })] : []),
+        ...(stopped ? [m.web_chat_stopped_stopped({ stopped }, { locale })] : []),
       ].join(" · ");
       rows.push(
         settledWorkRow(

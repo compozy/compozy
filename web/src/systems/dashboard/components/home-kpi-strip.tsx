@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
@@ -29,48 +29,51 @@ export interface HomeKpiStripProps {
   finishedToday?: HomeFinishedTodayModel;
 }
 
-function finishedDetail(finished: HomeFinishedTodayModel): string {
+function finishedDetail(finished: HomeFinishedTodayModel, locale: Locale = getLocale()): string {
   const parts: string[] = [];
   if (!finished.sessionsKnown) {
-    parts.push(m.dashboard_sessions_unavailable());
+    parts.push(m.dashboard_sessions_unavailable({}, { locale }));
   } else if (finished.sessions > 0) {
     parts.push(
       finished.sessions === 1
-        ? m.dashboard_one_sessions()
-        : m.dashboard_many_sessions({ count: finished.sessions })
+        ? m.dashboard_one_sessions({}, { locale })
+        : m.dashboard_many_sessions({ count: finished.sessions }, { locale })
     );
   }
   if (!finished.loopsKnown) {
-    parts.push(m.dashboard_loop_steps_unavailable());
+    parts.push(m.dashboard_loop_steps_unavailable({}, { locale }));
   } else if (finished.loopSteps > 0) {
     parts.push(
       finished.loopSteps === 1
-        ? m.dashboard_one_steps()
-        : m.dashboard_many_steps({ count: finished.loopSteps })
+        ? m.dashboard_one_steps({}, { locale })
+        : m.dashboard_many_steps({ count: finished.loopSteps }, { locale })
     );
   }
   if (finished.loopsKnown && finished.failed > 0) {
-    parts.push(m.dashboard_failed_failed({ failed: finished.failed }));
+    parts.push(m.dashboard_failed_failed({ failed: finished.failed }, { locale }));
   }
-  return parts.length > 0 ? parts.join(" · ") : m.dashboard_nothing_ended_yet();
+  return parts.length > 0 ? parts.join(" · ") : m.dashboard_nothing_ended_yet({}, { locale });
 }
 
-function usageCostDetail(overview: HomeOverview): string {
+function usageCostDetail(overview: HomeOverview, locale: Locale = getLocale()): string {
   const cost = overview.usage.estimated_cost;
   if (cost === undefined || cost === null) {
     return overview.usage.cost_status === "included"
-      ? m.dashboard_cost_included_in_plan()
-      : m.dashboard_cost_unavailable();
+      ? m.dashboard_cost_included_in_plan({}, { locale })
+      : m.dashboard_cost_unavailable({}, { locale });
   }
   return m
-    .dashboard_value_value_1_estimated({
-      value: cost.toLocaleString(getLocale(), {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-        useGrouping: false,
-      }),
-      value_1: String(overview.usage.cost_currency ?? ""),
-    })
+    .dashboard_value_value_1_estimated(
+      {
+        value: cost.toLocaleString(getLocale(), {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+          useGrouping: false,
+        }),
+        value_1: String(overview.usage.cost_currency ?? ""),
+      },
+      { locale }
+    )
     .trimEnd();
 }
 
@@ -129,12 +132,16 @@ function HomeFinishedTodayTile({
   total: number;
   to: "/loop-runs" | "/sessions";
 }) {
+  const locale = useLocale();
+
   return (
     <Link className={KPI_LINK_CLASS} to={to}>
       <Metric
         className={KPI_LINK_METRIC}
         label={HOME_KPI_LABELS.finishedToday}
-        subtext={finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished)}
+        subtext={
+          finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished, locale)
+        }
         value={finished.loading ? <SkeletonText className="w-12" /> : total}
       />
     </Link>
@@ -190,8 +197,8 @@ export function HomeKpiStrip({
       <div className="min-w-0 rounded-lg" data-slot="home-kpi-usage">
         <Metric
           className="h-full [&_[data-slot=metric-value-row]]:flex-wrap [&_[data-slot=metric-subtext]]:whitespace-normal"
-          label={homeUsageLabel(overview.usage.window_days)}
-          subtext={usageCostDetail(overview)}
+          label={homeUsageLabel(overview.usage.window_days, locale)}
+          subtext={usageCostDetail(overview, locale)}
           detail={
             model.hasUsageSparkline ? (
               <Sparkline

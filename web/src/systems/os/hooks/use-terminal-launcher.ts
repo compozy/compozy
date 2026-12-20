@@ -57,6 +57,8 @@ export function useTerminalProjectDestinations(
   checkouts: ReturnType<typeof terminalWorktreeCheckouts>;
   loading: boolean;
 } {
+  const locale = useLocale();
+
   const workspace = useActiveWorkspace();
   const profile = useProfileReadScope();
   const reads = enabled && projectId !== null;
@@ -68,7 +70,8 @@ export function useTerminalProjectDestinations(
     destinations: terminalLauncherProjectDestinations(
       project,
       worktrees.data?.worktrees,
-      profile.destination
+      profile.destination,
+      locale
     ),
     checkouts: terminalWorktreeCheckouts(project.id, worktrees.data?.worktrees),
     loading: worktrees.isLoading === true,
@@ -119,7 +122,8 @@ export function useTerminalLauncher({
       ? terminalLauncherDestinations(
           workspace.workspaces,
           worktrees.data?.worktrees,
-          profile.destination
+          profile.destination,
+          locale
         )
       : projectDestinations;
   const create = useMutation({
@@ -152,7 +156,7 @@ export function useTerminalLauncher({
       ]);
       openItem(
         terminalOpenTarget(terminal),
-        m.shell_commands_couldnt_open_the_terminal_try_again()
+        m.shell_commands_couldnt_open_the_terminal_try_again({}, { locale })
       );
       onOpened();
     },
@@ -183,7 +187,7 @@ export function useTerminalLauncher({
     onAttach: (terminal: TerminalInfo) => {
       openItem(
         terminalOpenTarget(terminal),
-        m.shell_commands_couldnt_open_the_terminal_try_again()
+        m.shell_commands_couldnt_open_the_terminal_try_again({}, { locale })
       );
       onOpened();
     },

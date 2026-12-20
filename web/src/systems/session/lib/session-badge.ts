@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 /**
  * The one session badge → state glyph / tone / word dictionary.
@@ -209,16 +210,16 @@ export function toSessionBadge(badge: string | null | undefined): SessionBadgeTo
     : "unknown";
 }
 
-const WAITING_ON_MONITOR_SIGNAL: SessionBadgeSignal = {
+const WAITING_ON_MONITOR_SIGNAL = (locale: Locale): SessionBadgeSignal => ({
   state: "monitoring",
   tone: "neutral",
   speaks: true,
   label: "waiting",
   get displayLabel() {
-    return m.session_status_monitoring();
+    return m.session_status_monitoring({}, { locale });
   },
   attention: "none",
-};
+});
 
 /**
  * The badge's rendered signal. A `waiting` badge reads its reason from the
@@ -227,25 +228,35 @@ const WAITING_ON_MONITOR_SIGNAL: SessionBadgeSignal = {
  */
 export function sessionBadgeSignal(
   badge: string | null | undefined,
-  waitingOn?: SessionWaitingOn | null
+  waitingOn?: SessionWaitingOn | null,
+  locale: Locale = getLocale()
 ): SessionBadgeSignal {
   const token = toSessionBadge(badge);
-  if (token === "waiting" && waitingOn === "monitor") return WAITING_ON_MONITOR_SIGNAL;
+  if (token === "waiting" && waitingOn === "monitor") return WAITING_ON_MONITOR_SIGNAL(locale);
   return SESSION_BADGE_SIGNAL[token];
 }
 
-export function sessionAttentionClass(badge: string | null | undefined): SessionAttentionClass {
-  return sessionBadgeSignal(badge).attention;
+export function sessionAttentionClass(
+  badge: string | null | undefined,
+  locale: Locale = getLocale()
+): SessionAttentionClass {
+  return sessionBadgeSignal(badge, undefined, locale).attention;
 }
 
 /** The needs-you class: waiting-for-input, waiting-for-auth, failed, needs-attention. */
-export function isNeedsYouBadge(badge: string | null | undefined): boolean {
-  return sessionAttentionClass(badge) === "needs-you";
+export function isNeedsYouBadge(
+  badge: string | null | undefined,
+  locale: Locale = getLocale()
+): boolean {
+  return sessionAttentionClass(badge, locale) === "needs-you";
 }
 
 /** The finished-unseen class is exactly `done`. It never counts toward needs-you. */
-export function isFinishedBadge(badge: string | null | undefined): boolean {
-  return sessionAttentionClass(badge) === "finished";
+export function isFinishedBadge(
+  badge: string | null | undefined,
+  locale: Locale = getLocale()
+): boolean {
+  return sessionAttentionClass(badge, locale) === "finished";
 }
 
 const STATE_BADGE_FALLBACK: Record<SessionState, SessionBadgeToken> = {

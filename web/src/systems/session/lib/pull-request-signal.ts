@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 /**
  * Pure mapping from a session's PR facts to what the chip and the board card draw.
@@ -70,54 +71,82 @@ export interface PullRequestSignalPart {
   mark: "dot" | "spinner" | "check" | "none";
 }
 
-function checksSignal(pr: SessionPullRequest): PullRequestSignalPart {
+function checksSignal(pr: SessionPullRequest, locale: Locale = getLocale()): PullRequestSignalPart {
   const { checks } = pr;
   switch (checks.state) {
     case "failing":
       return {
         id: "checks",
-        label: m.session_status_failed_failing({ failed: checks.failed }),
+        label: m.session_status_failed_failing({ failed: checks.failed }, { locale }),
         tone: "destructive",
         mark: "dot",
       };
     case "pending":
       return {
         id: "checks",
-        label: m.session_status_pending_pending({ pending: checks.pending }),
+        label: m.session_status_pending_pending({ pending: checks.pending }, { locale }),
         tone: null,
         mark: "spinner",
       };
     case "passing":
       return {
         id: "checks",
-        label: m.session_status_passed_passed({ passed: checks.passed }),
+        label: m.session_status_passed_passed({ passed: checks.passed }, { locale }),
         tone: null,
         mark: "check",
       };
     case "none":
-      return { id: "checks", label: m.session_status_no_checks(), tone: null, mark: "none" };
+      return {
+        id: "checks",
+        label: m.session_status_no_checks({}, { locale }),
+        tone: null,
+        mark: "none",
+      };
     default:
-      return { id: "checks", label: m.session_status_checks_unknown(), tone: null, mark: "none" };
+      return {
+        id: "checks",
+        label: m.session_status_checks_unknown({}, { locale }),
+        tone: null,
+        mark: "none",
+      };
   }
 }
 
-function reviewSignal(pr: SessionPullRequest): PullRequestSignalPart | null {
+function reviewSignal(
+  pr: SessionPullRequest,
+  locale: Locale = getLocale()
+): PullRequestSignalPart | null {
   if (pr.review_decision === "changes_requested") {
     return {
       id: "review",
-      label: m.session_status_changes_requested(),
+      label: m.session_status_changes_requested({}, { locale }),
       tone: "destructive",
       mark: "dot",
     };
   }
   if (pr.mergeable === "conflicting") {
-    return { id: "review", label: m.session_status_conflicts(), tone: "destructive", mark: "dot" };
+    return {
+      id: "review",
+      label: m.session_status_conflicts({}, { locale }),
+      tone: "destructive",
+      mark: "dot",
+    };
   }
   if (pr.review_decision === "approved") {
-    return { id: "review", label: m.session_status_approved(), tone: null, mark: "none" };
+    return {
+      id: "review",
+      label: m.session_status_approved({}, { locale }),
+      tone: null,
+      mark: "none",
+    };
   }
   if (pr.review_decision === "review_required") {
-    return { id: "review", label: m.session_status_review_required(), tone: null, mark: "none" };
+    return {
+      id: "review",
+      label: m.session_status_review_required({}, { locale }),
+      tone: null,
+      mark: "none",
+    };
   }
   return null;
 }
@@ -128,49 +157,55 @@ function reviewSignal(pr: SessionPullRequest): PullRequestSignalPart | null {
  */
 export function pullRequestChipSignals(
   pr: SessionPullRequest,
-  lookup: SessionPullRequestLookup | null | undefined
+  lookup: SessionPullRequestLookup | null | undefined,
+  locale: Locale = getLocale()
 ): PullRequestSignalPart[] {
   if (pr.state !== "open") return [];
   if (pullRequestIsReady(pr, lookup)) {
     return [
-      { id: "ready", label: m.session_status_ready_to_merge(), tone: "success", mark: "dot" },
+      {
+        id: "ready",
+        label: m.session_status_ready_to_merge({}, { locale }),
+        tone: "success",
+        mark: "dot",
+      },
     ];
   }
-  const signals = [checksSignal(pr), reviewSignal(pr)].filter(
+  const signals = [checksSignal(pr, locale), reviewSignal(pr, locale)].filter(
     (part): part is PullRequestSignalPart => part !== null
   );
   return pullRequestFactsFresh(lookup) ? signals : signals.map(part => ({ ...part, tone: null }));
 }
 
-const LOOKUP_CAUSE_TEXT: Record<string, string> = {
+const LOOKUP_CAUSE_TEXT = (locale: Locale): Record<string, string> => ({
   get credential_missing() {
-    return m.session_status_git_hub_not_connected();
+    return m.session_status_git_hub_not_connected({}, { locale });
   },
   get unsupported_remote() {
-    return m.session_status_this_remote_isnt_on_a_supported_forge();
+    return m.session_status_this_remote_isnt_on_a_supported_forge({}, { locale });
   },
   get rate_limited() {
-    return m.session_status_rate_limited_by_git_hub();
+    return m.session_status_rate_limited_by_git_hub({}, { locale });
   },
   get network() {
-    return m.session_status_couldnt_reach_git_hub();
+    return m.session_status_couldnt_reach_git_hub({}, { locale });
   },
   get timeout() {
-    return m.session_status_git_hub_didnt_answer_in_time();
+    return m.session_status_git_hub_didnt_answer_in_time({}, { locale });
   },
   get provider_disabled() {
-    return m.session_status_the_forge_provider_is_turned_off();
+    return m.session_status_the_forge_provider_is_turned_off({}, { locale });
   },
   get selection_incomplete() {
-    return m.session_status_couldnt_match_a_pr_for_this_branch();
+    return m.session_status_couldnt_match_a_pr_for_this_branch({}, { locale });
   },
   get pr_identity_changed() {
-    return m.session_status_this_branch_now_belongs_to_a_different_pr();
+    return m.session_status_this_branch_now_belongs_to_a_different_pr({}, { locale });
   },
   get repository_changed() {
-    return m.session_status_this_project_now_points_at_another_repository();
+    return m.session_status_this_project_now_points_at_another_repository({}, { locale });
   },
-};
+});
 
 /**
  * Plain words for a sanitized lookup cause; an unrecognized cause stays generic. A rate limit
@@ -178,16 +213,21 @@ const LOOKUP_CAUSE_TEXT: Record<string, string> = {
  */
 export function pullRequestCauseText(
   cause: string | null | undefined,
-  retryAfter?: string | null
+  retryAfter?: string | null,
+  locale: Locale = getLocale()
 ): string {
   const text =
-    (cause && LOOKUP_CAUSE_TEXT[cause]) || m.session_status_couldnt_look_up_the_pull_request();
+    (cause && LOOKUP_CAUSE_TEXT(locale)[cause]) ||
+    m.session_status_couldnt_look_up_the_pull_request({}, { locale });
   const resumesAt = retryAfter ? Date.parse(retryAfter) : Number.NaN;
   // A reset already past says nothing useful until the next lookup replaces the cached error.
   if (cause !== "rate_limited" || !Number.isFinite(resumesAt) || resumesAt <= Date.now()) {
     return text;
   }
-  return m.session_status_text_until_detail1({ text, detail1: formatMessageTimestamp(resumesAt) });
+  return m.session_status_text_until_detail1(
+    { text, detail1: formatMessageTimestamp(resumesAt) },
+    { locale }
+  );
 }
 
 /** One line of the details: a plain sentence and a mark, in the signal grammar of the chip. */
@@ -201,70 +241,88 @@ export interface PullRequestDetailLine {
   stale?: boolean;
 }
 
-function checksDetail({ checks }: SessionPullRequest): PullRequestDetailLine {
+function checksDetail(
+  { checks }: SessionPullRequest,
+  locale: Locale = getLocale()
+): PullRequestDetailLine {
   const total = checks.passed + checks.failed + checks.pending;
   const line = { id: "checks" as const, tone: null };
   switch (checks.state) {
     case "failing":
       return {
         ...line,
-        text: m.session_status_failed_of_total_checks_failing({ failed: checks.failed, total }),
+        text: m.session_status_failed_of_total_checks_failing(
+          { failed: checks.failed, total },
+          { locale }
+        ),
         tone: "destructive",
         mark: "dot",
       };
     case "pending":
       return {
         ...line,
-        text: m.session_status_pending_of_total_checks_pending({ pending: checks.pending, total }),
+        text: m.session_status_pending_of_total_checks_pending(
+          { pending: checks.pending, total },
+          { locale }
+        ),
         mark: "spinner",
       };
     case "passing":
       return {
         ...line,
-        text: m.session_status_all_passed_checks_passed({ passed: checks.passed }),
+        text: m.session_status_all_passed_checks_passed({ passed: checks.passed }, { locale }),
         mark: "check",
       };
     case "none":
-      return { ...line, text: m.session_status_no_checks(), mark: "dot" };
+      return { ...line, text: m.session_status_no_checks({}, { locale }), mark: "dot" };
     default:
-      return { ...line, text: m.session_status_checks_unknown(), mark: "dot" };
+      return { ...line, text: m.session_status_checks_unknown({}, { locale }), mark: "dot" };
   }
 }
 
-function reviewDetail(pr: SessionPullRequest): PullRequestDetailLine {
+function reviewDetail(pr: SessionPullRequest, locale: Locale = getLocale()): PullRequestDetailLine {
   const line = { id: "review" as const, tone: null };
   switch (pr.review_decision) {
     case "approved":
-      return { ...line, text: m.session_status_approved(), mark: "check" };
+      return { ...line, text: m.session_status_approved({}, { locale }), mark: "check" };
     case "changes_requested":
       return {
         ...line,
-        text: m.session_status_changes_requested(),
+        text: m.session_status_changes_requested({}, { locale }),
         tone: "destructive",
         mark: "dot",
       };
     case "review_required":
-      return { ...line, text: m.session_status_review_required(), mark: "dot" };
+      return { ...line, text: m.session_status_review_required({}, { locale }), mark: "dot" };
     case "none":
-      return { ...line, text: m.session_status_no_review_needed(), mark: "check" };
+      return { ...line, text: m.session_status_no_review_needed({}, { locale }), mark: "check" };
     default:
-      return { ...line, text: m.session_status_review_unknown(), mark: "dot" };
+      return { ...line, text: m.session_status_review_unknown({}, { locale }), mark: "dot" };
   }
 }
 
-function mergeDetail(pr: SessionPullRequest): PullRequestDetailLine {
+function mergeDetail(pr: SessionPullRequest, locale: Locale = getLocale()): PullRequestDetailLine {
   const line = { id: "merge" as const, tone: null };
   if (pr.mergeable === "conflicting") {
-    return { ...line, text: m.session_status_conflicts(), tone: "destructive", mark: "dot" };
+    return {
+      ...line,
+      text: m.session_status_conflicts({}, { locale }),
+      tone: "destructive",
+      mark: "dot",
+    };
   }
   return pr.mergeable === "mergeable"
-    ? { ...line, text: m.session_status_no_conflicts(), mark: "check" }
-    : { ...line, text: m.session_status_conflicts_unknown(), mark: "dot" };
+    ? { ...line, text: m.session_status_no_conflicts({}, { locale }), mark: "check" }
+    : { ...line, text: m.session_status_conflicts_unknown({}, { locale }), mark: "dot" };
 }
 
 /** Stale facts keep their words in muted ink, as the chip's own signals do. */
-function pullRequestDetailLines(pr: SessionPullRequest, fresh: boolean): PullRequestDetailLine[] {
-  const lines = [checksDetail(pr), reviewDetail(pr), mergeDetail(pr)];
+function pullRequestDetailLines(
+  pr: SessionPullRequest,
+  fresh: boolean,
+  locale: Locale = getLocale()
+): PullRequestDetailLine[] {
+  const lines = [checksDetail(pr, locale), reviewDetail(pr, locale), mergeDetail(pr, locale)];
   return fresh ? lines : lines.map(line => ({ ...line, tone: null, stale: true }));
 }
 
@@ -299,7 +357,10 @@ export type PullRequestChipModel =
       ariaLabel: string;
     };
 
-function branchDetail(lookup: SessionPullRequestLookup | null | undefined): {
+function branchDetail(
+  lookup: SessionPullRequestLookup | null | undefined,
+  locale: Locale = getLocale()
+): {
   marker: "pending" | "unavailable" | "incomplete" | null;
   detail: string;
 } {
@@ -307,25 +368,31 @@ function branchDetail(lookup: SessionPullRequestLookup | null | undefined): {
     case "pending":
       return {
         marker: "pending",
-        detail: m.session_status_looking_up_a_pull_request_for_this_branch(),
+        detail: m.session_status_looking_up_a_pull_request_for_this_branch({}, { locale }),
       };
     case "error":
       return {
         marker: "unavailable",
-        detail: pullRequestCauseText(lookup.cause, lookup.retry_after),
+        detail: pullRequestCauseText(lookup.cause, lookup.retry_after, locale),
       };
     case "incomplete":
       return {
         marker: "incomplete",
-        detail: m.session_status_couldnt_match_a_pr_for_this_branch(),
+        detail: m.session_status_couldnt_match_a_pr_for_this_branch({}, { locale }),
       };
     default:
-      return { marker: null, detail: m.session_status_no_pull_request_for_this_branch_yet() };
+      return {
+        marker: null,
+        detail: m.session_status_no_pull_request_for_this_branch_yet({}, { locale }),
+      };
   }
 }
 
 /** The chip for a session's facts, or `null` when the session has no branch. */
-export function pullRequestChipModel(facts: SessionPullRequestFacts): PullRequestChipModel | null {
+export function pullRequestChipModel(
+  facts: SessionPullRequestFacts,
+  locale: Locale = getLocale()
+): PullRequestChipModel | null {
   const branch = facts.branch?.trim() ?? "";
   const lookup = facts.pull_request_lookup;
   if (branch === "" || !lookup) return null;
@@ -339,8 +406,8 @@ export function pullRequestChipModel(facts: SessionPullRequestFacts): PullReques
         PULL_REQUEST_BRANCH_MAX_CHARS,
         PULL_REQUEST_BRANCH_TAIL_CHARS
       ),
-      ...branchDetail(lookup),
-      ariaLabel: m.session_status_branch_branch({ branch }),
+      ...branchDetail(lookup, locale),
+      ariaLabel: m.session_status_branch_branch({ branch }, { locale }),
     };
   }
   const shape = pullRequestShape(pr);
@@ -353,15 +420,18 @@ export function pullRequestChipModel(facts: SessionPullRequestFacts): PullReques
     url: pr.url,
     shape,
     word,
-    signals: pullRequestChipSignals(pr, lookup),
+    signals: pullRequestChipSignals(pr, lookup, locale),
     stale: lookup.stale || lookup.state === "error",
-    lines: pr.state === "open" ? pullRequestDetailLines(pr, pullRequestFactsFresh(lookup)) : [],
+    lines:
+      pr.state === "open" ? pullRequestDetailLines(pr, pullRequestFactsFresh(lookup), locale) : [],
     failedNames,
     failedMore: failedNames.length > 0 ? Math.max(pr.checks.failed - failedNames.length, 0) : 0,
     causeText:
-      lookup.state === "error" ? pullRequestCauseText(lookup.cause, lookup.retry_after) : null,
+      lookup.state === "error"
+        ? pullRequestCauseText(lookup.cause, lookup.retry_after, locale)
+        : null,
     observedAt: lookup.observed_at,
-    ariaLabel: m.session_status_pull_request_number_word({ number: pr.number, word }),
+    ariaLabel: m.session_status_pull_request_number_word({ number: pr.number, word }, { locale }),
   };
 }
 
@@ -377,20 +447,23 @@ export interface PullRequestPill {
  */
 export function pullRequestPill(
   pr: SessionPullRequest | null | undefined,
-  lookup: SessionPullRequestLookup | null | undefined
+  lookup: SessionPullRequestLookup | null | undefined,
+  locale: Locale = getLocale()
 ): PullRequestPill | null {
   if (!pr) return null;
-  if (pr.state === "merged") return { label: m.session_status_merged(), tone: "info" };
-  if (pr.state === "closed") return { label: m.session_status_closed(), tone: "neutral" };
+  if (pr.state === "merged")
+    return { label: m.session_status_merged({}, { locale }), tone: "info" };
+  if (pr.state === "closed")
+    return { label: m.session_status_closed({}, { locale }), tone: "neutral" };
   if (pr.checks.state === "failing")
-    return { label: m.session_status_checks_failing(), tone: "destructive" };
+    return { label: m.session_status_checks_failing({}, { locale }), tone: "destructive" };
   if (pr.review_decision === "changes_requested") {
-    return { label: m.session_status_changes_requested(), tone: "destructive" };
+    return { label: m.session_status_changes_requested({}, { locale }), tone: "destructive" };
   }
   if (pr.mergeable === "conflicting")
-    return { label: m.session_status_conflicts(), tone: "destructive" };
+    return { label: m.session_status_conflicts({}, { locale }), tone: "destructive" };
   if (pullRequestIsReady(pr, lookup))
-    return { label: m.session_status_ready_to_merge(), tone: "success" };
-  if (pr.draft === true) return { label: m.session_status_draft(), tone: "neutral" };
+    return { label: m.session_status_ready_to_merge({}, { locale }), tone: "success" };
+  if (pr.draft === true) return { label: m.session_status_draft({}, { locale }), tone: "neutral" };
   return null;
 }

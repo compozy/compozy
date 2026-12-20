@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** One note as a sheet of paper on the board, its inline editor, and the composer for a new one. */
@@ -31,17 +32,17 @@ import { InlineCodeText } from "../inline-code-text";
 
 const MAX_NOTE = 1000;
 
-const KINDS: readonly { value: MemoryKind; label: string }[] = [
+const KINDS = (locale: Locale): readonly { value: MemoryKind; label: string }[] => [
   {
     value: "note",
     get label() {
-      return m.agent_editors_note();
+      return m.agent_editors_note({}, { locale });
     },
   },
   {
     value: "rule",
     get label() {
-      return m.agent_editors_rule();
+      return m.agent_editors_rule({}, { locale });
     },
   },
 ];
@@ -134,13 +135,13 @@ export function NoteComposer({
         <FieldHeader>
           <PillGroup
             aria-label={m.agent_editors_kind({}, { locale })}
-            items={KINDS}
+            items={KINDS(locale)}
             onChange={setKind}
             size="sm"
             value={kind}
           />
           <HelpTip label={m.agent_editors_about_rules({}, { locale })}>
-            {m.agent_editors_the_agent_follows_rules_on_every_turn_always()}
+            {m.agent_editors_the_agent_follows_rules_on_every_turn_always({}, { locale })}
           </HelpTip>
         </FieldHeader>
       ) : null}
@@ -261,7 +262,7 @@ function NoteMarks({ rule, pending }: { rule: boolean; pending: boolean }) {
             {m.agent_editors_rule({}, { locale })}
           </Pill>
           <HelpTip label={m.agent_editors_about_protected_rules({}, { locale })}>
-            {m.agent_editors_the_agent_follows_rules_on_every_turn_always()}
+            {m.agent_editors_the_agent_follows_rules_on_every_turn_always({}, { locale })}
           </HelpTip>
         </span>
       ) : null}

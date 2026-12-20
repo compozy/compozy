@@ -93,7 +93,7 @@ export function useMarketplaceUpdateRecovery(
         toast.error(
           marketplaceErrorMessage(
             error,
-            m.marketplace_failed_to_update_label({ label: recovery.label })
+            m.marketplace_failed_to_update_label({ label: recovery.label }, { locale })
           )
         );
       })

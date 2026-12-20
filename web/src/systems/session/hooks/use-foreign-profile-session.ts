@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useQuery } from "@tanstack/react-query";
 
@@ -38,6 +40,8 @@ export function useForeignProfileSession(
   sessionId: string | null,
   enabled: boolean
 ): ForeignProfileSessionState {
+  const locale = useLocale();
+
   const { aggregate } = useProfileReadScope();
   const id = sessionId?.trim() ?? "";
   const active = enabled && !aggregate && id !== "";
@@ -55,13 +59,13 @@ export function useForeignProfileSession(
   if (query.isError) {
     // An unavailable response here confirms the session is in no profile.
     if (isSessionUnavailable(query.error)) return { status: "missing" };
-    return { status: "error", error: asError(query.error) };
+    return { status: "error", error: asError(query.error, locale) };
   }
   return { status: "missing" };
 }
 
-function asError(error: unknown): Error {
+function asError(error: unknown, locale: Locale = getLocale()): Error {
   return error instanceof Error
     ? error
-    : new Error(m.session_actions_could_not_resolve_the_session_owner());
+    : new Error(m.session_actions_could_not_resolve_the_session_owner({}, { locale }));
 }

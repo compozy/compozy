@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { AgentInstanceApiError } from "../adapters/agent-instance-api";
 import type { AgentInstancePayload } from "../types";
@@ -104,7 +104,8 @@ export function formatDailyBudgetMeter(
   instance: Pick<
     AgentInstancePayload,
     "daily_budget" | "daily_budget_usage" | "pause_reason" | "state"
-  >
+  >,
+  locale: Locale = getLocale()
 ): DailyBudgetMeterView {
   const capUsd =
     typeof instance.daily_budget?.usd === "number" && instance.daily_budget.usd > 0
@@ -124,43 +125,57 @@ export function formatDailyBudgetMeter(
     instance.state === "paused" && (instance.pause_reason === "daily_budget" || isBudgetRecovery);
   const hasAnyCap = capUsd !== null || capTokens !== null;
 
-  const suffix = hasUnpricedUsage ? m.agent_editors_est() : m.agent_editors_est_9();
+  const suffix = hasUnpricedUsage
+    ? m.agent_editors_est({}, { locale })
+    : m.agent_editors_est_9({}, { locale });
   let primary: string;
   if (capUsd !== null) {
     if (knownUsd !== null) {
       primary = `${formatUsd(knownUsd)}${suffix} / ${formatUsd(capUsd)}`;
     } else if (hasUnpricedUsage) {
-      primary = m.agent_editors_unpriced_usage_format_usd({
-        format_usd: String(formatUsd(capUsd)),
-      });
+      primary = m.agent_editors_unpriced_usage_format_usd(
+        {
+          format_usd: String(formatUsd(capUsd)),
+        },
+        { locale }
+      );
     } else {
       primary = `${formatUsd(0)} / ${formatUsd(capUsd)}`;
     }
   } else if (knownUsd === null) {
     primary = hasUnpricedUsage
-      ? m.agent_editors_unlimited_unpriced_usage_today()
-      : m.agent_editors_unlimited();
+      ? m.agent_editors_unlimited_unpriced_usage_today({}, { locale })
+      : m.agent_editors_unlimited({}, { locale });
   } else if (knownUsd === 0 && !hasUnpricedUsage) {
-    primary = m.agent_editors_unlimited_0_00_today();
+    primary = m.agent_editors_unlimited_0_00_today({}, { locale });
   } else {
-    primary = m.agent_editors_unlimited_format_usd_suffix_today({
-      format_usd: String(formatUsd(knownUsd)),
-      suffix,
-    });
+    primary = m.agent_editors_unlimited_format_usd_suffix_today(
+      {
+        format_usd: String(formatUsd(knownUsd)),
+        suffix,
+      },
+      { locale }
+    );
   }
 
   let secondary: string;
   if (capTokens !== null) {
-    secondary = m.agent_editors_format_tokens_format_tokens_1_tokens({
-      format_tokens: String(formatTokens(usedTokens ?? 0)),
-      format_tokens_1: String(formatTokens(capTokens)),
-    });
+    secondary = m.agent_editors_format_tokens_format_tokens_1_tokens(
+      {
+        format_tokens: String(formatTokens(usedTokens ?? 0)),
+        format_tokens_1: String(formatTokens(capTokens)),
+      },
+      { locale }
+    );
   } else if (usedTokens !== null) {
-    secondary = m.agent_editors_format_tokens_tokens_today({
-      format_tokens: String(formatTokens(usedTokens)),
-    });
+    secondary = m.agent_editors_format_tokens_tokens_today(
+      {
+        format_tokens: String(formatTokens(usedTokens)),
+      },
+      { locale }
+    );
   } else {
-    secondary = m.agent_editors_no_token_limit();
+    secondary = m.agent_editors_no_token_limit({}, { locale });
   }
 
   const usdRatio = capUsd !== null && knownUsd !== null ? Math.min(1, knownUsd / capUsd) : null;

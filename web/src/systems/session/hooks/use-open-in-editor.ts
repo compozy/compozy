@@ -85,7 +85,7 @@ export function useOpenInEditor(): OpenInEditor | null {
       if (result.status === "error" && result.code === "target_unavailable") {
         void queryClient.invalidateQueries({ queryKey: filesKeys.openTargets() });
       }
-      reportOpenInEditorResult(result, path, openSettings);
+      reportOpenInEditorResult(result, path, openSettings, locale);
     },
   };
 }

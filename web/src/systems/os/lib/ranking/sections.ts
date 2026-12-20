@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { rankCandidates } from "./rank";
 import type {
@@ -72,7 +73,8 @@ function orderSections<T extends RankingCandidate>(
 
 function emptyQuerySections<T extends RankingCandidate>(
   candidates: readonly T[],
-  snapshot: RankingSnapshot
+  snapshot: RankingSnapshot,
+  locale: Locale = getLocale()
 ): readonly RankingSection<T>[] {
   const byId = new Map(candidates.map(candidate => [candidate.id, candidate]));
   const consumed = new Set<string>();
@@ -101,7 +103,7 @@ function emptyQuerySections<T extends RankingCandidate>(
   for (const candidate of candidates) {
     if (candidate.contextual !== true || consumed.has(candidate.stableKey)) continue;
     consumed.add(candidate.stableKey);
-    const group = candidate.group.trim() || m.shell_commands_commands();
+    const group = candidate.group.trim() || m.shell_commands_commands({}, { locale });
     const groupCandidates = contextual.get(group);
     if (groupCandidates === undefined) contextual.set(group, [emptyRanked(candidate)]);
     else groupCandidates.push(emptyRanked(candidate));
@@ -109,7 +111,7 @@ function emptyQuerySections<T extends RankingCandidate>(
   const curated = new Map<string, RankedCandidate<T>[]>();
   for (const candidate of candidates) {
     if (candidate.curated !== false && !consumed.has(candidate.stableKey)) {
-      const group = candidate.group.trim() || m.shell_commands_commands();
+      const group = candidate.group.trim() || m.shell_commands_commands({}, { locale });
       const groupCandidates = curated.get(group);
       if (groupCandidates === undefined) curated.set(group, [emptyRanked(candidate)]);
       else groupCandidates.push(emptyRanked(candidate));
@@ -129,10 +131,11 @@ function emptyQuerySections<T extends RankingCandidate>(
 export function assembleRankingResults<T extends RankingCandidate>(
   query: string,
   candidates: readonly T[],
-  snapshot: RankingSnapshot
+  snapshot: RankingSnapshot,
+  locale: Locale = getLocale()
 ): RankingAssembly<T> {
   if (query.trim() === "") {
-    return { sections: emptyQuerySections(candidates, snapshot), fallback: false };
+    return { sections: emptyQuerySections(candidates, snapshot, locale), fallback: false };
   }
   const ranked = rankCandidates(query, candidates, snapshot);
   const topScore = ranked[0]?.score;
@@ -145,7 +148,7 @@ export function assembleRankingResults<T extends RankingCandidate>(
   if (promoted.length === 0) return { sections: [], fallback: true };
   const grouped = new Map<string, RankedCandidate<T>[]>();
   for (const candidate of promoted) {
-    const group = candidate.candidate.group.trim() || m.shell_commands_commands();
+    const group = candidate.candidate.group.trim() || m.shell_commands_commands({}, { locale });
     const existing = grouped.get(group);
     if (existing === undefined) grouped.set(group, [candidate]);
     else existing.push(candidate);

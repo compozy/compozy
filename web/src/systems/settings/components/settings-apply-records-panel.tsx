@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, CheckCircle2, RefreshCw, RotateCw } from "@compozy/ui/icons";
@@ -42,16 +43,16 @@ const STATUS_TONE: Record<ConfigApplyRecord["status"], PillTone> = {
   failed: "destructive",
 };
 
-const NEXT_ACTION_LABEL: Record<ConfigApplyRecord["next_action"], string> = {
+const NEXT_ACTION_LABEL = (locale: Locale): Record<ConfigApplyRecord["next_action"], string> => ({
   none: "none",
   get "restart-daemon"() {
-    return m.settings_forms_restart_compozyos();
+    return m.settings_forms_restart_compozyos({}, { locale });
   },
   get "new-session"() {
-    return m.settings_forms_new_session();
+    return m.settings_forms_new_session({}, { locale });
   },
   retry: "retry",
-};
+});
 
 function shortHash(value: string): string {
   return value.length <= 12 ? value : value.slice(0, 12);
@@ -61,26 +62,35 @@ function normalizeLabel(value: string): string {
   return value.replace(/-/g, " ").replace(/_/g, " ");
 }
 
-function reloadResultMessage(result: SettingsApplyResponse): string {
+function reloadResultMessage(result: SettingsApplyResponse, locale: Locale = getLocale()): string {
   if (result.skipped) {
-    return result.skipped_reason ?? m.settings_forms_no_config_changes_detected();
+    return result.skipped_reason ?? m.settings_forms_no_config_changes_detected({}, { locale });
   }
   if (result.next_action === "restart-daemon") {
-    return m.settings_forms_apply_blocked_at_generation_active_generation_restart_compozyos({
-      active_generation: result.active_generation,
-    });
+    return m.settings_forms_apply_blocked_at_generation_active_generation_restart_compozyos(
+      {
+        active_generation: result.active_generation,
+      },
+      { locale }
+    );
   }
   if (result.next_action === "new-session") {
-    return m.settings_forms_active_generation_active_generation_is_ready_for_new({
-      active_generation: result.active_generation,
-    });
+    return m.settings_forms_active_generation_active_generation_is_ready_for_new(
+      {
+        active_generation: result.active_generation,
+      },
+      { locale }
+    );
   }
   if (result.next_action === "retry") {
-    return m.settings_forms_reload_failed_fix_the_diagnostics_and_retry();
+    return m.settings_forms_reload_failed_fix_the_diagnostics_and_retry({}, { locale });
   }
-  return m.settings_forms_active_generation_active_generation_applied({
-    active_generation: result.active_generation,
-  });
+  return m.settings_forms_active_generation_active_generation_applied(
+    {
+      active_generation: result.active_generation,
+    },
+    { locale }
+  );
 }
 
 function latestDiagnostic(record: ConfigApplyRecord): string | null {
@@ -181,7 +191,7 @@ function SettingsApplyRecordsPanel({
           >
             <CheckCircle2 className="mt-0.5 size-3 shrink-0" />
             <AlertDescription className="text-form-hint wrap-anywhere">
-              {reloadResultMessage(reloadResult)}
+              {reloadResultMessage(reloadResult, locale)}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -270,7 +280,7 @@ function SettingsApplyRecordsPanel({
                     </span>
                     <span>
                       {m.settings_forms_next({}, { locale })}
-                      {NEXT_ACTION_LABEL[record.next_action]}
+                      {NEXT_ACTION_LABEL(locale)[record.next_action]}
                     </span>
                   </div>
                   <p className="text-small-body leading-relaxed text-muted-foreground">

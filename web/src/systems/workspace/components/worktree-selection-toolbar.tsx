@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
@@ -19,8 +20,10 @@ interface ToolbarAction {
   destructive?: boolean;
 }
 
-function worktreeRemoveSelectedLabel(count: number) {
-  return count === 1 ? m.workspace_remove_one() : m.workspace_remove_many({ count: count });
+function worktreeRemoveSelectedLabel(count: number, locale: Locale = getLocale()) {
+  return count === 1
+    ? m.workspace_remove_one({}, { locale })
+    : m.workspace_remove_many({ count: count }, { locale });
 }
 
 /**
@@ -134,7 +137,7 @@ export function WorktreeSelectionToolbar({
         ? render(
             {
               id: "confirm",
-              label: worktreeRemoveSelectedLabel(selection.count),
+              label: worktreeRemoveSelectedLabel(selection.count, locale),
               run: selection.confirm,
               disabled: selection.count === 0,
               destructive: true,

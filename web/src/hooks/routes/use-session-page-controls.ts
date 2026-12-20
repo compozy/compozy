@@ -70,7 +70,7 @@ export function useSessionPageControls(
   } = sessionPromptFlags(session, isRunning);
   const bindingKey = `${computerId}\u0000${workspaceId}\u0000${sessionId}`;
   const { store } = useStoreBinding(bindingKey, () =>
-    createSessionPageControlsLogic().createStore()
+    createSessionPageControlsLogic(locale).createStore()
   );
   const controlsState = useSelector(store, snapshot => snapshot.context);
   const sessionState = session.state;
@@ -171,7 +171,7 @@ export function useSessionPageControls(
     unarchiveMutation.mutate(session, {
       onError: error => {
         console.error("Failed to unarchive session", error);
-        toast.error(m.web_core_couldnt_unarchive_this_session());
+        toast.error(m.web_core_couldnt_unarchive_this_session({}, { locale }));
       },
     });
   };

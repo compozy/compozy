@@ -71,6 +71,8 @@ function SessionWindowMultiComputerControls({
   onManageComputers,
   compact,
 }: Omit<SessionWindowViewControlsProps, "windowScopeId">) {
+  const locale = useLocale();
+
   const { computerSources, handleReconnect, reconnectingIds, scopeState, upgradeSheet } =
     useSessionWindowComputerControls();
   const remote = computerSources.hasRemoteComputers;
@@ -82,7 +84,7 @@ function SessionWindowMultiComputerControls({
   );
   const scopeName =
     remote && scopeState.scope !== "all"
-      ? computerScopeName(scopeState.scope, computerSources.remoteComputers)
+      ? computerScopeName(scopeState.scope, computerSources.remoteComputers, locale)
       : null;
 
   return (

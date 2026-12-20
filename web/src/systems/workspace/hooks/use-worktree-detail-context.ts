@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useState } from "react";
 
@@ -77,6 +78,8 @@ export function useWorktreeDetailContext({
   onCleanUp,
   onPrepareError,
 }: UseWorktreeDetailContextParams): WorktreeDetailModel {
+  const locale = useLocale();
+
   const scopedComputerId = useCurrentComputerId(computerId);
   const worktrees = useWorktrees(workspaceId || null, { enabled, computerId: scopedComputerId });
   const status = useWorktreeStatus(workspaceId, worktreeId, {
@@ -107,7 +110,7 @@ export function useWorktreeDetailContext({
           onPrepareError?.(
             error instanceof Error && error.message
               ? error.message
-              : m.workspace_couldnt_prepare_the_pull_request()
+              : m.workspace_couldnt_prepare_the_pull_request({}, { locale })
           ),
       });
       return;

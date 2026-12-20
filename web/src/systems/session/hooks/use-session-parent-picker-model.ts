@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
@@ -25,6 +26,8 @@ export function useSessionParentPickerModel(
   sessionId: string,
   reparent: ReturnType<typeof useSessionReparent>
 ): SessionParentPickerModel {
+  const locale = useLocale();
+
   const { params } = useProfileReadScope();
   // The session may belong to another profile (a window kept open under its owner
   // banner); read it across profiles so every move names its own owner.
@@ -52,14 +55,14 @@ export function useSessionParentPickerModel(
       later: "exclude",
       exclude_root: sessionId,
     },
-    source !== null && sessionMoveUnderRefusal(source) === null,
+    source !== null && sessionMoveUnderRefusal(source, locale) === null,
     { facets: false, lens: source ? { profile: source.profile_name } : params }
   );
   const committed = search === remoteSearch;
   return {
     source,
     sourceFailed: sourceQuery.isError,
-    candidates: source ? sessionParentCandidates(source, catalog.sessions) : [],
+    candidates: source ? sessionParentCandidates(source, catalog.sessions, locale) : [],
     search,
     onSearchChange: setSearch,
     loading: catalog.loading,

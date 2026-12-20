@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -41,12 +42,15 @@ export async function archiveSession(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_archive_session_id({ id }),
+      m.session_api_failed_to_archive_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_archive_session_id({ id }))
-    .session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_archive_session_id({ id }, { locale: getLocale() })
+  ).session;
 }
 
 /** Archives a session with its child sessions, as the daemon reads the tree. */
@@ -78,12 +82,15 @@ export async function archiveSessionTree(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_archive_session_id({ id }),
+      m.session_api_failed_to_archive_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_archive_session_id({ id }))
-    .session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_archive_session_id({ id }, { locale: getLocale() })
+  ).session;
 }
 
 /** Deletes a session with its child sessions, as the daemon reads the tree. */
@@ -109,7 +116,7 @@ export async function deleteSessionTree(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_delete_session_id({ id }),
+      m.session_api_failed_to_delete_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
@@ -137,14 +144,14 @@ export async function listSessionDescendants(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_read_children_of_session_id({ id }),
+      m.session_api_failed_to_read_children_of_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_read_children_of_session_id({ id })
+    m.session_api_failed_to_read_children_of_session_id({ id }, { locale: getLocale() })
   ).sessions;
 }
 
@@ -170,12 +177,15 @@ export async function unarchiveSession(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_unarchive_session_id({ id }),
+      m.session_api_failed_to_unarchive_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_unarchive_session_id({ id }))
-    .session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_unarchive_session_id({ id }, { locale: getLocale() })
+  ).session;
 }
 
 export type SessionArchiveStoppedResponse = components["schemas"]["SessionArchiveStoppedResponse"];
@@ -205,7 +215,15 @@ export async function archiveStoppedSessions(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_archive_stopped_threads());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_archive_stopped_threads({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_archive_stopped_threads());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_archive_stopped_threads({}, { locale: getLocale() })
+  );
 }

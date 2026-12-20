@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -62,12 +63,15 @@ export function SessionWindowView({
 
   // A row pick keeps the live rail on screen while the picked session loads (#1923).
   if (isLoading) return <SessionWindowLoadingFrame windowId={windowId} sessionId={id} />;
-  const placeholder = sessionWindowPlaceholder({
-    shown: session !== undefined && sessionWorkspaceId === workspaceId,
-    error,
-    onRetry,
-    retrying,
-  });
+  const placeholder = sessionWindowPlaceholder(
+    {
+      shown: session !== undefined && sessionWorkspaceId === workspaceId,
+      error,
+      onRetry,
+      retrying,
+    },
+    locale
+  );
   if (placeholder || !session) return placeholder;
 
   const resolvedAgentName = session.agent_name || name;
@@ -154,29 +158,35 @@ export function SessionWindowView({
  * for a session that is not there (or not in this workspace). `null` once the session
  * can be shown.
  */
-function sessionWindowPlaceholder({
-  shown,
-  error,
-  onRetry,
-  retrying,
-}: {
-  shown: boolean;
-  error: Error | null;
-  onRetry?: () => void;
-  retrying: boolean;
-}): React.ReactNode {
+function sessionWindowPlaceholder(
+  {
+    shown,
+    error,
+    onRetry,
+    retrying,
+  }: {
+    shown: boolean;
+    error: Error | null;
+    onRetry?: () => void;
+    retrying: boolean;
+  },
+  locale: Locale = getLocale()
+): React.ReactNode {
   if (shown) return null;
   if (error && !isSessionUnavailable(error)) {
     return (
       <SessionWindowNotice
-        title={m.shell_apps_couldnt_load_this_session()}
+        title={m.shell_apps_couldnt_load_this_session({}, { locale })}
         detail={error.message}
         action={onRetry ? <SessionWindowRetry onRetry={onRetry} retrying={retrying} /> : undefined}
       />
     );
   }
   return (
-    <SessionWindowNotice title={m.shell_apps_couldnt_find_this_session()} detail={error?.message} />
+    <SessionWindowNotice
+      title={m.shell_apps_couldnt_find_this_session({}, { locale })}
+      detail={error?.message}
+    />
   );
 }
 

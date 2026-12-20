@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { Link2, Sparkles } from "@compozy/ui/icons";
@@ -20,33 +21,35 @@ export interface SessionMoveAccessDialogViewProps {
   onOpenComputers?: () => void;
 }
 
-const COPY: Record<
+const COPY = (
+  locale: Locale
+): Record<
   SessionMoveAccessReason,
   { description: string; note: string; confirmLabel: string }
-> = {
+> => ({
   upgrade: {
     get description() {
-      return m.session_moves_continue_on_another_computer_is_part_of_compozy();
+      return m.session_moves_continue_on_another_computer_is_part_of_compozy({}, { locale });
     },
     get note() {
-      return m.session_moves_move_a_session_with_its_conversation_and_its();
+      return m.session_moves_move_a_session_with_its_conversation_and_its({}, { locale });
     },
     get confirmLabel() {
-      return m.session_moves_upgrade();
+      return m.session_moves_upgrade({}, { locale });
     },
   },
   link: {
     get description() {
-      return m.session_moves_link_this_computer_to_move_sessions_between_computers();
+      return m.session_moves_link_this_computer_to_move_sessions_between_computers({}, { locale });
     },
     get note() {
-      return m.session_moves_linking_adds_this_computer_to_your_account_and();
+      return m.session_moves_linking_adds_this_computer_to_your_account_and({}, { locale });
     },
     get confirmLabel() {
-      return m.session_moves_link_this_computer();
+      return m.session_moves_link_this_computer({}, { locale });
     },
   },
-};
+});
 
 /**
  * The Pro and link prompts of "Continue on another computer" (`_uiux.md` S11). The menu item
@@ -65,7 +68,7 @@ export function SessionMoveAccessDialogView({
 }: SessionMoveAccessDialogViewProps) {
   const locale = useLocale();
 
-  const copy = COPY[reason];
+  const copy = COPY(locale)[reason];
   return (
     <ConfirmDialog
       alternateAction={

@@ -66,7 +66,7 @@ export function useMemoryEditor(
     snapshot: snapshotOf(payload),
     compose: composeMemoryFile,
     countChanges,
-    savedCopy: m.agent_editors_saved_it_takes_effect_from_the_next_session(),
+    savedCopy: m.agent_editors_saved_it_takes_effect_from_the_next_session({}, { locale }),
     validate: async content => {
       const result = await validate.mutateAsync({ ...scope, params: { content } });
       return result.valid
@@ -149,7 +149,7 @@ export function useMemoryEditor(
     restore: (revision: string) =>
       rollback.mutate(
         { ...scope, params: { revision } },
-        { onSuccess: () => toast.message(m.agent_editors_back_to_that_version()) }
+        { onSuccess: () => toast.message(m.agent_editors_back_to_that_version({}, { locale })) }
       ),
   };
 }

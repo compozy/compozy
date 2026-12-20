@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { ComputerFixture, ComputerStatus, RemoteScope } from "../mocks/remote-computers-types";
 
@@ -59,34 +60,42 @@ export function mapComputerRead({
   }
 }
 
-const READ_DETAIL: Partial<Record<ComputerRead, string>> = {
+const READ_DETAIL = (locale: Locale): Partial<Record<ComputerRead, string>> => ({
   get connecting() {
-    return m.computers_connecting();
+    return m.computers_connecting({}, { locale });
   },
   get denied() {
-    return m.computers_access_denied();
+    return m.computers_access_denied({}, { locale });
   },
   get needs_pro() {
-    return m.computers_needs_pro();
+    return m.computers_needs_pro({}, { locale });
   },
   get incompatible() {
-    return m.computers_update_needed();
+    return m.computers_update_needed({}, { locale });
   },
-};
+});
 
 /** Subtitle shown next to a computer's name in section and band headers. */
 export function computerReadDetail(
   computer: Pick<ComputerFixture, "routeInUse" | "lastConnectedLabel"> | null | undefined,
   read: ComputerRead,
-  isLocal = false
+  isLocal = false,
+  locale: Locale = getLocale()
 ): string {
-  if (isLocal) return m.computers_this_computer();
+  if (isLocal) return m.computers_this_computer({}, { locale });
   if (read === "offline" || read === "offline_empty") {
-    return m.computers_offline_value({
-      value: String(computer?.lastConnectedLabel || m.computers_never()),
-    });
+    return m.computers_offline_value(
+      {
+        value: String(computer?.lastConnectedLabel || m.computers_never({}, { locale })),
+      },
+      { locale }
+    );
   }
-  return READ_DETAIL[read] ?? computer?.routeInUse?.label ?? m.computers_connected();
+  return (
+    READ_DETAIL(locale)[read] ??
+    computer?.routeInUse?.label ??
+    m.computers_connected({}, { locale })
+  );
 }
 
 /** True when this computer's header and totals carry a known session count (`S11`). */

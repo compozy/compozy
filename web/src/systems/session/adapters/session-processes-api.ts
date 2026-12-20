@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -41,9 +42,18 @@ export async function fetchSessionProcesses(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_processes(), sessionId);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_processes({}, { locale: getLocale() }),
+      sessionId
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_fetch_processes());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_processes({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -68,9 +78,18 @@ export async function terminateSessionProcesses(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_stop_processes(), sessionId);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_stop_processes({}, { locale: getLocale() }),
+      sessionId
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_stop_processes());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_stop_processes({}, { locale: getLocale() })
+  );
 }
 
 /** Every process left running by a stopped, archived, deleted, or unknown session. */
@@ -83,13 +102,13 @@ export async function fetchLeftRunningProcesses(signal?: AbortSignal): Promise<P
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_fetch_processes_left_running()
+      m.session_api_failed_to_fetch_processes_left_running({}, { locale: getLocale() })
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_fetch_processes_left_running()
+    m.session_api_failed_to_fetch_processes_left_running({}, { locale: getLocale() })
   );
 }
 
@@ -105,9 +124,17 @@ async function terminateProcessesBatch(
     body: { targets: targets.map(({ pid, started_at }) => ({ pid, started_at })) },
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_stop_processes());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_stop_processes({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_stop_processes());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_stop_processes({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -160,7 +187,7 @@ export async function terminateProcesses(
       const reason =
         outcome.reason instanceof Error && outcome.reason.message
           ? outcome.reason.message
-          : m.session_api_failed_to_stop_processes();
+          : m.session_api_failed_to_stop_processes({}, { locale: getLocale() });
       const refused = batches[index]!.map(({ pid, started_at }) => ({
         pid,
         started_at,

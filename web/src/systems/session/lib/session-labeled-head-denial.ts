@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -227,15 +228,18 @@ function matchesProfileLabeledResetTarget(
  * selectors (which retain their logical denial in the gate, never in query data) — without touching
  * unlabeled queries (`#823`). Clears stale pre-denial retryable gate state (`#820`).
  */
-export function resetProfileLabeledQueries(input: {
-  queryClient: QueryClient;
-  computerId: ComputerId;
-  profileId: string | undefined;
-  triggeringQueryHash: string;
-  deniedSelectors: ReadonlyMap<string, LabeledCatalogDeniedSelectorMeta>;
-  pendingTimers?: Set<ReturnType<typeof setTimeout>>;
-  onResetQuery?: (info: LabeledCatalogKeyInfo) => void;
-}): number {
+export function resetProfileLabeledQueries(
+  input: {
+    queryClient: QueryClient;
+    computerId: ComputerId;
+    profileId: string | undefined;
+    triggeringQueryHash: string;
+    deniedSelectors: ReadonlyMap<string, LabeledCatalogDeniedSelectorMeta>;
+    pendingTimers?: Set<ReturnType<typeof setTimeout>>;
+    onResetQuery?: (info: LabeledCatalogKeyInfo) => void;
+  },
+  locale: Locale = getLocale()
+): number {
   const {
     queryClient,
     computerId,
@@ -263,7 +267,7 @@ export function resetProfileLabeledQueries(input: {
       // reset() destroys the GC timer. No observer will restart it here.
       cache.remove(query);
     } else if (denied) {
-      purgeLabeledCatalogQueryData(query, denied.error);
+      purgeLabeledCatalogQueryData(query, denied.error, locale);
     } else {
       refetchHashes.add(query.queryHash);
       query.reset();

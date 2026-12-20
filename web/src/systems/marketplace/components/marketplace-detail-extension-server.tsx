@@ -377,7 +377,7 @@ function MarketplaceExtensionServerActions({
         {m.marketplace_not_running_yet({}, { locale })}
       </MarketplaceDetailRailNote>
     );
-  const repair = missingInputs.length === 0 && entry ? authorizeLabel(entry) : null;
+  const repair = missingInputs.length === 0 && entry ? authorizeLabel(entry, locale) : null;
   return (
     <>
       {entry ? (

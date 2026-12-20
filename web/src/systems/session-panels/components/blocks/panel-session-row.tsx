@@ -149,7 +149,9 @@ export function PanelSessionRowText({
   compact?: boolean;
   bound: Extract<PanelBoundSession, { kind: "live" | "loading" }>;
 }) {
-  const facts = bound.kind === "live" ? panelSessionFacts(bound.session) : null;
+  const locale = useLocale();
+
+  const facts = bound.kind === "live" ? panelSessionFacts(bound.session, locale) : null;
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">

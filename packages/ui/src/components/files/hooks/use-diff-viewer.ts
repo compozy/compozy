@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/ui_content";
 import type {
   CodeViewHandle,
@@ -119,6 +120,8 @@ export function useDiffViewer({
   mode,
   onVisibleItemsChange,
 }: UseDiffViewerOptions) {
+  const locale = useLocale();
+
   const handleRef = React.useRef<Handle>(null);
   const themeType = useResolvedCodeTheme("auto");
   const { entries, load, reload } = usePatchEntries(items, loadPatch);
@@ -239,7 +242,7 @@ export function useDiffViewer({
               const item = itemByDiff.get(fileDiff);
               const loader = loadContentsRef.current;
               if (!item || !loader || item.expandable === false) {
-                throw new Error(m.ui_content_diff_contents_are_unavailable());
+                throw new Error(m.ui_content_diff_contents_are_unavailable({}, { locale }));
               }
               const { oldText, newText } = await loader(item);
               const cacheKey = `${item.id}:${versionKey(item)}`;
@@ -254,7 +257,7 @@ export function useDiffViewer({
           }
         : {}),
     }),
-    [themeType, mode, hasContents, itemByDiff, scheduleSync]
+    [themeType, mode, hasContents, itemByDiff, scheduleSync, locale]
   );
 
   const scrollToItem = React.useCallback((id: string) => {

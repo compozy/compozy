@@ -105,10 +105,12 @@ const DockItem = memo(function DockItem({
   disabled?: boolean;
   renderItemMenu?: OsDockProps["renderItemMenu"];
 }) {
+  const locale = useLocale();
+
   const item = { id, name, icon, running, active, badge, pendingLogins };
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !!onSelect && !disabled);
-  const accessibleName = dockItemAccessibleName(item);
+  const accessibleName = dockItemAccessibleName(item, locale);
   const classes = cn(ITEM_BASE, onSelect && ITEM_INTERACTIVE, item.active && ITEM_ACTIVE);
   const tip = (
     <TooltipContent side="right" sideOffset={RAIL_TIP_SIDE_OFFSET}>

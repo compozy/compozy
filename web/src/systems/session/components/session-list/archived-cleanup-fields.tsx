@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -15,9 +14,11 @@ import {
 import type { CleanupChoiceCounts, CleanupWhat } from "../../lib/archived-cleanup-model";
 
 export function CountBadge({ count }: { count: number }) {
+  const locale = useLocale();
+
   return (
     <span className="text-meta text-muted-foreground tabular-nums">
-      {count.toLocaleString(getLocale())}
+      {count.toLocaleString(locale)}
     </span>
   );
 }
@@ -150,7 +151,7 @@ export function TypedConfirm({
       <FieldLabel htmlFor="archived-cleanup-typed">
         <span>
           {m.session_sidebar_type({}, { locale })}{" "}
-          <span className="tabular-nums">{total.toLocaleString(getLocale())}</span>{" "}
+          <span className="tabular-nums">{total.toLocaleString(locale)}</span>{" "}
           {m.session_sidebar_to_confirm({}, { locale })}
         </span>
       </FieldLabel>
@@ -160,7 +161,7 @@ export function TypedConfirm({
         id="archived-cleanup-typed"
         inputMode="numeric"
         onChange={event => onChange(event.target.value)}
-        placeholder={total.toLocaleString(getLocale())}
+        placeholder={total.toLocaleString(locale)}
         value={value}
       />
     </Field>

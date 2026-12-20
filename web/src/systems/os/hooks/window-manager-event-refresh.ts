@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type {
   LayoutRevision,
@@ -46,7 +47,8 @@ interface SnapshotRefresh {
 
 export function createWindowManagerEventRefresh(
   binding: WindowManagerBinding,
-  snapshots: SnapshotRefresh
+  snapshots: SnapshotRefresh,
+  locale: Locale = getLocale()
 ) {
   let minimum = -1;
   let pendingCommandRevision = -1;
@@ -93,7 +95,7 @@ export function createWindowManagerEventRefresh(
       snapshots.recover(
         cause instanceof Error
           ? cause
-          : new Error(m.shell_commands_unable_to_apply_the_window_layout())
+          : new Error(m.shell_commands_unable_to_apply_the_window_layout({}, { locale }))
       );
     }
   }
@@ -131,7 +133,7 @@ export function createWindowManagerEventRefresh(
       snapshots.onError(
         cause instanceof Error
           ? cause
-          : new Error(m.shell_commands_unable_to_refresh_the_window_layout())
+          : new Error(m.shell_commands_unable_to_refresh_the_window_layout({}, { locale }))
       );
       scheduleRetry();
       return;

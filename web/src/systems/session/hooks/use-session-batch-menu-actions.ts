@@ -66,16 +66,19 @@ export function useSessionBatchMenuActions(
       action === "move-under"
         ? parent !== undefined &&
           sessionComputerOf(session) === parentComputer &&
-          sessionAdoptRefusal(session, parent) === null
-        : sessionBatchAction(action).eligible(session)
+          sessionAdoptRefusal(session, parent, locale) === null
+        : sessionBatchAction(action, undefined, locale).eligible(session)
     );
     const skipped = new Map<string, number>();
     const skippedCount = sessions.length - eligible.length;
     if (skippedCount) skipped.set(SKIP_REASON[action](), skippedCount);
     if (!eligible.length) {
       toast.info(
-        m.session_actions_no_sessions_value({ value: batchVerbPast(action) }, { locale }),
-        { description: batchSkipNote(skipped) }
+        m.session_actions_no_sessions_value(
+          { value: batchVerbPast(action, undefined, locale) },
+          { locale }
+        ),
+        { description: batchSkipNote(skipped, locale) }
       );
       return;
     }
@@ -103,7 +106,7 @@ export function useSessionBatchMenuActions(
             : reparent.detachAsync(session, targetComputer);
         },
       });
-      reportBatch(action, results, sessions, skipped, computerNameOf, titleOf);
+      reportBatch(action, results, sessions, skipped, computerNameOf, titleOf, locale);
     } finally {
       running.release();
       detaching.current = false;

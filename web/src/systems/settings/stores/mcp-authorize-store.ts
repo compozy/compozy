@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
@@ -153,7 +154,7 @@ type MCPAuthorizeEventPayloadMap = {
   beginRetried: { begin: MCPAuthorizeBegin };
 };
 
-export function createMCPAuthorizeLogic() {
+export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
   return createStoreLogic<MCPAuthorizeState, MCPAuthorizeEventPayloadMap>({
     context: { phase: "idle", attemptId: 0 },
     on: {
@@ -186,7 +187,8 @@ export function createMCPAuthorizeLogic() {
           context.server,
           context.filter,
           context.mode,
-          context.scopeApproval
+          context.scopeApproval,
+          locale
         );
         return { ...context, phase: "beginning", attemptId };
       },
@@ -207,7 +209,8 @@ export function createMCPAuthorizeLogic() {
           event.server,
           event.filter,
           event.mode,
-          scopeApproval
+          scopeApproval,
+          locale
         );
         return {
           phase: "beginning",
@@ -236,7 +239,8 @@ export function createMCPAuthorizeLogic() {
           context.server,
           context.filter,
           "manual",
-          context.scopeApproval
+          context.scopeApproval,
+          locale
         );
         return {
           phase: "beginning",
@@ -256,10 +260,10 @@ export function createMCPAuthorizeLogic() {
             ...context,
             phase: "failed",
             stage: "completion",
-            error: m.settings_mcp_callback_url_must_be_a_complete_http_or(),
+            error: m.settings_mcp_callback_url_must_be_a_complete_http_or({}, { locale }),
           };
         }
-        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed);
+        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed, locale);
         return { ...context, phase: "exchanging" };
       },
       manualCompletionRetried: (context, event, enqueue) => {
@@ -270,7 +274,7 @@ export function createMCPAuthorizeLogic() {
         ) {
           return;
         }
-        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed);
+        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed, locale);
         return { ...context, phase: "exchanging" };
       },
       beginSucceeded: (context, event) => {
@@ -294,7 +298,7 @@ export function createMCPAuthorizeLogic() {
           ...context,
           phase: "failed",
           stage: "completion",
-          error: m.settings_mcp_the_provider_did_not_return_a_confirmed_credential(),
+          error: m.settings_mcp_the_provider_did_not_return_a_confirmed_credential({}, { locale }),
         };
       },
       exchangeFailed: (context, event) => {
@@ -323,7 +327,8 @@ export function createMCPAuthorizeLogic() {
           context.server,
           context.filter,
           context.mode,
-          context.scopeApproval
+          context.scopeApproval,
+          locale
         );
         return {
           phase: "beginning",
@@ -365,7 +370,8 @@ function enqueueBegin(
   server: string,
   filter: SettingsMCPAuthFilter,
   mode: SettingsMCPAuthBeginMode,
-  scopeApproval?: MCPAuthorizeScopeApproval
+  scopeApproval?: MCPAuthorizeScopeApproval,
+  locale: Locale = getLocale()
 ): void {
   enqueue.effect(async ({ trigger }) => {
     try {
@@ -381,7 +387,7 @@ function enqueueBegin(
     } catch (error) {
       trigger.beginFailed({
         attemptId,
-        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_start()),
+        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_start({}, { locale })),
       });
     }
   });
@@ -392,7 +398,8 @@ function enqueueExchange(
   enqueue: MCPAuthorizeEnqueue,
   context: MCPAuthorizeManualState | MCPAuthorizeCompletionFailedState,
   value: string,
-  onConfirmed: (server: string) => void
+  onConfirmed: (server: string) => void,
+  locale: Locale = getLocale()
 ): void {
   const attemptId = context.attemptId;
   const server = context.server;
@@ -408,7 +415,7 @@ function enqueueExchange(
     } catch (error) {
       trigger.exchangeFailed({
         attemptId,
-        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_be_finished()),
+        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_be_finished({}, { locale })),
       });
     }
   });

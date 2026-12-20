@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useSettingsSkillsPage } from "@/systems/settings/hooks/use-settings-skills-page";
@@ -72,7 +73,7 @@ function SkillsSettingsContent({
 
   const { setDraft, restart } = page;
   const isPersonalPolicyScope = page.selection.scope === "user";
-  const scopeLabel = skillsScopeLabel(page);
+  const scopeLabel = skillsScopeLabel(page, locale);
 
   return (
     <SettingsPageFrame
@@ -241,14 +242,20 @@ function SkillsDisabledPolicy({ page, envelope, draft }: LoadedSkillsProps) {
   );
 }
 
-function skillsScopeLabel(page: SkillsPageModel): string {
+function skillsScopeLabel(page: SkillsPageModel, locale: Locale = getLocale()): string {
   return page.selection.scope === "user"
     ? page.personalLabel.toLowerCase()
     : page.selection.scope === "workspace"
-      ? m.web_routes_project_value({
-          value: String(page.selectedWorkspace?.name ?? page.selection.workspaceId),
-        })
-      : m.web_routes_agent_value({
-          value: String(page.selectedAgent?.name ?? page.selection.agentName),
-        });
+      ? m.web_routes_project_value(
+          {
+            value: String(page.selectedWorkspace?.name ?? page.selection.workspaceId),
+          },
+          { locale }
+        )
+      : m.web_routes_agent_value(
+          {
+            value: String(page.selectedAgent?.name ?? page.selection.agentName),
+          },
+          { locale }
+        );
 }

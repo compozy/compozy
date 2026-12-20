@@ -138,7 +138,9 @@ export function AgentNowLine({
   lastCheckIn: string | null;
   inCard?: boolean;
 }) {
-  const { text, tone } = agentNowLine(member, lastCheckIn);
+  const locale = useLocale();
+
+  const { text, tone } = agentNowLine(member, lastCheckIn, locale);
   const dot = AGENT_STATE_DOT[tone];
   const live = tone === "working" || tone === "needs-you";
   return (

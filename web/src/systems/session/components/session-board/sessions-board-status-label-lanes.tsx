@@ -217,7 +217,7 @@ function SessionsBoardStatusLabelLaneRow({
     unavailableSpecKeys: unavailableSpecs,
   });
   const partial = (unavailableSpecs.size > 0 || boardPartial) && displayCount !== undefined;
-  const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial);
+  const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial, locale);
   const testId = `sessions-board-label-lane-${lane.testIdSuffix}`;
   const mergedComputerMap = mergeLaneComputerMap(parentComputerMap, computerBySessionId);
   const allLaneSessions = activeColumns.flatMap(col => col.sessions);

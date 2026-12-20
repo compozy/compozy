@@ -209,7 +209,9 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
     className,
   } = props;
   const now = useUsageClock();
-  const freshness = viewModel?.enabled ? formatUpdated(viewModel.oldestMeasuredAt, now) : null;
+  const freshness = viewModel?.enabled
+    ? formatUpdated(viewModel.oldestMeasuredAt, now, locale)
+    : null;
   const pendingFirstRead = viewModel === null && props.loading === true;
   // Refresh is absent, not disabled, while the daemon is unreachable.
   const canRefresh = !daemonUnavailable && viewModel?.enabled !== false;

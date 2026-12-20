@@ -39,11 +39,14 @@ export function SessionPullRequestMenu({
 }: SessionPullRequestMenuProps) {
   const locale = useLocale();
 
-  const nodes = pullRequestMenuTree({
-    ...props,
-    onCopy: (text, kind) => void copySessionText(text, kind),
-    testId: id => `session-pull-request-action-${id}`,
-  });
+  const nodes = pullRequestMenuTree(
+    {
+      ...props,
+      onCopy: (text, kind) => void copySessionText(text, kind),
+      testId: id => `session-pull-request-action-${id}`,
+    },
+    locale
+  );
   return (
     <DropdownMenuContent
       align={header ? "end" : "start"}

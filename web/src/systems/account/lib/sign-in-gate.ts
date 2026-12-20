@@ -1,4 +1,4 @@
-import type { Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/account";
 import type {
   SignInNoticeFixture,
@@ -32,23 +32,23 @@ export interface ResolvedSignInView {
   suspended: boolean;
 }
 
-const REAUTH_REASON_MESSAGES: Record<SignInReauthReason, string> = {
+const REAUTH_REASON_MESSAGES = (locale: Locale): Record<SignInReauthReason, string> => ({
   get device_revoked() {
-    return m.account_this_computer_was_removed_from_your_account_sign();
+    return m.account_this_computer_was_removed_from_your_account_sign({}, { locale });
   },
   get account_deleted() {
-    return m.account_your_account_was_deleted();
+    return m.account_your_account_was_deleted({}, { locale });
   },
   get session_invalid() {
-    return m.account_your_session_ended_sign_in_again();
+    return m.account_your_session_ended_sign_in_again({}, { locale });
   },
   get computer_unlinked() {
-    return m.account_this_computer_was_unlinked_from_your_account_sign();
+    return m.account_this_computer_was_unlinked_from_your_account_sign({}, { locale });
   },
   get token_revoked() {
-    return m.account_this_account_token_was_revoked();
+    return m.account_this_account_token_was_revoked({}, { locale });
   },
-};
+});
 
 /** True when the installation sign-in gate blocks normal app routes and requires U0. */
 export function isAccountGateBlocked(status: AccountStatusPayload | undefined): boolean {
@@ -72,68 +72,76 @@ export function sanitizeSignInRedirect(raw: unknown): string | undefined {
 }
 
 /** Formats the `rate_limited` notice copy for the given remaining seconds. */
-export function formatRateLimitedMessage(remainingSeconds: number): string {
+export function formatRateLimitedMessage(
+  remainingSeconds: number,
+  locale: Locale = getLocale()
+): string {
   const minutes = Math.max(1, Math.ceil(remainingSeconds / 60));
   return minutes === 1
-    ? m.account_too_many_sign_in_attempts_try_again_in()
-    : m.account_too_many_sign_in_attempts_try_again_in_minutes({ minutes });
+    ? m.account_too_many_sign_in_attempts_try_again_in({}, { locale })
+    : m.account_too_many_sign_in_attempts_try_again_in_minutes({ minutes }, { locale });
 }
 
 /** Maps a sign-in API error or SSE failure code into a U0 notice. */
-export function noticeFromSignInError(input: {
-  code?: string;
-  message?: string;
-  retryAfterSeconds?: number;
-}): ResolvedSignInNotice {
+export function noticeFromSignInError(
+  input: {
+    code?: string;
+    message?: string;
+    retryAfterSeconds?: number;
+  },
+  locale: Locale = getLocale()
+): ResolvedSignInNotice {
   const code = input.code?.trim();
   switch (code) {
     case "access_denied":
     case "cancelled":
     case "canceled":
-      return { kind: "cancelled", message: m.account_sign_in_was_cancelled() };
+      return { kind: "cancelled", message: m.account_sign_in_was_cancelled({}, { locale }) };
     case "account_login_expired":
     case "expired_token":
-      return { kind: "timed_out", message: m.account_sign_in_timed_out_try_again() };
+      return { kind: "timed_out", message: m.account_sign_in_timed_out_try_again({}, { locale }) };
     case "account_cloud_unreachable":
     case "cloud_unavailable":
       return {
         kind: "cloud_unreachable",
-        message: m.account_cant_reach_compozyos_check_your_connection(),
+        message: m.account_cant_reach_compozyos_check_your_connection({}, { locale }),
         retryable: true,
       };
     case "rate_limited":
       return {
         kind: "rate_limited",
-        message: formatRateLimitedMessage(input.retryAfterSeconds ?? 60),
+        message: formatRateLimitedMessage(input.retryAfterSeconds ?? 60, locale),
       };
     case "account_suspended":
       return {
         kind: "suspended",
-        message: m.account_this_account_is_suspended_9(),
+        message: m.account_this_account_is_suspended_9({}, { locale }),
         showSupportLink: true,
       };
     case "account_deleting":
       return {
         kind: "account_deleting",
-        message: m.account_your_account_is_being_deleted_try_again_in(),
+        message: m.account_your_account_is_being_deleted_try_again_in({}, { locale }),
       };
     case "dpop_invalid":
       return {
         kind: "cancelled",
-        message: m.account_couldnt_verify_this_computer_set_its_date_and(),
+        message: m.account_couldnt_verify_this_computer_set_its_date_and({}, { locale }),
       };
     case "installation_linked_to_other_account":
     case "link_account_mismatch":
       return {
         kind: "linked_other_account",
         message:
-          input.message?.trim() || m.account_this_computer_is_linked_to_another_account_for(),
+          input.message?.trim() ||
+          m.account_this_computer_is_linked_to_another_account_for({}, { locale }),
         showUnlinkAction: true,
       };
     default:
       return {
         kind: "cancelled",
-        message: input.message?.trim() || m.account_sign_in_did_not_complete_try_again(),
+        message:
+          input.message?.trim() || m.account_sign_in_did_not_complete_try_again({}, { locale }),
       };
   }
 }
@@ -172,34 +180,34 @@ export function resolveSignInView(
     subtitle = undefined;
     notice = notice
       ? { ...notice, showSupportLink: true }
-      : noticeFromSignInError({ code: "account_suspended" });
+      : noticeFromSignInError({ code: "account_suspended" }, locale);
   } else if (isTokenRevoked) {
     title = m.account_sign_in_again({}, { locale });
     subtitle = undefined;
     notice = {
       kind: "token_revoked",
-      message: REAUTH_REASON_MESSAGES.token_revoked,
+      message: REAUTH_REASON_MESSAGES(locale).token_revoked,
     };
-  } else if (isReauth && reason && reason in REAUTH_REASON_MESSAGES) {
+  } else if (isReauth && reason && reason in REAUTH_REASON_MESSAGES(locale)) {
     title = m.account_sign_in_again({}, { locale });
     subtitle = undefined;
     notice = notice ?? {
       kind: "reauth",
-      message: REAUTH_REASON_MESSAGES[reason as SignInReauthReason],
+      message: REAUTH_REASON_MESSAGES(locale)[reason as SignInReauthReason],
     };
   } else if (isReauth) {
     title = m.account_sign_in_again({}, { locale });
     subtitle = undefined;
     notice = notice ?? {
       kind: "reauth",
-      message: REAUTH_REASON_MESSAGES.session_invalid,
+      message: REAUTH_REASON_MESSAGES(locale).session_invalid,
     };
   }
 
   if (isRateLimited && !isSuspended && !isTokenRevoked) {
     notice = {
       kind: "rate_limited",
-      message: formatRateLimitedMessage(rateLimitRemaining),
+      message: formatRateLimitedMessage(rateLimitRemaining, locale),
     };
   }
 

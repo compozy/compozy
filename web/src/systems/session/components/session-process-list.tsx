@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { CircleStop } from "@compozy/ui/icons";
@@ -76,15 +77,17 @@ function ProcessPorts({ ports }: { ports: readonly number[] }) {
 }
 
 function ProcessHelpers({ tree, defaultOpen }: { tree: SessionProcessTree; defaultOpen: boolean }) {
+  const locale = useLocale();
+
   if (tree.helpers.length === 0) return null;
   return (
     <Disclosure
-      label={processHelperCountLabel(tree.helpers.length)}
+      label={processHelperCountLabel(tree.helpers.length, locale)}
       defaultOpen={defaultOpen}
       triggerProps={{ className: "text-transcript-caption", "data-testid": "process-helpers" }}
     >
       <ul className="flex flex-col gap-0.5 border-l border-line pt-0.5 pl-2">
-        {processHelperGroups(tree.helpers).map(group => (
+        {processHelperGroups(tree.helpers, locale).map(group => (
           <li
             key={group.program}
             className="flex min-w-0 items-baseline gap-1.5 font-mono text-mono-id text-muted-foreground"
@@ -101,10 +104,10 @@ function ProcessHelpers({ tree, defaultOpen }: { tree: SessionProcessTree; defau
   );
 }
 
-function stopLabel(tree: SessionProcessTree, command: string) {
+function stopLabel(tree: SessionProcessTree, command: string, locale: Locale = getLocale()) {
   const others = tree.wrappers.length + tree.helpers.length;
-  if (others === 0) return m.transcript_stop_process_command({ command });
-  return m.transcript_stop_process_command_and_others_more_in_its({ command, others });
+  if (others === 0) return m.transcript_stop_process_command({ command }, { locale });
+  return m.transcript_stop_process_command_and_others_more_in_its({ command, others }, { locale });
 }
 
 function ProcessRow({
@@ -141,7 +144,7 @@ function ProcessRow({
           {command}
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-transcript-caption text-muted-foreground">
-          <span className="shrink-0">{processKindLabel(tree.kind)}</span>
+          <span className="shrink-0">{processKindLabel(tree.kind, locale)}</span>
           <span aria-hidden="true">·</span>
           <span className="shrink-0">
             {m.transcript_started({}, { locale })} <Time iso={(wrapper ?? lead).started_at} />
@@ -172,7 +175,7 @@ function ProcessRow({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={stopLabel(tree, command)}
+          aria-label={stopLabel(tree, command, locale)}
           disabled={stopping || locked}
           onClick={() => onStop(tree)}
           className="text-muted-foreground"

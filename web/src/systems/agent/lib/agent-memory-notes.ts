@@ -185,10 +185,13 @@ export function memoryBudgetLine(budget: AgentMemoryBudget) {
   const format = (value: number) =>
     locale === "en" ? String(value) : value.toLocaleString(locale);
   const kb = (bytes: number) => format(Math.round((bytes / 1024) * 10) / 10);
-  return m.agent_editors_lines_of_max_lines_lines_kb_of_kb({
-    lines: format(budget.lines),
-    max_lines: format(budget.max_lines),
-    kb: kb(budget.bytes),
-    kb_1: kb(budget.max_bytes),
-  });
+  return m.agent_editors_lines_of_max_lines_lines_kb_of_kb(
+    {
+      lines: format(budget.lines),
+      max_lines: format(budget.max_lines),
+      kb: kb(budget.bytes),
+      kb_1: kb(budget.max_bytes),
+    },
+    { locale }
+  );
 }

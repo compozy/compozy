@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import { toast, tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 import { Clipboard, Hash, Link2, Lock, Pencil, Play, Search, Trash2 } from "@compozy/ui/icons";
@@ -21,29 +21,29 @@ export type AutomationMenuTestIds = Partial<
 >;
 
 /** Copies a webhook automation's published public link. */
-function copyAutomationLink(view: AutomationView): void {
+function copyAutomationLink(view: AutomationView, locale: Locale = getLocale()): void {
   if (!view.publicUrl) return;
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   if (!clipboard) {
-    toast.error(m.automation_couldnt_copy_the_link());
+    toast.error(m.automation_couldnt_copy_the_link({}, { locale }));
     return;
   }
   void clipboard
     .writeText(view.publicUrl)
-    .then(() => toast.success(m.automation_copied_link()))
-    .catch(() => toast.error(m.automation_couldnt_copy_the_link()));
+    .then(() => toast.success(m.automation_copied_link({}, { locale })))
+    .catch(() => toast.error(m.automation_couldnt_copy_the_link({}, { locale })));
 }
 
-function copyAutomationId(view: AutomationView): void {
+function copyAutomationId(view: AutomationView, locale: Locale = getLocale()): void {
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   if (!clipboard) {
-    toast.error(m.automation_could_not_copy_the_automation_id());
+    toast.error(m.automation_could_not_copy_the_automation_id({}, { locale }));
     return;
   }
   void clipboard
     .writeText(view.id)
-    .then(() => toast.success(m.automation_copied_id({ id: view.id })))
-    .catch(() => toast.error(m.automation_could_not_copy_the_automation_id()));
+    .then(() => toast.success(m.automation_copied_id({ id: view.id }, { locale })))
+    .catch(() => toast.error(m.automation_could_not_copy_the_automation_id({}, { locale })));
 }
 
 /** The copies: behind Copy ▸ when there are several, else the single one in its place. */
@@ -60,7 +60,7 @@ function copyNodes(
             id: "copy-link",
             label: m.automation_copy_link({}, { locale }),
             icon: Link2,
-            onSelect: () => copyAutomationLink(view),
+            onSelect: () => copyAutomationLink(view, locale),
           } as const,
         ]
       : []),
@@ -70,7 +70,7 @@ function copyNodes(
       label: m.automation_copy_automation_id({}, { locale }),
       icon: Hash,
       testId: testIds.copyId,
-      onSelect: () => copyAutomationId(view),
+      onSelect: () => copyAutomationId(view, locale),
     },
   ];
   if (copies.length === 1) return copies;

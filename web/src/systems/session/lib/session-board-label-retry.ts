@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { type ComputerId } from "@/lib/computer-scope";
 
@@ -109,13 +110,16 @@ export interface BoardReconcileQueryInput {
  * - Recovery occurs via explicit `applyBoardLabelRetryResult` (handling byte-identical page-1
  *   responses without relying on reference changes) or when an errored page-1 settles cleanly.
  */
-export function reconcileBoardLabelPagingFailures(options: {
-  slots: readonly BoardReconcileSlotInput[];
-  queries: readonly (BoardReconcileQueryInput | undefined)[];
-  previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
-  previousCursors: Readonly<Record<string, string[]>>;
-  gatedKeys?: ReadonlySet<string>;
-}): {
+export function reconcileBoardLabelPagingFailures(
+  options: {
+    slots: readonly BoardReconcileSlotInput[];
+    queries: readonly (BoardReconcileQueryInput | undefined)[];
+    previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
+    previousCursors: Readonly<Record<string, string[]>>;
+    gatedKeys?: ReadonlySet<string>;
+  },
+  locale: Locale = getLocale()
+): {
   failed: Record<string, BoardSpecFailureState>;
   cursors: Record<string, string[]>;
   changed: boolean;
@@ -136,7 +140,7 @@ export function reconcileBoardLabelPagingFailures(options: {
     const invalid =
       !query.isError &&
       query.data !== undefined &&
-      !isValidSessionCatalogPageLabelContract(slot.filters, query.data);
+      !isValidSessionCatalogPageLabelContract(slot.filters, query.data, undefined, locale);
     if (!query.isError && !invalid) continue;
     const kind: "error" | "denied" =
       query.isError && isBoardForbiddenError(query.error) ? "denied" : "error";
@@ -297,15 +301,22 @@ export function mergeBoardGateStoreFailures(options: {
  * Retries a failed label-constrained board head query, keeping `LabeledCatalogGateStore` and local
  * `BoardLabelPagingState` in lockstep (no-op when denied).
  */
-export function retryGatedBoardLabelHead(options: {
-  gateStore: LabeledCatalogGateStore | null;
-  computerId: ComputerId;
-  key: string;
-  filters: SessionListFilters;
-  capturedResetKey: string;
-  refetch: () => Promise<{ isError: boolean; error?: unknown; data?: SessionCatalogPageResponse }>;
-  setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
-}): void {
+export function retryGatedBoardLabelHead(
+  options: {
+    gateStore: LabeledCatalogGateStore | null;
+    computerId: ComputerId;
+    key: string;
+    filters: SessionListFilters;
+    capturedResetKey: string;
+    refetch: () => Promise<{
+      isError: boolean;
+      error?: unknown;
+      data?: SessionCatalogPageResponse;
+    }>;
+    setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
+  },
+  locale: Locale = getLocale()
+): void {
   const { gateStore, computerId, key, filters, capturedResetKey, refetch, setPagingState } =
     options;
   const headHash = labeledCatalogPageHeadHash(filters, computerId);
@@ -318,13 +329,16 @@ export function retryGatedBoardLabelHead(options: {
       gateStore.applyRetryOutcome(headHash, result, filters);
     }
     setPagingState(prev =>
-      applyBoardLabelRetryResult({
-        prev,
-        capturedResetKey,
-        key,
-        filters,
-        result,
-      })
+      applyBoardLabelRetryResult(
+        {
+          prev,
+          capturedResetKey,
+          key,
+          filters,
+          result,
+        },
+        locale
+      )
     );
   });
 }
@@ -333,13 +347,16 @@ export function retryGatedBoardLabelHead(options: {
  * Applies the settled outcome of an explicit page-1 `refetch()` keyed to `capturedResetKey`.
  * Clears failure even when the recovered page-1 payload is byte-identical to cached data.
  */
-export function applyBoardLabelRetryResult(options: {
-  prev: BoardLabelPagingState;
-  capturedResetKey: string;
-  key: string;
-  filters: SessionListFilters;
-  result: { isError: boolean; error?: unknown; data?: SessionCatalogPageResponse };
-}): BoardLabelPagingState {
+export function applyBoardLabelRetryResult(
+  options: {
+    prev: BoardLabelPagingState;
+    capturedResetKey: string;
+    key: string;
+    filters: SessionListFilters;
+    result: { isError: boolean; error?: unknown; data?: SessionCatalogPageResponse };
+  },
+  locale: Locale = getLocale()
+): BoardLabelPagingState {
   const { prev, capturedResetKey, key, filters, result } = options;
   if (prev.resetKey !== capturedResetKey) return prev;
   const nextCursors = { ...prev.cursors };
@@ -347,7 +364,7 @@ export function applyBoardLabelRetryResult(options: {
   const valid =
     !result.isError &&
     result.data !== undefined &&
-    isValidSessionCatalogPageLabelContract(filters, result.data);
+    isValidSessionCatalogPageLabelContract(filters, result.data, undefined, locale);
   if (valid) {
     if (!(key in prev.failed)) return prev;
     const nextFailed = { ...prev.failed };
@@ -407,10 +424,13 @@ export async function reconcileRemoteCreateRetry(input: {
     const detail = err instanceof Error && err.message.trim() ? ` (${err.message.trim()})` : "";
     return {
       ok: false,
-      error: m.session_list_couldnt_refresh_computer_name_labels_before_retrying_detail({
-        computer_name: input.computerName,
-        detail,
-      }),
+      error: m.session_list_couldnt_refresh_computer_name_labels_before_retrying_detail(
+        {
+          computer_name: input.computerName,
+          detail,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
 
@@ -424,25 +444,34 @@ export async function reconcileRemoteCreateRetry(input: {
   if (!freshRootRev || !freshCatRev || !rootCatRev) {
     return {
       ok: false,
-      error: m.session_list_couldnt_verify_current_revisions_on_computer_name_refresh({
-        computer_name: input.computerName,
-      }),
+      error: m.session_list_couldnt_verify_current_revisions_on_computer_name_refresh(
+        {
+          computer_name: input.computerName,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
   if (freshRootId !== input.sessionId) {
     return {
       ok: false,
-      error: m.session_list_this_session_is_no_longer_the_same_label({
-        computer_name: input.computerName,
-      }),
+      error: m.session_list_this_session_is_no_longer_the_same_label(
+        {
+          computer_name: input.computerName,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
   if (rootCatRev !== freshCatRev) {
     return {
       ok: false,
-      error: m.session_list_labels_changed_on_computer_name_while_refreshing_refresh({
-        computer_name: input.computerName,
-      }),
+      error: m.session_list_labels_changed_on_computer_name_while_refreshing_refresh(
+        {
+          computer_name: input.computerName,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
   const freshGroups = Array.isArray(freshCatalog?.groups) ? freshCatalog.groups : null;
@@ -450,38 +479,50 @@ export async function reconcileRemoteCreateRetry(input: {
   if (!freshGroups || !freshLabels) {
     return {
       ok: false,
-      error: m.session_list_couldnt_verify_the_computer_name_label_catalog_refresh({
-        computer_name: input.computerName,
-      }),
+      error: m.session_list_couldnt_verify_the_computer_name_label_catalog_refresh(
+        {
+          computer_name: input.computerName,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
   const originalGroup = freshGroups.find(group => group.id === input.groupId);
   if (!originalGroup || originalGroup.mode !== "single") {
     return {
       ok: false,
-      error: m.session_list_the_original_single_select_group_is_no_longer({
-        computer_name: input.computerName,
-      }),
+      error: m.session_list_the_original_single_select_group_is_no_longer(
+        {
+          computer_name: input.computerName,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
   const exactLabel = freshLabels.find(item => item.id === input.createdLabelId);
   if (!exactLabel || exactLabel.archived) {
     return {
       ok: false,
-      error: m.session_list_proposed_name_is_no_longer_active_on_computer({
-        proposed_name: input.proposedName,
-        computer_name: input.computerName,
-      }),
+      error: m.session_list_proposed_name_is_no_longer_active_on_computer(
+        {
+          proposed_name: input.proposedName,
+          computer_name: input.computerName,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
   if (exactLabel.group_id !== input.groupId) {
     return {
       ok: false,
-      error: m.session_list_proposed_name_moved_out_of_name_on_computer({
-        proposed_name: input.proposedName,
-        name: originalGroup.name,
-        computer_name: input.computerName,
-      }),
+      error: m.session_list_proposed_name_moved_out_of_name_on_computer(
+        {
+          proposed_name: input.proposedName,
+          name: originalGroup.name,
+          computer_name: input.computerName,
+        },
+        { locale: getLocale() }
+      ),
     };
   }
   return {

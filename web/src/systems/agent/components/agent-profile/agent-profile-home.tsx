@@ -95,7 +95,7 @@ function Stopped({ places }: { places: readonly AgentTeamPlace[] }) {
           ? m.agent_heartbeats_kept_failing({}, { locale })
           : m.agent_it_cant_resume({}, { locale })}
       </AlertTitle>
-      <AlertDescription>{agentPausePlain(stopped.instance)}</AlertDescription>
+      <AlertDescription>{agentPausePlain(stopped.instance, locale)}</AlertDescription>
     </Alert>
   );
 }

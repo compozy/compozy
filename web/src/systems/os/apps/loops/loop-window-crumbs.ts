@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import type { TopbarCrumb, TopbarSlotValue } from "@compozy/ui";
 
@@ -36,21 +37,22 @@ export type LoopRunsTrailOptions =
  * Compare: Loops › Runs › {loopName}? › {runLabel ?? runId} › Compare.
  */
 export function loopRunsTrail(
-  options: LoopRunsTrailOptions
+  options: LoopRunsTrailOptions,
+  locale: Locale = getLocale()
 ): Pick<TopbarSlotValue, "crumb" | "crumbs" | "onBack"> {
   const loops: TopbarCrumb = {
     id: "loops",
-    label: m.shell_apps_loops(),
+    label: m.shell_apps_loops({}, { locale }),
     onSelect: options.openLoops,
   };
 
   if (options.level === "runs") {
-    return { crumb: m.shell_apps_runs(), crumbs: [loops], onBack: options.onBack };
+    return { crumb: m.shell_apps_runs({}, { locale }), crumbs: [loops], onBack: options.onBack };
   }
 
   const runs: TopbarCrumb = {
     id: "runs",
-    label: m.shell_apps_runs(),
+    label: m.shell_apps_runs({}, { locale }),
     onSelect: options.openRuns,
   };
   const loop = loopCrumb(options.loopName, options.openLoop);
@@ -63,7 +65,7 @@ export function loopRunsTrail(
   }
 
   return {
-    crumb: m.shell_apps_compare(),
+    crumb: m.shell_apps_compare({}, { locale }),
     crumbs: [...parents, { id: "run", label: runLabel, onSelect: options.openRun }],
     onBack: options.onBack,
   };

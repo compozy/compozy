@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { NativeSelect, NativeSelectOption, Switch } from "@compozy/ui";
@@ -28,13 +29,14 @@ export interface LoadBalancingSectionProps {
 function foldedSummaryText(
   enabled: boolean,
   local: LocalComputerFixture,
-  computers: readonly ComputerFixture[]
+  computers: readonly ComputerFixture[],
+  locale: Locale = getLocale()
 ): string {
-  if (!enabled) return m.computers_off();
+  if (!enabled) return m.computers_off({}, { locale });
   const overrides: string[] = [];
   const labelFor = (weight: LoadBalancingWeight) =>
     LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.shortLabel ??
-    m.computers_priority_short_normal();
+    m.computers_priority_short_normal({}, { locale });
 
   if (local.localRunAgents && local.loadBalancingWeight !== 50) {
     overrides.push(`${local.name} ${labelFor(local.loadBalancingWeight)}`);
@@ -44,7 +46,9 @@ function foldedSummaryText(
       overrides.push(`${computer.name} ${labelFor(computer.loadBalancingWeight)}`);
     }
   }
-  return overrides.length > 0 ? overrides.slice(0, 3).join(" · ") : m.computers_on_balanced();
+  return overrides.length > 0
+    ? overrides.slice(0, 3).join(" · ")
+    : m.computers_on_balanced({}, { locale });
 }
 
 /**
@@ -73,7 +77,7 @@ export function LoadBalancingSection({
 
   if (connectedTotal < 2 && !enabled) return null;
 
-  const summary = foldedSummaryText(enabled, local, connected);
+  const summary = foldedSummaryText(enabled, local, connected, locale);
 
   return (
     <SettingsAdvancedFold

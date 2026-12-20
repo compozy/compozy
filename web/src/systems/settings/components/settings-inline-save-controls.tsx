@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Spinner } from "@compozy/ui";
@@ -28,17 +29,15 @@ interface InlineSaveState {
 }
 
 /** The one status line beside the controls: error, then warnings, then progress. */
-function inlineSaveMessage({
-  error,
-  warnings,
-  isSaving,
-  isDirty,
-  lastAppliedLabel,
-}: InlineSaveState): string | null | undefined {
+function inlineSaveMessage(
+  { error, warnings, isSaving, isDirty, lastAppliedLabel }: InlineSaveState,
+  locale: Locale = getLocale()
+): string | null | undefined {
   if (error) return error;
-  if (warnings.length > 0) return lastAppliedLabel ?? m.settings_forms_saved_with_warnings();
-  if (isSaving) return m.settings_forms_saving_9();
-  if (isDirty) return m.settings_forms_unsaved_changes();
+  if (warnings.length > 0)
+    return lastAppliedLabel ?? m.settings_forms_saved_with_warnings({}, { locale });
+  if (isSaving) return m.settings_forms_saving_9({}, { locale });
+  if (isDirty) return m.settings_forms_unsaved_changes({}, { locale });
   return lastAppliedLabel;
 }
 
@@ -49,7 +48,9 @@ function inlineSaveMessageClass(error: string | null, warnings: string[]): strin
 }
 
 function InlineSaveMessage({ testIdPrefix, ...state }: InlineSaveState & { testIdPrefix: string }) {
-  const message = inlineSaveMessage(state);
+  const locale = useLocale();
+
+  const message = inlineSaveMessage(state, locale);
   if (!message) return null;
   return (
     <span

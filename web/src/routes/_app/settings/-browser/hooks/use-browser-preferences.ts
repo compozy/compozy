@@ -122,7 +122,7 @@ export function useBrowserPreferences(computerId: string) {
           ? existing.browser
           : {};
       if (!browserBlock.safeParse(previous).success)
-        throw new Error(m.web_routes_reload_the_current_browser_preferences());
+        throw new Error(m.web_routes_reload_the_current_browser_preferences({}, { locale }));
       const browser = { ...previous, ...input.value };
       const config = {
         ...existing,

@@ -66,8 +66,10 @@ export function SessionListFilterChipValues({
 
 /** The Model chip names its models from the catalog the picker lists. */
 export function SessionListModelChipValues({ values }: { values: readonly string[] }) {
+  const locale = useLocale();
+
   const { providers, models } = useSessionListModelCatalog();
-  const options = runtimeModelFilterOptions(providers, models, values).map(option => ({
+  const options = runtimeModelFilterOptions(providers, models, values, locale).map(option => ({
     value: option.value,
     label: option.label,
     icon: <SessionListProviderMark provider={option.provider} />,

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -58,13 +59,19 @@ export function useDragValue(spec: DragValueSpec): DragValueModel {
 }
 
 /** The aria contract every guide shares. */
-export function dragValueAria(label: string, value: number, min: number, max: number) {
+export function dragValueAria(
+  label: string,
+  value: number,
+  min: number,
+  max: number,
+  locale: Locale = getLocale()
+) {
   return {
-    "aria-label": m.settings_forms_label_value_pixels({ label, value }),
+    "aria-label": m.settings_forms_label_value_pixels({ label, value }, { locale }),
     "aria-valuemax": max,
     "aria-valuemin": min,
     "aria-valuenow": value,
-    "aria-valuetext": m.settings_forms_value_pixels({ value }),
+    "aria-valuetext": m.settings_forms_value_pixels({ value }, { locale }),
     role: "slider" as const,
     tabIndex: 0,
   };

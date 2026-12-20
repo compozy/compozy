@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -44,8 +45,10 @@ function runtimeView(agent: AgentPayload | undefined, pending: RuntimeIntended |
   return { value, speed, overridden };
 }
 
-const speedNotice = (next: RuntimeSpeed) =>
-  next === "fast" ? m.agent_fast_turned_on() : m.agent_fast_turned_off();
+const speedNotice = (next: RuntimeSpeed, locale: Locale = getLocale()) =>
+  next === "fast"
+    ? m.agent_fast_turned_on({}, { locale })
+    : m.agent_fast_turned_off({}, { locale });
 
 /**
  * Immediate saves for the agent's runtime. The save flow lives in `agentRuntimeSaveLogic`; this
@@ -72,10 +75,13 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
       save: (base, patch) => {
         const params = buildUpdateAgentParams(
           { ...buildSettingsDraftFromAgent(base), ...patch },
-          workspaceId
+          workspaceId,
+          locale
         );
         if (!params)
-          return Promise.reject(new Error(m.agent_this_agents_setup_needs_fixing_before_it_can()));
+          return Promise.reject(
+            new Error(m.agent_this_agents_setup_needs_fixing_before_it_can({}, { locale }))
+          );
         return updateAgent.mutateAsync({ name, params, cacheWorkspace, profile: destination });
       },
       // Refetch the exact view key only. Do not write the rejected choice into cache:
@@ -122,7 +128,7 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
     overridden,
     onChange,
     onSpeedChange: (next: RuntimeSpeed) =>
-      choose({ value, speed: next }, { speed: next }, speedNotice(next)),
+      choose({ value, speed: next }, { speed: next }, speedNotice(next, locale)),
     // The server resolves the default's speed, so the current one stays until the reread.
     onUseDefault: () =>
       choose({ value: null, speed }, DEFAULT_RUNTIME, m.agent_back_to_your_default({}, { locale })),

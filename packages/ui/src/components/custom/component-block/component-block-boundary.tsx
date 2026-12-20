@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/ui_content";
 import { Component, type ReactNode } from "react";
 
@@ -37,7 +38,7 @@ export class ComponentBlockBoundary extends Component<Props, State> {
           icon={<TriangleAlert aria-hidden="true" />}
           tone="warning"
         >
-          {m.ui_content_could_not_show_this_component()}
+          {m.ui_content_could_not_show_this_component({}, { locale: getLocale() })}
         </Marker>
       )
     );

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -136,6 +137,8 @@ interface RuntimeModeParams {
  * starts from the provider's current settings and changes only this key.
  */
 export function useSetRuntimeMCPMode() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
@@ -144,7 +147,7 @@ export function useSetRuntimeMCPMode() {
       const entry = collection.providers.find(candidate => candidate.name === provider);
       if (!entry) {
         throw new SettingsApiError(
-          m.settings_mcp_couldnt_find_provider_in_settings_providers({ provider }),
+          m.settings_mcp_couldnt_find_provider_in_settings_providers({ provider }, { locale }),
           404
         );
       }

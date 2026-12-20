@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { MCPServerManagement } from "../hooks/use-settings-mcp-page";
 import { mcpDefinitionKey } from "../lib/mcp-management-target";
 import { mcpApprovalReason, runtimeProviderName } from "../lib/mcp-runtime-view-model";
@@ -102,6 +103,8 @@ function MCPServersManagementState({ management }: MCPServersManagementProps) {
 
 /** The Allow, Not working and Add to CompozyOS panels, each beside the row button that opened it. */
 function MCPServerRowPanels({ management }: MCPServersManagementProps) {
+  const locale = useLocale();
+
   const runtime = management.runtime;
   const serverCheck = management.serverCheck;
   const inspecting = serverCheck.inspecting;
@@ -142,7 +145,7 @@ function MCPServerRowPanels({ management }: MCPServersManagementProps) {
             server={inspecting.entry.name}
             local={inspecting.entry.transport === "stdio"}
             failureClass={inspecting.entry.runtime_status?.failure_class}
-            summary={summarizeMCPStatus(inspecting.entry).label}
+            summary={summarizeMCPStatus(inspecting.entry, locale).label}
             reason={
               inspecting.entry.runtime_status?.diagnostic?.trim() ||
               inspecting.entry.runtime_status?.reason?.trim() ||

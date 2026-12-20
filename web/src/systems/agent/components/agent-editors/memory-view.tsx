@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S9: notes the person can read, find, add and remove, with how full memory is and history. */
@@ -26,29 +27,29 @@ import { RawFile } from "./raw-file";
 import { EditorCard } from "./rich-controls";
 import { UnsavedDock } from "./unsaved-dock";
 
-const FILTERS: readonly { value: MemoryFilter; label: string }[] = [
+const FILTERS = (locale: Locale): readonly { value: MemoryFilter; label: string }[] => [
   {
     value: "all",
     get label() {
-      return m.agent_editors_all();
+      return m.agent_editors_all({}, { locale });
     },
   },
   {
     value: "learned",
     get label() {
-      return m.agent_editors_learned();
+      return m.agent_editors_learned({}, { locale });
     },
   },
   {
     value: "yours",
     get label() {
-      return m.agent_editors_yours();
+      return m.agent_editors_yours({}, { locale });
     },
   },
   {
     value: "rules",
     get label() {
-      return m.agent_editors_rules();
+      return m.agent_editors_rules({}, { locale });
     },
   },
 ];
@@ -89,7 +90,7 @@ function MemoryConflict({ label, model }: { label: string; model: MemoryEditorMo
   const { conflict, raw, baseline } = document;
   if (!conflict) return null;
   const theirNotes = conflict.form.notes;
-  const myChanges = describeChanges(noteLines(saved), noteLines(notes));
+  const myChanges = describeChanges(noteLines(saved), noteLines(notes), undefined, locale);
   return (
     <ConflictCard
       agentLabel={label}
@@ -103,10 +104,17 @@ function MemoryConflict({ label, model }: { label: string; model: MemoryEditorMo
       onKeepMine={() => void document.save()}
       onUseTheirs={() => {
         document.chooseTheirs();
-        toast.message(m.agent_editors_using_label_s_version({ label }));
+        toast.message(m.agent_editors_using_label_s_version({ label }, { locale }));
       }}
       theirs={
-        <Lines lines={describeChanges(noteLines(baseline.form.notes), noteLines(theirNotes))} />
+        <Lines
+          lines={describeChanges(
+            noteLines(baseline.form.notes),
+            noteLines(theirNotes),
+            undefined,
+            locale
+          )}
+        />
       }
       title={
         theirNotes.length > baseline.form.notes.length
@@ -157,7 +165,7 @@ function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "s
           placeholder={m.agent_editors_search_notes({}, { locale })}
           value={search}
         />
-        <PillGroup items={FILTERS} onChange={model.setFilter} value={filter} />
+        <PillGroup items={FILTERS(locale)} onChange={model.setFilter} value={filter} />
       </div>
       {shown.length > 0 ? (
         <NoteBoard>

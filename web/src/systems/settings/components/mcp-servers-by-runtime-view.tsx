@@ -187,7 +187,9 @@ function MCPServersByRuntimeGroups({
   hasRuntimes: boolean;
   searched: readonly RuntimeMCPSnapshot[];
 }) {
-  const options = runtimeFilterOptions(compozy.servers.length, runtimes.snapshots);
+  const locale = useLocale();
+
+  const options = runtimeFilterOptions(compozy.servers.length, runtimes.snapshots, locale);
   const filter = resolveRuntimeFilter(props.filter, options);
   const showCompozy = filter === MCP_FILTER_ALL || filter === MCP_FILTER_COMPOZY;
   const groups = searched.filter(

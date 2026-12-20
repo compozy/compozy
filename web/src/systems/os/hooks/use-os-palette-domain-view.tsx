@@ -83,7 +83,8 @@ export function useOsPaletteDomainView(
               query,
               filter,
               loading,
-              section?.error ?? null
+              section?.error ?? null,
+              locale
             ),
           }}
           onAction={(action: CmdPaletteViewAction) => {
@@ -134,7 +135,8 @@ export function useOsPaletteDomainView(
           query,
           filter,
           loading,
-          section?.error ?? null
+          section?.error ?? null,
+          locale
         )}
       </OsPaletteViewNote>
     ),

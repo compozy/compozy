@@ -31,7 +31,7 @@ function TabLabel({
   const locale = useLocale();
 
   const lead = layoutNodeWindowIds(tab.root)[0] ?? "";
-  const face = layoutWindowFace(document.windows[lead], lead);
+  const face = layoutWindowFace(document.windows[lead], lead, locale);
   const Icon = face.icon;
   return (
     <span className="inline-flex max-w-56 min-w-0 items-center gap-1.5">

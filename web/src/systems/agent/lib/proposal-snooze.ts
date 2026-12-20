@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { agentDateTimeFormatter } from "./agent-date-time";
 import * as m from "@compozy/i18n/messages/agent_editors";
 /**
@@ -25,11 +26,14 @@ export function isLaterTodayAvailable(now: Date = new Date()): boolean {
 }
 
 /** Snooze quick presets computed from `now` in the operator's local timezone. */
-export function buildProposalSnoozePresets(now: Date = new Date()): ProposalSnoozePreset[] {
+export function buildProposalSnoozePresets(
+  now: Date = new Date(),
+  locale: Locale = getLocale()
+): ProposalSnoozePreset[] {
   const presets: ProposalSnoozePreset[] = [
     {
       id: "1h",
-      label: m.agent_editors_in_1_hour(),
+      label: m.agent_editors_in_1_hour({}, { locale }),
       until: new Date(now.getTime() + 60 * 60 * 1000),
     },
   ];
@@ -46,7 +50,7 @@ export function buildProposalSnoozePresets(now: Date = new Date()): ProposalSnoo
     if (laterToday.getTime() > now.getTime()) {
       presets.push({
         id: "later_today",
-        label: m.agent_editors_later_today(),
+        label: m.agent_editors_later_today({}, { locale }),
         until: laterToday,
       });
     }
@@ -54,7 +58,7 @@ export function buildProposalSnoozePresets(now: Date = new Date()): ProposalSnoo
   const tomorrowNine = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
   presets.push({
     id: "tomorrow_9am",
-    label: m.agent_editors_tomorrow_9_00(),
+    label: m.agent_editors_tomorrow_9_00({}, { locale }),
     until: tomorrowNine,
   });
   return presets;
@@ -68,18 +72,22 @@ export function maxSnoozeUntil(now: Date = new Date()): Date {
 /** Returns a plain error message when `value` is outside `(now, now + 90d]`, else `null`. */
 export function validateCustomSnoozeUntil(
   value: Date | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  locale: Locale = getLocale()
 ): string | null {
   if (!value || Number.isNaN(value.getTime())) {
-    return m.agent_editors_pick_a_date_and_time_to_snooze_until();
+    return m.agent_editors_pick_a_date_and_time_to_snooze_until({}, { locale });
   }
   if (value.getTime() <= now.getTime()) {
-    return m.agent_editors_snooze_time_must_be_in_the_future();
+    return m.agent_editors_snooze_time_must_be_in_the_future({}, { locale });
   }
   if (value.getTime() > maxSnoozeUntil(now).getTime()) {
-    return m.agent_editors_snooze_time_must_be_within_the_next_snooze({
-      snooze_max_days: SNOOZE_MAX_DAYS,
-    });
+    return m.agent_editors_snooze_time_must_be_within_the_next_snooze(
+      {
+        snooze_max_days: SNOOZE_MAX_DAYS,
+      },
+      { locale }
+    );
   }
   return null;
 }
@@ -107,17 +115,18 @@ function sameCalendarDay(left: Date, right: Date): boolean {
 /** Compact local label for a snoozed proposal's wake time (e.g. "Today 17:00", "Tomorrow 09:00"). */
 export function formatSnoozedUntilLabel(
   iso: string | null | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  locale: Locale = getLocale()
 ): string {
   if (!iso) return "";
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return iso;
   if (sameCalendarDay(at, now)) {
-    return m.agent_editors_today_value({ value: String(CLOCK_FORMAT().format(at)) });
+    return m.agent_editors_today_value({ value: String(CLOCK_FORMAT().format(at)) }, { locale });
   }
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   if (sameCalendarDay(at, tomorrow)) {
-    return m.agent_editors_tomorrow_value({ value: String(CLOCK_FORMAT().format(at)) });
+    return m.agent_editors_tomorrow_value({ value: String(CLOCK_FORMAT().format(at)) }, { locale });
   }
   return DATE_TIME_FORMAT().format(at);
 }

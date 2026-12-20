@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,9 +31,9 @@ export type SessionReleaseCheckoutDialogState =
  * `409 move_checkout_in_use`: another session works in the worktree. The refusal does not name
  * that session, so the dialog says "Another session".
  */
-function inUseBy(error: unknown): string | null {
+function inUseBy(error: unknown, locale: Locale = getLocale()): string | null {
   return error instanceof SessionMoveApiError && error.code === "move_checkout_in_use"
-    ? m.session_actions_another_session_2()
+    ? m.session_actions_another_session_2({}, { locale })
     : null;
 }
 
@@ -46,6 +48,8 @@ export function useSessionReleaseCheckout(input: {
   open: boolean;
   onDone: () => void;
 }) {
+  const locale = useLocale();
+
   const { session, computerId } = input;
   const queryClient = useQueryClient();
   const [fresh, setFresh] = useState<SessionReleaseCheckoutPreview | null>(null);
@@ -66,7 +70,7 @@ export function useSessionReleaseCheckout(input: {
     },
   });
   const shown = fresh ?? preview.data ?? null;
-  const user = inUseBy(release.error) ?? inUseBy(preview.error);
+  const user = inUseBy(release.error, locale) ?? inUseBy(preview.error, locale);
   let state: SessionReleaseCheckoutDialogState = "loading";
   if (user) state = "in-use";
   else if (fresh) state = "stale";

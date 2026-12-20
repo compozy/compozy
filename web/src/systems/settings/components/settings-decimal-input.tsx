@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useState, type ComponentProps } from "react";
 
@@ -28,27 +30,28 @@ function formatNumber(value: number, precision?: number): string {
 function validateDecimalInput(
   rawValue: string,
   min: number | undefined,
-  max: number | undefined
+  max: number | undefined,
+  locale: Locale = getLocale()
 ): string | null {
   const trimmed = rawValue.trim();
   if (trimmed === "") {
-    return m.settings_forms_enter_a_value();
+    return m.settings_forms_enter_a_value({}, { locale });
   }
 
   if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
-    return m.settings_forms_enter_a_number();
+    return m.settings_forms_enter_a_number({}, { locale });
   }
 
   const parsed = Number.parseFloat(trimmed);
   if (!Number.isFinite(parsed)) {
-    return m.settings_forms_enter_a_number();
+    return m.settings_forms_enter_a_number({}, { locale });
   }
 
   if (typeof min === "number" && parsed < min) {
-    return m.settings_forms_value_must_be_min_or_greater({ min });
+    return m.settings_forms_value_must_be_min_or_greater({ min }, { locale });
   }
   if (typeof max === "number" && parsed > max) {
-    return m.settings_forms_value_must_be_max_or_less({ max });
+    return m.settings_forms_value_must_be_max_or_less({ max }, { locale });
   }
 
   return null;
@@ -63,9 +66,11 @@ function SettingsDecimalInput({
   onValidityChange,
   ...props
 }: SettingsDecimalInputProps) {
+  const locale = useLocale();
+
   const [rawValue, setRawValue] = useState(() => formatNumber(value, precision));
 
-  const validationMessage = validateDecimalInput(rawValue, min, max);
+  const validationMessage = validateDecimalInput(rawValue, min, max, locale);
 
   return (
     <Input
@@ -78,7 +83,7 @@ function SettingsDecimalInput({
         const nextRawValue = event.target.value;
         setRawValue(nextRawValue);
 
-        const nextValidationMessage = validateDecimalInput(nextRawValue, min, max);
+        const nextValidationMessage = validateDecimalInput(nextRawValue, min, max, locale);
         onValidityChange?.(nextValidationMessage);
         if (nextValidationMessage) {
           return;

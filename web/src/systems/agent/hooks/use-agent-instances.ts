@@ -250,10 +250,11 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
     onError: error => {
       const message =
         error instanceof AgentInstanceApiError && error.code === "agent_instance_conflict"
-          ? error.message || m.agent_another_active_instance_of_this_agent_already_exists()
+          ? error.message ||
+            m.agent_another_active_instance_of_this_agent_already_exists({}, { locale })
           : error instanceof Error
             ? error.message
-            : m.agent_failed_to_restore_this_agent_9();
+            : m.agent_failed_to_restore_this_agent_9({}, { locale });
       notifyUser({ message, tone: "error" });
     },
     onSettled: () => invalidateAgentInstances(queryClient, computerId),

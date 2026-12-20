@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, Sparkles, TriangleAlert } from "@compozy/ui/icons";
@@ -9,17 +10,20 @@ import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
-function routeShortLabel(computer: ComputerFixture): string {
-  if (computer.status === "connecting") return m.computers_connecting();
+function routeShortLabel(computer: ComputerFixture, locale: Locale = getLocale()): string {
+  if (computer.status === "connecting") return m.computers_connecting({}, { locale });
   if (computer.status === "offline")
-    return m.computers_offline_last_seen_last_connected_label({
-      last_connected_label: computer.lastConnectedLabel,
-    });
+    return m.computers_offline_last_seen_last_connected_label(
+      {
+        last_connected_label: computer.lastConnectedLabel,
+      },
+      { locale }
+    );
   if (computer.status === "incompatible")
-    return m.computers_incompatible_version({ version: computer.version });
-  if (computer.status === "needs_pro") return m.computers_needs_pro_plan();
-  if (computer.status === "needs_attention") return m.computers_needs_attention();
-  return computer.routeInUse?.label ?? m.computers_connected();
+    return m.computers_incompatible_version({ version: computer.version }, { locale });
+  if (computer.status === "needs_pro") return m.computers_needs_pro_plan({}, { locale });
+  if (computer.status === "needs_attention") return m.computers_needs_attention({}, { locale });
+  return computer.routeInUse?.label ?? m.computers_connected({}, { locale });
 }
 
 function handleInlineAction(event: MouseEvent<HTMLButtonElement>, callback?: () => void) {
@@ -74,7 +78,9 @@ function ComputerItemDetails({
           <StatusDot size="sm" tone={STATUS_TONES[computer.status]} />
         )}
         <span className="min-w-0 wrap-anywhere">
-          {reconnecting ? m.computers_reconnecting({}, { locale }) : routeShortLabel(computer)}
+          {reconnecting
+            ? m.computers_reconnecting({}, { locale })
+            : routeShortLabel(computer, locale)}
         </span>
       </span>
     </span>

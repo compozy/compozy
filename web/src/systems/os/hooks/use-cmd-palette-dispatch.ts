@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -41,12 +42,16 @@ import { useProfileReadScope } from "@/systems/profiles";
  * Delivers one outcome. Retry rides the toast only where the feedback says
  * re-running is safe, so the button cannot outlive the judgement that allowed it.
  */
-function announce(feedback: PaletteFeedback, retry?: () => void): void {
+function announce(
+  feedback: PaletteFeedback,
+  retry?: () => void,
+  locale: Locale = getLocale()
+): void {
   notifyUser({
     message: feedback.message,
     tone: feedback.tone,
     ...(feedback.retryable && retry
-      ? { action: { label: m.shell_commands_retry(), onClick: retry } }
+      ? { action: { label: m.shell_commands_retry({}, { locale }), onClick: retry } }
       : {}),
   });
 }
@@ -183,7 +188,7 @@ export function useCmdPaletteDispatch({
           });
         },
         onFailure: (failed, reason, code) =>
-          announce(invokeFailedFeedback(failed, reason, code), retry),
+          announce(invokeFailedFeedback(failed, reason, code), retry, locale),
         // Raising the overlay clears any previous step first, so the intent is
         // written after it — a fresh palette must not drop the step it opened for.
         requestArgs: target => {
@@ -203,13 +208,17 @@ export function useCmdPaletteDispatch({
         onCompleted: (target, result) => {
           if (result.status === "approval_pending" && result.approval_id) {
             shell.openPaletteExecution();
-            requestPaletteApproval(target, {
-              id: result.approval_id,
-              profile: result.profile_lens.profile_name ?? destination,
-            });
+            requestPaletteApproval(
+              target,
+              {
+                id: result.approval_id,
+                profile: result.profile_lens.profile_name ?? destination,
+              },
+              locale
+            );
             return;
           }
-          announce(invokeCompletedFeedback(target, result));
+          announce(invokeCompletedFeedback(target, result, locale), undefined, locale);
         },
       },
     });
@@ -223,8 +232,12 @@ export function useCmdPaletteDispatch({
     if (command === undefined) {
       // Truthful UI: a chord or menu item pointing at a command the catalog no
       // longer carries reports that rather than doing nothing.
-      announce({ message: staleTargetReason(), tone: "error", retryable: false });
-      return { status: "refused", reason: staleTargetReason() };
+      announce(
+        { message: staleTargetReason(locale), tone: "error", retryable: false },
+        undefined,
+        locale
+      );
+      return { status: "refused", reason: staleTargetReason(locale) };
     }
     return await runCommand(command, options);
   };

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useIsMutating, useMutationState, useQuery, type Mutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -30,6 +31,8 @@ interface LatestApply {
  * and the latest apply outcome shared by every surface that offers it.
  */
 export function useProductUpdate() {
+  const locale = useLocale();
+
   const query = useSettingsUpdate();
   const apply = useApplySettingsUpdate();
   const requesting = useIsMutating({ mutationKey: settingsKeys.updateApply() }) > 0;
@@ -47,9 +50,9 @@ export function useProductUpdate() {
     !isTerminalRestartStatus(restart.data?.status ?? null) &&
     !isTerminalRestartError(restart.error);
   const applying = requesting || restarting;
-  const product = query.data ? settingsProductUpdate(query.data) : null;
+  const product = query.data ? settingsProductUpdate(query.data, locale) : null;
   const applyError = applying ? null : (latest?.error ?? null);
-  const offered = settingsUpdateIndicatorState(query.data, applying);
+  const offered = settingsUpdateIndicatorState(query.data, applying, locale);
   // A refused request leaves the offer standing; say so instead of re-offering
   // the same click as if nothing happened.
   const indicator: ProductUpdateIndicatorState =
@@ -82,10 +85,12 @@ export type ProductUpdateModel = ReturnType<typeof useProductUpdate>;
  * fires in a browser — the "it just comes back updated" half of one-click update.
  */
 export function useReloadOnProductVersionChange(snapshot: SettingsUpdateStatus | undefined) {
+  const locale = useLocale();
+
   const version = snapshot?.runtime.current_version ?? null;
   const [loadedVersion, setLoadedVersion] = useState<string | null>(null);
   if (loadedVersion === null && version !== null) setLoadedVersion(version);
-  const settled = snapshot ? !settingsProductUpdate(snapshot).updating : false;
+  const settled = snapshot ? !settingsProductUpdate(snapshot, locale).updating : false;
   const stale = settled && loadedVersion !== null && version !== null && version !== loadedVersion;
 
   useEffect(() => {

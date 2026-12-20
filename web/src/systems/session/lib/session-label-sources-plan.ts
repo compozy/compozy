@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfilePayload, ProfileReadScope } from "@/systems/profiles";
@@ -123,7 +124,8 @@ export function buildLabelCatalogSourcePlans(
   multiSources: readonly ComputerSessionsSource[] | null,
   profileScope: ProfileReadScope,
   localProfiles: readonly ProfilePayload[],
-  localProfilesState: LocalProfilesDiscoveryState
+  localProfilesState: LocalProfilesDiscoveryState,
+  locale: Locale = getLocale()
 ): LabelCatalogSourcePlan[] {
   const activeLocal = localProfiles.filter(profile => !profile.archived_at);
 
@@ -151,12 +153,14 @@ export function buildLabelCatalogSourcePlans(
         makePlaceholderPlan(
           LOCAL_COMPUTER_ID,
           computerName,
-          m.session_list_all_profiles(),
+          m.session_list_all_profiles({}, { locale }),
           discoveryStatus,
           {
             readError:
               discoveryError ??
-              (discoveryStatus === "error" ? m.session_list_failed_to_load_profiles() : undefined),
+              (discoveryStatus === "error"
+                ? m.session_list_failed_to_load_profiles({}, { locale })
+                : undefined),
             onRetryComputer: discoveryRetry,
           }
         )
@@ -188,7 +192,7 @@ export function buildLabelCatalogSourcePlans(
       const canManage = readState === "ok" && source.canOperate;
       const readError =
         readState === "error"
-          ? source.detail || m.session_list_name_is_unavailable({ name: source.name })
+          ? source.detail || m.session_list_name_is_unavailable({ name: source.name }, { locale })
           : undefined;
       const remoteProfiles = (source.profiles ?? []).filter(profile => !profile.archived);
 
@@ -202,13 +206,13 @@ export function buildLabelCatalogSourcePlans(
             makePlaceholderPlan(
               source.key,
               source.name,
-              m.session_list_profiles(),
+              m.session_list_profiles({}, { locale }),
               source.profilesStatus,
               {
                 readError:
                   source.profilesError ??
                   (source.profilesStatus === "error"
-                    ? m.session_list_failed_to_load_profiles()
+                    ? m.session_list_failed_to_load_profiles({}, { locale })
                     : undefined),
                 onRetryComputer: source.retryProfiles ?? source.retry,
               }
@@ -226,7 +230,12 @@ export function buildLabelCatalogSourcePlans(
         }
         if (source.profilesStatus !== "ok") {
           list.push(
-            makePlaceholderPlan(source.key, source.name, m.session_list_profiles(), "loading")
+            makePlaceholderPlan(
+              source.key,
+              source.name,
+              m.session_list_profiles({}, { locale }),
+              "loading"
+            )
           );
         }
         continue;
@@ -235,9 +244,15 @@ export function buildLabelCatalogSourcePlans(
       if (readState === "offline") {
         if (source.profilesStatus === "forbidden") {
           list.push(
-            makePlaceholderPlan(source.key, source.name, m.session_list_profiles(), "forbidden", {
-              readError: source.profilesError,
-            })
+            makePlaceholderPlan(
+              source.key,
+              source.name,
+              m.session_list_profiles({}, { locale }),
+              "forbidden",
+              {
+                readError: source.profilesError,
+              }
+            )
           );
           continue;
         }
@@ -268,7 +283,7 @@ export function buildLabelCatalogSourcePlans(
     return list;
   }
 
-  pushLocalPlans(m.session_list_this_computer(), list);
+  pushLocalPlans(m.session_list_this_computer({}, { locale }), list);
   return list;
 }
 
@@ -318,7 +333,8 @@ export function resolveLabelSourceCatalog(
   plan: LabelCatalogSourcePlan,
   activeQuery: ActiveCatalogQuerySnapshot | undefined,
   archivedQuery: ArchivedCatalogQuerySnapshot | undefined,
-  expectsArchiveCheck: boolean
+  expectsArchiveCheck: boolean,
+  locale: Locale = getLocale()
 ): SessionLabelSourceCatalog {
   const base = {
     computerId: plan.computerId,
@@ -376,7 +392,7 @@ export function resolveLabelSourceCatalog(
       archivedLabelsRevision: undefined,
       archivedLabelsStatus: "idle",
       status: "error",
-      error: plan.readError ?? m.session_list_failed_to_load_labels(),
+      error: plan.readError ?? m.session_list_failed_to_load_labels({}, { locale }),
       canManage: false,
     };
   }
@@ -427,7 +443,9 @@ export function resolveLabelSourceCatalog(
       archivedLabelsStatus: "idle",
       status: unsupported ? "unsupported" : forbidden ? "forbidden" : "error",
       error:
-        activeError instanceof Error ? activeError.message : m.session_list_failed_to_load_labels(),
+        activeError instanceof Error
+          ? activeError.message
+          : m.session_list_failed_to_load_labels({}, { locale }),
       canManage: false,
     };
   }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -15,14 +16,20 @@ function unavailable(error: unknown) {
 /** Mounted only for a roster member admitted by the inspector. Never fall back to
  * the by-id all-profiles route when the workspace is missing or has changed. */
 export function useMemberActivity(session: SessionPayload) {
+  const locale = useLocale();
+
   const host = usePanelBlockHost();
   const computer = useCurrentComputerId();
   const profile = useProfileReadScopeParams();
-  const options = memberActivityOptions(session, {
-    workspaceId: host.workspaceId,
-    computer,
-    profile,
-  });
+  const options = memberActivityOptions(
+    session,
+    {
+      workspaceId: host.workspaceId,
+      computer,
+      profile,
+    },
+    locale
+  );
   const query = useQuery(options);
   const admitted = options.enabled === true;
   return {

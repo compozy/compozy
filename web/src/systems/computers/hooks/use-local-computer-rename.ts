@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/computers";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +27,8 @@ export interface LocalComputerRenameState {
  * show for this computer.
  */
 export function useLocalComputerRename(): LocalComputerRenameState {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const [open, setOpenState] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,11 +53,15 @@ export function useLocalComputerRename(): LocalComputerRenameState {
       setError(null);
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
-      toast.success(m.computers_renamed_this_computer_to_name({ name: status.name }));
+      toast.success(m.computers_renamed_this_computer_to_name({ name: status.name }, { locale }));
     },
     onError: (err, vars) => {
       if (vars.scope !== scope.current) return;
-      setError(err instanceof Error ? err.message : m.computers_couldnt_rename_this_computer());
+      setError(
+        err instanceof Error
+          ? err.message
+          : m.computers_couldnt_rename_this_computer({}, { locale })
+      );
     },
   });
 

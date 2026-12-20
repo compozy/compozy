@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   allProjectsTooltipOn,
@@ -40,27 +41,33 @@ function fallbackChip(
  * always a focus, so turning All projects off always has somewhere to go. It
  * only waits while resolution is pending.
  */
-export function desktopMenubarScopeModel({
-  activeWorkspace,
-  breadthMode,
-  chip,
-  focus,
-  focusWorkspaceName,
-  scopePending,
-  worktreeSelection,
-}: DesktopMenubarScopeInput) {
+export function desktopMenubarScopeModel(
+  {
+    activeWorkspace,
+    breadthMode,
+    chip,
+    focus,
+    focusWorkspaceName,
+    scopePending,
+    worktreeSelection,
+  }: DesktopMenubarScopeInput,
+  locale: Locale = getLocale()
+) {
   const allProjectsOn = breadthMode === "all";
   const workspace = chip ?? fallbackChip(breadthMode, activeWorkspace);
   const toggleTooltip =
     !scopePending && allProjectsOn
-      ? allProjectsTooltipOn(focusLabel(focus, focusWorkspaceName ?? activeWorkspace?.name))
+      ? allProjectsTooltipOn(focusLabel(focus, focusWorkspaceName ?? activeWorkspace?.name), locale)
       : DESTINATION_COPY.allProjects;
   const projectFocused = !allProjectsOn && focus.kind === "project";
   const fallback = projectFocused ? (worktreeSelection?.fallback ?? null) : null;
   const fallbackNotice = fallback
-    ? m.shell_commands_isnt_available_so_new_sessions_start_in_the({
-        value: fallback.name ?? m.shell_commands_the_selected_worktree(),
-      })
+    ? m.shell_commands_isnt_available_so_new_sessions_start_in_the(
+        {
+          value: fallback.name ?? m.shell_commands_the_selected_worktree({}, { locale }),
+        },
+        { locale }
+      )
     : null;
 
   return {

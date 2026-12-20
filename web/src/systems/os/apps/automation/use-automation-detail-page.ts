@@ -47,6 +47,8 @@ export function useAutomationDetailPage(
   id: string,
   search: AutomationDetailRouteSearch = {}
 ) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const liveDataEnabled = useCurrentWindowLiveDataEnabled();
   const {
@@ -117,7 +119,7 @@ export function useAutomationDetailPage(
       status,
       kind,
       entityId: id,
-      statusMessage: automationDetailStatusMessage(status, accessError, detailQuery.error),
+      statusMessage: automationDetailStatusMessage(status, accessError, detailQuery.error, locale),
       entity,
       view,
       sentenceContext,

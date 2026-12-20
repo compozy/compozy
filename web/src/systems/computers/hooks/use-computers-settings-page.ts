@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -52,11 +53,11 @@ import { useLocalComputerRename } from "./use-local-computer-rename";
 import { useLocalComputerSettings } from "./use-local-computer-settings";
 import { useLocalRemoteControls } from "./use-local-remote-controls";
 
-const FALLBACK_ACCOUNT: AccountStateFixture = {
+const FALLBACK_ACCOUNT = (locale: Locale): AccountStateFixture => ({
   signedIn: false,
   accountId: "signed_out",
   get name() {
-    return m.computers_account();
+    return m.computers_account({}, { locale });
   },
   email: "",
   provider: null,
@@ -76,7 +77,7 @@ const FALLBACK_ACCOUNT: AccountStateFixture = {
   formerSubscriber: false,
   cloudUnreachable: false,
   hostedRouteGraceDaysLeft: null,
-};
+});
 
 export function useComputersSettingsPage(options: UseComputerProvidersOptions = {}) {
   const locale = useLocale();
@@ -137,27 +138,35 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
 
   const account = useMemo<AccountStateFixture>(() => {
     if (!accountQuery.data) {
-      return { ...FALLBACK_ACCOUNT, cloudUnreachable };
+      return { ...FALLBACK_ACCOUNT(locale), cloudUnreachable };
     }
     return toAccountView(accountQuery.data, { cloudUnreachable });
-  }, [accountQuery.data, cloudUnreachable]);
+  }, [accountQuery.data, cloudUnreachable, locale]);
 
   const computers = useMemo<ComputerFixture[]>(
     () =>
       computersQuery.computers.map(computer =>
-        toComputerView(computer, { locale, load: computersQuery.hostResources.get(computer.id) })
+        toComputerView(
+          computer,
+          { locale, load: computersQuery.hostResources.get(computer.id) },
+          locale
+        )
       ),
     [locale, computersQuery.computers, computersQuery.hostResources]
   );
 
   const local = useMemo<LocalComputerFixture>(
     () =>
-      toLocalComputerView(computersQuery.local, {
-        name: accountQuery.data?.device?.name ?? m.computers_this_computer({}, { locale }),
-        remote: localRemote.remoteStatus,
-        activeLocalSessions: localSettings.activeLocalSessions,
-        load: computersQuery.hostResources.get(LOCAL_COMPUTER_ID),
-      }),
+      toLocalComputerView(
+        computersQuery.local,
+        {
+          name: accountQuery.data?.device?.name ?? m.computers_this_computer({}, { locale }),
+          remote: localRemote.remoteStatus,
+          activeLocalSessions: localSettings.activeLocalSessions,
+          load: computersQuery.hostResources.get(LOCAL_COMPUTER_ID),
+        },
+        locale
+      ),
     [
       locale,
       computersQuery.local,
@@ -221,16 +230,24 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       const target = computers.find(item => item.id === vars.id);
       toast.message(
         vars.enabled
-          ? m.computers_turned_on_value({
-              value: String(target?.name ?? m.computers_generic_name()),
-            })
-          : m.computers_turned_off_value({
-              value: String(target?.name ?? m.computers_generic_name()),
-            })
+          ? m.computers_turned_on_value(
+              {
+                value: String(target?.name ?? m.computers_generic_name({}, { locale })),
+              },
+              { locale }
+            )
+          : m.computers_turned_off_value(
+              {
+                value: String(target?.name ?? m.computers_generic_name({}, { locale })),
+              },
+              { locale }
+            )
       );
     },
     onError: err =>
-      toast.error(err instanceof Error ? err.message : m.computers_failed_to_update_computer()),
+      toast.error(
+        err instanceof Error ? err.message : m.computers_failed_to_update_computer({}, { locale })
+      ),
   });
 
   const removeMutation = useMutation({
@@ -251,17 +268,22 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
 
       if (response.uninstall === "failed") {
         setUninstallWarning(
-          m.computers_removed_name_locally_but_uninstalling_over_ssh_didnt({
-            name: vars.computer.name,
-            value: String(vars.computer.sshTarget ?? vars.computer.name),
-          })
+          m.computers_removed_name_locally_but_uninstalling_over_ssh_didnt(
+            {
+              name: vars.computer.name,
+              value: String(vars.computer.sshTarget ?? vars.computer.name),
+            },
+            { locale }
+          )
         );
         return;
       }
-      toast.success(m.computers_removed_name({ name: vars.computer.name }));
+      toast.success(m.computers_removed_name({ name: vars.computer.name }, { locale }));
     },
     onError: err =>
-      toast.error(err instanceof Error ? err.message : m.computers_failed_to_remove_computer()),
+      toast.error(
+        err instanceof Error ? err.message : m.computers_failed_to_remove_computer({}, { locale })
+      ),
   });
 
   const removeRouteMutation = useMutation({
@@ -269,10 +291,12 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       removeComputerRoute(computerId, routeId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
-      toast.message(m.computers_removed_learned_route());
+      toast.message(m.computers_removed_learned_route({}, { locale }));
     },
     onError: err =>
-      toast.error(err instanceof Error ? err.message : m.computers_failed_to_remove_route()),
+      toast.error(
+        err instanceof Error ? err.message : m.computers_failed_to_remove_route({}, { locale })
+      ),
   });
 
   const addAccountMutation = useMutation({
@@ -283,7 +307,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     onSuccess: (_data, computer) => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
-      toast.success(m.computers_added_name_to_your_computers({ name: computer.name }));
+      toast.success(m.computers_added_name_to_your_computers({ name: computer.name }, { locale }));
     },
     onError: err => {
       if (
@@ -292,13 +316,18 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       ) {
         toast.error(
           err.code === "plan_required"
-            ? m.computers_this_computer_can_only_be_reached_through_the_hosted_route_pro()
-            : m.computers_free_includes_1_remote_computer_upgrade_to_pro()
+            ? m.computers_this_computer_can_only_be_reached_through_the_hosted_route_pro(
+                {},
+                { locale }
+              )
+            : m.computers_free_includes_1_remote_computer_upgrade_to_pro({}, { locale })
         );
         openUpgrade();
         return;
       }
-      toast.error(err instanceof Error ? err.message : m.computers_failed_to_add_computer_9());
+      toast.error(
+        err instanceof Error ? err.message : m.computers_failed_to_add_computer_9({}, { locale })
+      );
     },
   });
 
@@ -313,17 +342,19 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
           void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
           toast.message(
             next
-              ? m.computers_allowed_scope_on_name({ scope, name: computer.name })
-              : m.computers_turned_off_scope_on_name({ scope, name: computer.name })
+              ? m.computers_allowed_scope_on_name({ scope, name: computer.name }, { locale })
+              : m.computers_turned_off_scope_on_name({ scope, name: computer.name }, { locale })
           );
         })
         .catch(err =>
           toast.error(
-            err instanceof Error ? err.message : m.computers_failed_to_update_permissions()
+            err instanceof Error
+              ? err.message
+              : m.computers_failed_to_update_permissions({}, { locale })
           )
         );
     },
-    [currentDeviceId, queryClient]
+    [currentDeviceId, queryClient, locale]
   );
 
   const addDialogStateRef = useRef({
@@ -421,7 +452,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     addingAccountId,
     liveUpdateState: toLiveUpdateState(updateStatus),
     liveUpdateSteps: selectedComputer
-      ? buildLiveUpdateSteps(updateStatus, selectedComputer.name)
+      ? buildLiveUpdateSteps(updateStatus, selectedComputer.name, locale)
       : undefined,
     handleRequestToggleRunAgents: localSettings.handleRequestToggleRunAgents,
     handleConfirmDisableAgents: localSettings.handleConfirmDisableAgents,

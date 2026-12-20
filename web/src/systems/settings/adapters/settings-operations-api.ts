@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
@@ -31,22 +32,38 @@ export async function triggerSettingsRestart(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_restart_compozyos(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_restart_compozyos({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_restart_compozyos());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_restart_compozyos({}, { locale: getLocale() })
+  );
 }
 
 export async function reloadSettings(signal?: AbortSignal): Promise<SettingsApplyResponse> {
   const { data, error, response } = await apiClient.POST("/api/settings/reload", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_reload_settings(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_reload_settings({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_reload_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_reload_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function listSettingsApplyRecords(
@@ -60,7 +77,7 @@ export async function listSettingsApplyRecords(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_config_apply_records(),
+        m.settings_forms_failed_to_load_config_apply_records({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -70,7 +87,7 @@ export async function listSettingsApplyRecords(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_load_config_apply_records()
+    m.settings_forms_failed_to_load_config_apply_records({}, { locale: getLocale() })
   );
 }
 
@@ -85,15 +102,21 @@ export async function getSettingsRestartStatus(
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
       throw new SettingsApiError(
-        m.settings_forms_restart_operation_not_found_operation_id({ operation_id: operationId }),
+        m.settings_forms_restart_operation_not_found_operation_id(
+          { operation_id: operationId },
+          { locale: getLocale() }
+        ),
         404
       );
     }
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_restart_status_for_operation_id({
-          operation_id: operationId,
-        }),
+        m.settings_forms_failed_to_load_restart_status_for_operation_id(
+          {
+            operation_id: operationId,
+          },
+          { locale: getLocale() }
+        ),
         response,
         error
       ),
@@ -103,7 +126,10 @@ export async function getSettingsRestartStatus(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_load_restart_status_for_operation_id({ operation_id: operationId })
+    m.settings_forms_failed_to_load_restart_status_for_operation_id(
+      { operation_id: operationId },
+      { locale: getLocale() }
+    )
   );
 }
 

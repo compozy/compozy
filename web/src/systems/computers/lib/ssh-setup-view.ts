@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { StepProgressItem } from "../components/step-progress-list";
 import type {
@@ -196,16 +197,19 @@ export interface BuildLiveSshStepsInput {
 }
 
 /** Projects a live `ComputerSetupStatusPayload` into the 7-step `StepProgressItem[]` list. */
-export function buildLiveSshSetupSteps({
-  status,
-  hostLabel,
-  targetAddress,
-  accountEmail,
-  trustPromptNode,
-  secretPromptNode,
-  planLimitPromptNode,
-  unsupportedPromptNode,
-}: BuildLiveSshStepsInput): StepProgressItem[] {
+export function buildLiveSshSetupSteps(
+  {
+    status,
+    hostLabel,
+    targetAddress,
+    accountEmail,
+    trustPromptNode,
+    secretPromptNode,
+    planLimitPromptNode,
+    unsupportedPromptNode,
+  }: BuildLiveSshStepsInput,
+  locale: Locale = getLocale()
+): StepProgressItem[] {
   const stage = toLiveSshStage(status);
   const currentStepId = status.step || "admit";
   const currentIdx = Math.max(
@@ -225,7 +229,7 @@ export function buildLiveSshSetupSteps({
           step.id === "link"
             ? accountEmail
             : step.id === "forward"
-              ? m.computers_via_ssh_target_address({ target_address: targetAddress })
+              ? m.computers_via_ssh_target_address({ target_address: targetAddress }, { locale })
               : undefined,
       };
     }
@@ -253,7 +257,7 @@ export function buildLiveSshSetupSteps({
         title: step.title,
         status: "needs_input",
         detail: targetAddress,
-        caption: m.computers_verify_this_computers_host_key_before_continuing(),
+        caption: m.computers_verify_this_computers_host_key_before_continuing({}, { locale }),
         prompt: trustPromptNode,
       };
     }
@@ -274,7 +278,10 @@ export function buildLiveSshSetupSteps({
         title: step.title,
         status: "needs_input",
         detail: targetAddress,
-        caption: m.computers_host_label_asked_for_a_password_or_one({ host_label: hostLabel }),
+        caption: m.computers_host_label_asked_for_a_password_or_one(
+          { host_label: hostLabel },
+          { locale }
+        ),
         prompt: secretPromptNode,
       };
     }
@@ -284,7 +291,8 @@ export function buildLiveSshSetupSteps({
         id: step.id,
         title: step.title,
         status: "failed",
-        caption: status.error?.error || m.computers_free_includes_1_remote_computer_9(),
+        caption:
+          status.error?.error || m.computers_free_includes_1_remote_computer_9({}, { locale }),
         prompt: planLimitPromptNode,
       };
     }
@@ -296,7 +304,10 @@ export function buildLiveSshSetupSteps({
         status: "failed",
         caption:
           status.error?.error ||
-          m.computers_this_computers_system_isnt_supported_over_ssh_link_it_with_compozy(),
+          m.computers_this_computers_system_isnt_supported_over_ssh_link_it_with_compozy(
+            {},
+            { locale }
+          ),
         prompt: unsupportedPromptNode,
       };
     }
@@ -308,7 +319,10 @@ export function buildLiveSshSetupSteps({
         status: "failed",
         caption:
           status.error?.error ||
-          m.computers_step_title_failed_on_host_label({ title: step.title, host_label: hostLabel }),
+          m.computers_step_title_failed_on_host_label(
+            { title: step.title, host_label: hostLabel },
+            { locale }
+          ),
         outputLine,
       };
     }
@@ -333,14 +347,18 @@ export function toLiveUpdateState(status: ComputerSetupStatusPayload | null): Up
 
 export function buildLiveUpdateSteps(
   status: ComputerSetupStatusPayload | null,
-  computerName: string
+  computerName: string,
+  locale: Locale = getLocale()
 ): StepProgressItem[] {
   if (!status) {
     return SSH_UPDATE_STEPS.map(step => ({
       id: step.id,
       title:
         step.id === "service"
-          ? m.computers_restarting_service_on_computer_name({ computer_name: computerName })
+          ? m.computers_restarting_service_on_computer_name(
+              { computer_name: computerName },
+              { locale }
+            )
           : step.title,
       status: "pending",
     }));
@@ -356,7 +374,10 @@ export function buildLiveUpdateSteps(
   return SSH_UPDATE_STEPS.map((step, idx) => {
     const title =
       step.id === "service"
-        ? m.computers_restarting_service_on_computer_name({ computer_name: computerName })
+        ? m.computers_restarting_service_on_computer_name(
+            { computer_name: computerName },
+            { locale }
+          )
         : step.title;
     if (status.state === "done") {
       return { id: step.id, title, status: "done" };
@@ -372,7 +393,7 @@ export function buildLiveUpdateSteps(
         id: step.id,
         title,
         status: "failed",
-        caption: status.error?.error || m.computers_update_failed(),
+        caption: status.error?.error || m.computers_update_failed({}, { locale }),
         outputLine,
       };
     }

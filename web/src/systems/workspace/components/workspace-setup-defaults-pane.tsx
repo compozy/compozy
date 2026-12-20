@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
@@ -29,9 +30,15 @@ interface WorkspaceSetupDefaultsPaneProps {
   defaults: WorkspaceSetupDefaultsModel;
 }
 
-function agentPlaceholder(state: WorkspaceSetupCollection<unknown>["state"], count: number) {
-  if (state === "error") return m.workspace_agents_unavailable();
-  return count === 0 ? m.workspace_no_agents_available() : m.workspace_no_default_agent();
+function agentPlaceholder(
+  state: WorkspaceSetupCollection<unknown>["state"],
+  count: number,
+  locale: Locale = getLocale()
+) {
+  if (state === "error") return m.workspace_agents_unavailable({}, { locale });
+  return count === 0
+    ? m.workspace_no_agents_available({}, { locale })
+    : m.workspace_no_default_agent({}, { locale });
 }
 
 function CollectionStateMessage<T>({
@@ -91,7 +98,7 @@ export function WorkspaceSetupDefaultsPane({ setup, defaults }: WorkspaceSetupDe
               clearLabel={m.workspace_no_default_agent({}, { locale })}
               disabled={disabled || agentsUnavailable}
               onChange={next => setup.setDefaultAgent(next ?? "")}
-              placeholder={agentPlaceholder(defaults.agents.state, agents.length)}
+              placeholder={agentPlaceholder(defaults.agents.state, agents.length, locale)}
               triggerId="workspace-setup-default-agent"
               triggerTestId="workspace-setup-default-agent-select"
               value={setup.draft.defaultAgent || null}

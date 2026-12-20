@@ -197,7 +197,7 @@ export function terminalErrorCopy(
 } {
   return (
     terminalErrorCopyForLocale(locale)[code] ??
-    remoteRejectionCopy(code) ?? { title: message, detail: "" }
+    remoteRejectionCopy(code, undefined, locale) ?? { title: message, detail: "" }
   );
 }
 

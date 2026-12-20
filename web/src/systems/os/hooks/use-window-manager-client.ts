@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect } from "react";
 import { useSelector } from "@xstate/store-react";
@@ -116,7 +117,10 @@ export function useWindowManagerClient(
         if (controller.signal.aborted) return;
         if (view.workspaceId !== selectedWorkspaceId || view.clientId !== clientId) {
           throw new Error(
-            m.shell_commands_compozy_os_registered_a_different_window_manager_client()
+            m.shell_commands_compozy_os_registered_a_different_window_manager_client(
+              {},
+              { locale: getLocale() }
+            )
           );
         }
         store.trigger.registrationSucceeded({ client: view, epoch });
@@ -134,7 +138,12 @@ export function useWindowManagerClient(
           error:
             cause instanceof Error
               ? cause
-              : new Error(m.shell_commands_unable_to_register_this_browser_client()),
+              : new Error(
+                  m.shell_commands_unable_to_register_this_browser_client(
+                    {},
+                    { locale: getLocale() }
+                  )
+                ),
         });
       });
     return () => controller.abort();

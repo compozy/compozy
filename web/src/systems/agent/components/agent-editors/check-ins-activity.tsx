@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S7's right column: what happens next, how today went, and Try it now. */
@@ -105,8 +105,8 @@ function Banner({ children, onClose }: { children: React.ReactNode; onClose: () 
   );
 }
 
-function thingsHeading(count: number) {
-  if (count === 0) return m.agent_editors_nothing_to_look_into_right_now();
+function thingsHeading(count: number, locale: Locale = getLocale()) {
+  if (count === 0) return m.agent_editors_nothing_to_look_into_right_now({}, { locale });
   return (
     count === 1 ? m.agent_editors_would_check_count_one : m.agent_editors_would_check_count_many
   )({ count: count.toLocaleString(getLocale()) });
@@ -134,7 +134,7 @@ function TrySources({
             <span className="min-w-0 truncate text-small-body text-fg-2">
               {checkInSourceTitle(source, catalog)}
             </span>
-            <CheckInSourceStatus status={checkInSourceOutcome(source, outcome)} />
+            <CheckInSourceStatus status={checkInSourceOutcome(source, outcome, locale)} />
           </li>
         );
       })}
@@ -199,7 +199,7 @@ function TryResult({
     <div className="flex flex-col gap-3 rounded-md bg-sunken p-3">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 text-small-body font-medium text-fg">
-          {thingsHeading(state.digest.length)}
+          {thingsHeading(state.digest.length, locale)}
         </span>
         <Button
           aria-label={m.agent_editors_close({}, { locale })}
@@ -229,15 +229,18 @@ function TryResult({
   );
 }
 
-function stoppedReason({ standing, failedInARow, pauseCopy, instance }: CheckInsEditorModel) {
+function stoppedReason(
+  { standing, failedInARow, pauseCopy, instance }: CheckInsEditorModel,
+  locale: Locale = getLocale()
+) {
   if (standing === "failed") {
     const count =
       failedInARow > 0
-        ? m.agent_editors_failed_in_a_row_heartbeats({ failed_in_a_row: failedInARow })
-        : m.agent_editors_too_many_heartbeats();
-    return m.agent_editors_count_in_a_row_failed_so_it_stopped({ count });
+        ? m.agent_editors_failed_in_a_row_heartbeats({ failed_in_a_row: failedInARow }, { locale })
+        : m.agent_editors_too_many_heartbeats({}, { locale });
+    return m.agent_editors_count_in_a_row_failed_so_it_stopped({ count }, { locale });
   }
-  const manual = m.agent_editors_you_paused_it_it_waits_until_you_start();
+  const manual = m.agent_editors_you_paused_it_it_waits_until_you_start({}, { locale });
   return instance?.pause_reason === "manual" ? manual : (pauseCopy ?? manual);
 }
 
@@ -253,7 +256,9 @@ function StoppedStatement({ model }: { model: CheckInsEditorModel }) {
             ? m.agent_editors_stopped({}, { locale })
             : m.agent_editors_paused({}, { locale })}
         </span>
-        <span className="text-small-body text-muted-foreground">{stoppedReason(model)}</span>
+        <span className="text-small-body text-muted-foreground">
+          {stoppedReason(model, locale)}
+        </span>
       </div>
       <Button
         className="self-start"
@@ -323,7 +328,7 @@ export function NextCard({ model }: { model: CheckInsEditorModel }) {
         <p className="flex gap-2 rounded-md bg-sunken p-3 text-small-body text-fg-2">
           <Moon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
           {m.agent_editors_nothing_has_changed_for_a_while_so_its(
-            { gap_label: String(gapLabel(model.slowedBy)) },
+            { gap_label: String(gapLabel(model.slowedBy, locale)) },
             { locale }
           )}
         </p>

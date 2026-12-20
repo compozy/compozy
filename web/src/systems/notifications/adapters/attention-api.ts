@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/notifications";
 import {
   apiClient,
@@ -32,11 +33,19 @@ export async function listAttentionNotifications(
   });
   if (apiRequestFailed(response, error)) {
     throw new NotificationsApiError(
-      defaultApiErrorMessage(m.notifications_load_failed(), response, error),
+      defaultApiErrorMessage(
+        m.notifications_load_failed({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.notifications_load_failed());
+  return requireResponseData(
+    data,
+    response,
+    m.notifications_load_failed({}, { locale: getLocale() })
+  );
 }
 
 export async function acknowledgeAttentionNotifications(
@@ -51,7 +60,11 @@ export async function acknowledgeAttentionNotifications(
   });
   if (apiRequestFailed(response, error)) {
     throw new NotificationsApiError(
-      defaultApiErrorMessage(m.notifications_clear_failed(), response, error),
+      defaultApiErrorMessage(
+        m.notifications_clear_failed({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }

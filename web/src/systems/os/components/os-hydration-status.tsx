@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell";
 import { AlertTriangle, CloudOff, RefreshCw } from "@compozy/ui/icons";
 
@@ -26,13 +28,16 @@ interface StatusView {
   detail: string | null;
 }
 
-function statusView({
-  hydration,
-  loadError = null,
-  connectionStatus = "connected",
-  diagnostic = null,
-  unbound = false,
-}: OsHydrationStatusProps): StatusView | null {
+function statusView(
+  {
+    hydration,
+    loadError = null,
+    connectionStatus = "connected",
+    diagnostic = null,
+    unbound = false,
+  }: OsHydrationStatusProps,
+  locale: Locale = getLocale()
+): StatusView | null {
   if (unbound || hydration === "pending") return null;
   if (
     loadError instanceof WindowManagerApiError &&
@@ -41,7 +46,7 @@ function statusView({
     return {
       tone: "warning",
       icon: AlertTriangle,
-      label: m.shell_profile_needs_recovery_choose_another_profile(),
+      label: m.shell_profile_needs_recovery_choose_another_profile({}, { locale }),
       detail: loadError.payload.diagnostics[0]?.message ?? loadError.message,
     };
   }
@@ -49,7 +54,7 @@ function statusView({
     return {
       tone: "warning",
       icon: CloudOff,
-      label: m.shell_cant_save_window_layout_retrying(),
+      label: m.shell_cant_save_window_layout_retrying({}, { locale }),
       // The error that degraded the stream names the cause; a refused-command
       // notice only fills in when there is no such error (#1543).
       detail: loadError?.message || diagnostic?.message || null,
@@ -58,7 +63,12 @@ function statusView({
   // `idle`: the stream has not been attempted yet (startup, registration) —
   // not a failure, so it only yields to a refused-command notice below.
   if (connectionStatus !== "connected" && connectionStatus !== "idle") {
-    return { tone: "neutral", icon: RefreshCw, label: m.shell_reconnecting(), detail: null };
+    return {
+      tone: "neutral",
+      icon: RefreshCw,
+      label: m.shell_reconnecting({}, { locale }),
+      detail: null,
+    };
   }
   // A refused command's notice is already written for people; it keeps the
   // rollback from disappearing without a word while the stream is healthy.
@@ -78,7 +88,9 @@ function statusView({
  * notices share a single menubar pill so the desk never shows a second one.
  */
 export function OsHydrationStatus(props: OsHydrationStatusProps) {
-  const view = statusView(props);
+  const locale = useLocale();
+
+  const view = statusView(props, locale);
   if (!view) return null;
 
   const pill = (

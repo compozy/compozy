@@ -19,9 +19,9 @@ import { SessionInspectorSection, SessionInspectorSectionHead } from "./session-
 export function SessionInspectorOriginSection({ session }: { session: SessionPayload }) {
   const locale = useLocale();
 
-  const origin = sessionOriginLedgerValue(session);
+  const origin = sessionOriginLedgerValue(session, locale);
   if (origin === null) return null;
-  const seed = sessionSeedView(session);
+  const seed = sessionSeedView(session, locale);
   const routeFailure = sessionRouteFailure(session);
   return (
     <SessionInspectorSection data-testid="session-inspector-origin">

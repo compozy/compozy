@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -11,6 +12,8 @@ const SAVED_FLASH_MS = 1400;
 type SaveStateOptions = Omit<SettingsSaveStateInput, "showSaved">;
 
 export function useSettingsSaveBarState(options: SaveStateOptions): SettingsSaveBarState {
+  const locale = useLocale();
+
   const [showSaved, setShowSaved] = useState(false);
   const wasSaving = useRef(options.isSaving);
 
@@ -25,5 +28,5 @@ export function useSettingsSaveBarState(options: SaveStateOptions): SettingsSave
     return () => window.clearTimeout(timer);
   }, [options.error, options.isDirty, options.isSaving]);
 
-  return deriveSettingsSaveBarState({ ...options, showSaved });
+  return deriveSettingsSaveBarState({ ...options, showSaved }, locale);
 }

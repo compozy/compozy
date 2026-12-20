@@ -122,7 +122,7 @@ function readRecording(
   locale = getLocale()
 ): { cast: Asciicast | null; error: string | null } {
   try {
-    return { cast: parseAsciicast(source), error: null };
+    return { cast: parseAsciicast(source, locale), error: null };
   } catch (cause) {
     return {
       cast: null,

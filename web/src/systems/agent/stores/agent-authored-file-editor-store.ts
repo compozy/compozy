@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   operationFailureFallback,
   operationSuccessMessage,
@@ -153,7 +154,10 @@ interface AuthoredFileEditorTrigger {
  * A `retained` draft (#1653), kept from an editor of this file that went away unsaved, is the
  * store's context as it is, instead of a seed from the payload.
  */
-export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState) {
+export function createAuthoredFileEditorLogic(
+  retained?: AuthoredFileEditorState,
+  locale: Locale = getLocale()
+) {
   return createStoreLogic<
     AuthoredFileEditorState,
     AuthoredFileEditorEventPayloadMap,
@@ -203,11 +207,11 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
           context.draft === context.baseline.body
         )
           return;
-        return startWrite(context, "save", context.draft, event.save, enqueue);
+        return startWrite(context, "save", context.draft, event.save, enqueue, locale);
       },
       createRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "validating") return;
-        return startWrite(context, "create", event.body, event.save, enqueue);
+        return startWrite(context, "create", event.body, event.save, enqueue, locale);
       },
       restoreRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "validating" || event.revisionId === "")
@@ -232,7 +236,8 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
               requestId,
               expectedDigest,
               context.kind,
-              "restore"
+              "restore",
+              locale
             );
           }
         });
@@ -268,7 +273,7 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
           })
         );
         return seedState(
-          toAuthoredFileEditorInput(context.resourceKey, context.kind, event.payload),
+          toAuthoredFileEditorInput(context.resourceKey, context.kind, event.payload, locale),
           context.requestId,
           context.observedSourceFingerprint
         );
@@ -295,7 +300,8 @@ function startWrite(
   operation: "save" | "create",
   body: string,
   save: AuthoredFileSave,
-  enqueue: AuthoredFileEditorEnqueue
+  enqueue: AuthoredFileEditorEnqueue,
+  locale: Locale = getLocale()
 ): AuthoredFileEditorSaving {
   const requestId = context.requestId + 1;
   const resourceKey = context.resourceKey;
@@ -316,7 +322,8 @@ function startWrite(
         requestId,
         expectedDigest,
         context.kind,
-        operation
+        operation,
+        locale
       );
     }
   });
@@ -330,7 +337,8 @@ function triggerWriteFailure(
   requestId: number,
   expectedDigest: string,
   kind: AuthoredFileKind,
-  operation: "save" | "create" | "restore"
+  operation: "save" | "create" | "restore",
+  locale: Locale = getLocale()
 ): void {
   const conflict = isAgentDigestConflict(error);
   trigger.writeFailed({
@@ -340,7 +348,7 @@ function triggerWriteFailure(
     operation,
     conflict,
     error: conflict
-      ? m.agent_editors_this_file_changed_elsewhere_reload_and_retry()
+      ? m.agent_editors_this_file_changed_elsewhere_reload_and_retry({}, { locale })
       : errorMessage(error, operationFailureFallback(kind, operation)),
   });
 }
@@ -380,7 +388,8 @@ function seedState(
 function toAuthoredFileEditorInput(
   resourceKey: string,
   kind: AuthoredFileKind,
-  payload: AuthoredFilePayload
+  payload: AuthoredFilePayload,
+  locale: Locale = getLocale()
 ): AuthoredFileEditorInput {
   if (kind === "soul" && !isAgentHeartbeatPayload(payload)) {
     return { resourceKey, kind, payload };
@@ -388,7 +397,9 @@ function toAuthoredFileEditorInput(
   if (kind === "heartbeat" && isAgentHeartbeatPayload(payload)) {
     return { resourceKey, kind, payload };
   }
-  throw new TypeError(m.agent_editors_authored_file_response_kind_did_not_match_the());
+  throw new TypeError(
+    m.agent_editors_authored_file_response_kind_did_not_match_the({}, { locale })
+  );
 }
 
 function isAgentHeartbeatPayload(payload: AuthoredFilePayload): payload is AgentHeartbeatPayload {

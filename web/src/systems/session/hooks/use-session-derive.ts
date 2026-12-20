@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -95,12 +97,19 @@ export function useSessionDerivePreview(
   sessionId: string,
   { enabled, ...params }: UseSessionDerivePreviewOptions
 ) {
+  const locale = useLocale();
+
   const options = sessionDerivePreviewOptions(workspaceId, sessionId, params);
   const query = useQuery({ ...options, enabled: enabled && options.enabled === true });
   const measuredThisOpen = query.isFetchedAfterMount;
   const preview = measuredThisOpen ? query.data : undefined;
   const status = measuredThisOpen && !query.isFetching ? query.status : "pending";
-  const view = sessionDerivePreviewView(preview, status, isSessionDeriveTimeout(query.error));
+  const view = sessionDerivePreviewView(
+    preview,
+    status,
+    isSessionDeriveTimeout(query.error),
+    locale
+  );
   return {
     preview,
     view,
@@ -233,22 +242,25 @@ export function useSessionDeriveAbort() {
 export const sessionDeriveTimedOut = m.session_actions_starting_the_new_session_took_too_long_try;
 
 /** The words a failed submit shows; `null` when the operator left and nothing is shown. */
-export function sessionDeriveFailureText(error: Error): string | null {
+export function sessionDeriveFailureText(
+  error: Error,
+  locale: Locale = getLocale()
+): string | null {
   if (isSessionDeriveAbort(error)) return null;
   if (isSessionDeriveTimeout(error)) return sessionDeriveTimedOut();
   if (!(error instanceof SessionApiError) || error.code !== "derive_source_busy")
     return error.message;
   switch (error.work) {
     case "monitors":
-      return m.session_actions_this_session_has_an_active_monitor_try_again();
+      return m.session_actions_this_session_has_an_active_monitor_try_again({}, { locale });
     case "messages":
-      return m.session_actions_this_session_has_messages_waiting_to_send_try();
+      return m.session_actions_this_session_has_messages_waiting_to_send_try({}, { locale });
     case "replies":
-      return m.session_actions_this_session_is_waiting_for_a_reply_from();
+      return m.session_actions_this_session_is_waiting_for_a_reply_from({}, { locale });
     case "reply_owed":
-      return m.session_actions_another_session_is_waiting_for_a_reply_from();
+      return m.session_actions_another_session_is_waiting_for_a_reply_from({}, { locale });
     case "children":
-      return m.session_actions_another_session_or_subagent_is_still_running_for();
+      return m.session_actions_another_session_or_subagent_is_still_running_for({}, { locale });
     default:
       return error.message;
   }

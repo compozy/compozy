@@ -130,7 +130,7 @@ export function AutomationCatalogShell({
         icon={Zap}
         panel={unfilteredEmptyPanel}
         support={m.automation_an_automation_runs_an_agent_or_a_loop({}, { locale })}
-        title={emptyForScope("automations", profileScope.scopeLabel)}
+        title={emptyForScope("automations", profileScope.scopeLabel, locale)}
       />
     );
   }

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { apiBaseUrl, clientID, computerApiPath, daemonFetch } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -120,7 +121,7 @@ async function fetchProfileInstances(
     if (cursor) query.set("cursor", cursor);
     page = await request<AgentInstancesResponse>(`/api/agent-instances?${query}`, {
       signal,
-      fallback: m.agent_failed_to_fetch_always_on_agents(),
+      fallback: m.agent_failed_to_fetch_always_on_agents({}, { locale: getLocale() }),
       computerId,
     });
     instances.push(...page.instances.map(instance => owned(instance, profile)));
@@ -187,7 +188,7 @@ export function createAgentInstance(params: CreateAgentInstanceParams, profile: 
   return instanceAction(
     `/api/agent-instances?${query}`,
     profile,
-    m.agent_failed_to_start_this_agent(),
+    m.agent_failed_to_start_this_agent({}, { locale: getLocale() }),
     params
   );
 }
@@ -196,7 +197,7 @@ export function pauseAgentInstance(ref: AgentInstanceRef, computerId?: ComputerI
   return instanceAction(
     instancePath(ref, "/pause"),
     ref.profile_name,
-    m.agent_failed_to_pause_this_agent(),
+    m.agent_failed_to_pause_this_agent({}, { locale: getLocale() }),
     undefined,
     computerId
   );
@@ -206,7 +207,7 @@ export function resumeAgentInstance(ref: AgentInstanceRef, computerId?: Computer
   return instanceAction(
     instancePath(ref, "/resume"),
     ref.profile_name,
-    m.agent_failed_to_resume_this_agent(),
+    m.agent_failed_to_resume_this_agent({}, { locale: getLocale() }),
     undefined,
     computerId
   );
@@ -216,7 +217,7 @@ export function ensureAgentInstanceMain(ref: AgentInstanceRef, computerId?: Comp
   return instanceAction(
     instancePath(ref, "/ensure-main"),
     ref.profile_name,
-    m.agent_failed_to_open_this_agent(),
+    m.agent_failed_to_open_this_agent({}, { locale: getLocale() }),
     undefined,
     computerId
   );
@@ -228,7 +229,7 @@ export async function archiveAgentInstance(
 ): Promise<void> {
   await request<void>(instancePath(ref), {
     method: "DELETE",
-    fallback: m.agent_failed_to_archive_this_agent(),
+    fallback: m.agent_failed_to_archive_this_agent({}, { locale: getLocale() }),
     computerId,
   });
 }
@@ -237,7 +238,7 @@ export function unarchiveAgentInstance(ref: AgentInstanceRef, computerId?: Compu
   return instanceAction(
     instancePath(ref, "/unarchive"),
     ref.profile_name,
-    m.agent_failed_to_restore_this_agent(),
+    m.agent_failed_to_restore_this_agent({}, { locale: getLocale() }),
     undefined,
     computerId
   );
@@ -247,7 +248,7 @@ export async function setAgentInstanceChecks(ref: AgentInstanceRef, checksEnable
   const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {
     method: "PATCH",
     body: { checks_enabled: checksEnabled },
-    fallback: m.agent_failed_to_change_heartbeat(),
+    fallback: m.agent_failed_to_change_heartbeat({}, { locale: getLocale() }),
   });
   return owned(instance, ref.profile_name);
 }
@@ -260,7 +261,7 @@ export async function setAgentInstanceDailyBudget(
   const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {
     method: "PATCH",
     body: { daily_budget: dailyBudget },
-    fallback: m.agent_failed_to_update_daily_budget(),
+    fallback: m.agent_failed_to_update_daily_budget({}, { locale: getLocale() }),
   });
   return owned(instance, ref.profile_name);
 }
@@ -270,7 +271,7 @@ export async function setAgentInstanceSkillAutoApprove(ref: AgentInstanceRef, en
   const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {
     method: "PATCH",
     body: { skill_auto_approve: enabled },
-    fallback: m.agent_failed_to_change_skill_auto_approve(),
+    fallback: m.agent_failed_to_change_skill_auto_approve({}, { locale: getLocale() }),
   });
   return owned(instance, ref.profile_name);
 }
@@ -283,7 +284,7 @@ export function runAgentInstanceCheck(
   return request<AgentInstanceCheckResponse>(instancePath(ref, "/check"), {
     method: "POST",
     body: { dry_run: dryRun },
-    fallback: m.agent_failed_to_run_this_check(),
+    fallback: m.agent_failed_to_run_this_check({}, { locale: getLocale() }),
     computerId,
   });
 }
@@ -296,7 +297,7 @@ export function fetchAgentInstanceOccurrence(
 ) {
   return request<AgentInstanceOccurrence>(
     instancePath(ref, `/occurrences/${encodeURIComponent(occurrence)}`),
-    { signal, computerId, fallback: m.agent_failed_to_read_this_check() }
+    { signal, computerId, fallback: m.agent_failed_to_read_this_check({}, { locale: getLocale() }) }
   );
 }
 
@@ -311,7 +312,11 @@ export async function fetchAgentInstanceReports(
 ): Promise<AgentInstanceReport[]> {
   const { reports } = await request<AgentInstanceReportsResponse>(
     instancePath(ref, "/reports", { limit: String(limit), ...(state ? { state } : {}) }),
-    { signal, computerId, fallback: m.agent_failed_to_fetch_this_agents_reports() }
+    {
+      signal,
+      computerId,
+      fallback: m.agent_failed_to_fetch_this_agents_reports({}, { locale: getLocale() }),
+    }
   );
   return reports;
 }
@@ -331,7 +336,7 @@ export async function fetchAgentInstanceProjectedReports(
     const read = await request<AgentInstanceReportsResponse>(instancePath(ref, "/reports", query), {
       signal,
       computerId,
-      fallback: m.agent_failed_to_fetch_this_agents_reports(),
+      fallback: m.agent_failed_to_fetch_this_agents_reports({}, { locale: getLocale() }),
     });
     if (!read.next_cursor || page + 1 >= PROJECTED_REPORT_PAGES) return read.reports;
     return [...read.reports, ...(await readPage(read.next_cursor, page + 1))];
@@ -348,7 +353,12 @@ export function pickAgentInstanceProposal(
 ) {
   return request<{ pick: AgentInstanceProposalPick }>(
     instancePath(ref, `/reports/${encodeURIComponent(reportId)}/pick`),
-    { method: "POST", computerId, body: { proposal }, fallback: m.agent_couldnt_pick_this() }
+    {
+      method: "POST",
+      computerId,
+      body: { proposal },
+      fallback: m.agent_couldnt_pick_this({}, { locale: getLocale() }),
+    }
   );
 }
 
@@ -361,7 +371,11 @@ export async function fetchAgentInstanceOccurrenceCheckIn(
 ) {
   const { check_ins } = await request<AgentInstanceCheckInsResponse>(
     instancePath(ref, "/check-ins", { occurrence }),
-    { signal, computerId, fallback: m.agent_failed_to_read_this_check_in() }
+    {
+      signal,
+      computerId,
+      fallback: m.agent_failed_to_read_this_check_in({}, { locale: getLocale() }),
+    }
   );
   return check_ins[0] ?? null;
 }
@@ -382,7 +396,11 @@ export async function fetchAgentInstanceCheckIns(
     if (cursor) query.cursor = cursor;
     const page = await request<AgentInstanceCheckInsResponse>(
       instancePath(ref, "/check-ins", query),
-      { signal, fallback: m.agent_failed_to_fetch_heartbeats(), computerId }
+      {
+        signal,
+        fallback: m.agent_failed_to_fetch_heartbeats({}, { locale: getLocale() }),
+        computerId,
+      }
     );
     check_ins.push(...page.check_ins);
     cursor = page.next_cursor;
@@ -402,7 +420,10 @@ export async function fetchAgentActivity(
   try {
     return await request<AgentActivityPayload>(
       `/api/agents/${encodeURIComponent(name)}/activity?${query}`,
-      { signal, fallback: m.agent_failed_to_fetch_this_agents_activity() }
+      {
+        signal,
+        fallback: m.agent_failed_to_fetch_this_agents_activity({}, { locale: getLocale() }),
+      }
     );
   } catch (error) {
     if (error instanceof AgentInstanceApiError && [404, 501].includes(error.status)) return null;
@@ -420,7 +441,7 @@ export async function fetchAgentInstanceAway(
     return await request<AgentInstanceAway>(instancePath(ref, "/away"), {
       signal,
       computerId,
-      fallback: m.agent_failed_to_fetch_what_happened_while_you_were(),
+      fallback: m.agent_failed_to_fetch_what_happened_while_you_were({}, { locale: getLocale() }),
     });
   } catch (error) {
     if (error instanceof AgentInstanceApiError && error.status === 404) return null;
@@ -434,7 +455,7 @@ export async function markAgentInstanceSeen(
 ): Promise<void> {
   await request<void>(instancePath(ref, "/away"), {
     method: "POST",
-    fallback: m.agent_couldnt_mark_the_agent_as_seen(),
+    fallback: m.agent_couldnt_mark_the_agent_as_seen({}, { locale: getLocale() }),
     computerId,
   });
 }
@@ -447,7 +468,12 @@ export async function draftAgentInstructions(
   const query = new URLSearchParams({ profile });
   const { instructions } = await request<DraftAgentInstructionsResponse>(
     `/api/agents/draft-instructions?${query}`,
-    { method: "POST", body: params, signal, fallback: m.agent_failed_to_write_the_instructions() }
+    {
+      method: "POST",
+      body: params,
+      signal,
+      fallback: m.agent_failed_to_write_the_instructions({}, { locale: getLocale() }),
+    }
   );
   return instructions;
 }
@@ -462,6 +488,6 @@ export function fetchAgentActivityBatch(
     method: "POST",
     body: input,
     signal,
-    fallback: m.agent_failed_to_fetch_agent_activity(),
+    fallback: m.agent_failed_to_fetch_agent_activity({}, { locale: getLocale() }),
   });
 }

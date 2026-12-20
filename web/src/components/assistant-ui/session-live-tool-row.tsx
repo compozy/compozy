@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Layers } from "@compozy/ui/icons";
 import { createElement } from "react";
 
@@ -46,7 +47,9 @@ export function SessionLiveToolSpace() {
 // popover: the raw input is one click away once the call settles into its tool
 // row; a truncated object keeps the full text on hover.
 function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: boolean }) {
-  const label = liveToolLabel(part.toolName, part.args, part.toolTitle);
+  const locale = useLocale();
+
+  const label = liveToolLabel(part.toolName, part.args, part.toolTitle, locale);
   return (
     <div className={LIVE_TOOL_LINE} data-testid="live-tool-row" data-live-kind={part.toolName}>
       <span className="flex size-5 shrink-0 items-center justify-center rounded-xs">
@@ -94,6 +97,8 @@ export function SessionLiveToolRowView({
   onToggle,
   reveal,
 }: SessionLiveToolRowViewProps) {
+  const locale = useLocale();
+
   const liveData = useSessionThreadLiveData();
   const still = reducedMotion || !liveData;
   const first = row.entries[0];
@@ -136,7 +141,7 @@ export function SessionLiveToolRowView({
             className={cn(still ? "text-subtle" : "session-shimmer")}
             data-testid="live-tool-label"
           >
-            {parallelToolLabel(row.entries.length)}
+            {parallelToolLabel(row.entries.length, locale)}
           </span>
         }
         onToggle={onToggle}
@@ -144,7 +149,7 @@ export function SessionLiveToolRowView({
       {/* The disclosure label lives inside its button, so the running count is
           announced from a sibling status instead. */}
       <span className="sr-only" role="status">
-        {parallelToolLabel(row.entries.length)}
+        {parallelToolLabel(row.entries.length, locale)}
       </span>
       <div
         id={detailsId}

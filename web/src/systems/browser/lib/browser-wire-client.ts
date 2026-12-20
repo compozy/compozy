@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
@@ -193,7 +194,10 @@ export class BrowserWireClient {
             }
           } catch {
             if (!signal.aborted)
-              onStatus("degraded", m.browser_the_last_frame_could_not_be_displayed());
+              onStatus(
+                "degraded",
+                m.browser_the_last_frame_could_not_be_displayed({}, { locale: getLocale() })
+              );
           } finally {
             outstanding--;
             if (!signal.aborted) this.send({ type: "ack" });
@@ -213,7 +217,10 @@ export class BrowserWireClient {
         }
         onEvent(event);
       } catch {
-        onStatus("degraded", m.browser_the_browser_sent_an_invalid_message());
+        onStatus(
+          "degraded",
+          m.browser_the_browser_sent_an_invalid_message({}, { locale: getLocale() })
+        );
       }
     };
   }

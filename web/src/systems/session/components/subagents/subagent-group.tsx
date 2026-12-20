@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 import { ChevronDown } from "@compozy/ui/icons";
 
@@ -65,7 +66,9 @@ export function SubagentGroup({
   onRevealClose,
   className,
 }: SubagentGroupProps) {
-  const summary = subagentGroupSummary(subagents);
+  const locale = useLocale();
+
+  const summary = subagentGroupSummary(subagents, locale);
   const stacked = subagents.slice(0, STACK_LIMIT);
   const overflow = subagents.length - stacked.length;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -116,7 +119,7 @@ export function SubagentGroup({
         <span className="flex min-w-0 flex-col">
           <span className="text-transcript-meta font-medium text-fg-strong">{summary.label}</span>
           <span className="flex min-w-0 items-center gap-1.5">
-            <StateGlyph size="sm" state={subagentGroupGlyph(subagents)} still={stale} />
+            <StateGlyph size="sm" state={subagentGroupGlyph(subagents, locale)} still={stale} />
             <span
               className={cn("truncate text-transcript-caption", SUMMARY_TONE[summary.tone])}
               data-slot="subagent-group-summary"

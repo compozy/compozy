@@ -94,7 +94,7 @@ function WorktreeSubmenuRowActions({
       <ActionItem
         testId={`${testIdPrefix}-worktree-copy-path-${entry.key}`}
         variant={variant}
-        onSelect={() => copyWorktreePath(entry.path)}
+        onSelect={() => copyWorktreePath(entry.path, locale)}
         icon={Copy}
       >
         {m.workspace_copy_path({}, { locale })}

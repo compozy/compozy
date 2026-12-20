@@ -109,7 +109,11 @@ export function HomePulseHeatmap({
               <span>
                 {m.dashboard_longest_session({}, { locale })}{" "}
                 <span className="font-medium text-fg">
-                  {formatHomeDurationSeconds(pulse.longest_session.duration_seconds, "compact")}
+                  {formatHomeDurationSeconds(
+                    pulse.longest_session.duration_seconds,
+                    "compact",
+                    locale
+                  )}
                 </span>{" "}
                 <span className="text-eyebrow tabular-nums text-subtle">
                   {renderAgent(pulse.longest_session.agent_name)} · {pulse.longest_session.date}

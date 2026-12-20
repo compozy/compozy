@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -145,7 +146,10 @@ export function useHostedBrowserAccess({
         if (cancelled || isAbortError(err)) return;
         setState({
           kind: "sign_in",
-          errorMessage: m.computers_this_browser_couldnt_initialize_secure_sign_in_keys(),
+          errorMessage: m.computers_this_browser_couldnt_initialize_secure_sign_in_keys(
+            {},
+            { locale: getLocale() }
+          ),
         });
       });
 
@@ -281,7 +285,7 @@ export function useHostedBrowserAccess({
   const rawPeers = state.kind === "ready" ? state.peers : [];
   const scopes = state.kind === "ready" ? state.scopes : [];
   const peers = toHostedPeerViews(hostname, rawPeers);
-  const computer = toHostedComputerFixture(hostname, peers, scopes);
+  const computer = toHostedComputerFixture(hostname, peers, scopes, locale);
   const computerName = computer.name || hostedComputerNameFromHostname(hostname);
 
   const handleSignOut = () => {

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import type { ValidateLoopResult } from "../types";
 
@@ -51,25 +52,28 @@ export interface LoopInputValidationPayload {
 }
 
 function inputValidationMessage(payload: LoopInputValidationPayload): string {
-  const label = payload.field || m.loops_input();
+  const label = payload.field || m.loops_input({}, { locale: getLocale() });
   switch (payload.reason) {
     case "required":
-      return m.loops_label_is_required({ label });
+      return m.loops_label_is_required({ label }, { locale: getLocale() });
     case "enum_mismatch":
-      return m.loops_label_must_use_one_of_the_allowed_values({ label });
+      return m.loops_label_must_use_one_of_the_allowed_values({ label }, { locale: getLocale() });
     case "unknown_reference":
       return payload.kind
-        ? m.loops_label_references_an_unavailable_kind({ label, kind: payload.kind })
-        : m.loops_label_references_an_unavailable_value({ label });
+        ? m.loops_label_references_an_unavailable_kind(
+            { label, kind: payload.kind },
+            { locale: getLocale() }
+          )
+        : m.loops_label_references_an_unavailable_value({ label }, { locale: getLocale() });
     case "invalid_runtime":
-      return m.loops_label_uses_an_unavailable_runtime({ label });
+      return m.loops_label_uses_an_unavailable_runtime({ label }, { locale: getLocale() });
     case "type_mismatch":
     case "invalid_kind_payload":
-      return m.loops_label_has_an_invalid_value({ label });
+      return m.loops_label_has_an_invalid_value({ label }, { locale: getLocale() });
     case "unknown_input":
-      return m.loops_label_is_not_declared_by_this_loop({ label });
+      return m.loops_label_is_not_declared_by_this_loop({ label }, { locale: getLocale() });
     default:
-      return m.loops_label_could_not_be_validated({ label });
+      return m.loops_label_could_not_be_validated({ label }, { locale: getLocale() });
   }
 }
 

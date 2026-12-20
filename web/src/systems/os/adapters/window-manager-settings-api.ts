@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Transport for the `window-manager` settings section.
@@ -136,7 +137,10 @@ export async function fetchWindowManagerSettings(
     params: { query: scopeQuery(scope) },
     signal,
   });
-  const fallback = m.shell_commands_unable_to_load_window_management_settings();
+  const fallback = m.shell_commands_unable_to_load_window_management_settings(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throw settingsError(response, error, fallback);
   }
@@ -152,7 +156,7 @@ export interface WindowManagerBindingsResult {
 /** Preserves the saved section when persistence succeeded but runtime application failed. */
 export class WindowManagerBindingsApplyError extends Error {
   constructor(public readonly result: WindowManagerBindingsResult) {
-    super(windowManagerApplyMessage(result.apply));
+    super(windowManagerApplyMessage(result.apply, getLocale()));
     this.name = "WindowManagerBindingsApplyError";
   }
 }
@@ -180,7 +184,10 @@ export async function updateWindowManagerBindings(
     params: { query: scopeQuery(update) },
     signal,
   });
-  const fallback = m.shell_commands_unable_to_save_the_keyboard_shortcut();
+  const fallback = m.shell_commands_unable_to_save_the_keyboard_shortcut(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throw settingsError(response, error, fallback);
   }

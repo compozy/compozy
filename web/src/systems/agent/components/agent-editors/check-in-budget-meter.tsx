@@ -25,7 +25,7 @@ export function CheckInBudgetMeter({
 }: CheckInBudgetMeterProps) {
   const locale = useLocale();
 
-  const meter = formatDailyBudgetMeter(instance);
+  const meter = formatDailyBudgetMeter(instance, locale);
 
   return (
     <div className={cn("flex flex-col gap-2", className)} data-testid="daily-budget-meter">

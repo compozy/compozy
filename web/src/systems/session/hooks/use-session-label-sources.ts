@@ -196,9 +196,10 @@ export function useSessionLabelSources({
       multiSources,
       profileScope,
       localProfiles,
-      localProfilesState
+      localProfilesState,
+      locale
     );
-  }, [enabled, localProfiles, localProfilesState, multiSources, profileScope]);
+  }, [enabled, localProfiles, localProfilesState, multiSources, profileScope, locale]);
 
   const queries = useQueries({
     queries: plans.map(plan => ({
@@ -241,10 +242,11 @@ export function useSessionLabelSources({
         plan,
         queries[index],
         archivedQueries[index],
-        archiveFlags[index]!.needed
+        archiveFlags[index]!.needed,
+        locale
       )
     );
-  }, [archiveFlags, archivedQueries, plans, queries]);
+  }, [archiveFlags, archivedQueries, plans, queries, locale]);
 
   const facets = useMemo(() => buildSharedLabelFacets(sources), [sources]);
 
@@ -274,21 +276,27 @@ export function useSessionLabelSources({
       if (!group) {
         return {
           invalid: true,
-          reason: m.session_actions_group_was_deleted_restored_the_default_view({
-            group: ref.fallbackGroupName ?? m.session_actions_label_group(),
-          }),
+          reason: m.session_actions_group_was_deleted_restored_the_default_view(
+            {
+              group: ref.fallbackGroupName ?? m.session_actions_label_group({}, { locale }),
+            },
+            { locale }
+          ),
         };
       }
       const resolved = findFacetByGroupRef(facets, ref);
       if (!resolved) {
         return {
           invalid: true,
-          reason: m.session_actions_name_is_no_longer_available_in_this_view({ name: group.name }),
+          reason: m.session_actions_name_is_no_longer_available_in_this_view(
+            { name: group.name },
+            { locale }
+          ),
         };
       }
       return { invalid: false };
     },
-    [bySourceKey, facets]
+    [bySourceKey, facets, locale]
   );
 
   const retrySource = useCallback(

@@ -37,7 +37,7 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
   const open = (input: string) => {
     const url = browserAddress(input, props.searchUrl);
     if (!url) {
-      toast.error(m.browser_enter_an_http_or_https_address());
+      toast.error(m.browser_enter_an_http_or_https_address({}, { locale }));
       return;
     }
     if (props.readOnly || tabs.open.isPending) return;

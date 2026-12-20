@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -18,7 +19,10 @@ import { sessionWorkspacePath } from "./session-workspace-path";
 export class ClarificationNotAnswerableError extends SessionApiError {
   constructor(id: string, requestId: string) {
     super(
-      m.session_api_clarification_request_id_is_no_longer_answerable({ request_id: requestId }),
+      m.session_api_clarification_request_id_is_no_longer_answerable(
+        { request_id: requestId },
+        { locale: getLocale() }
+      ),
       409,
       id
     );
@@ -47,14 +51,14 @@ export async function fetchSessionClarifications(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_fetch_clarifications_for_session_id({ id }),
+      m.session_api_failed_to_fetch_clarifications_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_fetch_clarifications_for_session_id({ id })
+    m.session_api_failed_to_fetch_clarifications_for_session_id({ id }, { locale: getLocale() })
   ).clarifications;
 }
 
@@ -95,24 +99,34 @@ export async function answerSessionClarification(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_answer_clarification_request_id_for_session({
-        request_id: requestId,
-        id,
-      }),
+      m.session_api_failed_to_answer_clarification_request_id_for_session(
+        {
+          request_id: requestId,
+          id,
+        },
+        { locale: getLocale() }
+      ),
       id
     );
   }
   const result = requireResponseData(
     data,
     response,
-    m.session_api_failed_to_answer_clarification_request_id_for_session({
-      request_id: requestId,
-      id,
-    })
+    m.session_api_failed_to_answer_clarification_request_id_for_session(
+      {
+        request_id: requestId,
+        id,
+      },
+      { locale: getLocale() }
+    )
   );
   // A restart can leave the durable continuation queue full even on a successful transport.
   if (result.outcome === "queue-full") {
-    throw new SessionApiError(m.session_api_the_session_queue_is_full_try_again_when(), 503, id);
+    throw new SessionApiError(
+      m.session_api_the_session_queue_is_full_try_again_when({}, { locale: getLocale() }),
+      503,
+      id
+    );
   }
   return result;
 }

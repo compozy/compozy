@@ -66,7 +66,7 @@ export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps)
         help={m.agent_editors_how_frequently_ambient_check_ins_look_for_changes({}, { locale })}
         helpLabel={m.agent_editors_about_how_often_check_ins_run({}, { locale })}
         title={m.agent_editors_how_often({}, { locale })}
-        value={everyLabel(settings.stop)}
+        value={everyLabel(settings.stop, locale)}
       >
         <StopSlider
           atLimit={limit}
@@ -85,7 +85,7 @@ export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps)
         {limit ? (
           <p className="text-small-body text-warning" role="status">
             {m.agent_editors_every_label_is_as_often_as_it_can(
-              { every_label: String(everyLabel(floor)) },
+              { every_label: String(everyLabel(floor, locale)) },
               { locale }
             )}
           </p>

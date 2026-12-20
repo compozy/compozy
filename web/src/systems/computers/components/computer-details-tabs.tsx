@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowDown, ArrowUp, Trash2, TriangleAlert } from "@compozy/ui/icons";
@@ -10,15 +11,15 @@ import {
   type RemoteScope,
 } from "../mocks/remote-computers-fixtures";
 
-const ROUTE_KIND_LABEL: Record<ComputerRouteFixture["kind"], string> = {
+const ROUTE_KIND_LABEL = (locale: Locale): Record<ComputerRouteFixture["kind"], string> => ({
   get direct() {
-    return m.computers_direct_lan();
+    return m.computers_direct_lan({}, { locale });
   },
   ssh: "SSH",
   get cloud() {
-    return m.computers_hosted_route();
+    return m.computers_hosted_route({}, { locale });
   },
-};
+});
 
 export interface ComputerDetailsRoutesTabProps {
   computerName: string;
@@ -59,7 +60,7 @@ export function ComputerDetailsRoutesTab({
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-small-body font-medium text-fg-strong">
-                        {ROUTE_KIND_LABEL[route.kind]}
+                        {ROUTE_KIND_LABEL(locale)[route.kind]}
                       </span>
                       {route.inUse ? (
                         <Pill size="xs" tone="success">
@@ -86,7 +87,7 @@ export function ComputerDetailsRoutesTab({
                     <>
                       <Button
                         aria-label={m.computers_move_value_route_up(
-                          { value: String(ROUTE_KIND_LABEL[route.kind]) },
+                          { value: String(ROUTE_KIND_LABEL(locale)[route.kind]) },
                           { locale }
                         )}
                         disabled={idx === 0}
@@ -99,7 +100,7 @@ export function ComputerDetailsRoutesTab({
                       </Button>
                       <Button
                         aria-label={m.computers_move_value_route_down(
-                          { value: String(ROUTE_KIND_LABEL[route.kind]) },
+                          { value: String(ROUTE_KIND_LABEL(locale)[route.kind]) },
                           { locale }
                         )}
                         disabled={idx === routes.length - 1}
@@ -114,7 +115,7 @@ export function ComputerDetailsRoutesTab({
                   ) : null}
                   <Button
                     aria-label={m.computers_remove_value_route(
-                      { value: String(ROUTE_KIND_LABEL[route.kind]) },
+                      { value: String(ROUTE_KIND_LABEL(locale)[route.kind]) },
                       { locale }
                     )}
                     disabled={!canRemove}
@@ -257,14 +258,20 @@ export function ComputerDetailsPermissionsTab({
                     if (!suppressToast) {
                       toast.message(
                         next
-                          ? m.computers_allowed_label_on_computer_name({
-                              label: item.label,
-                              computer_name: computerName,
-                            })
-                          : m.computers_turned_off_label_on_computer_name({
-                              label: item.label,
-                              computer_name: computerName,
-                            })
+                          ? m.computers_allowed_label_on_computer_name(
+                              {
+                                label: item.label,
+                                computer_name: computerName,
+                              },
+                              { locale }
+                            )
+                          : m.computers_turned_off_label_on_computer_name(
+                              {
+                                label: item.label,
+                                computer_name: computerName,
+                              },
+                              { locale }
+                            )
                       );
                     }
                   }}

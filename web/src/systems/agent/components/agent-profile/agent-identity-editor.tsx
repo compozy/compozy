@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 /** S5: who the agent is, edited where it's shown. The avatar opens its picker, the words edit in place. */
@@ -40,17 +41,17 @@ import { AgentMark } from "../agent-mark";
 
 type AvatarMode = "generated" | "symbol";
 
-const MODE_ITEMS = [
+const MODE_ITEMS = (locale: Locale) => [
   {
     value: "generated" as const,
     get label() {
-      return m.agent_generated();
+      return m.agent_generated({}, { locale });
     },
   },
   {
     value: "symbol" as const,
     get label() {
-      return m.agent_icon_or_emoji();
+      return m.agent_icon_or_emoji({}, { locale });
     },
   },
 ];
@@ -227,7 +228,7 @@ export function AgentAvatarEditor({
         </span>
       </PopoverTrigger>
       <PopoverContent align="start" className="flex w-96 max-w-(--available-width) flex-col gap-3">
-        <PillGroup items={MODE_ITEMS} onChange={setMode} size="md" value={mode} />
+        <PillGroup items={MODE_ITEMS(locale)} onChange={setMode} size="md" value={mode} />
         {mode === "generated" ? (
           <GeneratedPane
             appearance={current}
@@ -244,9 +245,16 @@ export function AgentAvatarEditor({
   );
 }
 
-function problemWith(text: string, label: string, max: number, required: boolean) {
-  if (required && text.trim() === "") return m.agent_label_cant_be_empty({ label });
-  if (text.length > max) return m.agent_label_can_have_up_to_max_characters({ label, max });
+function problemWith(
+  text: string,
+  label: string,
+  max: number,
+  required: boolean,
+  locale: Locale = getLocale()
+) {
+  if (required && text.trim() === "") return m.agent_label_cant_be_empty({ label }, { locale });
+  if (text.length > max)
+    return m.agent_label_can_have_up_to_max_characters({ label, max }, { locale });
   return null;
 }
 
@@ -304,7 +312,7 @@ export function AgentInlineText({
       </button>
     );
   }
-  const problem = problemWith(draft, label, max, required);
+  const problem = problemWith(draft, label, max, required, locale);
   const commit = () => {
     if (problem) return;
     const next = draft.trim();

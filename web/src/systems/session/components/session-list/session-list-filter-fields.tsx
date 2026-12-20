@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 /**
  * The session list's Filter facets: one per question a person asks of a long list. Facets AND
@@ -31,47 +32,49 @@ import {
   SessionListModelFilterPanel,
 } from "./session-list-filter-values";
 
-const OPERATORS = [
+const OPERATORS = (locale: Locale) => [
   {
     value: SESSION_LIST_FILTER_OPERATORS.is,
     get label() {
-      return m.session_sidebar_is();
+      return m.session_sidebar_is({}, { locale });
     },
   },
   {
     value: SESSION_LIST_FILTER_OPERATORS.is_not,
     get label() {
-      return m.session_sidebar_is_not();
+      return m.session_sidebar_is_not({}, { locale });
     },
   },
 ];
 
-const TYPE_OPTIONS: readonly { value: SessionListKind; label: string; icon: typeof Bot }[] = [
+const TYPE_OPTIONS = (
+  locale: Locale
+): readonly { value: SessionListKind; label: string; icon: typeof Bot }[] => [
   {
     value: "root",
     get label() {
-      return m.session_sidebar_started_by_you();
+      return m.session_sidebar_started_by_you({}, { locale });
     },
     icon: MessageSquare,
   },
   {
     value: "child",
     get label() {
-      return m.session_sidebar_child_session_2();
+      return m.session_sidebar_child_session_2({}, { locale });
     },
     icon: ListTree,
   },
   {
     value: "subagent",
     get label() {
-      return m.session_sidebar_subagent();
+      return m.session_sidebar_subagent({}, { locale });
     },
     icon: Bot,
   },
   {
     value: "always_on",
     get label() {
-      return m.session_sidebar_always_on();
+      return m.session_sidebar_always_on({}, { locale });
     },
     icon: Repeat2,
   },
@@ -99,20 +102,19 @@ export interface SessionListFilterFieldSources {
 }
 
 /** The facets, in menu order; Project shows only where the list spans projects. */
-export function sessionListFilterFields({
-  agents,
-  projects,
-  labels,
-}: SessionListFilterFieldSources): FilterFieldConfig<string>[] {
+export function sessionListFilterFields(
+  { agents, projects, labels }: SessionListFilterFieldSources,
+  locale: Locale = getLocale()
+): FilterFieldConfig<string>[] {
   return [
     ...(labels && !labels.allUnsupported
       ? [
           {
             key: "labels",
-            label: m.session_sidebar_labels(),
+            label: m.session_sidebar_labels({}, { locale }),
             icon: <Icon as={Tag} size="sm" />,
             type: "multiselect" as const,
-            operators: OPERATORS,
+            operators: OPERATORS(locale),
             defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
             menuPopupClassName: "w-[min(320px,94vw)] overflow-hidden p-0",
             options: [],
@@ -129,13 +131,13 @@ export function sessionListFilterFields({
       : []),
     {
       key: "type",
-      label: m.session_sidebar_type(),
+      label: m.session_sidebar_type({}, { locale }),
       icon: <Icon as={Blocks} size="sm" />,
       type: "multiselect",
-      operators: OPERATORS,
+      operators: OPERATORS(locale),
       defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
       customValueRenderer: chipValues,
-      options: TYPE_OPTIONS.map(option => ({
+      options: TYPE_OPTIONS(locale).map(option => ({
         value: option.value,
         label: option.label,
         icon: <Icon as={option.icon} size="sm" />,
@@ -143,11 +145,11 @@ export function sessionListFilterFields({
     },
     {
       key: "agent",
-      label: m.session_sidebar_agent(),
+      label: m.session_sidebar_agent({}, { locale }),
       icon: <Icon as={UserRound} size="sm" />,
       type: "multiselect",
       searchable: true,
-      operators: OPERATORS,
+      operators: OPERATORS(locale),
       defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
       customValueRenderer: chipValues,
       options: agents.map(agent => ({
@@ -158,10 +160,10 @@ export function sessionListFilterFields({
     },
     {
       key: "model",
-      label: m.session_sidebar_model(),
+      label: m.session_sidebar_model({}, { locale }),
       icon: <Icon as={Sparkles} size="sm" />,
       type: "multiselect",
-      operators: OPERATORS,
+      operators: OPERATORS(locale),
       defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
       customValueRenderer: values => <SessionListModelChipValues values={values} />,
       menuPopupClassName: "w-[min(320px,94vw)] overflow-hidden p-0",
@@ -174,11 +176,11 @@ export function sessionListFilterFields({
       ? [
           {
             key: "project",
-            label: m.session_sidebar_project(),
+            label: m.session_sidebar_project({}, { locale }),
             icon: <Icon as={FolderGit2} size="sm" />,
             type: "multiselect" as const,
             searchable: true,
-            operators: OPERATORS,
+            operators: OPERATORS(locale),
             defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
             customValueRenderer: chipValues,
             options: projects.map(project => ({ value: project.id, label: project.name })),
@@ -187,7 +189,7 @@ export function sessionListFilterFields({
       : []),
     {
       key: "automation",
-      label: m.session_sidebar_automation_runs(),
+      label: m.session_sidebar_automation_runs({}, { locale }),
       icon: <Icon as={Zap} size="sm" />,
       type: "toggle",
     },

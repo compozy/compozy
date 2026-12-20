@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClient, QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 
@@ -127,6 +128,8 @@ export function useComputerSessionsSources(options: {
   /** Disables the parent denial recovery probe for non-view consumers such as the topbar selector (`#689`). */
   disableDenialRecoveryProbe?: boolean;
 }): ComputerSessionsSourcesResult {
+  const locale = useLocale();
+
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
   const { scope, lens, shelf, showAutomation, filterParams, search, worktreeId, population } =
@@ -247,32 +250,41 @@ export function useComputerSessionsSources(options: {
     };
   }
 
-  const localProfilesDiscovery = resolveProfilesDiscovery({
-    query: profileQueries[0],
-    includeProfiles,
-    offline: false,
-    denied: false,
-  });
+  const localProfilesDiscovery = resolveProfilesDiscovery(
+    {
+      query: profileQueries[0],
+      includeProfiles,
+      offline: false,
+      denied: false,
+    },
+    locale
+  );
 
-  const localSource = buildLocalSource({
-    localView,
-    localFacetsQuery,
-    registeredWorkspaces,
-    profilesDiscovery: localProfilesDiscovery,
-    scope,
-  });
+  const localSource = buildLocalSource(
+    {
+      localView,
+      localFacetsQuery,
+      registeredWorkspaces,
+      profilesDiscovery: localProfilesDiscovery,
+      scope,
+    },
+    locale
+  );
 
   const remoteSources = remoteViews.map((computer, index) =>
-    buildRemoteSource({
-      computer,
-      facetsQuery: remoteFacetsQueries[index],
-      wsQuery: remoteWorkspaceQueries[index],
-      profilesQuery: profileQueries[index + 1],
-      includeProfiles,
-      scope,
-      focusedRepoKey,
-      queryClient,
-    })
+    buildRemoteSource(
+      {
+        computer,
+        facetsQuery: remoteFacetsQueries[index],
+        wsQuery: remoteWorkspaceQueries[index],
+        profilesQuery: profileQueries[index + 1],
+        includeProfiles,
+        scope,
+        focusedRepoKey,
+        queryClient,
+      },
+      locale
+    )
   );
 
   const sources = [localSource, ...remoteSources].map((source, index) => ({

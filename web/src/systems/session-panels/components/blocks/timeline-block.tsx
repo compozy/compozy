@@ -1,4 +1,4 @@
-import { type Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -276,13 +276,18 @@ function timelinePresentation(block: PanelBlock, paired: boolean): "empty" | "tu
   return "turns";
 }
 
-function timelineAxisCaption(block: PanelBlock, marks: readonly LaneChartMark[], cursorMs: number) {
+function timelineAxisCaption(
+  block: PanelBlock,
+  marks: readonly LaneChartMark[],
+  cursorMs: number,
+  locale: Locale = getLocale()
+) {
   if (block.type === "lanes") {
     const count = block.lanes?.length ?? 0;
-    return `${count} ${count === 1 ? m.panels_lane() : m.panels_lanes()}`;
+    return `${count} ${count === 1 ? m.panels_lane({}, { locale }) : m.panels_lanes({}, { locale })}`;
   }
   const visible = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
-  return `${visible} ${visible === 1 ? m.panels_mark_count() : m.panels_marks()}`;
+  return `${visible} ${visible === 1 ? m.panels_mark_count({}, { locale }) : m.panels_marks({}, { locale })}`;
 }
 
 /**
@@ -325,7 +330,7 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
       {presentation === "turns" ? (
         <TimelineInspector
           lanes={lanes}
-          entries={replayEntries(spans, marks, range.from, cursorMs)}
+          entries={replayEntries(spans, marks, range.from, cursorMs, locale)}
           range={range}
           cursorMs={cursorMs}
           onSeek={historical ? replay.jumpToHistory : replay.scrubTo}
@@ -333,7 +338,7 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
       ) : (
         <LaneChart
           arcs={laneArcsModel(block)}
-          axisCaption={timelineAxisCaption(block, marks, cursorMs)}
+          axisCaption={timelineAxisCaption(block, marks, cursorMs, locale)}
           cursor={cursor}
           lanes={lanes.map(lane => ({
             id: lane.id,

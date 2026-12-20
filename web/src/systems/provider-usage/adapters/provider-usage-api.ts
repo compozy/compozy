@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { apiClient, apiErrorCode, apiErrorMessage } from "@/lib/api-client";
 
@@ -38,7 +39,7 @@ export async function getProviderUsage(
   return settle(
     apiClient.GET("/api/provider-usage", { params: { query: { profile } }, signal }),
     signal,
-    m.web_core_failed_to_load_provider_usage()
+    m.web_core_failed_to_load_provider_usage({}, { locale: getLocale() })
   );
 }
 
@@ -58,7 +59,7 @@ export async function getProviderUsageProvider(
       signal,
     }),
     signal,
-    m.web_core_failed_to_load_usage_for_id({ id })
+    m.web_core_failed_to_load_usage_for_id({ id }, { locale: getLocale() })
   );
 }
 
@@ -70,7 +71,7 @@ export async function refreshProviderUsage(
   return settle(
     apiClient.POST("/api/provider-usage/refresh", { body, signal }),
     signal,
-    m.web_core_couldnt_refresh_provider_usage()
+    m.web_core_couldnt_refresh_provider_usage({}, { locale: getLocale() })
   );
 }
 
@@ -91,7 +92,7 @@ async function settle(
     result = await request;
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new ProviderUsageApiError(m.web_core_daemon_unavailable(), 0);
+    throw new ProviderUsageApiError(m.web_core_daemon_unavailable({}, { locale: getLocale() }), 0);
   }
   const { data, error, response } = result;
   if (!response.ok || error !== undefined) {
@@ -103,7 +104,7 @@ async function settle(
   }
   if (!isEnvelope(data)) {
     throw new ProviderUsageApiError(
-      m.web_core_fallback_unexpected_response({ fallback }),
+      m.web_core_fallback_unexpected_response({ fallback }, { locale: getLocale() }),
       response.status
     );
   }

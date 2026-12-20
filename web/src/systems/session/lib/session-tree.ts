@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -134,9 +135,12 @@ export async function readSessionChoiceTargets(
   if (action === "stop") return { current, trees: new Map() as SessionTrees };
   const { trees, errors } = await readSessionTrees(queryClient, current.sessions);
   if (sessions.length === 1 && errors.size > 0) {
-    throw new SessionTreeReadError(m.session_list_couldnt_read_child_sessions(), {
-      cause: errors.values().next().value,
-    });
+    throw new SessionTreeReadError(
+      m.session_list_couldnt_read_child_sessions({}, { locale: getLocale() }),
+      {
+        cause: errors.values().next().value,
+      }
+    );
   }
   return {
     current: {
@@ -181,11 +185,17 @@ export function sessionChildrenChoice(
   };
 }
 
-export function childSessionCountLabel(count: number): string {
-  return m.session_list_count_child_unit({
-    count,
-    unit: count === 1 ? m.session_list_child_one() : m.session_list_child_many(),
-  });
+export function childSessionCountLabel(count: number, locale: Locale = getLocale()): string {
+  return m.session_list_count_child_unit(
+    {
+      count,
+      unit:
+        count === 1
+          ? m.session_list_child_one({}, { locale })
+          : m.session_list_child_many({}, { locale }),
+    },
+    { locale }
+  );
 }
 
 /** The batch position and skip rule a tree opt-in adds to archive and delete. */
@@ -200,17 +210,21 @@ export function sessionBatchCoverage(
 }
 
 /** COPY.md: the include-children confirmation when nothing else needs an answer. */
-export function sessionArchiveChildrenCopy(sessions: number, children: number) {
-  const label = childSessionCountLabel(children);
+export function sessionArchiveChildrenCopy(
+  sessions: number,
+  children: number,
+  locale: Locale = getLocale()
+) {
+  const label = childSessionCountLabel(children, locale);
   return sessions === 1
     ? {
-        title: m.session_list_archive_this_session(),
-        description: m.session_list_this_session_has_label({ label }),
-        confirmLabel: m.session_list_archive_session(),
+        title: m.session_list_archive_this_session({}, { locale }),
+        description: m.session_list_this_session_has_label({ label }, { locale }),
+        confirmLabel: m.session_list_archive_session({}, { locale }),
       }
     : {
-        title: m.session_list_archive_sessions_sessions({ sessions }),
-        description: m.session_list_these_sessions_have_label({ label }),
-        confirmLabel: m.session_list_archive_sessions_sessions_2({ sessions }),
+        title: m.session_list_archive_sessions_sessions({ sessions }, { locale }),
+        description: m.session_list_these_sessions_have_label({ label }, { locale }),
+        confirmLabel: m.session_list_archive_sessions_sessions_2({ sessions }, { locale }),
       };
 }

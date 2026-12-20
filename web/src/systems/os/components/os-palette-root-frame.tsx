@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell";
 import type { RefObject } from "react";
 
@@ -29,7 +31,12 @@ export interface OsPaletteRootFrameProps {
 }
 
 /** Copy, hints, and the empty state the root frame derives from the live model. */
-function rootFrameView(model: OsPaletteRootModel, selected: string, values: readonly string[]) {
+function rootFrameView(
+  model: OsPaletteRootModel,
+  selected: string,
+  values: readonly string[],
+  locale: Locale = getLocale()
+) {
   const domainBusy = model.domainSections.some(
     section => section.loading || section.error !== null
   );
@@ -47,21 +54,21 @@ function rootFrameView(model: OsPaletteRootModel, selected: string, values: read
   return {
     empty,
     actionsChord,
-    emptyCopy: rootEmptyCopy(model),
+    emptyCopy: rootEmptyCopy(model, locale),
     placeholder: !model.destination
-      ? m.shell_search_apps_sessions_and_actions_2()
+      ? m.shell_search_apps_sessions_and_actions_2({}, { locale })
       : model.destinationWindowId === null
-        ? m.shell_open_on_this_desktop()
-        : m.shell_open_in_this_tab(),
-    enterHint: model.destination ? m.shell_open_here() : m.shell_open(),
+        ? m.shell_open_on_this_desktop({}, { locale })
+        : m.shell_open_in_this_tab({}, { locale }),
+    enterHint: model.destination ? m.shell_open_here({}, { locale }) : m.shell_open({}, { locale }),
   };
 }
 
-function rootEmptyCopy(model: OsPaletteRootModel): string {
-  if (model.destinationEmpty) return m.shell_nothing_can_open_in_this_tab_yet();
+function rootEmptyCopy(model: OsPaletteRootModel, locale: Locale = getLocale()): string {
+  if (model.destinationEmpty) return m.shell_nothing_can_open_in_this_tab_yet({}, { locale });
   return model.destination
-    ? m.shell_no_matches_try_an_app_or_a_session()
-    : m.shell_no_matches_try_an_app_a_session_title();
+    ? m.shell_no_matches_try_an_app_or_a_session({}, { locale })
+    : m.shell_no_matches_try_an_app_a_session_title({}, { locale });
 }
 
 /**
@@ -80,7 +87,9 @@ export function OsPaletteRootFrame({
   pending,
   onSelectionChange,
 }: OsPaletteRootFrameProps) {
-  const view = rootFrameView(model, selected, values);
+  const locale = useLocale();
+
+  const view = rootFrameView(model, selected, values, locale);
   return (
     <Command
       className={paletteInputRailClass}

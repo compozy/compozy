@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript";
 import { Button, cn, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import {
@@ -69,10 +71,14 @@ interface NamedPanelToggleProps {
 
 export type SessionPanelToggleProps = HostPanelToggleProps | NamedPanelToggleProps;
 
-function panelName(panel: (typeof PANELS)[keyof typeof PANELS], open: boolean): string {
+function panelName(
+  panel: (typeof PANELS)[keyof typeof PANELS],
+  open: boolean,
+  locale: Locale = getLocale()
+): string {
   return "name" in panel
     ? panel.name
-    : `${open ? m.transcript_close() : m.transcript_open()} ${panel.label}`;
+    : `${open ? m.transcript_close({}, { locale }) : m.transcript_open({}, { locale })} ${panel.label}`;
 }
 
 function resolveIcon(token: string): { Glyph: LucideIcon; token: string } {
@@ -86,16 +92,20 @@ function namedLabel(
   name: string,
   count: number,
   attention: boolean,
-  unhealthyReason: string | undefined
+  unhealthyReason: string | undefined,
+  locale: Locale = getLocale()
 ): string {
   if (unhealthyReason)
-    return m.transcript_name_unavailable_unhealthy_reason({
-      name,
-      unhealthy_reason: unhealthyReason,
-    });
+    return m.transcript_name_unavailable_unhealthy_reason(
+      {
+        name,
+        unhealthy_reason: unhealthyReason,
+      },
+      { locale }
+    );
   const parts = [name];
   if (count > 0) parts.push(String(count));
-  if (attention) parts.push(m.transcript_needs_you());
+  if (attention) parts.push(m.transcript_needs_you({}, { locale }));
   return parts.join(", ");
 }
 
@@ -166,6 +176,8 @@ function NamedPanelToggle({
   onToggle,
   testId = "session-panel-toggle",
 }: NamedPanelToggleProps) {
+  const locale = useLocale();
+
   const { Glyph, token } = resolveIcon(icon);
   const size = count > 0 || unhealthyReason ? "sm" : "icon-sm";
   return (
@@ -176,7 +188,7 @@ function NamedPanelToggle({
             type="button"
             variant="quiet"
             size={size}
-            aria-label={namedLabel(name, count, attention, unhealthyReason)}
+            aria-label={namedLabel(name, count, attention, unhealthyReason, locale)}
             className={cn(unhealthyReason && !open && "text-muted-foreground")}
             // Pressed reads as the glyph in brand ink with no plate, from the quiet variant.
             aria-pressed={open}
@@ -205,8 +217,10 @@ function NamedPanelToggle({
 }
 
 function HostPanelToggle({ panel, open, onToggle }: HostPanelToggleProps) {
+  const locale = useLocale();
+
   const { testId, Glyph } = PANELS[panel];
-  const name = panelName(PANELS[panel], open);
+  const name = panelName(PANELS[panel], open, locale);
   return (
     <Tooltip>
       <TooltipTrigger

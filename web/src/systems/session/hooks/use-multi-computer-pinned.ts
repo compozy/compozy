@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
@@ -164,6 +165,8 @@ export function useMultiComputerPinned(options: {
   labelView?: SessionLabelViewState;
   labelSources?: LabelSourcesLookup;
 }): MultiComputerPinnedRead | undefined {
+  const locale = useLocale();
+
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
   const {
@@ -219,15 +222,18 @@ export function useMultiComputerPinned(options: {
   );
 
   const aggregated = active
-    ? aggregatePinnedEntries({
-        specs,
-        slots,
-        queries,
-        queryClient,
-        sort,
-        deniedBySpec,
-        hasLabelFilters,
-      })
+    ? aggregatePinnedEntries(
+        {
+          specs,
+          slots,
+          queries,
+          queryClient,
+          sort,
+          deniedBySpec,
+          hasLabelFilters,
+        },
+        locale
+      )
     : undefined;
 
   // Permanently clear cursors for any denied spec, changed revision, exhausted head (#566),

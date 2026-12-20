@@ -69,7 +69,7 @@ export function ProviderModelCatalogStatus({
   }
 
   const sources = statusQuery.data?.sources ?? [];
-  const refreshError = modelRefreshErrorMessage(refreshMutation.error, sources);
+  const refreshError = modelRefreshErrorMessage(refreshMutation.error, sources, locale);
   const queryError = errorMessage(statusQuery.error);
 
   const refreshing = refreshMutation.isPending || statusQuery.isFetching;
@@ -215,7 +215,7 @@ function CatalogSourceRow({
 }: CatalogViewProps & { source: ProviderModelSourceStatus }) {
   const locale = useLocale();
 
-  const failure = modelSourceFailureMessage(source);
+  const failure = modelSourceFailureMessage(source, locale);
   const lastSuccess = source.last_success?.trim();
   const timestamp = lastSuccess || source.last_refresh?.trim();
 

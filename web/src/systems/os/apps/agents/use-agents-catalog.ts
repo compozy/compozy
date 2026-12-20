@@ -61,6 +61,8 @@ function chipValue(chips: readonly Filter<string>[], field: string) {
 }
 
 function useTeamMembers(enabled: boolean) {
+  const locale = useLocale();
+
   const { workspaces } = useActiveWorkspace();
   const { destination } = useProfileReadScope();
   const dataScope = useWindowDataWorkspace();
@@ -74,11 +76,14 @@ function useTeamMembers(enabled: boolean) {
           instance => instance.workspace_id === dataScope.workspaceId || !instance.workspace_id
         )
       : instances;
-  const members = buildAgentTeam({
-    items: team.data ?? [],
-    instances: inWindow,
-    workspaces,
-  });
+  const members = buildAgentTeam(
+    {
+      items: team.data ?? [],
+      instances: inWindow,
+      workspaces,
+    },
+    locale
+  );
   return { team, members };
 }
 
@@ -191,6 +196,8 @@ const withView = (next: ListingViewMode) => (current: AgentsFleetSearch) => ({
 });
 
 function useAgentsFleetPage(search: AgentsFleetSearch = {}) {
+  const locale = useLocale();
+
   const { pending, workspaces } = useActiveWorkspace();
   const definitionsFor = useTeamDefinitionsProfile();
   const dataScope = useWindowDataWorkspace();
@@ -248,7 +255,7 @@ function useAgentsFleetPage(search: AgentsFleetSearch = {}) {
     chips,
     focus,
     focusItems,
-    fields: buildAgentTeamFilterFields(workspaces, providers),
+    fields: buildAgentTeamFilterFields(workspaces, providers, locale),
     draftQuery: queryInput.draftValue,
     searchInputRef,
     unfiltered,

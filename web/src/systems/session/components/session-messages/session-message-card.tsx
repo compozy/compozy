@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight, Reply, Scissors } from "@compozy/ui/icons";
@@ -21,32 +22,34 @@ import {
 /** How the message reached the turn; queue and direct delivery show no chip (Gap 3). */
 export type SessionMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
 
-const DELIVERY_CHIP: Record<SessionMessageDelivery, { label: string; icon: ReactNode }> = {
+const DELIVERY_CHIP = (
+  locale: Locale
+): Record<SessionMessageDelivery, { label: string; icon: ReactNode }> => ({
   pending: {
     get label() {
-      return m.transcript_messages_pending();
+      return m.transcript_messages_pending({}, { locale });
     },
     icon: <CornerDownRight aria-hidden="true" />,
   },
   steered: {
     get label() {
-      return m.transcript_messages_steered();
+      return m.transcript_messages_steered({}, { locale });
     },
     icon: <CornerDownRight aria-hidden="true" />,
   },
   interrupted: {
     get label() {
-      return m.transcript_messages_interrupted();
+      return m.transcript_messages_interrupted({}, { locale });
     },
     icon: <Scissors aria-hidden="true" />,
   },
   superseded: {
     get label() {
-      return m.transcript_messages_superseded();
+      return m.transcript_messages_superseded({}, { locale });
     },
     icon: <CornerDownRight aria-hidden="true" />,
   },
-};
+});
 
 export interface SessionMessageCardProps {
   sender: SessionMessageParty;
@@ -80,9 +83,9 @@ export function SessionMessageCard({
 }: SessionMessageCardProps) {
   const locale = useLocale();
 
-  const chip = delivery ? DELIVERY_CHIP[delivery] : null;
+  const chip = delivery ? DELIVERY_CHIP(locale)[delivery] : null;
   const superseded = delivery === "superseded";
-  const name = sessionPartyPhrase("Message from", sender);
+  const name = sessionPartyPhrase("Message from", sender, locale);
   return (
     <SessionMessageFrame
       aria-label={superseded ? m.transcript_messages_name_superseded({ name }, { locale }) : name}

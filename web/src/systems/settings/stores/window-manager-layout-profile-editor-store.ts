@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { createStoreLogic } from "@xstate/store";
 
@@ -142,7 +143,12 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
             error:
               cause instanceof Error
                 ? cause
-                : new Error(m.settings_layout_unable_to_delete_the_layout_profile_9()),
+                : new Error(
+                    m.settings_layout_unable_to_delete_the_layout_profile_9(
+                      {},
+                      { locale: getLocale() }
+                    )
+                  ),
             operation,
             revision,
           });
@@ -274,7 +280,12 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
             error:
               cause instanceof Error
                 ? cause
-                : new Error(m.settings_layout_unable_to_save_the_layout_profile_9()),
+                : new Error(
+                    m.settings_layout_unable_to_save_the_layout_profile_9(
+                      {},
+                      { locale: getLocale() }
+                    )
+                  ),
             operation,
             revision,
           });

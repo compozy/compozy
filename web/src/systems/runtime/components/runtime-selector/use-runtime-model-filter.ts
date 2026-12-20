@@ -3,6 +3,7 @@
  * runtime selector's list builder and its shared favorites. Values are `provider/model` and
  * `provider/*` strings.
  */
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type KeyboardEvent } from "react";
 
 import { runtimeModelKey } from "./model-key";
@@ -41,6 +42,8 @@ export function useRuntimeModelFilter({
   onChange,
   initialRail = "all",
 }: RuntimeModelFilterArgs) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [rail, setRail] = useState<RailFilter>(initialRail);
   // The highlighted row, by occurrence: a toggle pins or unpins rows and shifts every index, and a
@@ -53,14 +56,17 @@ export function useRuntimeModelFilter({
     new Set(models.map(model => runtimeModelKey(model.provider, model.id)))
   );
   const selected = new Set(values);
-  const list = runtimeModelFilterList({
-    providers,
-    models,
-    query,
-    rail,
-    favorites: favorites.favorites,
-    selected,
-  });
+  const list = runtimeModelFilterList(
+    {
+      providers,
+      models,
+      query,
+      rail,
+      favorites: favorites.favorites,
+      selected,
+    },
+    locale
+  );
   const providerRail = rail !== "all" && rail !== "fav" && !list.searching ? rail : null;
   const highlight = activeRowIndex(list.flatRows, activeRow);
   const setHighlight = (index: number) => {

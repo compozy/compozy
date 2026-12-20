@@ -52,6 +52,8 @@ export function useOsPaletteEntitySections(
 
 /** Worktrees belong to projects: the focused project's, or every project's; none in User. */
 function useWorktreeSection(context: OsPaletteDomainContext, catalogs: OsPaletteWorkspaceCatalogs) {
+  const locale = useLocale();
+
   const projectId = context.scope.kind === "project" ? context.scope.workspaceId : null;
   const enabled = context.open && context.targetDomain === "Worktrees" && projectId !== null;
   const worktrees = useWorktrees(projectId, { enabled });
@@ -71,7 +73,8 @@ function useWorktreeSection(context: OsPaletteDomainContext, catalogs: OsPalette
     {
       limit: context.domainLimit,
       catalogTotal: all ? catalogs.worktreeTotal : rows.length,
-    }
+    },
+    locale
   );
 }
 
@@ -80,6 +83,8 @@ function useWorktreeSection(context: OsPaletteDomainContext, catalogs: OsPalette
  * or under All projects the aggregate (User agents plus every project's).
  */
 function useAgentSection(context: OsPaletteDomainContext, catalogs: OsPaletteWorkspaceCatalogs) {
+  const locale = useLocale();
+
   const all = context.scope.kind === "all";
   const project = context.scope.kind === "project";
   const userLayerAgents = useAgents(null, {
@@ -118,12 +123,15 @@ function useAgentSection(context: OsPaletteDomainContext, catalogs: OsPaletteWor
     paletteDomainEnabled(context, "Agents"),
     context.query,
     context.signals,
-    { limit: context.domainLimit, catalogTotal: rows.length }
+    { limit: context.domainLimit, catalogTotal: rows.length },
+    locale
   );
 }
 
 /** Loops: the focused project's or User's (`@user`), or every project's under All projects. */
 function useLoopSection(context: OsPaletteDomainContext, catalogs: OsPaletteWorkspaceCatalogs) {
+  const locale = useLocale();
+
   const all = context.scope.kind === "all";
   const workspaceEnabled =
     paletteDomainEnabled(context, "Loops") && Boolean(context.scopedWorkspace);
@@ -157,7 +165,8 @@ function useLoopSection(context: OsPaletteDomainContext, catalogs: OsPaletteWork
     {
       limit: context.domainLimit,
       catalogTotal: all ? catalogs.loopTotal : loops.total,
-    }
+    },
+    locale
   );
 }
 
@@ -197,7 +206,8 @@ function useAutomationSection(context: OsPaletteDomainContext) {
     enabled,
     context.query,
     context.signals,
-    { limit: context.domainLimit, catalogTotal: jobs.total + triggers.total }
+    { limit: context.domainLimit, catalogTotal: jobs.total + triggers.total },
+    locale
   );
 }
 
@@ -221,7 +231,16 @@ function useBrowserSection(context: OsPaletteDomainContext) {
       ["browser", "tab"]
     )
   );
-  return section("Browser", rows, catalog, enabled, context.query, context.signals, {
-    limit: context.domainLimit,
-  });
+  return section(
+    "Browser",
+    rows,
+    catalog,
+    enabled,
+    context.query,
+    context.signals,
+    {
+      limit: context.domainLimit,
+    },
+    locale
+  );
 }

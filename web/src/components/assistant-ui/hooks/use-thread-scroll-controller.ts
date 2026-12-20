@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { type VirtualItem, type Virtualizer, useVirtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -144,6 +145,7 @@ export function useThreadScrollController(
   includeLoadOlderControl: boolean
 ): ThreadScrollControllerResult {
   "use no memo";
+  const locale = useLocale();
 
   const messageCount = messages.length;
   const leadingItemCount = includeLoadOlderControl ? 1 : 0;
@@ -181,7 +183,8 @@ export function useThreadScrollController(
         return LOAD_OLDER_CONTROL_ESTIMATE;
       }
       return (
-        estimateMessageSize(messages[virtualIndex - leadingItemCount]) ?? VIRTUAL_MESSAGE_ESTIMATE
+        estimateMessageSize(messages[virtualIndex - leadingItemCount], locale) ??
+        VIRTUAL_MESSAGE_ESTIMATE
       );
     },
     getItemKey: virtualIndex => {

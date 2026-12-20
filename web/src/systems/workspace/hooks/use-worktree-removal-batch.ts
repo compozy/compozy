@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { settleBounded } from "@/lib/settle-bounded";
@@ -129,14 +130,21 @@ async function reconcileTarget(
     current.profile_id !== row.profile_id ||
     current.profile_archived
   ) {
-    throw new Error(m.workspace_ownership_changed_refresh_the_list_before_selecting_this());
+    throw new Error(
+      m.workspace_ownership_changed_refresh_the_list_before_selecting_this(
+        {},
+        { locale: getLocale() }
+      )
+    );
   }
   if (current.state === "removed" || current.state === "dismissed") return current.state;
   if (current.state !== row.state || current.path !== row.path) {
-    throw new Error(m.workspace_worktree_state_changed_refresh_and_confirm_a_new());
+    throw new Error(
+      m.workspace_worktree_state_changed_refresh_and_confirm_a_new({}, { locale: getLocale() })
+    );
   }
   if (current.agent_activity !== "idle")
-    throw new Error(m.workspace_worktree_has_an_active_session());
+    throw new Error(m.workspace_worktree_has_an_active_session({}, { locale: getLocale() }));
   return null;
 }
 
@@ -157,11 +165,11 @@ async function cleanupTarget(
     ? await dismissWorktree(workspaceId, row.id, options)
     : await removeWorktree(workspaceId, row.id, options);
   const record = terminal
-    ? m.workspace_already_removed_or_dismissed_confirmed_by_compozyos()
+    ? m.workspace_already_removed_or_dismissed_confirmed_by_compozyos({}, { locale: getLocale() })
     : dismiss
-      ? m.workspace_record_dismissed_files_and_history_preserved()
-      : m.workspace_worktree_removed();
-  return branch ? `${record} ${describeBranchOutcome(branch)}` : record;
+      ? m.workspace_record_dismissed_files_and_history_preserved({}, { locale: getLocale() })
+      : m.workspace_worktree_removed({}, { locale: getLocale() });
+  return branch ? `${record} ${describeBranchOutcome(branch, getLocale())}` : record;
 }
 
 /**
@@ -186,17 +194,21 @@ async function cleanupDiscovered(
     if (
       error instanceof WorktreeApiError &&
       error.status === 404 &&
-      decodeWorktreeRefusal(error)?.code === WORKTREE_ERROR_CODES.notFound
+      decodeWorktreeRefusal(error, getLocale())?.code === WORKTREE_ERROR_CODES.notFound
     ) {
-      return m.workspace_no_longer_listed_by_git_confirmed_by_compozyos();
+      return m.workspace_no_longer_listed_by_git_confirmed_by_compozyos(
+        {},
+        { locale: getLocale() }
+      );
     }
     throw error;
   }
-  if (!isStaleDiscovered(discovered)) return m.workspace_worktree_removed_branch_kept();
+  if (!isStaleDiscovered(discovered))
+    return m.workspace_worktree_removed_branch_kept({}, { locale: getLocale() });
   // A stale entry only needs force when its folder was left behind without Git metadata.
   return force
-    ? m.workspace_leftover_files_deleted_and_stale_git_entry_cleared()
-    : m.workspace_stale_git_entry_cleared_branch_kept();
+    ? m.workspace_leftover_files_deleted_and_stale_git_entry_cleared({}, { locale: getLocale() })
+    : m.workspace_stale_git_entry_cleared_branch_kept({}, { locale: getLocale() });
 }
 
 /** A stale entry's checkout reappeared after confirmation; nothing was removed. */
@@ -241,14 +253,14 @@ export function useWorktreeRemovalBatch(input: WorktreeRemovalBatch) {
             current => removeDiscoveredFromList(current, target.discovered.path)
           );
         } catch (error) {
-          const refusal = decodeWorktreeRefusal(error);
+          const refusal = decodeWorktreeRefusal(error, locale);
           store.trigger.outcome({
             key: target.key,
             status: "failed",
             refusal,
             message:
               refusal?.code === WORKTREE_ERROR_CODES.discoveredChanged
-                ? m.workspace_the_checkout_is_back_on_disk_so_nothing()
+                ? m.workspace_the_checkout_is_back_on_disk_so_nothing({}, { locale })
                 : (refusal?.message ??
                   (error instanceof Error
                     ? error.message
@@ -284,10 +296,10 @@ export function useWorktreeRemovalBatch(input: WorktreeRemovalBatch) {
           store.trigger.outcome({
             key: row.id,
             status: "failed",
-            refusal: confirmed ? null : decodeWorktreeRefusal(error),
+            refusal: confirmed ? null : decodeWorktreeRefusal(error, locale),
             message: confirmed
-              ? m.workspace_worktree_cleaned_up_but_the_branch_result_is()
-              : (decodeWorktreeRefusal(error)?.message ??
+              ? m.workspace_worktree_cleaned_up_but_the_branch_result_is({}, { locale })
+              : (decodeWorktreeRefusal(error, locale)?.message ??
                 (error instanceof Error
                   ? error.message
                   : m.workspace_result_unconfirmed_retry_checks_compozyos_before_acting(

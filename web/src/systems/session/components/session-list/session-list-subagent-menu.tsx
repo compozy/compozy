@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger, MenuTreeItems } from "@compozy/ui";
@@ -33,11 +34,18 @@ export function SessionListSubagentMenu({
   verbs = {},
   selectionMenu,
 }: SessionListSubagentMenuProps) {
+  const locale = useLocale();
+
   const trigger = useRef<HTMLDivElement>(null);
-  const nodes = subagentMenuTree(subagent, menuTestId, {
-    ...verbs,
-    onCopy: (text, kind) => void copySessionText(text, kind),
-  });
+  const nodes = subagentMenuTree(
+    subagent,
+    menuTestId,
+    {
+      ...verbs,
+      onCopy: (text, kind) => void copySessionText(text, kind),
+    },
+    locale
+  );
 
   return (
     <ContextMenu>

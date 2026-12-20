@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import {
@@ -50,10 +51,13 @@ export async function listLoopExecutions(
   );
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new LoopsApiError(m.loops_loop_run_not_found_runid({ runId }), 404);
+      throw new LoopsApiError(
+        m.loops_loop_run_not_found_runid({ runId }, { locale: getLocale() }),
+        404
+      );
     throw new LoopsApiError(
       defaultApiErrorMessage(
-        m.loops_failed_to_fetch_executions_for_run_runid({ runId }),
+        m.loops_failed_to_fetch_executions_for_run_runid({ runId }, { locale: getLocale() }),
         response,
         error
       ),
@@ -63,7 +67,7 @@ export async function listLoopExecutions(
   return requireResponseData(
     data,
     response,
-    m.loops_failed_to_fetch_executions_for_run_runid({ runId })
+    m.loops_failed_to_fetch_executions_for_run_runid({ runId }, { locale: getLocale() })
   );
 }
 
@@ -85,11 +89,14 @@ export async function getLoopExecution(
   );
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new LoopsApiError(m.loops_loop_execution_not_found_executionid({ executionId }), 404);
+      throw new LoopsApiError(
+        m.loops_loop_execution_not_found_executionid({ executionId }, { locale: getLocale() }),
+        404
+      );
     }
     throw new LoopsApiError(
       defaultApiErrorMessage(
-        m.loops_failed_to_fetch_execution_executionid({ executionId }),
+        m.loops_failed_to_fetch_execution_executionid({ executionId }, { locale: getLocale() }),
         response,
         error
       ),
@@ -99,7 +106,7 @@ export async function getLoopExecution(
   return requireResponseData(
     data,
     response,
-    m.loops_failed_to_fetch_execution_executionid({ executionId })
+    m.loops_failed_to_fetch_execution_executionid({ executionId }, { locale: getLocale() })
   );
 }
 
@@ -123,13 +130,19 @@ export async function readLoopExecutionResult(
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
       throw new LoopsApiError(
-        m.loops_loop_execution_result_not_found_executionid({ executionId }),
+        m.loops_loop_execution_result_not_found_executionid(
+          { executionId },
+          { locale: getLocale() }
+        ),
         404
       );
     }
     throw new LoopsApiError(
       defaultApiErrorMessage(
-        m.loops_failed_to_read_result_for_execution_executionid({ executionId }),
+        m.loops_failed_to_read_result_for_execution_executionid(
+          { executionId },
+          { locale: getLocale() }
+        ),
         response,
         error
       ),
@@ -139,7 +152,10 @@ export async function readLoopExecutionResult(
   return requireResponseData(
     data,
     response,
-    m.loops_failed_to_read_result_for_execution_executionid({ executionId })
+    m.loops_failed_to_read_result_for_execution_executionid(
+      { executionId },
+      { locale: getLocale() }
+    )
   );
 }
 
@@ -161,11 +177,19 @@ export async function listLoopExecutionsAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_executions(), response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_loop_executions({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_executions());
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_loop_executions({}, { locale: getLocale() })
+  );
 }
 
 /** Reads daily worker and Goal execution outcome rollups across workspaces. */
@@ -179,9 +203,17 @@ export async function summarizeLoopExecutions(
   });
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_execution_summary(), response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_loop_execution_summary({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_execution_summary());
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_loop_execution_summary({}, { locale: getLocale() })
+  );
 }

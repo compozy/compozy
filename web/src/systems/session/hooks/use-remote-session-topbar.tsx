@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -8,6 +9,8 @@ import { itemBindingSearch, USER_SCOPE_SELECTOR } from "@/systems/workspace";
 import type { RemoteSessionHeaderControls } from "../components/session-remote-topbar-actions";
 import type { SessionPayload } from "../types";
 export function useRemoteSessionTopbar(session: SessionPayload) {
+  const locale = useLocale();
+
   const shell = use(OsShellContext);
   const openProjectFiles = useOpenProjectFiles();
   const upgradeSheet = useOptionalUpgradeSheetActions();
@@ -50,7 +53,7 @@ export function useRemoteSessionTopbar(session: SessionPayload) {
   const chip = (
     <ComputerChip
       className="border-transparent bg-transparent hover:border-transparent"
-      computer={toComputerView(remoteComputer)}
+      computer={toComputerView(remoteComputer, undefined, locale)}
       onOpenDetails={shell ? () => openSettingsSection("computers") : undefined}
       onReconnect={remoteComputer.status === "offline" ? () => void computers.refetch() : undefined}
       onUpgrade={

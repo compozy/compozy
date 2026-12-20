@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { sessionListParentId } from "./session-hierarchy";
 import type { SharedLabelChoice, SharedLabelFacet } from "./session-labels-model";
@@ -43,14 +44,17 @@ export function missingGroupDisplayName(
   return facet?.group?.name || groupRef.fallbackGroupName || groupRef.fallbackName || "label";
 }
 
-export function resolveSingleProfileLabelBuckets(options: {
-  facet: SharedLabelFacet | undefined;
-  groupRef: SessionLabelRef;
-  sourceKey: string;
-  missingAxis: boolean;
-  serverBuckets: readonly SessionLabelBucket[] | undefined;
-  missingAxisTotal: number | undefined;
-}): LabelBucketSpec[] {
+export function resolveSingleProfileLabelBuckets(
+  options: {
+    facet: SharedLabelFacet | undefined;
+    groupRef: SessionLabelRef;
+    sourceKey: string;
+    missingAxis: boolean;
+    serverBuckets: readonly SessionLabelBucket[] | undefined;
+    missingAxisTotal: number | undefined;
+  },
+  locale: Locale = getLocale()
+): LabelBucketSpec[] {
   const { facet, groupRef, sourceKey, missingAxis, serverBuckets, missingAxisTotal } = options;
   const missingName = missingGroupDisplayName(facet, groupRef);
 
@@ -62,7 +66,7 @@ export function resolveSingleProfileLabelBuckets(options: {
         bucketId: null,
         testIdSuffix: "none",
         foldBucketId: null,
-        name: m.session_list_no_value({ value: missingName }),
+        name: m.session_list_no_value({ value: missingName }, { locale }),
         color: null,
         archived: false,
         count: missingAxisTotal,
@@ -125,7 +129,7 @@ export function resolveSingleProfileLabelBuckets(options: {
       bucketId: null,
       testIdSuffix: "none",
       foldBucketId: null,
-      name: m.session_list_no_value({ value: missingName }),
+      name: m.session_list_no_value({ value: missingName }, { locale }),
       color: null,
       archived: false,
       count: missingCount,
@@ -149,12 +153,15 @@ function addSourceCount(map: Map<string, number>, key: string, delta: number) {
  * computer's own active choice order, keeping archived IDs distinct from recreated active labels,
  * rolling missing-axis profiles into `No {group}`, and hiding empty buckets.
  */
-export function aggregateMultiProfileLabelBuckets(options: {
-  computerFacet: SharedLabelFacet | undefined;
-  fallbackFacet: SharedLabelFacet | undefined;
-  groupRef: SessionLabelRef;
-  entries: readonly MultiProfileHeadEntry[];
-}): LabelBucketSpec[] {
+export function aggregateMultiProfileLabelBuckets(
+  options: {
+    computerFacet: SharedLabelFacet | undefined;
+    fallbackFacet: SharedLabelFacet | undefined;
+    groupRef: SessionLabelRef;
+    entries: readonly MultiProfileHeadEntry[];
+  },
+  locale: Locale = getLocale()
+): LabelBucketSpec[] {
   const { computerFacet, fallbackFacet, groupRef, entries } = options;
   const facet = computerFacet ?? fallbackFacet;
   const missingName = missingGroupDisplayName(facet, groupRef);
@@ -286,7 +293,7 @@ export function aggregateMultiProfileLabelBuckets(options: {
       countBySource: noneCountBySource,
       testIdSuffix: "none",
       foldBucketId: null,
-      name: m.session_list_no_value({ value: missingName }),
+      name: m.session_list_no_value({ value: missingName }, { locale }),
       color: null,
       archived: false,
       count: noneCount,
@@ -325,13 +332,17 @@ export function labelBucketEffectiveCount(
 export function formatLabelBucketAriaLabel(
   bucket: LabelBucketSpec,
   displayCount: number | undefined,
-  partial = false
+  partial = false,
+  locale: Locale = getLocale()
 ): string {
-  const base = bucket.archived ? m.session_list_name_archived({ name: bucket.name }) : bucket.name;
-  if (bucket.offline) return m.session_list_base_cached_offline_matches({ base });
-  if (displayCount === undefined) return m.session_list_base_count_unavailable({ base });
+  const base = bucket.archived
+    ? m.session_list_name_archived({ name: bucket.name }, { locale })
+    : bucket.name;
+  if (bucket.offline) return m.session_list_base_cached_offline_matches({ base }, { locale });
+  if (displayCount === undefined)
+    return m.session_list_base_count_unavailable({ base }, { locale });
   return partial
-    ? m.session_list_base_display_count_partial({ base, display_count: displayCount })
+    ? m.session_list_base_display_count_partial({ base, display_count: displayCount }, { locale })
     : `${base}, ${displayCount}`;
 }
 
@@ -364,12 +375,15 @@ function appendBucketThreadRows(
  * Rows whose root lacks explicit `session_labels` on a profile that owns the grouping axis
  * fail closed and are omitted rather than guessing `No {group}`.
  */
-export function buildOfflineGroupedLabelBuckets(options: {
-  computerFacet: SharedLabelFacet | undefined;
-  fallbackFacet: SharedLabelFacet | undefined;
-  groupRef: SessionLabelRef;
-  byProfile: readonly OfflineLabelProfileMatch[];
-}): OfflineGroupedLabelBucket[] {
+export function buildOfflineGroupedLabelBuckets(
+  options: {
+    computerFacet: SharedLabelFacet | undefined;
+    fallbackFacet: SharedLabelFacet | undefined;
+    groupRef: SessionLabelRef;
+    byProfile: readonly OfflineLabelProfileMatch[];
+  },
+  locale: Locale = getLocale()
+): OfflineGroupedLabelBucket[] {
   const { computerFacet, fallbackFacet, groupRef, byProfile } = options;
   const facet = computerFacet ?? fallbackFacet;
   const missingName = missingGroupDisplayName(facet, groupRef);
@@ -484,7 +498,7 @@ export function buildOfflineGroupedLabelBuckets(options: {
         bucketId: null,
         testIdSuffix: "none",
         foldBucketId: null,
-        name: m.session_list_no_value({ value: missingName }),
+        name: m.session_list_no_value({ value: missingName }, { locale }),
         color: null,
         archived: false,
         count: undefined,

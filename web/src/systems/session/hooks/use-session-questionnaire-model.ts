@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector } from "@xstate/store-react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -56,6 +57,8 @@ export function useSessionQuestionnaireModel({
   submittingKind,
   errorMessage,
 }: UseSessionQuestionnaireModelOptions) {
+  const locale = useLocale();
+
   const { requestId, questions } = questionnaire;
   const draft = useSelector(
     sessionQuestionnaireStore,
@@ -77,7 +80,8 @@ export function useSessionQuestionnaireModel({
     values,
     index,
     panelOpen,
-    expanded
+    expanded,
+    locale
   );
   const showSend = next === null;
 

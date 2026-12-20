@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useEffect, useRef, useState } from "react";
 import { useIsFetching, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -177,7 +178,10 @@ export async function runDirectBoardLabelMove(options: {
   if (!cardProfile || !isSourceAccessible) {
     setBoardNotice({
       tone: "error",
-      text: m.session_actions_cannot_update_labels_for_this_session_owner(),
+      text: m.session_actions_cannot_update_labels_for_this_session_owner(
+        {},
+        { locale: getLocale() }
+      ),
     });
     return;
   }
@@ -216,7 +220,10 @@ export async function runDirectBoardLabelMove(options: {
     });
   } catch (err) {
     if (!isSameEpoch()) return;
-    const message = err instanceof Error ? err.message : m.session_actions_couldnt_move_session();
+    const message =
+      err instanceof Error
+        ? err.message
+        : m.session_actions_couldnt_move_session({}, { locale: getLocale() });
     updateUi({
       boardNotice: { tone: "error", text: message },
       focusMoveCard: { seq: nextFocusSeq(), cardId: card.id, cardComputer, sourceBucketId },

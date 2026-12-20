@@ -176,7 +176,7 @@ export function useSessionSubagentActions(
       store.trigger.deleteFailed({
         failure: error instanceof Error && error.message ? error.message : null,
       });
-      toast.error(m.session_actions_could_not_delete_subagent());
+      toast.error(m.session_actions_could_not_delete_subagent({}, { locale }));
     },
   });
 
@@ -195,7 +195,11 @@ export function useSessionSubagentActions(
     },
     onError: error => {
       store.trigger.renameFailed({
-        failure: subagentActionErrorMessage(error, m.session_actions_couldnt_rename_the_subagent()),
+        failure: subagentActionErrorMessage(
+          error,
+          m.session_actions_couldnt_rename_the_subagent({}, { locale }),
+          locale
+        ),
       });
     },
   });
@@ -241,12 +245,15 @@ export function useSessionSubagentActions(
     const targets =
       failed.size > 0 ? many.entries.filter(entry => failed.has(entry.key)) : many.entries;
     store.trigger.batchStarted();
-    void runSubagentBatch({
-      verb: "delete",
-      entries: targets,
-      previous: current.batchResults,
-      onProgress: publishResults,
-    })
+    void runSubagentBatch(
+      {
+        verb: "delete",
+        entries: targets,
+        previous: current.batchResults,
+        onProgress: publishResults,
+      },
+      locale
+    )
       .then(results => {
         const doneKeys = new Set(
           results.flatMap(result => (result.status === "done" ? [result.id] : []))
@@ -261,7 +268,7 @@ export function useSessionSubagentActions(
         many.onSelectionChange?.(remaining);
         publishResults(results);
         if (remaining.length === 0) {
-          reportSubagentBatch("delete", results, many.entries);
+          reportSubagentBatch("delete", results, many.entries, undefined, locale);
           store.trigger.deleteClosed();
         }
       })
@@ -284,10 +291,10 @@ export function useSessionSubagentActions(
         .then(() => refreshSubagentParents(queryClient, [entryOf(subagent, scope)]))
         .catch(error => {
           console.error("Failed to stop subagent", error);
-          toast.error(m.session_actions_could_not_stop_subagent());
+          toast.error(m.session_actions_could_not_stop_subagent({}, { locale }));
         });
     },
-    [queryClient]
+    [queryClient, locale]
   );
 
   const act = useCallback(
@@ -307,11 +314,11 @@ export function useSessionSubagentActions(
         )
         .catch(error => {
           toast.error(SINGLE_FAILED[verb](), {
-            description: subagentActionErrorMessage(error, SINGLE_FAILED[verb]()),
+            description: subagentActionErrorMessage(error, SINGLE_FAILED[verb](), locale),
           });
         });
     },
-    [queryClient, settleRemoved, stop]
+    [queryClient, settleRemoved, stop, locale]
   );
 
   const actOnMany = useCallback(
@@ -321,13 +328,13 @@ export function useSessionSubagentActions(
       onRemoved?: (keys: readonly string[]) => void
     ) => {
       if (batchRunning()) return;
-      const { eligible, skipped } = subagentSkips(verb, entries);
+      const { eligible, skipped } = subagentSkips(verb, entries, locale);
       if (eligible.length === 0) {
-        reportSubagentBatch(verb, [], entries, skipped);
+        reportSubagentBatch(verb, [], entries, skipped, locale);
         return;
       }
       store.trigger.batchStarted();
-      void runSubagentBatch({ verb, entries: eligible })
+      void runSubagentBatch({ verb, entries: eligible }, locale)
         .then(results => {
           const doneKeys = new Set(
             results.flatMap(result => (result.status === "done" ? [result.id] : []))
@@ -338,11 +345,11 @@ export function useSessionSubagentActions(
             settleRemoved(done, false);
             onRemoved?.(done.map(entry => entry.key));
           } else refreshSubagentParents(queryClient, eligible);
-          reportSubagentBatch(verb, results, entries, skipped);
+          reportSubagentBatch(verb, results, entries, skipped, locale);
         })
         .finally(() => store.trigger.batchSettled());
     },
-    [batchRunning, queryClient, settleRemoved, store]
+    [batchRunning, queryClient, settleRemoved, store, locale]
   );
 
   const manyRows: readonly SubagentDeleteRow[] | undefined = pendingMany

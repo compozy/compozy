@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   useAutomationJobs,
   useAutomationTimeZone,
@@ -36,6 +37,8 @@ export interface LoopBindingPageState {
  * automation list filter (detail Start-bindings panel).
  */
 export function useLoopBindings(workspaceId: string, loopName: string): LoopBindingsResult {
+  const locale = useLocale();
+
   const enabled = workspaceId !== "" && loopName !== "";
   const triggersQuery = useAutomationTriggers(
     {
@@ -60,8 +63,8 @@ export function useLoopBindings(workspaceId: string, loopName: string): LoopBind
   const jobs = jobsQuery.jobs;
   const rows =
     workspaceId && loopName
-      ? (buildLoopBindingIndex(triggers, jobs, workspaceId, { timeZone }).get(loopName)?.rows ??
-        EMPTY_ROWS)
+      ? (buildLoopBindingIndex(triggers, jobs, workspaceId, { timeZone }, locale).get(loopName)
+          ?.rows ?? EMPTY_ROWS)
       : EMPTY_ROWS;
   return {
     rows,

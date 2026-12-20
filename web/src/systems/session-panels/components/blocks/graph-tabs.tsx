@@ -1,4 +1,4 @@
-import { type Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { PillGroup } from "@compozy/ui";
@@ -11,22 +11,25 @@ import { panelGraphLinks } from "../../lib/panel-graph-links";
 import { replayClock } from "../../lib/panel-timeline-replay";
 import type { PanelBlock, PanelTab } from "../../types";
 
-function windowLabel(block: PanelBlock | undefined, noun: string) {
+function windowLabel(block: PanelBlock | undefined, noun: string, locale: Locale = getLocale()) {
   const page = block?.window;
   return page && (page.first > 1 || page.last < page.total)
-    ? m.panels_noun_first_last_of_total({
-        noun,
-        first: page.first,
-        last: page.last,
-        total: page.total,
-      })
+    ? m.panels_noun_first_last_of_total(
+        {
+          noun,
+          first: page.first,
+          last: page.last,
+          total: page.total,
+        },
+        { locale }
+      )
     : "";
 }
 
-function replayLabel(timeline: PanelBlock | undefined) {
+function replayLabel(timeline: PanelBlock | undefined, locale: Locale = getLocale()) {
   return timeline?.playhead == null
     ? ""
-    : m.panels_replay_value({ value: replayClock(timeline.playhead) });
+    : m.panels_replay_value({ value: replayClock(timeline.playhead) }, { locale });
 }
 
 function graphSummary(
@@ -46,10 +49,10 @@ function graphSummary(
     : count === 1
       ? m.panels_link
       : m.panels_links_count;
-  const page = windowLabel(graph, m.panels_links());
+  const page = windowLabel(graph, m.panels_links({}, { locale }), locale);
   const participants = `${nodes} ${nodes === 1 ? m.panels_participant({}, { locale }) : m.panels_participants({}, { locale })}`;
   const total = `${count} ${noun({}, { locale })}`;
-  return [replayLabel(timeline), page || participants, page && !table ? "" : total]
+  return [replayLabel(timeline, locale), page || participants, page && !table ? "" : total]
     .filter(Boolean)
     .join(" · ");
 }
@@ -132,12 +135,16 @@ export function GraphTabs({
 function timelineSummary(timeline: PanelBlock | undefined, locale: Locale) {
   const count = timeline?.lanes?.length ?? 0;
   const historical = timeline?.window && timeline.window.last < timeline.window.total;
-  const mode = historical ? m.panels_history() : timeline?.playhead == null ? m.panels_live() : "";
+  const mode = historical
+    ? m.panels_history({}, { locale })
+    : timeline?.playhead == null
+      ? m.panels_live({}, { locale })
+      : "";
   return [
     mode,
-    replayLabel(timeline),
+    replayLabel(timeline, locale),
     `${count} ${count === 1 ? m.panels_lane({}, { locale }) : m.panels_lanes({}, { locale })}`,
-    windowLabel(timeline, m.panels_events()),
+    windowLabel(timeline, m.panels_events({}, { locale }), locale),
   ]
     .filter(Boolean)
     .join(" · ");

@@ -194,7 +194,7 @@ export function useComponentBlockActions(
           return;
         }
         setSendRequest(null);
-        toastComponentActionFailure(run.action.title, error);
+        toastComponentActionFailure(run.action.title, error, locale);
       })
       .finally(() => {
         inFlight.current = null;
@@ -210,7 +210,7 @@ export function useComponentBlockActions(
     setTimeout(release, HANDLER_ACK_BUDGET_MS);
     live.sendHandler(action.handler).catch((error: unknown) => {
       release();
-      toastComponentActionFailure(action.title, error);
+      toastComponentActionFailure(action.title, error, locale);
     });
   };
 

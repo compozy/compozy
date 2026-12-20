@@ -60,7 +60,7 @@ export function SessionProcessesComposerControl({
           <InputGroupButton
             type="button"
             size="tool"
-            aria-label={processControlLabel(count)}
+            aria-label={processControlLabel(count, locale)}
             data-testid="composer-processes-button"
             className="shrink-0 data-[popup-open]:bg-surface-2"
           />

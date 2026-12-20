@@ -27,6 +27,8 @@ function TabBarItem({
   onPreload?: (id: string) => void | Promise<unknown>;
   disabled?: boolean;
 }) {
+  const locale = useLocale();
+
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !disabled);
   const state = item.running ? "running" : "closed";
@@ -37,7 +39,7 @@ function TabBarItem({
       data-slot="os-dock-item"
       data-app={item.id}
       data-state={state}
-      aria-label={dockItemAccessibleName(item)}
+      aria-label={dockItemAccessibleName(item, locale)}
       aria-current={item.active ? "true" : undefined}
       tabIndex={tabStop ? 0 : -1}
       disabled={disabled}

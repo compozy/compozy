@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
 import { Pencil, Save, Settings2, Trash2 } from "@compozy/ui/icons";
@@ -171,40 +172,53 @@ function ProviderDetailHeader({
   return (
     <EntityDialogHeader
       className="border-b-0 pb-3"
-      description={headerDescription(mode, statusProvider)}
+      description={headerDescription(mode, statusProvider, locale)}
       // Create/edit titles already name the entity; only the bare-name inspect view needs the kind.
       eyebrow={mode === "inspect" ? m.settings_providers_provider({}, { locale }) : undefined}
       icon={Settings2}
       onClose={onClose}
-      title={<span data-testid="provider-detail-title">{headerTitle(mode, provider, draft)}</span>}
+      title={
+        <span data-testid="provider-detail-title">
+          {headerTitle(mode, provider, draft, locale)}
+        </span>
+      }
     />
   );
 }
 
-function headerDescription(mode: DetailMode, provider: SettingsProviderEntry | null): ReactNode {
-  if (mode === "create") return m.settings_providers_connect_an_agent_app_to_compozyos();
+function headerDescription(
+  mode: DetailMode,
+  provider: SettingsProviderEntry | null,
+  locale: Locale = getLocale()
+): ReactNode {
+  if (mode === "create")
+    return m.settings_providers_connect_an_agent_app_to_compozyos({}, { locale });
   if (!provider) return undefined;
   return (
-    <ProviderHeaderStatus isDefault={provider.default} state={getProviderStateView(provider)} />
+    <ProviderHeaderStatus
+      isDefault={provider.default}
+      state={getProviderStateView(provider, locale)}
+    />
   );
 }
 
-const DETAIL_TABS = [
-  {
-    value: "overview",
-    get label() {
-      return m.settings_providers_overview();
+const DETAIL_TABS = (locale: Locale) =>
+  [
+    {
+      value: "overview",
+      get label() {
+        return m.settings_providers_overview({}, { locale });
+      },
+      testId: "provider-detail-tab-overview",
     },
-    testId: "provider-detail-tab-overview",
-  },
-  {
-    value: "configure",
-    get label() {
-      return m.settings_providers_configure();
+    {
+      value: "configure",
+      get label() {
+        return m.settings_providers_configure({}, { locale });
+      },
+      testId: "provider-detail-tab-configure",
     },
-    testId: "provider-detail-tab-configure",
-  },
-] satisfies { value: DetailTab; label: string; testId: string }[];
+  ] satisfies { value: DetailTab; label: string; testId: string }[];
 
 function ProviderDetailTabs({
   activeTab,
@@ -221,7 +235,7 @@ function ProviderDetailTabs({
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-5 pb-2">
       <LaneTabs<DetailTab>
         ariaLabel={m.settings_providers_provider_detail_sections({}, { locale })}
-        items={DETAIL_TABS}
+        items={DETAIL_TABS(locale)}
         onChange={onChange}
         value={activeTab}
       />
@@ -420,11 +434,12 @@ function ProviderInspectFooter({
 function headerTitle(
   mode: DetailMode,
   provider: SettingsProviderEntry | null,
-  draft: ProviderDraft | null
+  draft: ProviderDraft | null,
+  locale: Locale = getLocale()
 ): string {
-  if (mode === "create") return m.settings_providers_create_provider();
+  if (mode === "create") return m.settings_providers_create_provider({}, { locale });
   const name = provider?.settings.display_name?.trim() || provider?.name || draft?.name || "";
-  return mode === "edit" ? m.settings_providers_edit_name({ name }) : name;
+  return mode === "edit" ? m.settings_providers_edit_name({ name }, { locale }) : name;
 }
 
 function ProviderHeaderStatus({

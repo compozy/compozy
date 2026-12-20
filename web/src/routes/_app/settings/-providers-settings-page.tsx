@@ -92,7 +92,7 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
             content: (
               <span data-testid="settings-page-providers-disabled">
                 {counts.disabled.toLocaleString(locale)}
-                {m.web_routes_disabled()}
+                {m.web_routes_disabled({}, { locale })}
               </span>
             ),
           },
@@ -104,7 +104,7 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
       content: (
         <span data-testid="settings-page-providers-ready">
           {counts.installed.toLocaleString(locale)}
-          {m.web_routes_ready()}
+          {m.web_routes_ready({}, { locale })}
         </span>
       ),
     },
@@ -113,7 +113,7 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
       content: (
         <span data-testid="settings-page-providers-needs-setup">
           {counts.needsSetup.toLocaleString(locale)}
-          {m.web_routes_needs_setup()}
+          {m.web_routes_needs_setup({}, { locale })}
         </span>
       ),
     },
@@ -122,7 +122,7 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
       content: (
         <span data-testid="settings-page-providers-missing">
           {counts.binaryMissing.toLocaleString(locale)}
-          {m.web_routes_not_installed_9()}
+          {m.web_routes_not_installed_9({}, { locale })}
         </span>
       ),
     },

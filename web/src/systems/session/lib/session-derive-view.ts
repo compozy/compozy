@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 import type { SessionDerivePreview } from "../adapters/session-derive-api";
 import { formatContextBytes } from "./context-format";
@@ -25,16 +25,17 @@ export type SessionDerivePreviewView =
       turnInProgress: boolean;
     };
 
-function messages(count: number): string {
+function messages(count: number, locale: Locale = getLocale()): string {
   return count === 1
-    ? m.session_management_1_message()
-    : m.session_management_value_messages({ value: count.toLocaleString(getLocale()) });
+    ? m.session_management_1_message({}, { locale })
+    : m.session_management_value_messages({ value: count.toLocaleString(getLocale()) }, { locale });
 }
 
 export function sessionDerivePreviewView(
   preview: SessionDerivePreview | undefined,
   status: "pending" | "error" | "success",
-  timedOut = false
+  timedOut = false,
+  locale: Locale = getLocale()
 ): SessionDerivePreviewView {
   if (status === "error") return { state: "error", reason: timedOut ? "timeout" : "failed" };
   if (status === "pending" || !preview) return { state: "measuring" };
@@ -46,11 +47,14 @@ export function sessionDerivePreviewView(
   const turnInProgress = preview.source_turn_in_progress;
   const headline =
     carried < total
-      ? m.session_management_carries_over_value_of_detail1({
-          value: carried.toLocaleString(getLocale()),
-          detail1: messages(total),
-        })
-      : m.session_management_carries_over_value({ value: messages(carried) });
+      ? m.session_management_carries_over_value_of_detail1(
+          {
+            value: carried.toLocaleString(getLocale()),
+            detail1: messages(total, locale),
+          },
+          { locale }
+        )
+      : m.session_management_carries_over_value({ value: messages(carried, locale) }, { locale });
   if (omitted === 0) {
     return { state: "ready", headline, size, omitted: null, turnInProgress };
   }
@@ -58,10 +62,16 @@ export function sessionDerivePreviewView(
     state: "truncated",
     headline,
     size,
-    omitted: m.session_management_value_earlier_detail1_omitted_to_fit_the_context({
-      value: omitted.toLocaleString(getLocale()),
-      detail1: omitted === 1 ? m.session_management_message() : m.session_management_messages(),
-    }),
+    omitted: m.session_management_value_earlier_detail1_omitted_to_fit_the_context(
+      {
+        value: omitted.toLocaleString(getLocale()),
+        detail1:
+          omitted === 1
+            ? m.session_management_message({}, { locale })
+            : m.session_management_messages({}, { locale }),
+      },
+      { locale }
+    ),
     turnInProgress,
   };
 }
@@ -86,7 +96,8 @@ const FINGERPRINT_SUFFIX_LENGTH = 4;
  * gains a short fingerprint suffix; the raw command is never shown.
  */
 export function sessionDeriveRouteOptions(
-  routes: readonly SessionDeriveRoute[] | null | undefined
+  routes: readonly SessionDeriveRoute[] | null | undefined,
+  locale: Locale = getLocale()
 ): SessionDeriveRouteOption[] {
   if (!routes || routes.length === 0) return [];
   const identities = routes.map(route => `${route.provider.trim()} · ${route.model.trim()}`);
@@ -102,11 +113,14 @@ export function sessionDeriveRouteOptions(
         : "";
     return {
       route: index + 1,
-      label: m.session_management_route_value_identity_suffix({
-        value: index + 1,
-        identity,
-        suffix,
-      }),
+      label: m.session_management_route_value_identity_suffix(
+        {
+          value: index + 1,
+          identity,
+          suffix,
+        },
+        { locale }
+      ),
     };
   });
 }

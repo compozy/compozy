@@ -109,8 +109,8 @@ function KindShortcuts({ feed }: { feed: PanelFeed }) {
 
 function matchLabel(count: number, locale: string): string {
   return count === 1
-    ? m.panels_1_match()
-    : m.panels_value_matches({ value: count.toLocaleString(locale) });
+    ? m.panels_1_match({}, { locale })
+    : m.panels_value_matches({ value: count.toLocaleString(locale) }, { locale });
 }
 
 /** Search narrows the active filters and keeps them within reach. */

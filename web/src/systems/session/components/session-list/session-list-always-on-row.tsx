@@ -245,7 +245,7 @@ export function SessionListAlwaysOnRowBody({
   const locale = useLocale();
 
   const inPinnedSection = useContext(SessionListPinnedSectionContext);
-  const view = alwaysOnRowSummary(session, summary);
+  const view = alwaysOnRowSummary(session, summary, undefined, locale);
   const showPinMark = Boolean(session.pinned_at) && !inPinnedSection && !view.archived;
   const hasLocationRow = Boolean(location || computer);
   const path = location ? sessionRowLocationText(location) : undefined;

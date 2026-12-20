@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import { validateUIMessages } from "ai";
 import { z } from "zod";
 
@@ -165,7 +166,7 @@ function toolCallIdForValidation(part: Record<string, unknown>, toolName: string
   );
 }
 
-function normalizeToolPartForValidation(part: unknown): unknown {
+function normalizeToolPartForValidation(part: unknown, locale: Locale = getLocale()): unknown {
   if (!isToolPart(part) && !isDynamicToolPart(part)) {
     return part;
   }
@@ -199,7 +200,7 @@ function normalizeToolPartForValidation(part: unknown): unknown {
       delete validationPart.errorText;
       return validationPart;
     case "output-error":
-      validationPart.errorText = toolPartErrorText(part);
+      validationPart.errorText = toolPartErrorText(part, locale);
       delete validationPart.output;
       return validationPart;
     default:
@@ -207,7 +208,7 @@ function normalizeToolPartForValidation(part: unknown): unknown {
   }
 }
 
-function messagesForValidation(messages: unknown): unknown {
+function messagesForValidation(messages: unknown, locale: Locale = getLocale()): unknown {
   if (!Array.isArray(messages)) {
     return messages;
   }
@@ -220,7 +221,7 @@ function messagesForValidation(messages: unknown): unknown {
 
     let messageMutated = false;
     const normalizedParts = message.parts.map(part => {
-      const normalized = normalizeToolPartForValidation(part);
+      const normalized = normalizeToolPartForValidation(part, locale);
       if (normalized !== part) {
         messageMutated = true;
       }
@@ -369,7 +370,7 @@ async function withoutInvalidParts(messages: readonly unknown[]): Promise<Salvag
 
 async function validateMessages(messages: unknown): Promise<SessionMessage[]> {
   const capturedMetadata = capturePartMetadata(messages);
-  const validationMessages = messagesForValidation(messages);
+  const validationMessages = messagesForValidation(messages, getLocale());
   const validated = await validateUIMessages<SessionMessage>({
     messages: validationMessages,
     dataSchemas: dataSchemasForMessages(validationMessages),

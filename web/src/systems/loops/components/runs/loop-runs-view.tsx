@@ -214,6 +214,8 @@ function RosterBody({
   profileScope,
   projectOf,
 }: RosterBodyProps): ReactNode {
+  const locale = useLocale();
+
   if (hasRows) {
     return (
       <div className="flex flex-col gap-3">
@@ -258,7 +260,9 @@ function RosterBody({
       description={roster.emptyState.body}
       icon={GitBranch}
       title={
-        hasActiveFilters ? roster.emptyState.title : emptyForScope("runs", profileScope.scopeLabel)
+        hasActiveFilters
+          ? roster.emptyState.title
+          : emptyForScope("runs", profileScope.scopeLabel, locale)
       }
     />
   );

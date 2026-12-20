@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
@@ -28,7 +29,7 @@ function plural(count: number, one: string, many: string) {
 }
 
 /** Names only the consequences present in this batch; discovered rows keep their branch. */
-function batchConsequences(batch: WorktreeRemovalBatch) {
+function batchConsequences(batch: WorktreeRemovalBatch, locale: Locale = getLocale()) {
   const live = (batch.discovered ?? []).filter(discovered => !isStaleDiscovered(discovered));
   const stale = (batch.discovered ?? []).length - live.length;
   const removed = batch.worktrees.filter(row => row.state === "ready").length + live.length;
@@ -36,23 +37,44 @@ function batchConsequences(batch: WorktreeRemovalBatch) {
   const parts = [];
   if (removed > 0) {
     parts.push(
-      m.workspace_plural_will_be_removed_through_git({
-        plural: String(plural(removed, "checkout", "checkouts")),
-      })
+      m.workspace_plural_will_be_removed_through_git(
+        {
+          plural: String(plural(removed, "checkout", "checkouts")),
+        },
+        { locale }
+      )
     );
   }
   if (dismissed > 0) {
     parts.push(
-      m.workspace_plural_will_be_dismissed_files_at_those_paths({
-        plural: String(plural(dismissed, m.workspace_missing_one(), m.workspace_missing_many())),
-      })
+      m.workspace_plural_will_be_dismissed_files_at_those_paths(
+        {
+          plural: String(
+            plural(
+              dismissed,
+              m.workspace_missing_one({}, { locale }),
+              m.workspace_missing_many({}, { locale })
+            )
+          ),
+        },
+        { locale }
+      )
     );
   }
   if (stale > 0) {
     parts.push(
-      m.workspace_plural_will_be_cleared_from_gits_worktree_list({
-        plural: String(plural(stale, m.workspace_stale_one(), m.workspace_stale_many())),
-      })
+      m.workspace_plural_will_be_cleared_from_gits_worktree_list(
+        {
+          plural: String(
+            plural(
+              stale,
+              m.workspace_stale_one({}, { locale }),
+              m.workspace_stale_many({}, { locale })
+            )
+          ),
+        },
+        { locale }
+      )
     );
   }
   return parts.join(" ");
@@ -61,27 +83,40 @@ function batchConsequences(batch: WorktreeRemovalBatch) {
 type BatchModel = ReturnType<typeof useWorktreeRemovalBatch>;
 
 /** Running, partial and final tallies in one sentence; zero counts never pad it. */
-function batchProgress(model: BatchModel, successes: number, failures: number) {
+function batchProgress(
+  model: BatchModel,
+  successes: number,
+  failures: number,
+  locale: Locale = getLocale()
+) {
   const total = model.results.length;
   if (model.running)
-    return m.workspace_removing_successes_of_total_done_so_far({ successes, total });
+    return m.workspace_removing_successes_of_total_done_so_far({ successes, total }, { locale });
   return failures > 0
-    ? m.workspace_successes_of_total_done_failures_failed({ successes, total, failures })
-    : m.workspace_successes_of_total_done({ successes, total });
+    ? m.workspace_successes_of_total_done_failures_failed(
+        { successes, total, failures },
+        { locale }
+      )
+    : m.workspace_successes_of_total_done({ successes, total }, { locale });
 }
 
 /** The title names the outcome in words; the description below carries the tally. */
-function batchTitle(model: BatchModel, successes: number) {
+function batchTitle(model: BatchModel, successes: number, locale: Locale = getLocale()) {
   const total = model.results.length;
   const noun = total === 1 ? "worktree" : "worktrees";
   if (!model.attempted)
-    return m.workspace_remove_plural({ plural: String(plural(total, "worktree", "worktrees")) });
-  if (model.running) return m.workspace_removing_noun({ noun });
+    return m.workspace_remove_plural(
+      { plural: String(plural(total, "worktree", "worktrees")) },
+      { locale }
+    );
+  if (model.running) return m.workspace_removing_noun({ noun }, { locale });
   if (successes === total)
-    return total === 1 ? m.workspace_worktree_cleaned_up() : m.workspace_worktrees_cleaned_up();
+    return total === 1
+      ? m.workspace_worktree_cleaned_up({}, { locale })
+      : m.workspace_worktrees_cleaned_up({}, { locale });
   return total === 1
-    ? m.workspace_worktree_was_not_removed()
-    : m.workspace_some_worktrees_were_not_removed();
+    ? m.workspace_worktree_was_not_removed({}, { locale })
+    : m.workspace_some_worktrees_were_not_removed({}, { locale });
 }
 
 /** The opt-in is part of the confirmed consequences, so it only shows before the run. */
@@ -147,7 +182,7 @@ export function WorktreeBulkRemoveDialog({
         data-testid="worktree-bulk-remove-dialog"
       >
         <DialogHeader variant="ruled">
-          <DialogTitle>{batchTitle(model, successes)}</DialogTitle>
+          <DialogTitle>{batchTitle(model, successes, locale)}</DialogTitle>
           {/* Before the run the description states the consequences; once it
               starts, the same line becomes the live tally. */}
           <DialogDescription
@@ -157,11 +192,11 @@ export function WorktreeBulkRemoveDialog({
           >
             {model.attempted
               ? m.workspace_batch_progress_session_and_run_history_stay_readable(
-                  { batch_progress: String(batchProgress(model, successes, failures)) },
+                  { batch_progress: String(batchProgress(model, successes, failures, locale)) },
                   { locale }
                 )
               : m.workspace_batch_consequences_session_and_run_history_stay_readable(
-                  { batch_consequences: String(batchConsequences(model.batch)) },
+                  { batch_consequences: String(batchConsequences(model.batch, locale)) },
                   { locale }
                 )}
           </DialogDescription>

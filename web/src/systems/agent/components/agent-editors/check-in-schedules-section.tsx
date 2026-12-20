@@ -73,7 +73,9 @@ export function CheckInSchedulesSection({
       await schedules.toggleEnabled(job, checked);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : m.agent_editors_couldnt_update_schedule()
+        error instanceof Error
+          ? error.message
+          : m.agent_editors_couldnt_update_schedule({}, { locale })
       );
     }
   };
@@ -85,7 +87,9 @@ export function CheckInSchedulesSection({
       setDeletingJob(null);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : m.agent_editors_couldnt_delete_schedule()
+        error instanceof Error
+          ? error.message
+          : m.agent_editors_couldnt_delete_schedule({}, { locale })
       );
     }
   };

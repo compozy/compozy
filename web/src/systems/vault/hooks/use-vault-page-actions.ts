@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/vault";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useRef } from "react";
@@ -36,8 +38,9 @@ function useVaultLastActionToast(
   useEffect(() => {
     if (!lastAction) return;
     const title = vaultSecretTitle(lastAction.ref);
-    if (lastAction.kind === "saved") toast.success(m.vault_saved_title({ title }));
-    else toast.message(m.vault_deleted_title({ title }));
+    if (lastAction.kind === "saved")
+      toast.success(m.vault_saved_title({ title }, { locale: getLocale() }));
+    else toast.message(m.vault_deleted_title({ title }, { locale: getLocale() }));
     pageStore.trigger.lastActionDismissed();
   }, [lastAction, pageStore]);
 }
@@ -73,11 +76,14 @@ function useVaultEditor(
   inventory: VaultInventoryQuery,
   namespace: VaultRouteSearch["namespace"]
 ) {
+  const locale = useLocale();
+
   const isCreating = flow.editor.mode === "create";
   const { editorRefExists, editorIsValid } = checkVaultEditor(
     flow.editor,
     inventory.data,
-    inventory.isSuccess && !inventory.isStale
+    inventory.isSuccess && !inventory.isStale,
+    locale
   );
   // Collision protection needs a fresh inventory, and nothing else refreshes it
   // while the create editor sits open past the stale time: refetch here, or a

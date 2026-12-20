@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
@@ -229,6 +230,8 @@ function SessionChangedFilesRowContent({ row }: { row: SessionChangedFilesRow })
 // (S8); the parent flow never holds it. Group expansion lives with the
 // message's other disclosures, keyed `subagent-group:<first id>`.
 function SessionSubagentRowContent({ row }: { row: SessionSubagentRow }) {
+  const locale = useLocale();
+
   const store = useTimelineRowContext();
   const scrollStore = useOptionalThreadScrollStore();
   return (
@@ -236,7 +239,7 @@ function SessionSubagentRowContent({ row }: { row: SessionSubagentRow }) {
       row={row}
       renderNested={subagentId => {
         const inner = row.nested.get(subagentId);
-        return inner ? renderTimelineRows(deriveSessionRows(inner)) : null;
+        return inner ? renderTimelineRows(deriveSessionRows(inner, undefined, locale)) : null;
       }}
       onGroupOpenChange={() => {
         notifyDisclosureToggled(scrollStore);
@@ -349,17 +352,17 @@ function renderTimelineRows(rows: readonly SessionRow[]): ReactNode {
   return rows.map(row => <TimelineRowContent key={row.id} row={row} />);
 }
 
-const GOAL_PROMPT_LABELS: Record<GoalPromptMeta["kind"], string> = {
+const GOAL_PROMPT_LABELS = (locale: Locale): Record<GoalPromptMeta["kind"], string> => ({
   get "goal-work"() {
-    return m.web_chat_working_on_goal();
+    return m.web_chat_working_on_goal({}, { locale });
   },
   get "goal-continuation"() {
-    return m.web_chat_working_on_goal();
+    return m.web_chat_working_on_goal({}, { locale });
   },
   get "goal-compaction"() {
-    return m.web_chat_tidying_up_goal_notes();
+    return m.web_chat_tidying_up_goal_notes({}, { locale });
   },
-};
+});
 
 // `.marker--goal` — the goal prompt as one quiet marker line: a plain step
 // fact, the run link in `--info`. Node and generation stay on data attributes.
@@ -377,7 +380,7 @@ function GoalPromptNotice({ goal }: { goal: GoalPromptMeta }) {
       tone="info"
       icon={<Target />}
     >
-      <b>{GOAL_PROMPT_LABELS[goal.kind]}</b>{" "}
+      <b>{GOAL_PROMPT_LABELS(locale)[goal.kind]}</b>{" "}
       {goal.turn === null ? null : (
         <>
           <MarkerMeta>

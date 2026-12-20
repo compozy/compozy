@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -32,13 +33,17 @@ import type {
  */
 export function withRewindCommandCatalog(
   catalog: SessionCommandMenuCatalog | undefined,
-  eligible: boolean
+  eligible: boolean,
+  locale: Locale = getLocale()
 ): SessionCommandMenuCatalog | undefined {
   const rewindCommand: SessionCommandMenuItem = {
     id: "builtin:rewind",
     token: "/rewind",
-    label: m.session_actions_rewind(),
-    description: m.session_actions_rewind_conversation_and_files_to_an_earlier_checkpoint(),
+    label: m.session_actions_rewind({}, { locale }),
+    description: m.session_actions_rewind_conversation_and_files_to_an_earlier_checkpoint(
+      {},
+      { locale }
+    ),
     lane: "builtin",
     available: true,
   };
@@ -46,7 +51,11 @@ export function withRewindCommandCatalog(
     if (!eligible) return catalog;
     return {
       standaloneSections: [
-        { id: "builtin", label: m.session_actions_built_in(), commands: [rewindCommand] },
+        {
+          id: "builtin",
+          label: m.session_actions_built_in({}, { locale }),
+          commands: [rewindCommand],
+        },
       ],
       inlineSkills: [],
     };
@@ -82,7 +91,11 @@ export function withRewindCommandCatalog(
   return {
     ...catalog,
     standaloneSections: [
-      { id: "builtin", label: m.session_actions_built_in(), commands: [rewindCommand] },
+      {
+        id: "builtin",
+        label: m.session_actions_built_in({}, { locale }),
+        commands: [rewindCommand],
+      },
       ...sections,
     ],
   };
@@ -112,10 +125,10 @@ export function useSessionWindowRewind({
   const locale = useLocale();
 
   const refusal = readOnly
-    ? (sessionRewindRefusal(session, { hasLiveGoal }) ??
+    ? (sessionRewindRefusal(session, { hasLiveGoal }, locale) ??
       m.session_actions_this_session_is_read_only({}, { locale }))
-    : sessionRewindRefusal(session, { hasLiveGoal });
-  const eligible = !readOnly && canRewindSession(session, { hasLiveGoal });
+    : sessionRewindRefusal(session, { hasLiveGoal }, locale);
+  const eligible = !readOnly && canRewindSession(session, { hasLiveGoal }, locale);
 
   const store = useStore(sessionWindowRewindStoreLogic);
   const picker = useSelector(store, state => state.context.picker);

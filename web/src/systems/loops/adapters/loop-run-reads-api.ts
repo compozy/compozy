@@ -48,7 +48,7 @@ function rosterStateFilter(value?: string | null): LoopRosterFilter["state"] {
   if (state === undefined) return undefined;
   if (!isLoopRosterStateFilter(state)) {
     throw new LoopReadError(
-      m.loops_unsupported_roster_state_filter_state({ state }),
+      m.loops_unsupported_roster_state_filter_state({ state }, { locale: getLocale() }),
       400,
       "invalid_node_state",
       {
@@ -64,7 +64,7 @@ function timelineViewFilter(value?: string | null): LoopTimelineFilter["view"] {
   if (view === undefined) return undefined;
   if (!isLoopTimelineView(view)) {
     throw new LoopReadError(
-      m.loops_unsupported_timeline_view_filter_view({ view }),
+      m.loops_unsupported_timeline_view_filter_view({ view }, { locale: getLocale() }),
       400,
       "invalid_request",
       {
@@ -94,7 +94,7 @@ const timelineFailedForLocale = (locale = getLocale()) =>
 function readError(fallback: string, response: Response, error: unknown): LoopsApiError {
   const message =
     response.status === 404
-      ? m.loops_loop_run_not_found()
+      ? m.loops_loop_run_not_found({}, { locale: getLocale() })
       : defaultApiErrorMessage(fallback, response, error);
   const { code, details } = reasonEnvelope(error);
   if (code !== "") {
@@ -111,7 +111,10 @@ function readError(fallback: string, response: Response, error: unknown): LoopsA
 function readData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
     throw new LoopsApiError(
-      m.loops_fallback_empty_response_status({ fallback, status: response.status }),
+      m.loops_fallback_empty_response_status(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status
     );
   }

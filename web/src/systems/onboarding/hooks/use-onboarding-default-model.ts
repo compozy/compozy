@@ -125,16 +125,19 @@ export function useOnboardingDefaultModel(): OnboardingDefaultModelApi {
   }));
   const catalog = useRuntimeModelCatalog(catalogProviders, { enabled: true });
   const runtimeModels = catalog.models;
-  const selection = onboardingModelSelection(draft, runtimeProviders, runtimeModels);
+  const selection = onboardingModelSelection(draft, runtimeProviders, runtimeModels, locale);
 
-  const configuration = onboardingConfigurationState({
-    provider,
-    authMode,
-    envVar: draft.envVar,
-    apiKeyTargetEnv: providerSettings ? existingApiKeyTargetEnv(providerSettings) : "",
-    providerDetail: providerDetailQuery,
-    persona: personaQuery,
-  });
+  const configuration = onboardingConfigurationState(
+    {
+      provider,
+      authMode,
+      envVar: draft.envVar,
+      apiKeyTargetEnv: providerSettings ? existingApiKeyTargetEnv(providerSettings) : "",
+      providerDetail: providerDetailQuery,
+      persona: personaQuery,
+    },
+    locale
+  );
 
   const commit = async () => {
     const trimmedProvider = draft.provider.trim();
@@ -149,15 +152,19 @@ export function useOnboardingDefaultModel(): OnboardingDefaultModelApi {
       failed: m.onboarding_failed_to_load_profile_defaults({}, { locale }),
       loading: m.onboarding_profile_defaults_are_still_loading({}, { locale }),
     });
-    const body = buildOnboardingProviderRequest(detail.settings, {
-      model: draft.model.trim(),
-      reasoning: draft.reasoning,
-      speed: draft.speed,
-      authMode,
-      envVar: draft.envVar.trim(),
-      apiKey: draft.apiKey.trim(),
-      provider: trimmedProvider,
-    });
+    const body = buildOnboardingProviderRequest(
+      detail.settings,
+      {
+        model: draft.model.trim(),
+        reasoning: draft.reasoning,
+        speed: draft.speed,
+        authMode,
+        envVar: draft.envVar.trim(),
+        apiKey: draft.apiKey.trim(),
+        provider: trimmedProvider,
+      },
+      locale
+    );
     await putProvider.mutateAsync({ name: trimmedProvider, body });
     await updatePersona.mutateAsync({
       body: { config: { ...config, provider: trimmedProvider } },

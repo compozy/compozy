@@ -49,7 +49,7 @@ export function MCPRuntimeServerRow({
         <ListingRow.Name mono>
           <ListingRow.Title mono>{server.name}</ListingRow.Title>
           <Pill mono size="xs" tone="neutral">
-            {runtimeTransportLabel(server.transport)}
+            {runtimeTransportLabel(server.transport, locale)}
           </Pill>
           {!server.enabled_in_runtime ? (
             <Pill size="sm" tone="neutral">
@@ -70,7 +70,7 @@ export function MCPRuntimeServerRow({
           ) : null}
         </ListingRow.Name>
         <ListingRow.Meta>
-          <span>{runtimeScopeLabel(server.scope)}</span>
+          <span>{runtimeScopeLabel(server.scope, locale)}</span>
           {server.target ? (
             <>
               <ListingRow.MetaDot />

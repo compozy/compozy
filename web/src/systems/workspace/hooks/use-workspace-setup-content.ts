@@ -126,7 +126,7 @@ export function useWorkspaceSetupContent({
       });
       onWorkspaceResolved(workspace.id);
       resetDraft();
-      toast.success(m.workspace_project_ready_name({ name: workspace.name }));
+      toast.success(m.workspace_project_ready_name({ name: workspace.name }, { locale }));
       onSuccessClose?.();
     } catch (error) {
       // The draft survives a failed write so nothing typed is lost.

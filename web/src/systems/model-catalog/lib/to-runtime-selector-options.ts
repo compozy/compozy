@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { isReasoningEffort } from "@/lib/api-contract";
 
@@ -152,7 +153,8 @@ export interface ToRuntimeModelOptionsInput {
  */
 export function toRuntimeModelOptions(
   models: ProviderModelPayload[],
-  input: ToRuntimeModelOptionsInput = {}
+  input: ToRuntimeModelOptionsInput = {},
+  locale: Locale = getLocale()
 ): RuntimeModelOption[] {
   const needsAuth = input.providerNeedsAuth ?? false;
   // Dedupe on the compound (provider, model) identity, never the bare model id:
@@ -207,11 +209,11 @@ export function toRuntimeModelOptions(
       release_date: model.release_date,
       disabled,
       disabled_reason: needsAuth
-        ? m.web_core_sign_in()
+        ? m.web_core_sign_in({}, { locale })
         : disabled
           ? model.availability_state === "unknown"
-            ? m.web_core_unconfirmed()
-            : m.web_core_unavailable()
+            ? m.web_core_unconfirmed({}, { locale })
+            : m.web_core_unavailable({}, { locale })
           : undefined,
     });
   }

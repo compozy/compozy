@@ -19,7 +19,7 @@ export function SessionMarkSeenAction({ session }: { session: SessionPayload }) 
   if (!session.attention_dismissible) return null;
   const reason =
     session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, sessionBadgeOf(session))
+      ? sessionAttentionReason(session, sessionBadgeOf(session), locale)
       : null;
   const reasons = reason?.detail.split("\n") ?? [];
   const Glyph = pending ? Spinner : CheckCheck;

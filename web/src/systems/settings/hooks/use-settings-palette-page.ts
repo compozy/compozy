@@ -128,7 +128,10 @@ export function useSettingsPalettePage(): SettingsPalettePageModel {
       resetCmdPalettePersonalization(workspaceId, profile),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: cmdPaletteKeys.all });
-      notifyUser({ message: m.settings_forms_palette_personalization_reset(), tone: "success" });
+      notifyUser({
+        message: m.settings_forms_palette_personalization_reset({}, { locale }),
+        tone: "success",
+      });
     },
   });
   const resetVariables = resetMutation.variables;

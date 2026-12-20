@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -22,14 +23,25 @@ import type { AgentHeartbeatSourceCatalog } from "../../types";
 
 type CatalogScript = AgentHeartbeatSourceCatalog["scripts"][number];
 
-function waitingCopy(script: CatalogScript, paused: boolean, agentLabel: string) {
+function waitingCopy(
+  script: CatalogScript,
+  paused: boolean,
+  agentLabel: string,
+  locale: Locale = getLocale()
+) {
   if (script.approved_sha256) {
-    return m.agent_editors_the_file_changed_since_you_approved_it_so();
+    return m.agent_editors_the_file_changed_since_you_approved_it_so({}, { locale });
   }
   if (paused) {
-    return m.agent_editors_heartbeat_runs_it_on_this_computer_at_each({ agent_label: agentLabel });
+    return m.agent_editors_heartbeat_runs_it_on_this_computer_at_each(
+      { agent_label: agentLabel },
+      { locale }
+    );
   }
-  return m.agent_editors_heartbeat_runs_it_on_this_computer_at_each_check_in_it_stays();
+  return m.agent_editors_heartbeat_runs_it_on_this_computer_at_each_check_in_it_stays(
+    {},
+    { locale }
+  );
 }
 
 function ScriptApprovalNotice({
@@ -58,7 +70,7 @@ function ScriptApprovalNotice({
           ? m.agent_editors_approve_the_new_version_of_name({ name: script.name }, { locale })
           : m.agent_editors_approve_name_to_let_it_run({ name: script.name }, { locale })}
       </AlertTitle>
-      <AlertDescription>{waitingCopy(script, model.paused, agentLabel)}</AlertDescription>
+      <AlertDescription>{waitingCopy(script, model.paused, agentLabel, locale)}</AlertDescription>
       <AlertMeta>
         {script.line_count ? (
           <span>

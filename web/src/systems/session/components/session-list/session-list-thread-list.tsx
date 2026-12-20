@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import { MessagesSquare } from "@compozy/ui/icons";
 import { use } from "react";
@@ -64,6 +65,8 @@ export function SessionListThreadList({
   testIdPrefix,
   emptyMessage,
 }: SessionListThreadListProps) {
+  const locale = useLocale();
+
   const excludedRowKeys = use(SessionListExcludedRowKeysContext);
   const visibleThreads = sessionListThreadsWithoutExcluded(threads, excludedRowKeys);
   const dnd = useSessionListDnd(undefined, { manual: false, reorderable: false });
@@ -87,7 +90,7 @@ export function SessionListThreadList({
         session.id,
         { folderId: null, ids: [] },
         undefined,
-        sessionRowNestTarget(roots, session, sessionActions.onAdopt),
+        sessionRowNestTarget(roots, session, sessionActions.onAdopt, locale),
         !sessionHasOwnPlacement(session),
         rowComputerId
       ),

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -36,22 +37,27 @@ function initialInstallHintVisible(): boolean {
 function collectPhoneApprovals(
   sessions: readonly SessionPayload[],
   workspaceNameById: ReadonlyMap<string, string>,
-  titleOf: (session: SessionPayload) => string
+  titleOf: (session: SessionPayload) => string,
+  locale: Locale = getLocale()
 ): HostedPhoneApprovalItem[] {
   const items: HostedPhoneApprovalItem[] = [];
   for (const session of sessions) {
     const workspaceId = session.workspace_id?.trim() ?? "";
     const sessionTitle = titleOf(session);
     const projectName = workspaceId
-      ? (workspaceNameById.get(workspaceId) ?? session.workspace_path ?? m.computers_project())
-      : m.computers_user();
+      ? (workspaceNameById.get(workspaceId) ??
+        session.workspace_path ??
+        m.computers_project({}, { locale }))
+      : m.computers_user({}, { locale });
     for (const interaction of pendingInteractions(session)) {
       const requestId = interaction.provider_request_id?.trim() ?? "";
       const kind = interaction.kind === "permission" ? "permission" : "clarify";
       if (kind === "permission" && (!requestId || !workspaceId)) continue;
       const interactionTitle =
         interaction.title?.trim() ||
-        (kind === "permission" ? m.computers_approval_needed() : m.computers_input_needed());
+        (kind === "permission"
+          ? m.computers_approval_needed({}, { locale })
+          : m.computers_input_needed({}, { locale }));
       items.push({
         id: `${session.id}:${requestId || interactionTitle}`,
         requestId,
@@ -110,7 +116,7 @@ export function useHostedPhoneApp() {
     ? (sessions.find(item => item.id === selectedSessionId) ?? null)
     : null;
   const titleOf = useSessionTitleOf();
-  const approvals = collectPhoneApprovals(sessions, workspaceNameById, titleOf);
+  const approvals = collectPhoneApprovals(sessions, workspaceNameById, titleOf, locale);
 
   const canOperateTerminal = hosted?.canOperateTerminal ?? false;
   const resolvedTab: HostedPhoneTab =
@@ -173,6 +179,8 @@ export function useHostedPhoneApp() {
 }
 
 function usePhoneApprovalDecision() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const [pendingDecisionIds, setPendingDecisionIds] = useState<Set<string>>(() => new Set());
   const decideMutation = useMutation({
@@ -200,10 +208,16 @@ function usePhoneApprovalDecision() {
     },
     onSuccess: (_data, { approve }) => {
       void queryClient.invalidateQueries({ queryKey: sessionKeys.all });
-      toast.success(approve ? m.computers_approved_command() : m.computers_denied_command());
+      toast.success(
+        approve
+          ? m.computers_approved_command({}, { locale })
+          : m.computers_denied_command({}, { locale })
+      );
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : m.computers_couldnt_apply_decision());
+      toast.error(
+        err instanceof Error ? err.message : m.computers_couldnt_apply_decision({}, { locale })
+      );
     },
   });
   return { decide: decideMutation.mutate, pendingDecisionIds };

@@ -58,9 +58,11 @@ function ExtensionSetupSignInRow({
   onAuthorize: (entry: SettingsMCPServerEntry, trigger: HTMLElement) => void;
   server: MarketplaceExtensionServer | undefined;
 }) {
+  const locale = useLocale();
+
   const live = useMarketplaceExtensionMCPServer(server);
   const entry = live.server;
-  const label = entry ? authorizeLabel(entry) : null;
+  const label = entry ? authorizeLabel(entry, locale) : null;
   return (
     <div className="flex items-center justify-between gap-3">
       <code className="font-mono text-eyebrow text-fg">{name}</code>

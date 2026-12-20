@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent } from "react";
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 
@@ -57,6 +58,8 @@ export function useBoardLabelGatedHeadRecovery(options: {
   restartingHeads?: readonly GatedBoardHeadEntry[];
   onNetworkSuccess: (entry: GatedBoardHeadEntry, data: SessionCatalogPageResponse) => void;
 }): void {
+  const locale = useLocale();
+
   const { queryClient, resetKey, gatedHeads, restartingHeads = [], onNetworkSuccess } = options;
   const headsByHash = new Map<string, GatedBoardHeadEntry[]>();
   for (const entry of gatedHeads) {
@@ -89,7 +92,8 @@ export function useBoardLabelGatedHeadRecovery(options: {
       const gateStore = getLabeledCatalogGateStore(queryClient);
       for (const match of matches) {
         if (gateStore?.getForFilters(match.filters, match.computerId)?.kind === "denied") continue;
-        if (!isValidSessionCatalogPageLabelContract(match.filters, data)) continue;
+        if (!isValidSessionCatalogPageLabelContract(match.filters, data, undefined, locale))
+          continue;
         onNetworkSuccess(match, data);
       }
     }

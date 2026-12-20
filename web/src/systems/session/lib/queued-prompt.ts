@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionInputPayload, SessionInputsResponse } from "../types";
@@ -71,7 +72,8 @@ export function queuedPromptAttachmentSummary(
   attachments: SessionInputPayload["attachments"],
   workspaceId: string,
   sessionId: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
 ): QueuedPromptAttachmentSummary | undefined {
   if (!attachments || attachments.length === 0) return undefined;
 
@@ -94,7 +96,7 @@ export function queuedPromptAttachmentSummary(
     imageCount,
     preview: imageURL
       ? { kind: "image", url: imageURL }
-      : { kind: "file", mark: attachmentExtensionMark(first.name, first.mime_type) },
+      : { kind: "file", mark: attachmentExtensionMark(first.name, first.mime_type, locale) },
   };
 }
 
@@ -143,16 +145,19 @@ export function canSteerQueuedPrompt(prompt: QueuedPrompt): boolean {
   );
 }
 
-export function queueDeliveryLabel(prompt: QueuedPrompt): string | null {
+export function queueDeliveryLabel(
+  prompt: QueuedPrompt,
+  locale: Locale = getLocale()
+): string | null {
   if (prompt.held || !isQueuedPromptMutable(prompt)) return null;
   switch (prompt.steerDelivery) {
     case "pending_boundary":
     case "pending_injection":
-      return m.transcript_status_waiting_for_the_current_tool();
+      return m.transcript_status_waiting_for_the_current_tool({}, { locale });
     case "after_turn":
-      return m.transcript_status_after_this_turn();
+      return m.transcript_status_after_this_turn({}, { locale });
     case "interrupt_fallback":
-      return m.transcript_status_interrupting();
+      return m.transcript_status_interrupting({}, { locale });
     default:
       return null;
   }
@@ -160,9 +165,10 @@ export function queueDeliveryLabel(prompt: QueuedPrompt): string | null {
 
 function inputOwner(
   input: SessionInputPayload,
-  sender: SessionMessageOrigin | null
+  sender: SessionMessageOrigin | null,
+  locale: Locale = getLocale()
 ): QueuedPromptOwner | null {
-  const extension = extensionMessageSource({ origin: input.origin });
+  const extension = extensionMessageSource({ origin: input.origin }, locale);
   if (extension) return { kind: "extension", id: extension };
   const owner = queuedPromptOwner(input.owner_kind, input.owner_id);
   if (owner) return owner;
@@ -172,19 +178,19 @@ function inputOwner(
   return null;
 }
 
-export function queuedWakeLabel(kind: string | undefined): string {
+export function queuedWakeLabel(kind: string | undefined, locale: Locale = getLocale()): string {
   switch (kind) {
     case "monitor":
-      return m.transcript_status_monitor();
+      return m.transcript_status_monitor({}, { locale });
     case "session_reply":
-      return m.transcript_status_session_reply();
+      return m.transcript_status_session_reply({}, { locale });
     case "subagent_wake":
-      return m.transcript_status_subagent_update();
+      return m.transcript_status_subagent_update({}, { locale });
     case "session_child":
     case "session_child_settled":
-      return m.transcript_status_child_session();
+      return m.transcript_status_child_session({}, { locale });
     default:
-      return m.transcript_status_system();
+      return m.transcript_status_system({}, { locale });
   }
 }
 
@@ -197,7 +203,8 @@ export function queuedPromptsFromInputs(
   inputs: readonly SessionInputPayload[] | undefined,
   workspaceId: string,
   sessionId: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
 ): QueuedPrompt[] {
   if (!inputs) return [];
   return inputs.map((input, index) => {
@@ -205,14 +212,15 @@ export function queuedPromptsFromInputs(
       input.attachments,
       workspaceId,
       sessionId,
-      computerId
+      computerId,
+      locale
     );
     const sender = queuedInputOrigin(input);
     const component = componentMessageOrigin(input);
     return {
       id: input.id,
       mode: input.mode,
-      owner: inputOwner(input, sender),
+      owner: inputOwner(input, sender, locale),
       position: index + 1,
       status: input.status,
       text: input.text,
@@ -236,10 +244,10 @@ export function operatorQueuedCount(prompts: readonly QueuedPrompt[]): number {
 }
 
 /** The row label for merged wakes, whose text is agent-facing. */
-export function coalescedWakesLabel(wakes: number): string {
+export function coalescedWakesLabel(wakes: number, locale: Locale = getLocale()): string {
   return wakes === 1
-    ? m.transcript_status_1_monitor_fired()
-    : m.transcript_status_monitors_fired({ wakes });
+    ? m.transcript_status_1_monitor_fired({}, { locale })
+    : m.transcript_status_monitors_fired({ wakes }, { locale });
 }
 
 /**

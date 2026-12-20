@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { randomUUID, X509Certificate } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -136,7 +137,11 @@ export class BrowserSession {
       if (!origin) return reply(false);
       const key = JSON.stringify([origin, permission]);
       void grants
-        .request(key, () => guest.prompt(m.desktop_dialog_allow_site({ permission, site: origin })))
+        .request(key, () =>
+          guest.prompt(
+            m.desktop_dialog_allow_site({ permission, site: origin }, { locale: getLocale() })
+          )
+        )
         .then(
           ok =>
             reply(
@@ -199,7 +204,12 @@ export class BrowserSession {
         const key = tlsKey(url, fingerprint, error);
         void this.#grants
           .request(key, () =>
-            policy.prompt(m.desktop_dialog_trust_site({ site: origin, error, fingerprint }))
+            policy.prompt(
+              m.desktop_dialog_trust_site(
+                { site: origin, error, fingerprint },
+                { locale: getLocale() }
+              )
+            )
           )
           .then(
             ok => reply(ok && this.#guests.get(id) === policy && !this.#purging),

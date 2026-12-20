@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { useAui, useAuiEvent, useAuiState } from "@assistant-ui/react";
@@ -44,6 +45,8 @@ export interface SessionComposerState {
 
 /** Keeps composer input scoped to its session and protects edits during Goal draft handoff. */
 export function useSessionComposerState(daemonSessionId: string): SessionComposerState {
+  const locale = useLocale();
+
   const aui = useAui();
   const computerId = useCurrentComputerId();
   const sessionId = sessionRowKeyFor({ id: daemonSessionId, computerId });
@@ -119,7 +122,7 @@ export function useSessionComposerState(daemonSessionId: string): SessionCompose
   const prefillComposer = (text: string) => {
     const currentText = aui.composer.getState().text;
     if (currentText.trim().length > 0 && currentText !== text) {
-      toast.warning(m.web_chat_send_or_discard_the_current_draft_before_prefilling());
+      toast.warning(m.web_chat_send_or_discard_the_current_draft_before_prefilling({}, { locale }));
       composerInputHandleRef.current?.focus();
       return;
     }

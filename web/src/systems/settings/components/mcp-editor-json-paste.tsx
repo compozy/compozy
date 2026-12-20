@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
@@ -66,27 +67,39 @@ function adoptPastedJSON(
   return false;
 }
 
-function feedback(result: MCPJSONParseResult | null, chosen: ParsedMCPServer | null): string {
-  if (!result) return m.settings_mcp_paste_the_mcpservers_block_from_the_servers_docs();
+function feedback(
+  result: MCPJSONParseResult | null,
+  chosen: ParsedMCPServer | null,
+  locale: Locale = getLocale()
+): string {
+  if (!result)
+    return m.settings_mcp_paste_the_mcpservers_block_from_the_servers_docs({}, { locale });
   if (!result.ok) return "";
   const count = result.servers.length;
   const ignored = chosen?.ignored.includes("headers")
-    ? m.settings_mcp_its_headers_werent_copied()
+    ? m.settings_mcp_its_headers_werent_copied({}, { locale })
     : "";
-  if (count === 1) return m.settings_mcp_found_1_server_in_the_json_and_filled({ ignored });
-  if (!chosen) return m.settings_mcp_found_count_servers_pick_the_one_to_add({ count });
-  return m.settings_mcp_found_count_servers_and_filled_in_name_ignored({
-    count,
-    name: chosen.name,
-    ignored,
-  });
+  if (count === 1)
+    return m.settings_mcp_found_1_server_in_the_json_and_filled({ ignored }, { locale });
+  if (!chosen) return m.settings_mcp_found_count_servers_pick_the_one_to_add({ count }, { locale });
+  return m.settings_mcp_found_count_servers_and_filled_in_name_ignored(
+    {
+      count,
+      name: chosen.name,
+      ignored,
+    },
+    { locale }
+  );
 }
 
-function parseError(result: MCPJSONParseResult | null): string | null {
+function parseError(
+  result: MCPJSONParseResult | null,
+  locale: Locale = getLocale()
+): string | null {
   if (!result || result.ok) return null;
   return result.reason === "invalid-json"
-    ? m.settings_mcp_this_isnt_valid_json_yet()
-    : m.settings_mcp_no_mcp_servers_in_this_json();
+    ? m.settings_mcp_this_isnt_valid_json_yet({}, { locale })
+    : m.settings_mcp_no_mcp_servers_in_this_json({}, { locale });
 }
 
 interface MCPEditorJSONServerPickerProps {
@@ -150,7 +163,7 @@ export function MCPEditorJSONPaste({
   // (applied already) decides. Read only by handlers, so it lives in a ref rather than render state.
   const filled = useRef<boolean | null>(null);
   const chosen = servers.length === 1 ? servers[0]! : (servers[chosenIndex ?? -1] ?? null);
-  const error = parseError(result);
+  const error = parseError(result, locale);
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-mcp-servers-editor-json">
@@ -202,7 +215,7 @@ export function MCPEditorJSONPaste({
             data-testid="settings-mcp-servers-editor-json-feedback"
           >
             {result ? <FileText aria-hidden="true" className="size-3.5 shrink-0" /> : null}
-            {feedback(result, chosen)}
+            {feedback(result, chosen, locale)}
           </FieldDescription>
         )}
       </Field>

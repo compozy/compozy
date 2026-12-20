@@ -148,17 +148,20 @@ export function useSessionLabelPicker({
         initialCatalog.data.revision !== freshRoot.data.catalog_revision
           ? await catalog.refetch()
           : initialCatalog;
-      const reconciled = reconcileRetrySnapshot({
-        expectedRootId: first.id,
-        root: freshRoot.data,
-        rootFailed: freshRoot.isError,
-        rootError: freshRoot.error,
-        catalog: freshCatalog.data,
-        catalogFailed: freshCatalog.isError,
-        catalogError: freshCatalog.error,
-        edits,
-        fallbackAttachedLabels: first.session_labels ?? [],
-      });
+      const reconciled = reconcileRetrySnapshot(
+        {
+          expectedRootId: first.id,
+          root: freshRoot.data,
+          rootFailed: freshRoot.isError,
+          rootError: freshRoot.error,
+          catalog: freshCatalog.data,
+          catalogFailed: freshCatalog.isError,
+          catalogError: freshCatalog.error,
+          edits,
+          fallbackAttachedLabels: first.session_labels ?? [],
+        },
+        locale
+      );
       if (!reconciled.ok) {
         setApplyFailure({
           message: reconciled.message,
@@ -210,7 +213,8 @@ export function useSessionLabelPicker({
         effectiveEdits,
         effectiveGroups,
         effectiveLabels,
-        beforeSet
+        beforeSet,
+        locale
       );
       if (msg) {
         setAnnouncement(msg);
@@ -306,7 +310,7 @@ export function useSessionLabelPicker({
 
   const handleQuickCreate = async () => {
     if (!draft || !first) return;
-    const validationError = validateLabelDraft(draft, catalog.labels);
+    const validationError = validateLabelDraft(draft, catalog.labels, locale);
     if (validationError) {
       setDraftError(validationError);
       return;
@@ -369,19 +373,22 @@ export function useSessionLabelPicker({
     }
   };
 
-  const { mixedOwners, visibleLabels, canQuickCreate, groupedSections } = derivePickerVisibility({
-    targets,
-    resolvedComputer,
-    resolvedProfile,
-    bulk,
-    query,
-    allLabels,
-    catalogLabels: catalog.labels,
-    catalogGroups: catalog.groups,
-    unsupported: catalog.unsupported,
-    forbidden: catalog.forbidden,
-    memberCount,
-  });
+  const { mixedOwners, visibleLabels, canQuickCreate, groupedSections } = derivePickerVisibility(
+    {
+      targets,
+      resolvedComputer,
+      resolvedProfile,
+      bulk,
+      query,
+      allLabels,
+      catalogLabels: catalog.labels,
+      catalogGroups: catalog.groups,
+      unsupported: catalog.unsupported,
+      forbidden: catalog.forbidden,
+      memberCount,
+    },
+    locale
+  );
 
   const beginQuickCreate = () => {
     setDraftError("");

@@ -228,7 +228,10 @@ export function requireResponseData<T>(
 ): T {
   if (data === undefined) {
     throw new Error(
-      m.web_core_fallback_empty_response_status({ fallback, status: response.status })
+      m.web_core_fallback_empty_response_status(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      )
     );
   }
   return data;

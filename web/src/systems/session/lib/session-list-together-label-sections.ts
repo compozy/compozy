@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
@@ -135,14 +136,17 @@ export function togetherLabelScopedFilters(
  * - Hides empty List sections (`total === 0` and no cached offline matches, `_uiux.md` §E).
  * - Never inflates live `total` with cached offline matches (`_spec.md:225`).
  */
-export function resolveTogetherLabelBuckets(options: {
-  facet: SharedLabelFacet | undefined;
-  fallbackGroupName?: string;
-  sources: readonly TogetherLabelHeadSourceInput[];
-  eligibleSourceKeys?: ReadonlySet<string>;
-  offlineBucketCounts?: ReadonlyMap<string, number>;
-  multiSource: boolean;
-}): TogetherLabelSectionBucket[] {
+export function resolveTogetherLabelBuckets(
+  options: {
+    facet: SharedLabelFacet | undefined;
+    fallbackGroupName?: string;
+    sources: readonly TogetherLabelHeadSourceInput[];
+    eligibleSourceKeys?: ReadonlySet<string>;
+    offlineBucketCounts?: ReadonlyMap<string, number>;
+    multiSource: boolean;
+  },
+  locale: Locale = getLocale()
+): TogetherLabelSectionBucket[] {
   const {
     facet,
     fallbackGroupName,
@@ -207,7 +211,7 @@ export function resolveTogetherLabelBuckets(options: {
         key: "none",
         labelIdBySource,
         totalBySource: new Map(missingTotalBySource),
-        name: m.session_list_no_value({ value: fallbackGroupName ?? "label" }),
+        name: m.session_list_no_value({ value: fallbackGroupName ?? "label" }, { locale }),
         color: null,
         archived: false,
         total: missingTotal,
@@ -219,7 +223,7 @@ export function resolveTogetherLabelBuckets(options: {
     ];
   }
 
-  const summed = sumTogetherLabelBuckets({ facet, sources });
+  const summed = sumTogetherLabelBuckets({ facet, sources }, locale);
   const choiceByKey = new Map(
     facet.options.map(choice => [
       `${choice.anchor.computerId}:${choice.anchor.profileId}:${choice.anchor.id}`,
@@ -384,7 +388,8 @@ export function formatTogetherBucketAriaLabel(
   bucket: TogetherLabelSectionBucket,
   facet: SharedLabelFacet | undefined,
   multiSource: boolean,
-  displayTotal = bucket.total
+  displayTotal = bucket.total,
+  locale: Locale = getLocale()
 ): string {
   if (bucket.isMissing) return `${bucket.name}, ${displayTotal}`;
   const choice = facet?.options.find(
@@ -392,10 +397,10 @@ export function formatTogetherBucketAriaLabel(
       `${option.anchor.computerId}:${option.anchor.profileId}:${option.anchor.id}` === bucket.key
   );
   if (choice) {
-    return `${formatSharedChoiceTitle(choice, multiSource)}, ${displayTotal}`;
+    return `${formatSharedChoiceTitle(choice, multiSource, locale)}, ${displayTotal}`;
   }
   const parts = [bucket.name];
-  if (bucket.archived) parts.push(m.session_list_archived());
+  if (bucket.archived) parts.push(m.session_list_archived({}, { locale }));
   if (bucket.sourceQualification) parts.push(bucket.sourceQualification);
   return `${parts.join(" · ")}, ${displayTotal}`;
 }

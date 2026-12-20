@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/marketplace";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -18,6 +20,8 @@ import type { ExtensionInputDefinitions } from "./extension-install-model";
 import { useExtensionInputForm } from "./use-extension-input-form";
 
 export function useExtensionSetupDialog(extension: ExtensionEntry, onClose: () => void) {
+  const locale = useLocale();
+
   const scope = extensionInstallationScope(extension);
   // The installed instance owns the draft and the save feedback; another instance starts clean.
   const instance = [extension.name, scope.profileName, scope.workspaceId].join("/");
@@ -73,7 +77,7 @@ export function useExtensionSetupDialog(extension: ExtensionEntry, onClose: () =
         scope,
         inputs: form.inputs,
       });
-      reportSaved(extension.name, result);
+      reportSaved(extension.name, result, locale);
       // A save that resolves after the dialog switched instance must not touch the current form.
       if (currentGeneration.current !== submitted) return;
       form.reset();
@@ -127,9 +131,9 @@ function generalSaveError(error: Error | null): Error | null {
   return error && !(error instanceof ExtensionsApiError && error.inputId) ? error : null;
 }
 
-function reportSaved(name: string, result: ExtensionInputsState) {
-  toast.success(m.marketplace_setup_saved());
-  if (result.reloaded) toast.success(m.marketplace_restarted_name({ name }));
+function reportSaved(name: string, result: ExtensionInputsState, locale: Locale = getLocale()) {
+  toast.success(m.marketplace_setup_saved({}, { locale }));
+  if (result.reloaded) toast.success(m.marketplace_restarted_name({ name }, { locale }));
   // MCP-only daemon_env inputs still reach their server through the daemon environment.
   const unreached: string[] = [];
   for (const input of result.inputs) {
@@ -138,9 +142,12 @@ function reportSaved(name: string, result: ExtensionInputsState) {
   }
   if (unreached.length > 0) {
     toast.info(
-      m.marketplace_value_still_using_the_daemon_environment_the_extension({
-        value: unreached.join(", "),
-      })
+      m.marketplace_value_still_using_the_daemon_environment_the_extension(
+        {
+          value: unreached.join(", "),
+        },
+        { locale }
+      )
     );
   }
 }

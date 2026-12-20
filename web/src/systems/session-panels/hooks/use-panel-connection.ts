@@ -165,7 +165,9 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
       store.trigger.openFailed({
         failure: {
           code: unavailableMessage ? "profile_switch_required" : "not_connected",
-          message: unavailableMessage ?? m.panels_this_window_isnt_connected_to_the_project_yet(),
+          message:
+            unavailableMessage ??
+            m.panels_this_window_isnt_connected_to_the_project_yet({}, { locale: getLocale() }),
           details: {},
         },
       });
@@ -235,7 +237,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
           recoveryRequested.current = true;
           recover(attachmentToken);
         }
-        store.trigger.openFailed({ failure: panelFailure(error) });
+        store.trigger.openFailed({ failure: panelFailure(error, getLocale()) });
       });
     return () => {
       controller.abort();

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /** S2's containers: the pause report resumes in place and settles into a record once it runs. */
 import { useAuiState } from "@assistant-ui/react";
@@ -51,9 +52,11 @@ export function UnattendedPauseReport({
   reportId: string;
   when: string;
 }) {
+  const locale = useLocale();
+
   // A string from the thread's shared pause index: a streamed token re-renders nothing here.
   const newestId = useAuiState(state =>
-    newestUnattendedReportId(state.thread.messages, instanceId)
+    newestUnattendedReportId(state.thread.messages, instanceId, locale)
   );
   const newest = newestId === undefined || newestId === reportId;
   const steps = instance ? agentUnattendedSteps(instance) : 0;

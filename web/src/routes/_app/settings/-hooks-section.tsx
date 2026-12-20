@@ -59,7 +59,7 @@ export function HooksSection({
 
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<HookStateFilter>("all");
-  const rows = buildHooksDisplayRows(hooks, catalogHooks);
+  const rows = buildHooksDisplayRows(hooks, catalogHooks, locale);
   const visible = rows.filter(row => hookMatches(row, query, stateFilter));
   const isFiltered = query.trim() !== "" || stateFilter !== "all";
 

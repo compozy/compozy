@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, ChevronRight } from "@compozy/ui/icons";
@@ -36,14 +37,19 @@ const RECENT_WINDOW_MS = 60 * 60 * 1000;
 
 // The separator marks the first loud event older than the recent window. It only
 // reads "Earlier today" when that event is still on the local calendar day.
-function earlierSeparatorLabel(timestamp: string | undefined): string {
+function earlierSeparatorLabel(
+  timestamp: string | undefined,
+  locale: Locale = getLocale()
+): string {
   const at = Date.parse(timestamp ?? "");
   if (Number.isNaN(at)) {
-    return m.dashboard_earlier();
+    return m.dashboard_earlier({}, { locale });
   }
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
-  return at < startOfToday.getTime() ? m.dashboard_earlier() : m.dashboard_earlier_today();
+  return at < startOfToday.getTime()
+    ? m.dashboard_earlier({}, { locale })
+    : m.dashboard_earlier_today({}, { locale });
 }
 
 function partitionActivity(events: HomeActivityEvent[]): {
@@ -130,7 +136,7 @@ export function HomeActivityFeed({
     const at = Date.parse(event.timestamp);
     return !Number.isNaN(at) && now - at > RECENT_WINDOW_MS;
   });
-  const separatorLabel = earlierSeparatorLabel(loudVisible[separatorIndex]?.timestamp);
+  const separatorLabel = earlierSeparatorLabel(loudVisible[separatorIndex]?.timestamp, locale);
 
   // The feed has not answered yet: its loading shape, never "no recent activity".
   if (status === "loading" && events.length === 0) {

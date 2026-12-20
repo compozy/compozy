@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { daemonFetch } from "@/lib/api-client";
 
@@ -11,125 +12,129 @@ interface GoalAwareFetchOptions {
 
 type GoalCommandFailureReason = Exclude<SessionGoalCommandResult["reason_code"], null>;
 
-const GOAL_COMMAND_FAILURE_GUIDANCE = {
-  get goal_wait_deferred() {
-    return m.transcript_status_goal_wait_deferred();
-  },
-  get goal_wait_timeout() {
-    return m.transcript_status_goal_wait_timeout();
-  },
-  get goal_wait_unavailable() {
-    return m.transcript_status_goal_wait_unavailable();
-  },
-  get goal_on_instance_main() {
-    return m.transcript_status_goal_on_instance_main();
-  },
-  get goal_not_active() {
-    return m.transcript_status_goal_not_active();
-  },
-  get goal_replace_required() {
-    return m.transcript_status_goal_replace_required();
-  },
-  get goal_replace_stale() {
-    return m.transcript_status_goal_replace_stale();
-  },
-  get goal_judge_unavailable() {
-    return m.transcript_status_goal_judge_unavailable();
-  },
-  get goal_objective_required() {
-    return m.transcript_status_goal_objective_required();
-  },
-  get goal_objective_too_large() {
-    return m.transcript_status_goal_objective_too_large();
-  },
-  get goal_contract_clause_empty() {
-    return m.transcript_status_goal_contract_clause_empty();
-  },
-  get goal_command_invalid() {
-    return m.transcript_status_goal_command_invalid();
-  },
-  get goal_draft_requires_idle() {
-    return m.transcript_status_goal_draft_requires_idle();
-  },
-  get goal_evidence_too_large() {
-    return m.transcript_status_goal_evidence_too_large();
-  },
-  get goal_report_conflict() {
-    return m.transcript_status_goal_report_conflict();
-  },
-  get goal_session_busy_queue_full() {
-    return m.transcript_status_goal_session_busy_queue_full();
-  },
-  get goal_turn_filter_invalid() {
-    return m.transcript_status_goal_turn_filter_invalid();
-  },
-  get goal_judge_broken() {
-    return m.transcript_status_goal_judge_broken();
-  },
-  get goal_judge_outcome_invalid() {
-    return m.transcript_status_goal_judge_outcome_invalid();
-  },
-  get goal_action_control_invalid() {
-    return m.transcript_status_goal_action_control_invalid();
-  },
-  get goal_stop_reason_invalid() {
-    return m.transcript_status_goal_stop_reason_invalid();
-  },
-  get goal_prompt_request_failed() {
-    return m.transcript_status_goal_prompt_request_failed();
-  },
-  get goal_agent_refused() {
-    return m.transcript_status_goal_agent_refused();
-  },
-  get goal_compaction_cancelled() {
-    return m.transcript_status_goal_compaction_cancelled();
-  },
-  get goal_recovery_ambiguous() {
-    return m.transcript_status_goal_recovery_ambiguous();
-  },
-  get goal_control_revoked_in_flight() {
-    return m.transcript_status_goal_control_revoked_in_flight();
-  },
-  get goal_reseed_confirmation_required() {
-    return m.transcript_status_goal_reseed_confirmation_required();
-  },
-  get goal_presubmit_retries_exhausted() {
-    return m.transcript_status_goal_presubmit_retries_exhausted();
-  },
-  get goal_budget_fenced() {
-    return m.transcript_status_goal_budget_fenced();
-  },
-  get goal_origin_invalid() {
-    return m.transcript_status_goal_origin_invalid();
-  },
-  get goal_origin_workspace_mismatch() {
-    return m.transcript_status_goal_origin_workspace_mismatch();
-  },
-  get goal_origin_profile_unavailable() {
-    return m.transcript_status_goal_origin_profile_unavailable();
-  },
-  get goal_control_stale() {
-    return m.transcript_status_goal_control_stale();
-  },
-  get goal_prompt_fenced() {
-    return m.transcript_status_goal_prompt_fenced();
-  },
-  get session_creation_identity_mismatch() {
-    return m.transcript_status_session_creation_identity_mismatch();
-  },
-  get continuous_binding_mismatch() {
-    return m.transcript_status_continuous_binding_mismatch();
-  },
-  get goal_runtime_invalid() {
-    return m.transcript_status_goal_runtime_invalid();
-  },
-  get goal_caller_unauthorized() {
-    return m.transcript_status_goal_caller_unauthorized();
-  },
-} satisfies Record<GoalCommandFailureReason, string>;
+const GOAL_COMMAND_FAILURE_GUIDANCE = (locale: Locale) =>
+  ({
+    get goal_wait_deferred() {
+      return m.transcript_status_goal_wait_deferred({}, { locale });
+    },
+    get goal_wait_timeout() {
+      return m.transcript_status_goal_wait_timeout({}, { locale });
+    },
+    get goal_wait_unavailable() {
+      return m.transcript_status_goal_wait_unavailable({}, { locale });
+    },
+    get goal_on_instance_main() {
+      return m.transcript_status_goal_on_instance_main({}, { locale });
+    },
+    get goal_not_active() {
+      return m.transcript_status_goal_not_active({}, { locale });
+    },
+    get goal_replace_required() {
+      return m.transcript_status_goal_replace_required({}, { locale });
+    },
+    get goal_replace_stale() {
+      return m.transcript_status_goal_replace_stale({}, { locale });
+    },
+    get goal_judge_unavailable() {
+      return m.transcript_status_goal_judge_unavailable({}, { locale });
+    },
+    get goal_objective_required() {
+      return m.transcript_status_goal_objective_required({}, { locale });
+    },
+    get goal_objective_too_large() {
+      return m.transcript_status_goal_objective_too_large({}, { locale });
+    },
+    get goal_contract_clause_empty() {
+      return m.transcript_status_goal_contract_clause_empty({}, { locale });
+    },
+    get goal_command_invalid() {
+      return m.transcript_status_goal_command_invalid({}, { locale });
+    },
+    get goal_draft_requires_idle() {
+      return m.transcript_status_goal_draft_requires_idle({}, { locale });
+    },
+    get goal_evidence_too_large() {
+      return m.transcript_status_goal_evidence_too_large({}, { locale });
+    },
+    get goal_report_conflict() {
+      return m.transcript_status_goal_report_conflict({}, { locale });
+    },
+    get goal_session_busy_queue_full() {
+      return m.transcript_status_goal_session_busy_queue_full({}, { locale });
+    },
+    get goal_turn_filter_invalid() {
+      return m.transcript_status_goal_turn_filter_invalid({}, { locale });
+    },
+    get goal_judge_broken() {
+      return m.transcript_status_goal_judge_broken({}, { locale });
+    },
+    get goal_judge_outcome_invalid() {
+      return m.transcript_status_goal_judge_outcome_invalid({}, { locale });
+    },
+    get goal_action_control_invalid() {
+      return m.transcript_status_goal_action_control_invalid({}, { locale });
+    },
+    get goal_stop_reason_invalid() {
+      return m.transcript_status_goal_stop_reason_invalid({}, { locale });
+    },
+    get goal_prompt_request_failed() {
+      return m.transcript_status_goal_prompt_request_failed({}, { locale });
+    },
+    get goal_agent_refused() {
+      return m.transcript_status_goal_agent_refused({}, { locale });
+    },
+    get goal_compaction_cancelled() {
+      return m.transcript_status_goal_compaction_cancelled({}, { locale });
+    },
+    get goal_recovery_ambiguous() {
+      return m.transcript_status_goal_recovery_ambiguous({}, { locale });
+    },
+    get goal_control_revoked_in_flight() {
+      return m.transcript_status_goal_control_revoked_in_flight({}, { locale });
+    },
+    get goal_reseed_confirmation_required() {
+      return m.transcript_status_goal_reseed_confirmation_required({}, { locale });
+    },
+    get goal_presubmit_retries_exhausted() {
+      return m.transcript_status_goal_presubmit_retries_exhausted({}, { locale });
+    },
+    get goal_budget_fenced() {
+      return m.transcript_status_goal_budget_fenced({}, { locale });
+    },
+    get goal_origin_invalid() {
+      return m.transcript_status_goal_origin_invalid({}, { locale });
+    },
+    get goal_origin_workspace_mismatch() {
+      return m.transcript_status_goal_origin_workspace_mismatch({}, { locale });
+    },
+    get goal_origin_profile_unavailable() {
+      return m.transcript_status_goal_origin_profile_unavailable({}, { locale });
+    },
+    get goal_control_stale() {
+      return m.transcript_status_goal_control_stale({}, { locale });
+    },
+    get goal_prompt_fenced() {
+      return m.transcript_status_goal_prompt_fenced({}, { locale });
+    },
+    get session_creation_identity_mismatch() {
+      return m.transcript_status_session_creation_identity_mismatch({}, { locale });
+    },
+    get continuous_binding_mismatch() {
+      return m.transcript_status_continuous_binding_mismatch({}, { locale });
+    },
+    get goal_runtime_invalid() {
+      return m.transcript_status_goal_runtime_invalid({}, { locale });
+    },
+    get goal_caller_unauthorized() {
+      return m.transcript_status_goal_caller_unauthorized({}, { locale });
+    },
+  }) satisfies Record<GoalCommandFailureReason, string>;
 
-function isGoalCommandFailureReason(value: unknown): value is GoalCommandFailureReason {
-  return typeof value === "string" && Object.hasOwn(GOAL_COMMAND_FAILURE_GUIDANCE, value);
+function isGoalCommandFailureReason(
+  value: unknown,
+  locale: Locale = getLocale()
+): value is GoalCommandFailureReason {
+  return typeof value === "string" && Object.hasOwn(GOAL_COMMAND_FAILURE_GUIDANCE(locale), value);
 }
 
 function requestText(init?: RequestInit): string | null {
@@ -213,29 +218,36 @@ function completionBody(messageId: string): string {
   ].join("");
 }
 
-export function describeGoalCommandFailure(reasonCode: unknown): string | null {
-  if (isGoalCommandFailureReason(reasonCode)) {
-    return GOAL_COMMAND_FAILURE_GUIDANCE[reasonCode];
+export function describeGoalCommandFailure(
+  reasonCode: unknown,
+  locale: Locale = getLocale()
+): string | null {
+  if (isGoalCommandFailureReason(reasonCode, locale)) {
+    return GOAL_COMMAND_FAILURE_GUIDANCE(locale)[reasonCode];
   }
   return null;
 }
 
-export function isGoalCommandFailureGuidance(message: string): boolean {
-  return Object.values(GOAL_COMMAND_FAILURE_GUIDANCE).some(guidance => guidance === message);
-}
-
-function goalCommandFailureMessage(reasonCode: unknown): string {
-  return (
-    describeGoalCommandFailure(reasonCode) ??
-    m.transcript_status_goal_command_failed_refresh_goal_status_then_retry()
+export function isGoalCommandFailureGuidance(
+  message: string,
+  locale: Locale = getLocale()
+): boolean {
+  return Object.values(GOAL_COMMAND_FAILURE_GUIDANCE(locale)).some(
+    guidance => guidance === message
   );
 }
 
-export function createGoalAwareFetch({
-  fetch = daemonFetch,
-  onRequest,
-  onResult,
-}: GoalAwareFetchOptions): typeof globalThis.fetch {
+function goalCommandFailureMessage(reasonCode: unknown, locale: Locale = getLocale()): string {
+  return (
+    describeGoalCommandFailure(reasonCode, locale) ??
+    m.transcript_status_goal_command_failed_refresh_goal_status_then_retry({}, { locale })
+  );
+}
+
+export function createGoalAwareFetch(
+  { fetch = daemonFetch, onRequest, onResult }: GoalAwareFetchOptions,
+  locale: Locale = getLocale()
+): typeof globalThis.fetch {
   let sequence = 0;
   return async (input, init) => {
     onRequest?.();
@@ -288,7 +300,7 @@ export function createGoalAwareFetch({
 
     onResult(result, submittedText);
     if (!response.ok) {
-      return new Response(goalCommandFailureMessage(result.reason_code), {
+      return new Response(goalCommandFailureMessage(result.reason_code, locale), {
         status: response.status,
         statusText: response.statusText,
         headers: { "content-type": "text/plain; charset=utf-8" },

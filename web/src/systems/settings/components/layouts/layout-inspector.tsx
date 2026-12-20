@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowLeft, ArrowRight, Pin, PinOff, X } from "@compozy/ui/icons";
@@ -43,17 +44,19 @@ export function LayoutInspector({
   onChange,
   onReveal,
 }: LayoutInspectorProps) {
+  const locale = useLocale();
+
   const leaf = windowId === null ? null : findLayoutLeaf(tab.root, windowId);
   if (leaf === null) {
     return (
-      <InspectorShell subtitle={tab.id} title={tabTitle(document, tab)}>
+      <InspectorShell subtitle={tab.id} title={tabTitle(document, tab, locale)}>
         <LayoutInspectorTab desktop={desktop} document={document} tab={tab} onChange={onChange} />
       </InspectorShell>
     );
   }
   const split = findLayoutParentSplit(tab.root, leaf.id);
   const window = document.windows[leaf.windowId];
-  const face = layoutWindowFace(window, leaf.windowId);
+  const face = layoutWindowFace(window, leaf.windowId, locale);
   return (
     <InspectorShell subtitle={`${leaf.windowId} · ${face.detail}`} title={face.title}>
       <LayoutInspectorWindow
@@ -75,9 +78,13 @@ export function LayoutInspector({
   );
 }
 
-function tabTitle(document: WindowManagerLayoutDocument, tab: WindowManagerLayoutTab): string {
+function tabTitle(
+  document: WindowManagerLayoutDocument,
+  tab: WindowManagerLayoutTab,
+  locale: Locale = getLocale()
+): string {
   const lead = layoutNodeWindowIds(tab.root)[0] ?? "";
-  return layoutWindowFace(document.windows[lead], lead).title;
+  return layoutWindowFace(document.windows[lead], lead, locale).title;
 }
 
 function LayoutInspectorTab({

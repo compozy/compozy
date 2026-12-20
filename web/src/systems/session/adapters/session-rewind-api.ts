@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { computerApiPath, daemonFetch } from "@/lib/api-client";
@@ -265,14 +266,17 @@ export async function listSessionCheckpoints(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_couldnt_load_checkpoints_for_this_session(),
+      m.session_api_couldnt_load_checkpoints_for_this_session({}, { locale: getLocale() }),
       id
     );
   }
   const payload = parseCheckpointsResponse(await response.json());
   if (!payload) {
     throw new SessionApiError(
-      m.session_api_failed_to_list_checkpoints_for_session_id_invalid({ id }),
+      m.session_api_failed_to_list_checkpoints_for_session_id_invalid(
+        { id },
+        { locale: getLocale() }
+      ),
       response.status,
       id
     );
@@ -308,7 +312,7 @@ export async function previewSessionRewind(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_couldnt_preview_rewind_for_this_session(),
+      m.session_api_couldnt_preview_rewind_for_this_session({}, { locale: getLocale() }),
       id
     );
   }
@@ -317,7 +321,10 @@ export async function previewSessionRewind(
   });
   if (!payload) {
     throw new SessionApiError(
-      m.session_api_failed_to_preview_rewind_for_session_id_invalid({ id }),
+      m.session_api_failed_to_preview_rewind_for_session_id_invalid(
+        { id },
+        { locale: getLocale() }
+      ),
       response.status,
       id
     );
@@ -349,13 +356,21 @@ export async function rewindSession(
   const response = await daemonFetch(request);
   if (!response.ok) {
     const error: unknown = await response.json().catch(() => null);
-    throwSessionRequestError(response, error, m.session_api_couldnt_rewind_this_session(), id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_couldnt_rewind_this_session({}, { locale: getLocale() }),
+      id
+    );
   }
 
   const payload: unknown = await response.json();
   if (!isSessionRewindResult(payload)) {
     throw new SessionApiError(
-      m.session_api_failed_to_rewind_session_id_invalid_response_payload({ id }),
+      m.session_api_failed_to_rewind_session_id_invalid_response_payload(
+        { id },
+        { locale: getLocale() }
+      ),
       response.status,
       id
     );
@@ -388,13 +403,20 @@ export async function recoverCheckoutRewind(
   const response = await daemonFetch(request);
   if (!response.ok) {
     const error: unknown = await response.json().catch(() => null);
-    throwSessionRequestError(response, error, m.session_api_couldnt_recover_this_checkout());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_couldnt_recover_this_checkout({}, { locale: getLocale() })
+    );
   }
 
   const payload: unknown = await response.json();
   if (!isRecoverResponse(payload)) {
     throw new SessionApiError(
-      m.session_api_failed_to_recover_checkout_rewind_invalid_response_payload(),
+      m.session_api_failed_to_recover_checkout_rewind_invalid_response_payload(
+        {},
+        { locale: getLocale() }
+      ),
       response.status
     );
   }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useRef } from "react";
 
@@ -17,6 +18,8 @@ export type OpenTargetFn = (target: OpenTarget, failureMessage?: string) => void
  * open replaces a held one.
  */
 export function useOpenTarget(): OpenTargetFn {
+  const locale = useLocale();
+
   const { coordinator } = useOsShell();
   const { dataScope, desktopWorkspaceId } = useActiveWorkspace();
   const commandPartition = useDesktop(state =>
@@ -40,7 +43,10 @@ export function useOpenTarget(): OpenTargetFn {
     );
   }, [commandPartition, coordinator, desktopWorkspaceId]);
 
-  return (target, failureMessage = m.shell_commands_couldnt_open_this_item_try_again()) => {
+  return (
+    target,
+    failureMessage = m.shell_commands_couldnt_open_this_item_try_again({}, { locale })
+  ) => {
     pendingRef.current = null;
     void openTarget(target, {
       coordinator,

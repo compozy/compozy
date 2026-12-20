@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useProfileReadScope } from "@/systems/profiles";
@@ -95,6 +96,8 @@ export function useLoopRunPage(
   runId: string,
   { liveDataEnabled = true }: { liveDataEnabled?: boolean } = {}
 ) {
+  const locale = useLocale();
+
   const { key: profileKey } = useProfileReadScope();
   const bindingKey = JSON.stringify([profileKey, workspaceId, runId]);
   const { store: runPageStore } = useStoreBinding(bindingKey, () =>
@@ -162,7 +165,8 @@ export function useLoopRunPage(
 
   const versionLabel = runVersionLabel(
     run?.definition_version ?? loopQuery.data?.version,
-    Boolean(executedDefinition)
+    Boolean(executedDefinition),
+    locale
   );
   const controls = useRunControls(workspaceId, runId);
 
@@ -263,9 +267,13 @@ function useRunDefinition(workspaceId: string, runId: string, liveDataEnabled: b
   };
 }
 
-function runVersionLabel(version: number | undefined, pinned: boolean) {
+function runVersionLabel(
+  version: number | undefined,
+  pinned: boolean,
+  locale: Locale = getLocale()
+) {
   if (version === undefined) return undefined;
-  return pinned ? m.shell_apps_v_pinned({ version }) : `v${version}`;
+  return pinned ? m.shell_apps_v_pinned({ version }, { locale }) : `v${version}`;
 }
 
 function runDisplayFields(view: ReturnType<typeof projectLoopRunPageView> | null) {

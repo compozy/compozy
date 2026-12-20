@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { FolderPlus, MessageSquarePlus, Plus, UserPlus } from "@compozy/ui/icons";
@@ -34,14 +35,14 @@ export interface SessionListCreateMenuProps {
   testId: string;
 }
 
-const DEFAULT_LABEL = {
+const DEFAULT_LABEL = (locale: Locale) => ({
   get session() {
-    return m.session_sidebar_new_session();
+    return m.session_sidebar_new_session({}, { locale });
   },
   get menu() {
-    return m.session_sidebar_new_session_or_folder();
+    return m.session_sidebar_new_session_or_folder({}, { locale });
   },
-};
+});
 
 /**
  * A session list's create control. Secondary, not the inverted primary: the

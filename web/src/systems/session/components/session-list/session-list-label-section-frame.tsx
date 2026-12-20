@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
@@ -35,27 +36,30 @@ import { SessionListThreadList } from "./session-list-thread-list";
 
 type SessionCatalogModel = ReturnType<typeof useSessionCatalog>;
 
-function deriveLabelSectionMetrics({
-  bucket,
-  collapsed,
-  catalog,
-  isOfflineBucket,
-  healthyTotal,
-  partialTotal,
-  failedProfiles,
-  deniedProfiles,
-  unavailableSpecKeys,
-}: {
-  bucket: LabelBucketSpec;
-  collapsed: boolean;
-  catalog: SessionCatalogModel;
-  isOfflineBucket: boolean;
-  healthyTotal?: number;
-  partialTotal: boolean;
-  failedProfiles: readonly MultiProfileLabelSourceFailure[];
-  deniedProfiles: readonly MultiProfileLabelSourceIssue[];
-  unavailableSpecKeys?: ReadonlySet<string>;
-}) {
+function deriveLabelSectionMetrics(
+  {
+    bucket,
+    collapsed,
+    catalog,
+    isOfflineBucket,
+    healthyTotal,
+    partialTotal,
+    failedProfiles,
+    deniedProfiles,
+    unavailableSpecKeys,
+  }: {
+    bucket: LabelBucketSpec;
+    collapsed: boolean;
+    catalog: SessionCatalogModel;
+    isOfflineBucket: boolean;
+    healthyTotal?: number;
+    partialTotal: boolean;
+    failedProfiles: readonly MultiProfileLabelSourceFailure[];
+    deniedProfiles: readonly MultiProfileLabelSourceIssue[];
+    unavailableSpecKeys?: ReadonlySet<string>;
+  },
+  locale: Locale = getLocale()
+) {
   const hasMultiIssues = partialTotal || (unavailableSpecKeys?.size ?? 0) > 0;
   const singleProfileDenied = Boolean(catalog.denied) && deniedProfiles.length === 0;
   const countUnavailable = singleProfileDenied || Boolean(catalog.countUnavailable);
@@ -78,7 +82,8 @@ function deriveLabelSectionMetrics({
   const ariaLabel = formatLabelBucketAriaLabel(
     bucket,
     displayCount,
-    hasMultiIssues && displayCount !== undefined
+    hasMultiIssues && displayCount !== undefined,
+    locale
   );
   const uncountedNames = [
     ...failedProfiles.map(item => item.name),
@@ -327,6 +332,8 @@ export function SessionListLabelSectionFrame({
   deniedProfiles?: readonly MultiProfileLabelSourceIssue[];
   unavailableSpecKeys?: ReadonlySet<string>;
 }) {
+  const locale = useLocale();
+
   const { view, testIdPrefix, readOnly = false } = props;
   const isOfflineBucket = offline || Boolean(bucket.offline);
   const effectiveReadOnly = readOnly || isOfflineBucket;
@@ -346,17 +353,20 @@ export function SessionListLabelSectionFrame({
     props,
   });
 
-  const metrics = deriveLabelSectionMetrics({
-    bucket,
-    collapsed,
-    catalog,
-    isOfflineBucket,
-    healthyTotal,
-    partialTotal,
-    failedProfiles,
-    deniedProfiles,
-    unavailableSpecKeys,
-  });
+  const metrics = deriveLabelSectionMetrics(
+    {
+      bucket,
+      collapsed,
+      catalog,
+      isOfflineBucket,
+      healthyTotal,
+      partialTotal,
+      failedProfiles,
+      deniedProfiles,
+      unavailableSpecKeys,
+    },
+    locale
+  );
   const sectionPrefix = `${testIdPrefix}-label-section-${bucket.testIdSuffix}`;
 
   return (

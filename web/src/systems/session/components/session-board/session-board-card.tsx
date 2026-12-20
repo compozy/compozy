@@ -358,6 +358,8 @@ function SessionBoardCardButton({
   selection: CardSelection | null;
   labelsSlot?: ReactNode;
 }) {
+  const locale = useLocale();
+
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
   const runtime = useSessionRowRuntimeLabel(props.session);
@@ -368,7 +370,7 @@ function SessionBoardCardButton({
   const effectiveComputer = props.computerId ?? sessionComputerOf(props.session);
   const draft = useSessionHasDraft(props.session.id, effectiveComputer);
   const links = props.session.linked_work;
-  const more = links ? summaryMoreLabel(links) : null;
+  const more = links ? summaryMoreLabel(links, locale) : null;
   const metaExtra =
     more || metaStatus ? (
       <>

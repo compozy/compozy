@@ -59,7 +59,7 @@ export function CriticalPathBlock({ block }: { block: PanelBlock }) {
 export function BudgetMeterBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
 
-  const model = budgetMeterModel(block);
+  const model = budgetMeterModel(block, locale);
   return (
     <div className="min-w-0" data-slot="panel-budget-meter-block">
       <TickMeter

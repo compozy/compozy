@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { WindowManagerClientCommandReply } from "./window-manager-client-command-frames";
 
@@ -25,7 +26,9 @@ export class ClientCommandChannel {
 
   execute(op: string, payload: unknown, reply: WindowManagerClientCommandReply): Promise<unknown> {
     if (this.runner === null) {
-      return Promise.reject(new Error(m.shell_commands_unsupported_client_operation({ op })));
+      return Promise.reject(
+        new Error(m.shell_commands_unsupported_client_operation({ op }, { locale: getLocale() }))
+      );
     }
     return this.runner(op, payload, reply);
   }

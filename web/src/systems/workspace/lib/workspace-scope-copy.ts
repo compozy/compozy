@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import type { Focus } from "./destination";
 
@@ -25,8 +26,8 @@ export const DESTINATION_COPY = {
 } as const;
 
 /** Globe tooltip while All projects is on: where turning it off returns. */
-export function allProjectsTooltipOn(focusName: string): string {
-  return m.workspace_back_to_focus_name({ focus_name: focusName });
+export function allProjectsTooltipOn(focusName: string, locale: Locale = getLocale()): string {
+  return m.workspace_back_to_focus_name({ focus_name: focusName }, { locale });
 }
 
 /** Where a new item lands: inside a project, or in User outside any project. */

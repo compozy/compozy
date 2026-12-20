@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useState } from "react";
 
@@ -49,7 +50,9 @@ export function useLayoutUpgradeToast({
       kind: "layout-upgrade",
       id: `layout-upgrade:${shown.map(occurrenceOf).join(",")}`,
       title: first.title,
-      body: single ? first.reason : m.shell_commands_floating_and_minimized_windows_are_tabs_now(),
+      body: single
+        ? first.reason
+        : m.shell_commands_floating_and_minimized_windows_are_tabs_now({}, { locale: getLocale() }),
       meta: [...new Set(shown.map(row => row.workspaceLabel))].join(" · "),
       onActivate: onOpenBell,
     });

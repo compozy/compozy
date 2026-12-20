@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 /**
  * The terminal catalog's live half.
@@ -38,7 +39,9 @@ export type TerminalCatalogEventName = (typeof TERMINAL_CATALOG_EVENTS)[number];
 
 export class TerminalCatalogProtocolError extends Error {
   constructor() {
-    super(m.terminal_the_daemon_returned_an_invalid_terminal_catalog_event());
+    super(
+      m.terminal_the_daemon_returned_an_invalid_terminal_catalog_event({}, { locale: getLocale() })
+    );
     this.name = "TerminalCatalogProtocolError";
   }
 }

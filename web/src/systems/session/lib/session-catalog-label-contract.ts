@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionLabelSourceCatalog } from "./session-labels-types";
 import type { SessionCatalogPageResponse, SessionPayload, SessionsQuery } from "../types";
@@ -36,20 +37,21 @@ function unsupportedLabelProjection(message: string): LabelProjectionFailure {
 
 function validateLabelRevision(
   expectedRevision: string | undefined,
-  actualRevision: string | undefined
+  actualRevision: string | undefined,
+  locale: Locale = getLocale()
 ): LabelProjectionFailure | null {
   if (!expectedRevision) return null;
   const actual = actualRevision?.trim() ?? "";
   if (!actual) {
     return unsupportedLabelProjection(
-      m.session_status_this_computer_did_not_return_the_requested_session()
+      m.session_status_this_computer_did_not_return_the_requested_session({}, { locale })
     );
   }
   if (actual !== expectedRevision) {
     return {
       status: 409,
       code: "session_label_revision_mismatch",
-      message: m.session_status_session_label_catalog_revision_changed_reloading(),
+      message: m.session_status_session_label_catalog_revision_changed_reloading({}, { locale }),
     };
   }
   return null;
@@ -96,11 +98,12 @@ function isValidArchivedBucketLabel(archivedLabel: unknown, expectedLabelId: str
  */
 export function validateLabelBucketsContract(
   buckets: unknown,
-  options?: LabelBucketsValidationOptions
+  options?: LabelBucketsValidationOptions,
+  locale: Locale = getLocale()
 ): LabelProjectionFailure | null {
   if (!Array.isArray(buckets) || buckets.length === 0) {
     return unsupportedLabelProjection(
-      m.session_status_this_computer_did_not_return_session_label_group()
+      m.session_status_this_computer_did_not_return_session_label_group({}, { locale })
     );
   }
 
@@ -110,7 +113,7 @@ export function validateLabelBucketsContract(
   for (const entry of buckets) {
     if (!entry || typeof entry !== "object") {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_a_malformed_label_bucket_entry()
+        m.session_status_this_computer_returned_a_malformed_label_bucket_entry({}, { locale })
       );
     }
     const labelId: unknown = Reflect.get(entry, "label_id");
@@ -119,19 +122,19 @@ export function validateLabelBucketsContract(
 
     if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_an_invalid_label_bucket_count()
+        m.session_status_this_computer_returned_an_invalid_label_bucket_count({}, { locale })
       );
     }
 
     if (labelId === null) {
       if (hasNullBucket) {
         return unsupportedLabelProjection(
-          m.session_status_this_computer_returned_duplicate_missing_label_buckets()
+          m.session_status_this_computer_returned_duplicate_missing_label_buckets({}, { locale })
         );
       }
       if (archivedLabel !== undefined) {
         return unsupportedLabelProjection(
-          m.session_status_this_computer_returned_an_invalid_missing_label_bucket()
+          m.session_status_this_computer_returned_an_invalid_missing_label_bucket({}, { locale })
         );
       }
       hasNullBucket = true;
@@ -140,17 +143,17 @@ export function validateLabelBucketsContract(
 
     if (typeof labelId !== "string" || labelId.trim().length === 0 || labelId !== labelId.trim()) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_an_invalid_label_bucket_id()
+        m.session_status_this_computer_returned_an_invalid_label_bucket_id({}, { locale })
       );
     }
     if (seenIds.has(labelId)) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_duplicate_label_bucket_ids()
+        m.session_status_this_computer_returned_duplicate_label_bucket_ids({}, { locale })
       );
     }
     if (archivedLabel !== undefined && !isValidArchivedBucketLabel(archivedLabel, labelId)) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_an_invalid_archived_label_bucket()
+        m.session_status_this_computer_returned_an_invalid_archived_label_bucket({}, { locale })
       );
     }
     seenIds.add(labelId);
@@ -158,7 +161,7 @@ export function validateLabelBucketsContract(
 
   if (!hasNullBucket) {
     return unsupportedLabelProjection(
-      m.session_status_this_computer_omitted_the_missing_label_bucket_from()
+      m.session_status_this_computer_omitted_the_missing_label_bucket_from({}, { locale })
     );
   }
 
@@ -166,7 +169,7 @@ export function validateLabelBucketsContract(
     for (const expectedId of options.expectedActiveLabelIds) {
       if (!seenIds.has(expectedId)) {
         return unsupportedLabelProjection(
-          m.session_status_this_computer_returned_an_incomplete_session_label_bucket()
+          m.session_status_this_computer_returned_an_incomplete_session_label_bucket({}, { locale })
         );
       }
     }
@@ -177,9 +180,10 @@ export function validateLabelBucketsContract(
 
 export function isValidLabelBucketsContract(
   buckets: unknown,
-  options?: LabelBucketsValidationOptions
+  options?: LabelBucketsValidationOptions,
+  locale: Locale = getLocale()
 ): boolean {
-  return validateLabelBucketsContract(buckets, options) === null;
+  return validateLabelBucketsContract(buckets, options, locale) === null;
 }
 
 /**
@@ -189,20 +193,26 @@ export function isValidLabelBucketsContract(
 export function validateSourceGroupedBuckets(
   buckets: unknown,
   source: Pick<SessionLabelSourceCatalog, "labels">,
-  groupId: string | null
+  groupId: string | null,
+  locale: Locale = getLocale()
 ): LabelProjectionFailure | null {
   if (groupId === null) return null;
-  return validateLabelBucketsContract(buckets, {
-    expectedActiveLabelIds: expectedActiveGroupLabelIds(source, groupId),
-  });
+  return validateLabelBucketsContract(
+    buckets,
+    {
+      expectedActiveLabelIds: expectedActiveGroupLabelIds(source, groupId),
+    },
+    locale
+  );
 }
 
 export function isValidSourceGroupedBuckets(
   buckets: unknown,
   source: Pick<SessionLabelSourceCatalog, "labels">,
-  groupId: string | null
+  groupId: string | null,
+  locale: Locale = getLocale()
 ): boolean {
-  return validateSourceGroupedBuckets(buckets, source, groupId) === null;
+  return validateSourceGroupedBuckets(buckets, source, groupId, locale) === null;
 }
 
 /**
@@ -214,21 +224,24 @@ export function isValidSourceGroupedBuckets(
  *   `page.total` to be a real non-negative safe integer (`>= 0`, including explicit `0`) rather than
  *   coercing an unknown total to `0`.
  */
-export function validateSourceGroupedHeadPage(options: {
-  query: SessionsQuery | undefined;
-  page: SessionCatalogPageResponse;
-  source: Pick<SessionLabelSourceCatalog, "labels">;
-  sourceGroupId: string | null;
-  missingGroupingAxis: boolean;
-}): LabelProjectionFailure | null {
+export function validateSourceGroupedHeadPage(
+  options: {
+    query: SessionsQuery | undefined;
+    page: SessionCatalogPageResponse;
+    source: Pick<SessionLabelSourceCatalog, "labels">;
+    sourceGroupId: string | null;
+    missingGroupingAxis: boolean;
+  },
+  locale: Locale = getLocale()
+): LabelProjectionFailure | null {
   const { query, page, source, sourceGroupId, missingGroupingAxis } = options;
   if (missingGroupingAxis) {
-    const baseFailure = validateSessionCatalogPageLabelContract(query, page);
+    const baseFailure = validateSessionCatalogPageLabelContract(query, page, undefined, locale);
     if (baseFailure) return baseFailure;
     const total = page.page.total;
     if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_did_not_return_a_valid_session()
+        m.session_status_this_computer_did_not_return_a_valid_session({}, { locale })
       );
     }
     return null;
@@ -238,11 +251,12 @@ export function validateSourceGroupedHeadPage(options: {
   const pageFailure = validateSessionCatalogPageLabelContract(
     query,
     page,
-    expectedActiveLabelIds !== undefined ? { expectedActiveLabelIds } : undefined
+    expectedActiveLabelIds !== undefined ? { expectedActiveLabelIds } : undefined,
+    locale
   );
   if (pageFailure) return pageFailure;
   if (sourceGroupId !== null) {
-    return validateSourceGroupedBuckets(page.label_buckets, source, sourceGroupId);
+    return validateSourceGroupedBuckets(page.label_buckets, source, sourceGroupId, locale);
   }
   return null;
 }
@@ -282,12 +296,14 @@ function isValidLabelSortKey(
 export function validateSessionCatalogPageLabelContract(
   query: SessionsQuery | undefined,
   page: SessionCatalogPageResponse,
-  options?: LabelBucketsValidationOptions
+  options?: LabelBucketsValidationOptions,
+  locale: Locale = getLocale()
 ): LabelProjectionFailure | null {
   if (!hasScopedLabelQuery(query)) return null;
   const revisionFailure = validateLabelRevision(
     query?.label_catalog_revision,
-    page.label_catalog_revision
+    page.label_catalog_revision,
+    locale
   );
   if (revisionFailure) return revisionFailure;
 
@@ -295,11 +311,11 @@ export function validateSessionCatalogPageLabelContract(
     query?.label_view === "threads" || (query?.sort === "label" && query?.label_view !== "rows");
   if (expectsThreadUnit && page.page.unit !== "thread") {
     return unsupportedLabelProjection(
-      m.session_status_this_computer_did_not_return_thread_grouped_session()
+      m.session_status_this_computer_did_not_return_thread_grouped_session({}, { locale })
     );
   }
   if (query?.label_group_by) {
-    const bucketsFailure = validateLabelBucketsContract(page.label_buckets, options);
+    const bucketsFailure = validateLabelBucketsContract(page.label_buckets, options, locale);
     if (bucketsFailure) return bucketsFailure;
   }
 
@@ -313,12 +329,12 @@ export function validateSessionCatalogPageLabelContract(
     const rootId = session.label_root_id?.trim() ?? "";
     if (!rootId) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_a_session_without_label_root()
+        m.session_status_this_computer_returned_a_session_without_label_root({}, { locale })
       );
     }
     if (requiresSortKey && !isValidLabelSortKey(session.label_sort_key, rootId)) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_a_label_sorted_session_without()
+        m.session_status_this_computer_returned_a_label_sorted_session_without({}, { locale })
       );
     }
     ownersById.set(session.id, session);
@@ -328,7 +344,7 @@ export function validateSessionCatalogPageLabelContract(
     const rootId = ancestor.label_root_id?.trim() ?? "";
     if (!rootId) {
       return unsupportedLabelProjection(
-        m.session_status_this_computer_returned_an_ancestor_without_label_root()
+        m.session_status_this_computer_returned_an_ancestor_without_label_root({}, { locale })
       );
     }
     ownersById.set(ancestor.id, ancestor);
@@ -341,12 +357,12 @@ export function validateSessionCatalogPageLabelContract(
       const owner = ownersById.get(rootId);
       if (!owner || owner.label_root_id?.trim() !== owner.id) {
         return unsupportedLabelProjection(
-          m.session_status_this_computer_returned_a_child_session_without_its()
+          m.session_status_this_computer_returned_a_child_session_without_its({}, { locale })
         );
       }
       if (requiresSortKey && !isValidLabelSortKey(owner.label_sort_key, owner.id)) {
         return unsupportedLabelProjection(
-          m.session_status_this_computer_returned_a_contextual_root_session_without()
+          m.session_status_this_computer_returned_a_contextual_root_session_without({}, { locale })
         );
       }
     }
@@ -358,24 +374,27 @@ export function validateSessionCatalogPageLabelContract(
 export function isValidSessionCatalogPageLabelContract(
   query: SessionsQuery | undefined,
   page: SessionCatalogPageResponse,
-  options?: LabelBucketsValidationOptions
+  options?: LabelBucketsValidationOptions,
+  locale: Locale = getLocale()
 ): boolean {
-  return validateSessionCatalogPageLabelContract(query, page, options) === null;
+  return validateSessionCatalogPageLabelContract(query, page, options, locale) === null;
 }
 
 export function validateSessionFacetsLabelContract(
   query: SessionsQuery | undefined,
   facets: { label_catalog_revision?: string; label_buckets?: unknown },
-  options?: LabelBucketsValidationOptions
+  options?: LabelBucketsValidationOptions,
+  locale: Locale = getLocale()
 ): LabelProjectionFailure | null {
   if (!hasScopedLabelQuery(query)) return null;
   const revisionFailure = validateLabelRevision(
     query?.label_catalog_revision,
-    facets.label_catalog_revision
+    facets.label_catalog_revision,
+    locale
   );
   if (revisionFailure) return revisionFailure;
   if (query?.label_group_by) {
-    const bucketsFailure = validateLabelBucketsContract(facets.label_buckets, options);
+    const bucketsFailure = validateLabelBucketsContract(facets.label_buckets, options, locale);
     if (bucketsFailure) return bucketsFailure;
   }
   return null;

@@ -67,6 +67,8 @@ function AttachmentThumb({
   previewRef,
   onPreviewLoad,
 }: AttachmentThumbProps) {
+  const locale = useLocale();
+
   const uploading = model.state === "uploading";
   return (
     <span
@@ -96,7 +98,7 @@ function AttachmentThumb({
             uploading ? "opacity-45" : null
           )}
         >
-          {attachmentExtensionMark(model.name, model.mimeType)}
+          {attachmentExtensionMark(model.name, model.mimeType, locale)}
         </Eyebrow>
       )}
       {uploading ? (

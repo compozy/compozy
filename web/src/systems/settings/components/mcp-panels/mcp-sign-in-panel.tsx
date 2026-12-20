@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
 import { CircleAlert, CircleCheck, KeyRound, Lock, ShieldCheck } from "@compozy/ui/icons";
@@ -58,14 +59,19 @@ function CopyLink({ url }: { url?: string }) {
   );
 }
 
-function connectedLine(server: string, toolCount: number | undefined, appliesOn: string) {
+function connectedLine(
+  server: string,
+  toolCount: number | undefined,
+  appliesOn: string,
+  locale: Locale = getLocale()
+) {
   const tools =
     toolCount && toolCount > 0
-      ? m.settings_mcp_tool_count_tools({ tool_count: toolCount })
-      : m.settings_mcp_its_tools();
+      ? m.settings_mcp_tool_count_tools({ tool_count: toolCount }, { locale })
+      : m.settings_mcp_its_tools({}, { locale });
   return appliesOn === "now"
-    ? m.settings_mcp_tools_from_server_are_ready_to_use({ tools, server })
-    : m.settings_mcp_tools_from_server_join_this_chat_on_your({ tools, server });
+    ? m.settings_mcp_tools_from_server_are_ready_to_use({ tools, server }, { locale })
+    : m.settings_mcp_tools_from_server_join_this_chat_on_your({ tools, server }, { locale });
 }
 
 /**
@@ -117,7 +123,7 @@ export function MCPSignInPanel({
         }
       >
         <p className="text-small-body text-fg" role="status">
-          {connectedLine(server, toolCount, appliesOn)}
+          {connectedLine(server, toolCount, appliesOn, locale)}
         </p>
       </PopoverPanel>
     );

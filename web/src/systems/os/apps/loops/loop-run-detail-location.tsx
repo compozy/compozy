@@ -53,7 +53,7 @@ export function LoopRunDetailLocation({
   };
   useTopbarSlot(
     workspaceId === ""
-      ? loopRunsTrail({ level: "run", onBack: openRuns, openLoops, openRuns, runId })
+      ? loopRunsTrail({ level: "run", onBack: openRuns, openLoops, openRuns, runId }, locale)
       : null
   );
 

@@ -38,6 +38,8 @@ export function useOsPaletteResourceSections(
 }
 
 function useVaultSection(context: OsPaletteDomainContext) {
+  const locale = useLocale();
+
   const enabled = paletteDomainEnabled(context, "Vault");
   const vault = useVaultSecrets({}, { enabled });
   if (context.signals === null) return EMPTY_SECTION("Vault");
@@ -49,12 +51,15 @@ function useVaultSection(context: OsPaletteDomainContext) {
     enabled,
     context.query,
     context.signals,
-    { limit: context.domainLimit, catalogTotal: rows.length }
+    { limit: context.domainLimit, catalogTotal: rows.length },
+    locale
   );
 }
 
 /** Marketplace installs land in the focused project, or at the user layer outside one. */
 function useMarketplaceSection(context: OsPaletteDomainContext) {
+  const locale = useLocale();
+
   const enabled = paletteDomainEnabled(context, "Marketplace");
   const projectId = context.scope.kind === "project" ? context.scope.workspaceId : null;
   const marketplace = useMarketplaceCatalog(
@@ -95,7 +100,8 @@ function useMarketplaceSection(context: OsPaletteDomainContext) {
     {
       limit: context.domainLimit,
       catalogTotal: marketplace.data?.pages[0]?.total ?? 0,
-    }
+    },
+    locale
   );
 }
 
@@ -150,6 +156,7 @@ function useExtensionSection(
       catalogTotal: all
         ? catalogs.publishedExtensions.length + catalogs.workspaceExtensions.length
         : published.data?.length,
-    }
+    },
+    locale
   );
 }

@@ -75,7 +75,7 @@ export function TerminalAggregateLocation({
   // The requested id the operator chose the launcher over; a new request asks again.
   const [launcherFor, setLauncherFor] = useState<string | null>(null);
   const terminals = catalog.data ?? [];
-  const destinations = terminalLauncherDestinations(workspaces, worktrees, profile);
+  const destinations = terminalLauncherDestinations(workspaces, worktrees, profile, locale);
   const defaultDestination = defaultTerminalLauncherDestination(
     destinations,
     rememberedWorkspaceId

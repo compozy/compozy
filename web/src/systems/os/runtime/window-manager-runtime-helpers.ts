@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { QueryCacheNotifyEvent } from "@tanstack/react-query";
 
 import { effectiveWindowManagerConfig } from "../lib/window-manager-config";
@@ -104,10 +105,11 @@ export function desktopTransitionIntent(
   globalConfig: WindowManagerConfig | null,
   reduceMotion: boolean,
   fromDesktopId: string,
-  toDesktopId: string
+  toDesktopId: string,
+  locale: Locale = getLocale()
 ): DesktopTransitionIntent | null {
   if (snapshot === null || globalConfig === null) return null;
-  const config = effectiveWindowManagerConfig(globalConfig, snapshot.overrides);
+  const config = effectiveWindowManagerConfig(globalConfig, snapshot.overrides, locale);
   if (reduceMotion || config.desktopTransition === "instant") return null;
   return {
     fromDesktopId,

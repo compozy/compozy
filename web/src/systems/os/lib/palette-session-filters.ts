@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * The palette Sessions view's state chips — Herdr's navigator filters in
@@ -54,7 +55,7 @@ export const PALETTE_SESSION_FILTERS = {
     get emptyMessage() {
       return m.shell_commands_no_session_needs_you_right_now();
     },
-    matches: session => attentionBand(session.badge) === "needs-you",
+    matches: session => attentionBand(session.badge, getLocale()) === "needs-you",
   },
   working: {
     id: "working",
@@ -64,7 +65,7 @@ export const PALETTE_SESSION_FILTERS = {
     get emptyMessage() {
       return m.shell_commands_nothing_is_running_right_now();
     },
-    matches: session => attentionBand(session.badge) === "working",
+    matches: session => attentionBand(session.badge, getLocale()) === "working",
   },
   finished: {
     id: "finished",
@@ -74,7 +75,7 @@ export const PALETTE_SESSION_FILTERS = {
     get emptyMessage() {
       return m.shell_commands_nothing_finished_right_now();
     },
-    matches: session => attentionBand(session.badge) === "finished",
+    matches: session => attentionBand(session.badge, getLocale()) === "finished",
   },
   idle: {
     id: "idle",

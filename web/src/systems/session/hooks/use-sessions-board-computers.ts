@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
@@ -130,6 +131,8 @@ export function useSessionsBoardComputers(options: {
   workspaces?: readonly WorkspacePayload[];
   enabled: boolean;
 }): MultiComputerBoardModel {
+  const locale = useLocale();
+
   const {
     scope,
     shared,
@@ -183,7 +186,8 @@ export function useSessionsBoardComputers(options: {
   });
   const multiLabelSources = applyDeniedLabelFacets(
     rawLabelSources,
-    sourcesResult.deniedLabelFacets
+    sourcesResult.deniedLabelFacets,
+    locale
   );
   const mode = deriveBoardMultiReadMode({
     sourcesResult,

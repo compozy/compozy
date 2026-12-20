@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import { paletteStatusLabel } from "./palette-status-label";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { LucideIcon } from "@compozy/ui/icons";
@@ -227,7 +227,8 @@ export function section(
   enabled: boolean,
   query: string,
   signals: CmdPaletteRankSignals,
-  options: { limit?: number; catalogTotal?: number } = {}
+  options: { limit?: number; catalogTotal?: number } = {},
+  locale: Locale = getLocale()
 ): OsPaletteDomainSection {
   const attentionOrdered = [...seeds].sort((left, right) =>
     compareStatusAttentionFirst(left.row.status, right.row.status)
@@ -246,7 +247,7 @@ export function section(
     rows,
     total: emptyQuery ? (options.catalogTotal ?? matched.length) : matched.length,
     loading: enabled && state.isLoading,
-    error: enabled && state.isError ? errorMessage(title, state.error) : null,
+    error: enabled && state.isError ? errorMessage(title, state.error, locale) : null,
   };
 }
 
@@ -327,7 +328,9 @@ export function paletteWorkspaceCatalogFilters(scope: DataScope): {
   return {};
 }
 
-function errorMessage(title: string, error: unknown): string {
+function errorMessage(title: string, error: unknown, locale: Locale = getLocale()): string {
   const message = error instanceof Error ? error.message.trim() : "";
-  return message === "" ? m.shell_commands_unavailable({ title }) : `${title}: ${message}`;
+  return message === ""
+    ? m.shell_commands_unavailable({ title }, { locale })
+    : `${title}: ${message}`;
 }

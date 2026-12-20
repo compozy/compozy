@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -37,13 +38,19 @@ function initialValue(field: PanelField): unknown {
 }
 
 /** The first problem of one field, or null. The daemon checks the same rules again. */
-function panelFieldError(field: PanelField, value: unknown): string | null {
+function panelFieldError(
+  field: PanelField,
+  value: unknown,
+  locale: Locale = getLocale()
+): string | null {
   const empty = value === "" || value === null || value === undefined;
-  if (field.required && empty) return m.panels_label_is_required({ label: field.label });
+  if (field.required && empty)
+    return m.panels_label_is_required({ label: field.label }, { locale });
   if (empty) return null;
-  if (field.type === "number" && !Number.isFinite(Number(value))) return m.panels_enter_a_number();
+  if (field.type === "number" && !Number.isFinite(Number(value)))
+    return m.panels_enter_a_number({}, { locale });
   if (field.type === "select" && !(field.options ?? []).includes(String(value))) {
-    return m.panels_choose_one_of_the_options();
+    return m.panels_choose_one_of_the_options({}, { locale });
   }
   return null;
 }
@@ -123,7 +130,7 @@ export function FormBlock({ block }: { block: PanelBlock }) {
     if (!submit || submitting) return;
     const next: Record<string, string> = {};
     for (const field of fields) {
-      const problem = panelFieldError(field, values[field.id]);
+      const problem = panelFieldError(field, values[field.id], locale);
       if (problem) next[field.id] = problem;
     }
     setErrors(next);

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createSessionBrowserDrafts } from "../lib/session-browser-annotations";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
@@ -85,9 +87,9 @@ function promptRequestMessageId(body: BodyInit | null | undefined): string | nul
   }
 }
 
-function promptRuntimeClosedError(): DOMException {
+function promptRuntimeClosedError(locale: Locale = getLocale()): DOMException {
   return new DOMException(
-    m.session_actions_the_session_runtime_closed_before_the_daemon_answered(),
+    m.session_actions_the_session_runtime_closed_before_the_daemon_answered({}, { locale }),
     "AbortError"
   );
 }
@@ -100,7 +102,8 @@ function promptRuntimeClosedError(): DOMException {
 function settleDetachedPrompt(
   request: Promise<Response>,
   messageId: string | null,
-  outcome: SessionPromptOutcome
+  outcome: SessionPromptOutcome,
+  locale: Locale = getLocale()
 ): void {
   void request.then(
     async response => {
@@ -128,7 +131,8 @@ function settleDetachedPrompt(
           : response;
       const refusal = parseSessionPromptRefusal(
         response.status,
-        await refusalBody.text().catch(() => "")
+        await refusalBody.text().catch(() => ""),
+        locale
       );
       outcome.notSent(
         messageId,
@@ -174,40 +178,45 @@ function buildSessionRuntimeConfig(
   getRuntimeSnapshot?: () => SessionPromptRuntimeSnapshot | null,
   idempotencyKeys?: Map<string, string>,
   preparedUserMessages?: Map<string, UIMessage>,
-  readOnly = false
+  readOnly = false,
+  locale: Locale = getLocale()
 ) {
   const { computerId, workspaceId, sessionId } = recoveryScope;
   const keys = sessionKeys.forComputer(computerId);
   const sessionKey = sessionRowKeyFor({ id: sessionId, computerId });
-  const goalAwareFetch = createGoalAwareFetch({
-    onRequest: () => {
-      sessionStore.trigger.goalErrorAcknowledged({ sessionId: sessionKey });
-    },
-    onResult: (result, requestText) => {
-      sessionStore.trigger.goalCommandReported({
-        sessionId: sessionKey,
-        result,
-        ...(requestText === null || requestText === undefined ? {} : { command: requestText }),
-      });
-      if (result.snapshot !== null || result.outcome === "cleared") {
-        queryClient.setQueryData(keys.goal(workspaceId, sessionId), {
-          goal: result.snapshot,
+  const goalAwareFetch = createGoalAwareFetch(
+    {
+      onRequest: () => {
+        sessionStore.trigger.goalErrorAcknowledged({ sessionId: sessionKey });
+      },
+      onResult: (result, requestText) => {
+        sessionStore.trigger.goalCommandReported({
+          sessionId: sessionKey,
+          result,
+          ...(requestText === null || requestText === undefined ? {} : { command: requestText }),
         });
-      }
-      if (isRemoteComputerId(computerId)) return;
-      const runId = result.snapshot?.run_id;
-      if (runId) {
+        if (result.snapshot !== null || result.outcome === "cleared") {
+          queryClient.setQueryData(keys.goal(workspaceId, sessionId), {
+            goal: result.snapshot,
+          });
+        }
+        if (isRemoteComputerId(computerId)) return;
+        const runId = result.snapshot?.run_id;
+        if (runId) {
+          void queryClient.invalidateQueries({
+            queryKey: loopsKeys.runDetail(workspaceId, runId),
+          });
+        }
         void queryClient.invalidateQueries({
-          queryKey: loopsKeys.runDetail(workspaceId, runId),
+          queryKey: loopsKeys.runsByWorkspace(workspaceId),
         });
-      }
-      void queryClient.invalidateQueries({
-        queryKey: loopsKeys.runsByWorkspace(workspaceId),
-      });
+      },
     },
-  });
+    locale
+  );
   const trackedFetch: typeof globalThis.fetch = async (input, init) => {
-    if (readOnly) throw new Error(m.session_actions_this_session_history_is_read_only());
+    if (readOnly)
+      throw new Error(m.session_actions_this_session_history_is_read_only({}, { locale }));
     const controller = new AbortController();
     const upstreamSignal = init?.signal;
     const messageId = promptRequestMessageId(init?.body);
@@ -224,7 +233,7 @@ function buildSessionRuntimeConfig(
     const runtimeClosed = new Promise<never>((_resolve, reject) => {
       detach = () => {
         detached = true;
-        reject(promptRuntimeClosedError());
+        reject(promptRuntimeClosedError(locale));
       };
     });
     // Observed only through the races below; teardown after the answer must not surface it.
@@ -238,7 +247,7 @@ function buildSessionRuntimeConfig(
     };
     if (upstreamSignal?.aborted) {
       promptOutcome.returned(messageId);
-      throw promptRuntimeClosedError();
+      throw promptRuntimeClosedError(locale);
     }
     upstreamSignal?.addEventListener("abort", abortFromUpstream, { once: true });
     promptDispatch.trigger.requestStarted({ at: Date.now(), controller });
@@ -282,7 +291,7 @@ function buildSessionRuntimeConfig(
               // Join that canonical read before merging, so its older snapshot
               // cannot discard the admitted input and its verified directives.
               await queryClient.ensureInfiniteQueryData(
-                sessionTranscriptOptions(workspaceId, sessionId, computerId)
+                sessionTranscriptOptions(workspaceId, sessionId, computerId, locale)
               );
               if (controller.signal.aborted) return;
               queryClient.setQueryData<SessionTranscriptData>(
@@ -304,7 +313,7 @@ function buildSessionRuntimeConfig(
       return completeWhenResponseBodySettles(response, completeRequest);
     } catch (error) {
       if (detached) {
-        if (request) settleDetachedPrompt(request, messageId, promptOutcome);
+        if (request) settleDetachedPrompt(request, messageId, promptOutcome, locale);
         else promptOutcome.returned(messageId);
       } else if (!answered && controller.signal.aborted) {
         // An operator cancel aborts the request before any answer: nothing comes back to restore.
@@ -318,25 +327,28 @@ function buildSessionRuntimeConfig(
     }
   };
   return {
-    transport: createSessionPromptChatTransport({
-      api: computerApiPath(
-        computerId,
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/prompt`
-      ),
-      fetch: trackedFetch,
-      getBrowserAnnotations: annotations.prepare,
-      ...(getRuntimeSnapshot ? { getRuntimeSnapshot } : {}),
-      ...(idempotencyKeys ? { idempotencyKeys } : {}),
-      ...(preparedUserMessages ? { preparedUserMessages } : {}),
-      onPromptPrepared: request => {
-        promptRecovery.stage(recoveryScope, request.body.message_id, request);
-        promptDispatch.trigger.promptPrepared({
-          envelope: envelopeFromPromptBody(request.body, getRuntimeSnapshot?.() ?? null),
-        });
-        discardSessionTerminalQuote(sessionKey);
+    transport: createSessionPromptChatTransport(
+      {
+        api: computerApiPath(
+          computerId,
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/prompt`
+        ),
+        fetch: trackedFetch,
+        getBrowserAnnotations: annotations.prepare,
+        ...(getRuntimeSnapshot ? { getRuntimeSnapshot } : {}),
+        ...(idempotencyKeys ? { idempotencyKeys } : {}),
+        ...(preparedUserMessages ? { preparedUserMessages } : {}),
+        onPromptPrepared: request => {
+          promptRecovery.stage(recoveryScope, request.body.message_id, request);
+          promptDispatch.trigger.promptPrepared({
+            envelope: envelopeFromPromptBody(request.body, getRuntimeSnapshot?.() ?? null),
+          });
+          discardSessionTerminalQuote(sessionKey);
+        },
+        prepareUserMessage: message => applyTerminalQuoteToPromptMessage(sessionKey, message),
       },
-      prepareUserMessage: message => applyTerminalQuoteToPromptMessage(sessionKey, message),
-    }),
+      locale
+    ),
     onFinish: () => {
       startTransition(() => {
         void invalidateSessionMutationQueries(queryClient, workspaceId, sessionId, computerId);
@@ -360,6 +372,8 @@ export function useSessionChatRuntime({
   promptRecovery: SessionPromptRecovery;
   readOnly?: boolean;
 }) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const promptRuntime = useOptionalSessionPromptRuntimeContext();
   const [idempotencyKeys] = useState(() => new Map<string, string>());
@@ -389,7 +403,7 @@ export function useSessionChatRuntime({
     returned: restoreDraft,
     notSent: (messageId, reason) => {
       restoreDraft(messageId, reason ?? undefined);
-      notifySessionPromptNotSent(reason, sessionKey);
+      notifySessionPromptNotSent(reason, sessionKey, locale);
     },
   };
   const runtimeConfig = buildSessionRuntimeConfig(
@@ -402,7 +416,8 @@ export function useSessionChatRuntime({
     promptRuntime ? () => getSessionPromptRuntimeSnapshot(promptRuntime) : undefined,
     idempotencyKeys,
     preparedUserMessages,
-    readOnly
+    readOnly,
+    locale
   );
 
   const onError = (error: Error) => {

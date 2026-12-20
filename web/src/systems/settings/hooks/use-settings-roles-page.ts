@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { useSelector } from "@xstate/store-react";
 
@@ -73,6 +74,8 @@ function hasCompleteRoleRoster(roles: readonly { role: string }[]): boolean {
  * field is focused instead of submitting.
  */
 export function useSettingsRolesPage() {
+  const locale = useLocale();
+
   const statusQuery = useRolesStatus();
   const configQuery = useSettingsRoles();
   const mutation = useUpdateSettingsRoles();
@@ -121,7 +124,7 @@ export function useSettingsRolesPage() {
   const isDirty =
     envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
 
-  const fallbackErrors = draft ? collectRoleValidationErrors(draft) : [];
+  const fallbackErrors = draft ? collectRoleValidationErrors(draft, locale) : [];
   const validationErrors = {
     ...toRoleErrorMap(fallbackErrors),
     ...filterActiveErrors(numberErrors),
@@ -130,7 +133,9 @@ export function useSettingsRolesPage() {
 
   const projectionUnavailable = Boolean(status) && !hasCompleteRoleRoster(status?.roles ?? []);
   const roles: RoleViewModel[] =
-    status && draft && !projectionUnavailable ? buildRolesViewModel(status.roles, draft) : [];
+    status && draft && !projectionUnavailable
+      ? buildRolesViewModel(status.roles, draft, locale)
+      : [];
 
   const runtimeOptions = useRolesRuntimeOptions();
   const disclosure = useRolesDisclosure({ roles, validationErrors });
@@ -190,7 +195,7 @@ export function useSettingsRolesPage() {
     if (!activeDraft) {
       return;
     }
-    const errors = collectRoleValidationErrors(activeDraft);
+    const errors = collectRoleValidationErrors(activeDraft, locale);
     const combined = { ...toRoleErrorMap(errors), ...filterActiveErrors(numberErrors) };
     if (Object.keys(combined).length > 0) {
       focusField(firstRoleFieldError(errors)?.id ?? Object.keys(combined)[0] ?? null);

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -25,10 +26,17 @@ export async function previewSessionHistoryCleanup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_count_archived_sessions());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_count_archived_sessions({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_count_archived_sessions())
-    .plan;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_count_archived_sessions({}, { locale: getLocale() })
+  ).plan;
 }
 
 /** Starts the cleanup in the daemon's background; the run reports progress on the catalog stream. */
@@ -43,16 +51,22 @@ export async function startSessionHistoryCleanup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_start_cleaning_up_history());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_start_cleaning_up_history({}, { locale: getLocale() })
+    );
   }
   // The route answers a dry run with 200 and a started run with 202; only the latter has a run.
   const started = requireResponseData(
     data,
     response,
-    m.session_api_failed_to_start_cleaning_up_history()
+    m.session_api_failed_to_start_cleaning_up_history({}, { locale: getLocale() })
   );
   if (!("run" in started)) {
-    throw new Error(m.session_api_failed_to_start_cleaning_up_history_no_run());
+    throw new Error(
+      m.session_api_failed_to_start_cleaning_up_history_no_run({}, { locale: getLocale() })
+    );
   }
   return started.run;
 }
@@ -67,11 +81,18 @@ export async function fetchSessionHistoryCleanupRun(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_read_the_history_cleanup());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_read_the_history_cleanup({}, { locale: getLocale() })
+    );
   }
   return (
-    requireResponseData(data, response, m.session_api_failed_to_read_the_history_cleanup()).run ??
-    null
+    requireResponseData(
+      data,
+      response,
+      m.session_api_failed_to_read_the_history_cleanup({}, { locale: getLocale() })
+    ).run ?? null
   );
 }
 
@@ -85,10 +106,17 @@ export async function stopSessionHistoryCleanup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_stop_cleaning_up_history());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_stop_cleaning_up_history({}, { locale: getLocale() })
+    );
   }
   return (
-    requireResponseData(data, response, m.session_api_failed_to_stop_cleaning_up_history()).run ??
-    null
+    requireResponseData(
+      data,
+      response,
+      m.session_api_failed_to_stop_cleaning_up_history({}, { locale: getLocale() })
+    ).run ?? null
   );
 }

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { SessionPayload } from "../types";
@@ -390,16 +391,19 @@ export { orderAssignedLabels } from "./session-label-ui";
 
 export function formatSharedGroupTitle(
   facet: SharedLabelFacet,
-  allFacets: readonly SharedLabelFacet[]
+  allFacets: readonly SharedLabelFacet[],
+  locale: Locale = getLocale()
 ): string {
-  if (!facet.group) return m.session_list_ungrouped();
+  if (!facet.group) return m.session_list_ungrouped({}, { locale });
   const sameName = allFacets.some(
     other => other !== facet && other.group && other.group.name_key === facet.group!.name_key
   );
   if (!sameName) return facet.group.name;
   const firstSource = [...facet.bySource.values()][0];
   const modeLabel =
-    facet.group.mode === "single" ? m.session_list_single() : m.session_list_multiple();
+    facet.group.mode === "single"
+      ? m.session_list_single({}, { locale })
+      : m.session_list_multiple({}, { locale });
   const parts = [facet.group.name, modeLabel];
   if (facet.ambiguousOnComputer && firstSource) {
     parts.push(`${firstSource.computerName} · ${firstSource.profileName}`);
@@ -413,10 +417,14 @@ export function namedLabelGroupFacets(facets: readonly SharedLabelFacet[]): Shar
   return facets.filter(facet => facet.group !== null && facet.anchor !== null);
 }
 
-export function formatSharedChoiceTitle(choice: SharedLabelChoice, multiSource: boolean): string {
+export function formatSharedChoiceTitle(
+  choice: SharedLabelChoice,
+  multiSource: boolean,
+  locale: Locale = getLocale()
+): string {
   const first = [...choice.bySource.values()][0];
   const parts = [choice.label.name];
-  if (choice.archived) parts.push(m.session_list_archived());
+  if (choice.archived) parts.push(m.session_list_archived({}, { locale }));
   if (choice.ambiguous && first) {
     parts.push(`${first.computerName} · ${first.profileName}`);
   } else if (multiSource && choice.bySource.size === 1 && first) {

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import type {
   Attachment,
@@ -173,7 +174,10 @@ export class SessionAttachmentAdapter implements AttachmentAdapter {
     const uploaded = this.uploads.get(attachment.id);
     if (!uploaded) {
       throw new Error(
-        m.session_actions_attachment_name_is_not_ready_to_send({ name: attachment.name })
+        m.session_actions_attachment_name_is_not_ready_to_send(
+          { name: attachment.name },
+          { locale: getLocale() }
+        )
       );
     }
     this.uploads.delete(attachment.id);

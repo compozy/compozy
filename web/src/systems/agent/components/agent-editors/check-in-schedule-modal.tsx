@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -31,17 +32,17 @@ import type { AgentToolChoice } from "../../adapters/agent-heartbeat-api";
 import { validateScheduleDraft, type AgentScheduleDraft } from "../../lib/agent-schedule-draft";
 import { ScheduleRequiredReadsList } from "./check-in-schedule-required-reads";
 
-const DELIVERY_OPTIONS = [
+const DELIVERY_OPTIONS = (locale: Locale) => [
   {
     value: "check",
     get label() {
-      return m.agent_editors_quiet_check();
+      return m.agent_editors_quiet_check({}, { locale });
     },
   },
   {
     value: "report_always",
     get label() {
-      return m.agent_editors_always_brief();
+      return m.agent_editors_always_brief({}, { locale });
     },
   },
 ];
@@ -72,7 +73,7 @@ function ScheduleModalBody({
   const [error, setError] = useState<string | null>(null);
 
   const handleSave = async () => {
-    const validation = validateScheduleDraft(draft);
+    const validation = validateScheduleDraft(draft, locale);
     if (validation) {
       setError(validation);
       return;
@@ -143,7 +144,7 @@ function ScheduleModalBody({
             </FieldHeader>
             <PillGroup
               aria-label={m.agent_editors_delivery_mode({}, { locale })}
-              items={DELIVERY_OPTIONS}
+              items={DELIVERY_OPTIONS(locale)}
               onChange={value =>
                 setDraft(prev => ({ ...prev, deliveryMode: value as "check" | "report_always" }))
               }

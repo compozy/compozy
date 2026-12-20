@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { use, useEffect, useEffectEvent, type ComponentProps, type ReactElement } from "react";
@@ -45,7 +46,7 @@ function WorkspaceProjectActionDialog({
   const locale = useLocale();
 
   const { action, archived, pending, failure } = flow;
-  const copy = projectActionCopy(action, archived);
+  const copy = projectActionCopy(action, archived, locale);
   return (
     <ConfirmDialog
       open={action !== null}
@@ -262,6 +263,8 @@ function ProjectMenuItems({
   testId?: string;
   onLeave?: () => void;
 }) {
+  const locale = useLocale();
+
   const shell = use(ProjectMenuHostContext);
   // Held for as long as this menu is mounted, which is as long as it is open.
   const holdMenuOpen = useEffectEvent(() => shell?.holdMenuOpen());
@@ -273,12 +276,15 @@ function ProjectMenuItems({
   return (
     <MenuTreeItems
       host={host}
-      nodes={projectMenuTree({
-        workspace,
-        verbs: onLeave ? leavingVerbs(merged, onLeave) : merged,
-        choose,
-        testId,
-      })}
+      nodes={projectMenuTree(
+        {
+          workspace,
+          verbs: onLeave ? leavingVerbs(merged, onLeave) : merged,
+          choose,
+          testId,
+        },
+        locale
+      )}
     />
   );
 }
@@ -318,22 +324,29 @@ function WorkspaceArchiveBlockers({ blockers }: { blockers: WorkspaceApiError["b
   );
 }
 
-function projectActionCopy(action: ProjectAction | null, archived: boolean) {
+function projectActionCopy(
+  action: ProjectAction | null,
+  archived: boolean,
+  locale: Locale = getLocale()
+) {
   if (action === "remove")
     return {
-      verb: m.workspace_remove(),
+      verb: m.workspace_remove({}, { locale }),
       tone: "destructive" as const,
-      description: m.workspace_stopped_session_history_is_deleted_and_window_bindings(),
+      description: m.workspace_stopped_session_history_is_deleted_and_window_bindings(
+        {},
+        { locale }
+      ),
     };
   if (archived)
     return {
-      verb: m.workspace_unarchive(),
+      verb: m.workspace_unarchive({}, { locale }),
       tone: "neutral" as const,
-      description: m.workspace_restore_this_project_to_navigation_with_the_same(),
+      description: m.workspace_restore_this_project_to_navigation_with_the_same({}, { locale }),
     };
   return {
-    verb: m.workspace_archive(),
+    verb: m.workspace_archive({}, { locale }),
     tone: "neutral" as const,
-    description: m.workspace_hide_this_project_from_navigation_and_all_projects(),
+    description: m.workspace_hide_this_project_from_navigation_and_all_projects({}, { locale }),
   };
 }

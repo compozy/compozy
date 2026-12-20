@@ -41,7 +41,7 @@ export function SessionChildrenCheckbox({
             {m.transcript_also({}, { locale })} {action}{" "}
             {choice.pending
               ? m.transcript_child_sessions({}, { locale })
-              : childSessionCountLabel(choice.count)}
+              : childSessionCountLabel(choice.count, locale)}
           </FieldLabel>
         </Field>
       ) : null}

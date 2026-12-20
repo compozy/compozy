@@ -58,7 +58,7 @@ export function buildPaletteRegistry({
   for (const command of catalog.commands) {
     if (command.id === "browser.annotate" && !browserTab) continue;
     if (command.id === "browser.toggle_devtools" && !desktopBrowserTab) continue;
-    const availability = resolvePaletteAvailability(command, context, { daemonReachable });
+    const availability = resolvePaletteAvailability(command, context, { daemonReachable }, locale);
     if (!availability.visible) continue;
     commands.push({
       ...command,

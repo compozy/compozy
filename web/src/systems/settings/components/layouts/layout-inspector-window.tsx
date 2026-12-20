@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -30,29 +31,31 @@ interface LayoutInspectorWindowProps {
   onReveal: (tabId: string, windowId: string | null) => void;
 }
 
-const EDGES: ReadonlyArray<{ value: WindowManagerLayoutEdge; label: string }> = [
+const EDGES = (
+  locale: Locale
+): ReadonlyArray<{ value: WindowManagerLayoutEdge; label: string }> => [
   {
     value: "left",
     get label() {
-      return m.settings_layout_left();
+      return m.settings_layout_left({}, { locale });
     },
   },
   {
     value: "right",
     get label() {
-      return m.settings_layout_right();
+      return m.settings_layout_right({}, { locale });
     },
   },
   {
     value: "top",
     get label() {
-      return m.settings_layout_above();
+      return m.settings_layout_above({}, { locale });
     },
   },
   {
     value: "bottom",
     get label() {
-      return m.settings_layout_below();
+      return m.settings_layout_below({}, { locale });
     },
   },
 ];
@@ -107,7 +110,7 @@ export function LayoutInspectorWindow({
         </Eyebrow>
         <PillGroup
           aria-label={m.settings_layout_side({}, { locale })}
-          items={EDGES.map(entry => ({ value: entry.value, label: entry.label }))}
+          items={EDGES(locale).map(entry => ({ value: entry.value, label: entry.label }))}
           size="sm"
           value={edge}
           onChange={setEdge}
@@ -188,12 +191,14 @@ function WindowChoiceList({
   testIdPrefix: string;
   onChoose: (windowId: string) => void;
 }) {
+  const locale = useLocale();
+
   if (windowIds.length === 0) return <p className="text-form-hint text-subtle">{emptyLabel}</p>;
 
   return (
     <div className="flex flex-col gap-0.5">
       {windowIds.map(windowId => {
-        const face = layoutWindowFace(document.windows[windowId], windowId);
+        const face = layoutWindowFace(document.windows[windowId], windowId, locale);
         const Icon = face.icon;
         return (
           <Item

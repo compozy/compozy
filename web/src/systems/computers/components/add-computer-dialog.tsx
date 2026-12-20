@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -89,31 +90,37 @@ function resolveTarget(draft: SshTargetDraft, sshSuggestions: readonly SshHostSu
   return { targetAddress, hostLabel, pickerBlocked };
 }
 
-function buildMethodOptions(unaddedCount: number): Array<RadioCardGroupOption<AddComputerMethod>> {
+function buildMethodOptions(
+  unaddedCount: number,
+  locale: Locale = getLocale()
+): Array<RadioCardGroupOption<AddComputerMethod>> {
   const accountCountLabel =
     unaddedCount === 1
-      ? m.computers_1_computer_ready_to_add()
-      : m.computers_unadded_count_computers_ready_to_add({ unadded_count: unaddedCount });
+      ? m.computers_1_computer_ready_to_add({}, { locale })
+      : m.computers_unadded_count_computers_ready_to_add(
+          { unadded_count: unaddedCount },
+          { locale }
+        );
   const options: Array<RadioCardGroupOption<AddComputerMethod>> = [
     {
       value: "ssh",
       title: "SSH",
-      description: m.computers_install_and_connect_over_ssh_using_your_ssh(),
+      description: m.computers_install_and_connect_over_ssh_using_your_ssh({}, { locale }),
       icon: Terminal,
     },
   ];
   if (unaddedCount > 0) {
     options.push({
       value: "account",
-      title: m.computers_on_your_account(),
+      title: m.computers_on_your_account({}, { locale }),
       description: accountCountLabel,
       icon: UserCheck,
     });
   }
   options.push({
     value: "command",
-    title: m.computers_link_with_a_command(),
-    description: m.computers_run_one_command_on_the_other_computer_including(),
+    title: m.computers_link_with_a_command({}, { locale }),
+    description: m.computers_run_one_command_on_the_other_computer_including({}, { locale }),
     icon: Link2,
   });
   return options;
@@ -171,7 +178,8 @@ function buildLiveDialogView(
 function buildLocalDialogView(
   localState: ReturnType<typeof useAddComputerDialog>,
   initialCommandDetected: boolean,
-  linkedCommitReached: boolean
+  linkedCommitReached: boolean,
+  locale: Locale = getLocale()
 ) {
   const selectMethod = (next: AddComputerMethod) => {
     localState.setMethod(next);
@@ -197,7 +205,10 @@ function buildLocalDialogView(
     onRetry: localState.handleRetryFailed,
     onRemoveLinked: () =>
       toast.message(
-        m.computers_opens_remove_dialog_for_host_label({ host_label: localState.hostLabel })
+        m.computers_opens_remove_dialog_for_host_label(
+          { host_label: localState.hostLabel },
+          { locale }
+        )
       ),
     selectMethod,
     switchToCommand: () => selectMethod("command"),
@@ -205,7 +216,7 @@ function buildLocalDialogView(
     handleConfirmCancel: () => {
       localState.setCancelConfirmOpen(false);
       localState.setSshStage("picker");
-      toast.message(m.computers_setup_cancelled());
+      toast.message(m.computers_setup_cancelled({}, { locale }));
     },
   };
 }
@@ -254,8 +265,8 @@ export function AddComputerDialog({
         localState.setSshStage,
         onClose
       )
-    : buildLocalDialogView(localState, initialCommandDetected, linkedCommitReached);
-  const methodOptions = buildMethodOptions(unaddedComputers.length);
+    : buildLocalDialogView(localState, initialCommandDetected, linkedCommitReached, locale);
+  const methodOptions = buildMethodOptions(unaddedComputers.length, locale);
 
   return (
     <>

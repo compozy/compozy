@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import {
   apiClientFor,
@@ -37,13 +38,21 @@ export async function inspectWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_inspect_worktree(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_inspect_worktree({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_inspect_worktree());
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_inspect_worktree({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -70,13 +79,21 @@ export async function fetchWorktreeStatus(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_read_worktree_status(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_read_worktree_status({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_read_worktree_status());
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_read_worktree_status({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -98,13 +115,21 @@ export async function fetchWorktreeExitPlan(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_read_the_exit_plan(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_read_the_exit_plan({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_read_the_exit_plan());
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_read_the_exit_plan({}, { locale: getLocale() })
+  );
 }
 
 /** Resolve native PR support at the explicit action-preparation boundary. */
@@ -123,12 +148,20 @@ export async function prepareWorktreeExitPlan(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_prepare_the_exit_plan(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_prepare_the_exit_plan({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
-  return requireResponseData(data, response, m.workspace_failed_to_prepare_the_exit_plan());
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_prepare_the_exit_plan({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -152,13 +185,21 @@ export async function runWorktreeExitAction(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_start_the_exit_action(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_start_the_exit_action({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_start_the_exit_action()).op_id;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_start_the_exit_action({}, { locale: getLocale() })
+  ).op_id;
 }
 
 /** Compare-and-cancel on the exact operation; a finished op is a deterministic no-op. */
@@ -179,7 +220,11 @@ export async function cancelWorktreeExitAction(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_cancel_the_exit_action(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_cancel_the_exit_action({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );

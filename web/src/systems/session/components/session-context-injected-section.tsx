@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { Collapsible, CollapsibleContent, StatusBreakdown, cn } from "@compozy/ui";
@@ -14,24 +15,30 @@ type InjectedRow = NonNullable<SessionContextPayload["injected"]>["rows"][number
 const INDENT = "pl-4.75";
 
 /** One sentence per row: when it was sent, then every caveat that still applies. */
-function rowSuffix(row: InjectedRow): string {
+function rowSuffix(row: InjectedRow, locale: Locale = getLocale()): string {
   const parts: string[] = [];
   if (row.owner_kind === "startup_opaque") {
-    parts.push(m.session_inspector_included_in_the_startup_prompt());
+    parts.push(m.session_inspector_included_in_the_startup_prompt({}, { locale }));
   } else if (row.unchanged && row.last_seen_turn_id) {
     parts.push(
-      m.session_inspector_unchanged_since_turn_value_last_seen_turn_detail1({
-        value: formatContextTurn(row.delivered_turn_id),
-        detail1: formatContextTurn(row.last_seen_turn_id),
-      })
+      m.session_inspector_unchanged_since_turn_value_last_seen_turn_detail1(
+        {
+          value: formatContextTurn(row.delivered_turn_id),
+          detail1: formatContextTurn(row.last_seen_turn_id),
+        },
+        { locale }
+      )
     );
   } else {
     parts.push(
-      m.session_inspector_sent_on_turn_value({ value: formatContextTurn(row.delivered_turn_id) })
+      m.session_inspector_sent_on_turn_value(
+        { value: formatContextTurn(row.delivered_turn_id) },
+        { locale }
+      )
     );
   }
-  if (row.stale) parts.push(m.session_inspector_may_have_been_summarized());
-  if (row.hook_modified) parts.push(m.session_inspector_modified_by_a_hook());
+  if (row.stale) parts.push(m.session_inspector_may_have_been_summarized({}, { locale }));
+  if (row.hook_modified) parts.push(m.session_inspector_modified_by_a_hook({}, { locale }));
   return parts.join(" · ");
 }
 
@@ -44,6 +51,8 @@ function SessionContextInjectedRow({
   total: number;
   showBar: boolean;
 }) {
+  const locale = useLocale();
+
   const label = row.name || row.label;
   const plain = row.owner_kind === "startup_opaque" || row.tokens == null;
   return (
@@ -80,7 +89,7 @@ function SessionContextInjectedRow({
         />
       )}
       <p className={cn("text-micro leading-4", row.stale ? "text-warning" : "text-faint")}>
-        {rowSuffix(row)}
+        {rowSuffix(row, locale)}
       </p>
     </li>
   );

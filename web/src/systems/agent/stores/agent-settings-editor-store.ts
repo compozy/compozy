@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 
@@ -86,7 +87,7 @@ type AgentSettingsEditorEventPayloadMap = {
   reloadFailed: { requestId: number; error: string };
 };
 
-export function createAgentSettingsEditorLogic() {
+export function createAgentSettingsEditorLogic(locale: Locale = getLocale()) {
   return createStoreLogic<
     AgentSettingsEditorState,
     AgentSettingsEditorEventPayloadMap,
@@ -119,7 +120,7 @@ export function createAgentSettingsEditorLogic() {
           !isDirty(context)
         )
           return;
-        const params = buildUpdateAgentParams(context.draft, event.workspaceId);
+        const params = buildUpdateAgentParams(context.draft, event.workspaceId, locale);
         if (!params) return;
         const requestId = context.requestId + 1;
         const input = {
@@ -136,8 +137,8 @@ export function createAgentSettingsEditorLogic() {
               requestId,
               kind: conflict ? "conflict" : isAgentPermissionDenied(error) ? "denied" : "failed",
               error: conflict
-                ? m.agent_this_agent_changed_elsewhere_reload_the_latest_definition()
-                : errorMessage(error, m.agent_couldnt_save_agent()),
+                ? m.agent_this_agent_changed_elsewhere_reload_the_latest_definition({}, { locale })
+                : errorMessage(error, m.agent_couldnt_save_agent({}, { locale })),
             });
           }
         });
@@ -145,7 +146,9 @@ export function createAgentSettingsEditorLogic() {
       },
       saveSucceeded: (context, event, enqueue) => {
         if (context.phase !== "saving" || context.requestId !== event.requestId) return;
-        enqueue.effect(() => notifyUser({ message: m.agent_changes_saved(), tone: "success" }));
+        enqueue.effect(() =>
+          notifyUser({ message: m.agent_changes_saved({}, { locale }), tone: "success" })
+        );
         return seedState(context.resourceKey, event.agent, context.requestId);
       },
       saveFailed: (context, event) => {
@@ -163,7 +166,7 @@ export function createAgentSettingsEditorLogic() {
           } catch (error) {
             trigger.reloadFailed({
               requestId,
-              error: errorMessage(error, m.agent_couldnt_reload_agent()),
+              error: errorMessage(error, m.agent_couldnt_reload_agent({}, { locale })),
             });
           }
         });

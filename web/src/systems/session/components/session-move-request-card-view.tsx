@@ -337,7 +337,12 @@ function MoveRequestDetails(
           <div className="flex min-w-0 items-center gap-1.5">
             <SessionMoveLedger capture={props.capture} />
             <HelpTip label={m.session_moves_about_what_moves({}, { locale })}>
-              {sessionMoveCaptureHelp(props.notes ?? [], props.sourceName, props.targetName)}
+              {sessionMoveCaptureHelp(
+                props.notes ?? [],
+                props.sourceName,
+                props.targetName,
+                locale
+              )}
             </HelpTip>
           </div>
         ) : (

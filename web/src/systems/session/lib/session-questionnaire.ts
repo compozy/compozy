@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_states";
 import type { AnswerClarificationBody, ClarificationPending } from "@/systems/session/types";
 
@@ -142,7 +143,8 @@ export function questionnaireNavigation(
   values: readonly string[],
   index: number,
   inPanel: boolean,
-  expanded: boolean
+  expanded: boolean,
+  locale: Locale = getLocale()
 ) {
   const total = values.length;
   const count = values.filter(Boolean).length;
@@ -152,17 +154,20 @@ export function questionnaireNavigation(
       count,
       complete,
       next: null,
-      action: total === 1 ? m.composer_states_send_answer() : m.composer_states_send_answers(),
+      action:
+        total === 1
+          ? m.composer_states_send_answer({}, { locale })
+          : m.composer_states_send_answers({}, { locale }),
     };
   }
   if (!inPanel && index < total - 1) {
-    return { count, complete, next: index + 1, action: m.composer_states_next() };
+    return { count, complete, next: index + 1, action: m.composer_states_next({}, { locale }) };
   }
   const following = values.findIndex(
     (value, position) => !value && (!expanded || position > index)
   );
   const next = following === -1 ? values.indexOf("") : following;
-  return { count, complete, next, action: m.composer_states_next_unanswered() };
+  return { count, complete, next, action: m.composer_states_next_unanswered({}, { locale }) };
 }
 
 function itemAnswer(question: QuestionnaireQuestion, draft: QuestionnaireDraftAnswer | undefined) {

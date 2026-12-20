@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
@@ -33,7 +34,10 @@ export interface HomeDashboardProps extends ComponentProps<"div"> {
   onOpenActivity?: () => void;
 }
 
-function resolveDashboardMeta(model: HomeDashboardModel): {
+function resolveDashboardMeta(
+  model: HomeDashboardModel,
+  locale: Locale = getLocale()
+): {
   overviewState: HomeSurfaceStatus;
   projectName: string | null;
   workspaceName: string | null;
@@ -45,7 +49,7 @@ function resolveDashboardMeta(model: HomeDashboardModel): {
       model.overviewStatus === "ready" && model.overview ? "ready" : model.overviewStatus,
     projectName: model.scope.dataScope.kind === "project" ? model.activeWorkspaceName : null,
     workspaceName: model.scope.dataScope.kind === "all" ? null : model.activeWorkspaceName,
-    scopeLabel: model.activeWorkspaceName ?? m.dashboard_selected_project(),
+    scopeLabel: model.activeWorkspaceName ?? m.dashboard_selected_project({}, { locale }),
     bindItemsToOwner: model.scope.dataScope.kind === "all",
   };
 }
@@ -94,6 +98,8 @@ function HomeDashboardZones({
   liveEnabled: boolean;
   onOpenActivity?: () => void;
 }) {
+  const locale = useLocale();
+
   const { workingNow, needsYou, agents, system } = model;
   const showEmptyNeedsYou = needsYou.total === 0 && needsYou.status === "ready";
   const workingNowLoopsOnly = workingNow.sessionCount === 0 && workingNow.loopCount > 0;
@@ -104,7 +110,7 @@ function HomeDashboardZones({
         finishedToday={model.finishedToday}
         overview={overview}
         showEmptyNeedsYou={showEmptyNeedsYou}
-        workingNowDetail={workingNowDetail(workingNow.sessionCount, workingNow.loopCount)}
+        workingNowDetail={workingNowDetail(workingNow.sessionCount, workingNow.loopCount, locale)}
         workingNowLoading={workingNow.status === "loading"}
         workingNowLoopsOnly={workingNowLoopsOnly}
         workingNowTotal={workingNow.total}
@@ -153,7 +159,7 @@ export function HomeDashboard({
   const locale = useLocale();
 
   const model = useHomeDashboard({ liveEnabled });
-  const meta = resolveDashboardMeta(model);
+  const meta = resolveDashboardMeta(model, locale);
   const overview = model.overview;
 
   return (
@@ -205,14 +211,18 @@ export function HomeDashboard({
   );
 }
 
-function workingNowDetail(sessions: number, loops: number): string {
+function workingNowDetail(sessions: number, loops: number, locale: Locale = getLocale()): string {
   if (sessions + loops === 0) {
-    return m.dashboard_no_live_work();
+    return m.dashboard_no_live_work({}, { locale });
   }
   const sessionLabel =
-    sessions === 1 ? m.dashboard_one_sessions() : m.dashboard_many_sessions({ count: sessions });
+    sessions === 1
+      ? m.dashboard_one_sessions({}, { locale })
+      : m.dashboard_many_sessions({ count: sessions }, { locale });
   const loopLabel =
-    loops === 1 ? m.dashboard_one_loops() : m.dashboard_many_loops({ count: loops });
+    loops === 1
+      ? m.dashboard_one_loops({}, { locale })
+      : m.dashboard_many_loops({ count: loops }, { locale });
   if (loops === 0) {
     return sessionLabel;
   }

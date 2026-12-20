@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
@@ -163,30 +165,33 @@ function SubagentCardMain({
   );
 }
 
-function cardTrigger({
-  mode,
-  subagent,
-  word,
-  selected,
-  open,
-  panelId,
-  handleOpen,
-  toggle,
-}: {
-  mode: SubagentCardMode;
-  subagent: SubagentView;
-  word: string;
-  selected: boolean;
-  open: boolean;
-  panelId: string;
-  handleOpen: (event: MouseEvent<HTMLButtonElement>) => void;
-  toggle: () => void;
-}) {
+function cardTrigger(
+  {
+    mode,
+    subagent,
+    word,
+    selected,
+    open,
+    panelId,
+    handleOpen,
+    toggle,
+  }: {
+    mode: SubagentCardMode;
+    subagent: SubagentView;
+    word: string;
+    selected: boolean;
+    open: boolean;
+    panelId: string;
+    handleOpen: (event: MouseEvent<HTMLButtonElement>) => void;
+    toggle: () => void;
+  },
+  locale: Locale = getLocale()
+) {
   if (mode === "drill")
     return (
       <button
         type="button"
-        aria-label={m.session_subagents_open_title({ title: subagent.title })}
+        aria-label={m.session_subagents_open_title({ title: subagent.title }, { locale })}
         aria-description={word}
         aria-current={selected ? "true" : undefined}
         onClick={handleOpen}
@@ -209,16 +214,16 @@ function cardTrigger({
   );
 }
 
-function subagentCardStatus(subagent: SubagentView, stale: boolean) {
-  const display = subagentDisplay(subagent, { stale });
+function subagentCardStatus(subagent: SubagentView, stale: boolean, locale: Locale = getLocale()) {
+  const display = subagentDisplay(subagent, { stale }, locale);
   const delegationSettled = !isSubagentLive(subagent.status);
   const activitySettled = delegationSettled && subagent.child_activity !== "working";
   let notice: string | undefined;
   if (delegationSettled && subagent.origin === "delegated") {
     if (subagentWakePending([subagent]))
-      notice = m.session_subagents_waiting_to_notify_the_parent();
+      notice = m.session_subagents_waiting_to_notify_the_parent({}, { locale });
     else if (subagent.delivery === "disposed")
-      notice = m.session_subagents_parent_notification_skipped();
+      notice = m.session_subagents_parent_notification_skipped({}, { locale });
   }
   const word = notice ? `${display.word} · ${notice}` : display.word;
   return { display, activitySettled, notice, word };
@@ -275,30 +280,35 @@ export function SubagentCard({
   parentLocation,
   className,
 }: SubagentCardProps) {
+  const locale = useLocale();
+
   const selected = useSubagentDrawerSelected(subagent.id);
   const [expanded, setExpanded] = useState(defaultExpanded);
   const panelId = useId();
   const mode = subagentCardMode(subagent, onOpen !== undefined, nested != null);
   const open = mode === "disclosure" && (expanded || revealOpen);
-  const { display, activitySettled, notice, word } = subagentCardStatus(subagent, stale);
+  const { display, activitySettled, notice, word } = subagentCardStatus(subagent, stale, locale);
 
   const handleOpen = (event: MouseEvent<HTMLButtonElement>) => {
     onOpen?.(subagent, { newWindow: event.metaKey || event.ctrlKey });
   };
 
-  const trigger = cardTrigger({
-    mode,
-    subagent,
-    word,
-    selected,
-    open,
-    panelId,
-    handleOpen,
-    toggle: () => {
-      if (revealOpen) onRevealClose?.();
-      setExpanded(!open);
+  const trigger = cardTrigger(
+    {
+      mode,
+      subagent,
+      word,
+      selected,
+      open,
+      panelId,
+      handleOpen,
+      toggle: () => {
+        if (revealOpen) onRevealClose?.();
+        setExpanded(!open);
+      },
     },
-  });
+    locale
+  );
 
   return (
     <div className={cn("flex min-w-0 flex-col", variant === "framed" && "max-w-140")}>

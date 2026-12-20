@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { Dices } from "@compozy/ui/icons";
@@ -42,17 +43,17 @@ const SYMBOL_COLOR = "#2aa8a8";
 
 type Mode = "generated" | "symbol";
 
-const MODE_ITEMS = [
+const MODE_ITEMS = (locale: Locale) => [
   {
     value: "generated" as const,
     get label() {
-      return m.agent_character();
+      return m.agent_character({}, { locale });
     },
   },
   {
     value: "symbol" as const,
     get label() {
-      return m.agent_icon_or_emoji();
+      return m.agent_icon_or_emoji({}, { locale });
     },
   },
 ];
@@ -212,7 +213,7 @@ export function AgentAvatarChooser({
           align="start"
           className="flex w-80 max-w-(--available-width) flex-col gap-4 p-3"
         >
-          <PillGroup items={MODE_ITEMS} onChange={setMode} size="md" value={mode} />
+          <PillGroup items={MODE_ITEMS(locale)} onChange={setMode} size="md" value={mode} />
           {mode === "generated" ? (
             <CharacterPane appearance={appearance} name={name} onChange={onChange} />
           ) : (

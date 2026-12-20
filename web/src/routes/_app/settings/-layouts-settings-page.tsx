@@ -167,11 +167,11 @@ function LayoutsSettingsView({
       ...(configEditor.result &&
       (configEditor.result.apply.next_action !== "none" ||
         (!configEditor.result.apply.applied && !configEditor.result.apply.skipped))
-        ? [windowManagerApplyMessage(configEditor.result.apply)]
+        ? [windowManagerApplyMessage(configEditor.result.apply, locale)]
         : []),
     ],
     lastAppliedLabel: configEditor.result
-      ? windowManagerApplyMessage(configEditor.result.apply)
+      ? windowManagerApplyMessage(configEditor.result.apply, locale)
       : null,
   });
 

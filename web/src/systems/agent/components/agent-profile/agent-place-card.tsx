@@ -131,9 +131,11 @@ export function AgentPlaceCard({
           )}
         >
           {dot ? <StatusDot className="mt-1.25 shrink-0" size="sm" tone={dot} /> : null}
-          <span className="min-w-0">{agentPlaceStatus(place)}</span>
+          <span className="min-w-0">{agentPlaceStatus(place, locale)}</span>
         </p>
-        <p className="pl-3.5 text-eyebrow text-subtle">{agentPlaceTimes(place)}</p>
+        <p className="pl-3.5 text-eyebrow text-subtle">
+          {agentPlaceTimes(place, undefined, locale)}
+        </p>
       </div>
       <AgentPlaceSkillAutoApprove
         onChange={enabled => onSkillAutoApprove(place, enabled)}

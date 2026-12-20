@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { useProfileReadScope } from "@/systems/profiles";
 import { workspaceSelectorOrAll, type DataScope } from "@/systems/workspace";
@@ -45,39 +46,42 @@ function resolveViewLayoutFields(input: {
   return { layout: undefined, layoutError: input.arrangedError };
 }
 
-export function buildSessionListViewModel(input: {
-  options: UseSessionListViewOptions;
-  preferences: ReturnType<typeof useSessionWindowOrder>;
-  profile: ReturnType<typeof useProfileReadScope>;
-  sidebar: ReturnType<typeof useSessionSidebarState>;
-  computerId: ComputerId;
-  remote: boolean;
-  readOnly: boolean;
-  workspaces: ReadonlyArray<{ id: string; name: string }>;
-  scope: DataScope | null;
-  aggregate: boolean;
-  breadth: { allProjects: boolean; allProfiles: boolean };
-  groupBy: SessionListGroupBy;
-  flat: boolean;
-  pair: SessionListPair | null;
-  search: string;
-  remoteSearch: string;
-  setSearch: ((search: string) => void) | undefined;
-  groupFilters: SessionListFilters;
-  listFilters: SessionListFilterState;
-  grouping: ReturnType<typeof useSessionListGroups>;
-  pinned: SessionListPinnedRead | undefined;
-  needsYou: SessionListNeedsYouRead | undefined;
-  arranged: ReturnType<typeof useProjectFolderGroups>;
-  folders: ReturnType<typeof useSessionFolders>;
-  awaiting: ReturnType<typeof awaitingReads<NonNullable<SessionListViewModel["catalog"]>>>;
-  partitions: ReturnType<typeof useSessionListContainerCatalog>["partitions"];
-  totals: SessionListTotals | undefined;
-  laterCount: number | undefined;
-  archivedCount: number | undefined;
-  groupFolds: ReturnType<typeof useSessionGroupFolds>;
-  labels: ReturnType<typeof useSessionListLabelRead>;
-}): SessionListViewModel {
+export function buildSessionListViewModel(
+  input: {
+    options: UseSessionListViewOptions;
+    preferences: ReturnType<typeof useSessionWindowOrder>;
+    profile: ReturnType<typeof useProfileReadScope>;
+    sidebar: ReturnType<typeof useSessionSidebarState>;
+    computerId: ComputerId;
+    remote: boolean;
+    readOnly: boolean;
+    workspaces: ReadonlyArray<{ id: string; name: string }>;
+    scope: DataScope | null;
+    aggregate: boolean;
+    breadth: { allProjects: boolean; allProfiles: boolean };
+    groupBy: SessionListGroupBy;
+    flat: boolean;
+    pair: SessionListPair | null;
+    search: string;
+    remoteSearch: string;
+    setSearch: ((search: string) => void) | undefined;
+    groupFilters: SessionListFilters;
+    listFilters: SessionListFilterState;
+    grouping: ReturnType<typeof useSessionListGroups>;
+    pinned: SessionListPinnedRead | undefined;
+    needsYou: SessionListNeedsYouRead | undefined;
+    arranged: ReturnType<typeof useProjectFolderGroups>;
+    folders: ReturnType<typeof useSessionFolders>;
+    awaiting: ReturnType<typeof awaitingReads<NonNullable<SessionListViewModel["catalog"]>>>;
+    partitions: ReturnType<typeof useSessionListContainerCatalog>["partitions"];
+    totals: SessionListTotals | undefined;
+    laterCount: number | undefined;
+    archivedCount: number | undefined;
+    groupFolds: ReturnType<typeof useSessionGroupFolds>;
+    labels: ReturnType<typeof useSessionListLabelRead>;
+  },
+  locale: Locale = getLocale()
+): SessionListViewModel {
   const {
     options,
     preferences,
@@ -154,13 +158,14 @@ export function buildSessionListViewModel(input: {
     storedGroupBy: preferences.groupBy,
     groupBy,
     groupByOptions: availableSessionListGroupBys(breadth),
-    sortNote: manualSortNote(preferences.sort, manualBlocked, options.multiComputer),
+    sortNote: manualSortNote(preferences.sort, manualBlocked, options.multiComputer, locale),
     newFolderUnavailable: newFolderUnavailableReason(
       flat,
       pair !== null,
       breadth,
       groupBy,
-      options.multiComputer
+      options.multiComputer,
+      locale
     ),
     shelf: sidebar.shelf,
     laterCount,
@@ -194,7 +199,7 @@ export function buildSessionListViewModel(input: {
     scopeLabel: remote ? null : profile.scopeLabel,
     focusedWorkspaceId: scope ? workspaceSelectorOrAll(scope) : null,
     allProjects: breadth.allProjects,
-    focusedScopeName: focusedScopeName(scope, workspaces),
+    focusedScopeName: focusedScopeName(scope, workspaces, locale),
     ownerOf: profile.ownerOf,
     badgeOf: breadth.allProjects ? sessionBadgeResolver(workspaces, remote) : undefined,
     selectionKey,

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   getOsAppDescriptor,
   getOsAppMinimum,
@@ -336,11 +337,14 @@ export interface OsDesktopRuntimeViewInput {
 }
 
 /** Assembles the selector store the shell renders: active tabs → tab projections → windows. */
-export function buildOsDesktopRuntimeView(input: OsDesktopRuntimeViewInput): OsDesktopRuntimeStore {
+export function buildOsDesktopRuntimeView(
+  input: OsDesktopRuntimeViewInput,
+  locale: Locale = getLocale()
+): OsDesktopRuntimeStore {
   const { snapshot, globalConfig, client, workArea } = input;
   const config =
     snapshot && globalConfig
-      ? effectiveWindowManagerConfig(globalConfig, snapshot.overrides)
+      ? effectiveWindowManagerConfig(globalConfig, snapshot.overrides, locale)
       : null;
   // Dock placement changes the work area; it must not change its own breakpoint.
   const compactViewport = (input.viewportWidth ?? workArea.w) < OS_COMPACT_BREAKPOINT;

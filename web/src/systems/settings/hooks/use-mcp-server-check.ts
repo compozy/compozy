@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useState } from "react";
 
@@ -16,8 +18,11 @@ export interface MCPIssueTarget {
 }
 
 /** Whether a Settings row reads as not working: its one status is destructive. */
-export function isMCPServerNotWorking(entry: SettingsMCPServerEntry): boolean {
-  return summarizeMCPStatus(entry).tone === "destructive";
+export function isMCPServerNotWorking(
+  entry: SettingsMCPServerEntry,
+  locale: Locale = getLocale()
+): boolean {
+  return summarizeMCPStatus(entry, locale).tone === "destructive";
 }
 
 /**
@@ -27,6 +32,8 @@ export function isMCPServerNotWorking(entry: SettingsMCPServerEntry): boolean {
  * check was sent for, so a slow answer for one server never reaches another one's panel.
  */
 export function useMCPServerCheck() {
+  const locale = useLocale();
+
   const [inspecting, setInspecting] = useState<MCPIssueTarget | null>(null);
   const [stillFailingKey, setStillFailingKey] = useState<string | null>(null);
   const mutation = useCheckMCPServer();
@@ -46,7 +53,10 @@ export function useMCPServerCheck() {
     const filter = deriveMCPAuthFilter(inspecting.entry);
     if (!filter) {
       toast.error(
-        m.settings_mcp_couldnt_check_name_open_it_to_see_its({ name: inspecting.entry.name })
+        m.settings_mcp_couldnt_check_name_open_it_to_see_its(
+          { name: inspecting.entry.name },
+          { locale }
+        )
       );
       return;
     }
@@ -58,10 +68,10 @@ export function useMCPServerCheck() {
         onSuccess: item => {
           setInspecting(current => {
             if (!current || mcpDefinitionKey(current.entry) !== key) return current;
-            if (!isMCPServerNotWorking(item)) return null;
+            if (!isMCPServerNotWorking(item, locale)) return null;
             return { ...current, entry: { ...current.entry, runtime_status: item.runtime_status } };
           });
-          setStillFailingKey(isMCPServerNotWorking(item) ? key : null);
+          setStillFailingKey(isMCPServerNotWorking(item, locale) ? key : null);
         },
         onError: error => toast.error(error.message),
       }

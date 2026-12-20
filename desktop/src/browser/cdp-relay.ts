@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { randomUUID } from "node:crypto";
 import type { Duplex } from "node:stream";
@@ -197,7 +198,10 @@ export class CdpRelay {
           const answer = await dialog.showMessageBox(window, {
             type: "warning",
             message,
-            buttons: [m.desktop_dialog_deny(), m.desktop_dialog_allow()],
+            buttons: [
+              m.desktop_dialog_deny({}, { locale: getLocale() }),
+              m.desktop_dialog_allow({}, { locale: getLocale() }),
+            ],
             defaultId: 0,
             cancelId: 0,
           });

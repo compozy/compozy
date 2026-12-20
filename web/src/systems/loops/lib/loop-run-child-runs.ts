@@ -245,7 +245,10 @@ export function buildChildRunSummary(
     onStepLabel:
       currentStep?.onStepSeconds == null
         ? ""
-        : m.loops_value_on_this_step({ value: formatClockDuration(currentStep.onStepSeconds) }),
+        : m.loops_value_on_this_step(
+            { value: formatClockDuration(currentStep.onStepSeconds) },
+            { locale }
+          ),
     childRuns: grandchildRuns(currentRound(progress, nodes), nodes),
   };
 }

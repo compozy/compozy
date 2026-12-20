@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
@@ -108,7 +109,11 @@ export function useSessionFirstPrompt({
         signal.addEventListener("abort", done, { once: true });
         const fail = () => {
           signal.removeEventListener("abort", done);
-          reject(new Error(m.session_actions_first_message_attachment_upload_failed()));
+          reject(
+            new Error(
+              m.session_actions_first_message_attachment_upload_failed({}, { locale: getLocale() })
+            )
+          );
         };
         setStaged({ text, files, done, fail, signal });
       });

@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -226,7 +228,12 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
           const error =
             cause instanceof Error
               ? cause
-              : new Error(m.settings_layout_unable_to_save_window_manager_settings());
+              : new Error(
+                  m.settings_layout_unable_to_save_window_manager_settings(
+                    {},
+                    { locale: getLocale() }
+                  )
+                );
           trigger.saveFailed({ draftRevision, error, operation, revision });
         }
       });
@@ -267,25 +274,34 @@ function inRange(value: number, range: { min: number; max: number }): boolean {
 }
 
 /** Validate editable behavior before submitting a full configuration to the daemon. */
-function collectProblems(config: WindowManagerConfig): WindowManagerConfigProblem[] {
+function collectProblems(
+  config: WindowManagerConfig,
+  locale: Locale = getLocale()
+): WindowManagerConfigProblem[] {
   const problems: WindowManagerConfigProblem[] = [];
   const ranges = WINDOW_MANAGER_RANGES;
   if (!Object.values(config.gaps).every(gap => inRange(gap, ranges.gap))) {
     problems.push({
       field: "gaps",
-      message: m.settings_layout_gaps_run_from_min_to_max_pixels({
-        min: ranges.gap.min,
-        max: ranges.gap.max,
-      }),
+      message: m.settings_layout_gaps_run_from_min_to_max_pixels(
+        {
+          min: ranges.gap.min,
+          max: ranges.gap.max,
+        },
+        { locale }
+      ),
     });
   }
   if (!inRange(config.historyLimit, ranges.historyLimit)) {
     problems.push({
       field: "historyLimit",
-      message: m.settings_layout_layout_history_runs_from_min_to_max_steps({
-        min: ranges.historyLimit.min,
-        max: ranges.historyLimit.max,
-      }),
+      message: m.settings_layout_layout_history_runs_from_min_to_max_steps(
+        {
+          min: ranges.historyLimit.min,
+          max: ranges.historyLimit.max,
+        },
+        { locale }
+      ),
     });
   }
   return problems;
@@ -321,6 +337,8 @@ export function useWindowManagerConfigEditor(
   sectionRevision?: string,
   refetchGlobalRevision?: () => Promise<string | undefined>
 ) {
+  const locale = useLocale();
+
   const baselineRevision = configRevision(baseline);
   const bindingKey = `${baselineRevision}:${sectionRevision ?? ""}`;
   const { store } = useStoreBinding(
@@ -359,7 +377,7 @@ export function useWindowManagerConfigEditor(
     },
   });
   const dirty = configRevision(context.draft) !== context.baselineRevision;
-  const problems = collectProblems(context.draft);
+  const problems = collectProblems(context.draft, locale);
   const setDraft = (
     next: WindowManagerConfig | ((current: WindowManagerConfig) => WindowManagerConfig)
   ) => {

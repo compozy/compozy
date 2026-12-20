@@ -54,7 +54,9 @@ export function BrowserProfiles({
       await refresh();
       setSelected(null);
       if (action.kind === "clear")
-        toast.success(m.web_routes_cleared_cookies_and_cache_for() + action.profile.name);
+        toast.success(
+          m.web_routes_cleared_cookies_and_cache_for({}, { locale }) + action.profile.name
+        );
     },
   });
   return (

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * Reads over the sanitized pending-interaction projection the daemon embeds on
@@ -104,13 +105,17 @@ export function pendingInteractionReason(session: SessionPayload): string | null
  * hides a pending question on the row, so the row names how many are waiting
  * behind it. Null when nothing is masked.
  */
-export function maskedAttentionNote(session: SessionPayload, badge: string): string | null {
+export function maskedAttentionNote(
+  session: SessionPayload,
+  badge: string,
+  locale: Locale = getLocale()
+): string | null {
   if (badge !== "waiting-for-auth") return null;
   const questions = pendingClarifyCount(session);
   if (questions === 0) return null;
   return questions === 1
-    ? m.transcript_status_1_question()
-    : m.transcript_status_questions_questions({ questions });
+    ? m.transcript_status_1_question({}, { locale })
+    : m.transcript_status_questions_questions({ questions }, { locale });
 }
 
 const EMPTY_INTERACTIONS: ReadonlyMap<string, SessionInteractionRecord> = new Map();

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle } from "@compozy/ui/icons";
@@ -14,32 +15,33 @@ export interface HomeOutcomesChartProps {
   errorMessage?: string | null;
 }
 
-const OUTCOME_SERIES = [
-  {
-    key: "finished",
-    fill: "var(--color-success)",
-    get label() {
-      return m.dashboard_finished();
+const OUTCOME_SERIES = (locale: Locale) =>
+  [
+    {
+      key: "finished",
+      fill: "var(--color-success)",
+      get label() {
+        return m.dashboard_finished({}, { locale });
+      },
     },
-  },
-  {
-    key: "canceled",
-    fill: "var(--color-viz-other)",
-    get label() {
-      return m.dashboard_canceled();
+    {
+      key: "canceled",
+      fill: "var(--color-viz-other)",
+      get label() {
+        return m.dashboard_canceled({}, { locale });
+      },
     },
-  },
-  {
-    key: "failed",
-    fill: "var(--color-destructive)",
-    get label() {
-      return m.dashboard_failed();
+    {
+      key: "failed",
+      fill: "var(--color-destructive)",
+      get label() {
+        return m.dashboard_failed({}, { locale });
+      },
     },
-  },
-] as const;
+  ] as const;
 
-function outcomeSeries(days: HomeOutcomesModel["days"]) {
-  return OUTCOME_SERIES.map(entry => ({
+function outcomeSeries(days: HomeOutcomesModel["days"], locale: Locale = getLocale()) {
+  return OUTCOME_SERIES(locale).map(entry => ({
     label: entry.label,
     color: entry.fill,
     values: days.map(day => day[entry.key]),
@@ -119,7 +121,7 @@ export function HomeOutcomesChart({
               kind="stacked"
               labels={outcomes.days.map(day => day.date)}
               legend={false}
-              series={outcomeSeries(outcomes.days)}
+              series={outcomeSeries(outcomes.days, locale)}
             />
             <div className={HOME_OUTCOMES_LEGEND_CLASS}>
               <LegendEntry

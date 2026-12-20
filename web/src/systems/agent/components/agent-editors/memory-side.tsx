@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S9's right column: how full memory is, and history. */
@@ -8,17 +9,17 @@ import { Button, StackedProgress, StatusDot, Timeline, TimelineEvent, cn } from 
 import type { MemoryFullness } from "../../lib/agent-memory-notes";
 import { EditorCard } from "./rich-controls";
 
-const FULLNESS_COPY: Record<MemoryFullness, string> = {
+const FULLNESS_COPY = (locale: Locale): Record<MemoryFullness, string> => ({
   get fine() {
-    return m.agent_editors_plenty_of_room();
+    return m.agent_editors_plenty_of_room({}, { locale });
   },
   get almost() {
-    return m.agent_editors_when_it_fills_up_the_oldest_learned_notes();
+    return m.agent_editors_when_it_fills_up_the_oldest_learned_notes({}, { locale });
   },
   get full() {
-    return m.agent_editors_its_all_notes_you_wrote_so_nothing_can();
+    return m.agent_editors_its_all_notes_you_wrote_so_nothing_can({}, { locale });
   },
-};
+});
 
 export function FullnessCard({
   percent,
@@ -89,7 +90,7 @@ export function FullnessCard({
           </span>
         ) : null}
       </div>
-      <p className="text-small-body text-fg-2">{FULLNESS_COPY[fullness]}</p>
+      <p className="text-small-body text-fg-2">{FULLNESS_COPY(locale)[fullness]}</p>
       {fullness === "full" ? (
         <Button
           className="self-start"

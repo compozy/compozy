@@ -293,18 +293,22 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
       const controls = options.sessionControls.current;
       if (controls === null) return;
       const { listView, sidebar } = controls;
-      const visibleSessions = sessionListVisibleOrder(listView, {
-        queryClient,
-        sessions: listView.catalog?.sessions ?? attention.sessions,
-        collapsedThreadIds: sessionThreadFolds({
-          ...sidebar,
-          filtering: (listView.search ?? "").trim() !== "",
-          archive: listView.shelf === "archive",
-          contextOpen: listView.filtering,
-          currentRowKey: focusedSessionRowKey(state),
-        }).collapsedThreads,
-        collapsedFolderIds: sidebar.folderFolds,
-      });
+      const visibleSessions = sessionListVisibleOrder(
+        listView,
+        {
+          queryClient,
+          sessions: listView.catalog?.sessions ?? attention.sessions,
+          collapsedThreadIds: sessionThreadFolds({
+            ...sidebar,
+            filtering: (listView.search ?? "").trim() !== "",
+            archive: listView.shelf === "archive",
+            contextOpen: listView.filtering,
+            currentRowKey: focusedSessionRowKey(state),
+          }).collapsedThreads,
+          collapsedFolderIds: sidebar.folderFolds,
+        },
+        locale
+      );
       const target = adjacentShortcutItem<SessionPayload>(
         visibleSessions,
         focusedSessionId(state),

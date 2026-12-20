@@ -1,4 +1,5 @@
 // Share the transcript's projection without importing the session window and panel host.
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   deriveToolRowStatus,
   hasToolInput,
@@ -78,12 +79,17 @@ function visibleMessage(message: SessionMessage) {
 
 // Whitelist display fields. Never forward tool titles, arguments, output, event payloads
 // or reasoning to React, even for failed calls.
-function messageRows(message: SessionMessage, outcomes: SessionTurnOutcomes, live: boolean) {
+function messageRows(
+  message: SessionMessage,
+  outcomes: SessionTurnOutcomes,
+  live: boolean,
+  locale: Locale = getLocale()
+) {
   const rows: MemberActivityRow[] = [];
   const timestamp = isRecord(message.metadata)
     ? stringField(message.metadata, "timestamp")
     : undefined;
-  const [thread] = toThreadMessageLikes([message]);
+  const [thread] = toThreadMessageLikes([message], locale);
   const parts = toTimelineParts({ id: message.id, content: thread?.content });
   for (const part of parts) {
     if (part.parentToolCallId) continue;
@@ -133,7 +139,11 @@ function isActivityError(data: unknown) {
   return isAgentEventPayload(data) && (data.type === "error" || isProviderFailureMarker(data));
 }
 
-export function memberActivity(response: NormalizedSessionTranscriptResponse, live: boolean) {
+export function memberActivity(
+  response: NormalizedSessionTranscriptResponse,
+  live: boolean,
+  locale: Locale = getLocale()
+) {
   const entries = response.entries.slice(-MEMBER_ACTIVITY_LIMIT);
   const messages = flattenTranscriptMessages({
     pages: [transcriptPageFromResponse({ ...response, entries })],
@@ -146,7 +156,7 @@ export function memberActivity(response: NormalizedSessionTranscriptResponse, li
     epoch: response.epoch,
     generation: response.generation,
     partial: response.has_older || entries.length < response.entries.length,
-    rows: messages.flatMap(message => messageRows(message, outcomes, live)),
+    rows: messages.flatMap(message => messageRows(message, outcomes, live, locale)),
   };
 }
 

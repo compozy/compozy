@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The session's linked work inside its menu. One item is a `Pull request #N ▸` (or `Branch x ▸`)
@@ -68,48 +69,54 @@ function itemActions(
   item: SessionLinkedWorkItem,
   key: string,
   options: LinkedWorkMenuOptions,
-  onLink?: () => void
+  onLink?: () => void,
+  locale: Locale = getLocale()
 ): MenuTreeNode[] {
   const { onRefresh, onUnlink, onOpenSession } = work;
   const child = item.source_session_id;
-  return pullRequestMenuTree({
-    pullRequest: item.pull_request,
-    branch: item.branch,
-    observedAt: item.pull_request_lookup?.observed_at,
-    // Agent prompts and exit actions need the session's window; the list cannot send them.
-    controllable: false,
-    refreshing: work.refreshing,
-    ...(onRefresh ? { onRefresh: () => onRefresh(item) } : {}),
-    ...(onUnlink && !isRolledUp(item) ? { onUnlink: () => onUnlink(item) } : {}),
-    ...(onOpenSession && child ? { onOpenSession: () => onOpenSession(child) } : {}),
-    ...(onLink ? { onLink } : {}),
-    onCopy: options.onCopy,
-    key: `${key}-`,
-    testId: (id: PullRequestMenuActionId) => options.testId(`${key}-${id}`),
-  });
+  return pullRequestMenuTree(
+    {
+      pullRequest: item.pull_request,
+      branch: item.branch,
+      observedAt: item.pull_request_lookup?.observed_at,
+      // Agent prompts and exit actions need the session's window; the list cannot send them.
+      controllable: false,
+      refreshing: work.refreshing,
+      ...(onRefresh ? { onRefresh: () => onRefresh(item) } : {}),
+      ...(onUnlink && !isRolledUp(item) ? { onUnlink: () => onUnlink(item) } : {}),
+      ...(onOpenSession && child ? { onOpenSession: () => onOpenSession(child) } : {}),
+      ...(onLink ? { onLink } : {}),
+      onCopy: options.onCopy,
+      key: `${key}-`,
+      testId: (id: PullRequestMenuActionId) => options.testId(`${key}-${id}`),
+    },
+    locale
+  );
 }
 
 function itemNode(
   work: SessionMenuLinkedWork,
   item: SessionLinkedWorkItem,
-  options: LinkedWorkMenuOptions
+  options: LinkedWorkMenuOptions,
+  locale: Locale = getLocale()
 ): MenuTreeNode {
   const key = `link-${linkKey(item)}`;
   return {
     kind: "sub",
     id: key,
-    label: `${linkShortName(item)} ${linkTitle(item)}`,
+    label: `${linkShortName(item, locale)} ${linkTitle(item)}`,
     icon: itemIcon(item),
-    hint: linkStatus(item).label,
+    hint: linkStatus(item, locale).label,
     disabled: options.disabled,
-    children: itemActions(work, item, key, options),
+    children: itemActions(work, item, key, options, undefined, locale),
   };
 }
 
 /** `Pull request #N ▸` for one item, `Linked work N ▸` for several, nothing for none. */
 export function sessionLinkedWorkNode(
   work: SessionMenuLinkedWork,
-  options: LinkedWorkMenuOptions
+  options: LinkedWorkMenuOptions,
+  locale: Locale = getLocale()
 ): MenuTreeNode | null {
   const { items } = work;
   const total = Math.max(work.total, items.length);
@@ -122,32 +129,32 @@ export function sessionLinkedWorkNode(
       id: "pull-request",
       label:
         number === null
-          ? m.session_list_branch_branch({ branch: item.branch })
-          : m.session_list_pull_request_number({ number }),
+          ? m.session_list_branch_branch({ branch: item.branch }, { locale })
+          : m.session_list_pull_request_number({ number }, { locale }),
       icon: itemIcon(item),
       disabled: options.disabled,
       testId: options.testId("pull-request"),
-      children: itemActions(work, item, "lead", options, work.onLink),
+      children: itemActions(work, item, "lead", options, work.onLink, locale),
     };
   }
-  const groups = groupLinks(items);
+  const groups = groupLinks(items, locale);
   const shown = new Set(groups.flatMap(group => group.items).slice(0, MENU_LINK_LIMIT));
   const body: MenuTreeNode[] =
     items.length < LIST_GROUPS_MIN
-      ? items.map(item => itemNode(work, item, options))
+      ? items.map(item => itemNode(work, item, options, locale))
       : groups.map(group => ({
           kind: "group",
           id: `links-${group.id}`,
           label: LINK_GROUP_LABEL[group.id],
           children: group.items.flatMap(item =>
-            shown.has(item) ? [itemNode(work, item, options)] : []
+            shown.has(item) ? [itemNode(work, item, options, locale)] : []
           ),
         }));
   const hidden = total - shown.size;
   return {
     kind: "sub",
     id: "linked-work",
-    label: m.session_list_linked_work(),
+    label: m.session_list_linked_work({}, { locale }),
     icon: GitPullRequest,
     hint: String(total),
     disabled: options.disabled,
@@ -160,7 +167,7 @@ export function sessionLinkedWorkNode(
             {
               kind: "item",
               id: "links-show-all",
-              label: m.session_list_show_all_total({ total }),
+              label: m.session_list_show_all_total({ total }, { locale }),
               icon: ListTree,
               testId: options.testId("links-show-all"),
               onSelect: work.onShowAll,
@@ -172,7 +179,7 @@ export function sessionLinkedWorkNode(
             {
               kind: "item",
               id: "link-another",
-              label: m.session_list_link_another(),
+              label: m.session_list_link_another({}, { locale }),
               icon: Link2,
               testId: options.testId("link-another"),
               onSelect: work.onLink,

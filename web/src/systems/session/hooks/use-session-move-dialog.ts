@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
@@ -162,27 +164,31 @@ function moveDialogModel(
   status: SessionMoveStatusResponse | undefined,
   selectedId: string | null,
   /** The chosen profile's preflight reads: the chosen row shows none of the old profile's facts. */
-  targetLoading: boolean
+  targetLoading: boolean,
+  locale: Locale = getLocale()
 ) {
   const { source } = input;
   const response = preflight;
   // The controller refuses before it resolves the source. A resolved peer needs its own link.
   const reason = sessionMoveAccessReason(response?.refusal?.code);
   const accessReason = reason === "link" && response?.source_name ? null : reason;
-  const read = response ? sessionMoveTargetRows(response, computers.mark) : [];
+  const read = response ? sessionMoveTargetRows(response, computers.mark, undefined, locale) : [];
   const rows = targetLoading ? read.map(row => loadingRow(row, selectedId)) : read;
-  const model = sessionMoveDialogModel({
-    targets: rows,
-    selectedId,
-    ignored: sessionMoveIgnoredFacts(response?.capture),
-    turnRunning: hasActivePrompt(source),
-    pullRequestLabel: response ? sessionMovePullRequestLabel(response) : null,
-    monitorsCancelled: response ? sessionMoveMonitorsCancelled(response) : 0,
-    hasLabels: (source.session_labels?.length ?? 0) > 0,
-  });
+  const model = sessionMoveDialogModel(
+    {
+      targets: rows,
+      selectedId,
+      ignored: sessionMoveIgnoredFacts(response?.capture),
+      turnRunning: hasActivePrompt(source),
+      pullRequestLabel: response ? sessionMovePullRequestLabel(response, locale) : null,
+      monitorsCancelled: response ? sessionMoveMonitorsCancelled(response) : 0,
+      hasLabels: (source.session_labels?.length ?? 0) > 0,
+    },
+    locale
+  );
   const preflightWriters = response?.writers ?? [];
   const startWriters = draft.writers ?? preflightWriters;
-  const progress = status ? sessionMoveProgressView(status) : null;
+  const progress = status ? sessionMoveProgressView(status, locale) : null;
   const review = pendingWriterReview(moveId, status ?? source.computer_move, draft.review);
   let phase: SessionMoveDialogPhase = "choose";
   if (review) phase = "writers-changed";
@@ -208,29 +214,32 @@ function moveDialogModel(
   };
 }
 
-function moveDialogActions({
-  input,
-  draft,
-  store,
-  moveId,
-  preflight,
-  canStart,
-  run,
-  view,
-  queryClient,
-}: {
-  input: UseSessionMoveDialogInput;
-  draft: DialogDraft;
-  store: ReturnType<typeof sessionMoveDialogLogic.createStore>;
-  moveId: string | null;
-  /** The preflight on screen. `refetch` rereads every read that feeds it. */
-  preflight: { data: SessionMovePreflightResponse | undefined; refetch: () => unknown };
-  /** The start request may use `preflight.data` now (C3, a stale release preview). */
-  canStart: boolean;
-  run: ReturnType<typeof useSessionMoveRun>;
-  view: ReturnType<typeof moveDialogModel>;
-  queryClient: ReturnType<typeof useQueryClient>;
-}) {
+function moveDialogActions(
+  {
+    input,
+    draft,
+    store,
+    moveId,
+    preflight,
+    canStart,
+    run,
+    view,
+    queryClient,
+  }: {
+    input: UseSessionMoveDialogInput;
+    draft: DialogDraft;
+    store: ReturnType<typeof sessionMoveDialogLogic.createStore>;
+    moveId: string | null;
+    /** The preflight on screen. `refetch` rereads every read that feeds it. */
+    preflight: { data: SessionMovePreflightResponse | undefined; refetch: () => unknown };
+    /** The start request may use `preflight.data` now (C3, a stale release preview). */
+    canStart: boolean;
+    run: ReturnType<typeof useSessionMoveRun>;
+    view: ReturnType<typeof moveDialogModel>;
+    queryClient: ReturnType<typeof useQueryClient>;
+  },
+  locale: Locale = getLocale()
+) {
   const { source, sourceComputer } = input;
   const { model, startWriters, review } = view;
   const startFailed = (error: unknown) => {
@@ -309,7 +318,9 @@ function moveDialogActions({
       },
       onError: error =>
         toast.error(
-          error instanceof Error ? error.message : m.session_actions_couldnt_cancel_the_move()
+          error instanceof Error
+            ? error.message
+            : m.session_actions_couldnt_cancel_the_move({}, { locale })
         ),
     });
   };
@@ -358,6 +369,8 @@ function moveDialogFeedback(
  * the retarget once the move lands.
  */
 export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
+  const locale = useLocale();
+
   const { source, sourceComputer } = input;
   const queryClient = useQueryClient();
   const store = useStore(sessionMoveDialogLogic);
@@ -370,7 +383,9 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const run = useSessionMoveRun(moveId);
 
   const status = run.status.data;
-  const baseRows = preflight.data ? sessionMoveTargetRows(preflight.data, computers.mark) : [];
+  const baseRows = preflight.data
+    ? sessionMoveTargetRows(preflight.data, computers.mark, undefined, locale)
+    : [];
   const chosenId =
     draft.choice ?? sessionMoveInitialTarget(baseRows, input.preferredTarget ?? null);
   const profile = useSessionMoveTargetProfile({
@@ -390,7 +405,8 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     moveId,
     status,
     chosenId,
-    profile.pending
+    profile.pending,
+    locale
   );
   useSessionMoveArrival(input, moveId);
   // W11: after a stale release preview, confirm waits until the fresh files and digest render.
@@ -405,20 +421,23 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
       preflight.refetch({ cancelRefetch: false }),
       profile.refetch({ cancelRefetch: false }),
     ]);
-  const actions = moveDialogActions({
-    input,
-    draft,
-    store,
-    moveId,
-    preflight: {
-      data: response,
-      refetch: () => Promise.all([preflight.refetch(), profile.refetch()]),
+  const actions = moveDialogActions(
+    {
+      input,
+      draft,
+      store,
+      moveId,
+      preflight: {
+        data: response,
+        refetch: () => Promise.all([preflight.refetch(), profile.refetch()]),
+      },
+      canStart,
+      run,
+      view,
+      queryClient,
     },
-    canStart,
-    run,
-    view,
-    queryClient,
-  });
+    locale
+  );
   return {
     phase: view.phase,
     loading: preflight.isPending,

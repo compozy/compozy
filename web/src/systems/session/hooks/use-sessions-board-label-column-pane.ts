@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useContext, useState } from "react";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 
@@ -56,6 +57,8 @@ export interface UseBoardLabelColumnPaneInput {
  * offline eligibility, and head-confirmed empty-bucket suppression.
  */
 export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput) {
+  const locale = useLocale();
+
   const {
     column,
     collapsed,
@@ -108,18 +111,21 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   });
 
   const slotEntries = buildBoardColumnSlotEntries(slots, scope);
-  const paging = reconcileBoardPagingAndChains({
-    slotEntries,
-    queries: queries.map(query => ({
-      data: query.data,
-      isError: query.isError,
-      isFetching: query.isFetching,
-      error: query.error,
-    })),
-    previousFailed,
-    previousCursors: extraCursors,
-    gateStore,
-  });
+  const paging = reconcileBoardPagingAndChains(
+    {
+      slotEntries,
+      queries: queries.map(query => ({
+        data: query.data,
+        isError: query.isError,
+        isFetching: query.isFetching,
+        error: query.error,
+      })),
+      previousFailed,
+      previousCursors: extraCursors,
+      gateStore,
+    },
+    locale
+  );
   if (paging.changed && pagingState.resetKey === resetKey) {
     setPagingState({
       resetKey,
@@ -136,44 +142,53 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     restartingHeads: queryClient ? buildGatedBoardHeads(headEntries, restartingKeys) : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
-        applyBoardLabelRetryResult({
-          prev,
-          capturedResetKey: resetKey,
-          key: entry.key,
-          filters: entry.filters,
-          result: { isError: false, data },
-        })
+        applyBoardLabelRetryResult(
+          {
+            prev,
+            capturedResetKey: resetKey,
+            key: entry.key,
+            filters: entry.filters,
+            result: { isError: false, data },
+          },
+          locale
+        )
       );
     },
   });
 
-  const aggregated = aggregateBoardColumnPaneSlots({
-    column,
-    collapsed,
-    scope,
-    queryClient,
-    sourcePlans,
-    slots,
-    queries,
-    activeFailed,
-    restartingKeys,
-    validCountByKey,
-    headStatusBySource,
-    sortContext,
-    labelView,
-    labelSources,
-    boardSort,
-  });
-
-  const retryFailed = () =>
-    retryBoardColumnFailedTargets({
-      retryTargets: aggregated.retryTargets,
+  const aggregated = aggregateBoardColumnPaneSlots(
+    {
+      column,
+      collapsed,
+      scope,
+      queryClient,
+      sourcePlans,
       slots,
       queries,
-      gateStore,
-      capturedResetKey: resetKey,
-      setPagingState,
-    });
+      activeFailed,
+      restartingKeys,
+      validCountByKey,
+      headStatusBySource,
+      sortContext,
+      labelView,
+      labelSources,
+      boardSort,
+    },
+    locale
+  );
+
+  const retryFailed = () =>
+    retryBoardColumnFailedTargets(
+      {
+        retryTargets: aggregated.retryTargets,
+        slots,
+        queries,
+        gateStore,
+        capturedResetKey: resetKey,
+        setPagingState,
+      },
+      locale
+    );
 
   const fetchNextPage = () => {
     const { isFetchingNextPage, nextTarget } = aggregated;

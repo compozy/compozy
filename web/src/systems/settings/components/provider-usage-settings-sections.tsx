@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
@@ -174,24 +175,26 @@ export function ProviderUsageProvidersSection({
   );
 }
 
-const KEYCHAIN_PROVIDER_COPY: Record<string, { label: string; description: string }> = {
+const KEYCHAIN_PROVIDER_COPY = (
+  locale: Locale
+): Record<string, { label: string; description: string }> => ({
   claude: {
     get label() {
-      return m.settings_providers_claude_keychain_access();
+      return m.settings_providers_claude_keychain_access({}, { locale });
     },
     get description() {
-      return m.settings_providers_reads_claude_codes_login_from_your_keychain_only();
+      return m.settings_providers_reads_claude_codes_login_from_your_keychain_only({}, { locale });
     },
   },
   agy: {
     get label() {
-      return m.settings_providers_antigravity_credential_access();
+      return m.settings_providers_antigravity_credential_access({}, { locale });
     },
     get description() {
-      return m.settings_providers_reads_the_antigravity_cli_login_from_the_system();
+      return m.settings_providers_reads_the_antigravity_cli_login_from_the_system({}, { locale });
     },
   },
-};
+});
 
 /**
  * Consent to read a stored CLI login. Claude uses the macOS Keychain.
@@ -216,7 +219,7 @@ export function ProviderUsageKeychainSection({
       data-testid="settings-provider-usage-privacy"
     >
       {rows.map(id => {
-        const copy = KEYCHAIN_PROVIDER_COPY[id] ?? {
+        const copy = KEYCHAIN_PROVIDER_COPY(locale)[id] ?? {
           label: m.settings_providers_id_keychain_access({ id }, { locale }),
           description: "",
         };

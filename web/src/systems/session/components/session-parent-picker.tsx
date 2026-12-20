@@ -55,7 +55,7 @@ export function SessionParentPicker(props: SessionParentPickerProps) {
   const { open, onOpenChange, source } = props;
   const titleOf = useSessionTitleOf(ownerScope(source));
   const title = source ? titleOf(source) : "";
-  const choosing = source !== null && sessionMoveUnderRefusal(source) === null;
+  const choosing = source !== null && sessionMoveUnderRefusal(source, locale) === null;
   return (
     <CommandDialog
       className="sm:max-w-lg"
@@ -85,7 +85,7 @@ function SessionParentUnavailable({
 }: SessionParentPickerProps) {
   const locale = useLocale();
 
-  const refusal = source ? sessionMoveUnderRefusal(source) : null;
+  const refusal = source ? sessionMoveUnderRefusal(source, locale) : null;
   const canMakeTopLevel = source !== null && sessionCanMakeTopLevel(source);
   return (
     <div className="flex flex-col items-start gap-3 p-3" data-testid="session-parent-picker">

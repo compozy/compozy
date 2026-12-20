@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/account";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -60,6 +61,8 @@ export interface UpgradeSheetController {
  * - Handles cancelled checkout waits and errors cleanly
  */
 export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSheetController {
+  const locale = useLocale();
+
   const waitingTimeoutMs = options.waitingTimeoutMs ?? UPGRADE_CHECKOUT_TIMEOUT_MS;
   const queryClient = useQueryClient();
 
@@ -194,14 +197,18 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
             return;
           }
           setCheckoutError(
-            describeBillingApiError(err, m.account_couldnt_start_checkout_try_again())
+            describeBillingApiError(
+              err,
+              m.account_couldnt_start_checkout_try_again({}, { locale }),
+              locale
+            )
           );
         })
         .finally(() => {
           setIsStartingCheckout(false);
         });
     },
-    [isStartingCheckout, markUpgraded]
+    [isStartingCheckout, markUpgraded, locale]
   );
 
   const handleReopenCheckout = useCallback(() => {
@@ -222,16 +229,22 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
         if (fresh.plan === "pro") {
           markUpgraded();
         } else {
-          toast.message(m.account_still_on_free_finish_checkout_in_your_browser());
+          toast.message(m.account_still_on_free_finish_checkout_in_your_browser({}, { locale }));
         }
       })
       .catch(err => {
-        toast.error(describeBillingApiError(err, m.account_couldnt_check_your_plan_right_now()));
+        toast.error(
+          describeBillingApiError(
+            err,
+            m.account_couldnt_check_your_plan_right_now({}, { locale }),
+            locale
+          )
+        );
       })
       .finally(() => {
         setIsCheckingStatus(false);
       });
-  }, [isCheckingStatus, queryClient, invalidateBillingQueries, markUpgraded]);
+  }, [isCheckingStatus, queryClient, invalidateBillingQueries, markUpgraded, locale]);
 
   const handleCancelWaiting = useCallback(() => {
     setPhase("select");

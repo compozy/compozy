@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRightLeft, GitFork } from "@compozy/ui/icons";
@@ -17,15 +18,17 @@ export interface SessionOriginPillProps {
   compact?: boolean;
 }
 
-function originOpenAction(origin: SessionOriginView): string {
+function originOpenAction(origin: SessionOriginView, locale: Locale = getLocale()): string {
   return origin.replacement
-    ? m.transcript_open_earlier_conversation()
-    : m.transcript_open_the_source_session();
+    ? m.transcript_open_earlier_conversation({}, { locale })
+    : m.transcript_open_the_source_session({}, { locale });
 }
 
-function compactOriginLabel(origin: SessionOriginView): string {
-  if (origin.replacement) return m.transcript_switched();
-  return origin.kind === "fork" ? m.transcript_forked() : m.transcript_continued();
+function compactOriginLabel(origin: SessionOriginView, locale: Locale = getLocale()): string {
+  if (origin.replacement) return m.transcript_switched({}, { locale });
+  return origin.kind === "fork"
+    ? m.transcript_forked({}, { locale })
+    : m.transcript_continued({}, { locale });
 }
 
 const COMPACT_CLASS =
@@ -56,7 +59,7 @@ function CompactSessionOriginPill({ origin, onOpenSource }: SessionOriginPillPro
           linked ? (
             <Button
               {...shared}
-              aria-label={`${full}. ${originOpenAction(origin)}`}
+              aria-label={`${full}. ${originOpenAction(origin, locale)}`}
               className={cn(COMPACT_CLASS, "hover:text-fg")}
               onClick={() => onOpenSource(origin.parentSessionId)}
               size="sm"
@@ -69,7 +72,7 @@ function CompactSessionOriginPill({ origin, onOpenSource }: SessionOriginPillPro
         }
       >
         <Glyph aria-hidden="true" className="size-3.5 shrink-0" />
-        {compactOriginLabel(origin)}
+        {compactOriginLabel(origin, locale)}
       </TooltipTrigger>
       <TooltipContent role="tooltip" className="max-w-80 text-wrap wrap-anywhere" side="bottom">
         {full}
@@ -89,6 +92,8 @@ export function SessionOriginPill({
   onOpenSource,
   compact = false,
 }: SessionOriginPillProps) {
+  const locale = useLocale();
+
   if (compact) {
     return <CompactSessionOriginPill onOpenSource={onOpenSource} origin={origin} />;
   }
@@ -115,7 +120,7 @@ export function SessionOriginPill({
   return (
     <Pill
       {...shared}
-      aria-label={`${origin.verb} ${origin.pillSubject}. ${originOpenAction(origin)}`}
+      aria-label={`${origin.verb} ${origin.pillSubject}. ${originOpenAction(origin, locale)}`}
       render={<button type="button" onClick={() => onOpenSource(origin.parentSessionId)} />}
     >
       {content}

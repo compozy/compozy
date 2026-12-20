@@ -41,7 +41,9 @@ export function SessionListGroupSignal({
 }
 
 function SessionGroupSignal({ group }: { group: SessionListGroupSpec }) {
-  const label = sessionListGroupSignalLabel(group);
+  const locale = useLocale();
+
+  const label = sessionListGroupSignalLabel(group, locale);
   if (label === null) return null;
   if (group.needsYou > 0) {
     return <StatusDot tone="attn" size="sm" label={label} data-slot="session-group-needs-you" />;

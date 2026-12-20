@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type {
   AgentInstanceProposalDisposition,
@@ -180,7 +181,7 @@ function dispositionsOf(value: unknown): AgentInstanceProposalDisposition[] {
   });
 }
 
-function summaryOf(value: unknown): CheckSummary | undefined {
+function summaryOf(value: unknown, locale: Locale = getLocale()): CheckSummary | undefined {
   const raw = record(value);
   if (!raw) return undefined;
   const title = text(raw.title);
@@ -190,7 +191,7 @@ function summaryOf(value: unknown): CheckSummary | undefined {
     ? raw.item_keys.flatMap(entry => (text(entry) ? [entry as string] : []))
     : undefined;
   return {
-    title: title ?? m.session_status_scheduled_briefing(),
+    title: title ?? m.session_status_scheduled_briefing({}, { locale }),
     body: body ?? "",
     ...(itemKeys && itemKeys.length > 0 ? { item_keys: itemKeys } : {}),
   };
@@ -292,7 +293,10 @@ function itemSources(raw: Record<string, unknown>, proposals: readonly unknown[]
 }
 
 /** The bounded per-kind payload, read defensively: a malformed field reads as absent. */
-export function reportPayload(data: SessionReportData): ReportPayload {
+export function reportPayload(
+  data: SessionReportData,
+  locale: Locale = getLocale()
+): ReportPayload {
   const raw = (
     typeof data.payload === "object" && data.payload !== null ? data.payload : {}
   ) as Record<string, unknown>;
@@ -302,7 +306,7 @@ export function reportPayload(data: SessionReportData): ReportPayload {
     picksTracked: raw.picks_tracked === true,
     picks: picksOf(raw.picks),
     dispositions: dispositionsOf(raw.dispositions),
-    summary: summaryOf(raw.summary),
+    summary: summaryOf(raw.summary, locale),
     toolCalls: toolSummary(raw.tool_calls),
     readStatus: readStatusOf(raw.read_status),
     readEvidence: readEvidenceOf(raw.read_evidence),
@@ -439,8 +443,8 @@ function reportPartData(part: unknown): SessionReportData | null {
 }
 
 /** A brake pause: the `failure` report with reason `unattended`. */
-export function isUnattendedPause(data: SessionReportData) {
-  return data.kind === "failure" && reportPayload(data).reason === "unattended";
+export function isUnattendedPause(data: SessionReportData, locale: Locale = getLocale()) {
+  return data.kind === "failure" && reportPayload(data, locale).reason === "unattended";
 }
 
 type PauseIndex = ReadonlyMap<string, SessionReportData>;
@@ -451,13 +455,16 @@ const pausesByMessage = new WeakMap<object, readonly SessionReportData[]>();
 // Per messages array: every pause report on the thread shares one index.
 const indexByThread = new WeakMap<readonly unknown[], PauseIndex>();
 
-function messagePauses(message: ThreadMessageLike): readonly SessionReportData[] {
+function messagePauses(
+  message: ThreadMessageLike,
+  locale: Locale = getLocale()
+): readonly SessionReportData[] {
   const cached = pausesByMessage.get(message);
   if (cached) return cached;
   const pauses = Array.isArray(message.content)
     ? message.content.flatMap(part => {
         const data = reportPartData(part);
-        return data && isUnattendedPause(data) ? [data] : [];
+        return data && isUnattendedPause(data, locale) ? [data] : [];
       })
     : [];
   pausesByMessage.set(message, pauses);
@@ -469,14 +476,15 @@ function messagePauses(message: ThreadMessageLike): readonly SessionReportData[]
  * and shared by every pause report on it.
  */
 export function newestUnattendedPauses(
-  messages: readonly ThreadMessageLike[] | undefined
+  messages: readonly ThreadMessageLike[] | undefined,
+  locale: Locale = getLocale()
 ): PauseIndex {
   if (!messages) return EMPTY_INDEX;
   const cached = indexByThread.get(messages);
   if (cached) return cached;
   const index = new Map<string, SessionReportData>();
   for (const message of messages) {
-    for (const data of messagePauses(message)) {
+    for (const data of messagePauses(message, locale)) {
       const current = index.get(data.instance_id);
       if (!current || data.created_at > current.created_at) index.set(data.instance_id, data);
     }
@@ -491,7 +499,8 @@ export function newestUnattendedPauses(
  */
 export function newestUnattendedReportId(
   messages: readonly ThreadMessageLike[] | undefined,
-  instanceId: string
+  instanceId: string,
+  locale: Locale = getLocale()
 ): string | undefined {
-  return newestUnattendedPauses(messages).get(instanceId)?.report_id;
+  return newestUnattendedPauses(messages, locale).get(instanceId)?.report_id;
 }

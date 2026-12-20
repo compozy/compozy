@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import type { OperationResponse } from "@/lib/api-contract";
 
@@ -48,21 +48,21 @@ export interface CostDisplay {
 const NO_AMOUNT = "—";
 const APPROX_PREFIX = "≈ ";
 
-const COST_SOURCE_LABELS: Record<CostSource, string | null> = {
+const COST_SOURCE_LABELS = (locale: Locale): Record<CostSource, string | null> => ({
   get agent_reported() {
-    return m.web_core_reported_by_agent();
+    return m.web_core_reported_by_agent({}, { locale });
   },
   get catalog_config() {
-    return m.web_core_catalog_rate();
+    return m.web_core_catalog_rate({}, { locale });
   },
   get models_dev() {
-    return m.web_core_models_dev_rate();
+    return m.web_core_models_dev_rate({}, { locale });
   },
   get builtin() {
-    return m.web_core_built_in_rate();
+    return m.web_core_built_in_rate({}, { locale });
   },
   none: null,
-};
+});
 
 const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
@@ -91,9 +91,12 @@ function formatAmount(amount: number, currency?: string | null): string {
   return currencyFormatter(normalizedCurrencyCode(currency), digits).format(amount);
 }
 
-function resolveSourceLabel(source?: CostSource | null): string | null {
+function resolveSourceLabel(
+  source?: CostSource | null,
+  locale: Locale = getLocale()
+): string | null {
   if (!source) return null;
-  return COST_SOURCE_LABELS[source] ?? null;
+  return COST_SOURCE_LABELS(locale)[source] ?? null;
 }
 
 /**
@@ -101,21 +104,21 @@ function resolveSourceLabel(source?: CostSource | null): string | null {
  * carry no monetary amount; `estimated` is always marked with the `≈` glyph; an
  * absent status renders nothing even when an amount is present.
  */
-export function describeCost(input: CostInput): CostDisplay {
+export function describeCost(input: CostInput, locale: Locale = getLocale()): CostDisplay {
   const rawStatus = input.status ?? undefined;
   const amount =
     typeof input.amount === "number" && Number.isFinite(input.amount) ? input.amount : null;
   const formatted = amount !== null ? formatAmount(amount, input.currency) : null;
-  const sourceLabel = resolveSourceLabel(input.source);
+  const sourceLabel = resolveSourceLabel(input.source, locale);
 
   if (rawStatus === "included") {
     return {
       status: "included",
-      value: m.web_core_included(),
+      value: m.web_core_included({}, { locale }),
       isAmount: false,
       isEstimated: false,
       sourceLabel: null,
-      note: m.web_core_subscription(),
+      note: m.web_core_subscription({}, { locale }),
       hasCost: true,
     };
   }
@@ -123,11 +126,11 @@ export function describeCost(input: CostInput): CostDisplay {
   if (rawStatus === "unknown") {
     return {
       status: "unknown",
-      value: m.web_core_unavailable(),
+      value: m.web_core_unavailable({}, { locale }),
       isAmount: false,
       isEstimated: false,
       sourceLabel: null,
-      note: m.web_core_cost_unavailable(),
+      note: m.web_core_cost_unavailable({}, { locale }),
       hasCost: true,
     };
   }
@@ -135,8 +138,8 @@ export function describeCost(input: CostInput): CostDisplay {
   if (rawStatus === "estimated") {
     const isEstimated = formatted !== null;
     const estimatedNote = sourceLabel
-      ? m.web_core_estimated_source_label({ source_label: sourceLabel })
-      : m.web_core_estimated();
+      ? m.web_core_estimated_source_label({ source_label: sourceLabel }, { locale })
+      : m.web_core_estimated({}, { locale });
     return {
       status: "estimated",
       value: isEstimated ? `${APPROX_PREFIX}${formatted}` : NO_AMOUNT,

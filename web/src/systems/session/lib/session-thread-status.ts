@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // What the status row under the scroller needs from the thread messages: whether
 // the in-flight reply has content yet, and how the most recent settled turn
@@ -93,14 +94,14 @@ function instantMs(value: unknown): number | null {
   return null;
 }
 
-const PROVIDER_FAILURE_WORDS: Record<string, string> = {
+const PROVIDER_FAILURE_WORDS = (locale: Locale): Record<string, string> => ({
   get provider_rate_limited() {
-    return m.transcript_status_rate_limited();
+    return m.transcript_status_rate_limited({}, { locale });
   },
   get provider_auth_required() {
-    return m.transcript_status_sign_in_expired();
+    return m.transcript_status_sign_in_expired({}, { locale });
   },
-};
+});
 
 const SUPERVISION_STOPPED_EVENT = "session.supervision_stopped";
 const SUPERVISION_WARNING_EVENT = "session.supervision_warning";
@@ -200,7 +201,8 @@ function turnReceiptAttribution(
 function sessionStopAttribution(
   facts: SessionStopFacts,
   noWorkMs: number | null,
-  recordedCause: string | undefined
+  recordedCause: string | undefined,
+  locale: Locale = getLocale()
 ): SessionStopAttribution | null {
   const stoppedState = facts.state === "stopped" || facts.state === "stopping";
   // The transcript can name the stop before the resource catches up. An active
@@ -216,7 +218,7 @@ function sessionStopAttribution(
     cause === "owner_released" ||
     reason === "owner_released"
   ) {
-    return { kind: "other", detail: m.transcript_status_no_longer_needed() };
+    return { kind: "other", detail: m.transcript_status_no_longer_needed({}, { locale }) };
   }
   if (!stoppedState) return null;
   if (cause === "inactivity") return { kind: "inactivity", noWorkMs };
@@ -294,7 +296,8 @@ export function pendingToolTurnAtSessionStop(
 
 export function lastSettledTurn(
   messages: readonly ThreadStatusMessage[],
-  facts: SessionStopFacts = {}
+  facts: SessionStopFacts = {},
+  locale: Locale = getLocale()
 ): SessionLastTurn | null {
   const turn = lastTurnParts(messages);
   if (!turn) return null;
@@ -371,9 +374,9 @@ export function lastSettledTurn(
     if (isAgentEventPayload(data) && isSessionCancellationEvent(data)) canceledByEvidence = true;
     if (isAgentEventPayload(data) && isSessionErrorEvent(data)) {
       failedByEvidence = true;
-      const provider = providerErrorView(data);
+      const provider = providerErrorView(data, locale);
       failureCause =
-        (provider ? PROVIDER_FAILURE_WORDS[provider.code] : undefined) ??
+        (provider ? PROVIDER_FAILURE_WORDS(locale)[provider.code] : undefined) ??
         data.failure?.kind?.replaceAll("_", " ") ??
         failureCause;
     }
@@ -381,7 +384,7 @@ export function lastSettledTurn(
   // A call still awaiting its result is live work — unless the daemon already
   // recorded the turn's end (its receipt, an interrupting stop): then the call
   // was cut short and the turn is settled.
-  const sessionStop = sessionStopAttribution(facts, noWorkMs, recordedCause);
+  const sessionStop = sessionStopAttribution(facts, noWorkMs, recordedCause, locale);
   if (
     awaitingResult &&
     turnReceipt === null &&

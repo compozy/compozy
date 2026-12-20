@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -63,23 +63,26 @@ export interface SessionRewindDialogViewProps {
   onConfirm: () => void;
 }
 
-function deriveRewindDialogViewState({
-  loading,
-  preview,
-  mode,
-  allFilesLoaded,
-  submitting,
-  recoveringCheckout,
-  error,
-}: {
-  loading: boolean;
-  preview: SessionRewindPreview | null;
-  mode: RewindMode;
-  allFilesLoaded: boolean;
-  submitting: boolean;
-  recoveringCheckout: boolean;
-  error: SessionRewindErrorState | null;
-}) {
+function deriveRewindDialogViewState(
+  {
+    loading,
+    preview,
+    mode,
+    allFilesLoaded,
+    submitting,
+    recoveringCheckout,
+    error,
+  }: {
+    loading: boolean;
+    preview: SessionRewindPreview | null;
+    mode: RewindMode;
+    allFilesLoaded: boolean;
+    submitting: boolean;
+    recoveringCheckout: boolean;
+    error: SessionRewindErrorState | null;
+  },
+  locale: Locale = getLocale()
+) {
   const attemptLocked = error?.attemptLocked === true;
   const busy = submitting || recoveringCheckout;
   const activeTurnRunning = preview?.activeTurnRunning === true;
@@ -97,18 +100,21 @@ function deriveRewindDialogViewState({
       (loading || !preview || queuedBlocked || truncatedBlocked || errorBlocksConfirm));
   const primaryLabel = submitting
     ? activeTurnRunning
-      ? m.session_dialogs_stopping_and_rewinding()
-      : m.session_dialogs_rewinding()
+      ? m.session_dialogs_stopping_and_rewinding({}, { locale })
+      : m.session_dialogs_rewinding({}, { locale })
     : attemptLocked
-      ? m.session_dialogs_try_again()
+      ? m.session_dialogs_try_again({}, { locale })
       : activeTurnRunning
-        ? m.session_dialogs_stop_and_rewind()
-        : m.session_dialogs_rewind();
+        ? m.session_dialogs_stop_and_rewind({}, { locale })
+        : m.session_dialogs_rewind({}, { locale });
   const footerHint =
     truncatedBlocked && preview
-      ? m.session_dialogs_load_all_value_files_before_restoring_files({
-          value: preview.totalFilesToRestore.toLocaleString(getLocale()),
-        })
+      ? m.session_dialogs_load_all_value_files_before_restoring_files(
+          {
+            value: preview.totalFilesToRestore.toLocaleString(getLocale()),
+          },
+          { locale }
+        )
       : null;
 
   return { attemptLocked, busy, primaryDisabled, primaryLabel, footerHint };
@@ -228,15 +234,18 @@ export function SessionRewindDialogView(props: SessionRewindDialogViewProps) {
   const submitting = props.submitting ?? false;
   const recoveringCheckout = props.recoveringCheckout ?? false;
   const error = props.error ?? null;
-  const viewState = deriveRewindDialogViewState({
-    loading,
-    preview: props.preview,
-    mode: props.mode,
-    allFilesLoaded: props.allFilesLoaded ?? false,
-    submitting,
-    recoveringCheckout,
-    error,
-  });
+  const viewState = deriveRewindDialogViewState(
+    {
+      loading,
+      preview: props.preview,
+      mode: props.mode,
+      allFilesLoaded: props.allFilesLoaded ?? false,
+      submitting,
+      recoveringCheckout,
+      error,
+    },
+    locale
+  );
   const onPrimaryClick =
     viewState.attemptLocked && props.onRetryAttempt ? props.onRetryAttempt : props.onConfirm;
 

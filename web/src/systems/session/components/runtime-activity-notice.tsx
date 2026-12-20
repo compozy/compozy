@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { Activity, AlertCircle, AlertTriangle, Info, ListX, ScrollText } from "@compozy/ui/icons";
@@ -41,28 +42,34 @@ function humanizeKind(kind: string | undefined): string | null {
   return normalized.replaceAll("_", " ");
 }
 
-function describeActivity(activity: RuntimeActivityPayload | undefined): string {
+function describeActivity(
+  activity: RuntimeActivityPayload | undefined,
+  locale: Locale = getLocale()
+): string {
   if (!activity) {
-    return m.transcript_waiting_for_the_agent();
+    return m.transcript_waiting_for_the_agent({}, { locale });
   }
 
   const tool = activity.current_tool?.trim();
   if (tool) {
-    return getToolLabel(resolveRegisteredToolName(tool), "active");
+    return getToolLabel(resolveRegisteredToolName(tool), "active", locale);
   }
 
   if (activity.last_activity_detail?.trim()) {
     return activity.last_activity_detail.trim();
   }
 
-  return humanizeKind(activity.last_activity_kind) ?? m.transcript_agent_activity();
+  return humanizeKind(activity.last_activity_kind) ?? m.transcript_agent_activity({}, { locale });
 }
 
 // One plain duration: how long the agent has been at it. Idle time is a
 // diagnostic the status row already owns.
-function activityMeta(activity: RuntimeActivityPayload | undefined): string | null {
+function activityMeta(
+  activity: RuntimeActivityPayload | undefined,
+  locale: Locale = getLocale()
+): string | null {
   const elapsed = formatDuration(activity?.elapsed_seconds);
-  return elapsed ? m.transcript_for_elapsed({ elapsed }) : null;
+  return elapsed ? m.transcript_for_elapsed({ elapsed }, { locale }) : null;
 }
 
 function normalizeErrorText(error: string | undefined): string | null {
@@ -95,12 +102,12 @@ function normalizeErrorText(error: string | undefined): string | null {
   return trimmed;
 }
 
-function sessionErrorDescription(event: AgentEventPayload): string {
+function sessionErrorDescription(event: AgentEventPayload, locale: Locale = getLocale()): string {
   return (
     normalizeErrorText(event.error) ||
     normalizeErrorText(event.failure?.summary) ||
     normalizeErrorText(event.text) ||
-    m.transcript_the_session_stopped_before_completing_this_turn()
+    m.transcript_the_session_stopped_before_completing_this_turn({}, { locale })
   );
 }
 
@@ -136,10 +143,10 @@ function evidenceString(marker: TranscriptMarkerPayload, key: string): string | 
 }
 
 /** Who cleared the queue, from the marker's actor evidence: the operator reads as "You". */
-function queueClearActor(marker: TranscriptMarkerPayload): string {
+function queueClearActor(marker: TranscriptMarkerPayload, locale: Locale = getLocale()): string {
   const kind = evidenceString(marker, "actor_kind");
   const id = evidenceString(marker, "actor_id");
-  if (kind === null || kind === "user" || kind === "human") return m.transcript_you();
+  if (kind === null || kind === "user" || kind === "human") return m.transcript_you({}, { locale });
   return id ? `${kind} ${id}` : kind;
 }
 
@@ -165,7 +172,7 @@ function QueueClearedMarkerNotice({
     >
       <span data-testid="transcript-marker-summary">
         <b>
-          {queueClearActor(marker)} {m.transcript_cleared_the_queue({}, { locale })}
+          {queueClearActor(marker, locale)} {m.transcript_cleared_the_queue({}, { locale })}
         </b>{" "}
         {m.transcript_a_queued_follow_up_was_removed({}, { locale })}
       </span>{" "}
@@ -203,7 +210,7 @@ function PostStopMarkerNotice({ label, count }: { label: string; count: number }
 function SessionErrorNotice({ event, count }: { event: AgentEventPayload; count: number }) {
   const locale = useLocale();
 
-  const provider = providerErrorView(event);
+  const provider = providerErrorView(event, locale);
   if (provider) {
     return <ProviderErrorNotice view={provider} count={count} />;
   }
@@ -218,7 +225,7 @@ function SessionErrorNotice({ event, count }: { event: AgentEventPayload; count:
       icon={<AlertCircle />}
     >
       <b>{m.transcript_session_failed({}, { locale })}</b> —{" "}
-      <span data-testid="session-error-detail">{sessionErrorDescription(event)}</span>
+      <span data-testid="session-error-detail">{sessionErrorDescription(event, locale)}</span>
       <ClusterCount count={count} />
     </Marker>
   );
@@ -232,7 +239,7 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
   // A steer, a superseded steer, or a queued prompt reaching the turn is the
   // one lifecycle line the transcript keeps (VC-07); other acknowledgements
   // are already represented by the input state.
-  const steer = marker ? steerMarkerView(marker) : null;
+  const steer = marker ? steerMarkerView(marker, locale) : null;
   if (steer) {
     return <SteerMarkerRow event={event} view={steer} count={count} />;
   }
@@ -246,7 +253,7 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
       </Marker>
     );
   }
-  if (isSilentTranscriptMarker(event)) {
+  if (isSilentTranscriptMarker(event, locale)) {
     return null;
   }
   if (marker && isSessionMoveMarker(marker.kind, marker.summary)) {
@@ -357,8 +364,8 @@ export function RuntimeActivityNotice({
   }
 
   const activity = event.runtime;
-  const detail = describeActivity(activity);
-  const meta = activityMeta(activity);
+  const detail = describeActivity(activity, locale);
+  const meta = activityMeta(activity, locale);
   if (event.type !== "runtime_warning") {
     return <RuntimeActivityMarker event={event} count={count} detail={detail} meta={meta} />;
   }

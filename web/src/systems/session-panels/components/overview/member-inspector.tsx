@@ -75,6 +75,8 @@ function InspectedMember({
   scope,
   onOpenFull,
 }: Omit<InspectorProps, "onBack" | "cell"> & { cell: PanelMemberCell }) {
+  const locale = useLocale();
+
   const { renderBlocks } = usePanelBlockHost();
   const { row } = cell;
   const bound = useInspectedMember(row.session_id ?? "", scope);
@@ -103,7 +105,7 @@ function InspectedMember({
       evidence={details}
       updates={details.length ? renderBlocks(details) : null}
       current={{
-        facts: panelSessionFacts(session),
+        facts: panelSessionFacts(session, locale),
         onOpenFull: onOpenFull ? () => onOpenFull(session.id) : undefined,
         actions: <RowActions actions={row.actions ?? []} dialogs={dialogs} title={row.title} />,
         activity: <MemberActivity session={session} />,

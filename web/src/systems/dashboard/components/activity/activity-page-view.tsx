@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 /** S14: the Dashboard's Activity page, built from the Dashboard's own zones. */
@@ -50,50 +51,51 @@ import {
   HOME_ZONE_STACK_CLASS,
 } from "../home-zone-shape";
 
-const RESULT: Record<ActivityResult, { label: string; tone: PillTone }> = {
+const RESULT = (locale: Locale): Record<ActivityResult, { label: string; tone: PillTone }> => ({
   allowed: {
     get label() {
-      return m.dashboard_allowed();
+      return m.dashboard_allowed({}, { locale });
     },
     tone: "neutral",
   },
   declined: {
     get label() {
-      return m.dashboard_declined();
+      return m.dashboard_declined({}, { locale });
     },
     tone: "warning",
   },
   expired: {
     get label() {
-      return m.dashboard_no_answer();
+      return m.dashboard_no_answer({}, { locale });
     },
     tone: "warning",
   },
-};
+});
 
-const SERIES = [
-  {
-    key: "allowed",
-    fill: "var(--color-viz-bar)",
-    get label() {
-      return m.dashboard_allowed();
+const SERIES = (locale: Locale) =>
+  [
+    {
+      key: "allowed",
+      fill: "var(--color-viz-bar)",
+      get label() {
+        return m.dashboard_allowed({}, { locale });
+      },
     },
-  },
-  {
-    key: "declined",
-    fill: "var(--color-warning)",
-    get label() {
-      return m.dashboard_declined();
+    {
+      key: "declined",
+      fill: "var(--color-warning)",
+      get label() {
+        return m.dashboard_declined({}, { locale });
+      },
     },
-  },
-  {
-    key: "expired",
-    fill: "var(--color-destructive)",
-    get label() {
-      return m.dashboard_no_answer();
+    {
+      key: "expired",
+      fill: "var(--color-destructive)",
+      get label() {
+        return m.dashboard_no_answer({}, { locale });
+      },
     },
-  },
-] as const;
+  ] as const;
 
 const ACTION_ICON: Record<string, LucideIcon> = {
   "Ran a command": SquareTerminal,
@@ -192,14 +194,14 @@ function Outcomes({ model }: { model: ActivityModel }) {
           kind="stacked"
           labels={model.days.map(day => day.date)}
           legend={false}
-          series={SERIES.map(item => ({
+          series={SERIES(locale).map(item => ({
             label: item.label,
             color: item.fill,
             values: model.days.map(day => day[item.key]),
           }))}
         />
         <div className={HOME_OUTCOMES_LEGEND_CLASS}>
-          {SERIES.map(item => (
+          {SERIES(locale).map(item => (
             <span className="inline-flex items-center gap-1.5" key={item.key}>
               <span
                 aria-hidden="true"
@@ -278,8 +280,10 @@ export function ActivityLogHeader() {
 }
 
 function Row({ row, agent }: { row: ActivityRow; agent: ActivityAgentMark }) {
+  const locale = useLocale();
+
   const Icon = ACTION_ICON[row.action] ?? SquareTerminal;
-  const result = RESULT[row.result];
+  const result = RESULT(locale)[row.result];
   return (
     <TableRow>
       <TableCell className="w-16 font-mono text-mono-id text-subtle">{row.when}</TableCell>

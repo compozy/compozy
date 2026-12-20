@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { FolderInput } from "@compozy/ui/icons";
 
 import { Pill } from "@compozy/ui";
@@ -18,6 +19,8 @@ export function SessionListSelectionFolders({
   folders: SessionListBulkFolders;
   active: boolean;
 }) {
+  const locale = useLocale();
+
   const { dialog, setPreview, previewCount } = folders;
   return (
     <>
@@ -28,7 +31,7 @@ export function SessionListSelectionFolders({
           <div ref={setPreview} className="inline-flex p-1">
             <Pill tone="brand" solid size="md">
               <FolderInput aria-hidden="true" className="size-3" />
-              {sessionCountLabel(previewCount)}
+              {sessionCountLabel(previewCount, locale)}
             </Pill>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
@@ -159,7 +160,8 @@ export function placePanelGraph(
 export function layoutPanelGraph(
   nodes: readonly PanelNode[],
   placement: PanelGraphPlacement,
-  selection: PanelGraphSelection
+  selection: PanelGraphSelection,
+  locale: Locale = getLocale()
 ): PanelGraphLayout {
   const { links, density, radial } = placement;
   const titles = new Map(nodes.map(node => [node.id, node.title]));
@@ -212,11 +214,14 @@ export function layoutPanelGraph(
       target: link.to,
       type: "panelEdge",
       ariaRole: "button",
-      ariaLabel: m.panels_from_to_to_count({
-        from: titles.get(link.from) ?? link.from,
-        to: titles.get(link.to) ?? link.to,
-        count: link.weight,
-      }),
+      ariaLabel: m.panels_from_to_to_count(
+        {
+          from: titles.get(link.from) ?? link.from,
+          to: titles.get(link.to) ?? link.to,
+          count: link.weight,
+        },
+        { locale }
+      ),
       className: "focus-visible:[&>path:first-child]:stroke-ring!",
       domAttributes: { "aria-pressed": selected },
       markerEnd: {

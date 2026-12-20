@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -27,14 +28,14 @@ export async function fetchSessionGoal(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_fetch_goal_for_session_id({ id }),
+      m.session_api_failed_to_fetch_goal_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_fetch_goal_for_session_id({ id })
+    m.session_api_failed_to_fetch_goal_for_session_id({ id }, { locale: getLocale() })
   );
 }
 
@@ -57,13 +58,13 @@ export async function mutateSessionGoal(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_control_goal_for_session_id({ id }),
+      m.session_api_failed_to_control_goal_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_control_goal_for_session_id({ id })
+    m.session_api_failed_to_control_goal_for_session_id({ id }, { locale: getLocale() })
   );
 }

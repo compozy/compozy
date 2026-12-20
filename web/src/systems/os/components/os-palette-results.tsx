@@ -43,7 +43,7 @@ export function OsPaletteResults({
   return (
     <>
       {sections.map((section, index) => {
-        const note = overflowNote(section);
+        const note = overflowNote(section, locale);
         return (
           <CommandGroup
             className={cn(paletteGroupClass, index > 0 && paletteGroupFollowClass)}

@@ -149,7 +149,7 @@ export function DesktopIndicators({
         >
           {controls.map(control => {
             if (control.kind === "overflow") {
-              const label = desktopOverflowLabel(control);
+              const label = desktopOverflowLabel(control, locale);
               const hovered = overflowHover === control.direction;
               const overflowAttribute = { [DESKTOP_OVERFLOW_ATTRIBUTE]: control.direction };
               return (
@@ -201,7 +201,7 @@ export function DesktopIndicators({
             const { desktop } = control;
             const active = desktop.id === activeDesktopId;
             const needsYou = desktop.needsYou === true && !active;
-            const label = desktopIndicatorLabel(control, desktops.length, active);
+            const label = desktopIndicatorLabel(control, desktops.length, active, locale);
             const select = () => {
               rove(control.key);
               if (!canSwitchDesktop || active) return;

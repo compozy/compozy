@@ -110,7 +110,7 @@ function SnoozedChoice({
 
   const untilLabel =
     choice.disposition?.state === "snoozed"
-      ? formatSnoozedUntilLabel(choice.disposition.snoozedUntil, now)
+      ? formatSnoozedUntilLabel(choice.disposition.snoozedUntil, now, locale)
       : "";
   return (
     <div

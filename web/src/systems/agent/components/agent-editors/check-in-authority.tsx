@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -18,22 +19,31 @@ import {
 import type { CheckInsEditorModel } from "../../hooks/use-check-ins-editor";
 import type { HeartbeatAuthority } from "../../hooks/use-check-in-authority";
 
-function caps(checkIns: HeartbeatAuthority["check_ins"]) {
+function caps(checkIns: HeartbeatAuthority["check_ins"], locale: Locale = getLocale()) {
   const parts = [
     typeof checkIns.max_tool_calls === "number"
-      ? m.agent_editors_max_tool_calls_tool_calls({ max_tool_calls: checkIns.max_tool_calls })
+      ? m.agent_editors_max_tool_calls_tool_calls(
+          { max_tool_calls: checkIns.max_tool_calls },
+          { locale }
+        )
       : "",
     typeof checkIns.max_write_calls === "number"
-      ? m.agent_editors_max_write_calls_changes({ max_write_calls: checkIns.max_write_calls })
+      ? m.agent_editors_max_write_calls_changes(
+          { max_write_calls: checkIns.max_write_calls },
+          { locale }
+        )
       : "",
   ].filter(Boolean);
   return parts.length > 0
-    ? m.agent_editors_up_to_value_per_check_in({
-        value:
-          parts.length === 2
-            ? m.agent_editors_caps_and({ first: parts[0]!, second: parts[1]! })
-            : parts[0]!,
-      })
+    ? m.agent_editors_up_to_value_per_check_in(
+        {
+          value:
+            parts.length === 2
+              ? m.agent_editors_caps_and({ first: parts[0]!, second: parts[1]! }, { locale })
+              : parts[0]!,
+        },
+        { locale }
+      )
     : null;
 }
 
@@ -45,7 +55,7 @@ export function AuthorityBlock({ authority }: { authority: HeartbeatAuthority })
   const overrides = Object.entries(authority.read_only_tools ?? {}).flatMap(([server, tools]) =>
     tools.map(tool => ({ server, tool }))
   );
-  const limit = caps(authority.check_ins);
+  const limit = caps(authority.check_ins, locale);
   const auto = authority.actions.filter(action => action.auto_accept);
   return (
     <dl className="flex flex-col gap-2 text-small-body" data-testid="check-in-authority-block">

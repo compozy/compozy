@@ -56,11 +56,14 @@ export function useAgentDeleteFlow({
           setOpen(false);
           const unshadowed = result.unshadowed_origin;
           if (unshadowed) {
-            toast.success(m.agent_agent_deleted(), {
-              description: m.agent_the_unshadowed_definition_is_now_active({ unshadowed }),
+            toast.success(m.agent_agent_deleted({}, { locale }), {
+              description: m.agent_the_unshadowed_definition_is_now_active(
+                { unshadowed },
+                { locale }
+              ),
             });
           } else {
-            toast.success(m.agent_agent_deleted());
+            toast.success(m.agent_agent_deleted({}, { locale }));
           }
           void navigate({ to: "/agents" });
         },

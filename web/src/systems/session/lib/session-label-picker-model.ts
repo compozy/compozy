@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { fetchSessionRootLabels, SessionLabelApiError } from "../adapters/session-labels-api";
 import type { BulkRootLabelFailure } from "../hooks/use-session-label-catalog";
@@ -108,17 +109,20 @@ export type ReconciledRetryResult =
  * group references, or adds targeting labels no longer active, while preserving explicit removal of
  * already-assigned archived labels.
  */
-export function reconcileRetrySnapshot(options: {
-  expectedRootId: string;
-  root: SessionRootLabelsResponse | null | undefined;
-  rootFailed: boolean;
-  rootError?: unknown;
-  catalog: SessionLabelCatalogResponse | null | undefined;
-  catalogFailed: boolean;
-  catalogError?: unknown;
-  edits: readonly LabelPendingChange[];
-  fallbackAttachedLabels?: readonly SessionLabelPayload[];
-}): ReconciledRetryResult {
+export function reconcileRetrySnapshot(
+  options: {
+    expectedRootId: string;
+    root: SessionRootLabelsResponse | null | undefined;
+    rootFailed: boolean;
+    rootError?: unknown;
+    catalog: SessionLabelCatalogResponse | null | undefined;
+    catalogFailed: boolean;
+    catalogError?: unknown;
+    edits: readonly LabelPendingChange[];
+    fallbackAttachedLabels?: readonly SessionLabelPayload[];
+  },
+  locale: Locale = getLocale()
+): ReconciledRetryResult {
   const {
     expectedRootId,
     root,
@@ -136,7 +140,7 @@ export function reconcileRetrySnapshot(options: {
       message:
         rootError instanceof Error
           ? rootError.message
-          : m.session_list_failed_to_refresh_session_labels(),
+          : m.session_list_failed_to_refresh_session_labels({}, { locale }),
     };
   }
   if (catalogFailed || !catalog) {
@@ -145,7 +149,7 @@ export function reconcileRetrySnapshot(options: {
       message:
         catalogError instanceof Error
           ? catalogError.message
-          : m.session_list_failed_to_refresh_label_catalog(),
+          : m.session_list_failed_to_refresh_label_catalog({}, { locale }),
     };
   }
   const rootId = typeof root.root_id === "string" ? root.root_id.trim() : "";
@@ -163,12 +167,15 @@ export function reconcileRetrySnapshot(options: {
     !Array.isArray(catalog.groups) ||
     !Array.isArray(catalog.labels)
   ) {
-    return { ok: false, message: m.session_list_label_state_is_incomplete_retry_again() };
+    return {
+      ok: false,
+      message: m.session_list_label_state_is_incomplete_retry_again({}, { locale }),
+    };
   }
   if (rootCatalogRevision !== catalogRevision) {
     return {
       ok: false,
-      message: m.session_list_label_catalog_changed_while_refreshing_retry_again(),
+      message: m.session_list_label_catalog_changed_while_refreshing_retry_again({}, { locale }),
     };
   }
 
@@ -193,15 +200,18 @@ export function reconcileRetrySnapshot(options: {
       if (!freshLabel) {
         return {
           ok: false,
-          message: m.session_list_label_name_is_no_longer_available_to_add({
-            name: edit.label.name,
-          }),
+          message: m.session_list_label_name_is_no_longer_available_to_add(
+            {
+              name: edit.label.name,
+            },
+            { locale }
+          ),
         };
       }
       if (freshLabel.group_id !== null && !groupIds.has(freshLabel.group_id)) {
         return {
           ok: false,
-          message: m.session_list_label_catalog_data_is_inconsistent_retry_again(),
+          message: m.session_list_label_catalog_data_is_inconsistent_retry_again({}, { locale }),
         };
       }
       reconciledEdits.push({ label: freshLabel, add: true });
@@ -293,7 +303,7 @@ export async function prepareBulkPatchRequests(options: {
           message:
             freshCatalogResult?.error instanceof Error
               ? freshCatalogResult.error.message
-              : m.session_list_failed_to_refresh_label_catalog(),
+              : m.session_list_failed_to_refresh_label_catalog({}, { locale: getLocale() }),
           code: null,
         });
         continue;
@@ -312,17 +322,20 @@ export async function prepareBulkPatchRequests(options: {
       ) {
         freshCatalogResult = await refetchCatalog();
       }
-      const reconciled = reconcileRetrySnapshot({
-        expectedRootId: target.id,
-        root: freshRoot,
-        rootFailed: rootError !== undefined,
-        rootError,
-        catalog: freshCatalogResult.data,
-        catalogFailed: freshCatalogResult.isError,
-        catalogError: freshCatalogResult.error,
-        edits: changesToApply,
-        fallbackAttachedLabels: target.session_labels ?? [],
-      });
+      const reconciled = reconcileRetrySnapshot(
+        {
+          expectedRootId: target.id,
+          root: freshRoot,
+          rootFailed: rootError !== undefined,
+          rootError,
+          catalog: freshCatalogResult.data,
+          catalogFailed: freshCatalogResult.isError,
+          catalogError: freshCatalogResult.error,
+          edits: changesToApply,
+          fallbackAttachedLabels: target.session_labels ?? [],
+        },
+        getLocale()
+      );
       if (!reconciled.ok) {
         preFailures.push({
           sessionId: target.id,

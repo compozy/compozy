@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -67,8 +68,10 @@ function CommandMenuItemRow({
   item: Unstable_TriggerItem;
   flatIndex: number;
 }) {
+  const locale = useLocale();
+
   const presentation = commandItemPresentation(item);
-  const trailing = commandTrailing(presentation);
+  const trailing = commandTrailing(presentation, locale);
 
   return (
     <TriggerMenuRow
@@ -169,12 +172,14 @@ function CommandCatalogOpenReporter({ onOpen }: { onOpen?: () => void }) {
   return null;
 }
 
-const INLINE_SKILLS_SECTION: Pick<SessionComposerCommandSection, "id" | "label"> = {
+const INLINE_SKILLS_SECTION = (
+  locale: Locale
+): Pick<SessionComposerCommandSection, "id" | "label"> => ({
   id: "skill",
   get label() {
-    return m.web_chat_skills();
+    return m.web_chat_skills({}, { locale });
   },
-};
+});
 
 export function SessionComposerCommandMenu({
   catalog = EMPTY_CATALOG,
@@ -196,7 +201,7 @@ export function SessionComposerCommandMenu({
   const sections: readonly SessionComposerCommandSection[] =
     scope === "standalone"
       ? catalog.standaloneSections
-      : [{ ...INLINE_SKILLS_SECTION, commands: catalog.inlineSkills }];
+      : [{ ...INLINE_SKILLS_SECTION(locale), commands: catalog.inlineSkills }];
   const adapter = {
     categories: () => [],
     categoryItems: () => [],

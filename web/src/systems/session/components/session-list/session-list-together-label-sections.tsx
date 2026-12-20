@@ -154,7 +154,8 @@ function SessionListTogetherLabelSection({
     bucket,
     facet,
     sources.length > 1,
-    effectiveTotal
+    effectiveTotal,
+    locale
   );
 
   const mergedSessions = collapsed ? EMPTY_SESSIONS : merged.map(row => row.session);
