@@ -1,4 +1,5 @@
 {
+    "desktop_boot_linux_launcher_comment": "Aplicativo do CompozyOS para desktop em Electron",
     "desktop_boot_resolving": "Procurando o CompozyOS",
     "desktop_boot_provisioning": "Preparando o CompozyOS",
     "desktop_boot_starting": "Iniciando o CompozyOS",

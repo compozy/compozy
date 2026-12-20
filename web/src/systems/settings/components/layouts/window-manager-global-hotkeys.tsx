@@ -24,15 +24,15 @@ function statusText(
   if (!shell) return m.settings_layout_desktop_only({}, { locale });
   switch (status) {
     case "pending":
-      return "checking";
+      return m.settings_layout_global_hotkey_checking({}, { locale });
     case "registered":
-      return "active";
+      return m.settings_layout_global_hotkey_active({}, { locale });
     case "failed_in_use":
-      return "captured";
+      return m.settings_layout_global_hotkey_captured({}, { locale });
     case "failed_permission":
       return m.settings_layout_permission_required({}, { locale });
     case "unsupported":
-      return "unsupported";
+      return m.settings_layout_global_hotkey_unsupported({}, { locale });
   }
 }
 
@@ -45,7 +45,24 @@ function reasonText(
   if (registration.status === "failed_in_use") {
     return m.settings_layout_unavailable_in_use_by_another_application({}, { locale });
   }
-  return registration.reason;
+  const { status, reason } = registration;
+  if (!reason) return null;
+  if (
+    status === "failed_permission" &&
+    reason === m.settings_layout_global_hotkey_permission_reason({}, { locale: "en" })
+  ) {
+    return m.settings_layout_global_hotkey_permission_reason({}, { locale });
+  }
+  if (status === "unsupported") {
+    // A failed shell sync and an unsupported accelerator share this status.
+    if (reason === m.settings_layout_global_hotkey_sync_failed({}, { locale: "en" })) {
+      return m.settings_layout_global_hotkey_sync_failed({}, { locale });
+    }
+    if (reason === m.settings_layout_global_hotkey_unsupported_reason({}, { locale: "en" })) {
+      return m.settings_layout_global_hotkey_unsupported_reason({}, { locale });
+    }
+  }
+  return reason;
 }
 
 export function WindowManagerGlobalHotkeys({

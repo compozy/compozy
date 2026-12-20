@@ -339,7 +339,7 @@ func providerModelSourceStatusBundle(
 
 func (format OutputFormat) providerModelSourceRow(source ProviderModelSourceStatusRecord) []string {
 	if format == OutputHuman {
-		source.LastError = providerModelRefreshMessage(source)
+		source.LastError = format.providerModelRefreshMessage(source)
 		source.SourceKind = humanState(providerModelLabelPrefix, source.SourceKind)
 		source.RefreshState = humanState(providerModelLabelPrefix, source.RefreshState)
 		source.FailureReason = humanState(providerModelLabelPrefix, source.FailureReason)
@@ -356,10 +356,10 @@ func (format OutputFormat) providerModelSourceRow(source ProviderModelSourceStat
 	}
 }
 
-func providerModelRefreshMessage(source ProviderModelSourceStatusRecord) string {
+func (format OutputFormat) providerModelRefreshMessage(source ProviderModelSourceStatusRecord) string {
 	message, guidance := providerModelRefreshGuidance(source)
 	if guidance {
-		return humanLabel(message)
+		return format.label(message)
 	}
 	return message
 }

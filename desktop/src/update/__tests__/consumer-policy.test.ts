@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import { decideAppUpdateAction } from "../consumer-policy";
@@ -133,5 +134,26 @@ describe("app update consumer policy", () => {
       kind: "fail-silent-install",
       reason: "The app installer did not replace version 1.0.0.",
     });
+  });
+
+  it("Should keep archived failures in English when the desktop uses Portuguese", () => {
+    const previous = getLocalePreference();
+    const now = new Date("2026-08-16T10:00:00Z");
+    try {
+      setLocalePreference("pt-BR");
+      for (const phase of ["applying", "installer-handoff"] as const) {
+        const expired = operation(phase);
+        const app = { ...expired.app!, watchdog_deadline: "2026-08-16T09:59:00Z" };
+        expect(decideAppUpdateAction({ ...expired, app }, "1.0.0", now)).toEqual({
+          kind: "fail-silent-install",
+          reason:
+            phase === "applying"
+              ? "The app update did not reach the installer handoff before its deadline."
+              : "The app installer did not replace version 1.0.0.",
+        });
+      }
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 });

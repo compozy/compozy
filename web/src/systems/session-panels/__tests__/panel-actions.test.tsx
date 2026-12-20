@@ -3,15 +3,15 @@
 // carries the bound input; a confirmed action runs only after the host dialog; one action runs
 // at most once at a time; a denial, a stale binding and a tool error each show at the action; a
 // retry after an unknown outcome resends the first request and key, and a new try gets a new key.
-// Boundary IN: runPanelAction, action store, PanelActionButton; the daemon call is a fake at the
-// adapter boundary.
+// Boundary IN: runPanelAction, action store, PanelActionButton and the localized action error.
 // Boundary OUT: transport (panel session suite), the action tool itself (daemon suites).
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { SessionPanelApiError } from "../adapters/session-panels-api";
+import { invokeSessionPanelAction, SessionPanelApiError } from "../adapters/session-panels-api";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { runPanelAction, type RunPanelActionDeps } from "../hooks/use-panel-actions";
@@ -129,6 +129,36 @@ describe("panel actions [UT-048]", () => {
     expect(field).not.toHaveAttribute("aria-describedby");
     expect(field).not.toHaveAttribute("aria-invalid");
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("Should translate a nested daemon error at the failed action", async () => {
+    const previous = getLocalePreference();
+    const scope = { workspaceId: "ws-alpha", sessionId: "sess-work" };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json(
+            { error: { code: "panel_failed", message: "session panel request failed" } },
+            { status: 500 }
+          )
+        )
+    );
+    try {
+      setLocalePreference("pt-BR");
+      const actionDeps = deps(body => invokeSessionPanelAction(scope, "release-checks", body));
+      renderAction({ type: "action", action: RERUN_ACTION }, actionDeps);
+      fireEvent.click(screen.getByTestId("panel-action-rerun"));
+      expect(await screen.findByTestId("panel-action-rerun-error")).toHaveTextContent(
+        "A solicitação do painel da sessão falhou."
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should render a denied action unavailable with the reason", async () => {

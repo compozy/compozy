@@ -240,6 +240,60 @@ describe("api client helpers", () => {
     }
   });
 
+  it("translates known refusals and keeps identifiers and external details intact", async () => {
+    const previous = getLocalePreference();
+    const refusal = { code: "agent_has_instances", error: "agent_has_instances" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(refusal, { status: 409 })));
+    try {
+      setLocalePreference("pt-BR");
+      const response = await daemonFetch("/api/agents/reviewer");
+      const payload: unknown = await response.json();
+      expect(apiErrorMessage(payload)).toBe("Este agente ainda tem instâncias.");
+      expect(
+        apiErrorMessage({ code: "computers_unavailable", error: "Computers are unavailable." })
+      ).toBe("Os computadores estão indisponíveis.");
+      expect(
+        apiErrorMessage({ code: "invalid_request", error: "Use a file limit from 1 to 500." })
+      ).toBe("Use um limite de 1 a 500 arquivos.");
+      expect(
+        apiErrorMessage({
+          code: "invalid_loop_execution_query",
+          error: "execution: validation failed: invalid execution cursor",
+        })
+      ).toBe("O cursor da execução é inválido.");
+      expect(
+        apiErrorMessage({
+          code: "source_unreachable",
+          error: "source_unreachable: github.com: ECONNRESET",
+        })
+      ).toBe("Não foi possível acessar a fonte. github.com: ECONNRESET");
+      expect(
+        apiErrorMessage({
+          error: { code: "extension_unavailable", message: "session panel service is unavailable" },
+        })
+      ).toBe("O serviço de painéis da sessão está indisponível.");
+      const nested = { code: "invalid_input", message: "limit must be a positive integer" };
+      expect(apiErrorMessage({ error: nested })).toBe(
+        "O valor de limit deve ser um número inteiro positivo."
+      );
+      expect(apiErrorMessage({ error: { ...nested, provider_error: "upstream" } })).toBeUndefined();
+      expect(
+        apiErrorMessage({
+          error: { code: "profile_invalid", message: "target_profile is required" },
+        })
+      ).toBe("Informe o perfil de destino em target_profile.");
+      expect(
+        apiErrorMessage({ error: { code: "extension_custom", message: "not our text" } })
+      ).toBeUndefined();
+      setLocalePreference("en");
+      expect(payload).toEqual(refusal);
+      expect(apiErrorMessage(payload)).toBe(refusal.error);
+    } finally {
+      vi.unstubAllGlobals();
+      setLocalePreference(previous);
+    }
+  });
+
   it("normalizes api error messages from strings and payload objects", () => {
     expect(apiErrorMessage("  daemon offline  ")).toBe("daemon offline");
     expect(apiErrorMessage({ error: "  typed payload  " })).toBe("typed payload");

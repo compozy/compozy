@@ -1,0 +1,17 @@
+{
+    "desktop_update_download_timeout": "The app update download timed out. Retry the update.",
+    "desktop_update_installer_timeout": "The app installer did not become ready. Retry the update.",
+    "desktop_update_restart_deferred": "Restart deferred. Save or discard your edits, then retry the update.",
+    "desktop_update_restart_failed": "The app could not restart to finish its update. Retry the update.",
+    "desktop_update_network_failed": "The app update could not be downloaded. The connection failed with {error}. Check your network connection, then retry the update.",
+    "desktop_update_install_failed": "The app update could not be installed.",
+    "desktop_update_version_unchanged": "The app installer did not replace version {version}.",
+    "desktop_update_handoff_timeout": "The app update did not reach the installer handoff before its deadline.",
+    "desktop_update_previous_install_incomplete": "The previous app install did not complete.",
+    "desktop_update_checks_paused": "Automatic app update checks are paused after the previous install failed. Retry manually.",
+    "desktop_update_attempt_mismatch": "app attempt id does not match the operation",
+    "desktop_update_digest_mismatch": "app artifact digest does not match the operation",
+    "desktop_update_version_incomparable": "The installed app version cannot be compared with the release.",
+    "desktop_update_current": "CompozyOS app is up to date.",
+    "desktop_update_available": "CompozyOS app {version} is available."
+}

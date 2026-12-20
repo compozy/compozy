@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
-import { defaultApiErrorMessage } from "@/lib/api-client";
+import { apiErrorMessage, defaultApiErrorMessage } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 
 type SettingsUpdateSkillsBadRequest = OperationResponse<"updateSettingsSkills", 400>;
@@ -80,7 +80,7 @@ export function settingsErrorDetail(error: unknown): SettingsErrorDetail | undef
   const existingSource = Reflect.get(body, "existing_source");
   return {
     code,
-    message,
+    message: apiErrorMessage(error) ?? message,
     ...(Array.isArray(valid) ? { valid: valid.filter(item => typeof item === "string") } : {}),
     ...(typeof suggestion === "string" ? { suggestion } : {}),
     ...(typeof field === "string" ? { field } : {}),
