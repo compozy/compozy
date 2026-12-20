@@ -182,7 +182,8 @@ type ThresholdKind string
 
 // TicketRequest is a daemon API value.
 type TicketRequest struct {
-	Mode string `json:"mode"`
+	Mode     string `json:"mode"`
+	Takeover bool   `json:"takeover,omitempty"`
 }
 
 // TicketResult is a daemon API value.

@@ -14119,6 +14119,7 @@ export type TerminateSessionProcessesResponse = {
 
 export type TicketRequest = {
   mode: string;
+  takeover?: boolean;
 };
 
 export type TicketResult = {

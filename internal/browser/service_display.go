@@ -285,6 +285,12 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 		return err
 	}
 	defer state.mu.Unlock()
+	// The new window submits its own display. Ignore late input and cleanup from the old socket.
+	select {
+	case <-s.Replaced():
+		return nil
+	default:
+	}
 	previous := s.viewer.display
 	if previous == next {
 		return nil

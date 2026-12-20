@@ -51380,6 +51380,9 @@
         "properties": {
           "mode": {
             "type": "string"
+          },
+          "takeover": {
+            "type": "boolean"
           }
         },
         "required": [

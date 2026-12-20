@@ -298,11 +298,15 @@ func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action Con
 }
 
 func (m *Manager) MintAttachTicket(ctx context.Context, a Actor, b AttachBinding) (AttachTicket, error) {
+	return m.mintAttachTicket(ctx, a, b, false)
+}
+
+func (m *Manager) mintAttachTicket(ctx context.Context, a Actor, b AttachBinding, takeover bool) (AttachTicket, error) {
 	t, err := m.lookup(ctx, a, b.TabID)
 	if err != nil {
 		return AttachTicket{}, err
 	}
-	return t.hub.mintTicket(a, b)
+	return t.hub.mintTicket(a, b, takeover)
 }
 
 func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string) error {

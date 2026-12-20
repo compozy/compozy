@@ -32,13 +32,14 @@ type StreamHub struct {
 }
 
 type Viewer struct {
-	hub     *StreamHub
-	actor   Actor
-	mode    string
-	window  ViewerWindow
-	display displayRequest // Protected by the tab viewport lock.
-	mu      sync.Mutex
-	closed  bool
+	hub      *StreamHub
+	actor    Actor
+	mode     string
+	window   ViewerWindow
+	replaced chan struct{}
+	display  displayRequest // Protected by the tab viewport lock.
+	mu       sync.Mutex
+	closed   bool
 }
 
 func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, c *SessionControl) *StreamHub {
@@ -52,13 +53,33 @@ func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, 
 	}
 }
 
-func (h *StreamHub) mintTicket(a Actor, b AttachBinding) (AttachTicket, error) {
+func (h *StreamHub) mintTicket(a Actor, b AttachBinding, takeover bool) (AttachTicket, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return AttachTicket{}, missingTab()
 	}
-	return h.tickets.Mint(a, b)
+	// WebSocket clients cannot read the response body of a failed upgrade.
+	if !takeover && h.sameOperator(a, b.Mode) != nil {
+		return AttachTicket{}, shownElsewhere()
+	}
+	return h.tickets.Mint(a, b, takeover)
+}
+
+func shownElsewhere() error {
+	return failure(ErrorCodeTabShownElsewhere, "This tab is shown in another window.")
+}
+
+// The caller holds h.mu. Read-only viewers never compete for the stream.
+func (h *StreamHub) sameOperator(a Actor, mode string) *Viewer {
+	if mode == AttachOperate {
+		for v := range h.viewers {
+			if v.mode == mode && v.actor.OwnerKey() == a.OwnerKey() {
+				return v
+			}
+		}
+	}
+	return nil
 }
 
 func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, error) {
@@ -72,12 +93,29 @@ func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, er
 	if err != nil {
 		return nil, err
 	}
-	for viewer := range h.viewers {
-		if mode == AttachOperate && viewer.mode == mode && viewer.actor.OwnerKey() == t.Actor.OwnerKey() {
-			return nil, denied()
+	if old := h.sameOperator(t.Actor, mode); old != nil {
+		if !t.takeover {
+			return nil, shownElsewhere()
+		}
+		// Disconnect and input acquire the viewer lock first. Recheck the
+		// hub after taking that lock so a later viewer cannot be displaced.
+		h.mu.Unlock()
+		old.mu.Lock()
+		defer old.mu.Unlock()
+		h.mu.Lock()
+		if h.closed {
+			return nil, missingTab()
+		}
+		if current := h.sameOperator(t.Actor, mode); current != nil && current != old {
+			return nil, shownElsewhere()
+		}
+		if !old.closed {
+			old.closed = true
+			delete(h.viewers, old)
+			close(old.replaced)
 		}
 	}
-	v := &Viewer{hub: h, actor: t.Actor, mode: b.Mode, window: window}
+	v := &Viewer{hub: h, actor: t.Actor, mode: b.Mode, window: window, replaced: make(chan struct{})}
 	h.viewers[v] = struct{}{}
 	return v, nil
 }
