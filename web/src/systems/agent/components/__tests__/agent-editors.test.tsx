@@ -762,15 +762,18 @@ describe("Heartbeat", () => {
     seedCheckingInstance();
     const previous = getLocalePreference();
     renderEditor(<AgentCheckInsEditor {...props()} />);
-    const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "How often" });
-    const value = slider.value;
+    // Base UI hides the thumb until it can measure the track. jsdom has no layout.
+    const slider = await screen.findByLabelText("How often", { selector: 'input[type="range"]' });
+    expect(slider).toHaveRole("slider");
+    expect(slider).toHaveValue("2"); // The fixture selects the 30-minute stop.
     expect(screen.getByText("4 hr")).toBeInTheDocument();
     try {
       act(() => {
         setLocalePreference("pt-BR");
       });
-      expect(screen.getByRole("slider", { name: "Frequência" })).toBe(slider);
-      expect(slider.value).toBe(value);
+      expect(screen.getByLabelText("Frequência", { selector: 'input[type="range"]' })).toBe(slider);
+      expect(slider).toHaveRole("slider");
+      expect(slider).toHaveValue("2");
       expect(screen.getByText("4 h")).toBeInTheDocument();
       expect(screen.queryByText("4 hr")).toBeNull();
     } finally {
