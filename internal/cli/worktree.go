@@ -36,7 +36,7 @@ func newWorktreeListCommand(deps commandDeps) *cobra.Command {
 		Use: worktreeListVerb, Short: "List registered worktrees",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
-				return writeAggregateCatalog(cmd, deps, "worktrees")
+				return writeAggregateCatalog(cmd, deps, aggregateWorktrees)
 			}
 			client, workspaceID, err := worktreeCommandContext(cmd, deps, workspaceRef)
 			if err != nil {

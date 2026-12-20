@@ -70,7 +70,7 @@ func newTerminalListCommand(deps commandDeps) *cobra.Command {
 		Use: terminalListCommandKey, Short: "List workspace terminals", Args: terminalArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
-				return writeAggregateCatalog(cmd, deps, "terminals")
+				return writeAggregateCatalog(cmd, deps, aggregateTerminals)
 			}
 			client, workspaceID, err := terminalClientAndWorkspace(cmd, deps, workspace)
 			if err != nil {

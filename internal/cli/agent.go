@@ -108,7 +108,7 @@ func newAgentListCommand(deps commandDeps) *cobra.Command {
   compozy agent list -o json`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
-				return writeAggregateCatalog(cmd, deps, "agents")
+				return writeAggregateCatalog(cmd, deps, cliAgentsKey)
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {

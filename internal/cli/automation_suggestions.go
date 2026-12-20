@@ -17,7 +17,7 @@ func newAutomationSuggestionsCommand(deps commandDeps) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
-				return writeAggregateCatalog(cmd, deps, "suggestions")
+				return writeAggregateCatalog(cmd, deps, aggregateSuggestions)
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
