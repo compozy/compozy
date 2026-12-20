@@ -330,8 +330,8 @@ test.describe("E2E-011 silent completions in the bell", () => {
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
     await page.locator(bell.trigger).click();
     await expect(page.getByTestId(bell.finished)).toBeVisible();
-    await expect(page.getByTestId(bell.session(first.id))).toBeVisible();
-    await expect(page.getByTestId(bell.session(second.id))).toBeVisible();
+    await expect(page.getByTestId(`os-attention-session-${first.id}`)).toBeVisible();
+    await expect(page.getByTestId(`os-attention-session-${second.id}`)).toBeVisible();
   });
 });
 
@@ -379,7 +379,7 @@ test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
     await page.waitForTimeout(1_000);
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
     await page.locator(bell.trigger).click();
-    await expect(page.getByTestId(bell.session(coordinator.id))).toBeVisible();
+    await expect(page.getByTestId(`os-attention-session-${coordinator.id}`)).toBeVisible();
   });
 });
 

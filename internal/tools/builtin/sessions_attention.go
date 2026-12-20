@@ -11,7 +11,9 @@ func sessionAttentionDescriptors() []toolspkg.Descriptor {
 		toolspkg.ToolIDNotify,
 		"notify",
 		"Notify Operator",
-		"Send one sanitized, rate-limited notification from the bound session to live operator clients. Optionally pass target_session_id for a descendant session to escalate a child blocker straight to that child.",
+		"Send one sanitized, rate-limited notification from the bound session to live operator clients. "+
+			"Optionally pass target_session_id for a descendant session to escalate a child blocker "+
+			"straight to that child.",
 		notifyInputSchema,
 		toolspkg.RiskMutating,
 		false,
@@ -31,7 +33,12 @@ const notifyInputSchema = `{
 	"properties":{
 		"title":{"type":"string","minLength":1,"maxLength":80},
 		"body":{"type":"string","maxLength":240},
-		"target_session_id":{"type":"string","minLength":1,"description":"Optional descendant session ID to open when the operator clicks the escalated notification."}
+		"target_session_id":{
+			"type":"string",
+			"minLength":1,
+			"description":"Optional descendant session ID to open when the operator ` +
+	`clicks the escalated notification."
+		}
 	},
 	"additionalProperties":false
 }`

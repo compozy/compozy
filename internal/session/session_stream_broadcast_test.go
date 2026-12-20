@@ -698,11 +698,22 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		},
 	)
 
-	t.Run("Should settle child sessions as seen so they do not pile up as finished", func(t *testing.T) {
+	t.Run("Should settle subagents as seen while preserving done state on spawned children", func(t *testing.T) {
 		t.Parallel()
 		h, db := newMentionHarness(t)
 		ctx := testutil.Context(t)
+		registerMentionCatalogSession(t, db, "sess-subagent-settle", h.workspaceID)
 		registerMentionCatalogSession(t, db, "sess-child-settle", h.workspaceID)
+		h.manager.sessions["sess-subagent-settle"] = &Session{
+			ID:          "sess-subagent-settle",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			State:       StateActive,
+			Lineage: &store.SessionLineage{
+				ParentSessionID: "sess-parent",
+				SpawnRole:       SubagentSpawnRole,
+			},
+		}
 		h.manager.sessions["sess-child-settle"] = &Session{
 			ID:          "sess-child-settle",
 			ProfileID:   store.DefaultProfileID,
@@ -713,15 +724,26 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 				Kind:            store.LineageKindSpawn,
 			},
 		}
-		if err := h.manager.settleSessionAttention(ctx, "sess-child-settle", time.Now().UTC()); err != nil {
-			t.Fatalf("settleSessionAttention() error = %v", err)
+		now := time.Now().UTC()
+		if err := h.manager.settleSessionAttention(ctx, "sess-subagent-settle", now); err != nil {
+			t.Fatalf("settleSessionAttention(subagent) error = %v", err)
 		}
-		att, err := db.GetSessionAttention(ctx, "sess-child-settle")
+		if err := h.manager.settleSessionAttention(ctx, "sess-child-settle", now); err != nil {
+			t.Fatalf("settleSessionAttention(child) error = %v", err)
+		}
+		subagentAtt, err := db.GetSessionAttention(ctx, "sess-subagent-settle")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if att.LastSeenRevision != att.LastSettledRevision {
-			t.Fatalf("child attention = %+v, want seen == settled", att)
+		if subagentAtt.LastSeenRevision != subagentAtt.LastSettledRevision {
+			t.Fatalf("subagent attention = %+v, want seen == settled", subagentAtt)
+		}
+		childAtt, err := db.GetSessionAttention(ctx, "sess-child-settle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if childAtt.LastSettledRevision == 0 || childAtt.LastSeenRevision >= childAtt.LastSettledRevision {
+			t.Fatalf("child attention = %+v, want settled > seen so supervision preserves done state", childAtt)
 		}
 	})
 
