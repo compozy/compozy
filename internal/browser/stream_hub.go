@@ -23,6 +23,7 @@ type ViewerWindow interface {
 type StreamHub struct {
 	cast                          tabCast
 	mu                            sync.Mutex
+	controlMu                     sync.Mutex
 	tickets                       *AttachTickets
 	control                       *SessionControl
 	profileID, workspaceID, tabID string
@@ -247,18 +248,25 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	return c.transfer(ctx, Actor{})
 }
 
-func (h *StreamHub) controlMessage() ([]byte, error) {
-	return json.Marshal(struct {
+func (h *StreamHub) BroadcastControl() error {
+	return h.sendControl(nil)
+}
+
+// An agent can claim a released tab without advancing the epoch. Serialize
+// each snapshot with its delivery, including the first message on attach.
+func (h *StreamHub) sendControl(attaching *Viewer) error {
+	h.controlMu.Lock()
+	defer h.controlMu.Unlock()
+	data, err := json.Marshal(struct {
 		Type string `json:"type"`
 		ControlState
 		Features []string `json:"features"`
 	}{opControl, h.control.Observe(), []string{"display", "frame_meta"}})
-}
-
-func (h *StreamHub) BroadcastControl() error {
-	data, err := h.controlMessage()
 	if err != nil {
 		return err
+	}
+	if attaching != nil {
+		return attaching.window.Control(data)
 	}
 	var first error
 	for _, v := range h.Viewers() {
