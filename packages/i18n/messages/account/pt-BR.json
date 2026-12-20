@@ -372,5 +372,6 @@
     "account_one_day_ago": "há 1 dia",
     "account_one_second": " segundo.",
     "account_needs_pro_single": "{used} em uso · 1 precisa do Pro",
-    "account_grace_single": "O computador usado mais recentemente continua conectado por LAN e SSH. Os endereços das rotas hospedadas ficam reservados por mais 1 dia para você voltar a assinar sem adicionar os computadores de novo."
+    "account_grace_single": "O computador usado mais recentemente continua conectado por LAN e SSH. Os endereços das rotas hospedadas ficam reservados por mais 1 dia para você voltar a assinar sem adicionar os computadores de novo.",
+    "account_service_unavailable": "O serviço de conta está indisponível."
 }

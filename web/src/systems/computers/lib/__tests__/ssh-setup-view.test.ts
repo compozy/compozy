@@ -56,6 +56,38 @@ function makeComputer(overrides: Partial<ComputerPayload> = {}): ComputerPayload
 }
 
 describe("ssh-setup-view", () => {
+  it("localizes unavailable setup by code and preserves external SSH details", () => {
+    const status: ComputerSetupStatusPayload = {
+      setup_id: "error",
+      computer_id: null,
+      state: "failed",
+      step: "connect",
+      prompt: null,
+      error: {
+        code: "computer_ssh_setup_unavailable",
+        error: "SSH computer setup is unavailable.",
+      },
+    };
+    const input = {
+      status,
+      hostLabel: "host",
+      targetAddress: "deploy@host",
+      accountEmail: "a@example.com",
+    };
+    expect(
+      buildLiveSshSetupSteps(input, "pt-BR").find(step => step.id === "connect")?.caption
+    ).toBe("A configuração de computadores via SSH está indisponível.");
+    const external = {
+      ...status,
+      error: { code: "ssh_connect_failed", error: "Connection refused" },
+    };
+    expect(
+      buildLiveSshSetupSteps({ ...input, status: external }, "pt-BR").find(
+        step => step.id === "connect"
+      )?.caption
+    ).toBe("Connection refused");
+  });
+
   it("formats non-22 known_hosts pin entries with brackets and builds the recovery command", () => {
     expect(formatKnownHostsPinEntry("10.0.0.42", 22)).toBe("10.0.0.42");
     expect(formatKnownHostsPinEntry("10.0.0.42", "2222")).toBe("[10.0.0.42]:2222");

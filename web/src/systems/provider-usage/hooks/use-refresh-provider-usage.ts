@@ -10,7 +10,11 @@ import { toast } from "@compozy/ui";
 
 import { refreshProviderUsage } from "../adapters/provider-usage-api";
 import { providerUsageKeys } from "../lib/query-keys";
-import { describeProviderUsageStatus, type ProviderUsageRowAction } from "../lib/status";
+import {
+  providerUsageErrorMessage,
+  describeProviderUsageStatus,
+  type ProviderUsageRowAction,
+} from "../lib/status";
 import { PROVIDER_USAGE_OPEN_MAX_AGE_SECONDS, targetsNeedingOpenRefresh } from "../lib/view-model";
 import type {
   ProviderUsageEnvelope,
@@ -187,7 +191,7 @@ export function useRefreshProviderUsage(profile: string) {
     onError: (error, { intent }) => {
       if (intent === "explicit") {
         toast.error(m.web_core_couldnt_refresh_provider_usage_scoped({ scoped }, { locale }), {
-          description: error.message,
+          description: providerUsageErrorMessage(error, locale),
         });
       }
     },

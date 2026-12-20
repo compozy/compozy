@@ -100,6 +100,12 @@ export function noticeFromSignInError(
     case "account_login_expired":
     case "expired_token":
       return { kind: "timed_out", message: m.account_sign_in_timed_out_try_again({}, { locale }) };
+    case "account_unavailable":
+      return {
+        kind: "cloud_unreachable",
+        message: m.account_service_unavailable({}, { locale }),
+        retryable: true,
+      };
     case "account_cloud_unreachable":
     case "cloud_unavailable":
       return {

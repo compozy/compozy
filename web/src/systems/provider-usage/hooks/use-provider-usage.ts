@@ -1,8 +1,10 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { ProviderUsageApiError } from "../adapters/provider-usage-api";
+import { providerUsageErrorMessage } from "../lib/status";
 import { providerUsageOptions } from "../lib/query-options";
 import { buildProviderUsageViewModel, type ProviderUsageViewModel } from "../lib/view-model";
 
@@ -32,6 +34,7 @@ export function useProviderUsage(
   profile: string,
   { enabled = true }: UseProviderUsageOptions = {}
 ): ProviderUsageState {
+  const locale = useLocale();
   const scoped = profile.trim();
   const query = useQuery({
     ...providerUsageOptions(scoped),
@@ -44,6 +47,9 @@ export function useProviderUsage(
     viewModel: query.data ?? null,
     loading: query.isPending,
     daemonUnavailable,
-    errorMessage: error instanceof Error && !daemonUnavailable ? error.message : null,
+    errorMessage:
+      error instanceof Error && !daemonUnavailable
+        ? providerUsageErrorMessage(error, locale)
+        : null,
   };
 }
