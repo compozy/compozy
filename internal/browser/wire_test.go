@@ -155,6 +155,94 @@ func TestStreamHub(t *testing.T) {
 		requireOK(t, reader.Close(ctx))
 		requireOK(t, next.Close(ctx))
 	})
+	t.Run("Should release held input and discard an old queued click without changing control", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			held, clicked := false, false
+			var released uint64
+			control := NewSessionControl(fenceDriver{fence: func(_ context.Context, epoch uint64) error {
+				if held {
+					released = epoch
+					held = false
+				}
+				return nil
+			}})
+			h := NewStreamHub("p", "ws", "tab", NewAttachTickets(), control)
+			ticket, err := h.mintTicket(actor, b, false)
+			requireOK(t, err)
+			first, err := h.Attach(ticket.Token, b.Mode, &viewerBuffer{})
+			requireOK(t, err)
+			requireOK(t, first.Handle(ctx, fieldKey, time.Now(), func(context.Context, uint64) error {
+				held = true
+				return nil
+			}))
+			before := control.Observe()
+			resume := make(chan struct{})
+			active, queued := make(chan error, 1), make(chan error, 1)
+			go func() {
+				active <- control.Mutate(ctx, actor, func(context.Context, uint64) error {
+					<-resume
+					return nil
+				})
+			}()
+			synctest.Wait()
+			go func() {
+				queued <- first.Handle(ctx, inputMouse, time.Now(), func(context.Context, uint64) error {
+					clicked = true
+					return nil
+				})
+			}()
+			synctest.Wait()
+			ticket, err = h.mintTicket(actor, b, true)
+			requireOK(t, err)
+			_, err = h.Attach(ticket.Token, b.Mode, &viewerBuffer{})
+			close(resume)
+			requireOK(t, err)
+			requireOK(t, <-active)
+			requireCode(t, <-queued, ErrorCodeTabShownElsewhere)
+			if held || clicked || released != before.Epoch || control.Observe() != before {
+				t.Fatalf(
+					"Held = %t, clicked = %t, release epoch = %d, control = %+v",
+					held,
+					clicked,
+					released,
+					control.Observe(),
+				)
+			}
+			requireOK(t, h.Close(ctx))
+		})
+	})
+	t.Run("Should discard a replaced viewer resize blocked on capture metrics", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			stream, agent := newAgentFillStream(t)
+			tab := stream.tab
+			stream.viewer.replaced = make(chan struct{})
+			requireOK(t, tab.control.Release(ctx, agent))
+			state := &tab.media.viewport
+			before, revision := state.Current()
+			state.metricsMu.Lock()
+			done := make(chan error, 1)
+			go func() {
+				done <- stream.setDisplay(ctx, displayRequest{CSSWidth: 1200, CSSHeight: 710, DPR: 1})
+			}()
+			synctest.Wait()
+			h := tab.hub
+			binding := AttachBinding{h.profileID, h.workspaceID, h.tabID, AttachOperate}
+			ticket, err := h.mintTicket(stream.viewer.actor, binding, true)
+			requireOK(t, err)
+			_, err = h.Attach(ticket.Token, binding.Mode, wire.NewFrameWindow(nil))
+			state.metricsMu.Unlock()
+			requireOK(t, err)
+			requireOK(t, <-done)
+			if got, rev := state.Current(); got != before || rev != revision {
+				t.Fatalf("The old viewer published %+v at revision %d.", got, rev)
+			}
+			requireOK(t, h.Close(ctx))
+		})
+	})
 	t.Run("Should gate every mutation and release held keys on owner disconnect", func(t *testing.T) {
 		t.Parallel()
 		held := false

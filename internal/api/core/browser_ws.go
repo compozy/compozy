@@ -59,37 +59,35 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		}
 	}
 	window := wire.NewFrameWindow(cancel)
-	stream, err := h.Browser.Attach(ctx, actor, c.Param("tab_id"), c.Query("ticket"), window)
+	pending, err := h.Browser.PrepareStream(ctx, actor, c.Param("tab_id"), c.Query("ticket"), window)
 	if err != nil {
 		browserError(c, err)
 		return
 	}
-	defer func() {
-		recordBrowserCloseError(c, stream.Close(context.WithoutCancel(ctx)))
-	}()
-	limits, err := remotehost.BindBrowserViewer(
-		ctx,
-		stream.Mode(),
-		config.BrowserRemoteConfig{
-			Enabled:    true,
-			MaxFPS:     browser.DefaultStreamFPS,
-			MaxQuality: 92,
-		},
-		remoteLimits,
-		func(int, string) { cancel() },
-	)
-	if err != nil || limits.MaxFPS <= 0 || limits.MaxQuality <= 0 {
-		browserError(c, browserDenied(browser.ErrorCodeRemoteScopeDenied))
+	limits, err := bindBrowserViewer(ctx, pending.Mode(), remoteLimits, cancel)
+	if err != nil {
+		browserError(c, err)
 		return
 	}
 	window.Pause(c.Query("paused") == "true")
-	stream.SetRemote(remote)
-	stream.SetCaptureLimits(limits.MaxWidth, limits.MaxQuality, limits.MaxFPS)
 	up := websocket.Upgrader{HandshakeTimeout: 10 * time.Second, CheckOrigin: h.browserOriginAllowed}
 	conn, err := up.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		return
 	}
+	stream, err := pending.Start(ctx)
+	if err != nil {
+		if errors.Is(err, &browser.Error{Code: browser.ErrorCodeTabShownElsewhere}) {
+			closeReplacedBrowser(c, conn)
+		}
+		recordBrowserCloseError(c, errors.Join(err, conn.Close()))
+		return
+	}
+	defer func() {
+		recordBrowserCloseError(c, stream.Close(context.WithoutCancel(ctx)))
+	}()
+	stream.SetRemote(remote)
+	stream.SetCaptureLimits(limits.MaxWidth, limits.MaxQuality, limits.MaxFPS)
 	conn.SetReadLimit(1 << 20)
 	done := make(chan struct{})
 	go func() {
@@ -101,17 +99,41 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		cancel()
 		select {
 		case <-stream.Replaced():
-			reason := websocket.FormatCloseMessage(
-				websocket.CloseNormalClosure,
-				string(browser.ErrorCodeTabShownElsewhere),
-			)
-			recordBrowserCloseError(c, conn.WriteControl(websocket.CloseMessage, reason, time.Now().Add(time.Second)))
+			closeReplacedBrowser(c, conn)
 		default:
 		}
 		recordBrowserCloseError(c, conn.Close())
 		<-done
 	}()
 	writeBrowserFrames(ctx, conn, stream, window)
+}
+
+func bindBrowserViewer(
+	ctx context.Context,
+	mode string,
+	remoteLimits config.BrowserRemoteConfig,
+	cancel context.CancelFunc,
+) (config.BrowserRemoteConfig, error) {
+	limits, err := remotehost.BindBrowserViewer(
+		ctx,
+		mode,
+		config.BrowserRemoteConfig{
+			Enabled:    true,
+			MaxFPS:     browser.DefaultStreamFPS,
+			MaxQuality: 92,
+		},
+		remoteLimits,
+		func(int, string) { cancel() },
+	)
+	if err != nil || limits.MaxFPS <= 0 || limits.MaxQuality <= 0 {
+		return config.BrowserRemoteConfig{}, browserDenied(browser.ErrorCodeRemoteScopeDenied)
+	}
+	return limits, nil
+}
+
+func closeReplacedBrowser(c *gin.Context, conn *websocket.Conn) {
+	reason := websocket.FormatCloseMessage(websocket.CloseNormalClosure, string(browser.ErrorCodeTabShownElsewhere))
+	recordBrowserCloseError(c, conn.WriteControl(websocket.CloseMessage, reason, time.Now().Add(time.Second)))
 }
 
 func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser.Stream) {
