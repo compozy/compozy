@@ -1,5 +1,5 @@
-import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, ConfirmDialog, Input, Pill, toast } from "@compozy/ui";
@@ -27,6 +27,7 @@ interface Props {
   workspaceName: string;
   viewer: boolean;
   importDisabled: boolean;
+  cookiePreference?: React.ReactNode;
 }
 
 export function BrowserProfiles({
@@ -36,6 +37,7 @@ export function BrowserProfiles({
   workspaceName,
   viewer,
   importDisabled,
+  cookiePreference,
 }: Props) {
   const locale = useLocale();
 
@@ -55,7 +57,10 @@ export function BrowserProfiles({
       setSelected(null);
       if (action.kind === "clear")
         toast.success(
-          m.web_routes_cleared_cookies_and_cache_for({}, { locale }) + action.profile.name
+          m.web_routes_cleared_cookies_and_cache_for_profile(
+            { profile: action.profile.name },
+            { locale }
+          )
         );
     },
   });
@@ -63,7 +68,7 @@ export function BrowserProfiles({
     <SettingsGroup
       title={
         <BrowserSettingLabel icon={Users}>
-          {m.web_routes_browser_profiles({}, { locale })}
+          {m.web_routes_profiles_and_sign_ins({}, { locale })}
         </BrowserSettingLabel>
       }
       description={
@@ -88,6 +93,7 @@ export function BrowserProfiles({
         </div>
       }
     >
+      {cookiePreference}
       {!viewer && draft !== null && (
         <ProfileName
           api={api}
@@ -221,7 +227,10 @@ function PersistentProfileRow({
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label={m.web_routes_delete({}, { locale }) + profile.name}
+                aria-label={m.web_routes_delete_profile_label(
+                  { profile: profile.name },
+                  { locale }
+                )}
                 onClick={() => onAction({ kind: "delete", profile })}
               >
                 <Trash2 />
@@ -255,8 +264,11 @@ function ProfileConfirmation({
       open
       title={
         remove
-          ? m.web_routes_delete({}, { locale }) + selected.profile.name + "?"
-          : m.web_routes_clear_cookies_and_cache_for({}, { locale }) + selected.profile.name + "?"
+          ? m.web_routes_delete_profile_question({ profile: selected.profile.name }, { locale })
+          : m.web_routes_clear_cookies_and_cache_for_profile(
+              { profile: selected.profile.name },
+              { locale }
+            )
       }
       description={
         remove

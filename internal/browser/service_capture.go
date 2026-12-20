@@ -1,0 +1,135 @@
+package browser
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/png"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/image/draw"
+)
+
+const maxCapturePixels = 32 << 20
+
+// Retire an unacknowledged target after releasing the metrics lock.
+func (t *liveTab) unlockMetrics() {
+	state := &t.media.viewport
+	failed := state.metricsErr != nil
+	state.metricsMu.Unlock()
+	if failed && t.media.life != nil {
+		t.failEventWorker(t.media.life)
+	}
+}
+
+func (t *liveTab) captureScreenshot(
+	ctx context.Context,
+	params map[string]any,
+	targetScale float64,
+) (string, TabSnapshot, error) {
+	state := &t.media.viewport
+	if err := state.lockMetrics(ctx); err != nil {
+		return "", TabSnapshot{}, err
+	}
+	defer t.unlockMetrics()
+	info := t.snapshot()
+	scale := info.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	if targetScale > 0 && scale != targetScale {
+		page := info.pageViewport()
+		params["clip"] = map[string]any{
+			"x":         0,
+			"y":         0,
+			fieldWidth:  page.Width,
+			fieldHeight: page.Height,
+			fieldScale:  targetScale / scale,
+		}
+	}
+	// Canceling a CDP read drops its reply. Chromium can still restore the
+	// previous metrics, so wait for its reply even if the viewer leaves.
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var shot struct{ Data string }
+	err := t.driver.Call(work, "", 0, "Page.captureScreenshot", params, &shot)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		// Do not admit another capture or resize on an unacknowledged target.
+		state.metricsErr = err
+	}
+	if err != nil {
+		return "", info, err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", info, err
+	}
+	if shot.Data == "" {
+		return "", info, errors.New("no image returned by Chromium")
+	}
+	return shot.Data, info, nil
+}
+
+func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
+	params := map[string]any{"format": "png", "fromSurface": true}
+	encoded, info, err := t.captureScreenshot(ctx, params, targetScale)
+	if err != nil {
+		return nil, err
+	}
+	data, err := t.loginCapture(encoded)
+	if err != nil || targetScale != 1 || info.Runtime != RuntimeDesktop {
+		return data, err
+	}
+	return nativeSnapshot(data, info.pageViewport())
+}
+
+// The desktop guest uses the display's native density. Its PNG can be larger
+// than the CSS viewport even when the emulation scale is one.
+func nativeSnapshot(data []byte, page Viewport) ([]byte, error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if page.Width <= 0 || page.Height <= 0 || cfg.Width <= page.Width || cfg.Height <= page.Height {
+		return data, nil
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxCapturePixels {
+		return nil, tooLargeImage()
+	}
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, page.Width, page.Height))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRequest) (SnapshotResult, error) {
+	t, err := m.lookup(ctx, a, id)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	t.mu.Lock()
+	frames := make([]FrameSession, 0, len(t.frames))
+	for session, frame := range t.frames {
+		frames = append(frames, FrameSession{session, frame})
+	}
+	t.mu.Unlock()
+	slices.SortFunc(frames, func(a, b FrameSession) int { return strings.Compare(a.SessionID, b.SessionID) })
+	source := &DriverSnapshotSource{
+		Driver: t.driver,
+		Frames: frames,
+		State:  t.metadata,
+		Capture: func(ctx context.Context, _ int) ([]byte, error) {
+			return t.capture(ctx, 1)
+		},
+	}
+	return t.control.Refs().Snapshot(ctx, a, source, r, t.values)
+}

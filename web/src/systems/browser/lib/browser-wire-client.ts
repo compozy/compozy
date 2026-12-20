@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
@@ -7,9 +7,19 @@ import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
 import type { BrowserScope, BrowserTab, BrowserControl, BrowserViewport } from "../types";
 
+export interface StreamDisplay {
+  dpr: number;
+  cssWidth: number;
+  cssHeight: number;
+  deviceWidth: number;
+  theme?: string;
+}
+type FrameMeta = { revision: number; generation: number; scale: number };
+export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
 export type BrowserPoint = { x: number; y: number };
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
+  | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
   | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
   | ({
       type: "mouse";
@@ -25,21 +35,42 @@ export type BrowserWireInput =
       action: "rawKeyDown" | "keyUp" | "keyDown";
       key: string;
       code: string;
+      windowsVirtualKeyCode?: number;
       text: string;
       modifiers: number;
     }
   | { type: "text"; text: string }
   | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
-  | { type: "dialog"; accept: boolean; prompt_text?: string; username?: string; password?: string }
+  | {
+      type: "dialog";
+      dialog_id: string;
+      document_gen: number;
+      accept: boolean;
+      prompt_text?: string;
+      username?: string;
+      password?: string;
+    }
   | ({ type: "select_menu"; selector?: string } & (
       | { index: number; value?: string }
       | { value: string; index?: number }
     ));
 
 export type BrowserWireEvent =
-  | ({ type: "control" } & BrowserControl)
-  | { type: "viewport"; viewport: BrowserViewport }
+  | ({ type: "control"; features?: string[] } & BrowserControl)
+  | {
+      type: "viewport";
+      viewport: BrowserViewport;
+      width?: number;
+      height?: number;
+      revision?: number;
+      scale?: number;
+      zoom?: number;
+    }
+  | ({ type: "frame_meta" } & FrameMeta)
+  | { type: "navigation" }
+  | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
+  | { type: "cursor"; css: string }
   | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
   | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
   | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
@@ -51,24 +82,33 @@ export type BrowserWireEvent =
       y?: number;
     }
   | { type: "download"; filename: string; download_id?: string; doc_id?: string }
-  | { type: "popup"; url: string }
+  | { type: "popup"; url: string; tab_id?: string; opener_tab_id?: string }
   | { type: "clipboard"; text: string }
-  | { type: "login_request" | "host_setup" | "gone" | "error"; message?: string; code?: string };
+  | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
 
-export type BrowserStreamState =
-  | "connecting"
-  | "live"
-  | "degraded"
-  | "reconnecting"
-  | "gone"
-  | "error";
+export type BrowserStreamState = "connecting" | "live" | "degraded" | "reconnecting" | "error";
 export interface BrowserWireOptions {
   scope: BrowserScope;
   tabId: string;
   readOnly: boolean;
-  onFrame: (jpeg: ArrayBuffer, signal: AbortSignal) => Promise<void> | void;
+  wake?: {
+    events: EventTarget;
+    visibility: EventTarget & { readonly hidden: boolean };
+  };
+  onFrame: (
+    jpeg: ArrayBuffer,
+    signal: AbortSignal,
+    viewport?: BrowserFrameViewport
+  ) => Promise<void> | void;
   onEvent: (event: BrowserWireEvent) => void;
+  onTabMissing?: () => void;
   onStatus: (state: BrowserStreamState, reason?: string) => void;
+}
+
+export function browserStreamError(message?: string, locale: Locale = getLocale()) {
+  return message && !/agent:|sess-/i.test(message)
+    ? message
+    : m.browser_browser_action_failed({}, { locale });
 }
 
 function parseEvent(data: string): BrowserWireEvent | undefined {
@@ -90,6 +130,66 @@ export class BrowserWireClient {
   private failures = 0;
   private paused = false;
   private fps?: number;
+  private display?: StreamDisplay;
+  private supportsDisplay = false;
+  private awaitingControl = false;
+  private painted = false;
+  private paint = new AbortController();
+  private meta?: FrameMeta;
+  private viewport?: BrowserFrameViewport;
+  private revision = 0;
+  private scale?: number;
+  private watchdog?: ReturnType<typeof setTimeout>;
+
+  setDisplay(next: StreamDisplay) {
+    const last = this.display;
+    if (
+      last?.cssWidth === next.cssWidth &&
+      last.cssHeight === next.cssHeight &&
+      last.dpr === next.dpr &&
+      last.deviceWidth === next.deviceWidth &&
+      last.theme === next.theme
+    )
+      return;
+    this.display = next;
+    this.publishDisplay();
+  }
+  private publishDisplay() {
+    const display = this.display;
+    if (!display) return;
+    this.sendDisplay();
+    this.send({ type: "frame_cap", max_width: display.deviceWidth, max_fps: this.fps });
+  }
+  private sendDisplay() {
+    const display = this.display;
+    if (display && this.supportsDisplay) {
+      this.invalidatePaint();
+      this.send({
+        type: "display",
+        dpr: display.dpr,
+        css_width: display.cssWidth,
+        css_height: display.cssHeight,
+        theme: display.theme,
+      });
+    }
+  }
+  private invalidatePaint(paused = this.paused) {
+    this.paint.abort();
+    this.paint = new AbortController();
+    this.painted = false;
+    this.paused = paused;
+    this.watch();
+  }
+  private watch() {
+    clearTimeout(this.watchdog);
+    const signal = this.controller?.signal;
+    if (this.paused || !signal || signal.aborted || this.socket?.readyState !== WebSocket.OPEN)
+      return;
+    this.watchdog = setTimeout(() => {
+      this.send({ type: "probe" });
+      this.watchdog = setTimeout(() => this.reconnect(signal), 3000);
+    }, 10000);
+  }
   constructor(private readonly options: BrowserWireOptions) {}
 
   start() {
@@ -100,7 +200,17 @@ export class BrowserWireClient {
   }
   close() {
     clearTimeout(this.retry);
+    clearTimeout(this.watchdog);
     this.controller?.abort();
+    this.paint.abort();
+    this.paint = new AbortController();
+    this.painted = false;
+    this.meta = undefined;
+    this.viewport = undefined;
+    this.revision = 0;
+    this.scale = undefined;
+    this.supportsDisplay = false;
+    this.awaitingControl = false;
     this.socket?.close();
     this.socket = undefined;
   }
@@ -112,13 +222,20 @@ export class BrowserWireClient {
       socket.close(4000, "Backpressure");
       return false;
     }
-    socket.send(JSON.stringify(input));
+    const pageInput = ["mouse", "wheel", "text", "key"].includes(input.type);
+    if (pageInput && (!this.painted || this.paused)) return false;
+    const stamp = pageInput ? this.meta : undefined;
+    socket.send(
+      JSON.stringify(
+        stamp ? { ...input, revision: stamp.revision, generation: stamp.generation } : input
+      )
+    );
     return true;
   }
   pause(paused: boolean) {
     if (paused === this.paused) return;
-    this.paused = paused;
-    this.send({ type: paused ? "pause" : "resume" });
+    this.invalidatePaint(paused);
+    if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
   }
   setFrameCap(fps: number) {
     if (!Number.isFinite(fps)) return;
@@ -130,7 +247,32 @@ export class BrowserWireClient {
     this.close();
     const delay = Math.min(15000, 400 * 2 ** this.failures++);
     this.options.onStatus("reconnecting");
-    this.retry = setTimeout(() => void this.connect(), delay);
+    // Only listen while a retry is pending. A burst of wake events spends one ticket.
+    this.controller = new AbortController();
+    const wake = this.controller;
+    const retry = () => {
+      if (wake.signal.aborted) return;
+      wake.abort();
+      clearTimeout(this.retry);
+      void this.connect();
+    };
+    const resume = () => {
+      this.failures = 0;
+      retry();
+    };
+    const events = this.options.wake?.events ?? globalThis.window;
+    const visibility = this.options.wake?.visibility ?? globalThis.document;
+    for (const name of ["focus", "online", "pageshow"]) {
+      events?.addEventListener(name, resume, { signal: wake.signal });
+    }
+    visibility?.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!visibility.hidden) resume();
+      },
+      { signal: wake.signal }
+    );
+    this.retry = setTimeout(retry, delay);
   }
   private async connect() {
     const { scope, tabId, readOnly, onStatus } = this.options;
@@ -145,27 +287,34 @@ export class BrowserWireClient {
       );
       if (signal.aborted) return;
       let url = browserStreamUrl(scope, tabId, ticket);
+      // Receive the daemon's capabilities and apply the display before the first capture.
+      this.awaitingControl = this.display !== undefined;
+      const initiallyPaused = this.paused;
+      if (initiallyPaused || this.awaitingControl) url += "&paused=true";
       if (isHostedBrowserMode())
         url = appendHostedStreamTicket(url, await acquireHostedStreamTicket(url, signal));
       if (signal.aborted) return;
       const socket = new WebSocket(url);
       this.socket = socket;
-      this.listen(socket, signal);
+      this.listen(socket, signal, initiallyPaused);
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
-        onStatus([404, 410].includes(error.status) ? "gone" : "error", error.message);
+        onStatus("error", browserStreamError(error.message, getLocale()));
+        if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
       } else this.reconnect(signal);
     }
   }
-  private listen(socket: WebSocket, signal: AbortSignal) {
+  private listen(socket: WebSocket, signal: AbortSignal, initiallyPaused: boolean) {
     const { onStatus, onEvent, onFrame } = this.options;
     socket.binaryType = "arraybuffer";
     socket.onopen = () => {
       if (signal.aborted) return;
-      onStatus("live");
+      this.watch();
       if (this.paused) this.send({ type: "pause" });
-      if (this.fps) this.send({ type: "frame_cap", max_fps: this.fps });
+      else if (initiallyPaused && !this.awaitingControl) this.send({ type: "resume" });
+      if (this.display) this.publishDisplay();
+      else if (this.fps !== undefined) this.send({ type: "frame_cap", max_fps: this.fps });
     };
     socket.onclose = () => this.reconnect(signal);
     socket.onerror = () => {
@@ -184,20 +333,29 @@ export class BrowserWireClient {
           this.reconnect(signal);
           return;
         }
+        const paint = this.paint.signal;
+        const viewport = this.viewport;
         queue = queue.then(async () => {
           if (signal.aborted) return;
           try {
-            if (data.byteLength && !this.paused) await onFrame(data, signal);
-            if (!signal.aborted && data.byteLength) {
+            if (paint.aborted || this.paused) return;
+            if (data.byteLength) {
+              await onFrame(data, paint, viewport);
+              if (paint.aborted || signal.aborted) return;
+              this.painted = true;
               this.failures = 0;
               onStatus("live");
             }
+            if (this.painted) this.watch();
           } catch {
-            if (!signal.aborted)
+            if (!paint.aborted && !signal.aborted) {
+              this.painted = false;
+              this.watch();
               onStatus(
                 "degraded",
                 m.browser_the_last_frame_could_not_be_displayed({}, { locale: getLocale() })
               );
+            }
           } finally {
             outstanding--;
             if (!signal.aborted) this.send({ type: "ack" });
@@ -209,11 +367,56 @@ export class BrowserWireClient {
       try {
         const event = parseEvent(data);
         if (!event) return;
-        if (event.type === "gone") {
-          this.close();
-          onStatus("gone", event.message);
-        } else if (event.type === "error") {
-          onStatus("degraded", event.message ?? event.code);
+        if (event.type === "control") {
+          if (event.features?.includes("display") && !this.supportsDisplay) {
+            this.supportsDisplay = true;
+            this.sendDisplay();
+          }
+          if (this.awaitingControl) {
+            this.awaitingControl = false;
+            if (!this.paused) this.send({ type: "resume" });
+          }
+        }
+        if (event.type === "navigation") this.invalidatePaint();
+        if (event.type === "viewport") {
+          if (event.revision !== undefined && event.revision < this.revision) return;
+          // The preview keeps its configured size. Input follows the page in CSS pixels.
+          const { viewport, width, height, zoom } = event;
+          const page = width && height ? { ...viewport, width, height } : viewport;
+          this.viewport = zoom ? { ...page, zoom } : page;
+          this.revision = event.revision ?? 0;
+          this.scale = event.scale;
+          this.invalidatePaint();
+        }
+        if (event.type === "frame_meta") {
+          const previous = this.meta;
+          if (
+            (this.revision > 0 && event.revision !== this.revision) ||
+            (this.scale !== undefined && event.scale !== this.scale) ||
+            (previous && event.generation < previous.generation)
+          ) {
+            this.invalidatePaint();
+            this.paint.abort();
+            return;
+          }
+          if (
+            this.paint.signal.aborted ||
+            (previous &&
+              (event.revision !== previous.revision ||
+                event.generation !== previous.generation ||
+                event.scale !== previous.scale))
+          )
+            this.invalidatePaint();
+          this.meta = event;
+          return;
+        }
+        // Keep the replacement dialog or an already repainted display interactive.
+        if (
+          event.type === "error" &&
+          event.code !== "browser_stale_ref" &&
+          (event.code !== "browser_display_failed" || !this.painted)
+        ) {
+          onStatus("degraded", browserStreamError(event.message || event.code, getLocale()));
         }
         onEvent(event);
       } catch {

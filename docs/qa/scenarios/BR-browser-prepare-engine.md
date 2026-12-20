@@ -24,5 +24,8 @@ Integrated Browser · S1 · US-003 · IT-003 · UT-048
 4. Set the daemon limit below the workspace limit. Open tabs until `browser_tab_limit_reached` appears.
 5. Try to override `browser.sandbox` from the profile and workspace. Confirm both reject the change.
 6. Close one tab. Confirm another tab can open without a new installation.
+7. Enter an address during installation. Verify the byte count and one automatic open after installation.
+8. Copy the Linux setup command. Compare it with the daemon response.
+9. Retry a failed installation. Verify that the tab limit alert gives the count and a close action.
 
 2026-12-19 · Local scope. Two concurrent tabs used Chromium on macOS. The runtime suite checked limits. No missing-library Linux host or sandbox override walk.

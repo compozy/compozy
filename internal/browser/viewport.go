@@ -2,7 +2,10 @@ package browser
 
 import (
 	"context"
+	"math"
 	"sync"
+
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 // CSS pixels in Chromium DevTools device order.
@@ -54,10 +57,59 @@ func ValidateViewport(v Viewport) (Viewport, error) {
 	)
 }
 
+// A display update can wait for a pending CDP reply. Include that wait in
+// the caller's deadline, including when a lifecycle event releases control.
+type displayMutex struct {
+	once  sync.Once
+	token chan struct{}
+}
+
+func (m *displayMutex) init() {
+	m.once.Do(func() { m.token = make(chan struct{}, 1) })
+}
+
+func (m *displayMutex) Lock() {
+	m.init()
+	m.token <- struct{}{}
+}
+
+func (m *displayMutex) LockContext(ctx context.Context) error {
+	m.init()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case m.token <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			m.Unlock()
+			return err
+		}
+		return nil
+	}
+}
+
+func (m *displayMutex) Unlock() { <-m.token }
+
 type ViewportState struct {
-	mu       sync.Mutex
-	revision uint64
-	current  Viewport
+	// Chromium restores the metrics it saved when a screenshot started.
+	// Keep input revision reads independent of the screenshot.
+	metricsMu  displayMutex
+	metricsErr error
+	mu         displayMutex
+	revision   uint64
+	current    Viewport
+	box        Viewport
+	lastViewer string
+}
+
+func (s *ViewportState) lockMetrics(ctx context.Context) error {
+	if err := s.metricsMu.LockContext(ctx); err != nil {
+		return err
+	}
+	if err := s.metricsErr; err != nil {
+		s.metricsMu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // Resize serializes dispatch and acknowledgment for one tab.
@@ -70,11 +122,10 @@ func (s *ViewportState) Resize(
 	if err != nil {
 		return 0, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ctx.Err() != nil {
-		return 0, ctx.Err()
+	if err := s.mu.LockContext(ctx); err != nil {
+		return 0, err
 	}
+	defer s.mu.Unlock()
 	next := s.revision + 1
 	if err := apply(ctx, v, next); err != nil {
 		return 0, err
@@ -112,4 +163,93 @@ func HandleDialog(actor Actor, dialog Dialog, answer DialogAnswer) error {
 		return invalidAction()
 	}
 	return nil
+}
+
+type displayRequest struct {
+	DPR       float64 `json:"dpr"`
+	CSSWidth  float64 `json:"css_width"`
+	CSSHeight float64 `json:"css_height"`
+	Theme     string  `json:"theme,omitempty"`
+}
+
+func (d displayRequest) valid() bool {
+	return d.DPR > 0 && d.DPR <= 32 && d.CSSWidth > 0 && d.CSSWidth <= 32768 &&
+		d.CSSHeight > 0 && d.CSSHeight <= 32768 && (d.Theme == "" || d.Theme == "light" || d.Theme == "dark")
+}
+
+type deviceTraits struct {
+	density                 float64
+	mobile, touch, sizeOnly bool
+}
+
+func traits(v Viewport) deviceTraits {
+	if v.Mode != viewportPreset || v.PresetID == "nest-hub" || v.PresetID == "nest-hub-max" {
+		return deviceTraits{density: 1, sizeOnly: true}
+	}
+	switch v.PresetID {
+	case "surface-pro-7", "asus-zenbook-fold":
+		return deviceTraits{density: 2, touch: true}
+	case "iphone-se", "iphone-xr", "ipad-mini", "ipad-air", "ipad-pro", "surface-duo":
+		return deviceTraits{density: 2, mobile: true, touch: true}
+	default:
+		return deviceTraits{density: 3, mobile: true, touch: true}
+	}
+}
+
+func zoomViewport(box Viewport, zoom float64) Viewport {
+	if zoom > 0 && zoom != 1 {
+		// Only Fill persists the zoomed dimensions as a viewport setting.
+		minimum := 1
+		if box.Mode == viewportFill {
+			minimum = 100
+		}
+		box.Width = min(4096, max(minimum, int(math.Round(float64(box.Width)/zoom))))
+		box.Height = min(4096, max(minimum, int(math.Round(float64(box.Height)/zoom))))
+	}
+	return box
+}
+
+// Fixed previews retain the configured device size for rotation and restore.
+// Fill already reports page dimensions. Desktop guests apply their own zoom.
+func (info TabSnapshot) pageViewport() Viewport {
+	if info.Runtime == RuntimeDesktop || info.Viewport.Mode == viewportFill {
+		return info.Viewport
+	}
+	return zoomViewport(info.Viewport, info.Zoom)
+}
+
+func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
+	device := traits(v)
+	step := device.density
+	if device.sizeOnly {
+		for _, d := range densities {
+			step = max(step, min(3, math.Ceil(d)))
+		}
+	}
+	if zoom <= 0 {
+		zoom = 1
+	}
+	limit := math.Sqrt(wire.MaxFramePixels / float64(v.Width*v.Height))
+	for step > 1 && step*zoom > limit {
+		step--
+	}
+	return min(step*zoom, limit)
+}
+
+// Fit a shared page into the viewer box. Only page zoom can enlarge it.
+func (d displayRequest) frameSize(v Viewport, capWidth int, zoom float64) (int, int) {
+	scale := 1.0
+	if d.DPR > 0 {
+		if zoom <= 0 {
+			zoom = 1
+		}
+		scale = d.DPR * min(zoom, d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
+	}
+	if capWidth > 0 {
+		scale = min(scale, float64(capWidth)/float64(v.Width))
+	}
+	scale = min(scale, math.Sqrt(wire.MaxFramePixels/float64(v.Width*v.Height)))
+	width := max(1, int(math.Round(float64(v.Width)*scale)))
+	height := max(1, int(math.Round(float64(v.Height)*scale)))
+	return width, min(height, wire.MaxFramePixels/width)
 }

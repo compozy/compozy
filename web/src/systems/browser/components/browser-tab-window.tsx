@@ -1,21 +1,21 @@
-import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
+import type { RefObject } from "react";
+import { Pill, Progress, useTopbarSlot } from "@compozy/ui";
+import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
+import { BrowserDownloads } from "./browser-downloads";
+import { BrowserPagePrompts, ProfileActionDialog } from "./browser-page-prompts";
+import { BrowserControlBanner } from "./browser-control-strip";
+import { BrowserWindowNotice } from "./browser-infobar";
+import { BrowserViewportState } from "./browser-viewport-state";
 import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  Pill,
-  Spinner,
-  toast,
-  useTopbarSlot,
-} from "@compozy/ui";
-import { Lock, ShieldCheck } from "@compozy/ui/icons";
-import { useBrowserWindow, type BrowserWindowState } from "../hooks/use-browser-window";
-import { useBrowserLoginRequests } from "../hooks/use-browser-login-requests";
-import type { BrowserTab, BrowserWindowAppProps } from "../types";
+  useBrowserWindow,
+  useBrowserShortcuts,
+  type BrowserWindowOptions,
+  type BrowserWindowState,
+} from "../hooks/use-browser-window";
+import type { BrowserTab } from "../types";
+
 import { BrowserChromeBar } from "./browser-chrome-bar";
 import { BrowserFindBar } from "./browser-find-bar";
 import { BrowserDeviceToolbar } from "./browser-device-toolbar";
@@ -24,75 +24,70 @@ import { BrowserAnnotationPanel } from "./browser-annotation-panel";
 import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
 import { ElectronBrowserHost } from "./electron-browser-host";
 
-type WindowProps = { app: BrowserWindowAppProps; tab: BrowserTab };
+type WindowProps = { app: BrowserWindowOptions; tab: BrowserTab };
 type ControlProps = WindowProps & { view: BrowserWindowState };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
   const locale = useLocale();
 
   const view = useBrowserWindow(app, tab);
+  const addressRef = useBrowserShortcuts(app, tab, view);
+  const { page, takeControl } = useBrowserPageFocus(
+    view.takeControl,
+    view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
+  );
   useTopbarSlot({
-    tabLabel: tab.title || m.browser_browser({}, { locale }),
-    toolbar: <BrowserChromeBar {...view.chrome} />,
+    tabLabel: tab.load_error?.url || tab.title || m.browser_browser({}, { locale }),
+    status: tab.vault_tainted ? (
+      <Pill>{m.browser_vault_protected({}, { locale })}</Pill>
+    ) : view.remote ? (
+      <Pill form="plain">{m.browser_streamed({}, { locale })}</Pill>
+    ) : undefined,
+    toolbar: (
+      <BrowserChromeBar
+        {...view.chrome}
+        addressRef={addressRef}
+        downloads={view.downloads.items.length ? <BrowserDownloads {...view.downloads} /> : null}
+      />
+    ),
   });
   return (
     <>
-      <ControlBanner view={view} app={app} tab={tab} />
-      {view.navigationError && (
-        <div
-          role="alert"
-          className="flex items-center gap-3 border-b border-line px-4 py-2 text-small-body"
-        >
-          <span className="min-w-0 flex-1 break-words">{view.navigationError}</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={view.locked}
-            onClick={view.retryNavigation}
-          >
-            {m.browser_retry({}, { locale })}
-          </Button>
-        </div>
+      {view.chrome.loading && (
+        <Progress
+          aria-label={m.browser_loading_page({}, { locale })}
+          value={null}
+          className="relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:w-full motion-safe:animate-pulse"
+        />
       )}
+      <BrowserControlBanner view={view} app={app} tab={tab} onTake={() => void takeControl()} />
+      <BrowserWindowNotice
+        key={tab.runtime + ":" + tab.runtime_reason}
+        tab={tab}
+        view={view}
+        stale={app.stale}
+      />
       <BrowserTabDrawer
         scope={app}
         tab={tab}
         readOnly={app.readOnly}
         open={view.drawer}
         onClose={() => view.setDrawer(false)}
-        onOpenJournal={app.onOpenJournal}
+        onOpenJournal={() =>
+          app.onOpenJournal(tab.browser_profile === "incognito" ? undefined : tab.tab_id)
+        }
       >
-        <BrowserTabContent app={app} tab={tab} view={view} />
+        <BrowserPageContext value={view.pageEvents}>
+          <BrowserTabContent app={app} tab={tab} view={view} page={page} />
+        </BrowserPageContext>
       </BrowserTabDrawer>
-      <ProfileActionDialog view={view} />
+      {view.confirm && <ProfileActionDialog app={app} tab={tab} view={view} />}
     </>
   );
 }
 
-function BrowserTabStatus({ app, tab, view }: ControlProps) {
-  const locale = useLocale();
+type ContentProps = ControlProps & { page: RefObject<HTMLDivElement | null> };
 
-  return (
-    <div className="flex items-center gap-2">
-      {app.readOnly && <Pill>{m.browser_read_only({}, { locale })}</Pill>}
-      {tab.vault_tainted && (
-        <Button size="sm" variant="ghost" onClick={app.onOpenVault}>
-          <ShieldCheck />
-          {m.browser_vault_protected({}, { locale })}
-        </Button>
-      )}
-      {tab.control.devtools && (
-        <Pill tone="info">{m.browser_devtools_open_automation_paused({}, { locale })}</Pill>
-      )}
-      {view.remote && <Pill tone="info">{app.computerId}</Pill>}
-      <Pill form="plain">
-        {view.desktop ? m.browser_desktop({}, { locale }) : m.browser_headless({}, { locale })}
-      </Pill>
-      {view.chrome.loading && <Spinner />}
-    </div>
-  );
-}
-
-function BrowserTabContent({ app, tab, view }: ControlProps) {
+function BrowserTabContent({ app, tab, view, page }: ContentProps) {
   const { editor } = view;
   return (
     <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
@@ -103,169 +98,80 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
           readOnly={view.locked || view.resize.isPending}
           viewport={tab.viewport}
           onResize={view.resize.mutate}
-          autoFill={view.driving}
+          driving={view.driving}
           onClose={() => view.setDevice(false)}
         >
-          <ElectronBrowserHost
-            scope={app}
-            tab={tab}
-            readOnly={Boolean(app.readOnly)}
-            interactive={view.driving && !view.locked}
-            agentName={view.agentName}
-            onPopup={view.openPopup}
-            onReveal={app.onReveal}
-            onDevTools={view.refresh}
-            annotationSessionId={
-              editor.tool === "select" ? editor.session?.annotation_session_id : undefined
-            }
-            onPick={point => editor.select({ point })}
-          />
-          {editor.session && <BrowserAnnotationOverlay editor={editor} viewport={tab.viewport} />}
+          <BrowserPageSurface app={app} tab={tab} view={view} page={page} />
         </BrowserDeviceToolbar>
         {view.find && !view.locked && !tab.vault_tainted && (
           <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
         )}
       </div>
+      {view.navigationError && (
+        <div role="alert" className="absolute inset-0 z-20 bg-sunken">
+          <BrowserViewportState
+            state="failed"
+            description={view.navigationError}
+            loadCode={tab.load_error?.code}
+            onRetry={view.retryNavigation}
+            pending={view.locked}
+          />
+        </div>
+      )}
       {editor.session && <BrowserAnnotationPanel editor={editor} />}
     </div>
   );
 }
 
-function ProfileActionDialog({ view }: { view: BrowserWindowState }) {
-  const locale = useLocale();
-
-  return (
-    <Dialog
-      open={Boolean(view.confirm)}
-      onOpenChange={open => {
-        if (!open) view.setConfirm(undefined);
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {view.confirm === "clear"
-              ? m.browser_clear_cookies_and_cache({}, { locale })
-              : m.browser_switch_runtime_for_this_profile({}, { locale })}
-          </DialogTitle>
-        </DialogHeader>
-        <p className="text-small-body">
-          {view.confirm === "clear"
-            ? m.browser_this_signs_you_out_of_sites_in_this({}, { locale })
-            : m.browser_all_tabs_in_this_profile_will_reload_unsaved({}, { locale })}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => view.setConfirm(undefined)}>
-            {m.browser_cancel({}, { locale })}
-          </Button>
-          <Button
-            disabled={view.profileAction.isPending || view.locked}
-            onClick={() => {
-              if (view.confirm) view.profileAction.mutate(view.confirm);
-            }}
-          >
-            {view.confirm === "clear"
-              ? m.browser_clear_data({}, { locale })
-              : m.browser_switch_runtime({}, { locale })}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
+function pageInput(app: BrowserWindowOptions, view: BrowserWindowState, native: boolean) {
+  const { editor } = view;
+  const picking = native && editor.tool === "select" && Boolean(editor.session) && view.driving;
+  const visible = app.visible !== false;
+  const inert = Boolean(app.stale || !visible || view.navigationError);
+  return { visible, inert, interactive: !inert && (view.interactive || picking) };
 }
 
-function ControlBanner({ app, tab, view }: ControlProps) {
-  const locale = useLocale();
-
-  const login = useBrowserLoginRequests(
-    app,
-    tab.control.login_req_id && !app.readOnly ? [tab] : []
-  );
-  const request = login.requests[0];
-  const agent = tab.control.owner.startsWith("agent:");
-  return (
-    <div
-      aria-live="polite"
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-sunken px-4 py-2 text-small-body"
-    >
-      {request?.status === "pending" ? (
-        <>
-          <Lock className="size-4 text-attn" />
-          <span className="max-w-sm truncate" title={request.reason}>
-            {request.reason || m.browser_sign_in_to_continue({}, { locale })}
-          </span>
-        </>
-      ) : null}
-      <Pill tone={agent ? "info" : "neutral"} form="plain">
-        <Pill.Dot />
-        {controlLabel(tab, view, locale)}
-      </Pill>
-      <BrowserTabStatus app={app} tab={tab} view={view} />
-      {!app.readOnly && (
-        <div className="ml-auto flex items-center gap-2">
-          {request?.status === "pending" && (
-            <SignInActions
-              tabId={tab.tab_id}
-              requestId={request.request_id}
-              mutation={login.resolve}
-            />
-          )}
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={view.controlPending || view.control.isPending}
-            onClick={() => view.control.mutate(view.driving ? "release" : "take")}
-          >
-            {view.driving
-              ? m.browser_release_control({}, { locale })
-              : m.browser_take_control({}, { locale })}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function controlLabel(tab: BrowserTab, view: BrowserWindowState, locale = getLocale()) {
-  if (tab.control.draining) return m.browser_transferring_control({}, { locale });
-  if (view.driving) return m.browser_you_are_driving({}, { locale });
-  if (tab.control.owner.startsWith("agent:"))
-    return view.agentName + m.browser_is_driving({}, { locale });
-  return tab.control.owner === "unclaimed"
-    ? m.browser_no_one_is_driving({}, { locale })
-    : m.browser_another_operator_is_driving({}, { locale });
-}
-
-function SignInActions({
-  tabId,
-  requestId,
-  mutation,
-}: {
-  tabId: string;
-  requestId: string;
-  mutation: ReturnType<typeof useBrowserLoginRequests>["resolve"];
-}) {
-  const locale = useLocale();
-
-  const resolve = (outcome: "completed" | "canceled") => {
-    mutation.mutate(
-      { tabId, requestId, outcome },
-      { onError: error => toast.error(error.message) }
-    );
-  };
+function BrowserPageSurface({ app, tab, view, page }: ContentProps) {
+  const { editor } = view;
+  const native = view.desktop && view.chrome.canUseDesktop;
+  const { visible, inert, interactive } = pageInput(app, view, native);
   return (
     <>
-      <Button size="sm" disabled={mutation.isPending} onClick={() => resolve("completed")}>
-        {m.browser_done_signing_in({}, { locale })}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={mutation.isPending}
-        onClick={() => resolve("canceled")}
-      >
-        {m.browser_cancel({}, { locale })}
-      </Button>
+      <div ref={page} className="relative size-full" inert={inert}>
+        <ElectronBrowserHost
+          scope={app}
+          tab={tab}
+          readOnly={Boolean(app.readOnly)}
+          visible={visible}
+          interactive={interactive}
+          resolvedTheme={app.resolvedTheme}
+          onFirstPress={view.onFirstPress}
+          agentName={view.agentName}
+          onPopup={view.openPopup}
+          onReveal={app.onReveal}
+          onDevTools={view.refresh}
+          annotationSessionId={
+            editor.tool === "select" ? editor.session?.annotation_session_id : undefined
+          }
+          onPick={point => editor.select({ point })}
+        />
+      </div>
+      {native && interactive && !editor.session && !tab.vault_tainted && (
+        <BrowserPagePrompts
+          scope={app}
+          tab={tab}
+          onRefresh={view.refresh}
+          onFirstPress={view.onFirstPress}
+          onOpenTab={app.onOpenTab}
+        />
+      )}
+      {editor.session && (!native || editor.tool !== "select") && (
+        <BrowserAnnotationOverlay
+          editor={editor}
+          viewport={tab.viewport}
+          zoom={view.desktop ? 1 : tab.zoom}
+        />
+      )}
     </>
   );
 }

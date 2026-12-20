@@ -1,5 +1,4 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { act as localeAct } from "@testing-library/react";
 import { Button } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -85,7 +84,7 @@ function setup(failSend = false) {
   vi.spyOn(browserApi, "startAnnotation").mockResolvedValue({
     annotation_session_id: "edit",
     document_seq: 42,
-    expires_at: "2026-12-19T00:00:00Z",
+    expires_at: new Date(Date.now() + 60000).toISOString(),
     tab_id: "tab",
   });
   vi.spyOn(browserApi, "pick").mockResolvedValue({
@@ -119,6 +118,7 @@ async function panel(incognito = false, failSend = false) {
   return { onOpenSession, onSendAnnotation, cancel, preview, commit, unmount };
 }
 afterEach(() => {
+  vi.useRealTimers();
   drafts.clear("first", scope);
   drafts.clear("second", scope);
   vi.restoreAllMocks();
@@ -128,17 +128,22 @@ describe("BrowserAnnotationPanel", () => {
     const { app, client } = setup();
     const resizing = createDeferred<Awaited<ReturnType<typeof browserApi.resize>>>();
     vi.spyOn(browserApi, "resize").mockReturnValue(resizing.promise);
-    const { result } = renderHook(() => useBrowserWindow(app, tab), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    });
+    const onAnnotationPanelChange = vi.fn();
+    const { result } = renderHook(
+      () => useBrowserWindow({ ...app, onAnnotationPanelChange }, tab),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
     act(() => result.current.resize.mutate(tab.viewport));
     await waitFor(() => expect(browserApi.resize).toHaveBeenCalledOnce());
     act(() => result.current.chrome.more("annotate"));
     await waitFor(() => expect(result.current.editor.busy).toBe(true));
     expect(result.current.locked).toBe(true);
     expect(browserApi.startAnnotation).not.toHaveBeenCalled();
+    expect(onAnnotationPanelChange).not.toHaveBeenCalled();
     resizing.resolve({
       tab_id: tab.tab_id,
       action: "resize",
@@ -148,8 +153,10 @@ describe("BrowserAnnotationPanel", () => {
       epoch: 1,
     });
     await waitFor(() => expect(result.current.editor.session?.annotation_session_id).toBe("edit"));
+    expect(onAnnotationPanelChange).toHaveBeenCalledExactlyOnceWith(tab.tab_id);
     act(() => result.current.editor.cancel());
     await waitFor(() => expect(result.current.locked).toBe(false));
+    expect(onAnnotationPanelChange).toHaveBeenLastCalledWith(undefined);
   });
 
   it("toggles only the addressed tab from the command palette and detaches on close", async () => {
@@ -170,7 +177,8 @@ describe("BrowserAnnotationPanel", () => {
   });
   it("commits the daemon target and queues one chip only for the selected session", async () => {
     const { commit, onOpenSession, onSendAnnotation } = await panel();
-    await userEvent.selectOptions(screen.getByLabelText("Target session"), "second");
+    await userEvent.click(screen.getByLabelText("Target session"));
+    await userEvent.click(await screen.findByRole("option", { name: "Second" }));
     await userEvent.type(screen.getByLabelText("Comment"), "Check contrast");
     await userEvent.click(screen.getByRole("button", { name: "Attach to session" }));
     await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("second"));
@@ -256,22 +264,93 @@ describe("BrowserAnnotationPanel", () => {
   });
 });
 
+it("keeps a renewed session until its own end event and preserves the unsent comment", async () => {
+  vi.useFakeTimers();
+  const { app, client, cancel } = setup();
+  const { result } = renderHook(() => useBrowserWindow(app, tab), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await act(async () => {
+    result.current.editor.start();
+    await vi.advanceTimersByTimeAsync(50000);
+  });
+  await act(async () => {
+    result.current.editor.select({ point: { x: 5, y: 4 } });
+    await vi.advanceTimersByTimeAsync(15000);
+  });
+  act(() => result.current.editor.setComment("Review the total"));
+  act(() => {
+    result.current.pageEvents.annotationEnded("old-session", 42);
+    result.current.pageEvents.annotationEnded("edit", 41);
+  });
+  expect(result.current.editor.targets).toHaveLength(1);
+  expect(result.current.locked).toBe(true);
+  act(() => result.current.pageEvents.annotationEnded("edit", 42));
+  expect(result.current.editor.session).toBeUndefined();
+  expect(result.current.editor.comment).toBe("Review the total");
+  expect(result.current.editor.targets).toEqual([]);
+  expect(result.current.locked).toBe(false);
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("cancels the active annotation before discarding a stale selection", async () => {
+  const { app, client, cancel } = setup();
+  const pending = createDeferred<Awaited<ReturnType<typeof browserApi.cancelAnnotation>>>();
+  cancel.mockReturnValueOnce(pending.promise);
+  const { result, rerender } = renderHook((current: BrowserTab) => useBrowserWindow(app, current), {
+    initialProps: tab,
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  act(() => result.current.editor.start());
+  await waitFor(() => expect(result.current.editor.session).toBeDefined());
+  act(() => result.current.editor.setComment("Review the total"));
+  rerender({ ...tab, control: { ...tab.control, annotating: true } });
+  rerender({ ...tab, control: { ...tab.control, annotating: false } });
+  await waitFor(() =>
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "tab", "edit")
+  );
+  expect(result.current.editor.session).toBeDefined();
+  pending.resolve({ ok: true });
+  await waitFor(() => expect(result.current.editor.session).toBeUndefined());
+  expect(result.current.editor.comment).toBe("Review the total");
+  expect(result.current.editor.targets).toEqual([]);
+  expect(result.current.locked).toBe(false);
+});
+it("offers session creation without presenting an unsent attachment as Send", async () => {
+  const { app, client } = setup();
+  const create = vi.fn();
+  const empty = { ...app, sessions: [], onSendAnnotation: undefined, onCreateSession: create };
+  render(
+    <QueryClientProvider client={client}>
+      <Editor app={empty} current={tab} />
+    </QueryClientProvider>
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Start session" }));
+  expect(create).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+});
+
 it("Should keep an annotation draft and the target session across language changes", async () => {
   const previous = getLocalePreference();
   try {
     const { cancel, commit } = await panel();
     const comment = screen.getByPlaceholderText("Describe the change");
     fireEvent.change(comment, { target: { value: "Keep this text" } });
-    localeAct(() => {
+    act(() => {
       setLocalePreference("pt-BR");
     });
     expect(screen.getByPlaceholderText("Descreva a alteração")).toBe(comment);
     expect(comment).toHaveValue("Keep this text");
-    expect(screen.getByLabelText("Sessão de destino")).toHaveValue("first");
+    expect(screen.getByLabelText("Sessão de destino")).toHaveTextContent("First");
     expect(cancel).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
   } finally {
-    localeAct(() => {
+    act(() => {
       setLocalePreference(previous);
     });
   }

@@ -75,7 +75,7 @@ func (m *Manager) loginResult(a Actor, op, id string, r LoginRequestRecord) any 
 		out.ExpectedURLPattern = t.values.Scrub(out.ExpectedURLPattern)
 	}
 	if op == opRequestLogin && a.Kind == ActorAgent {
-		return map[string]string{"request_id": r.ID, "outcome": r.Status, "url": out.URL, "title": out.Title}
+		return map[string]string{"request_id": r.ID, "outcome": r.Status, fieldURL: out.URL, "title": out.Title}
 	}
 	return out
 }

@@ -603,6 +603,16 @@ Terms: **check-in action**, **auto-accept**, **pick**, **check-in authority** (g
 - Editor: section "What it can change" (empty: "Nothing, reads only"; helper "Check-ins run unattended. Only these tools can change things, and only if the agent could run them without asking."); section "Actions" with the toggle "Do it without asking me" (helper "Runs in the agent's main session with its own permissions.").
 - Never "auto-approve" for auto-accept, and never "read-only check-in" for a check-in that has tools.
 
+### Browser
+
+- Use **Browser** for the app and its start view. Call a live page a **tab**.
+- Use **Journal** for the activity record in the window, drawer, and settings.
+- Describe events in the past tense. For example, use “Clicked the Install button”. Never show action codes or typed values.
+- Write “You are driving” or “{Agent} is driving”. Use **Take control** and **Hand back** for the actions.
+- Use **On this computer** and **Streamed** for runtime labels. Reserve “runtime” for Settings and tools.
+- Write “{Agent} needs you to sign in”. Use **Done signing in** for the action.
+- Show the profile name. Omit the default profile from tab rows. Never use a profile ID as a label.
+
 ### OS Shell Terms
 
 The web UI presents as a desktop environment. These terms are runtime-true — each names a real surface or projection, never an aspirational one. A `workspace` remains the project/runtime scope; each workspace owns one or more persistent visual `desktops`.

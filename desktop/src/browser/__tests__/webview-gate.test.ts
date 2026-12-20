@@ -1,5 +1,8 @@
+import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { session, type WebPreferences } from "electron";
+import { app, session, shell, type WebPreferences } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { openBrowserTransport } from "../uds-transport";
@@ -13,7 +16,8 @@ import {
 import { electronFixture, grant as approved, origin, relayPeer } from "./browser-fixture";
 
 vi.mock("electron", () => ({
-  app: { getPath: () => "" },
+  app: { getPath: vi.fn(() => "") },
+  shell: { showItemInFolder: vi.fn() },
   session: { fromPartition: vi.fn() },
   dialog: {},
 }));
@@ -45,6 +49,7 @@ describe("validateWebviewAttach", () => {
     expect(validateWebviewAttach(entries, 7, params, prefs, "/pick.cjs", 99)).toEqual(grant);
     expect(prefs).toMatchObject({
       sandbox: true,
+      disableHtmlFullscreenWindowResize: true,
       preload: "/pick.cjs",
       contextIsolation: true,
       webSecurity: true,
@@ -164,6 +169,129 @@ async function attachedGate() {
 }
 
 describe("product webview gate", () => {
+  it("saves concurrent downloads safely and reveals only a completed file from its product frame", async () => {
+    const f = await attachedGate();
+    const folder = mkdtempSync(join(tmpdir(), "browser-downloads-"));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    writeFileSync(join(folder, "report.csv"), "original");
+    const show = f.handlers.get("browser:show-download")!;
+    const start = () => {
+      const item = Object.assign(new EventEmitter(), {
+        getFilename: () => "../private\\report.csv",
+        setSavePath: vi.fn<(path: string) => void>(),
+        getReceivedBytes: vi.fn(() => 0),
+        getTotalBytes: () => 100,
+        canResume: vi.fn(() => true),
+        resume: vi.fn(),
+        cancel: vi.fn(),
+      });
+      const event = { preventDefault: vi.fn() };
+      vi.mocked(app.getPath).mockReturnValueOnce(folder);
+      f.partition.emit("will-download", event, item, f.contents);
+      expect(app.getPath).toHaveBeenLastCalledWith("downloads");
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      const notice = f.product.send.mock.lastCall?.[1] as { download_id: string };
+      expect(f.product.send).toHaveBeenLastCalledWith(
+        "browser:download",
+        expect.objectContaining({
+          tab_id: approved.tab_id,
+          download_id: expect.any(String),
+          state: "progressing",
+          received: 0,
+          total: 100,
+        })
+      );
+      return { item, id: notice.download_id };
+    };
+    const first = start();
+    const second = start();
+    const target = join(folder, "report (1).csv");
+    expect(first.item.setSavePath).toHaveBeenCalledExactlyOnceWith(target);
+    expect(second.item.setSavePath).toHaveBeenCalledExactlyOnceWith(join(folder, "report (2).csv"));
+    expect(first.id).not.toBe(second.id);
+    expect(() => show(f.event, first.id)).toThrow("unavailable");
+    first.item.getReceivedBytes.mockReturnValue(50);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 500);
+    first.item.emit("updated", {}, "progressing");
+    first.item.emit("updated", {}, "interrupted");
+    now.mockRestore();
+    expect(first.item.resume).toHaveBeenCalledOnce();
+    expect(first.item.cancel).not.toHaveBeenCalled();
+    expect(f.product.send).toHaveBeenLastCalledWith(
+      "browser:download",
+      expect.objectContaining({
+        download_id: first.id,
+        received: 50,
+        total: 100,
+      })
+    );
+    writeFileSync(target, "complete");
+    first.item.emit("done", {}, "completed");
+    expect(f.product.send).toHaveBeenLastCalledWith(
+      "browser:download",
+      expect.objectContaining({
+        download_id: first.id,
+        filename: "report (1).csv",
+        state: "completed",
+      })
+    );
+    expect(() => show({ ...f.event, senderFrame: {} }, first.id)).toThrow("denied");
+    expect(() => show(f.event, target)).toThrow("denied");
+    const other = gateFixture();
+    expect(() => other.handlers.get("browser:show-download")!(other.event, first.id)).toThrow(
+      "unavailable"
+    );
+    show(f.event, first.id);
+    expect(shell.showItemInFolder).toHaveBeenCalledExactlyOnceWith(target);
+    second.item.emit("done", {}, "interrupted");
+    expect(f.product.send).toHaveBeenLastCalledWith(
+      "browser:download",
+      expect.objectContaining({
+        download_id: second.id,
+        state: "failed",
+      })
+    );
+    expect(() => show(f.event, second.id)).toThrow("unavailable");
+    const third = start();
+    third.item.canResume.mockReturnValue(false);
+    third.item.cancel.mockImplementation(() => {
+      third.item.emit("done", {}, "cancelled");
+    });
+    third.item.emit("updated", {}, "interrupted");
+    expect(third.item.resume).not.toHaveBeenCalled();
+    expect(third.item.cancel).toHaveBeenCalledOnce();
+    expect(f.product.send).toHaveBeenLastCalledWith(
+      "browser:download",
+      expect.objectContaining({ download_id: third.id, state: "failed" })
+    );
+    expect(() => show(f.event, third.id)).toThrow("unavailable");
+    expect(readFileSync(join(folder, "report.csv"), "utf8")).toBe("original");
+    expect(readdirSync(folder).sort()).toEqual(["report (1).csv", "report.csv"]);
+    expect(first.item.listenerCount("updated")).toBe(0);
+    expect(second.item.listenerCount("updated")).toBe(0);
+    expect(third.item.listenerCount("updated")).toBe(0);
+  });
+
+  it("changes page zoom on the bound guest and retains it after navigation", async () => {
+    const f = await attachedGate();
+    const display = f.handlers.get("browser:display")!;
+    await expect(display(f.event, approved.tab_id, true, 5.1)).rejects.toThrow();
+    await expect(display(f.event, "other", true, 1.25)).rejects.toThrow();
+    await expect(
+      display({ ...f.event, senderFrame: {} }, approved.tab_id, true, 2)
+    ).rejects.toThrow();
+    expect(f.guest.setZoomFactor).not.toHaveBeenCalled();
+    await display(f.event, approved.tab_id, true, 1.25);
+    expect(f.guest.setZoomFactor).toHaveBeenCalledExactlyOnceWith(1.25);
+    f.guest.emit("did-navigate");
+    expect(f.guest.setZoomFactor).toHaveBeenCalledTimes(2);
+    await display(f.event, approved.tab_id, true, 2);
+    expect(f.guest.setZoomFactor).toHaveBeenLastCalledWith(2);
+    expect(f.guest.debugger.sendCommand.mock.calls.map(([method]) => method)).not.toContain(
+      "Emulation.setDeviceMetricsOverride"
+    );
+  });
+
   it("rejects direct guests, subframes and malformed IPC before any transport opens", async () => {
     const f = gateFixture();
     for (const src of ["https://a.invalid", "about:blank#tab=tab_1", attachURL(approved)]) {
@@ -422,4 +550,22 @@ it("rejects overlapping attach attempts and closes the guest when a new grant su
   f.attach();
   expect(f.guest.close).toHaveBeenCalledOnce();
   expect(f.guest.debugger.attach).not.toHaveBeenCalled();
+});
+
+it("reconnects after relay loss and cancels retries on product destruction", async () => {
+  vi.useFakeTimers();
+  try {
+    const f = gateFixture();
+    f.product.emit("did-finish-load");
+    await vi.advanceTimersByTimeAsync(0);
+    f.connect.mockRejectedValue(new Error("offline"));
+    f.stream.emit("close");
+    await vi.advanceTimersByTimeAsync(250);
+    expect(f.connect).toHaveBeenCalledTimes(2);
+    f.product.emit("destroyed");
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(f.connect).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

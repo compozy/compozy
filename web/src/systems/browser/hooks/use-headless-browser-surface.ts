@@ -4,34 +4,72 @@ import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
-import { browserApi } from "../adapters/browser-api";
-import { useBrowserTabStream } from "../hooks/use-browser-tab-stream";
-import { installBrowserInput } from "../lib/browser-input";
+import { useBrowserPageEvents } from "./use-browser-page-events";
+import { useBrowserTabStream } from "./use-browser-tab-stream";
+import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
+import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
 import { browserKeys } from "../lib/query-keys";
-import { saveBrowserFile } from "../lib/browser-download";
-import type { BrowserWireEvent, BrowserPoint } from "../lib/browser-wire-client";
+import {
+  browserStreamError,
+  type BrowserFrameViewport,
+  type BrowserWireEvent,
+  type BrowserPoint,
+} from "../lib/browser-wire-client";
 import type { BrowserScope, BrowserTab } from "../types";
 export interface BrowserSurfaceProps {
   scope: BrowserScope;
   tab: BrowserTab;
   readOnly: boolean;
   interactive: boolean;
+  visible?: boolean;
+  resolvedTheme?: "light" | "dark";
   agentName: string;
   onPopup: (url: string) => void;
   onReveal?: () => Promise<void>;
 }
-async function renderFrame(canvas: HTMLCanvasElement, jpeg: ArrayBuffer, signal: AbortSignal) {
+export async function renderFrame(
+  canvas: HTMLCanvasElement,
+  jpeg: ArrayBuffer,
+  signal: AbortSignal,
+  viewport: BrowserFrameViewport,
+  display?: BrowserDisplay,
+  tabZoom = 1
+) {
   const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
   try {
     if (signal.aborted || !canvas.isConnected) return;
-    if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-    if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error(m.browser_canvas_unavailable({}, { locale: getLocale() }));
-    context.drawImage(bitmap, 0, 0);
+    const box = display ? { width: display.cssWidth, height: display.cssHeight } : viewport;
+    // Older daemons omit zoom. Keep the chosen value with this raster until the next paint.
+    const page = viewport.zoom ? viewport : { ...viewport, zoom: tabZoom };
+    const { width, height, frame } = browserCanvasSize(box, page, display?.dpr ?? 1);
+    if (!width || !height)
+      throw new Error(m.browser_the_browser_viewport_has_no_size({}, { locale: getLocale() }));
+    // Commit CSS bounds and backing pixels in the same paint, after decode.
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    canvas.style.width = frame.width + "px";
+    canvas.style.height = frame.height + "px";
+    context.drawImage(bitmap, 0, 0, width, height);
+    return page;
   } finally {
     bitmap.close();
   }
+}
+
+export function acceptsStreamInput(
+  tab: Pick<BrowserTab, "control" | "viewer">,
+  interactive: boolean,
+  readOnly: boolean
+) {
+  const { control, viewer } = tab;
+  if (!interactive || readOnly || viewer?.can_drive === false) return false;
+  if (control.draining || control.annotating || control.devtools) return false;
+  return (
+    control.owner === "unclaimed" ||
+    (control.owner.startsWith("human:") && viewer?.driving !== false)
+  );
 }
 
 export function useHeadlessBrowserSurface({
@@ -39,20 +77,46 @@ export function useHeadlessBrowserSurface({
   tab,
   readOnly,
   interactive,
+  visible = true,
+  resolvedTheme,
   onPopup,
   onReveal,
 }: BrowserSurfaceProps) {
   const locale = useLocale();
 
   const canvas = useRef<HTMLCanvasElement>(null);
+  const keyboard = useRef<HTMLTextAreaElement>(null);
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [intersecting, setIntersecting] = useState(true);
+  const [painted, setPainted] = useState<{ viewport: BrowserFrameViewport; signal: AbortSignal }>();
+  const [pageCursor, setPageCursor] = useState("default");
+  const display = useDisplayScale(surface);
+  useEffect(() => {
+    if (!surface || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setIntersecting(Boolean(entry?.isIntersecting))
+    );
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, [surface]);
   const client = useQueryClient();
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
   const [cursor, setCursor] = useState<BrowserPoint>();
-  const [pdf, setPdf] = useState<{ id: string; name: string }>();
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
   const redacted = tab.vault_tainted;
+  const paused = redacted || !visible || !intersecting;
+  const { onPageEvent, pdf, closePdf } = useBrowserPageEvents({
+    scope,
+    tabId,
+    canvas,
+    readOnly,
+    interactive,
+    redacted,
+    onPopup,
+    onReveal,
+  });
   function onEvent(event: BrowserWireEvent) {
     switch (event.type) {
       case "control": {
@@ -70,106 +134,102 @@ export function useHeadlessBrowserSurface({
         if (event.viewport?.width && event.viewport.height)
           client.setQueryData<BrowserTab>(
             queryKey,
-            old => old && { ...old, viewport: event.viewport }
+            old =>
+              old && {
+                ...old,
+                viewport: event.viewport,
+                scale: event.scale ?? old.scale,
+                zoom: event.zoom ?? old.zoom,
+              }
           );
+        break;
+      case "cursor":
+        setPageCursor(browserCursor(event.css));
         break;
       case "pointer":
         if (event.active === false) setCursor(undefined);
         else if (typeof event.x === "number" && typeof event.y === "number")
           setCursor({ x: event.x, y: event.y });
         break;
+      case "navigation":
       case "file_chooser":
       case "dialog":
       case "login_request":
       case "host_setup":
-      case "gone":
         refresh();
-        break;
-      case "popup":
-        if (!readOnly) onPopup(event.url);
         break;
       case "select_menu":
         if (interactive) setMenu(event);
         break;
-      case "download": {
-        const { download_id, doc_id, filename } = event;
-        if (redacted) break;
-        if (download_id) {
-          toast.info(filename || m.browser_download_available({}, { locale }), {
-            id: tabId + "-" + download_id,
-            action: {
-              label: m.browser_save({}, { locale }),
-              onClick: () => {
-                void browserApi
-                  .download(scope, tabId, download_id)
-                  .then(blob => saveBrowserFile(blob, filename || "download"))
-                  .catch(() => toast.error(m.browser_download_failed({}, { locale })));
-              },
-            },
-          });
-        } else if (doc_id) {
-          const name = filename || "document.pdf";
-          toast.info(name, {
-            id: tabId + "-pdf",
-            action: {
-              label: m.browser_open({}, { locale }),
-              onClick: async () => {
-                // The toast is global, but the dialog belongs to this window.
-                if (!canvas.current) return;
-                await onReveal?.();
-                if (canvas.current) setPdf({ id: doc_id, name });
-              },
-            },
-          });
-        }
-        break;
-      }
+      case "annotation_ended":
+      case "popup":
+      case "download":
       case "clipboard":
-        if (interactive && event.text && !redacted)
-          toast.info(m.browser_page_text_available({}, { locale }), {
-            action: {
-              label: m.browser_copy({}, { locale }),
-              onClick: () =>
-                void navigator.clipboard
-                  .writeText(event.text)
-                  .catch(() => toast.error(m.browser_clipboard_unavailable({}, { locale }))),
-            },
-          });
+        onPageEvent(event);
         break;
       case "error":
-        toast.error(event.message || event.code || m.browser_browser_action_failed({}, { locale }));
+        toast.error(browserStreamError(event.message || event.code, locale));
         break;
     }
   }
   const stream = useBrowserTabStream({
     scope,
     tabId,
+    enabled: paused || !!display,
     readOnly,
     onEvent,
-    paused: redacted,
-    onFrame: (jpeg, signal) => {
-      if (canvas.current && !redacted) return renderFrame(canvas.current, jpeg, signal);
+    onTabMissing: refresh,
+    display: display && { ...display, theme: resolvedTheme },
+    paused,
+    onFrame: async (jpeg, signal, next) => {
+      const el = canvas.current;
+      if (!el || redacted || signal.aborted) return;
+      const result = await renderFrame(
+        el,
+        jpeg,
+        signal,
+        next ?? tab.viewport,
+        display,
+        tab.zoom || 1
+      );
+      if (result && !signal.aborted) {
+        setPainted(old =>
+          old?.signal === signal && old.viewport === result ? old : { viewport: result, signal }
+        );
+      }
     },
   });
+  const viewport = painted?.viewport ?? tab.viewport;
+  const paintSignal = painted?.signal;
   const canInput =
-    interactive &&
-    !readOnly &&
-    !redacted &&
-    (stream.state === "live" || stream.state === "degraded");
+    !paused &&
+    acceptsStreamInput(tab, interactive, readOnly) &&
+    stream.state === "live" &&
+    !!paintSignal &&
+    !paintSignal.aborted;
   const { send } = stream;
-  const viewport = tab.viewport;
+  const { width, height, mode } = viewport;
   useEffect(() => {
     const el = canvas.current;
-    if (el && canInput) return installBrowserInput(el, viewport, send);
-  }, [canInput, viewport, send]);
+    if (!el || !canInput || !keyboard.current || !paintSignal || paintSignal.aborted) return;
+    const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current);
+    paintSignal.addEventListener("abort", dispose, { once: true });
+    return () => {
+      paintSignal.removeEventListener("abort", dispose);
+      if (!paintSignal.aborted) dispose();
+    };
+  }, [canInput, width, height, mode, send, paintSignal]);
   return {
     stream,
+    setSurface,
+    keyboard,
+    pageCursor,
     canvas,
     cursor,
     menu,
     setMenu,
     pdf,
-    closePdf: () => setPdf(undefined),
+    closePdf,
     redacted,
     canInput,
     refresh,

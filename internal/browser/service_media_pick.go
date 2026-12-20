@@ -138,6 +138,16 @@ const pickReact = `function(){
  return {};
 }`
 
+func (t *liveTab) accessibleTarget(ctx context.Context, node NodeRef) (axRecord, bool) {
+	var ax struct{ Nodes []axRecord }
+	params := map[string]any{fieldBackendNodeID: node.BackendNodeID, "fetchRelatives": false}
+	err := t.driver.Call(ctx, node.CDPSessionID, 0, "Accessibility.getPartialAXTree", params, &ax)
+	if err != nil || len(ax.Nodes) == 0 {
+		return axRecord{}, false
+	}
+	return ax.Nodes[0], true
+}
+
 func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element MediaElement, err error) {
 	state := &t.media.annotation
 	sid := node.CDPSessionID
@@ -181,18 +191,8 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 	if err != nil {
 		return element, err
 	}
-	var ax struct{ Nodes []axRecord }
-	params["fetchRelatives"] = false
-	if err := t.driver.Call(
-		ctx,
-		sid,
-		0,
-		"Accessibility.getPartialAXTree",
-		params,
-		&ax,
-	); err == nil &&
-		len(ax.Nodes) > 0 {
-		fields[fieldRole], fields[fieldName] = ax.Nodes[0].Role.text(), ax.Nodes[0].Name.text()
+	if target, ok := t.accessibleTarget(ctx, node); ok {
+		fields[fieldRole], fields[fieldName] = target.Role.text(), target.Name.text()
 	}
 	probe, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
@@ -298,7 +298,7 @@ func (t *liveTab) pickNodes(ctx context.Context, r MediaPick) ([]NodeRef, error)
 		}
 		return t.marqueeNodes(ctx, *r.Region)
 	}
-	v := t.snapshot().Viewport
+	v := t.snapshot().pageViewport()
 	if r.X == nil || r.Y == nil ||
 		!(*r.X >= 0 && *r.X < float64(v.Width) && *r.Y >= 0 && *r.Y < float64(v.Height)) {
 		return nil, invalidAction()

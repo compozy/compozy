@@ -226,5 +226,13 @@
     "shell_apps_kept_for_1_day": "Kept for 1 day",
     "shell_apps_kept_for_days": "Kept for {retentionDays} days",
     "shell_apps_usage": "Usage",
-    "shell_apps_unparseable": "unparseable"
+    "shell_apps_unparseable": "unparseable",
+    "shell_apps_loading_projects": "Loading projects",
+    "shell_apps_finding_tab": "Finding tab",
+    "shell_apps_could_not_load_projects": "Could not load projects",
+    "shell_apps_choose_the_project_or_user_for_this_tab": "Choose the project or User for this tab",
+    "shell_apps_could_not_load_tabs_here": "Could not load tabs here.",
+    "shell_apps_this_tab_was_not_found_here_choose_another": "This tab was not found here. Choose another project or User.",
+    "shell_apps_opening_tab": "Opening tab",
+    "shell_apps_could_not_open_this_tab": "Could not open this tab"
 }

@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useState } from "react";
 
-import { PillCount } from "@compozy/ui";
+import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
@@ -31,8 +31,9 @@ function TabBarItem({
 
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !disabled);
+  const badge = item.pendingLogins ?? item.badge;
   const state = item.running ? "running" : "closed";
-  return (
+  const button = (
     <button
       {...intent}
       type="button"
@@ -56,12 +57,12 @@ function TabBarItem({
       onClick={() => onSelect(item.id)}
     >
       <DockIcon name={item.icon} className="size-4.5" />
-      {item.badge ? (
+      {badge ? (
         <PillCount
           data-slot="os-dock-badge"
-          count={item.badge}
-          tone={item.pendingLogins === 0 ? "neutral" : "attn"}
-          solid={item.pendingLogins !== 0}
+          count={badge}
+          tone="attn"
+          solid
           className="absolute top-0.75 end-0.75 ring-2 ring-rail"
         />
       ) : null}
@@ -76,6 +77,13 @@ function TabBarItem({
         )}
       />
     </button>
+  );
+  if (item.pendingLogins === undefined) return button;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={button} />
+      <TooltipContent side="top">{dockItemAccessibleName(item)}</TooltipContent>
+    </Tooltip>
   );
 }
 

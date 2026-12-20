@@ -96,6 +96,7 @@ type Viewport struct {
 }
 type OpenRequest struct {
 	// Only restoration supplies previous display settings.
+	origin         TabOrigin
 	zoom           float64
 	colorScheme    string
 	URL            string      `json:"url"`
@@ -111,16 +112,63 @@ type ListRequest struct {
 	Limit  int    `json:"limit"`
 }
 type FileChooser struct {
-	ChooserID string   `json:"chooser_id"`
-	Accept    []string `json:"accept"`
-	Multiple  bool     `json:"multiple"`
+	DocumentGen uint64   `json:"document_gen,omitempty"`
+	ChooserID   string   `json:"chooser_id"`
+	Accept      []string `json:"accept"`
+	Multiple    bool     `json:"multiple"`
 }
 type Dialog struct {
+	DialogID      string `json:"dialog_id,omitempty"`
+	DocumentGen   uint64 `json:"document_gen,omitempty"`
 	Type          string `json:"type"`
 	Message       string `json:"message"`
 	DefaultPrompt string `json:"default_prompt"`
 }
+type TabState string
+type ActionOutcome string
+type CloseReason string
+
+const (
+	CloseByUser         CloseReason = "closed_by_user"
+	CloseBlocked        CloseReason = "navigation_blocked"
+	CloseByPage         CloseReason = "closed_by_page"
+	CloseByAgent        CloseReason = "closed_by_agent"
+	CloseIdle           CloseReason = "idle"
+	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
+	CloseProfileCleared CloseReason = "profile_cleared"
+	CloseRuntimeSwitch  CloseReason = "runtime_switch"
+	CloseCrashed        CloseReason = "crashed"
+)
+
+type TabOrigin struct {
+	CreatorKind ActorKind `json:"creator_kind"`
+	Background  bool      `json:"background"`
+}
+type TabViewer struct {
+	CanDrive bool `json:"can_drive"`
+	Driving  bool `json:"driving"`
+	CanClose bool `json:"can_close"`
+}
+type TabLoadError struct {
+	Code     string `json:"code"`
+	URL      string `json:"url"`
+	RetryURL string `json:"retry_url,omitempty"`
+}
 type TabSnapshot struct {
+	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
+	NavigationID        uint64        `json:"navigation_id,omitempty"`
+	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
+	State               TabState      `json:"state,omitempty"`
+	CanGoBack           bool          `json:"can_go_back,omitempty"`
+	CanGoForward        bool          `json:"can_go_forward,omitempty"`
+	Loading             bool          `json:"loading,omitempty"`
+	LoadError           *TabLoadError `json:"load_error,omitempty"`
+	FaviconURL          string        `json:"favicon_url,omitempty"`
+	Scale               float64       `json:"scale,omitempty"`
+	LastActivityAt      time.Time     `json:"last_activity_at,omitzero"`
+	Origin              *TabOrigin    `json:"origin,omitempty"`
+	RuntimeReason       string        `json:"runtime_reason,omitempty"`
+	Viewer              *TabViewer    `json:"viewer,omitempty"`
 	Zoom                float64       `json:"zoom,omitempty"`
 	ColorScheme         string        `json:"color_scheme,omitempty"`
 	TabID               string        `json:"tab_id"`
@@ -139,11 +187,12 @@ type TabPage struct {
 	NextCursor string        `json:"next_cursor"`
 }
 type NavigateRequest struct {
-	URL       string `json:"url"`
-	Direction string `json:"direction"`
-	Readiness string `json:"readiness"`
-	Reload    bool   `json:"reload"`
-	TimeoutMS int    `json:"timeout_ms"`
+	NavigationID uint64 `json:"navigation_id,omitempty"`
+	URL          string `json:"url"`
+	Direction    string `json:"direction"`
+	Readiness    string `json:"readiness"`
+	Reload       bool   `json:"reload"`
+	TimeoutMS    int    `json:"timeout_ms"`
 }
 type NavigateResult struct {
 	TabID      string `json:"tab_id"`
@@ -174,8 +223,10 @@ type SaveScreenshotResult struct {
 	ScreenshotPath string `json:"screenshot_path"`
 }
 type DialogResponse struct {
-	Accept     bool   `json:"accept"`
-	PromptText string `json:"prompt_text,omitempty"`
+	DialogID    string `json:"dialog_id,omitempty"`
+	DocumentGen uint64 `json:"document_gen,omitempty"`
+	Accept      bool   `json:"accept"`
+	PromptText  string `json:"prompt_text,omitempty"`
 }
 type ActRequest struct {
 	Action      string          `json:"action"`
@@ -201,13 +252,17 @@ type ActRequest struct {
 	TimeoutMS   int             `json:"timeout_ms,omitempty"`
 }
 type ActResult struct {
-	TabID         string `json:"tab_id"`
-	Action        string `json:"action"`
-	URL           string `json:"url"`
-	Title         string `json:"title"`
-	OK            bool   `json:"ok"`
-	DialogPending bool   `json:"dialog_pending,omitempty"`
-	Epoch         uint64 `json:"epoch"`
+	PopupTabID          string        `json:"popup_tab_id,omitempty"`
+	Outcome             ActionOutcome `json:"outcome,omitempty"`
+	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
+	HumanActionRequired bool          `json:"human_action_required,omitempty"`
+	TabID               string        `json:"tab_id"`
+	Action              string        `json:"action"`
+	URL                 string        `json:"url"`
+	Title               string        `json:"title"`
+	OK                  bool          `json:"ok"`
+	DialogPending       bool          `json:"dialog_pending,omitempty"`
+	Epoch               uint64        `json:"epoch"`
 }
 type WaitRequest struct {
 	Selector    string `json:"selector"`
@@ -244,6 +299,7 @@ type LogEntry struct {
 	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 type LogsResult struct {
+	HasMore          bool       `json:"has_more"`
 	TabID            string     `json:"tab_id"`
 	Entries          []LogEntry `json:"entries"`
 	NextAfterSeq     uint64     `json:"next_after_seq"`
@@ -349,36 +405,14 @@ type VaultBrowserPolicy struct {
 	WorkspaceID string `json:"workspace_id"`
 	SetVaultPolicyRequest
 }
-type JournalListRequest struct {
-	TabID     string    `json:"tab_id"`
-	SessionID string    `json:"session_id"`
-	Kind      string    `json:"kind"`
-	Cursor    string    `json:"cursor"`
-	Since     time.Time `json:"since"`
-	Until     time.Time `json:"until"`
-	Limit     int       `json:"limit"`
+type DownloadInfo struct {
+	DownloadID string `json:"download_id"`
+	Filename   string `json:"filename"`
+	Size       int64  `json:"size"`
+	State      string `json:"state"`
 }
-type JournalEntry struct {
-	ID         string    `json:"id"`
-	TabID      string    `json:"tab_id"`
-	Kind       string    `json:"kind"`
-	Summary    string    `json:"summary"`
-	URL        string    `json:"url"`
-	ArtifactID string    `json:"artifact_id"`
-	CreatedAt  time.Time `json:"created_at"`
-}
-type JournalPage struct {
-	Entries    []JournalEntry `json:"entries"`
-	NextCursor string         `json:"next_cursor"`
-}
-type JournalExportRequest struct {
-	JournalListRequest
-	Format string `json:"format"`
-}
-type JournalExport struct {
-	Format    string   `json:"format"`
-	Content   []byte   `json:"bundle_base64"`
-	Artifacts []string `json:"artifacts"`
+type DownloadList struct {
+	Downloads []DownloadInfo `json:"downloads"`
 }
 type ArtifactHandle struct {
 	Filename, MIMEType, Digest string

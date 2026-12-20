@@ -128,7 +128,13 @@ function Engine({ state, viewer }: Scene) {
         }
       />
       {(installing || setup) && (
-        <div className="px-4 pb-3">{installing ? <EngineProgress /> : <HostSetup />}</div>
+        <div className="px-4 pb-3">
+          {installing ? (
+            <EngineProgress bytes_downloaded={67108864} bytes_total={104857600} />
+          ) : (
+            <HostSetup command="compozy browser setup" cause="AppArmor blocks user namespaces." />
+          )}
+        </div>
       )}
       <SettingRow
         label={<BrowserSettingLabel icon={FolderOpen}>Executable path</BrowserSettingLabel>}

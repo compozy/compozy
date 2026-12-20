@@ -7,12 +7,14 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/importer"
+	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -20,18 +22,54 @@ type runtimeTestPage struct {
 	servicePage
 	cookies   []Cookie
 	exportErr error
+	onExport  func(context.Context)
 	events    chan CDPEvent
+	stopped   <-chan struct{}
 	reject    bool
 	runtime   RuntimeKind
 }
 
 func (p *runtimeTestPage) Runtime() RuntimeKind { return p.runtime }
-func (p *runtimeTestPage) ExportCookies(context.Context) ([]Cookie, error) {
+func (p *runtimeTestPage) ExportCookies(ctx context.Context) ([]Cookie, error) {
+	if p.onExport != nil {
+		p.onExport(ctx)
+	}
 	return p.cookies, p.exportErr
 }
-func (p *runtimeTestPage) SubscribeEvents(context.Context) (<-chan CDPEvent, error) {
+func (p *runtimeTestPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopped == nil {
+		p.stopped = ctx.Done()
+	}
 	return p.events, nil
 }
+
+func (p *runtimeTestPage) endEvents(t *testing.T) {
+	t.Helper()
+	p.mu.Lock()
+	stopped := p.stopped
+	p.mu.Unlock()
+	close(p.events)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("The tab did not observe the driver crash.")
+	}
+}
+
+type switchCheckpointStore struct {
+	CookieCheckpointStore
+	onCommit func()
+}
+
+func (s switchCheckpointStore) SaveCheckpoint(ctx context.Context, expected uint64, row CookieCheckpoint) error {
+	if row.Generation > expected {
+		s.onCommit()
+	}
+	return s.CookieCheckpointStore.SaveCheckpoint(ctx, expected, row)
+}
+
 func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieImportReport, error) {
 	if p.reject {
 		return CookieImportReport{}, errors.New("cannot import cookies")
@@ -41,6 +79,8 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
+	purgeErr error
+	offline  bool
 	onAttach func(context.Context, DesktopTab)
 	reject   bool
 	pages    []*runtimeTestPage
@@ -48,7 +88,7 @@ type runtimeTestDesktop struct {
 }
 
 func (d *runtimeTestDesktop) Connected(_, client string) bool {
-	return client == "" || client == "desktop"
+	return !d.offline && (client == "" || client == "desktop")
 }
 func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriver, error) {
 	if d.onAttach != nil {
@@ -58,7 +98,7 @@ func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriv
 	d.pages = append(d.pages, p)
 	return p, nil
 }
-func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return nil }
+func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return d.purgeErr }
 func (d *runtimeTestDesktop) RefreshPolicy(context.Context) error           { return nil }
 func (d *runtimeTestDesktop) Close() error                                  { return nil }
 func (d *runtimeTestDesktop) Serve(_ context.Context, c DesktopConnection, _ io.ReadWriteCloser) error {
@@ -108,6 +148,123 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview the profile scope and report a partial purge", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		_, err := m.CreateProfile(ctx, a, CreateProfileRequest{ID: "qa", Name: "QA"})
+		requireOK(t, err)
+		one, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa"})
+		requireOK(t, err)
+		two, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa"})
+		requireOK(t, err)
+		other, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		preview, err := m.ProfileClear(ctx, a, "qa", true)
+		requireOK(t, err)
+		if preview.AffectedTabs != 2 || preview.ClosedTabs != 0 || preview.Cleared || len(preview.Blockers) > 0 {
+			t.Fatalf("Clear preview = %+v", preview)
+		}
+		for _, tab := range []TabSnapshot{one, two, other} {
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireOK(t, err)
+		}
+		desktop.purgeErr = errors.New("desktop unavailable")
+		result, err := m.ProfileClear(ctx, a, "qa", false)
+		failure, ok := errors.AsType[*Error](err)
+		if !ok || failure.ClearResult == nil || !result.Partial || result.ClosedTabs != 2 || result.Cleared {
+			t.Fatalf("Partial purge = %+v, %v", result, err)
+		}
+		for _, tab := range []TabSnapshot{one, two} {
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireCloseReason(t, err, CloseProfileCleared)
+		}
+		_, err = m.Get(ctx, a, other.TabID)
+		requireOK(t, err)
+	})
+	t.Run("Should explain each automatic runtime choice without exposing a client ID", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		for _, tc := range []struct {
+			want string
+			kind RuntimeKind
+		}{
+			{runtimeVisible, RuntimeDesktop},
+			{runtimeOffline, RuntimeHeadless},
+			{runtimeRemote, RuntimeHeadless},
+			{runtimeUnattended, RuntimeHeadless},
+			{runtimeAttachFailed, RuntimeHeadless},
+			{runtimeLeased, RuntimeHeadless},
+		} {
+			t.Run(tc.want, func(t *testing.T) {
+				m, a, desktop, purges := runtimeService(t)
+				switch tc.want {
+				case runtimeOffline:
+					desktop.offline = true
+				case runtimeRemote:
+					m.cfg.Runtime.Remote = func(context.Context) bool { return true }
+				case runtimeLeased:
+					_, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+					requireOK(t, err)
+				case runtimeAttachFailed:
+					p, err := m.cfg.Runtime.state.profiles.OpenProfile(
+						ctx,
+						a,
+						OpenRequest{BrowserProfile: profileDefault},
+					)
+					requireOK(t, err)
+					purges.pending = []PartitionPurge{{Partition: p.Partition()}}
+				}
+				tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto, Reveal: tc.want != runtimeUnattended})
+				requireOK(t, err)
+				if tab.Runtime != tc.kind || tab.RuntimeReason != tc.want {
+					t.Fatalf("Runtime = %q, reason = %q", tab.Runtime, tab.RuntimeReason)
+				}
+			})
+		}
+	})
+	t.Run("Should keep desktop failures scoped to the current document", func(t *testing.T) {
+		t.Parallel()
+		const destination = "https://example.test/private?token=secret#fragment"
+		m, _, _, _ := runtimeService(t)
+		page := &liveTab{info: TabSnapshot{URL: destination, Loading: true}}
+		page.info.URL = page.values.Scrub(destination)
+		page.media.capturedLoaderID = "captured"
+		binding := m.desktopTab(page, ProfileRecord{})
+		if !binding.CapturedDocument("captured") || binding.CapturedDocument("") || binding.CapturedDocument("other") {
+			t.Fatal("The captured loader did not match its document.")
+		}
+		binding.LoadFailed(destination, -3)
+		binding.LoadFailed("https://previous.test/", -101)
+		if page.info.LoadError != nil || !page.info.Loading {
+			t.Fatal("A canceled or replaced load changed the current page.")
+		}
+		for _, tc := range []struct {
+			code int
+			want string
+		}{
+			{-7, "net::ERR_TIMED_OUT"},
+			{-101, "net::ERR_CONNECTION_RESET"},
+			{-102, "net::ERR_CONNECTION_REFUSED"},
+			{-105, "net::ERR_NAME_NOT_RESOLVED"},
+			{-106, "net::ERR_INTERNET_DISCONNECTED"},
+			{-107, "net::ERR_SSL_PROTOCOL_ERROR"},
+			{-118, "net::ERR_CONNECTION_TIMED_OUT"},
+			{-200, "net::ERR_CERT_COMMON_NAME_INVALID"},
+			{-201, "net::ERR_CERT_DATE_INVALID"},
+			{-202, "net::ERR_CERT_AUTHORITY_INVALID"},
+			{-310, "net::ERR_TOO_MANY_REDIRECTS"},
+			{-9999, "load_failed"},
+		} {
+			page.info.Loading = true
+			page.info.LoadError = nil
+			binding.LoadFailed(destination, tc.code)
+			if page.info.Loading || page.info.LoadError == nil || page.info.LoadError.Code != tc.want ||
+				page.info.LoadError.URL != "https://example.test/private" {
+				t.Fatalf("Navigation error for %d = %+v, want %q", tc.code, page.info.LoadError, tc.want)
+			}
+		}
+	})
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -117,8 +274,10 @@ func TestServiceRuntime(t *testing.T) {
 			attaches++
 			preview, err := m.Get(ctx, a, tab.ID)
 			requireOK(t, err)
-			if preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop || !preview.Control.Draining ||
-				preview.URL != blankURL || preview.Viewport.Width == 0 {
+			if preview.State != "attaching" || preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop ||
+				!preview.Control.Draining ||
+				preview.URL != blankURL ||
+				preview.Viewport.Width == 0 {
 				t.Fatalf("desktop attachment = %+v", preview)
 			}
 			ids, err := m.RestorableTabs(ctx, a, nil)
@@ -150,7 +309,8 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		ready, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
-		if attaches != 1 || ready.Control.Draining || ready.Runtime != RuntimeDesktop {
+		if attaches != 1 || ready.Control.Draining || ready.Runtime != RuntimeDesktop ||
+			ready.RuntimeReason != runtimeRequested {
 			t.Fatalf("attachments = %d, ready = %+v", attaches, ready)
 		}
 	})
@@ -261,6 +421,47 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The restore reversed a logout.")
 		}
 	})
+	t.Run(
+		"Should reject a native press during a close checkpoint and accept a retry after rollback",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, a, desktop, _ := runtimeService(t)
+			var binding DesktopTab
+			desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+			page := desktop.pages[0]
+			closeWithPress := func(epoch uint64) error {
+				t.Helper()
+				var pressErr error
+				page.onExport = func(ctx context.Context) {
+					pressErr = binding.Notify(ctx, "human_input", false, epoch+1, a.ID)
+				}
+				closeErr := m.Close(ctx, a, tab.TabID)
+				page.onExport = nil
+				requireCode(t, pressErr, ErrorCodeProfileRuntimeConflict)
+				return closeErr
+			}
+			page.exportErr = errors.New("cookie export failed")
+			if err := closeWithPress(tab.Control.Epoch); !errors.Is(err, page.exportErr) {
+				t.Fatalf("Close with a failed checkpoint = %v", err)
+			}
+			page.exportErr = nil
+			resumed, err := m.Get(ctx, a, tab.TabID)
+			requireOK(t, err)
+			if resumed.State != "ready" || resumed.Control.Owner != Unclaimed ||
+				resumed.Control.Draining || resumed.Control.Epoch != tab.Control.Epoch {
+				t.Fatalf("Control after rollback = %+v", resumed.Control)
+			}
+			requireOK(t, binding.Notify(ctx, "human_input", false, tab.Control.Epoch+1, a.ID))
+			control, err := m.SetControl(ctx, a, tab.TabID, ControlRelease)
+			requireOK(t, err)
+			requireOK(t, closeWithPress(control.Epoch))
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireCloseReason(t, err, CloseByUser)
+		},
+	)
 	t.Run("Should close a crashed last tab and keep its last committed checkpoint", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
@@ -278,15 +479,13 @@ func TestServiceRuntime(t *testing.T) {
 		if err := m.Close(ctx, a, tab.TabID); err == nil {
 			t.Fatal("A live driver closed without its final checkpoint.")
 		}
-		source, err := m.lookup(ctx, a, tab.TabID)
-		requireOK(t, err)
-		close(page.events)
-		select {
-		case <-source.watchDone:
-		case <-time.After(5 * time.Second):
-			t.Fatal("The tab did not observe the driver crash.")
+		page.endEvents(t)
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		if !page.isClosed() {
+			t.Fatal("The crashed driver is still open.")
 		}
-		requireOK(t, m.Close(ctx, a, tab.TabID))
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		if len(page.cookies) != 1 || page.cookies[0].Name != "saved" {
@@ -307,27 +506,49 @@ func TestServiceRuntime(t *testing.T) {
 		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		req.Scope = "profile"
+		desktop.onAttach = func(ctx context.Context, _ DesktopTab) {
+			for _, id := range []string{first.TabID, second.TabID} {
+				view, err := m.Get(ctx, a, id)
+				requireOK(t, err)
+				if view.State != "switching" || view.Viewer.CanDrive || view.Viewer.CanClose {
+					t.Fatalf("Switch in progress = %+v", view)
+				}
+				requireCode(t, m.Close(ctx, a, id), ErrorCodeProfileRuntimeConflict)
+				other := a
+				other.WorkspaceID = "other"
+				requireCode(t, m.Close(ctx, other, id), ErrorCodeTabNotFound)
+			}
+		}
 		desktop.reject = true
 		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
-		if err == nil || len(desktop.pages) != 2 || !desktop.pages[0].closed || !desktop.pages[1].closed {
+		if err == nil || len(desktop.pages) != 2 || !desktop.pages[0].isClosed() || !desktop.pages[1].isClosed() {
 			t.Fatalf("Partial target remains after the failed import. Error = %v", err)
 		}
 		for _, id := range []string{first.TabID, second.TabID} {
 			tab, err := m.Get(ctx, a, id)
 			requireOK(t, err)
-			if tab.Runtime != RuntimeHeadless || tab.Control.Draining {
+			if tab.State != "ready" || tab.Runtime != RuntimeHeadless || tab.Control.Draining {
 				t.Fatal("The source tab did not resume.")
 			}
 		}
 		desktop.reject = false
 		result, err := m.SwitchRuntime(ctx, a, first.TabID, req)
+		desktop.onAttach = nil
 		requireOK(t, err)
 		if len(result.MigratedTabs) != 2 || len(desktop.pages[2].cookies) != 1 {
 			t.Fatal("The switch did not migrate both tabs with the shared jar.")
 		}
+		for _, id := range []string{first.TabID, second.TabID} {
+			switched, err := m.Get(ctx, a, id)
+			requireOK(t, err)
+			if switched.RuntimeReason != runtimeSwitched || switched.State != "ready" ||
+				!switched.Viewer.CanDrive || !switched.Viewer.CanClose {
+				t.Fatalf("Tab after the runtime switch = %+v", switched)
+			}
+		}
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
 		requireOK(t, err)
-		if joined.Runtime != RuntimeDesktop {
+		if joined.Runtime != RuntimeDesktop || joined.RuntimeReason != runtimeLeased {
 			t.Fatal("An automatic tab did not join the active desktop lease.")
 		}
 		key := ProcessKey{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, BrowserProfile: "default"}
@@ -340,6 +561,92 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if len(cookies) != 1 || cookies[0].Name != "fixture" {
 			t.Fatal("The committed checkpoint lacks the source cookie.")
+		}
+		requireOK(t, m.Close(ctx, a, first.TabID))
+		_, err = m.Get(ctx, a, first.TabID)
+		requireCloseReason(t, err, CloseByUser)
+	})
+	t.Run("Should retire a failed source instead of resuming it on rollback", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		page := &runtimeTestPage{runtime: RuntimeHeadless, events: make(chan CDPEvent)}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		desktop.onAttach = func(context.Context, DesktopTab) { page.endEvents(t) }
+		desktop.reject = true
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		if err == nil {
+			t.Fatal("The rejected cookie import succeeded.")
+		}
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		if !page.isClosed() || !desktop.pages[0].isClosed() {
+			t.Fatal("Rollback left a failed driver open.")
+		}
+	})
+	t.Run("Should retire a target that loses events during the final checkpoint", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		target := &runtimeTestPage{runtime: RuntimeHeadless, events: make(chan CDPEvent)}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return target, nil }
+		syncer := &m.cfg.Runtime.state.cookies
+		syncer.Store = switchCheckpointStore{syncer.Store, func() { target.endEvents(t) }}
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeHeadless})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		if !target.isClosed() || !desktop.pages[0].isClosed() {
+			t.Fatal("The switch left the old or failed driver open.")
+		}
+	})
+	t.Run("Should release the profile lease before joining a popup worker during a runtime switch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		binding := AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachRead}
+		var ticket AttachTicket
+		var ticketErr error
+		registered := make(chan error, 1)
+		desktop.onAttach = func(context.Context, DesktopTab) {
+			source.workers.Go(func() {
+				<-source.watchDone
+				// Fail without blocking shutdown if the switch still holds the lease.
+				if !source.lease.mu.TryLock() {
+					registered <- errors.New("profile lease still locked during driver retirement")
+					return
+				}
+				source.lease.mu.Unlock()
+				// The replacement is live while the old hub waits for this worker.
+				ticket, ticketErr = m.MintAttachTicket(ctx, a, binding)
+				registered <- source.registerPopup(ctx, &popupPage{opener: source, PageDriver: source.driver})
+			})
+		}
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		select {
+		case err := <-registered:
+			requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		default:
+			t.Fatal("The switch returned before the popup worker stopped.")
+		}
+		requireOK(t, ticketErr)
+		stream, err := m.Attach(ctx, a, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		requireOK(t, stream.Close(ctx))
+		runtime, _, ids := source.lease.State()
+		if runtime != RuntimeDesktop || !slices.Equal(ids, []string{tab.TabID}) {
+			t.Fatalf("Lease after the switch = %s, tabs = %v", runtime, ids)
 		}
 	})
 	t.Run("Should keep the original driver when a modal blocks the switch", func(t *testing.T) {
@@ -361,25 +668,138 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The runtime switch lost the dialog or started the new driver.")
 		}
 	})
-	t.Run("Should release every desktop sibling before a profile falls back to headless", func(t *testing.T) {
+	t.Run("Should require explicit takeover when an agent drives the desktop tab", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+		agent := Actor{
+			Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1,
+			ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID,
+		}
+		tab, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		control, err := m.SetControl(ctx, agent, tab.TabID, ControlTake)
+		requireOK(t, err)
+		err = binding.Notify(ctx, "human_input", false, control.Epoch+1, operator.ID)
+		requireCode(t, err, ErrorCodeControlLost)
+		current, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if current.Control.Owner != agent.OwnerKey() || current.Control.Epoch != control.Epoch {
+			t.Fatalf("Native input changed control = %+v", current.Control)
+		}
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
+		requireOK(t, err)
+		if binding.Writer() != ActorHuman {
+			t.Fatal("Explicit takeover did not transfer control.")
+		}
+	})
+	t.Run("Should preserve tab origin, desktop intent and native size across relay loss", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+		agent := Actor{
+			Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1,
+			ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
+		}
+		initial, err := m.Open(ctx, agent, OpenRequest{Reveal: true, Viewport: Viewport{Mode: viewportFill}})
+		requireOK(t, err)
+		page := desktop.pages[0]
+		beforeSize := page.recordedMethods()
+		if slices.Contains(beforeSize, "Emulation.setDeviceMetricsOverride") {
+			t.Fatal("The desktop applied a metrics override in fill mode.")
+		}
+		requireOK(t, binding.ViewerSize(ctx, 944, 733))
+		for _, method := range page.recordedMethods()[len(beforeSize):] {
+			if method == "Emulation.setDeviceMetricsOverride" || method == "Emulation.clearDeviceMetricsOverride" {
+				t.Fatalf("The size report sent %s back to the guest.", method)
+			}
+		}
+		snapshot, err := m.Get(ctx, a, initial.TabID)
+		requireOK(t, err)
+		if snapshot.Viewport != (Viewport{Mode: viewportFill, Width: 944, Height: 733}) {
+			t.Fatal("The guest layout size was lost.")
+		}
+		requireOK(t, binding.Notify(ctx, "human_input", false, 2, a.ID))
+		current, err := m.Get(ctx, a, initial.TabID)
+		requireOK(t, err)
+		if current.Control.Owner != a.OwnerKey() || binding.Writer() != ActorHuman {
+			t.Fatal("The desktop used the transport identity.")
+		}
+		desktop.offline = true
+		requireOK(t, binding.Notify(ctx, "disconnected", false, 0, a.ID))
+		if len(desktop.pages) != 1 || !desktop.pages[0].isClosed() {
+			t.Fatal("The disconnected page was not retired.")
+		}
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		desktop.offline = false
+		m.restoreDesktop(ctx, a)
+		recovered, err := m.Get(ctx, a, initial.TabID)
+		requireOK(t, err)
+		if recovered.Runtime != RuntimeDesktop || len(desktop.pages) != 2 {
+			t.Fatal("The relay did not recover the desktop tab.")
+		}
+		if recovered.Origin == nil || recovered.Origin.CreatorKind != ActorAgent || !recovered.Origin.Background {
+			t.Fatalf("Tab origin after relay recovery = %+v", recovered.Origin)
+		}
+		requireOK(t, m.Close(ctx, a, initial.TabID))
+		requireOK(t, binding.Notify(ctx, "crashed", false, 0, a.ID))
+		m.restoreDesktop(ctx, a)
+		if len(desktop.pages) != 2 {
+			t.Fatal("A late crash reopened a closed tab.")
+		}
+	})
+	t.Run("Should choose the local desktop for a restored visible window without a transport ID", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
 		ctx := t.Context()
-		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		initial, err := m.Open(ctx, a, OpenRequest{Reveal: true})
 		requireOK(t, err)
-		second, err := m.Open(ctx, a, OpenRequest{})
+		live, err := m.lookup(ctx, a, initial.TabID)
 		requireOK(t, err)
-		source, err := m.lookup(ctx, a, first.TabID)
+		requireOK(t, m.closeTab(ctx, live, ""))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{initial.TabID: true}, nil
+		}, nil))
+		view, err := m.Get(ctx, a, initial.TabID)
 		requireOK(t, err)
-		requireOK(t, m.desktopDetached(ctx, source, true))
-		for _, id := range []string{first.TabID, second.TabID} {
-			tab, err := m.lookup(ctx, a, id)
-			requireOK(t, err)
-			if tab.snapshot().Runtime != RuntimeHeadless {
-				t.Fatal("The profile retained a desktop tab.")
-			}
+		if view.Runtime != RuntimeDesktop {
+			t.Fatal("The visible window lost its desktop intent.")
 		}
 	})
+	t.Run(
+		"Should recover a failed desktop guest without replacing its sibling or changing runtime",
+		func(t *testing.T) {
+			t.Parallel()
+			m, a, _, _ := runtimeService(t)
+			ctx := t.Context()
+			first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+			requireOK(t, err)
+			second, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			source, err := m.lookup(ctx, a, first.TabID)
+			requireOK(t, err)
+			sibling, err := m.lookup(ctx, a, second.TabID)
+			requireOK(t, err)
+			requireOK(t, m.desktopDetached(ctx, source))
+			current, err := m.lookup(ctx, a, second.TabID)
+			requireOK(t, err)
+			if current != sibling {
+				t.Fatal("The sibling was replaced.")
+			}
+			for _, id := range []string{first.TabID, second.TabID} {
+				tab, err := m.lookup(ctx, a, id)
+				requireOK(t, err)
+				if tab.snapshot().Runtime != RuntimeDesktop || tab.lease != source.lease || tab == source {
+					t.Fatal("The profile lost its native binding.")
+				}
+			}
+		},
+	)
 	t.Run(
 		"Should scope profile deletion and stage workspace purges without dispatch before commit",
 		func(t *testing.T) {

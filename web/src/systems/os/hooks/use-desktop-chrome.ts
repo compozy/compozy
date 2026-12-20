@@ -15,6 +15,7 @@ import type { OsShellHandle } from "../contexts/os-shell-context";
 import { subscribeBrowserTabOpen } from "../lib/browser-open-target";
 import { windowManagerCommandsAvailable } from "../lib/window-manager-command-availability";
 import { ClientCommandChannel } from "../lib/client-command-channel";
+import { browserCloseGuard } from "../apps/browser/browser-window-close";
 import { TerminalWindowClose } from "../lib/terminal-window-close";
 import { composeCloseGuards, UnsavedWindowClose } from "../lib/unsaved-window-close";
 import {
@@ -100,7 +101,7 @@ export function useDesktopChrome(
   // Desks belong to the profile this client acts as. Under the aggregate that is
   // the destination profile, so the desk and the work opened on it stay in the
   // same partition rather than drifting apart (ADR-005, US-026).
-  const profileId = useProfileReadScope().destination;
+  const { destination: profileId, aggregate } = useProfileReadScope();
   const query = useQuery(windowManagerSnapshotOptions(activeWorkspaceId ?? "", profileId));
   // Scoped to the active workspace: a rebind stored in the workspace overlay has
   // to reach the shell's own keymap, or the chord would not dispatch until a
@@ -140,21 +141,6 @@ export function useDesktopChrome(
     activeWorkspaceId === GLOBAL_DESKTOP_WORKSPACE_ID
       ? GLOBAL_DESKTOP_WORKSPACE_ID
       : terminalWorkspaceId;
-  useEffect(() => {
-    // Unsaved edits ask first: keeping them must not leave a terminal already terminated.
-    manager.setCloseGuard(
-      composeCloseGuards(
-        unsavedClose.guard,
-        terminalClose.guard(terminalCloseWorkspaceId, queryClient)
-      ),
-      unsavedClose.settled
-    );
-    return () => {
-      unsavedClose.cancel();
-      terminalClose.cancel();
-      manager.setCloseGuard(null);
-    };
-  }, [manager, terminalClose, unsavedClose, terminalCloseWorkspaceId, profileId, queryClient]);
   // The seam is built deeper in the tree (it needs the shell's own handlers), so
   // the stream reaches it through a ref rather than the shell reaching upward.
   const [clientCommandChannel] = useState(() => new ClientCommandChannel());
@@ -172,6 +158,42 @@ export function useDesktopChrome(
     coordinator: new RoutingCoordinator(manager, bridge.port, entries),
     recoverClient: rejectedToken => recoverClient.current?.(rejectedToken),
   }));
+  useEffect(() => {
+    let active = true;
+    // Unsaved edits ask first: keeping them must not leave a terminal already terminated.
+    manager.setCloseGuard(
+      composeCloseGuards(
+        unsavedClose.guard,
+        terminalClose.guard(terminalCloseWorkspaceId, queryClient),
+        browserCloseGuard({
+          workspaceId: activeWorkspaceId,
+          profile: profileId,
+          readOnly: aggregate,
+          client: queryClient,
+          windows: () => Object.values(manager.getState().windows),
+          active: () => active,
+          closeViewOnly: windowId => shell.coordinator.userClose(windowId, true),
+        })
+      ),
+      unsavedClose.settled
+    );
+    return () => {
+      active = false;
+      unsavedClose.cancel();
+      terminalClose.cancel();
+      manager.setCloseGuard(null);
+    };
+  }, [
+    manager,
+    shell,
+    terminalClose,
+    unsavedClose,
+    terminalCloseWorkspaceId,
+    profileId,
+    queryClient,
+    activeWorkspaceId,
+    aggregate,
+  ]);
   useEffect(() => {
     let lastRejected = "";
     recoverClient.current = rejectedToken => {

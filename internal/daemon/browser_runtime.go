@@ -3,13 +3,16 @@ package daemon
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -151,4 +154,170 @@ func (browserSourceMetadata) ListSources(ctx context.Context) ([]importer.Source
 		sources = append(sources, source)
 	}
 	return sources, nil
+}
+
+type browserDesktopPage struct {
+	*desktoprelay.Driver
+	session *browserRelaySession
+	binding *browserRelayBinding
+	epoch   atomic.Uint64
+}
+
+var _ browser.PageDriver = (*browserDesktopPage)(nil)
+
+func (p *browserDesktopPage) Close(ctx context.Context) error {
+	p.session.forget(p.binding)
+	return errors.Join(p.Driver.Close(ctx), p.session.refreshPolicy(ctx))
+}
+
+func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) error {
+	// A turn from an earlier command must not overtake the drain.
+	b := p.binding
+	b.writerMu.Lock()
+	defer b.writerMu.Unlock()
+	writer := b.currentWriter()
+	if err := p.FenceWriter(ctx, epoch, writer); err != nil {
+		return err
+	}
+	p.epoch.Store(epoch)
+	// The renderer still receives turn updates after the guest releases held input.
+	return b.publishWriter(ctx, p.Driver, writer)
+}
+
+func (b *browserRelayBinding) currentWriter() browser.ActorKind {
+	if b.tab.Writer == nil {
+		return ""
+	}
+	return b.tab.Writer()
+}
+
+func (b *browserRelayBinding) syncWriter(ctx context.Context, d *desktoprelay.Driver) (browser.ActorKind, error) {
+	// Serialize the owner read and the turn message across commands and input notices.
+	b.writerMu.Lock()
+	defer b.writerMu.Unlock()
+	kind := b.currentWriter()
+	return kind, b.publishWriter(ctx, d, kind)
+}
+
+func (b *browserRelayBinding) publishWriter(ctx context.Context, d *desktoprelay.Driver, kind browser.ActorKind) error {
+	if b.writer == kind {
+		return nil
+	}
+	if err := d.SetWriter(ctx, kind == browser.ActorAgent, kind == browser.ActorHuman); err != nil {
+		return err
+	}
+	b.writer = kind
+	return nil
+}
+
+func (p *browserDesktopPage) Call(
+	ctx context.Context,
+	sid string,
+	epoch uint64,
+	method string,
+	params, result any,
+) error {
+	if epoch > 0 {
+		if _, err := p.binding.syncWriter(ctx, p.Driver); err != nil {
+			return err
+		}
+	}
+	if epoch == 0 && method == "Runtime.evaluate" {
+		epoch = p.epoch.Load()
+	}
+	err := p.Driver.Call(ctx, sid, epoch, method, params, result)
+	// Chromium aborts a document navigation when interception returns a 204.
+	if nav, ok := errors.AsType[*browser.DesktopNavigationError](err); ok && nav.Code == "net::ERR_ABORTED" &&
+		p.binding.tab.CapturedDocument != nil && p.binding.tab.CapturedDocument(nav.LoaderID) {
+		return nil
+	}
+	return err
+}
+
+// The socket reader must never wait for a control transfer. Its acknowledgement
+// travels on the same socket. Coalesce size and state bursts per binding.
+func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.tabs[e.TabID]
+	if b == nil || b.generation != e.DriverGen {
+		return
+	}
+	for i, old := range s.queued {
+		if old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
+			s.queued[i] = e
+			return
+		}
+	}
+	s.queued = append(s.queued, e)
+	select {
+	case s.notices <- struct{}{}:
+	default:
+	}
+}
+
+func (s *browserRelaySession) handleNotices(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.notices:
+			s.mu.Lock()
+			batch := s.queued
+			s.queued = nil
+			s.mu.Unlock()
+			for _, e := range batch {
+				b := s.binding(e.TabID, e.DriverGen)
+				if b == nil {
+					continue
+				}
+				if err := s.applyNotice(ctx, b, e); err != nil {
+					slog.WarnContext(ctx, "Cannot apply a desktop browser event.", "tab_id", e.TabID, "event", e.Type)
+				}
+			}
+		}
+	}
+}
+
+func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e desktoprelay.Envelope) error {
+	switch e.Type {
+	case "viewer_size":
+		if b.tab.ViewerSize != nil {
+			return b.tab.ViewerSize(ctx, e.Width, e.Height)
+		}
+		return nil
+	case "load_failed":
+		if b.tab.LoadFailed != nil {
+			b.tab.LoadFailed(e.URL, e.Code)
+		}
+		return nil
+	case "detached":
+		if e.Reason != "crashed" {
+			return nil
+		}
+		e.Type = e.Reason
+	}
+	err := b.tab.Notify(ctx, e.Type, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
+	if e.Type != "human_input" || err == nil {
+		return err
+	}
+	d, lookupErr := s.relay.Driver(b.tab.ID)
+	if lookupErr != nil || d.DriverGeneration() != b.generation {
+		return errors.Join(err, lookupErr)
+	}
+	if errors.Is(err, &browser.Error{Code: browser.ErrorCodeProfileRuntimeConflict}) {
+		return d.RejectInput(ctx, e.DesktopInputSeq)
+	}
+	// An agent claim can precede its first command. Synchronize the writer
+	// even when the agent has no command to send.
+	if errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
+		writer, syncErr := b.syncWriter(ctx, d)
+		if syncErr != nil || writer == browser.ActorAgent {
+			return errors.Join(err, syncErr)
+		}
+		// A press can follow the guest acknowledgement before control finishes
+		// the release. No agent turn will cancel that pending press.
+		return d.RejectInput(ctx, e.DesktopInputSeq)
+	}
+	return err
 }

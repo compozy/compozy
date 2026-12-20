@@ -1,3 +1,39 @@
+## Integrated Browser UX overhaul (`.compozy/tasks/browser-ux-overhaul/plan.md`; S1–S6) — 2026-12-19
+
+- **Compatibility and storage (SD-013 Regime 1, lossless).** Workspace migrations `00007_schema.sql` and `00008_schema.sql` add seven nullable columns.
+  `browser_tabs.background` marks tabs that open without focus. `browser_artifacts.dismissed_at` records a dismissed download.
+  `browser_journal_entries` adds `tab_title`, `actor_label`, `outcome` and `error_code`.
+  `browser_tabs.last_url_failed` marks a saved address from a failed load. A dormant listing then omits its query and fragment for other viewers.
+  No row is rewritten. An old tab reads as a foreground human tab with no failed load. An old `kind=error` entry counts as `outcome=failed`.
+- **Workspace isolation.** Unchanged. Each new read uses the existing workspace, profile and tab authorization.
+  Incognito tabs still write no history, journal or artifacts. "Open streamed" for an HTTP auth challenge opens a new incognito headless tab.
+- **CLI, native tools and APIs (Regime 2, additive).** `load_error.code` names 12 `net::ERR_*` codes plus `load_failed`.
+  `ActResult.human_action_required` is true for a paused dialog or a new popup. `popup_tab_id` names a headless popup.
+  `LogsResult.has_more` reports more log pages. Tab, journal and download DTOs add the `runtime_reason`, `actor_kind`, `outcome` and download `state` enums.
+  Journal list and export accept `q`, `outcome` and `actor_kind`. New routes add journal facets, recent visits, the download list and download dismiss.
+  `GET /browser-profiles/{id}/clear-preview` (`browserProfileClearPreview`) reports the affected tabs and blockers. It changes nothing.
+  `POST /browser-profiles/{id}/clear` keeps its released shape. These new operations are not available to Apps.
+  `load_error.retry_url` gives the full failed address to a local operator viewer only. Shared snapshots and journal entries omit it.
+  Tab snapshots add `monitor_pinned` while an active browser monitor keeps the tab open. The stream endpoint accepts `paused`.
+  A tab close during a runtime switch returns 409 `browser_profile_runtime_conflict`, not 404. Other scopes still get 404.
+  An upload `files` list is optional, and an empty list cancels the chooser. Artifact thumbnails return an ETag and 304.
+  `compozy__browser_journal` accepts the same filters. Error responses keep `phase`, `retryable` and `effect_may_have_committed`.
+  `compozy__monitor_create` accepts `kind=browser` with `tab_id`, `until` and an optional `status_min` for `http_error` in the caller's workspace and profile.
+- **Extensions, hooks and configuration.** The Host API journal methods accept `q`, `outcome` and `actor_kind`.
+  Hook names, hook payloads and config keys are unchanged.
+- **Web and desktop (Regime 3).** The streamed page renders at the viewer's device pixel ratio. A display move keeps the page sharp and input live.
+  The stream wire removes the `gone` message and adds the `navigation` and `annotation_ended` events.
+  The `viewport` event adds optional `zoom`, so a frame paints and places the cursor with its own zoom.
+  A page dialog or HTTP sign-in answer must send `dialog_id` and `document_gen`. The web client and daemon change together.
+  The desktop keeps one persistent native guest per tab. Native downloads save to Downloads under a unique name with progress, done and failure toasts.
+  Permission prompts use plain names. The window placement policy restores windows across display changes.
+  The start view, Journal, tab strip, close path, dormant tabs, page prompts, load errors and "Release control" are redesigned.
+  `COPY.md` adds the new Browser strings.
+- **Official skill, docs and QA.** `skills/compozy/references/native-tools.md` adds a Browser Tools section.
+  `packages/site/content/docs/browser/` updates operation, automation and settings, including downloads and "Show in folder".
+  The 19 `docs/qa/scenarios/BR-browser-*.md` files cover the new behavior, including display moves and closing tabs.
+  The glossary is unchanged.
+
 ## Integrated Browser (`integrated-browser`)
 
 - **Local QA on 2026-12-19.** A global desktop restores each local tab from its route workspace and the current profile.

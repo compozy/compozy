@@ -28,7 +28,7 @@ func (q *Queries) DeleteBrowserJournalEntry(ctx context.Context, arg DeleteBrows
 }
 
 const getBrowserJournalEntry = `-- name: GetBrowserJournalEntry :one
-SELECT id, tab_id, profile_id, actor_kind, actor_id, session_id, loop_run_id, kind, url, summary, detail_json, artifact_id, duration_ms, created_at FROM browser_journal_entries WHERE profile_id = ?1 AND id = ?2
+SELECT id, tab_id, profile_id, actor_kind, actor_id, session_id, loop_run_id, kind, url, summary, detail_json, artifact_id, duration_ms, created_at, tab_title, actor_label, outcome, error_code FROM browser_journal_entries WHERE profile_id = ?1 AND id = ?2
 `
 
 type GetBrowserJournalEntryParams struct {
@@ -54,6 +54,10 @@ func (q *Queries) GetBrowserJournalEntry(ctx context.Context, arg GetBrowserJour
 		&i.ArtifactID,
 		&i.DurationMs,
 		&i.CreatedAt,
+		&i.TabTitle,
+		&i.ActorLabel,
+		&i.Outcome,
+		&i.ErrorCode,
 	)
 	return i, err
 }
@@ -61,11 +65,12 @@ func (q *Queries) GetBrowserJournalEntry(ctx context.Context, arg GetBrowserJour
 const insertBrowserJournalEntry = `-- name: InsertBrowserJournalEntry :execrows
 INSERT INTO browser_journal_entries (
   id, tab_id, profile_id, actor_kind, actor_id, session_id, loop_run_id, kind, url, summary,
-  detail_json, artifact_id, duration_ms, created_at
+  detail_json, artifact_id, duration_ms, created_at, tab_title, actor_label, outcome, error_code
 )
 SELECT ?1, ?2, ?3, ?4, ?5,
        ?6, ?7, ?8, ?9, ?10,
-       ?11, ?12, ?13, ?14
+       ?11, ?12, ?13, ?14,
+       ?15, ?16, ?17, ?18
 WHERE ?12 IS NULL OR EXISTS (
   SELECT 1 FROM browser_artifacts WHERE id = ?12 AND profile_id = ?3
 )
@@ -86,6 +91,10 @@ type InsertBrowserJournalEntryParams struct {
 	ArtifactID sql.NullString `json:"artifact_id"`
 	DurationMs int64          `json:"duration_ms"`
 	CreatedAt  int64          `json:"created_at"`
+	TabTitle   sql.NullString `json:"tab_title"`
+	ActorLabel sql.NullString `json:"actor_label"`
+	Outcome    sql.NullString `json:"outcome"`
+	ErrorCode  sql.NullString `json:"error_code"`
 }
 
 func (q *Queries) InsertBrowserJournalEntry(ctx context.Context, arg InsertBrowserJournalEntryParams) (int64, error) {
@@ -104,6 +113,10 @@ func (q *Queries) InsertBrowserJournalEntry(ctx context.Context, arg InsertBrows
 		arg.ArtifactID,
 		arg.DurationMs,
 		arg.CreatedAt,
+		arg.TabTitle,
+		arg.ActorLabel,
+		arg.Outcome,
+		arg.ErrorCode,
 	)
 	if err != nil {
 		return 0, err
@@ -112,7 +125,7 @@ func (q *Queries) InsertBrowserJournalEntry(ctx context.Context, arg InsertBrows
 }
 
 const listBrowserJournalEntries = `-- name: ListBrowserJournalEntries :many
-SELECT id, tab_id, profile_id, actor_kind, actor_id, session_id, loop_run_id, kind, url, summary, detail_json, artifact_id, duration_ms, created_at FROM browser_journal_entries
+SELECT id, tab_id, profile_id, actor_kind, actor_id, session_id, loop_run_id, kind, url, summary, detail_json, artifact_id, duration_ms, created_at, tab_title, actor_label, outcome, error_code FROM browser_journal_entries
 WHERE profile_id = ?1 AND tab_id = ?2
 ORDER BY created_at DESC, id DESC LIMIT ?3
 `
@@ -147,7 +160,68 @@ func (q *Queries) ListBrowserJournalEntries(ctx context.Context, arg ListBrowser
 			&i.ArtifactID,
 			&i.DurationMs,
 			&i.CreatedAt,
+			&i.TabTitle,
+			&i.ActorLabel,
+			&i.Outcome,
+			&i.ErrorCode,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCommittedBrowserVisits = `-- name: ListCommittedBrowserVisits :many
+WITH navigations AS (
+  SELECT j.url, j.tab_title, j.created_at, j.outcome,
+         row_number() OVER (PARTITION BY j.url ORDER BY j.created_at DESC, j.id DESC) AS recency
+  FROM browser_journal_entries j
+  WHERE j.profile_id = ?1 AND j.kind IN ('open', 'navigate')
+    AND j.outcome = 'ok' AND j.url NOT IN ('', 'about:blank')
+    AND NOT EXISTS (
+      SELECT 1 FROM browser_tabs t
+      WHERE t.profile_id = j.profile_id AND t.id = j.tab_id AND t.browser_profile = 'incognito'
+    )
+)
+SELECT n.url, coalesce(nullif(n.tab_title, ''), r.title, '') AS title, n.created_at AS visited_at
+FROM navigations n
+LEFT JOIN browser_recent_urls r ON r.profile_id = ?1 AND r.url = n.url
+WHERE n.recency = 1
+UNION ALL
+SELECT r.url, r.title, r.visited_at
+FROM browser_recent_urls r
+WHERE r.profile_id = ?1 AND r.url NOT IN ('', 'about:blank')
+  AND NOT EXISTS (
+    SELECT 1 FROM browser_journal_entries j
+    WHERE j.profile_id = r.profile_id AND j.kind IN ('open', 'navigate')
+      AND j.outcome IS NOT NULL AND j.url = r.url
+  )
+ORDER BY visited_at DESC, url LIMIT 32
+`
+
+type ListCommittedBrowserVisitsRow struct {
+	Url       string `json:"url"`
+	Title     string `json:"title"`
+	VisitedAt int64  `json:"visited_at"`
+}
+
+func (q *Queries) ListCommittedBrowserVisits(ctx context.Context, profileID string) ([]ListCommittedBrowserVisitsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCommittedBrowserVisits, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCommittedBrowserVisitsRow{}
+	for rows.Next() {
+		var i ListCommittedBrowserVisitsRow
+		if err := rows.Scan(&i.Url, &i.Title, &i.VisitedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -1,6 +1,7 @@
-import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/browser";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
+import { useEffect, useState } from "react";
 import { Button, Eyebrow, Pill } from "@compozy/ui";
 import { Lock } from "@compozy/ui/icons";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -16,7 +17,7 @@ export interface BrowserNeedsYouCardProps {
   onResolve: (outcome: "completed" | "canceled") => void;
   onAcknowledge?: () => void;
 }
-const statesForLocale = (locale = getLocale()): Record<string, string> => ({
+const states = (locale: Locale): Record<string, string> => ({
   completed: m.browser_sign_in_resolved({}, { locale }),
   canceled: m.browser_sign_in_canceled({}, { locale }),
   timed_out: m.browser_request_expired({}, { locale }),
@@ -51,11 +52,10 @@ export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
         <div className="min-w-0">
           <p className="font-medium">
             {active
-              ? agentName +
-                (captcha
-                  ? m.browser_needs_human_verification({}, { locale })
-                  : m.browser_needs_you_to_sign_in({}, { locale }))
-              : (statesForLocale(locale)[request.status] ?? request.status)}
+              ? captcha
+                ? m.browser_agent_needs_human_verification({ agent: agentName }, { locale })
+                : m.browser_agent_needs_you_to_sign_in({ agent: agentName }, { locale })
+              : (states(locale)[request.status] ?? request.status)}
           </p>
           <p className="truncate text-meta text-muted-foreground">
             {sessionTitle || request.title}
@@ -68,8 +68,7 @@ export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
           <p>{request.reason}</p>
           {Number.isFinite(deadline.valueOf()) && (
             <p className="text-meta text-muted-foreground">
-              {m.browser_expires({}, { locale })}{" "}
-              <time dateTime={request.deadline_at}>{deadline.toLocaleString(locale)}</time>
+              <SignInDeadline value={request.deadline_at} />
             </p>
           )}
         </>
@@ -105,7 +104,7 @@ function LoginActions({
             disabled={disabled}
             onClick={() => onResolve("completed")}
           >
-            {m.browser_mark_resolved({}, { locale })}
+            {m.browser_done_signing_in({}, { locale })}
           </Button>
           <Button
             variant="ghost"
@@ -118,7 +117,7 @@ function LoginActions({
         </>
       ) : (
         <>
-          <Pill>{statesForLocale(locale)[request.status] ?? request.status}</Pill>
+          <Pill>{states(locale)[request.status] ?? request.status}</Pill>
           {onAcknowledge && (
             <Button size="sm" variant="ghost" disabled={disabled} onClick={onAcknowledge}>
               {m.browser_dismiss({}, { locale })}
@@ -127,5 +126,23 @@ function LoginActions({
         </>
       )}
     </div>
+  );
+}
+
+function SignInDeadline({ value }: { value: string }) {
+  const locale = useLocale();
+
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const minutes = Math.ceil((Date.parse(value) - now) / 60000);
+  return (
+    <time dateTime={value}>
+      {minutes > 0
+        ? m.browser_expires_in_minutes_min({ minutes }, { locale })
+        : m.browser_deadline_reached({}, { locale })}
+    </time>
   );
 }

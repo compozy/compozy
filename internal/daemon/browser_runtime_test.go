@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -35,8 +36,45 @@ func (r *browserReleaseRecorder) SessionStopped(_ context.Context, id string) er
 	return nil
 }
 
+type browserRunRegistry struct {
+	Registry
+	extensionLoopRunReader
+	run looppkg.Run
+}
+
+func (r *browserRunRegistry) GetLoopRun(
+	_ context.Context, ws looppkg.WorkspaceID, id looppkg.RunID,
+) (looppkg.Run, error) {
+	if r.run.WorkspaceID != ws || r.run.ID != id {
+		return looppkg.Run{}, looppkg.ErrRunNotFound
+	}
+	return r.run, nil
+}
+
 func TestBrowserControlLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish a different Loop profile from a missing or stopped run", func(t *testing.T) {
+		t.Parallel()
+		registry := &browserRunRegistry{run: looppkg.Run{
+			ID: "run", WorkspaceID: "workspace", ProfileID: "owner", Status: looppkg.StatusRunning,
+		}}
+		state := &bootState{registry: registry}
+		owner := state.browserLoopRunLive(t.Context(), "owner", "workspace")
+		other := state.browserLoopRunLive(t.Context(), "other", "workspace")
+		if live, err := owner("run"); err != nil || !live {
+			t.Fatalf("Active run = %v, %v", live, err)
+		}
+		if live, err := other("run"); err == nil || live {
+			t.Fatalf("Foreign run = %v, %v", live, err)
+		}
+		if live, err := owner("missing"); err != nil || live {
+			t.Fatalf("Missing run = %v, %v", live, err)
+		}
+		registry.run.Status = looppkg.StatusDone
+		if live, err := owner("run"); err != nil || live {
+			t.Fatalf("Stopped run = %v, %v", live, err)
+		}
+	})
 	t.Run("Should timestamp browser hooks and identify the owning session", func(t *testing.T) {
 		t.Parallel()
 		actor := browser.Actor{Kind: browser.ActorAgent, ID: "agent", ProfileID: "profile", WorkspaceID: "workspace"}
@@ -216,7 +254,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				}
 				return version, browser.NavigationHook{}
 			},
-			ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
+			OperatorID: "operator", ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
 			Pending: func(context.Context) ([]browser.PartitionPurge, error) {
 				return []browser.PartitionPurge{
 					{ID: "p1", ProfileID: "alpha", Partition: "persist:pending"},
@@ -243,15 +281,28 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if p := next("pending_partition_purges"); len(p.Purges) != 1 || p.Purges[0].ID != "p1" {
 			t.Fatal("The relay sent a foreign purge.")
 		}
-		if !desktop.Connected("alpha", "desktop") || desktop.Connected("beta", "desktop") {
+		if !desktop.Connected("alpha", "operator") || !desktop.Connected("alpha", "desktop") ||
+			desktop.Connected("beta", "desktop") {
 			t.Fatal("The relay used the wrong profile.")
 		}
+		var closing atomic.Bool
+		var writer atomic.Pointer[browser.ActorKind]
+		writer.Store(new(browser.ActorAgent))
 		tab := browser.DesktopTab{
 			ID:          "test",
 			ProfileID:   "alpha",
 			WorkspaceID: "team",
 			Partition:   "persist:test",
-			Notify:      func(context.Context, string, bool, uint64, string) error { return nil },
+			Writer:      func() browser.ActorKind { return *writer.Load() },
+			Notify: func(_ context.Context, kind string, _ bool, _ uint64, _ string) error {
+				if kind == "human_input" {
+					if closing.Load() {
+						return &browser.Error{Code: browser.ErrorCodeProfileRuntimeConflict}
+					}
+					return &browser.Error{Code: browser.ErrorCodeControlLost}
+				}
+				return nil
+			},
 		}
 		type opened struct {
 			driver browser.PageDriver
@@ -287,6 +338,16 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if page.err != nil || page.driver.Runtime() != browser.RuntimeDesktop {
 			t.Fatalf("Attach error = %v", page.err)
 		}
+		unmount := desktoprelay.Envelope{
+			Type:      "detached",
+			Reason:    "unmounted",
+			TabID:     tab.ID,
+			DriverGen: grant.DriverGen,
+			GuestWCID: grant.GuestWCID,
+		}
+		if err := output.Encode(unmount); err != nil {
+			t.Fatal(err)
+		}
 		pending := tab
 		pending.ID = "pending"
 		attach, abort := context.WithCancel(ctx)
@@ -310,6 +371,28 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		press := desktoprelay.Envelope{
+			Type: "human_input", TabID: tab.ID, DriverGen: grant.DriverGen, GuestWCID: grant.GuestWCID,
+			DesktopInputSeq: 1, Epoch: 2,
+		}
+		closing.Store(true)
+		if err := output.Encode(press); err != nil {
+			t.Fatal(err)
+		}
+		rejected := next("human_input_rejected")
+		if rejected.TabID != tab.ID || rejected.DriverGen != grant.DriverGen ||
+			rejected.DesktopInputSeq != press.DesktopInputSeq {
+			t.Fatalf("Rejection during a close checkpoint = %+v", rejected)
+		}
+		// After rollback an agent claims the page before its first command.
+		closing.Store(false)
+		press.DesktopInputSeq++
+		if err := output.Encode(press); err != nil {
+			t.Fatal(err)
+		}
+		if turn := next("turn"); turn.TabID != tab.ID || turn.Active == nil || !*turn.Active || turn.Human {
+			t.Fatalf("The rejected press did not restore the active agent: %+v", turn)
+		}
 		read := make(chan error, 1)
 		workers.Go(func() {
 			params := map[string]any{"expression": "document.title", "silent": true, "returnByValue": true}
@@ -325,6 +408,40 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		if err := <-read; err != nil {
 			t.Fatal(err)
+		}
+		for _, step := range []struct {
+			epoch  uint64
+			writer browser.ActorKind
+		}{{2, ""}, {3, browser.ActorHuman}, {4, browser.ActorAgent}} {
+			writer.Store(&step.writer)
+			agent, human := step.writer == browser.ActorAgent, step.writer == browser.ActorHuman
+			fenced := make(chan error, 1)
+			workers.Go(func() { fenced <- page.driver.FenceTakeover(ctx, step.epoch) })
+			fence := next("fence_drain")
+			if fence.TabID != tab.ID || fence.DriverGen != grant.DriverGen || fence.Epoch != step.epoch ||
+				fence.Active == nil || *fence.Active != agent || fence.Human != human {
+				t.Fatalf("The drain did not identify the next writer: %+v", fence)
+			}
+			fence.Type = "fence_drained"
+			if err := output.Encode(fence); err != nil {
+				t.Fatal(err)
+			}
+			if turn := next("turn"); turn.Active == nil || *turn.Active != agent || turn.Human != human {
+				t.Fatalf("The renderer received a different writer: %+v", turn)
+			}
+			if err := <-fenced; err != nil {
+				t.Fatal(err)
+			}
+			if step.writer == "" {
+				press.DesktopInputSeq++
+				press.Epoch = step.epoch + 1
+				if err := output.Encode(press); err != nil {
+					t.Fatal(err)
+				}
+				if reply := next("human_input_rejected"); reply.DesktopInputSeq != press.DesktopInputSeq {
+					t.Fatalf("Rejected the wrong press after release: %+v", reply)
+				}
+			}
 		}
 		revision.Store(2)
 		updated := make(chan error, 1)

@@ -1,6 +1,7 @@
-import * as m from "@compozy/i18n/messages/browser";
+import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
+import * as m from "@compozy/i18n/messages/browser";
+import { useState, type ReactNode, type Ref } from "react";
 import {
   Button,
   DropdownMenu,
@@ -8,35 +9,50 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuShortcut,
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
   Pill,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Kbd,
+  useMeasure,
+  toast,
 } from "@compozy/ui";
 import {
   ArrowLeft,
   ArrowRight,
   Ellipsis,
-  ExternalLink,
-  Globe,
   History,
   ImageIcon,
-  Lock,
   MousePointerClick,
   RotateCw,
   Smartphone,
   X,
+  Minus,
+  Plus,
+  ShieldCheck,
 } from "@compozy/ui/icons";
+import { BrowserSiteIcon } from "./browser-site-icon";
 import { browserAddress } from "../lib/browser-address";
-const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+
+import { nextBrowserZoom } from "../hooks/use-browser-window";
 export interface BrowserChromeBarProps {
   canUseDesktop: boolean;
   protectedPage: boolean;
   url: string;
+  favicon?: string;
   desktop: boolean;
   remote: boolean;
   profile?: string;
+  incognito?: boolean;
   viewer: boolean;
   locked: boolean;
   loading: boolean;
@@ -47,252 +63,421 @@ export interface BrowserChromeBarProps {
   devtools: boolean;
   zoom: number;
   appearance: string;
-  back: () => void;
+  back?: () => void;
   forward?: () => void;
   navigate: (url: string) => void;
   reload: () => void;
+  stop?: () => void;
   more: (action: string) => void;
   setZoom: (value: number) => void;
   setAppearance: (value: string) => void;
+  addressRef?: Ref<HTMLInputElement>;
+  downloads?: ReactNode;
+  onClose?: () => void;
+  onRelease?: () => void;
+}
+
+function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
+  return [
+    {
+      id: "annotate",
+      label: m.browser_annotate({}, { locale }),
+      icon: MousePointerClick,
+      pressed: p.annotating,
+      disabled: (!p.annotating && p.locked) || !p.active,
+      min: 400,
+    },
+    {
+      id: "screenshot",
+      label: m.browser_screenshot({}, { locale }),
+      icon: ImageIcon,
+      disabled: !p.active || p.locked || p.protectedPage || p.incognito,
+      min: 480,
+    },
+    {
+      id: "device",
+      label: m.browser_device_toolbar({}, { locale }),
+      icon: Smartphone,
+      pressed: p.device,
+      disabled: !p.active || p.locked,
+      min: 540,
+    },
+    {
+      id: "journal",
+      label: m.browser_journal_and_logs({}, { locale }),
+      icon: History,
+      pressed: p.drawer,
+      disabled: false,
+      min: 600,
+    },
+  ];
 }
 
 export function BrowserChromeBar(props: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { profile, locked, active, more } = props;
-  const devices = props.device;
+  const [row, { width }] = useMeasure<HTMLDivElement>();
+  const named = props.profile && props.profile !== "default";
+  const space = width - (named && width >= 540 ? 96 : 0) - (props.downloads ? 60 : 0);
+  const actions = pageActions(props, locale);
+  const visible: typeof actions = [];
+  const overflow: typeof actions = [];
+  for (const item of actions) {
+    if (space < item.min) overflow.push(item);
+    else if (item.id !== "journal") visible.push(item);
+  }
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        <BrowserHistoryButtons {...props} />
-        {profile && (
-          <Pill form="hollow" title={m.browser_browser_profile({}, { locale })}>
-            {profile === "Incognito" ? m.browser_incognito({}, { locale }) : profile}
-          </Pill>
-        )}
-        <AddressBar key={props.url} {...props} />
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={props.annotating}
-          disabled={(!props.annotating && locked) || !active}
-          onClick={() => more("annotate")}
-        >
-          <MousePointerClick />
-          {m.browser_annotate({}, { locale })}
-        </Button>
-        <Button
-          variant="quiet"
-          size="icon"
-          aria-label={m.browser_screenshot({}, { locale })}
-          title={m.browser_screenshot({}, { locale })}
-          disabled={!active || locked || props.protectedPage || profile === "Incognito"}
-          onClick={() => more("screenshot")}
-        >
-          <ImageIcon />
-        </Button>
-        <Button
-          variant="quiet"
-          size="icon"
-          aria-label={m.browser_device_toolbar({}, { locale })}
-          title={m.browser_device_toolbar({}, { locale })}
-          aria-pressed={devices}
-          disabled={!active || locked}
-          onClick={() => more("device")}
-        >
-          <Smartphone />
-        </Button>
-        <Button
-          variant="quiet"
-          size="icon"
-          aria-label={m.browser_journal_and_logs({}, { locale })}
-          title={m.browser_journal_and_logs({}, { locale })}
-          aria-pressed={props.drawer}
-          onClick={() => more("journal")}
-        >
-          <History />
-        </Button>
-      </div>
-      <BrowserMenu {...props} />
+    <div ref={row} className="flex h-10 min-w-0 flex-1 items-center gap-1">
+      <BrowserHistoryButtons {...props} />
+      {named && width >= 540 && (
+        <Pill form="hollow" className="max-w-24 truncate">
+          {props.profile}
+        </Pill>
+      )}
+      <AddressBar {...props} />
+      {visible.map(item => (
+        <Tooltip key={item.id}>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="quiet"
+                size={item.id === "annotate" && space >= 620 ? "sm" : "icon"}
+                data-browser-action={item.id}
+                aria-label={item.label}
+                aria-pressed={item.pressed}
+                disabled={item.disabled}
+                onClick={() => props.more(item.id)}
+              />
+            }
+          >
+            <item.icon />
+            {item.id === "annotate" && space >= 620 && item.label}
+          </TooltipTrigger>
+          <TooltipContent>{item.label}</TooltipContent>
+        </Tooltip>
+      ))}
+      {props.downloads}
+      {space >= 600 && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="quiet"
+                size="icon"
+                data-browser-action="journal"
+                aria-label={m.browser_journal_and_logs({}, { locale })}
+                aria-pressed={props.drawer}
+                onClick={() => props.more("journal")}
+              />
+            }
+          >
+            <History />
+          </TooltipTrigger>
+          <TooltipContent>{m.browser_journal_and_logs({}, { locale })}</TooltipContent>
+        </Tooltip>
+      )}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="quiet"
+                    size="icon"
+                    data-browser-action="more"
+                    aria-label={m.browser_more({}, { locale })}
+                  />
+                }
+              />
+            }
+          >
+            <Ellipsis />
+          </TooltipTrigger>
+          <TooltipContent>{m.browser_more({}, { locale })}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-64">
+          {named && width < 540 && (
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{props.profile}</DropdownMenuLabel>
+            </DropdownMenuGroup>
+          )}
+          {overflow.map(item => (
+            <DropdownMenuItem
+              key={item.id}
+              disabled={item.disabled}
+              onClick={() => props.more(item.id)}
+            >
+              <item.icon />
+              {item.label}
+            </DropdownMenuItem>
+          ))}
+          <BrowserMenuItems {...props} />
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
 
-export function BrowserHistoryButtons(
-  props: Pick<BrowserChromeBarProps, "loading" | "locked" | "url" | "back" | "forward" | "reload">
-) {
+function BrowserHistoryButtons(props: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { loading, locked, url } = props;
-  return (
-    <>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label={m.browser_back({}, { locale })}
-        disabled={locked || !url}
-        onClick={props.back}
+  const actions = [
+    { label: m.browser_back({}, { locale }), key: "⌘[", icon: ArrowLeft, run: props.back },
+    { label: m.browser_forward({}, { locale }), key: "⌘]", icon: ArrowRight, run: props.forward },
+    {
+      label: props.loading ? m.browser_stop({}, { locale }) : m.browser_reload({}, { locale }),
+      key: props.loading ? undefined : "⌘R",
+      icon: props.loading ? X : RotateCw,
+      run: props.loading ? props.stop : props.reload,
+    },
+  ];
+  return actions.map(({ label, key, icon: Icon, run }) => (
+    <Tooltip key={label}>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="quiet"
+            size="icon"
+            aria-label={label}
+            disabled={props.locked || !run || !props.active}
+            onClick={run}
+          />
+        }
       >
-        <ArrowLeft />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label={m.browser_forward({}, { locale })}
-        disabled={locked || !props.forward}
-        onClick={props.forward}
-      >
-        <ArrowRight />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label={loading ? m.browser_stop({}, { locale }) : m.browser_reload({}, { locale })}
-        disabled={locked || !url}
-        onClick={props.reload}
-      >
-        {loading ? <X /> : <RotateCw />}
-      </Button>
-    </>
-  );
+        <Icon />
+      </TooltipTrigger>
+      <TooltipContent>
+        {label}
+        {key && <Kbd>{key}</Kbd>}
+      </TooltipContent>
+    </Tooltip>
+  ));
 }
 
 function AddressBar(props: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { url, locked, active } = props;
-  const [input, setInput] = useState(url);
+  const { url, locked, zoom } = props;
+  const [draft, setDraft] = useState<string>();
   return (
-    <InputGroup className="group/address mx-1 min-w-40 flex-1 bg-sunken">
-      <InputGroupAddon>{url.startsWith("https://") ? <Lock /> : <Globe />}</InputGroupAddon>
-      <InputGroupInput
-        data-browser-address=""
-        aria-label={m.browser_address({}, { locale })}
-        value={input}
-        readOnly={locked}
-        placeholder={m.browser_search_or_enter_an_address({}, { locale })}
-        onChange={event => setInput(event.target.value)}
-        onFocus={event => event.target.select()}
-        onKeyDown={event => {
-          if (event.nativeEvent.isComposing || locked) return;
-          if (event.key === "Escape") setInput(url);
-          if (event.key === "Enter" && input.trim()) props.navigate(input);
-        }}
-      />
-      {url && (
+    <InputGroup
+      className={props.incognito ? "min-w-0 flex-1 bg-info-tint" : "min-w-0 flex-1 bg-sunken"}
+    >
+      <InputGroupAddon>
+        {props.incognito ? <ShieldCheck /> : <BrowserSiteIcon src={props.favicon} />}
+      </InputGroupAddon>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <InputGroupInput
+              ref={props.addressRef}
+              data-browser-address=""
+              aria-label={m.browser_address({}, { locale })}
+              aria-keyshortcuts="Meta+L Control+L"
+              value={draft ?? url}
+              readOnly={locked}
+              placeholder={m.browser_search_or_enter_an_address({}, { locale })}
+              onChange={event => setDraft(event.target.value)}
+              onFocus={event => {
+                setDraft(event.target.value);
+                event.target.select();
+              }}
+              onBlur={() => setDraft(undefined)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") {
+                  setDraft(url);
+                  event.stopPropagation();
+                }
+                if (event.key === "Enter" && !locked && event.currentTarget.value.trim()) {
+                  props.navigate(event.currentTarget.value);
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+          }
+        />
+        <TooltipContent>
+          {m.browser_address({}, { locale })}
+          <Kbd>⌘L</Kbd>
+        </TooltipContent>
+      </Tooltip>
+      {zoom !== 100 && (
         <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            aria-label={m.browser_open_in_system_browser({}, { locale })}
-            size="icon-xs"
-            disabled={!active}
-            className="opacity-0 group-hover/address:opacity-100 group-focus-within/address:opacity-100"
-            onClick={() => {
-              const safe = browserAddress(url);
-              if (safe && /^https?:\/\//i.test(url))
-                window.open(safe, "_blank", "noopener,noreferrer");
-            }}
-          >
-            <ExternalLink />
-          </InputGroupButton>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <InputGroupButton
+                  size="xs"
+                  aria-label={m.browser_reset_zoom({}, { locale })}
+                  disabled={locked}
+                  onClick={() => props.setZoom(100)}
+                />
+              }
+            >
+              {zoom}%
+            </TooltipTrigger>
+            <TooltipContent>
+              {m.browser_reset_zoom({}, { locale })}
+              <Kbd>⌘0</Kbd>
+            </TooltipContent>
+          </Tooltip>
         </InputGroupAddon>
       )}
     </InputGroup>
   );
 }
 
-function BrowserMenu(props: BrowserChromeBarProps) {
+function BrowserMenuItems(p: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { more, active, locked } = props;
+  const { more, locked } = p;
+  const safe = /^https?:\/\//i.test(p.url) ? browserAddress(p.url) : null;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="quiet" size="icon" aria-label={m.browser_more({}, { locale })} />}
+    <>
+      <DropdownMenuItem
+        onClick={() => more("find")}
+        disabled={!p.active || locked || p.protectedPage}
       >
-        <Ellipsis />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuItem
-          onClick={() => more("find")}
-          disabled={!active || locked || props.protectedPage}
+        {m.browser_find_on_page({}, { locale })}
+        <DropdownMenuShortcut>⌘F</DropdownMenuShortcut>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        disabled={!safe}
+        onClick={() =>
+          void navigator.clipboard
+            .writeText(p.url)
+            .catch(() => toast.error(m.browser_could_not_copy_the_address({}, { locale })))
+        }
+      >
+        {m.browser_copy_address({}, { locale })}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        disabled={!safe}
+        onClick={() => {
+          if (safe) window.open(safe, "_blank", "noopener,noreferrer");
+        }}
+      >
+        {m.browser_open_in_system_browser({}, { locale })}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <BrowserZoomMenu {...p} />
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>{m.browser_appearance_label({}, { locale })}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={p.appearance}
+          onValueChange={v => p.setAppearance(String(v))}
         >
-          {m.browser_find_on_page({}, { locale })}
+          {(["System", "Light", "Dark"] as const).map(mode => (
+            <DropdownMenuRadioItem key={mode} value={mode} disabled={locked}>
+              {
+                {
+                  System: m.browser_system({}, { locale }),
+                  Light: m.browser_light({}, { locale }),
+                  Dark: m.browser_dark({}, { locale }),
+                }[mode]
+              }
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <BrowserRuntimeItems {...p} />
+    </>
+  );
+}
+function BrowserRuntimeItems(p: BrowserChromeBarProps) {
+  const locale = useLocale();
+
+  const { more, locked } = p;
+  return (
+    <>
+      {p.onRelease && (
+        <DropdownMenuItem disabled={locked || !p.active} onClick={p.onRelease}>
+          {m.browser_release_control({}, { locale })}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={props.reload} disabled={!active || locked}>
-          {m.browser_reload_page({}, { locale })}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <PageDisplayItems {...props} /> <DropdownMenuSeparator />
-        <RuntimeMenuItems {...props} />
-        <DropdownMenuItem
-          disabled={locked || props.profile === "Incognito"}
-          onClick={() => more("clear")}
-        >
+      )}
+      <BrowserDesktopItems {...p} />
+      <DropdownMenuItem onClick={() => more("settings")}>
+        {m.browser_browser_settings({}, { locale })}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      {!p.viewer && !p.incognito && (
+        <DropdownMenuItem variant="destructive" disabled={locked} onClick={() => more("clear")}>
           {m.browser_clear_cookies_and_cache_2({}, { locale })}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => more("settings")}>
-          {m.browser_browser_settings({}, { locale })}
+      )}
+      {p.onClose && (
+        <DropdownMenuItem onClick={p.onClose}>
+          {m.browser_close_tab({}, { locale })}
+          <DropdownMenuShortcut>⌘W</DropdownMenuShortcut>
         </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+    </>
   );
 }
 
-function RuntimeMenuItems(props: BrowserChromeBarProps) {
+function BrowserDesktopItems(p: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { more, locked } = props;
-  if (!props.active || props.viewer) return null;
+  if (p.viewer) return null;
   return (
     <>
-      {props.canUseDesktop && props.desktop && (
-        <DropdownMenuItem disabled={props.annotating} onClick={() => more("devtools")}>
-          {props.devtools
+      {p.active && p.canUseDesktop && p.desktop && (
+        <DropdownMenuItem disabled={p.annotating} onClick={() => p.more("devtools")}>
+          {p.devtools
             ? m.browser_close_devtools({}, { locale })
             : m.browser_open_devtools({}, { locale })}
         </DropdownMenuItem>
       )}
-      {!props.remote && (props.desktop || props.canUseDesktop) && (
-        <DropdownMenuItem disabled={locked} onClick={() => more("switch")}>
-          {props.desktop
-            ? m.browser_switch_to_headless({}, { locale })
-            : m.browser_switch_to_desktop({}, { locale })}
+      {!p.incognito && !p.remote && (p.desktop || p.canUseDesktop) && (
+        <DropdownMenuItem disabled={p.locked} onClick={() => p.more("switch")}>
+          {p.desktop
+            ? m.browser_switch_to_streamed({}, { locale })
+            : m.browser_use_this_computer({}, { locale })}
         </DropdownMenuItem>
       )}
     </>
   );
 }
 
-function PageDisplayItems(props: BrowserChromeBarProps) {
+function BrowserZoomMenu(p: BrowserChromeBarProps) {
   const locale = useLocale();
 
-  const { zoom, locked } = props;
-  const larger = zoomSteps.find(step => step > zoom);
-  const smaller = zoomSteps.filter(step => step < zoom).at(-1);
+  const { zoom, locked } = p;
   return (
-    <>
-      <DropdownMenuItem
-        disabled={larger === undefined || locked}
-        onClick={() => props.setZoom(larger ?? zoom)}
-      >
-        {m.browser_zoom_in({}, { locale })} {zoom}%
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        disabled={smaller === undefined || locked}
-        onClick={() => props.setZoom(smaller ?? zoom)}
-      >
-        {m.browser_zoom_out({}, { locale })}
-      </DropdownMenuItem>
-      {Object.entries({
-        System: m.browser_system({}, { locale }),
-        Light: m.browser_light({}, { locale }),
-        Dark: m.browser_dark({}, { locale }),
-      }).map(([mode, modeLabel]) => (
-        <DropdownMenuItem key={mode} disabled={locked} onClick={() => props.setAppearance(mode)}>
-          {m.browser_appearance({}, { locale })} {modeLabel}
-          {props.appearance === mode ? " ✓" : ""}
-        </DropdownMenuItem>
-      ))}
-    </>
+    <div className="flex items-center gap-1 px-2 py-1 text-small-body">
+      <span className="mr-auto">{m.browser_zoom({}, { locale })}</span>
+      {[
+        { delta: -1, label: m.browser_zoom_out({}, { locale }), key: "⌘−" },
+        { delta: 0, label: m.browser_reset_zoom({}, { locale }), key: "⌘0" },
+        { delta: 1, label: m.browser_zoom_in_label({}, { locale }), key: "⌘+" },
+      ].map(({ delta, label, key }) => {
+        const value = nextBrowserZoom(zoom, delta);
+        return (
+          <Tooltip key={label}>
+            <TooltipTrigger
+              render={
+                <Button
+                  size={delta ? "icon-sm" : "sm"}
+                  variant="ghost"
+                  aria-label={label}
+                  disabled={locked || value === undefined || value === zoom}
+                  onClick={() => {
+                    if (value !== undefined) p.setZoom(value);
+                  }}
+                />
+              }
+            >
+              {delta === 0 ? zoom + "%" : delta > 0 ? <Plus /> : <Minus />}
+            </TooltipTrigger>
+            <TooltipContent>
+              {label} <Kbd>{key}</Kbd>
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
   );
 }

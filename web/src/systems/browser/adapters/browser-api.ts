@@ -1,6 +1,9 @@
 import type { OperationRequestBody as Body, OperationResponse as Result } from "@/lib/api-contract";
 import type {
   BrowserScope,
+  BrowserFacetFilters,
+  BrowserDialogAnswer,
+  BrowserThumbnailWidth,
   BrowserViewport,
   BrowserJournalFilters,
   BrowserLogFilters,
@@ -111,6 +114,13 @@ export const browserApi = {
       signal,
     });
   },
+  find(scope: BrowserScope, tabId: string, body: Body<"browserFind">, signal?: AbortSignal) {
+    return json<Result<"browserFind", 200>>(scope, tab(tabId) + "/find", {
+      method: "POST",
+      body,
+      signal,
+    });
+  },
   evaluate(
     scope: BrowserScope,
     tabId: string,
@@ -157,6 +167,11 @@ export const browserApi = {
     return json<Result<"browserProfileCreate", 200>>(scope, "/browser-profiles", {
       method: "POST",
       body,
+      signal,
+    });
+  },
+  previewProfileClear(scope: BrowserScope, id: string, signal?: AbortSignal) {
+    return json<Result<"browserProfileClearPreview", 200>>(scope, profile(id) + "/clear-preview", {
       signal,
     });
   },
@@ -295,6 +310,22 @@ export const browserApi = {
       signal,
     });
   },
+  async facets(scope: BrowserScope, filters: BrowserFacetFilters = {}, signal?: AbortSignal) {
+    const facets = await json<Result<"browserJournalFacets", 200>>(
+      scope,
+      "/browser-journal/facets",
+      {
+        params: filters,
+        signal,
+      }
+    );
+    return { ...facets, outcomes: facets.outcomes ?? [] };
+  },
+  recentVisits(scope: BrowserScope, signal?: AbortSignal) {
+    return json<Result<"browserRecentVisits", 200>>(scope, "/browser-journal/recent-visits", {
+      signal,
+    });
+  },
   journal(
     scope: BrowserScope,
     filters: BrowserJournalFilters & { cursor?: string } = {},
@@ -317,21 +348,48 @@ export const browserApi = {
     );
     return Promise.all(requests);
   },
+  answerDialog(
+    scope: BrowserScope,
+    tabId: string,
+    dialog: BrowserDialogAnswer,
+    signal?: AbortSignal
+  ) {
+    return browserApi.act(scope, tabId, { action: "dialog", dialog }, signal);
+  },
   uploads(
     scope: BrowserScope,
     tabId: string,
     chooserId: string,
     files: readonly File[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    documentGen?: number
   ) {
     const body = new FormData();
     body.set("chooser_id", chooserId);
     for (const file of files) body.append("files", file);
     return json<Result<"browserUploads", 200>>(scope, tab(tabId) + "/uploads", {
+      params: { document_gen: documentGen },
       method: "POST",
       body,
       signal,
     });
+  },
+  downloads(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+    return json<Result<"browserDownloads", 200>>(scope, tab(tabId) + "/downloads", { signal });
+  },
+  dismissDownload(scope: BrowserScope, tabId: string, id: string, signal?: AbortSignal) {
+    return json<Result<"browserDownloadDismiss", 200>>(
+      scope,
+      tab(tabId) + "/downloads/" + segment(id) + "/dismiss",
+      {
+        method: "POST",
+        body: {},
+        signal,
+      }
+    );
+  },
+  thumbnail(scope: BrowserScope, id: string, width: BrowserThumbnailWidth, signal?: AbortSignal) {
+    return binary(scope, "/browser-artifacts/" + segment(id), { params: { w: width }, signal });
   },
   artifact(scope: BrowserScope, id: string, signal?: AbortSignal) {
     return binary(scope, "/browser-artifacts/" + segment(id), { signal });

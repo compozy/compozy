@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { randomUUID, X509Certificate } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { BrowserWindow, Session, WebContents } from "electron";
+import type { BrowserWindow, DownloadItem, Session, WebContents } from "electron";
 
 import { parseURL, type NavigationGuard, type NavigationPolicy } from "./navigation";
 
@@ -19,17 +19,24 @@ function site(raw: string): string | null {
   return url && ["http:", "https:"].includes(url.protocol) ? url.origin : null;
 }
 
-export function guestPermission(
+const permissionActions = new Map([
+  ["clipboard-sanitized-write", m.desktop_dialog_allow_copy],
+  ["fullscreen", m.desktop_dialog_allow_fullscreen],
+  ["pointerLock", m.desktop_dialog_allow_pointer_lock],
+  ["media", m.desktop_dialog_allow_media],
+  ["geolocation", m.desktop_dialog_allow_location],
+  ["clipboard-read", m.desktop_dialog_allow_read_clipboard],
+]);
+
+function guestPermissionAction(
   permission: string,
   requesting: string,
   embedding: string,
   main: boolean
 ) {
-  if (!main || !site(requesting) || site(requesting) !== site(embedding)) return "deny";
-  if (["clipboard-sanitized-write", "fullscreen", "pointerLock"].includes(permission))
-    return "allow";
-  if (["media", "geolocation", "clipboard-read"].includes(permission)) return "prompt";
-  return "deny";
+  const origin = site(requesting);
+  if (!main || !origin || origin !== site(embedding)) return undefined;
+  return permissionActions.get(permission);
 }
 
 export class PartitionGrants {
@@ -96,6 +103,7 @@ export interface GuestPolicy {
     policy: NavigationPolicy
   ) => Promise<boolean>;
   popup: (url: string) => void;
+  download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
 }
 
@@ -109,45 +117,50 @@ export class BrowserSession {
   constructor(session: Session, grants: PartitionGrants) {
     this.#session = session;
     this.#grants = grants;
+    session.on("will-download", (event, item, wc) => {
+      const policy = wc && this.#guests.get(wc.id);
+      if (!policy || this.#purging || policy.window.isDestroyed() || !policy.download(item))
+        event.preventDefault();
+    });
     session.setDevicePermissionHandler(() => false);
     session.setPermissionCheckHandler((wc, permission, origin, details) => {
       if (!wc || this.#purging) return false;
       const guest = this.#guests.get(wc.id);
-      if (!guest) return false;
+      if (!guest || guest.window.isDestroyed() || !guest.window.isVisible()) return false;
       const top = wc.getURL();
       if (details.embeddingOrigin && site(details.embeddingOrigin) !== site(top)) return false;
       if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
-      const decision = guestPermission(permission, origin, top, details.isMainFrame);
+      const action = guestPermissionAction(permission, origin, top, details.isMainFrame);
       return (
-        decision === "allow" ||
-        (decision === "prompt" &&
-          !guest.window.isDestroyed() &&
-          guest.window.isVisible() &&
-          grants.permits(JSON.stringify([site(top), permission])))
+        action !== undefined &&
+        (permission !== "fullscreen" || wc.isFocused()) &&
+        grants.permits(JSON.stringify([site(top), permission]))
       );
     });
     session.setPermissionRequestHandler((wc, permission, reply, details) => {
       const guest = this.#guests.get(wc.id);
-      if (!guest || this.#purging) return reply(false);
+      if (!guest || this.#purging || guest.window.isDestroyed() || !guest.window.isVisible())
+        return reply(false);
       const top = wc.getURL();
-      const decision = guestPermission(permission, details.requestingUrl, top, details.isMainFrame);
-      if (decision !== "prompt") return reply(decision === "allow");
-      if (guest.window.isDestroyed() || !guest.window.isVisible()) return reply(false);
+      const action = guestPermissionAction(
+        permission,
+        details.requestingUrl,
+        top,
+        details.isMainFrame
+      );
+      if (!action || (permission === "fullscreen" && !wc.isFocused())) return reply(false);
       const origin = site(top);
       if (!origin) return reply(false);
       const key = JSON.stringify([origin, permission]);
       void grants
-        .request(key, () =>
-          guest.prompt(
-            m.desktop_dialog_allow_site({ permission, site: origin }, { locale: getLocale() })
-          )
-        )
+        .request(key, () => guest.prompt(action({ site: origin }, { locale: getLocale() })))
         .then(
           ok =>
             reply(
               ok &&
                 !wc.isDestroyed() &&
                 site(wc.getURL()) === origin &&
+                (permission !== "fullscreen" || wc.isFocused()) &&
                 this.#guests.get(wc.id) === guest
             ),
           () => reply(false)
@@ -189,8 +202,50 @@ export class BrowserSession {
     wc.on("will-navigate", event => {
       if (!policy.guard.staticAllowed(event.url, true)) event.preventDefault();
     });
-    wc.setWindowOpenHandler(({ url }) => {
-      if (policy.guard.staticAllowed(url, true)) policy.popup(url);
+    wc.on("did-create-window", child => {
+      if (
+        this.#purging ||
+        child.webContents.session !== this.#session ||
+        this.#guests.get(id) !== policy
+      ) {
+        child.destroy();
+        return;
+      }
+      this.attach(child.webContents, { ...policy, window: child });
+      child.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      child.show();
+    });
+    wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
+      if (
+        !policy.guard.staticAllowed(url, true) ||
+        this.#purging ||
+        policy.window.isDestroyed() ||
+        !policy.window.isVisible()
+      )
+        return { action: "deny" };
+      if (disposition === "new-window" || postBody || url === "about:blank") {
+        if (!wc.isFocused()) return { action: "deny" };
+        return {
+          action: "allow",
+          outlivesOpener: false,
+          overrideBrowserWindowOptions: {
+            parent: policy.window,
+            show: false,
+            autoHideMenuBar: true,
+            fullscreenable: false,
+            webPreferences: {
+              session: this.#session,
+              sandbox: true,
+              contextIsolation: true,
+              nodeIntegration: false,
+              webSecurity: true,
+              webviewTag: false,
+              disableHtmlFullscreenWindowResize: true,
+            },
+          },
+        };
+      }
+      policy.popup(url);
       return { action: "deny" };
     });
     wc.on("certificate-error", (event, url, error, cert, reply, main) => {

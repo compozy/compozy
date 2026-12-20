@@ -1,10 +1,38 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserDeviceToolbar } from "../browser-device-toolbar";
-import { browserPoint } from "../../lib/browser-input";
+import { BrowserAnnotationOverlay } from "../browser-annotation-overlay";
+import { AgentBrowserCursor } from "../agent-browser-cursor";
+import { acceptsStreamInput, renderFrame } from "../../hooks/use-headless-browser-surface";
+import {
+  browserCanvasSize,
+  browserCursor,
+  browserPageViewport,
+  browserPoint,
+  installBrowserInput,
+} from "../../lib/browser-input";
 
 const viewport = { mode: "freeform", width: 640, height: 320 };
+function measurePane(width: number, height: number) {
+  type Entry = { contentRect: { width: number; height: number } };
+  let report: (entries: Entry[]) => void;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: typeof report) {
+        report = callback;
+      }
+      observe() {
+        report([{ contentRect: { width, height } }]);
+      }
+      disconnect() {}
+    }
+  );
+  return (width: number, height: number) => {
+    act(() => report([{ contentRect: { width, height } }]));
+  };
+}
 function toolbar(readOnly = false) {
   const onResize = vi.fn();
   render(
@@ -19,6 +47,7 @@ function toolbar(readOnly = false) {
 }
 describe("BrowserDeviceToolbar", () => {
   it("uses daemon preset ids and resets to fill", async () => {
+    measurePane(640, 320);
     const onResize = toolbar();
     expect(screen.getAllByRole("option")).toHaveLength(19);
     await userEvent.selectOptions(screen.getByLabelText("Device"), "iphone-14-pro-max");
@@ -28,7 +57,16 @@ describe("BrowserDeviceToolbar", () => {
       width: 430,
       height: 932,
     });
-    await userEvent.click(screen.getByRole("button", { name: "Fill" }));
+    expect(screen.getAllByText("Fill")).toHaveLength(1);
+    expect(screen.getByText("Width")).toBeVisible();
+    expect(screen.getByText("Height")).toBeVisible();
+    expect(screen.getByRole("option", { name: "Nest Hub · Size only" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Nest Hub Max · Size only" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "iPhone 14 Pro Max · 3× · Touch" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/640 × 320 · 100%/)).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText("Device"), "fill");
     expect(onResize).toHaveBeenLastCalledWith({ ...viewport, mode: "fill" });
   });
   it("keeps an invalid size local and discards it on Escape", () => {
@@ -62,6 +100,296 @@ describe("BrowserDeviceToolbar", () => {
     expect(screen.getByLabelText("Resize height")).toBeDisabled();
     expect(screen.getByLabelText("Rotate")).toBeDisabled();
   });
+  it.each([1, 2, 3])("keeps the frame centered at DPR %i without stretching either axis", dpr => {
+    const wide = browserCanvasSize({ width: 900, height: 320 }, viewport, dpr);
+    expect(wide.frame).toEqual({ left: 130, top: 0, width: 640, height: 320 });
+    expect(wide.width).toBe(640 * dpr);
+    expect(wide.height).toBe(320 * dpr);
+    const tall = browserCanvasSize({ width: 320.5, height: 480 }, viewport, dpr);
+    expect(tall.frame).toEqual({ left: 0, top: 159.875, width: 320.5, height: 160.25 });
+    expect(tall.width).toBe(Math.round(320.5 * dpr));
+    expect(tall.height).toBe(Math.round(160.25 * dpr));
+    const pane = { width: 1239, height: 689 };
+    const page = { width: 1139, height: 663 };
+    const fixed = browserCanvasSize(pane, page, dpr);
+    expect(fixed.frame).toEqual({ left: 50, top: 13, ...page });
+    expect(fixed.width).toBe(page.width * dpr);
+    expect(fixed.height).toBe(page.height * dpr);
+  });
+  it.each([1.25, 2])("keeps explicit page zoom at %sx when the pane is larger", zoom => {
+    const pane = { width: 1400, height: 800 };
+    const { frame, width, height } = browserCanvasSize(pane, { ...viewport, zoom }, 2);
+    expect(frame.width).toBe(viewport.width * zoom);
+    expect(frame.height).toBe(viewport.height * zoom);
+    expect(width).toBe(frame.width * 2);
+    expect(height).toBe(frame.height * 2);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function measuredFill() {
+    vi.useFakeTimers();
+    measurePane(800, 400);
+    const onResize = vi.fn();
+    const props = {
+      viewport: { ...viewport, mode: "fill" },
+      onResize,
+      open: false,
+      zoom: 200,
+      onClose: vi.fn(),
+    };
+    return props;
+  }
+
+  it.each([
+    { mode: "preset", preset_id: "iphone-se", width: 375, height: 667 },
+    { mode: "freeform", width: 800, height: 600 },
+  ])("uses the measured pane for Fill after $mode and after the toolbar closes", preview => {
+    vi.useFakeTimers();
+    const resizePane = measurePane(1300, 640);
+    const props = { onResize: vi.fn(), onClose: vi.fn(), zoom: 125, driving: true };
+    const { rerender } = render(<BrowserDeviceToolbar {...props} viewport={preview} open />);
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "fill" } });
+    expect(props.onResize).toHaveBeenCalledExactlyOnceWith({
+      mode: "fill",
+      width: 1300,
+      height: 640,
+    });
+    const fill = { mode: "fill", width: 1040, height: 512 };
+    rerender(<BrowserDeviceToolbar {...props} viewport={fill} open />);
+    fireEvent.click(screen.getByRole("button", { name: "Close device toolbar" }));
+    expect(props.onClose).toHaveBeenCalledOnce();
+    rerender(<BrowserDeviceToolbar {...props} viewport={fill} open={false} />);
+    resizePane(1379, 728);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(props.onResize).toHaveBeenLastCalledWith(
+      { mode: "fill", width: 1379, height: 728 },
+      expect.anything()
+    );
+    rerender(
+      <BrowserDeviceToolbar
+        {...props}
+        viewport={{ mode: "fill", width: 1103, height: 582 }}
+        open={false}
+      />
+    );
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(props.onResize).toHaveBeenCalledTimes(2);
+  });
+
+  it("shrinks a free Fill surface while the previous canvas is still visible", () => {
+    vi.useFakeTimers();
+    const resizePane = measurePane(1379, 728);
+    const onResize = vi.fn();
+    const { container } = render(
+      <BrowserDeviceToolbar
+        viewport={{ mode: "fill", width: 1379, height: 728 }}
+        open={false}
+        driving={false}
+        onResize={onResize}
+        onClose={vi.fn()}
+      >
+        <canvas width={2758} height={1456} style={{ width: 1379, height: 728 }} />
+      </BrowserDeviceToolbar>
+    );
+    const canvas = container.querySelector("canvas")!;
+    const preview = canvas.parentElement?.parentElement;
+    expect(preview).toHaveStyle({ width: "1379px", height: "728px" });
+    resizePane(1139, 663);
+    expect(preview).toHaveStyle({ width: "1139px", height: "663px" });
+    resizePane(1039, 600);
+    expect(preview).toHaveStyle({ width: "1039px", height: "600px" });
+    expect(canvas.style.width).toBe("1379px");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onResize).not.toHaveBeenCalled();
+  });
+  it("leaves automatic Fill to the stream on a free page but allows an explicit resize", () => {
+    const props = measuredFill();
+    const { rerender } = render(<BrowserDeviceToolbar {...props} driving={false} />);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(props.onResize).not.toHaveBeenCalled();
+    rerender(<BrowserDeviceToolbar {...props} driving={false} open />);
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "iphone-14-pro-max" } });
+    expect(props.onResize).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ mode: "preset", preset_id: "iphone-14-pro-max" })
+    );
+  });
+  it("retries a failed Fill resize but leaves the agent viewport alone", () => {
+    const props = measuredFill();
+    const { onResize } = props;
+    const { rerender, container } = render(
+      <BrowserDeviceToolbar {...props} driving={false} readOnly />
+    );
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onResize).not.toHaveBeenCalled();
+    rerender(<BrowserDeviceToolbar {...props} driving />);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(onResize).toHaveBeenCalledWith(
+      { mode: "fill", width: 800, height: 400 },
+      expect.anything()
+    );
+    act(() => {
+      onResize.mock.calls[0]?.[1].onError();
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(onResize).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("[style*=transform]")).toBeNull();
+  });
+  it("keeps the old raster until the new revision decodes", async () => {
+    const { container } = render(<canvas width={200} height={100} />);
+    const canvas = container.querySelector("canvas")!;
+    const drawImage = vi.fn();
+    Object.defineProperty(canvas, "getContext", { value: () => ({ drawImage }) });
+    const close = vi.fn();
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close }));
+    const stale = new AbortController();
+    const pending = renderFrame(canvas, new ArrayBuffer(1), stale.signal, viewport);
+    stale.abort();
+    await pending;
+    expect(canvas.width).toBe(200);
+    expect(drawImage).not.toHaveBeenCalled();
+    const display = { cssWidth: 900, cssHeight: 400, deviceWidth: 1800, deviceHeight: 800, dpr: 2 };
+    const current = renderFrame(
+      canvas,
+      new ArrayBuffer(1),
+      new AbortController().signal,
+      viewport,
+      display
+    );
+    expect(canvas.width).toBe(200);
+    await current;
+    expect(canvas.width).toBe(1280);
+    expect(canvas.height).toBe(640);
+    expect(canvas.style.width).toBe("640px");
+    expect(canvas.style.height).toBe("320px");
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    {
+      source: "the frame before the tab query refreshes",
+      page: { ...viewport, zoom: 2 },
+      tabZoom: 1,
+    },
+    { source: "the tab when the daemon omits zoom", page: viewport, tabZoom: 2 },
+  ])("uses the zoom from $source for both paint and cursor", async ({ page, tabZoom }) => {
+    const { container } = render(<canvas />);
+    const canvas = container.querySelector("canvas")!;
+    Object.defineProperty(canvas, "getContext", { value: () => ({ drawImage: vi.fn() }) });
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close: vi.fn() }));
+    const display = {
+      cssWidth: 1600,
+      cssHeight: 900,
+      deviceWidth: 3200,
+      deviceHeight: 1800,
+      dpr: 2,
+    };
+    const painted = await renderFrame(
+      canvas,
+      new ArrayBuffer(1),
+      new AbortController().signal,
+      page,
+      display,
+      tabZoom
+    );
+    expect(painted?.zoom).toBe(2);
+    expect(canvas).toHaveStyle({ width: "1280px", height: "640px" });
+    expect(canvas.width).toBe(2560);
+    expect(canvas.height).toBe(1280);
+    measurePane(display.cssWidth, display.cssHeight);
+    const cursor = render(
+      <AgentBrowserCursor point={{ x: 100, y: 75 }} viewport={painted!} label="Reviewer" />
+    );
+    expect(cursor.container.querySelector("div[aria-hidden=true]")).toHaveStyle({
+      left: "360px",
+      top: "280px",
+    });
+  });
+  it("allows a first press on a free page but blocks stale input during agent control", () => {
+    const control = {
+      owner: "unclaimed",
+      epoch: 1,
+      draining: false,
+      annotating: false,
+      devtools: false,
+    };
+    const viewer = { can_drive: true, driving: false, can_close: true };
+    const free = { control, viewer };
+    expect(acceptsStreamInput(free, true, false)).toBe(true);
+    expect(acceptsStreamInput(free, false, false)).toBe(false);
+    expect(acceptsStreamInput(free, true, true)).toBe(false);
+    const operator = {
+      control: { ...control, owner: "human:operator" },
+      viewer: { ...viewer, driving: true },
+    };
+    expect(acceptsStreamInput(operator, true, false)).toBe(true);
+    const handoff = { ...operator, control: { ...control, owner: "agent:checkout", epoch: 2 } };
+    expect(acceptsStreamInput(handoff, true, false)).toBe(false);
+  });
+  it("flushes held input on blur and discards queued motion and wheel events on disposal", () => {
+    const canvas = document.createElement("canvas");
+    const proxy = document.createElement("textarea");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 160));
+    Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn(() => 1)
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const send = vi.fn(() => true);
+    const dispose = installBrowserInput(canvas, viewport, send, proxy);
+    try {
+      const key = { key: "Tab", code: "Tab", keyCode: 9, shiftKey: true };
+      fireEvent.keyDown(proxy, key);
+      fireEvent.pointerDown(canvas, { button: 0, buttons: 1, clientX: 10, clientY: 20 });
+      fireEvent.wheel(canvas, { deltaX: 1, deltaY: 2, deltaMode: 2 });
+      fireEvent.wheel(canvas, { deltaX: 3, deltaY: 4 });
+      fireEvent.blur(window);
+      fireEvent.keyUp(proxy, key);
+      fireEvent.pointerUp(canvas, { button: 0 });
+      fireEvent.compositionStart(proxy);
+      fireEvent.compositionEnd(proxy, { data: "あ" });
+      fireEvent.input(proxy, { data: "あ" });
+      fireEvent.paste(proxy, { clipboardData: { getData: () => "value" } });
+      fireEvent.input(proxy, { data: "value" });
+      expect(send.mock.calls).toEqual([
+        [expect.objectContaining({ action: "rawKeyDown", modifiers: 8, windowsVirtualKeyCode: 9 })],
+        [expect.objectContaining({ action: "mousePressed" })],
+        [expect.objectContaining({ type: "wheel", deltaX: 646, deltaY: 648 })],
+        [expect.objectContaining({ action: "mouseReleased" })],
+        [expect.objectContaining({ action: "keyUp" })],
+        [{ type: "text", text: "あ" }],
+        [{ type: "text", text: "value" }],
+      ]);
+      fireEvent.pointerMove(canvas, { clientX: 15, clientY: 25, buttons: 0 });
+      fireEvent.wheel(canvas, { deltaY: 10 });
+    } finally {
+      dispose();
+    }
+    expect(send).toHaveBeenCalledTimes(7);
+  });
+  it("accepts only local cursor keywords", () => {
+    expect(browserCursor("pointer")).toBe("pointer");
+    expect(browserCursor("url(https://example.org/icon), pointer")).toBe("default");
+  });
   it("translates scaled coordinates and clamps input to the viewport", () => {
     const canvas = document.createElement("canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 30, 320, 160));
@@ -70,5 +398,48 @@ describe("BrowserDeviceToolbar", () => {
       y: 160,
     });
     expect(browserPoint(canvas, { clientX: 30, clientY: 201 }, viewport)).toEqual({ x: 0, y: 319 });
+  });
+  it("maps annotation points to page pixels without applying Fill zoom twice", () => {
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 160));
+    const center = { clientX: 160, clientY: 80 };
+    const page = browserPageViewport(viewport, 1.25);
+    expect(browserPoint(canvas, center, page)).toEqual({ x: 256, y: 128 });
+    expect(browserPageViewport({ ...page, mode: "fill" }, 1.25)).toEqual({ ...page, mode: "fill" });
+  });
+  it("keeps the annotation and its picks on the frozen page when the pane grows", () => {
+    const resizePane = measurePane(800, 600);
+    const select = vi.fn();
+    render(
+      <BrowserAnnotationOverlay
+        viewport={{ mode: "fill", width: 800, height: 600 }}
+        zoom={1}
+        editor={{
+          busy: false,
+          tool: "select",
+          marks: [],
+          targets: [],
+          setMarks: vi.fn(),
+          setTargets: vi.fn(),
+          select,
+        }}
+      />
+    );
+    const svg = screen.getByRole("img", { name: "Visual annotation" });
+    const bounds = vi
+      .spyOn(svg, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const pick = (clientX: number, clientY: number) =>
+      fireEvent.pointerDown(svg, { button: 0, isPrimary: true, clientX, clientY });
+    pick(100, 75);
+    expect(select).toHaveBeenCalledExactlyOnceWith({ point: { x: 100, y: 75 }, append: false });
+    select.mockClear();
+    resizePane(1200, 900);
+    expect(svg).toHaveStyle({ left: "200px", top: "150px", width: "800px", height: "600px" });
+    bounds.mockReturnValue(new DOMRect(200, 150, 800, 600));
+    pick(90, 225);
+    expect(select).not.toHaveBeenCalled();
+    pick(300, 225);
+    expect(select).toHaveBeenCalledExactlyOnceWith({ point: { x: 100, y: 75 }, append: false });
   });
 });

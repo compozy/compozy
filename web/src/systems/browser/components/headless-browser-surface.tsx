@@ -1,14 +1,18 @@
-import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, Pill, Spinner } from "@compozy/ui";
+import * as m from "@compozy/i18n/messages/browser";
+import { useEffect, useState } from "react";
+import { Button, Pill, Spinner, Textarea } from "@compozy/ui";
 import {
   useHeadlessBrowserSurface,
-  type BrowserSurfaceProps,
+  type BrowserSurfaceProps as StreamSurfaceProps,
 } from "../hooks/use-headless-browser-surface";
-export type { BrowserSurfaceProps } from "../hooks/use-headless-browser-surface";
 import { AgentBrowserCursor } from "./agent-browser-cursor";
 import { BrowserPdfDialog } from "./browser-pdf-dialog";
 import { BrowserPagePrompts } from "./browser-page-prompts";
+
+export interface BrowserSurfaceProps extends StreamSurfaceProps {
+  onFirstPress?: () => Promise<boolean>;
+}
 
 export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
   const locale = useLocale();
@@ -17,6 +21,9 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
   const {
     stream,
     canvas,
+    keyboard,
+    setSurface,
+    pageCursor,
     cursor,
     menu,
     setMenu,
@@ -29,13 +36,28 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
     viewport,
   } = useHeadlessBrowserSurface(props);
   return (
-    <div className="relative size-full overflow-hidden bg-canvas">
+    <div
+      ref={setSurface}
+      className="relative flex size-full items-center justify-center overflow-hidden bg-sunken"
+    >
       {!redacted && (
         <canvas
           ref={canvas}
           aria-label={m.browser_browser_page({}, { locale })}
           tabIndex={canInput ? 0 : -1}
-          className="block size-full touch-none outline-none focus-visible:shadow-focus-inset"
+          style={{ cursor: pageCursor }}
+          className="block max-w-none shrink-0 touch-none outline-none focus-visible:shadow-focus-inset"
+        />
+      )}
+      {!redacted && (
+        <Textarea
+          ref={keyboard}
+          tabIndex={-1}
+          aria-label={m.browser_browser_keyboard_input({}, { locale })}
+          className="pointer-events-none absolute top-0 left-0 size-px min-h-0 resize-none overflow-hidden border-0 p-0 opacity-0"
+          autoCapitalize="off"
+          autoComplete="off"
+          spellCheck={false}
         />
       )}
       {cursor && !redacted && tab.control.owner.startsWith("agent:") && (
@@ -54,10 +76,11 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       {canInput && (
         <BrowserPagePrompts
           scope={scope}
-          tab={tab}
+          tab={{ ...tab, viewport }}
           menu={menu}
           send={send}
           onRefresh={refresh}
+          onFirstPress={props.onFirstPress}
           onDismissMenu={() => setMenu(undefined)}
         />
       )}
@@ -70,7 +93,23 @@ type BrowserStream = ReturnType<typeof useHeadlessBrowserSurface>["stream"];
 function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: boolean }) {
   const locale = useLocale();
 
-  const stopped = stream.state === "gone" || stream.state === "error";
+  const [delayed, setDelayed] = useState(false);
+  const retrying = stream.state === "reconnecting";
+  useEffect(() => {
+    if (!retrying) return;
+    const timer = setTimeout(() => setDelayed(true), 2000);
+    return () => {
+      clearTimeout(timer);
+      setDelayed(false);
+    };
+  }, [retrying]);
+  if (retrying && !delayed && !redacted)
+    return (
+      <Pill role="status" className="absolute top-2 right-2">
+        {m.browser_reconnecting({}, { locale })}
+      </Pill>
+    );
+  const stopped = stream.state === "error";
   const connecting = stream.state === "connecting" || stream.state === "reconnecting";
   return (
     <>

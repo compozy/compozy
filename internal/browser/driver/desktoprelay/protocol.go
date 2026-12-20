@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver"
 )
 
 const MaxFrameBytes = 64 << 20
@@ -26,6 +26,11 @@ var ErrOversize = errors.New("desktop CDP message exceeds 64 MiB")
 var ErrStaleGuest = errors.New("the desktop guest is no longer active")
 
 type Envelope struct {
+	Reason          string                          `json:"reason,omitempty"`
+	Human           bool                            `json:"human,omitempty"`
+	Width           int                             `json:"width,omitempty"`
+	Height          int                             `json:"height,omitempty"`
+	Code            int                             `json:"code,omitempty"`
 	Type            string                          `json:"type"`
 	TabID           string                          `json:"tab_id,omitempty"`
 	WorkspaceID     string                          `json:"workspace_id,omitempty"`
@@ -168,7 +173,7 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	case "purge_ack":
 		return r.ack(ctx, e)
 	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
-		envelopeFenceDrained, "shown", "load_failed":
+		envelopeFenceDrained, "shown", "load_failed", "viewer_size":
 		return r.handleGuest(ctx, e)
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
@@ -203,26 +208,36 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 		r.mu.Unlock()
 		return r.guard(ctx, e)
 	case envelopeHumanInput:
+		// A late physical press must not advance the agent's epoch or cancel its commands.
+		if d.agentActive {
+			r.mu.Unlock()
+			return ErrStaleGuest
+		}
 		if e.DesktopInputSeq <= d.inputSeq || e.Epoch < d.epoch || e.Epoch > d.epoch+1 {
 			r.mu.Unlock()
 			return denied()
 		}
 		d.inputSeq = e.DesktopInputSeq
-		epoch := max(e.Epoch, d.epoch+1)
 		if d.fence != nil {
 			r.mu.Unlock()
-			return lost()
+			return ErrStaleGuest
 		}
-		d.startFenceLocked(epoch)
-		e.Epoch = epoch
+		// The cached writer can lag an agent claim. Only SessionControl can
+		// accept this request and start the fence through FenceTakeover.
+		e.Epoch = d.epoch + 1
 		r.mu.Unlock()
 		if r.callbacks.Notify != nil {
 			r.callbacks.Notify(e)
 		}
-		return r.send(ctx, Envelope{Type: "fence_drain", TabID: e.TabID, DriverGen: e.DriverGen, Epoch: epoch})
+		return nil
 	}
 	err = d.handleLocked(e)
+	overflow := e.Type == envelopeCDPEvent && d.detached
 	r.mu.Unlock()
+	if overflow {
+		// A required event was lost. Retire this guest alone and keep the transport.
+		return r.send(ctx, Envelope{Type: envelopeRelease, TabID: e.TabID, DriverGen: e.DriverGen})
+	}
 	if err != nil {
 		return err
 	}
@@ -237,18 +252,14 @@ func (d *Driver) startFenceLocked(epoch uint64) {
 	d.abortLocked(lost(), true)
 	f := &drain{done: make(chan struct{})}
 	d.fence = f
-	f.timer = time.AfterFunc(browser.DrainTimeout, func() {
-		d.relay.mu.Lock()
-		defer d.relay.mu.Unlock()
-		if d.fence == f {
-			d.invalidateLocked()
-		}
-	})
 }
 
 func (d *Driver) handleLocked(e Envelope) error {
 	switch e.Type {
 	case "detached":
+		if e.Reason == "unmounted" {
+			return nil
+		}
 		d.invalidateLocked()
 	case envelopeCDPReply:
 		pending := d.requests[e.RequestID]
@@ -259,6 +270,11 @@ func (d *Driver) handleLocked(e Envelope) error {
 		pending.done <- reply{frame: e}
 	case envelopeCDPEvent:
 		for sub := range d.events {
+			if driver.DiscardTelemetry(e.Method, len(sub), cap(sub)) {
+				d.droppedTelemetry++
+				driver.LogTelemetryDrop("desktop", d.droppedTelemetry)
+				continue
+			}
 			select {
 			case sub <- browser.CDPEvent{SessionID: e.SessionID, Method: e.Method, Params: e.Params}:
 			default:
@@ -276,12 +292,27 @@ func (d *Driver) handleLocked(e Envelope) error {
 		}
 	case envelopeFenceDrained:
 		if d.fence == nil || d.epoch != e.Epoch {
-			return denied()
+			return ErrStaleGuest
 		}
 		d.finishFenceLocked(nil)
-	case "shown", "load_failed":
+	case "load_failed":
+		return d.failNavigationLocked(e)
+	case "shown", "viewer_size":
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
+	}
+	return nil
+}
+
+func (d *Driver) failNavigationLocked(e Envelope) error {
+	if e.URL == "" || e.Code >= 0 || e.Code == -3 {
+		return ErrStaleGuest
+	}
+	for id, p := range d.requests {
+		if p.navigationURL == e.URL {
+			delete(d.requests, id)
+			p.done <- reply{err: browser.NewDesktopNavigationError(e.Code)}
+		}
 	}
 	return nil
 }

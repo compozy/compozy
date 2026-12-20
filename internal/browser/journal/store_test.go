@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -130,6 +131,184 @@ func TestJournalStore(t *testing.T) {
 			t.Fatal("cursor crossed filters")
 		}
 	})
+	t.Run("Should filter the full SQLite history before pagination and count only public rows", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := workspacedb.Open(
+			ctx,
+			workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: "ws-browser", WorkspaceRoot: t.TempDir()},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := db.SaveBrowserTab(
+			ctx,
+			workspacedb.BrowserTab{
+				ID:                    "private",
+				ProfileID:             "p",
+				BrowserProfile:        "incognito",
+				TaintedSecretRefsJSON: "[]",
+				ViewportJSON:          "{}",
+				LastURL:               "about:blank",
+			},
+			true,
+		); err != nil {
+			t.Fatal(err)
+		}
+		end := time.Date(2026, 1, 1, 15, 4, 0, 0, time.UTC)
+		stamp := end.Add(time.Minute - time.Millisecond).UnixMilli()
+		for _, row := range []workspacedb.BrowserJournalEntry{
+			{ID: "x", ProfileID: "foreign", TabID: "tab", CreatedAt: stamp},
+			{ID: "w", ProfileID: "p", TabID: "private", CreatedAt: stamp},
+			{ID: "v", ProfileID: "p", TabID: "tab", CreatedAt: stamp + 1},
+			{ID: "d", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "100X1"},
+			{ID: "c", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "other"},
+			{
+				ID: "b", ProfileID: "p", TabID: "tab", CreatedAt: stamp, TabTitle: "100%_Match",
+				Kind: "act", Summary: "Could not click.", Outcome: "failed", ErrorCode: "stale_ref",
+			},
+			{ID: "a", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "100%_match", Kind: "error"},
+		} {
+			row.ActorKind = "agent"
+			row.ActorID = "session"
+			row.SessionID = "session"
+			if err := db.InsertBrowserJournalEntry(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		repo := SQLite{Workspace: retentionWorkspace{db: db}}
+		store := Store{Scope: Scope{"p", "ws-browser"}, Repository: repo}
+		req := browser.JournalListRequest{ActorKind: browser.ActorAgent, Until: end, Limit: 1}
+		facets, err := repo.Facets(ctx, store.Scope, req)
+		if err != nil || len(facets.Tabs) != 1 || facets.Tabs[0].Count != 4 || len(facets.Actors) != 1 {
+			t.Fatal(facets, err)
+		}
+		if !slices.Equal(facets.Outcomes, []browser.JournalFacet{
+			{Value: "failed", Label: "failed", Count: 2},
+			{Value: "ok", Label: "ok", Count: 2},
+		}) {
+			t.Fatal(facets.Outcomes)
+		}
+		req.Outcome = "failed"
+		facets, err = repo.Facets(ctx, store.Scope, req)
+		if err != nil || len(facets.Outcomes) != 1 || facets.Outcomes[0].Value != "failed" ||
+			facets.Outcomes[0].Count != 2 || len(facets.Tabs) != 1 || facets.Tabs[0].Count != 2 {
+			t.Fatal(facets, err)
+		}
+		failed, err := store.List(ctx, req)
+		if err != nil || len(failed.Entries) != 1 || failed.Entries[0].ID != "b" || failed.NextCursor == "" {
+			t.Fatal(failed, err)
+		}
+		var buf bytes.Buffer
+		export := browser.JournalExportRequest{JournalListRequest: req, Format: "json-zip"}
+		if err := store.Export(ctx, "default", export, &buf); err != nil {
+			t.Fatal(err)
+		}
+		archive, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := fs.ReadFile(archive, "journal.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var exported []Entry
+		if err := json.Unmarshal(doc, &exported); err != nil || len(exported) != 2 ||
+			exported[0].ID != "b" || exported[0].Kind != "act" || exported[0].Outcome != "failed" ||
+			exported[1].ID != "a" || exported[1].Kind != "error" || exported[1].Outcome != "failed" {
+			t.Fatal(exported, err)
+		}
+		req.Outcome, req.Q = "", "100%_match"
+		page, err := store.List(ctx, req)
+		if err != nil || len(page.Entries) != 1 || page.Entries[0].ID != "b" ||
+			page.Entries[0].ErrorCode != "stale_ref" ||
+			page.NextCursor == "" {
+			t.Fatal(page, err)
+		}
+		req.Cursor = page.NextCursor
+		page, err = store.List(ctx, req)
+		if err != nil || len(page.Entries) != 1 || page.Entries[0].ID != "a" || page.Entries[0].Outcome != "failed" {
+			t.Fatal(page, err)
+		}
+		req.Outcome = "failed"
+		if _, err = store.List(ctx, req); err == nil {
+			t.Fatal("cursor crossed outcomes")
+		}
+		req.Outcome, req.Q = "", "other"
+		if _, err = store.List(ctx, req); err == nil {
+			t.Fatal("cursor crossed searches")
+		}
+		req.Cursor, req.Outcome = "", "error"
+		if _, err = store.List(ctx, req); err == nil {
+			t.Fatal("accepted an event kind as an outcome")
+		}
+	})
+	t.Run("Should list committed visits from this profile and exclude passive rows", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := workspacedb.Open(
+			ctx,
+			workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: "ws-visits", WorkspaceRoot: t.TempDir()},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, row := range []workspacedb.BrowserJournalEntry{
+			{ID: "first", ProfileID: "p", TabID: "tab", Kind: "open", Outcome: "ok", URL: "https://one.test", CreatedAt: 5},
+			{ID: "second", ProfileID: "p", TabID: "tab", Kind: "navigate", Outcome: "ok", URL: "https://one.test", TabTitle: "One", CreatedAt: 10},
+			{ID: "error", ProfileID: "p", TabID: "tab", Kind: "navigate", Outcome: "failed", URL: "https://two.test", CreatedAt: 12},
+			{ID: "resize", ProfileID: "p", TabID: "tab", Kind: "act", Outcome: "ok", URL: "https://three.test", CreatedAt: 15},
+			{ID: "other", ProfileID: "other", TabID: "tab", Kind: "open", Outcome: "ok", URL: "https://four.test", CreatedAt: 19},
+		} {
+			if err := db.InsertBrowserJournalEntry(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		visits, err := db.ListCommittedBrowserVisits(ctx, "p")
+		if err != nil || len(visits) != 1 || visits[0].URL != "https://one.test" || visits[0].Title != "One" ||
+			visits[0].VisitedAt != 10 {
+			t.Fatal(visits, err)
+		}
+	})
+	t.Run("Should stop an export on cancellation, a missing image or an exhausted byte budget", func(t *testing.T) {
+		t.Parallel()
+		store := Store{
+			Scope:      Scope{"p", "ws"},
+			Repository: &rows{entries: []Entry{{ProfileID: "p", TabID: "t", ID: "id", ArtifactID: "bart_1"}}},
+		}
+		req := browser.JournalExportRequest{Format: "json-zip"}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := store.Export(ctx, "default", req, io.Discard); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if err := store.Export(t.Context(), "default", req, io.Discard); err == nil {
+			t.Fatal("missing image")
+		}
+		budget := int64(128)
+		dst := exportWriter{t.Context(), io.Discard, &budget}
+		if err := writeEntry(
+			dst,
+			exportedEntry{Summary: strings.Repeat("x", 1024)},
+			false,
+			true,
+		); !errors.Is(
+			err,
+			&browser.Error{Code: browser.ErrorCodeResultTooLarge},
+		) {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should export all pages and deduplicate local image links after redaction", func(t *testing.T) {
 		t.Parallel()
 		db := &rows{assets: map[string]int64{"bart_1": 1}}
@@ -154,10 +333,7 @@ func TestJournalStore(t *testing.T) {
 		}
 		for _, format := range []string{"markdown-zip", "json-zip"} {
 			var buf bytes.Buffer
-			req := browser.JournalExportRequest{
-				Format: format,
-				Limit:  1,
-			}
+			req := browser.JournalExportRequest{Format: format, Limit: 1}
 			if err := s.Export(t.Context(), "default", req, &buf); err != nil {
 				t.Fatal(err)
 			}

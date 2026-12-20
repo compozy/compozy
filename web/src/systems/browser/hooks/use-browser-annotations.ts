@@ -1,9 +1,10 @@
 import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
-import { useEffect, useRef, useState } from "react";
+import * as m from "@compozy/i18n/messages/browser";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
+import { BrowserApiError } from "../adapters/browser-http";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
@@ -28,7 +29,7 @@ import { useDesktopPickCancellation } from "./use-desktop-page";
 const onError = (error: Error) => toast.error(error.message);
 export type BrowserAnnotationEditor = ReturnType<typeof useBrowserAnnotations>;
 export function useBrowserAnnotations(
-  props: BrowserWindowAppProps,
+  props: BrowserWindowAppProps & { onCreateSession?: () => void },
   tab: BrowserTab,
   viewportScope: { id: string },
   desktopBridge?: BrowserDesktopBridge
@@ -59,16 +60,21 @@ export function useBrowserAnnotations(
   const [styles, setStyles] = useState<Record<string, string>>({});
   const incognito = tab.browser_profile === "incognito";
   const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, tabId) });
-  const reset = () => {
+  const reset = (keepComment = false) => {
     live.current = null;
     setSession(undefined);
-    setComment("");
+    if (!keepComment) setComment("");
     setMarks([]);
     setTargets([]);
     setStyles({});
     setTool("select");
     setConfirmed(false);
     refresh();
+  };
+  const expired = () => {
+    if (!live.current) return;
+    reset(true);
+    toast.info(m.browser_the_page_changed_start_another_annotation_to_use({}, { locale }));
   };
   useEffect(() => {
     mounted.current = true;
@@ -109,10 +115,23 @@ export function useBrowserAnnotations(
     return live.current;
   }
   const cancel = useMutation({
-    mutationFn: () => browserApi.cancelAnnotation(scope, tabId, current().annotation_session_id),
-    onSuccess: reset,
+    mutationFn: ({ id }: { id: string; stale: boolean }) =>
+      browserApi.cancelAnnotation(scope, tabId, id),
+    onSuccess: (_, { id, stale }) => {
+      if (live.current?.annotation_session_id !== id) return;
+      if (stale) expired();
+      else reset();
+    },
     onError,
   });
+  function cancelSession(stale = false) {
+    const id = live.current?.annotation_session_id;
+    if (id && !cancel.isPending) cancel.mutate({ id, stale });
+  }
+  function onSessionError(error: Error) {
+    if (error instanceof BrowserApiError && error.code === "browser_stale_ref") cancelSession(true);
+    else onError(error);
+  }
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- A pick belongs to the active annotation session. No query caches its targets.
   const select = useMutation({
     mutationFn: async ({
@@ -136,7 +155,7 @@ export function useBrowserAnnotations(
       if (live.current?.annotation_session_id === annotation_session_id)
         setTargets(prev => mergeBrowserTargets(prev, next, Boolean(append)));
     },
-    onError,
+    onError: onSessionError,
   });
   const preview = useMutation({
     mutationFn: async ({
@@ -158,7 +177,7 @@ export function useBrowserAnnotations(
       if (live.current?.annotation_session_id === annotation_session_id)
         setStyles(prev => ({ ...prev, [targetId + "-" + property]: value }));
     },
-    onError,
+    onError: onSessionError,
   });
   const submit = useMutation({
     mutationFn: async (send: boolean) => {
@@ -191,14 +210,26 @@ export function useBrowserAnnotations(
       }
       onOpenSession(targetSessionId);
     },
-    onError,
+    onError: onSessionError,
+  });
+  function annotationEnded(id: string, documentSeq: number) {
+    const active = live.current;
+    if (!active || active.annotation_session_id !== id || active.document_seq !== documentSeq)
+      return;
+    // The daemon also sends this event before a successful commit or cancel response.
+    if (submit.isPending) reset(true);
+    else if (cancel.isPending && !cancel.variables.stale) reset();
+    else expired();
+  }
+  useAnnotationValidity(session, tab, Boolean(readOnly), () => {
+    if (!submit.isPending) cancelSession(true);
   });
   useDesktopPickCancellation(
     desktopBridge,
     tabId,
     tool === "select" ? session?.annotation_session_id : undefined,
     () => {
-      if (session === live.current && !cancel.isPending && !submit.isPending) cancel.mutate();
+      if (session === live.current && !submit.isPending) cancelSession();
     }
   );
   const busy =
@@ -210,6 +241,7 @@ export function useBrowserAnnotations(
   return {
     scope,
     session,
+    annotationEnded,
     marks,
     setMarks,
     targets,
@@ -226,6 +258,7 @@ export function useBrowserAnnotations(
     confirmed,
     setConfirmed,
     canSend: Boolean(onSendAnnotation),
+    createSession: props.onCreateSession,
     busy,
     canCommit:
       !readOnly &&
@@ -237,7 +270,7 @@ export function useBrowserAnnotations(
       if (!busy && !session && !readOnly) start.mutate();
     },
     cancel: () => {
-      if (session && !busy) cancel.mutate();
+      if (session && !busy) cancelSession();
     },
     select: select.mutate,
     preview: preview.mutate,
@@ -250,13 +283,43 @@ function useAnnotationDestination(props: BrowserWindowAppProps) {
 
   const { targetSessionId, onStartSession } = props;
   const [selectedSession, setTarget] = useState<string>();
-  const target =
-    selectedSession ??
-    (targetSessionId || props.sessions?.[0]?.id || (onStartSession ? "__new__" : ""));
+
   const sessions = [...(props.sessions ?? [])];
   if (targetSessionId && !sessions.some(s => s.id === targetSessionId))
     sessions.unshift({ id: targetSessionId, title: m.browser_current_session({}, { locale }) });
   if (onStartSession)
     sessions.push({ id: "__new__", title: m.browser_new_session({}, { locale }) });
+  const target =
+    sessions.find(s => s.id === selectedSession)?.id ?? targetSessionId ?? sessions[0]?.id ?? "";
   return { target, setTarget, sessions };
+}
+
+function useAnnotationValidity(
+  session: BrowserAnnotationSession | undefined,
+  tab: BrowserTab,
+  readOnly: boolean,
+  expire: () => void
+) {
+  const baseline = useRef<{ id: string; url: string; seen: boolean } | undefined>(undefined);
+  const invalidate = useEffectEvent(expire);
+  const {
+    url,
+    control: { annotating },
+  } = tab;
+  useEffect(() => {
+    if (!session) {
+      baseline.current = undefined;
+      return;
+    }
+    const id = session.annotation_session_id;
+    if (baseline.current?.id !== id) baseline.current = { id, url, seen: annotating };
+    const current = baseline.current;
+    if (readOnly || current.url !== url || (current.seen && !annotating)) {
+      invalidate();
+      return;
+    }
+    // Picks and previews renew the daemon lease beyond the original expires_at.
+    // The end event and control snapshots report the actual lifetime.
+    if (annotating) current.seen = true;
+  }, [session, url, annotating, readOnly]);
 }

@@ -18,6 +18,7 @@ type mediaPage struct {
 	servicePage
 	body          string
 	closedStreams int
+	resolved      chan string
 }
 
 func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
@@ -33,12 +34,86 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 		)
 	case "IO.close":
 		p.closedStreams++
+	case "Fetch.fulfillRequest", "Fetch.failRequest":
+		if p.resolved != nil {
+			p.resolved <- method
+			return nil
+		}
 	}
 	return p.servicePage.Call(ctx, sid, epoch, method, params, out)
 }
 
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject a repeated answer and keep the next dialog open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := new(servicePage)
+		tab := &liveTab{driver: page, hub: &StreamHub{}}
+		tab.media.document = 1
+		open := func() *Dialog {
+			_, err := tab.mediaEvent(
+				ctx,
+				CDPEvent{
+					Method: "Page.javascriptDialogOpening",
+					Params: []byte(`{"type":"confirm","message":"Continue?"}`),
+				},
+			)
+			requireOK(t, err)
+			return tab.info.PendingDialog
+		}
+		first := open()
+		if first.DialogID == "" || first.DocumentGen == 0 {
+			t.Fatal(first)
+		}
+		actor := Actor{Kind: ActorHuman}
+		answer := DialogAnswer{DialogID: first.DialogID, DocumentGen: first.DocumentGen, Accept: true}
+		requireOK(t, tab.answerDialog(ctx, actor, 1, answer))
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		second := open()
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		answer.DialogID = second.DialogID
+		answer.DocumentGen++
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		methods := page.recordedMethods()
+		if len(methods) != 1 || second.DialogID == first.DialogID || tab.info.PendingDialog != second {
+			t.Fatalf("pending = %+v, calls = %v", tab.info.PendingDialog, methods)
+		}
+	})
+	t.Run("Should follow the operator theme only with System appearance", func(t *testing.T) {
+		t.Parallel()
+		var schemes []string
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method != "Emulation.setEmulatedMedia" {
+				t.Fatalf("unexpected method %s", method)
+			}
+			args, ok := params.(map[string]any)
+			if !ok {
+				t.Fatal(params)
+			}
+			features, ok := args["features"].([]map[string]string)
+			if !ok || len(features) != 1 || features[0][fieldName] != "prefers-color-scheme" {
+				t.Fatal(params)
+			}
+			schemes = append(schemes, features[0][fieldValue])
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.tab.info.Scale = 1
+		s.tab.info.ColorScheme = systemColorScheme
+		for _, theme := range []string{"dark", "light"} {
+			requireOK(
+				t,
+				s.setDisplay(t.Context(), displayRequest{DPR: 1, CSSWidth: 1280, CSSHeight: 800, Theme: theme}),
+			)
+		}
+		requireOK(t, s.tab.setAppearance(t.Context(), 1, "dark", nil))
+		requireOK(t, s.setDisplay(t.Context(), displayRequest{DPR: 1, CSSWidth: 1280, CSSHeight: 800, Theme: "dark"}))
+		if strings.Join(schemes, ",") != "dark,light,dark" {
+			t.Fatal(schemes)
+		}
+	})
 	t.Run("Should finish input after the dialog answer cancels its caller", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
@@ -58,7 +133,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 			released = method == cdpDispatchKeyEvent && epoch == 1 && bounded
 			return work.Err()
 		}}
-		requireOK(t, tab.answerDialog(ctx, Actor{Kind: ActorHuman}, 1, DialogAnswer{Accept: true}))
+		requireOK(
+			t,
+			tab.answerDialog(
+				ctx,
+				Actor{Kind: ActorHuman},
+				1,
+				DialogAnswer{Accept: true},
+			),
+		)
 		if !released {
 			t.Fatal("The page did not receive the pending key release within a bounded cleanup.")
 		}
@@ -84,10 +167,117 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatalf("dialog release error = %v, drain epoch = %d", err, drained)
 		}
 	})
+	t.Run("Should guard every request and intercept only document responses", func(t *testing.T) {
+		t.Parallel()
+		for _, target := range []string{targetPage, targetIFrame} {
+			var fetch struct {
+				Patterns []struct{ RequestStage, ResourceType string }
+			}
+			page := mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+					if method != "Fetch.enable" {
+						return nil
+					}
+					raw, err := json.Marshal(params)
+					if err != nil {
+						return err
+					}
+					return json.Unmarshal(raw, &fetch)
+				},
+			}
+			tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{})}
+			requireOK(t, tab.guard(t.Context(), "", target))
+			if len(fetch.Patterns) != 2 || fetch.Patterns[0].RequestStage != "Request" ||
+				fetch.Patterns[0].ResourceType != "" || fetch.Patterns[1].RequestStage != "Response" ||
+				fetch.Patterns[1].ResourceType != resourceDocument {
+				t.Fatalf("target = %s, patterns = %+v", target, fetch.Patterns)
+			}
+		}
+	})
+	t.Run("Should continue attachment responses for all subresources", func(t *testing.T) {
+		t.Parallel()
+		for _, kind := range []string{"Image", "Media", "Stylesheet", "Font", "Script", "XHR", "Fetch", "Other", ""} {
+			page := new(servicePage)
+			tab := &liveTab{driver: page}
+			params := `{"requestId":"asset","resourceType":"` + kind + `","responseStatusCode":200,` +
+				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=asset.avif"},` +
+				`{"name":"Content-Type","value":"application/octet-stream"}]}`
+			handled, err := tab.mediaResponse(t.Context(), CDPEvent{Params: json.RawMessage(params)})
+			requireOK(t, err)
+			methods := page.recordedMethods()
+			if !handled || len(methods) != 1 || methods[0] != "Fetch.continueRequest" {
+				t.Fatalf("resource %q, handled = %t, calls = %v", kind, handled, methods)
+			}
+		}
+	})
+	t.Run("Should handle dialogs during a download and abort the stream once on close", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		life, stop := context.WithCancel(ctx)
+		defer stop()
+		reading := make(chan struct{})
+		var closed, failed, fulfilled int
+		page := mockPage{
+			PageDriver: new(servicePage),
+			call: func(ctx context.Context, _ string, _ uint64, method string, _, out any) error {
+				switch method {
+				case "Fetch.takeResponseBodyAsStream":
+					return json.Unmarshal([]byte(`{"stream":"slow"}`), out)
+				case "IO.read":
+					close(reading)
+					<-ctx.Done()
+					return ctx.Err()
+				case "IO.close":
+					closed++
+				case "Fetch.failRequest":
+					failed++
+				case "Fetch.fulfillRequest":
+					fulfilled++
+				}
+				return nil
+			},
+		}
+		tab := &liveTab{driver: page, control: NewSessionControl(page)}
+		tab.hub = NewStreamHub("p", "ws", "tab", NewAttachTickets(), tab.control)
+		tab.profile.Ephemeral = true
+		tab.media.life = life
+		tab.cancel = stop
+		requireOK(t, tab.handle(life, ServiceConfig{}, CDPEvent{Method: cdpFetchRequestPaused, Params: []byte(
+			`{"requestId":"file","resourceType":"Document","responseStatusCode":200,` +
+				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment"}]}`,
+		)}))
+		select {
+		case <-reading:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		requireOK(t, tab.handle(life, ServiceConfig{}, CDPEvent{
+			Method: "Page.javascriptDialogOpening", Params: []byte(`{"type":"alert","message":"Ready"}`),
+		}))
+		if tab.snapshot().PendingDialog == nil || ctx.Err() != nil {
+			t.Fatal("The download blocked the dialog.")
+		}
+		requireOK(t, tab.stopDriver(ctx))
+		if closed != 1 || failed != 1 || fulfilled != 0 || tab.media.download != nil {
+			t.Fatalf("closed = %d, failed = %d, fulfilled = %d", closed, failed, fulfilled)
+		}
+	})
 	t.Run("Should invalidate a verified PDF on navigation and revoke a private download on close", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		page := new(mediaPage)
+		page := &mediaPage{resolved: make(chan string, 2)}
+		waitForDownload := func() {
+			t.Helper()
+			select {
+			case method := <-page.resolved:
+				if method != "Fetch.fulfillRequest" {
+					t.Fatalf("response = %s", method)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("The browser did not resolve the download.")
+			}
+		}
 		m := NewService(
 			ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
 		)
@@ -115,6 +305,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,"request":{"url":"https://example.com/receipt.pdf"},`+
 				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
 		)
+		waitForDownload()
 		window := wire.NewFrameWindow(nil)
 		requireOK(t, live.replayMedia(&Viewer{window: window}))
 		messages, err := window.Flush(time.Now())
@@ -141,17 +332,54 @@ func TestBrowserMediaEvents(t *testing.T) {
 		page.body = "private"
 		event(
 			"Fetch.requestPaused",
-			`{"requestId":"file","responseStatusCode":200,`+
+			`{"requestId":"file","resourceType":"Document","frameId":"child","responseStatusCode":200,`+
 				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
 		)
+		waitForDownload()
 		f, err := m.Download(ctx, a, tab.TabID, live.media.latest.DownloadID)
 		requireOK(t, err)
 		defer func() { requireOK(t, f.Body.Close()) }()
 		if page.closedStreams != 2 || f.Bytes != 7 || f.Filename != "note.txt" {
 			t.Fatalf("streams = %d, file = %+v", page.closedStreams, f)
 		}
-		requireOK(t, m.Close(ctx, a, tab.TabID))
+		old := live.media.latest.DownloadID
+		event(
+			"Fetch.requestPaused",
+			`{"requestId":"second","resourceType":"Document","frameId":"child","responseStatusCode":200,"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
+		)
+		waitForDownload()
+		_, err = m.Download(ctx, a, tab.TabID, old)
+		requireCode(t, err, ErrorCodeTabNotFound)
 		if _, err := io.ReadAll(f.Body); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("old private reader = %v", err)
+		}
+		stale, err := json.Marshal(map[string]string{"download_id": old})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, opDownloadDismiss, tab.TabID, stale)
+		requireOK(t, err)
+		list, err := m.Execute(ctx, a, "downloads", tab.TabID, nil)
+		requireOK(t, err)
+		downloads := list.(DownloadList).Downloads
+		if len(downloads) != 1 || downloads[0].DownloadID == old || downloads[0].Size != 7 ||
+			downloads[0].State != "ready" {
+			t.Fatal(downloads)
+		}
+		dismiss, err := json.Marshal(map[string]string{"download_id": downloads[0].DownloadID})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, "download-dismiss", tab.TabID, dismiss)
+		requireOK(t, err)
+		window = wire.NewFrameWindow(nil)
+		requireOK(t, live.replayMedia(&Viewer{window: window}))
+		messages, err = window.Flush(time.Now())
+		requireOK(t, err)
+		if len(messages) != 0 {
+			t.Fatal("dismissed download replayed")
+		}
+		current, err := m.Download(ctx, a, tab.TabID, downloads[0].DownloadID)
+		requireOK(t, err)
+		defer func() { requireOK(t, current.Body.Close()) }()
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		if _, err := io.ReadAll(current.Body); !errors.Is(err, io.ErrClosedPipe) {
 			t.Fatalf("private download after close = %v", err)
 		}
 	})
@@ -207,9 +435,27 @@ func TestBrowserMediaEvents(t *testing.T) {
 			requireCode(t, err, ErrorCodeIncognitoPersistenceDenied)
 			live, err := m.lookup(ctx, a, tab.TabID)
 			requireOK(t, err)
+			window := wire.NewFrameWindow(nil)
+			ticket, err := m.MintAttachTicket(ctx, a, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachRead})
+			requireOK(t, err)
+			_, err = live.hub.Attach(ticket.Token, AttachRead, window)
+			requireOK(t, err)
 			requireOK(t, live.disconnectMedia(&Viewer{mode: AttachOperate, actor: a}))
 			if live.snapshot().Control.Annotating {
 				t.Fatal("The disconnected viewer retained the annotation lock.")
+			}
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			if len(messages) != 1 || messages[0].Binary {
+				t.Fatalf("Expected one annotation end event, got %v", messages)
+			}
+			var ended struct {
+				Type string
+				AnnotationIdentity
+			}
+			requireOK(t, json.Unmarshal(messages[0].Data, &ended))
+			if ended.Type != "annotation_ended" || ended.Session != s.ID || ended.Document != s.DocumentGen {
+				t.Fatalf("Unexpected annotation end event = %+v", ended)
 			}
 		},
 	)

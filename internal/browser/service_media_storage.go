@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	maxDownloadBytes = 1 << 30
-	maxTabDownloads  = 20
+	downloadsDirectory = "downloads"
+	maxDownloadBytes   = 1 << 30
+	maxTabDownloads    = 20
 )
 
 // storeMedia writes only caller-authorized persistent tab artifacts.
@@ -43,7 +44,7 @@ func (m *Manager) storeMedia(
 	dir := filepath.Join("artifacts", "browser", tab)
 	file := id + pngExtension
 	if kind == mediaDownload {
-		dir = filepath.Join(dir, "downloads")
+		dir = filepath.Join(dir, downloadsDirectory)
 		file = id
 	}
 	if name == "" {
@@ -107,28 +108,49 @@ func pruneTabDownloads(
 	dir string,
 	current workspacedb.BrowserArtifact,
 ) error {
-	f, err := root.Open(dir)
+	older, err := tabDownloads(ctx, root, q, dir, current.ProfileID, current.TabID, current.ID)
 	if err != nil {
 		return err
 	}
+	for _, row := range older[min(len(older), maxTabDownloads-1):] {
+		if err := q.DeleteBrowserArtifact(ctx, current.ProfileID, row.ID); err != nil {
+			return err
+		}
+		if err := root.Remove(filepath.Join(dir, row.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func tabDownloads(
+	ctx context.Context,
+	root *os.Root,
+	q *workspacedb.DB,
+	dir, profile, tab, exclude string,
+) ([]workspacedb.BrowserArtifact, error) {
+	f, err := root.Open(dir)
+	if err != nil {
+		return nil, err
+	}
 	names, err := f.Readdirnames(-1)
-	if err = errors.Join(err, f.Close()); err != nil || len(names) <= maxTabDownloads {
-		return err
+	if err := errors.Join(err, f.Close()); err != nil {
+		return nil, err
 	}
 	var older []workspacedb.BrowserArtifact
 	for _, name := range names {
-		if name == current.ID || !strings.HasPrefix(name, "bart_") {
+		if name == exclude || !strings.HasPrefix(name, "bart_") {
 			continue
 		}
-		row, err := q.GetBrowserArtifact(ctx, current.ProfileID, name)
+		row, err := q.GetBrowserArtifact(ctx, profile, name)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if row.TabID == current.TabID && row.Kind == mediaDownload &&
-			row.Path == filepath.Join(filepath.Dir(current.Path), name) {
+		if row.TabID == tab && row.Kind == mediaDownload &&
+			row.Path == filepath.Join(root.Name(), dir, name) {
 			older = append(older, row)
 		}
 	}
@@ -141,13 +163,144 @@ func pruneTabDownloads(
 		}
 		return strings.Compare(b.ID, a.ID)
 	})
-	for _, row := range older[min(len(older), maxTabDownloads-1):] {
-		if err := q.DeleteBrowserArtifact(ctx, current.ProfileID, row.ID); err != nil {
-			return err
+
+	return older, nil
+}
+
+func (t *liveTab) downloadNotices(ctx context.Context) ([]mediaNotice, error) {
+	if t.profile.Ephemeral {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		latest := t.media.latest
+		if latest.DownloadID == "" || latest.DownloadID != t.media.downloadID || t.media.download == nil {
+			return nil, nil
 		}
-		if err := root.Remove(filepath.Join(dir, row.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+		return []mediaNotice{latest}, nil
 	}
-	return nil
+	q, base, err := t.manager.storage(ctx, t.owner)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join("artifacts", "browser", t.id, downloadsDirectory)
+	rows, err := tabDownloads(ctx, root, q, dir, t.owner.ProfileID, t.id, "")
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err := errors.Join(err, root.Close()); err != nil {
+		return nil, err
+	}
+	var notices []mediaNotice
+	now := time.Now().UnixMilli()
+	for _, row := range rows {
+		if row.ExpiresAt <= now || row.DismissedAt.Valid {
+			continue
+		}
+		notices = append(
+			notices,
+			mediaNotice{
+				Type:       mediaDownload,
+				Name:       row.Filename,
+				DownloadID: row.ID,
+				Size:       row.Bytes,
+				State:      downloadReady,
+			},
+		)
+	}
+	return notices, nil
+}
+
+func (m *Manager) manageDownloads(ctx context.Context, a Actor, id, op string, raw []byte) (any, error) {
+	t, err := m.lookup(ctx, a, id)
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		ID string `json:"download_id"`
+	}
+	if err := decodeInput(raw, &r); err != nil {
+		return nil, err
+	}
+	if op == opDownloadDismiss && r.ID == "" || op == opDownloads && r.ID != "" {
+		return nil, invalidAction()
+	}
+	if op == opDownloadDismiss {
+		if err := t.dismissDownload(ctx, r.ID); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	}
+	notices, err := t.downloadNotices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := DownloadList{Downloads: make([]DownloadInfo, 0, len(notices))}
+	for _, n := range notices {
+		list.Downloads = append(
+			list.Downloads,
+			DownloadInfo{DownloadID: n.DownloadID, Filename: n.Name, Size: n.Size, State: n.State},
+		)
+	}
+	return list, nil
+}
+
+func (t *liveTab) dismissDownload(ctx context.Context, id string) error {
+	// A reconnect must not publish a stale list after dismissal succeeds.
+	t.media.replayMu.Lock()
+	defer t.media.replayMu.Unlock()
+	if t.profile.Ephemeral {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.media.latest.DownloadID == id {
+			t.media.latest = mediaNotice{}
+		}
+		return nil
+	}
+	db, _, err := t.manager.storage(ctx, t.owner)
+	if err != nil {
+		return err
+	}
+	return db.DismissBrowserDownload(ctx, t.owner.ProfileID, t.id, id)
+}
+
+// A navigation or a Vault fill can invalidate the response while the store commits it.
+func (t *liveTab) discardTransfer(ctx context.Context, event mediaNotice) error {
+	if event.DocumentID != "" {
+		t.media.pdf.Invalidate()
+		return nil
+	}
+	if t.profile.Ephemeral {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.media.downloadID != event.DownloadID || t.media.download == nil {
+			return nil
+		}
+		buf := t.media.download
+		t.media.latest = mediaNotice{}
+		t.media.download = nil
+		t.media.downloadID, t.media.downloadName = "", ""
+		return buf.Close()
+	}
+	if event.DownloadID == "" {
+		return nil
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	q, base, err := t.manager.storage(cleanup, t.owner)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return err
+	}
+	rel := filepath.Join("artifacts", "browser", t.id, downloadsDirectory, event.DownloadID)
+	return errors.Join(
+		q.DeleteBrowserArtifact(cleanup, t.owner.ProfileID, event.DownloadID),
+		root.Remove(rel),
+		root.Close(),
+	)
 }

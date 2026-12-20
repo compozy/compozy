@@ -22,6 +22,7 @@ type TakeoverDriver interface {
 // SessionControl owns one tab. A queue belongs to one epoch. A takeover
 // discards the queue without waiting for callbacks in the previous epoch.
 type SessionControl struct {
+	admission  displayMutex
 	mu         sync.Mutex
 	driver     TakeoverDriver
 	refs       *RefRegistry
@@ -31,6 +32,7 @@ type SessionControl struct {
 	idle       *time.Timer
 	invalid    bool
 	generation uint64
+	onTransfer func(context.Context, uint64)
 }
 
 type mutation struct {
@@ -48,6 +50,13 @@ func NewSessionControl(driver TakeoverDriver) *SessionControl {
 }
 
 func (c *SessionControl) Refs() *RefRegistry { return c.refs }
+
+func (c *SessionControl) setOnTransfer(notify func(context.Context, uint64)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onTransfer = notify
+}
+
 func (c *SessionControl) Observe() ControlState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -82,6 +91,17 @@ func (c *SessionControl) sameScope(a Actor) bool {
 func (c *SessionControl) owns(a Actor) bool {
 	return c.state.Owner == a.OwnerKey() && c.sameScope(a) &&
 		(a.Kind != ActorAgent || (a.RunID == c.owner.RunID && a.RunGeneration == c.owner.RunGeneration))
+}
+
+// Fill holds admission from its final owner check through publication. Once
+// we hold mu, Fill must wait for the new owner before it can read the state.
+func (c *SessionControl) lockAdmission(ctx context.Context) error {
+	if err := c.admission.LockContext(ctx); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.admission.Unlock()
+	return nil
 }
 
 func (c *SessionControl) admit(a Actor) error {
@@ -122,10 +142,9 @@ func (c *SessionControl) mutate(
 	expected uint64,
 	fn func(context.Context, uint64) error,
 ) (err error) {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := c.lockAdmission(ctx); err != nil {
+		return err
 	}
-	c.mu.Lock()
 	if expected != 0 && (expected != c.state.Epoch || !c.owns(a)) {
 		c.mu.Unlock()
 		return controlLost()
@@ -169,10 +188,9 @@ func (c *SessionControl) mutate(
 }
 
 func (c *SessionControl) Take(ctx context.Context, a Actor) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := c.lockAdmission(ctx); err != nil {
+		return err
 	}
-	c.mu.Lock()
 	if a.Kind != ActorHuman || c.owns(a) {
 		defer c.mu.Unlock()
 		if err := c.admit(a); err != nil {
@@ -232,8 +250,8 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	defer cancel()
 	err := driver.FenceTakeover(drain, epoch)
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.state.Epoch != epoch {
+		c.mu.Unlock()
 		return controlLost()
 	}
 	if err == nil {
@@ -241,9 +259,15 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	}
 	if err != nil {
 		c.invalid = true
+		c.mu.Unlock()
 		return &Error{Code: ErrorCodeControlLost, Message: "The browser driver failed to release control.", Err: err}
 	}
 	c.state.Draining = false
+	notify := c.onTransfer
+	c.mu.Unlock()
+	if notify != nil {
+		notify(ctx, epoch)
+	}
 	return nil
 }
 

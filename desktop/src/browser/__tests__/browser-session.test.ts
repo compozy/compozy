@@ -4,32 +4,14 @@ import { join } from "node:path";
 import { rootCertificates } from "node:tls";
 import { describe, expect, it, vi } from "vitest";
 
-import { BrowserSession, guestPermission, PartitionGrants, tlsKey } from "../browser-session";
+import { BrowserSession, PartitionGrants, tlsKey } from "../browser-session";
 import { NavigationGuard } from "../navigation";
-import { electronFixture, grant, origin, policy } from "./browser-fixture";
+import { electronFixture, origin, policy } from "./browser-fixture";
 
 const a = "https://a.invalid";
 const b = "https://b.invalid";
 
 describe("partition decisions", () => {
-  it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])(
-    "allows only same-origin main frame %s",
-    permission => {
-      expect(guestPermission(permission, a, a, true)).toBe("allow");
-      expect(guestPermission(permission, a, b, true)).toBe("deny");
-      expect(guestPermission(permission, a, a, false)).toBe("deny");
-    }
-  );
-
-  it.each(["media", "geolocation", "clipboard-read"])("requires approval for %s", permission => {
-    expect(guestPermission(permission, a, a, true)).toBe("prompt");
-    expect(guestPermission(permission, a, b, false)).toBe("deny");
-  });
-
-  it.each(["notifications", "local-fonts", "hid", "usb", "serial"])("denies %s", permission => {
-    expect(guestPermission(permission, a, a, true)).toBe("deny");
-  });
-
   it("binds exceptions to origin, fingerprint and error and forgets them on purge", async () => {
     const root = mkdtempSync(join(tmpdir(), "guest-grants-"));
     try {
@@ -93,7 +75,7 @@ describe("guest navigation", () => {
 
 function attachedSession() {
   const electron = electronFixture();
-  const grants = new PartitionGrants("", grant.partition);
+  const grants = new PartitionGrants("", "incognito-0123456789abcdef");
   const session = new BrowserSession(electron.session, grants);
   const guard = new NavigationGuard([origin]);
   guard.update(policy);
@@ -103,6 +85,7 @@ function attachedSession() {
     check: vi.fn(async () => true),
     prompt: vi.fn(async () => true),
     popup: vi.fn(),
+    download: vi.fn(() => true),
   };
   session.attach(electron.contents, guestPolicy);
   function certificate(data: string, main = true, url = a, error = "expired") {
@@ -117,6 +100,36 @@ function attachedSession() {
 }
 
 describe("Electron partition handlers", () => {
+  it.each([
+    ["clipboard-sanitized-write", "copy text"],
+    ["fullscreen", "enter full screen"],
+    ["pointerLock", "use pointer lock"],
+    ["media", "use your camera and microphone"],
+    ["geolocation", "access your location"],
+    ["clipboard-read", "read the clipboard"],
+  ])(
+    "names the site and action only for a same-origin main frame requesting %s",
+    async (permission, action) => {
+      const { request, guestPolicy, check } = attachedSession();
+      expect(await request(permission, { requestingUrl: b })).toBe(false);
+      expect(await request(permission, { isMainFrame: false })).toBe(false);
+      expect(guestPolicy.prompt).not.toHaveBeenCalled();
+      expect(await request(permission)).toBe(true);
+      expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(`Allow ${a} to ${action}?`);
+      expect(check(permission)).toBe(true);
+    }
+  );
+
+  it.each(["notifications", "local-fonts", "hid", "usb", "serial"])(
+    "denies %s without a prompt",
+    async permission => {
+      const { request, guestPolicy, check } = attachedSession();
+      expect(await request(permission)).toBe(false);
+      expect(check(permission)).toBe(false);
+      expect(guestPolicy.prompt).not.toHaveBeenCalled();
+    }
+  );
+
   it("isolates device access and only caches visible, same-origin main-frame grants", async () => {
     const { partition, check, request, guestPolicy, window, guest, productContents } =
       attachedSession();
@@ -125,18 +138,22 @@ describe("Electron partition handlers", () => {
     expect(check("fullscreen", {}, productContents)).toBe(false);
     expect(check("fullscreen", { embeddingOrigin: b })).toBe(false);
     expect(check("fullscreen", { securityOrigin: b })).toBe(false);
-    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(true);
+    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(false);
     expect(check("geolocation")).toBe(false);
+    guest.isFocused.mockReturnValue(false);
+    expect(await request("fullscreen")).toBe(false);
+    guest.isFocused.mockReturnValue(true);
     expect(await request("fullscreen")).toBe(true);
+    expect(guestPolicy.prompt).toHaveBeenCalledOnce();
+    guestPolicy.prompt.mockClear();
+    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(true);
     expect(await request("geolocation", { requestingUrl: b })).toBe(false);
     expect(await request("geolocation", { isMainFrame: false })).toBe(false);
     expect(guestPolicy.prompt).not.toHaveBeenCalled();
     expect(await request("geolocation")).toBe(true);
     expect(check("geolocation")).toBe(true);
     expect(await request("geolocation")).toBe(true);
-    expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(
-      "Allow geolocation for https://a.invalid?"
-    );
+    expect(guestPolicy.prompt).toHaveBeenCalledOnce();
     window.isVisible.mockReturnValue(false);
     expect(check("geolocation")).toBe(false);
     expect(await request("geolocation")).toBe(false);
@@ -260,4 +277,28 @@ describe("Electron partition handlers", () => {
     expect(partition.clearAuthCache).toHaveBeenCalledOnce();
     expect(partition.closeAllConnections).toHaveBeenCalledOnce();
   });
+});
+
+it("keeps the opener for guarded popups and routes downloads to the bound guest", () => {
+  const { guest, partition, contents, window, guestPolicy } = attachedSession();
+  const [open] = guest.setWindowOpenHandler.mock.calls[0]!;
+  expect(open({ url: b, disposition: "new-window" })).toMatchObject({
+    action: "allow",
+    outlivesOpener: false,
+  });
+  expect(open({ url: origin, disposition: "new-window" })).toEqual({ action: "deny" });
+  const event = { preventDefault: vi.fn() };
+  const item = { getURL: () => b, setSaveDialogOptions: vi.fn() };
+  partition.emit("will-download", event, item, contents);
+  expect(item.setSaveDialogOptions).not.toHaveBeenCalled();
+  expect(guestPolicy.download).toHaveBeenCalledExactlyOnceWith(item);
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  window.isVisible.mockReturnValue(false);
+  partition.emit("will-download", event, item, contents);
+  expect(guestPolicy.download).toHaveBeenCalledTimes(2);
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  guestPolicy.download.mockReturnValue(false);
+  partition.emit("will-download", event, item, contents);
+  partition.emit("will-download", event, item, null);
+  expect(event.preventDefault).toHaveBeenCalledTimes(2);
 });

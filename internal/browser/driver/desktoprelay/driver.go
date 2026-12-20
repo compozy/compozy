@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 )
@@ -16,13 +15,13 @@ type reply struct {
 	err   error
 }
 type request struct {
-	mutation bool
-	done     chan reply
+	navigationURL string
+	mutation      bool
+	done          chan reply
 }
 type drain struct {
-	done  chan struct{}
-	timer *time.Timer
-	err   error
+	done chan struct{}
+	err  error
 }
 
 // All mutable fields belong to relay.mu. The transport runs outside this lock.
@@ -31,7 +30,8 @@ type Driver struct {
 	binding                          TabBinding
 	guest                            int64
 	generation, epoch, inputSeq, seq uint64
-	detached, devtools               bool
+	detached, devtools, agentActive  bool
+	droppedTelemetry                 uint64
 	fence                            *drain
 	requests                         map[string]*request
 	events                           map[chan browser.CDPEvent]func() bool
@@ -72,7 +72,6 @@ func (d *Driver) finishFenceLocked(err error) {
 	if f == nil {
 		return
 	}
-	f.timer.Stop()
 	f.err = err
 	close(f.done)
 	d.fence = nil
@@ -94,8 +93,15 @@ func (d *Driver) invalidateLocked() {
 }
 
 func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
+	return d.FenceWriter(ctx, epoch, "")
+}
+
+// FenceWriter sends the new owner with the drain so the guest can lock
+// physical input before it acknowledges the epoch.
+func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.ActorKind) error {
 	ctx, cancel := context.WithTimeout(ctx, browser.DrainTimeout)
 	defer cancel()
+	agent := writer == browser.ActorAgent
 	r := d.relay
 	r.mu.Lock()
 	if d.detached || epoch < d.epoch || d.fence != nil && epoch != d.epoch {
@@ -104,6 +110,7 @@ func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
 	}
 	start := epoch > d.epoch
 	if start {
+		d.agentActive = agent
 		d.startFenceLocked(epoch)
 	}
 	f := d.fence
@@ -112,7 +119,8 @@ func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
 		return nil
 	}
 	if start {
-		if err := d.send(ctx, Envelope{Type: "fence_drain", Epoch: epoch}); err != nil {
+		frame := Envelope{Type: "fence_drain", Epoch: epoch, Active: &agent, Human: writer == browser.ActorHuman}
+		if err := d.send(ctx, frame); err != nil {
 			r.mu.Lock()
 			d.invalidateLocked()
 			r.mu.Unlock()
@@ -123,9 +131,8 @@ func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
 	case <-f.done:
 		return f.err
 	case <-ctx.Done():
-		r.mu.Lock()
-		d.invalidateLocked()
-		r.mu.Unlock()
+		// Keep the mutation barrier until the matching acknowledgement arrives.
+		// A slow command cannot authorize another writer or destroy the page.
 		return lost()
 	}
 }
@@ -165,6 +172,10 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	e.Params = raw
 	mutation := e.ExpectedEpoch > 0 || strings.HasPrefix(e.Method, "Input.") || e.Method == "Runtime.evaluate" ||
 		strings.HasPrefix(e.Method, "Page.navigate") || e.Method == "DOM.setFileInputFiles"
+	destination, err := e.navigationDestination()
+	if err != nil {
+		return err
+	}
 	r := d.relay
 	r.mu.Lock()
 	if d.detached || mutation && (e.ExpectedEpoch < d.epoch || d.fence != nil) {
@@ -177,7 +188,7 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	}
 	d.seq++
 	e.RequestID = d.binding.TabID + "-" + strconv.FormatUint(d.generation, 10) + "-" + strconv.FormatUint(d.seq, 10)
-	p := &request{mutation: mutation, done: make(chan reply, 1)}
+	p := &request{navigationURL: destination, mutation: mutation, done: make(chan reply, 1)}
 	d.requests[e.RequestID] = p
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(d.requests, e.RequestID); r.mu.Unlock() }()
@@ -188,17 +199,33 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	case <-ctx.Done():
 		return ctx.Err()
 	case resp := <-p.done:
-		if resp.err != nil {
-			return resp.err
-		}
-		if len(resp.frame.Error) > 0 && string(resp.frame.Error) != "null" {
-			return errors.New("desktop CDP call failed")
-		}
-		if result == nil {
-			return nil
-		}
-		return json.Unmarshal(resp.frame.Result, result)
+		return resp.decode(e.Method, result)
 	}
+}
+
+func (resp reply) decode(method string, result any) error {
+	if resp.err != nil {
+		return resp.err
+	}
+	if len(resp.frame.Error) > 0 && string(resp.frame.Error) != "null" {
+		return errors.New("desktop CDP call failed")
+	}
+	if method == "Page.navigate" {
+		var nav struct {
+			LoaderID  string `json:"loaderId"`
+			ErrorText string `json:"errorText"`
+		}
+		if err := json.Unmarshal(resp.frame.Result, &nav); err != nil {
+			return err
+		}
+		if nav.ErrorText != "" {
+			return &browser.DesktopNavigationError{LoaderID: nav.LoaderID, Code: nav.ErrorText}
+		}
+	}
+	if result == nil {
+		return nil
+	}
+	return json.Unmarshal(resp.frame.Result, result)
 }
 
 func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan browser.CDPEvent, error) {
@@ -312,17 +339,19 @@ func (d *Driver) NotifyPointer(ctx context.Context, event browser.PointerEvent) 
 	return d.send(ctx, Envelope{Type: "pointer", Params: raw})
 }
 func (d *Driver) SetAgentTurnActive(ctx context.Context, active bool) error {
-	return d.send(ctx, Envelope{Type: "turn", Active: &active})
+	return d.SetWriter(ctx, active, false)
+}
+func (d *Driver) RejectInput(ctx context.Context, seq uint64) error {
+	return d.send(ctx, Envelope{Type: "human_input_rejected", DesktopInputSeq: seq})
 }
 func (d *Driver) ReloadTaintedGuest(ctx context.Context) error {
 	return d.send(ctx, Envelope{Type: "reload_tainted_guest"})
 }
-func (d *Driver) ViewerSize(ctx context.Context, width, height int) error {
-	raw, err := json.Marshal(map[string]int{"width": width, "height": height})
-	if err != nil {
-		return err
-	}
-	return d.send(ctx, Envelope{Type: "viewer_size", Params: raw})
+func (d *Driver) SetWriter(ctx context.Context, agent, human bool) error {
+	d.relay.mu.Lock()
+	d.agentActive = agent
+	d.relay.mu.Unlock()
+	return d.send(ctx, Envelope{Type: "turn", Active: &agent, Human: human})
 }
 func (d *Driver) Close(ctx context.Context) error {
 	d.relay.mu.Lock()
@@ -333,4 +362,17 @@ func (d *Driver) Close(ctx context.Context) error {
 	d.invalidateLocked()
 	d.relay.mu.Unlock()
 	return d.send(ctx, Envelope{Type: envelopeRelease})
+}
+
+func (e Envelope) navigationDestination() (string, error) {
+	if e.Method != "Page.navigate" || e.SessionID != "" {
+		return "", nil
+	}
+	var navigation struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(e.Params, &navigation); err != nil {
+		return "", err
+	}
+	return navigation.URL, nil
 }

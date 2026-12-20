@@ -4,6 +4,20 @@ package contracts
 
 import "time"
 
+type AutomationJobsParams struct {
+	Scope       Scope  `json:"scope,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+	Query       string `json:"q,omitempty"`
+	Cursor      string `json:"cursor,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+}
+
+type AutomationJobsResult struct {
+	Jobs []Job                    `json:"jobs"`
+	Page CountedCursorPagePayload `json:"page"`
+}
+
 type AutomationLastRunPayload struct {
 	ID         string              `json:"id"`
 	Status     RunStatus           `json:"status"`
@@ -200,21 +214,15 @@ type BrowserActParams struct {
 }
 
 type BrowserActResult struct {
-	TabID         string `json:"tab_id"`
-	Action        string `json:"action"`
-	URL           string `json:"url"`
-	Title         string `json:"title"`
-	OK            bool   `json:"ok"`
-	DialogPending bool   `json:"dialog_pending,omitempty"`
-	Epoch         uint64 `json:"epoch"`
-}
-
-type BrowserCloseParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-}
-
-type BrowserCloseResult struct {
-	TabID  string `json:"tab_id"`
-	Closed bool   `json:"closed"`
+	PopupTabID          string        `json:"popup_tab_id,omitempty"`
+	Outcome             ActionOutcome `json:"outcome,omitempty"`
+	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
+	HumanActionRequired bool          `json:"human_action_required,omitempty"`
+	TabID               string        `json:"tab_id"`
+	Action              string        `json:"action"`
+	URL                 string        `json:"url"`
+	Title               string        `json:"title"`
+	OK                  bool          `json:"ok"`
+	DialogPending       bool          `json:"dialog_pending,omitempty"`
+	Epoch               uint64        `json:"epoch"`
 }

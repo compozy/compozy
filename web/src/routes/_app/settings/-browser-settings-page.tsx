@@ -1,9 +1,21 @@
-import { type Locale, getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, NativeSelect, Pill, Progress, Spinner } from "@compozy/ui";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  Button,
+  Empty,
+  ListingRowSkeleton,
+  Switch,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  Pill,
+  Progress,
+  Spinner,
+} from "@compozy/ui";
 import {
   AppWindow,
   CircleCheck,
@@ -12,6 +24,7 @@ import {
   FolderOpen,
   RefreshCw,
   TriangleAlert,
+  Users,
 } from "@compozy/ui/icons";
 import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId } from "@/lib/computer-scope";
@@ -33,7 +46,7 @@ import {
   type BrowserSettingsApi,
   type BrowserScope,
 } from "./-browser-settings-api";
-import { BrowserPreferences } from "./-browser-preferences";
+import { BrowserPreferences, JournalPreferences } from "./-browser-preferences";
 import { useBrowserPreferences } from "./-browser/hooks/use-browser-preferences";
 import { BrowserProfiles } from "./-browser-profiles";
 import { BrowserOriginPolicies } from "./-browser-origin-policies";
@@ -49,7 +62,10 @@ export function BrowserSettingsPage() {
   if (isAutoComputerId(computerId))
     return (
       <SettingsPageFrame slug="browser">
-        <SettingRow label={m.web_routes_select_a_computer_to_manage_browser({}, { locale })} />
+        <Empty
+          icon={AppWindow}
+          title={m.web_routes_select_a_computer_to_manage_browser_label({}, { locale })}
+        />
       </SettingsPageFrame>
     );
   if (workspace.isError)
@@ -78,17 +94,25 @@ export function BrowserSettingsPage() {
           <SettingRow
             label={m.web_routes_workspace({}, { locale })}
             control={
-              <NativeSelect
+              <Select
                 value={scope.workspaceId}
-                onChange={event => setChoice(event.target.value)}
+                onValueChange={next => next !== null && setChoice(next)}
               >
-                <option value="@user">{m.web_routes_user({}, { locale })}</option>
-                {workspace.workspaces.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                <SelectTrigger aria-label={m.web_routes_workspace({}, { locale })}>
+                  <SelectValue>
+                    {workspace.workspaces.find(item => item.id === scope.workspaceId)?.name ??
+                      m.web_routes_user({}, { locale })}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="@user">{m.web_routes_user({}, { locale })}</SelectItem>
+                  {workspace.workspaces.map(item => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             }
           />
         )
@@ -108,7 +132,7 @@ function BrowserSettingsContent({
 }) {
   const locale = useLocale();
 
-  const api = browserSettingsApi(scope, locale);
+  const api = browserSettingsApi(scope);
   const preferences = useBrowserPreferences(scope.computerId);
   const profiles = useQuery(api.profiles);
   const policy = useQuery(api.policies);
@@ -123,48 +147,11 @@ function BrowserSettingsContent({
       description={
         denied
           ? m.web_routes_only_operators_can_change_browser_settings({}, { locale })
-          : m.web_routes_browser_settings_for({}, { locale }) +
-            scope.profile +
-            " / " +
-            workspaceName +
-            "."
+          : m.web_routes_manage_browser_for_workspace({ workspace: workspaceName }, { locale })
       }
       saveBar={!denied && <SettingsSaveBar slug="browser" {...preferences.saveBar} />}
     >
       {workspacePicker}
-      <BrowserEngine api={api} viewer={denied} />
-      {profiles.isPending ? (
-        <Spinner aria-label={m.web_routes_loading_profiles({}, { locale })} />
-      ) : profiles.isError ? (
-        <SettingRow
-          label={m.web_routes_browser_profiles({}, { locale })}
-          error={profiles.error.message}
-          control={
-            <div>
-              <Button size="sm" onClick={() => void profiles.refetch()}>
-                {m.web_routes_retry({}, { locale })}
-              </Button>
-            </div>
-          }
-        />
-      ) : (
-        <BrowserProfiles
-          api={api}
-          scope={scope}
-          workspaceName={workspaceName}
-          profiles={profiles.data.profiles}
-          viewer={denied}
-          importDisabled={preferences.cookieImportEnabled === false}
-        />
-      )}
-      {!denied && (
-        <BrowserOriginPolicies
-          policies={policy}
-          api={api}
-          scope={scope}
-          workspaceName={workspaceName}
-        />
-      )}
       {!denied &&
         (preferences.fields ? (
           <BrowserPreferences {...preferences.fields} />
@@ -190,6 +177,24 @@ function BrowserSettingsContent({
             }
           />
         ))}
+      <ProfileSettings
+        api={api}
+        scope={scope}
+        workspaceName={workspaceName}
+        profiles={profiles}
+        preferences={preferences}
+        denied={denied}
+      />
+      {!denied && (
+        <BrowserOriginPolicies
+          policies={policy}
+          api={api}
+          scope={scope}
+          workspaceName={workspaceName}
+        />
+      )}
+      {!denied && preferences.fields && <JournalPreferences {...preferences.fields} />}
+      <BrowserEngine api={api} viewer={denied} />
     </SettingsPageFrame>
   );
 }
@@ -212,7 +217,7 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
   });
   const engine = query.data?.engine;
   const installing = install.isPending || engine?.state === "installing";
-  const status = engineStatus(installing, query.isPending, engine, locale);
+  const status = engineStatus(installing, query.isPending, engine);
   return (
     <SettingsGroup
       title={
@@ -221,9 +226,15 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
       action={<EngineBadge status={status} />}
     >
       <SettingRow
-        label={<BrowserSettingLabel icon={AppWindow}>Chromium</BrowserSettingLabel>}
+        label={
+          <BrowserSettingLabel icon={AppWindow}>
+            {/* i18n-keep: Chromium is the browser engine name. */ "Chromium"}
+          </BrowserSettingLabel>
+        }
         description={
-          engine?.version ? m.web_routes_pinned_version({}, { locale }) + engine.version : undefined
+          engine?.version
+            ? m.web_routes_pinned_version_version({ version: engine.version }, { locale })
+            : undefined
         }
         error={install.error?.message ?? query.error?.message}
         control={
@@ -264,19 +275,18 @@ type Engine = OperationResponse<"browserStatus", 200>["engine"];
 function engineStatus(
   installing: boolean,
   checking: boolean,
-  engine: Engine | undefined,
-  locale: Locale = getLocale()
-) {
-  if (installing) return m.web_routes_installing({}, { locale });
-  if (checking) return m.web_routes_checking({}, { locale });
-  return engine?.state === "installed"
-    ? m.web_routes_installed({}, { locale })
-    : m.web_routes_setup_required({}, { locale });
+  engine: Engine | undefined
+): "Installing" | "Checking" | "Installed" | "Setup required" {
+  if (installing) return "Installing";
+  if (checking) return "Checking";
+  return engine?.state === "installed" ? "Installed" : "Setup required";
 }
 
 type EngineStatus = ReturnType<typeof engineStatus>;
 
 function EngineBadge({ status }: { status: EngineStatus }) {
+  const locale = useLocale();
+
   const pending = status === "Installing" || status === "Checking";
   const ready = status === "Installed";
   return (
@@ -288,7 +298,14 @@ function EngineBadge({ status }: { status: EngineStatus }) {
       ) : (
         <TriangleAlert aria-hidden className="size-3" />
       )}
-      {status}
+      {
+        {
+          Installing: m.web_routes_installing({}, { locale }),
+          Checking: m.web_routes_checking({}, { locale }),
+          Installed: m.web_routes_installed({}, { locale }),
+          "Setup required": m.web_routes_setup_required({}, { locale }),
+        }[status]
+      }
     </Pill>
   );
 }
@@ -311,8 +328,7 @@ function EngineAction({
   if (checkOnly) {
     return (
       <Button variant="secondary" size="sm" disabled={fetching} onClick={onCheck}>
-        <RefreshCw />
-        {m.web_routes_check_status({}, { locale })}
+        <RefreshCw /> {m.web_routes_check_status_label({}, { locale })}
       </Button>
     );
   }
@@ -320,7 +336,9 @@ function EngineAction({
   return (
     <Button variant="secondary" size="sm" disabled={status === "Checking"} onClick={onInstall}>
       {ready ? <RefreshCw /> : <Download />}
-      {ready ? m.web_routes_re_verify({}, { locale }) : m.web_routes_install({}, { locale })}
+      {ready
+        ? m.web_routes_verify_installation({}, { locale })
+        : m.web_routes_install({}, { locale })}
     </Button>
   );
 }
@@ -350,5 +368,76 @@ function EngineSetup({ engine, error }: { engine: Engine | undefined; error: Err
       {m.web_routes_on_the_computer_that_runs_compozyos_run({}, { locale })}{" "}
       <code>{engine?.remediation_command || "compozy browser setup"}</code>.
     </p>
+  );
+}
+
+function ProfileSettings({
+  api,
+  scope,
+  workspaceName,
+  profiles,
+  preferences,
+  denied,
+}: {
+  api: BrowserSettingsApi;
+  scope: BrowserScope;
+  workspaceName: string;
+  profiles: UseQueryResult<OperationResponse<"browserProfiles", 200>>;
+  preferences: ReturnType<typeof useBrowserPreferences>;
+  denied: boolean;
+}) {
+  const locale = useLocale();
+
+  if (profiles.isPending || profiles.isError) {
+    return (
+      <SettingsGroup
+        title={
+          <BrowserSettingLabel icon={Users}>
+            {m.web_routes_profiles_and_sign_ins({}, { locale })}
+          </BrowserSettingLabel>
+        }
+      >
+        {profiles.isError ? (
+          <SettingRow
+            label={m.web_routes_profiles_could_not_load({}, { locale })}
+            error={profiles.error.message}
+            control={
+              <Button size="sm" onClick={() => void profiles.refetch()}>
+                {m.web_routes_retry({}, { locale })}
+              </Button>
+            }
+          />
+        ) : (
+          <ListingRowSkeleton count={3} />
+        )}
+      </SettingsGroup>
+    );
+  }
+  return (
+    <BrowserProfiles
+      api={api}
+      scope={scope}
+      workspaceName={workspaceName}
+      profiles={profiles.data.profiles}
+      viewer={denied}
+      importDisabled={preferences.cookieImportEnabled === false}
+      cookiePreference={
+        !denied &&
+        preferences.fields && (
+          <SettingRow
+            label={m.web_routes_enable_cookie_import({}, { locale })}
+            control={
+              <Switch
+                disabled={preferences.fields.disabled}
+                checked={preferences.fields.value.cookie_import_enabled}
+                onCheckedChange={cookie_import_enabled =>
+                  preferences.fields?.update({ cookie_import_enabled })
+                }
+              />
+            }
+          />
+        )
+      }
+    />
   );
 }

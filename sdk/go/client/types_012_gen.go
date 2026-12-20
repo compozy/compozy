@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// HeartbeatSourceLimitsPayload is a daemon API value.
+type HeartbeatSourceLimitsPayload struct {
+	MaxPerAgent int `json:"max_per_agent"`
+	MaxItems    int `json:"max_items"`
+}
+
+// HeartbeatSourceScriptPayload is a daemon API value.
+type HeartbeatSourceScriptPayload struct {
+	LineCount      int        `json:"line_count,omitzero"`
+	LastModified   *time.Time `json:"last_modified,omitempty"`
+	Name           string     `json:"name"`
+	Path           string     `json:"path,omitempty"`
+	Executable     bool       `json:"executable"`
+	SHA256         string     `json:"sha256"`
+	Approved       bool       `json:"approved"`
+	ApprovedSHA256 *string    `json:"approved_sha256"`
+}
+
 // HeartbeatSourceStatus is a daemon API value.
 type HeartbeatSourceStatus struct {
 	ID               string `json:"id"`
@@ -237,8 +255,8 @@ type HostedStatus struct {
 
 // Identity is a daemon API value.
 type Identity struct {
-	Kind ActorKind `json:"kind"`
-	Ref  string    `json:"ref"`
+	Kind ActorKind2 `json:"kind"`
+	Ref  string     `json:"ref"`
 }
 
 // IgnoredMoveEntry is a daemon API value.
@@ -424,22 +442,3 @@ type JobResponse struct {
 
 // JobSource is a daemon API value.
 type JobSource string
-
-// JobTaskConfig is a daemon API value.
-type JobTaskConfig struct {
-	Title       string            `json:"title,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Owner       *JobTaskOwnership `json:"owner,omitempty"`
-}
-
-// JobTaskOwnership is a daemon API value.
-type JobTaskOwnership struct {
-	Kind string `json:"kind,omitempty"`
-	Ref  string `json:"ref,omitempty"`
-}
-
-// JobsResponse is a daemon API value.
-type JobsResponse struct {
-	Jobs []JobPayload             `json:"jobs"`
-	Page CountedCursorPagePayload `json:"page"`
-}

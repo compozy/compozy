@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,6 +15,16 @@ import (
 )
 
 type testStyles struct{ current InlineStyle }
+
+type removalStyles struct {
+	testStyles
+	reads atomic.Int32
+}
+
+func (s *removalStyles) Read(context.Context, uint64, PickedTarget, string) (InlineStyle, error) {
+	s.reads.Add(1)
+	return InlineStyle{}, staleRef()
+}
 
 func (s *testStyles) Read(context.Context, uint64, PickedTarget, string) (InlineStyle, error) {
 	return s.current, nil
@@ -25,6 +36,68 @@ func (s *testStyles) Set(_ context.Context, _ uint64, _ PickedTarget, _ string, 
 
 func TestAnnotations(t *testing.T) {
 	t.Parallel()
+	t.Run("Should check a detached target once after a burst of node removals", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			actor := Actor{Kind: ActorHuman, ID: "viewer"}
+			tab := &liveTab{control: NewSessionControl(fenceDriver{})}
+			requireOK(t, tab.control.Take(ctx, actor))
+			styles := new(removalStyles)
+			engine := NewAnnotationEngine(tab.control, styles)
+			session, err := engine.Start(ctx, actor, "tab", 1)
+			requireOK(t, err)
+			state := &tab.media.annotation
+			state.engine, state.actor, state.id, state.doc = engine, actor, session.ID, 1
+			state.picked = map[string]MediaElement{"button": {target: PickedTarget{SessionID: "selected"}}}
+			event := CDPEvent{Method: cdpChildRemoved, SessionID: "selected"}
+			for range 100 {
+				requireOK(t, tab.annotationEvent(ctx, event, pageEvent{}, false))
+			}
+			synctest.Wait()
+			if styles.reads.Load() != 0 || !tab.control.Observe().Annotating {
+				t.Fatal("A removal performed a synchronous style read.")
+			}
+			tab.workers.Wait()
+			if reads := styles.reads.Load(); reads != 1 || tab.control.Observe().Annotating {
+				t.Fatalf("reads = %d, control = %+v", reads, tab.control.Observe())
+			}
+		})
+	})
+	t.Run("Should keep an annotation until its selected frame detaches", func(t *testing.T) {
+		t.Parallel()
+		a := Actor{Kind: ActorHuman, ID: "viewer"}
+		c := NewSessionControl(fenceDriver{})
+		requireOK(t, c.Take(t.Context(), a))
+		tab := &liveTab{control: c, hub: &StreamHub{}}
+		engine := NewAnnotationEngine(c, &testStyles{})
+		var ended []string
+		engine.ended = func(session AnnotationSession) { ended = append(ended, session.ID) }
+		session, err := engine.Start(t.Context(), a, "tab", 1)
+		requireOK(t, err)
+		state := &tab.media.annotation
+		state.engine, state.actor, state.id, state.doc = engine, a, session.ID, 1
+		state.picked = map[string]MediaElement{
+			"button": {target: PickedTarget{Binding: FocusedReceiverBinding{FrameID: "selected", DocumentGen: 1}}},
+		}
+		requireOK(t, tab.disconnectMedia(&Viewer{mode: AttachOperate, actor: Actor{Kind: ActorHuman, ID: "another"}}))
+		event := CDPEvent{Method: cdpPageFrameNavigated, Params: []byte(`{"frame":{"id":"other","parentId":"main"}}`)}
+		c.Refs().HandleEvent(event)
+		_, err = tab.mediaEvent(t.Context(), event)
+		requireOK(t, err)
+		requireOK(t, state.verify(a, AnnotationIdentity{Session: session.ID, Document: 1}))
+		if !c.Observe().Annotating || len(ended) != 0 {
+			t.Fatal(ended)
+		}
+		_, err = tab.mediaEvent(
+			t.Context(),
+			CDPEvent{Method: "Page.frameDetached", Params: []byte(`{"frameId":"selected"}`)},
+		)
+		requireOK(t, err)
+		if c.Observe().Annotating || len(ended) != 1 || ended[0] != session.ID {
+			t.Fatal(ended)
+		}
+	})
 	t.Run("Should sanitize hostile fields before projecting annotations", func(t *testing.T) {
 		t.Parallel()
 		values := &RedactedValues{}
@@ -162,6 +235,14 @@ func TestCompositeStreamedAnnotationMarks(t *testing.T) {
 				if r <= g || a != 65535 {
 					t.Fatal("missing mark", p)
 				}
+			}
+			single, err := CompositeStreamedAnnotationMarks(buf.Bytes(), AnnotationRect{5, 5, 20, 20}, 1, marks)
+			requireOK(t, err)
+			preview, err := png.Decode(bytes.NewReader(single.PNG))
+			requireOK(t, err)
+			r, g, _, a = preview.At(3, 3).RGBA()
+			if preview.Bounds() != image.Rect(0, 0, 20, 20) || r <= g || a != 65535 {
+				t.Fatal("incorrect 1x mark or crop")
 			}
 			capture, err = CropAnnotationScreenshot(buf.Bytes(), AnnotationRect{50, 50, 10, 10}, 2)
 			requireOK(t, err)

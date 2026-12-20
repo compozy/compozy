@@ -1,8 +1,11 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +79,58 @@ func TestRefRegistry(t *testing.T) {
 
 func TestFormatSnapshot(t *testing.T) {
 	t.Parallel()
+	t.Run("Should scale only the agent snapshot when the native display density changes", func(t *testing.T) {
+		t.Parallel()
+		var response []byte
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, result any) error {
+			if method != "Page.captureScreenshot" {
+				t.Fatalf("unexpected call %s", method)
+			}
+			return json.Unmarshal(response, result)
+		}}
+		tab := testInputStream(t, AttachRead, page).tab
+		tab.info.Runtime = RuntimeDesktop
+		tab.info.Scale = 1
+		tab.info.Viewport = Viewport{Mode: viewportFill, Width: 160, Height: 100}
+		for _, density := range []int{1, 2} {
+			var raster bytes.Buffer
+			requireOK(t, png.Encode(&raster, image.NewRGBA(image.Rect(0, 0, 160*density, 100*density))))
+			var err error
+			response, err = json.Marshal(map[string][]byte{"data": raster.Bytes()})
+			requireOK(t, err)
+			snapshot, err := tab.capture(t.Context(), 1)
+			requireOK(t, err)
+			cfg, err := png.DecodeConfig(bytes.NewReader(snapshot))
+			requireOK(t, err)
+			if cfg.Width != 160 || cfg.Height != 100 {
+				t.Fatalf("agent image at %dx = %dx%d", density, cfg.Width, cfg.Height)
+			}
+			saved, err := tab.capture(t.Context(), 0)
+			requireOK(t, err)
+			if !bytes.Equal(saved, raster.Bytes()) {
+				t.Fatalf("saved screenshot changed at %dx", density)
+			}
+		}
+	})
+	t.Run("Should request CSS pixels only for agent images on a dense display", func(t *testing.T) {
+		t.Parallel()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
+			args, ok := params.(map[string]any)
+			if !ok || method != "Page.captureScreenshot" {
+				t.Fatalf("unexpected call %s", method)
+			}
+			clip, ok := args["clip"].(map[string]any)
+			if !ok || clip["scale"] != 0.5 || clip["width"] != 640 || clip["height"] != 480 {
+				t.Fatalf("clip = %+v", clip)
+			}
+			return json.Unmarshal([]byte(`{"data":"AQID"}`), result)
+		}}
+		stream := testInputStream(t, AttachRead, page)
+		stream.tab.info.Scale = 2
+		stream.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 640, Height: 480}
+		_, err := stream.tab.capture(t.Context(), 1)
+		requireOK(t, err)
+	})
 	t.Run("Should redact sensitive content and shed visible text before deep tree nodes", func(t *testing.T) {
 		t.Parallel()
 		values := &RedactedValues{}

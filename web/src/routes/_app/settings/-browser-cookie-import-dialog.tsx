@@ -1,5 +1,5 @@
-import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_routes";
 import {
   Alert,
   AlertDescription,
@@ -8,7 +8,11 @@ import {
   FormSection,
   Input,
   MetadataList,
-  NativeSelect,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
   Spinner,
 } from "@compozy/ui";
 import {
@@ -104,22 +108,31 @@ function ImportFields({
           <ModalSettingsFieldRow
             label={m.web_routes_browser_and_profile({}, { locale })}
             control={
-              <NativeSelect
-                className="w-full min-w-0"
+              <Select
                 value={source?.key ?? ""}
-                onChange={event => setSourceKey(event.target.value)}
+                onValueChange={next => next !== null && setSourceKey(next)}
               >
-                <option value="" disabled>
-                  {retry
-                    ? m.web_routes_no_available_profiles({}, { locale })
-                    : m.web_routes_select_a_profile({}, { locale })}
-                </option>
-                {choices.map(item => (
-                  <option key={item.key} value={item.key} disabled={item.disabled}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                <SelectTrigger aria-label={m.web_routes_browser_and_profile({}, { locale })}>
+                  <SelectValue>
+                    {source?.name ??
+                      (retry
+                        ? m.web_routes_no_available_profiles({}, { locale })
+                        : m.web_routes_select_a_profile({}, { locale }))}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="" disabled>
+                    {retry
+                      ? m.web_routes_no_available_profiles({}, { locale })
+                      : m.web_routes_select_a_profile({}, { locale })}
+                  </SelectItem>
+                  {choices.map(item => (
+                    <SelectItem key={item.key} value={item.key} disabled={item.disabled}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             }
           />
           <ModalSettingsFieldRow
@@ -148,47 +161,41 @@ function ImportFields({
         <div className="grid grid-cols-1 gap-4.5 @lg/import:grid-cols-2">
           <ModalSettingsFieldRow
             label={m.web_routes_computer({}, { locale })}
-            control={
-              <NativeSelect className="w-full min-w-0" value={computer} disabled>
-                <option>{computer}</option>
-              </NativeSelect>
-            }
+            control={<span className="truncate text-small-body">{computer}</span>}
           />
           <ModalSettingsFieldRow
             label={m.web_routes_profile({}, { locale })}
-            control={
-              <NativeSelect className="w-full min-w-0" value={scope.profile} disabled>
-                <option>{scope.profile}</option>
-              </NativeSelect>
-            }
+            control={<span className="truncate text-small-body">{scope.profile}</span>}
           />
           <ModalSettingsFieldRow
             label={m.web_routes_workspace({}, { locale })}
-            control={
-              <NativeSelect className="w-full min-w-0" value={workspaceName} disabled>
-                <option>{workspaceName}</option>
-              </NativeSelect>
-            }
+            control={<span className="truncate text-small-body">{workspaceName}</span>}
           />
           <ModalSettingsFieldRow
             label={m.web_routes_browser_profile({}, { locale })}
             control={
-              <NativeSelect
-                className="w-full min-w-0"
+              <Select
                 value={target?.id ?? ""}
-                onChange={event => setTargetId(event.target.value)}
+                onValueChange={next => next !== null && setTargetId(next)}
               >
-                {!target && (
-                  <option value="" disabled>
-                    {m.web_routes_choose_a_destination({}, { locale })}
-                  </option>
-                )}
-                {profiles.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                <SelectTrigger aria-label={m.web_routes_browser_profile({}, { locale })}>
+                  <SelectValue>
+                    {target?.name ?? m.web_routes_choose_a_destination({}, { locale })}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {!target && (
+                    <SelectItem value="" disabled>
+                      {m.web_routes_choose_a_destination({}, { locale })}
+                    </SelectItem>
+                  )}
+                  {profiles.map(item => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             }
           />
         </div>
@@ -234,7 +241,10 @@ function ImportReview({ model, scope, workspaceName }: ImportViewProps) {
           <Spinner />
           {discovering
             ? m.web_routes_looking_for_browser_profiles({}, { locale })
-            : m.web_routes_importing_cookies_into({}, { locale }) + review?.target.name + "…"}
+            : m.web_routes_importing_cookies_into_name(
+                { name: review?.target.name ?? "" },
+                { locale }
+              )}
         </div>
       )}
       {consent && !expired && (
@@ -243,12 +253,7 @@ function ImportReview({ model, scope, workspaceName }: ImportViewProps) {
           <AlertTitle>{m.web_routes_allow_access_to_these_cookies({}, { locale })}</AlertTitle>
           <AlertDescription>
             <p>{m.web_routes_cookies_can_give_the_destination_access_to_signed({}, { locale })}</p>
-            {remote && (
-              <p>
-                {m.web_routes_the_import_runs_on({}, { locale })}
-                {computer}.
-              </p>
-            )}
+            {remote && <p>{m.web_routes_the_import_runs_on_computer({ computer }, { locale })}</p>}
             <p>{m.web_routes_this_permission_works_once_for_this_selection_only({}, { locale })}</p>
           </AlertDescription>
         </Alert>
@@ -257,10 +262,10 @@ function ImportReview({ model, scope, workspaceName }: ImportViewProps) {
         <Alert variant="success">
           <ShieldCheck />
           <AlertTitle>
-            {result.imported_count}
-            {m.web_routes_cookies_imported({}, { locale })}
-            {result.skipped_count}
-            {m.web_routes_skipped({}, { locale })}
+            {m.web_routes_imported_cookies_imported_skipped_skipped(
+              { imported: result.imported_count, skipped: result.skipped_count },
+              { locale }
+            )}
           </AlertTitle>
           {!!result.skipped_hosts?.length && (
             <AlertDescription>

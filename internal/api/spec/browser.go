@@ -1,10 +1,12 @@
 package spec
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
 )
 
 const (
@@ -13,9 +15,15 @@ const (
 	browserTabPath       = browserTabsPath + "/{tab_id}"
 	browserRelayID       = "browserDesktopRelay"
 	browserStreamID      = "browserStream"
+	browserJournalListID = "browserJournalList"
 	browserExportID      = "browserJournalExport"
 	browserPDFID         = "browserPdf"
 	browserUploadsID     = "browserUploads"
+	browserFacetsID      = "browserJournalFacets"
+	browserVisitsID      = "browserRecentVisits"
+	browserDownloadsID   = "browserDownloads"
+	browserDismissID     = "browserDownloadDismiss"
+	browserArtifactID    = "browserArtifact"
 )
 
 type browserRoute struct {
@@ -117,12 +125,16 @@ func browserInteractionRoutes() []browserRoute {
 		},
 		{
 			httpMethodGet, browserWorkspacePath + "/browser-artifacts/{id}",
-			"browserArtifact", "Browser artifact",
+			browserArtifactID, "Browser artifact",
 			AppAccessAllowed, nil, nil,
 		},
 		{
 			httpMethodPost, browserTabPath + "/act", "browserAct", "Browser act",
 			AppAccessAllowed, contract.BrowserActRequest{}, contract.BrowserActResult{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/find", "browserFind", "Find text on the current page",
+			AppAccessDenied, contract.BrowserFindRequest{}, contract.BrowserFindResult{},
 		},
 		{
 			httpMethodPost, browserTabPath + "/wait", "browserWait", "Browser wait",
@@ -164,6 +176,10 @@ func browserRuntimeRoutes() []browserRoute {
 		{
 			httpMethodPost, profiles, "browserProfileCreate", "Browser profile create",
 			AppAccessDenied, contract.BrowserCreateProfileRequest{}, contract.BrowserProfileSummary{},
+		},
+		{
+			httpMethodGet, profile + "/clear-preview", "browserProfileClearPreview", "Preview a browser profile clear",
+			AppAccessDenied, nil, contract.BrowserProfileClearPreview{},
 		},
 		{
 			httpMethodPost, profile + "/clear", "browserProfileClear", "Browser profile clear",
@@ -225,6 +241,15 @@ func browserAnnotationAndFileRoutes() []browserRoute {
 			AppAccessAllowed, nil, contract.BrowserActResult{},
 		},
 		{
+			httpMethodGet, browserTabPath + "/downloads", browserDownloadsID, "List tab downloads",
+			AppAccessDenied, nil, contract.BrowserDownloadList{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/downloads/{download_id}/dismiss", browserDismissID,
+			"Dismiss a download. This operation is idempotent.",
+			AppAccessDenied, nil, contract.BrowserOK{},
+		},
+		{
 			httpMethodGet, browserTabPath + "/downloads/{download_id}",
 			"browserDownload", "Browser download",
 			AppAccessAllowed, nil, nil,
@@ -270,8 +295,16 @@ func browserLoginAndAuditRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserVaultDeleted{},
 		},
 		{
-			httpMethodGet, journal, "browserJournalList", "Browser journal list",
+			httpMethodGet, journal, browserJournalListID, "Browser journal list",
 			AppAccessAllowed, nil, contract.BrowserJournalPage{},
+		},
+		{
+			httpMethodGet, journal + "/facets", browserFacetsID, "List journal facets",
+			AppAccessDenied, nil, contract.BrowserJournalFacets{},
+		},
+		{
+			httpMethodGet, journal + "/recent-visits", browserVisitsID, "List up to 32 recent visits",
+			AppAccessDenied, nil, contract.BrowserRecentVisits{},
 		},
 		{
 			httpMethodGet, journal + "/export", browserExportID, "Browser journal export",
@@ -295,11 +328,22 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		params = append(params, queryParam("doc_id", "Current document identifier", true))
 	case "browserVaultDelete":
 		params = append(params, queryParam("ref", "Vault reference", true))
-	case "browserJournalList", browserExportID:
-		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "since", "until", "cursor"} {
+	case browserArtifactID:
+		params = append(params, enumQueryParam("w", "Thumbnail width in pixels", []string{"320", "480"}))
+	case browserUploadsID:
+		params = append(params, decimalUint64QueryParam("document_gen", "Document generation for this file chooser"))
+	case browserJournalListID, browserExportID, browserFacetsID:
+		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "q", "since", "until"} {
 			params = append(params, queryParam(key, "Journal filter", false))
 		}
-		params = append(params, limit)
+		params = append(
+			params,
+			enumQueryParam("actor_kind", "Journal actor", schemaEnumValues[reflect.TypeFor[browser.ActorKind]()]),
+			enumQueryParam("outcome", "Journal outcome", schemaEnumValues[reflect.TypeFor[browser.ActionOutcome]()]),
+		)
+		if operationID != browserFacetsID {
+			params = append(params, queryParam("cursor", "Next page cursor", false), limit)
+		}
 		if operationID == browserExportID {
 			params = append(params, queryParam("format", "Archive format", true))
 		}
@@ -307,7 +351,10 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		params = append(params, boolQueryParam("replace", "Replace the current connection"))
 		fallthrough
 	case browserStreamID:
-		params = append(params, queryParam("ticket", "Single-use browser ticket", true))
+		params = append(params,
+			queryParam("ticket", "Single-use browser ticket", true),
+			boolQueryParam("paused", "Start the stream without frames until the viewer resumes it"),
+		)
 	case "browserList":
 		params = append(
 			params,
@@ -333,7 +380,7 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	case browserStreamID, browserRelayID:
 		response.Status = 101
 		response.Description = "WebSocket upgrade"
-	case "browserArtifact":
+	case browserArtifactID:
 		response.ContentType = "image/png"
 	case browserPDFID:
 		response.ContentType = "application/pdf"
@@ -344,9 +391,13 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	}
 	responses := []ResponseSpec{response}
 	for _, status := range []int{400, 403, 404, 409, 413, 422, 500, 503, 504} {
+		description := "Browser operation failed"
+		if status == 409 && (operationID == "browserAct" || operationID == browserUploadsID) {
+			description = "Conflict. A stale prompt returns " + string(browser.ErrorCodeStaleRef) + "."
+		}
 		responses = append(
 			responses,
-			ResponseSpec{Status: status, Description: "Browser operation failed", Body: contract.BrowserError{}},
+			ResponseSpec{Status: status, Description: description, Body: contract.BrowserError{}},
 		)
 	}
 	if operationID == "browserOpen" || operationID == "browserInstall" {

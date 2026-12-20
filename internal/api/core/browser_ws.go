@@ -50,7 +50,8 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
 	var remoteLimits config.BrowserRemoteConfig
-	if _, remote := remotehost.PrincipalFromContext(ctx); remote {
+	_, remote := remotehost.PrincipalFromContext(ctx)
+	if remote {
 		remoteLimits, err = h.browserRemoteLimits(ctx)
 		if err != nil {
 			browserError(c, err)
@@ -72,7 +73,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		config.BrowserRemoteConfig{
 			Enabled:    true,
 			MaxFPS:     browser.DefaultStreamFPS,
-			MaxQuality: browser.DefaultStreamQuality,
+			MaxQuality: 92,
 		},
 		remoteLimits,
 		func(int, string) { cancel() },
@@ -81,6 +82,8 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		browserError(c, browserDenied(browser.ErrorCodeRemoteScopeDenied))
 		return
 	}
+	window.Pause(c.Query("paused") == "true")
+	stream.SetRemote(remote)
 	stream.SetCaptureLimits(limits.MaxWidth, limits.MaxQuality, limits.MaxFPS)
 	up := websocket.Upgrader{HandshakeTimeout: 10 * time.Second, CheckOrigin: h.browserOriginAllowed}
 	conn, err := up.Upgrade(c.Writer, c.Request, nil)
@@ -117,21 +120,42 @@ func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser
 }
 
 func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *browser.Stream, window *wire.FrameWindow) {
-	timer := time.NewTimer(stream.CaptureDelay())
+	timer := time.NewTimer(0)
 	defer timer.Stop()
+	still := time.NewTimer(0)
+	defer still.Stop()
 	for {
+		var capture, deadline <-chan time.Time
+		work, cancel := context.WithTimeout(ctx, 5*time.Second)
+		delay, active, err := stream.CaptureDelay(work)
+		cancel()
+		if err != nil {
+			return
+		}
+		if active {
+			timer.Reset(delay)
+			capture = timer.C
+		} else {
+			timer.Stop()
+		}
+		if at, ok := window.StillAt(); ok {
+			still.Reset(time.Until(at))
+			deadline = still.C
+		}
 		var messages []wire.Message
-		var err error
 		select {
 		case <-ctx.Done():
 			return
-		case <-window.ProbeReady():
-			messages, err = window.Flush(time.Now())
-		case <-timer.C:
+		case <-stream.Done():
+			return
+		case <-window.WriterReady():
+			messages, err = window.Next(time.Now())
+		case <-deadline:
+			messages, err = window.Next(time.Now())
+		case <-capture:
 			frameCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 			messages, err = stream.Next(frameCtx, time.Now())
 			stop()
-			timer.Reset(stream.CaptureDelay())
 		}
 		if err != nil || writeBrowserMessages(conn, messages) != nil {
 			return

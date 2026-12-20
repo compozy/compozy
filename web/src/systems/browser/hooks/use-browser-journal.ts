@@ -5,15 +5,16 @@ import type { BrowserScope, BrowserJournalFilters, BrowserLogFilters } from "../
 export function useBrowserJournal(
   scope: BrowserScope,
   filters: BrowserJournalFilters = {},
-  enabled = true
+  enabled = true,
+  exportFilters: BrowserJournalFilters = filters
 ) {
   const query = useInfiniteQuery({
-    ...browserQueries.journal(scope, filters),
+    ...browserQueries.journal(scope, { limit: 100, ...filters }),
     enabled: enabled && Boolean(scope.workspaceId),
   });
   const exportJournal = useMutation({
     mutationFn: (format: "markdown-zip" | "json-zip") =>
-      browserApi.exportJournal(scope, filters, format),
+      browserApi.exportJournal(scope, exportFilters, format),
     gcTime: 0,
   });
   return {

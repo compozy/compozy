@@ -70,7 +70,132 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
-	t.Run("Should isolate tabs and restore only live window owners", func(t *testing.T) { // IT-001
+	t.Run("Should stop a pending resource without stopping a later load", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		m, a, _ := chromiumService(t)
+		pending := make(chan struct{}, 1)
+		release := make(chan struct{})
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/slow":
+				select {
+				case pending <- struct{}{}:
+				default:
+				}
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			case "/ok":
+				fmt.Fprint(w, "<title>Complete</title>")
+			default:
+				fmt.Fprint(w, `<!doctype html><title>Loading</title><img src="/slow">`)
+			}
+		}))
+		defer site.Close()
+		defer close(release)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL, Readiness: readinessNone})
+		requireOK(t, err)
+		select {
+		case <-pending:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		state, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if !state.Loading || state.NavigationID == 0 {
+			t.Fatalf("Load state = %+v", state)
+		}
+		stop := NavigateRequest{Direction: "stop", NavigationID: state.NavigationID}
+		_, err = m.Navigate(ctx, a, tab.TabID, stop)
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/ok"})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, tab.TabID, stop)
+		requireCode(t, err, ErrorCodeStaleRef)
+		got, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if got.Loading || got.Title != "Complete" || got.LoadError != nil {
+			t.Fatalf("Replacement load = %+v", got)
+		}
+	})
+	t.Run("Should persist the main document after a link, async title and history changes", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		m, actor, db := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/frame":
+				fmt.Fprint(w, `<script>history.pushState(null,"","/iframe-history")</script>`)
+			case "/next":
+				fmt.Fprint(w, `<title>Second</title><iframe src="/frame"></iframe>
+				<script>onload=()=>{history.pushState(null,"","/last");setTimeout(()=>document.title="Final",100)}</script>`)
+			case "/last":
+				fmt.Fprint(w, "<title>Final</title>")
+			default:
+				fmt.Fprint(w, `<title>First</title><a href="/next">Follow</a>`)
+			}
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, actor, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, actor, view.TabID)
+		requireOK(t, err)
+		_, err = m.Act(ctx, actor, view.TabID, ActRequest{Action: "click", Selector: "a"})
+		requireOK(t, err)
+		requireOK(t, tab.until(ctx, func() (bool, error) {
+			got := tab.snapshot()
+			row, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.id)
+			return got.CanGoBack && !got.CanGoForward && !got.Loading && got.URL == site.URL+"/last" &&
+				got.Title == "Final" && row.Title == got.Title && row.LastURL == got.URL, err
+		}))
+		_, err = m.Navigate(ctx, actor, tab.id, NavigateRequest{Direction: "back"})
+		requireOK(t, err)
+		requireOK(t, tab.until(ctx, func() (bool, error) { return tab.snapshot().CanGoForward, nil }))
+		_, err = m.Navigate(ctx, actor, tab.id, NavigateRequest{Direction: "forward"})
+		requireOK(t, err)
+		requireOK(t, tab.until(ctx, func() (bool, error) {
+			row, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.id)
+			return row.LastURL == site.URL+"/last" && !tab.snapshot().CanGoForward, err
+		}))
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.RestoreWorkspace(ctx, actor, map[string]bool{tab.id: true}, nil))
+		restored, err := m.Get(ctx, actor, tab.id)
+		requireOK(t, err)
+		if restored.URL != site.URL+"/last" || restored.Title != "Final" {
+			t.Fatalf("Restored page = %+v", restored)
+		}
+	})
+	t.Run("Should keep a failed first load available for a successful retry", func(t *testing.T) {
+		t.Parallel()
+		m, actor, _ := chromiumService(t)
+		ctx := t.Context()
+		unavailable := httptest.NewServer(http.NotFoundHandler())
+		unavailable.Close()
+		view, err := m.Open(ctx, actor, OpenRequest{URL: unavailable.URL})
+		requireOK(t, err)
+		if view.LoadError == nil || view.LoadError.Code != "net::ERR_CONNECTION_REFUSED" ||
+			view.LoadError.URL != unavailable.URL || view.TabID == "" {
+			t.Fatalf("Missing initial load failure: %+v", view)
+		}
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, "<title>Recovered</title>")
+		}))
+		defer site.Close()
+		_, err = m.Navigate(ctx, actor, view.TabID, NavigateRequest{URL: site.URL})
+		requireOK(t, err)
+		got, err := m.Get(ctx, actor, view.TabID)
+		requireOK(t, err)
+		if got.LoadError != nil || got.Title != "Recovered" {
+			t.Fatalf("Retry = %+v", got)
+		}
+	})
+	t.Run("Should restore visible tabs and keep windowless tabs dormant", func(t *testing.T) { // IT-001
 		t.Parallel()
 		m, a, db := chromiumService(t)
 		ctx := t.Context()
@@ -80,7 +205,14 @@ func TestBrowserPersistence(t *testing.T) {
 		defer site.Close()
 		first, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
 		requireOK(t, err)
-		second, err := m.Open(ctx, a, OpenRequest{})
+		operator := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			WorkspaceID: a.WorkspaceID,
+			ProfileID:   a.ProfileID,
+		}
+		second, err := m.Open(ctx, operator, OpenRequest{})
 		requireOK(t, err)
 		third, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
@@ -136,6 +268,21 @@ func TestBrowserPersistence(t *testing.T) {
 		if string(media.Value) != "true" {
 			t.Fatalf("restored dark media query = %s", media.Value)
 		}
+		list, err = m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		states := make(map[string]TabState)
+		for _, tab := range list.Tabs {
+			states[tab.TabID] = tab.State
+		}
+		if len(list.Tabs) != 2 || states[first.TabID] != "ready" || states[second.TabID] != "dormant" {
+			t.Fatalf("Restored tabs = %+v", list)
+		}
+		saved, err := db.GetBrowserTab(ctx, operator.ProfileID, second.TabID)
+		requireOK(t, err)
+		if saved.Closed || saved.Background || saved.CreatorID != operator.ID {
+			t.Fatalf("Saved operator tab = %+v", saved)
+		}
+		requireOK(t, m.Close(ctx, operator, second.TabID))
 		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
 		requireOK(t, err)
 		if len(rows) != 1 || rows[0].ID != first.TabID || rows[0].OwnerSessionID != a.ID {
@@ -209,6 +356,27 @@ func TestBrowserMenuSelection(t *testing.T) {
 		requireOK(t, err)
 		defer func() { requireOK(t, stream.Close(ctx)) }()
 		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: `(() => {
+			const select = document.querySelector("#choice");
+			for (let i = 2; i < 249; i++) select.add(new Option("Country name " + i, String(i)));
+			return select.options.length;
+		})()`})
+		requireOK(t, err)
+		_, err = m.Act(ctx, human, tab.TabID, ActRequest{Action: actionClick, Selector: "#choice"})
+		requireOK(t, err)
+		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		requireOK(t, stream.tab.until(wait, func() (bool, error) {
+			messages, err := stream.window.Flush(time.Now())
+			for _, event := range messages {
+				var menu pageMessage
+				if json.Unmarshal(event.Data, &menu) == nil && menu.Type == inputSelectMenu {
+					return strings.HasPrefix(menu.Selector, "[data-compozy-choice=") &&
+						len(menu.Options) == 249 && menu.Options[248].Value == "248", nil
+				}
+			}
+			return false, err
+		}))
 		const setup = `(()=>{
  const el=document.querySelector('#choice');
  el.focus();
@@ -231,6 +399,173 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should copy selected form text without disclosing a password", func(t *testing.T) {
+		t.Parallel()
+		m, owner, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><input id="secret" type="password" value="hidden">
+				<textarea id="text">before selected after</textarea>
+				<button onclick="copyRanges()">Copy</button>
+				<script>
+				function copyRanges() {
+					document.querySelector('#secret').select();
+					document.execCommand('copy');
+					const field = document.querySelector('#text');
+					field.focus();
+					field.setSelectionRange(7, 15);
+					document.execCommand('copy');
+				}
+				</script>`)
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, owner, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID}
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, view.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		_, err = m.Act(ctx, human, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		requireOK(t, stream.tab.until(ctx, func() (bool, error) {
+			messages, err := stream.window.Flush(time.Now())
+			for _, event := range messages {
+				var msg pageMessage
+				if json.Unmarshal(event.Data, &msg) == nil && msg.Type == "clipboard" {
+					if msg.Text != "selected" {
+						t.Fatal("The clipboard contained text outside the selected range.")
+					}
+					return true, nil
+				}
+			}
+			return false, err
+		}))
+	})
+	t.Run("Should require human action only while a dialog interrupts the click", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, agent, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><button onclick="confirm('Continue?')">Continue</button>`)
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		click, err := m.Act(ctx, agent, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		if !click.HumanActionRequired || !click.DialogPending || click.OK || click.PopupTabID != "" {
+			t.Fatalf("Interrupted click = %+v", click)
+		}
+		current, err := m.Get(ctx, agent, view.TabID)
+		requireOK(t, err)
+		dialog := current.PendingDialog
+		if dialog == nil {
+			t.Fatal("The dialog is missing.")
+		}
+		answer, err := m.Act(ctx, agent, view.TabID, ActRequest{
+			Action: actionDialog,
+			Dialog: &DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true},
+		})
+		requireOK(t, err)
+		if answer.HumanActionRequired || answer.DialogPending || !answer.OK || answer.PopupTabID != "" {
+			t.Fatalf("Dialog answer = %+v", answer)
+		}
+	})
+	t.Run("Should register the original login popup and preserve its opener", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/login" {
+				fmt.Fprint(
+					w,
+					`<title>Login</title><script>window.opener.postMessage("Connected",location.origin)</script>`,
+				)
+				return
+			}
+			fmt.Fprint(w, `<title>Home</title><script>onmessage=e=>document.title=e.data</script>
+				<button onclick="window.open('/login')">Log in</button>`)
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Ephemeral: true})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		action, err := m.Act(ctx, a, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		var child string
+		requireOK(t, tab.until(ctx, func() (bool, error) {
+			list, err := m.List(ctx, a, ListRequest{})
+			for _, entry := range list.Tabs {
+				if entry.OpenerTabID == view.TabID && entry.BrowserProfile == view.BrowserProfile &&
+					entry.URL == site.URL+"/login" {
+					child = entry.TabID
+				}
+			}
+			return len(list.Tabs) == 2 && child != "" && tab.snapshot().Title == "Connected", err
+		}))
+		if action.PopupTabID != child || !action.HumanActionRequired {
+			t.Fatalf("Popup action = %+v, want child %s", action, child)
+		}
+		requireOK(t, m.Close(ctx, a, view.TabID))
+		_, err = m.Get(ctx, a, child)
+		requireCloseReason(t, err, CloseByAgent)
+	})
+	t.Run("Should cycle through page matches without taking control", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<p>Alpha <b>beta</b> Alpha</p><p hidden>Alpha</p><span id="word">Keep</span>
+				<script>getSelection().selectAllChildren(document.querySelector("#word"))</script>`)
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		human := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			WorkspaceID: agent.WorkspaceID,
+			ProfileID:   agent.ProfileID,
+		}
+		tab, err := m.lookup(ctx, agent, view.TabID)
+		requireOK(t, err)
+		for _, tc := range []struct {
+			req          FindRequest
+			count, index int
+		}{
+			{FindRequest{Query: "alpha"}, 2, 1},
+			{FindRequest{Query: "alpha", Direction: "forward"}, 2, 2},
+			{FindRequest{Query: "alpha", Direction: "reverse"}, 2, 1},
+			{FindRequest{Query: "alpha beta"}, 1, 1},
+			{FindRequest{Query: "absent"}, 0, 0},
+			{FindRequest{Direction: "close"}, 0, 0},
+		} {
+			got, err := m.Find(ctx, human, view.TabID, tc.req)
+			requireOK(t, err)
+			if got.Count != tc.count || got.ActiveIndex != tc.index {
+				t.Fatalf("Find = %+v, want %+v", got, tc)
+			}
+			var selection string
+			requireOK(t, tab.read(ctx, "getSelection().toString()", &selection))
+			if selection != "Keep" {
+				t.Fatalf("Find changed the page selection to %q", selection)
+			}
+		}
+		after, err := m.Get(ctx, human, view.TabID)
+		requireOK(t, err)
+		if after.Control.Owner != view.Control.Owner || after.Control.Epoch != view.Control.Epoch {
+			t.Fatal("Find took control.")
+		}
+	})
 	t.Run("Should guard a popup before its first request and keep the opener usable", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

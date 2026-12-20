@@ -154,6 +154,9 @@ func (s *bootState) browserLoopRunLive(ctx context.Context, profile, ws string) 
 		if err != nil {
 			return false, err
 		}
-		return run.ProfileID == profile && !run.Status.Terminal(), nil
+		if run.ProfileID != profile {
+			return false, errors.New("the Loop run and the browser tab have different profiles")
+		}
+		return !run.Status.Terminal(), nil
 	}
 }

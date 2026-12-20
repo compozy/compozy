@@ -43,6 +43,9 @@ func (t *liveTab) pauseStreamInput(epoch uint64, method string, params map[strin
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.info.PendingDialog == nil || t.media.authRequest != "" || t.media.dialogSession != "" {
+		if params[fieldType] != "mouseMoved" && params[fieldType] != cdpMouseReleased && params[fieldType] != cdpKeyUp {
+			t.media.streamEpoch = epoch
+		}
 		return false
 	}
 	isRelease := method == cdpDispatchKeyEvent && params[fieldType] == cdpKeyUp ||

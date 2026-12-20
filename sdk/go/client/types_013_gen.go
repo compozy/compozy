@@ -7,21 +7,71 @@ import (
 	"time"
 )
 
+// JobTaskConfig is a daemon API value.
+type JobTaskConfig struct {
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Owner       *JobTaskOwnership `json:"owner,omitempty"`
+}
+
+// JobTaskOwnership is a daemon API value.
+type JobTaskOwnership struct {
+	Kind string `json:"kind,omitempty"`
+	Ref  string `json:"ref,omitempty"`
+}
+
+// JobsResponse is a daemon API value.
+type JobsResponse struct {
+	Jobs []JobPayload             `json:"jobs"`
+	Page CountedCursorPagePayload `json:"page"`
+}
+
 // Journal is a daemon API value.
 type Journal struct {
 	Row   SessionMove                `json:"row"`
 	Facts ComputerMoveStatusResponse `json:"facts"`
 }
 
+// JournalDetail is a daemon API value.
+type JournalDetail struct {
+	Action     string `json:"action,omitempty"`
+	TargetRole string `json:"target_role,omitempty"`
+	TargetName string `json:"target_name,omitempty"`
+}
+
 // JournalEntry is a daemon API value.
 type JournalEntry struct {
-	ID         string    `json:"id"`
-	TabID      string    `json:"tab_id"`
-	Kind       string    `json:"kind"`
-	Summary    string    `json:"summary"`
-	URL        string    `json:"url"`
-	ArtifactID string    `json:"artifact_id"`
-	CreatedAt  time.Time `json:"created_at"`
+	ActorKind  ActorKind      `json:"actor_kind,omitempty"`
+	ActorLabel string         `json:"actor_label,omitempty"`
+	SessionID  string         `json:"session_id,omitempty"`
+	TabTitle   string         `json:"tab_title,omitempty"`
+	DurationMS int64          `json:"duration_ms,omitempty"`
+	Detail     *JournalDetail `json:"detail,omitempty"`
+	Outcome    ActionOutcome  `json:"outcome,omitempty"`
+	ErrorCode  ErrorCode      `json:"error_code,omitempty"`
+	ID         string         `json:"id"`
+	TabID      string         `json:"tab_id"`
+	Kind       string         `json:"kind"`
+	Summary    string         `json:"summary"`
+	URL        string         `json:"url"`
+	ArtifactID string         `json:"artifact_id"`
+	CreatedAt  time.Time      `json:"created_at"`
+}
+
+// JournalFacet is a daemon API value.
+type JournalFacet struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// JournalFacets is a daemon API value.
+type JournalFacets struct {
+	Outcomes []JournalFacet `json:"outcomes"`
+	Tabs     []JournalFacet `json:"tabs"`
+	Sessions []JournalFacet `json:"sessions"`
+	Kinds    []JournalFacet `json:"kinds"`
+	Actors   []JournalFacet `json:"actors"`
 }
 
 // JournalPage is a daemon API value.
@@ -153,6 +203,7 @@ type LogsListResponse struct {
 
 // LogsResult is a daemon API value.
 type LogsResult struct {
+	HasMore          bool       `json:"has_more"`
 	TabID            string     `json:"tab_id"`
 	Entries          []LogEntry `json:"entries"`
 	NextAfterSeq     uint64     `json:"next_after_seq"`
@@ -389,45 +440,4 @@ type LoopDiffInputRow struct {
 	Key     string        `json:"key"`
 	Base    LoopDiffValue `json:"base"`
 	Against LoopDiffValue `json:"against"`
-}
-
-// LoopDiffNodeRow is a daemon API value.
-type LoopDiffNodeRow struct {
-	NodeID    string        `json:"node_id"`
-	ItemIndex int           `json:"item_index,omitzero"`
-	Change    string        `json:"change"`
-	Base      LoopDiffValue `json:"base,omitzero"`
-	Against   LoopDiffValue `json:"against,omitzero"`
-	Cause     string        `json:"cause,omitempty"`
-}
-
-// LoopDiffResponse is a daemon API value.
-type LoopDiffResponse struct {
-	Kind                 string               `json:"kind"`
-	Base                 LoopDiffEndpoint     `json:"base"`
-	Against              LoopDiffEndpoint     `json:"against"`
-	Inputs               []LoopDiffInputRow   `json:"inputs"`
-	Nodes                []LoopDiffNodeRow    `json:"nodes"`
-	Terminal             *LoopDiffTerminalRow `json:"terminal,omitzero"`
-	DefinitionDivergence bool                 `json:"definition_divergence,omitzero"`
-}
-
-// LoopDiffTerminalRow is a daemon API value.
-type LoopDiffTerminalRow struct {
-	Base    LoopRunStatus `json:"base"`
-	Against LoopRunStatus `json:"against"`
-}
-
-// LoopDiffValue is a daemon API value.
-type LoopDiffValue struct {
-	Inline json.RawMessage `json:"inline,omitempty"`
-	Size   int             `json:"size,omitzero"`
-	Hash   string          `json:"hash,omitempty"`
-}
-
-// LoopEffectSpec is a daemon API value.
-type LoopEffectSpec struct {
-	Emit *LoopEmitSpec  `json:"emit,omitzero"`
-	Tool string         `json:"tool,omitempty"`
-	With map[string]any `json:"with,omitempty"`
 }

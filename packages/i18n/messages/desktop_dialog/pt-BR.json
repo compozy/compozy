@@ -47,12 +47,17 @@
     "desktop_dialog_exe": "O comando do editor é inválido. Use o caminho do arquivo .exe do editor.",
     "desktop_dialog_deny": "Negar",
     "desktop_dialog_allow": "Permitir",
-    "desktop_dialog_allow_site": "Permitir {permission} para {site}?",
     "desktop_dialog_trust_site": "Confiar em {site} mesmo com o erro {error}?\nSHA-256 {fingerprint}",
     "desktop_dialog_quote": "as aspas não estão fechadas",
     "desktop_dialog_empty": "o comando está vazio",
     "desktop_dialog_placeholder": "parâmetro desconhecido {name}. Use {path}, {line}, {col}",
     "desktop_dialog_path_required": "o comando precisa conter {path}",
     "desktop_dialog_executable": "o executável não pode conter um parâmetro",
-    "desktop_dialog_invalid_reason": "Motivo: {reason}."
+    "desktop_dialog_invalid_reason": "Motivo: {reason}.",
+    "desktop_dialog_allow_copy": "Permitir que {site} copie texto?",
+    "desktop_dialog_allow_fullscreen": "Permitir que {site} entre em tela cheia?",
+    "desktop_dialog_allow_pointer_lock": "Permitir que {site} bloqueie o ponteiro?",
+    "desktop_dialog_allow_media": "Permitir que {site} use sua câmera e seu microfone?",
+    "desktop_dialog_allow_location": "Permitir que {site} acesse sua localização?",
+    "desktop_dialog_allow_read_clipboard": "Permitir que {site} leia a área de transferência?"
 }

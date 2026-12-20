@@ -1,15 +1,18 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { computerApiBaseUrl, computerApiPath, daemonFetch } from "@/lib/api-client";
+import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId } from "@/lib/computer-scope";
-import type { BrowserScope } from "../types";
+import type { BrowserCloseReason, BrowserScope } from "../types";
 
 export class BrowserApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly code: string,
-    readonly remediation?: string
+    readonly remediation?: string,
+    readonly reason?: BrowserCloseReason,
+    readonly clearResult?: OperationResponse<"browserProfileClear", 200>
   ) {
     super(message);
     this.name = "BrowserApiError";
@@ -68,7 +71,9 @@ async function failure(response: Response) {
       : m.browser_the_browser_request_failed({}, { locale: getLocale() }),
     response.status,
     String(error?.code ?? data?.code ?? "browser_failed"),
-    error?.remediation_command
+    error?.remediation_command,
+    error?.reason,
+    error?.clear_result ?? undefined
   );
 }
 

@@ -1,0 +1,117 @@
+import type { BrowserChromeBarProps } from "../components/browser-chrome-bar";
+import { checkout } from "./browser-fixtures";
+
+const noop = () => {};
+export const windowChrome: BrowserChromeBarProps = {
+  url: checkout,
+  desktop: false,
+  canUseDesktop: true,
+  protectedPage: false,
+  remote: false,
+  viewer: false,
+  locked: false,
+  loading: false,
+  active: true,
+  drawer: false,
+  device: false,
+  annotating: false,
+  devtools: false,
+  zoom: 100,
+  appearance: "System",
+  back: noop,
+  forward: noop,
+  navigate: noop,
+  reload: noop,
+  stop: noop,
+  more: noop,
+  setZoom: noop,
+  setAppearance: noop,
+  onClose: noop,
+};
+
+export const downloadFixtures = [
+  { id: "receipt", name: "Order receipt.pdf", size: 68493 },
+  { id: "items", name: "Items.csv", size: 827 },
+];
+export const stripFixtures = {
+  idle: { state: "idle" },
+  dormant: { state: "dormant", detail: "Checkout" },
+  agent: { state: "agent", detail: "Loading the page" },
+  paused: { state: "paused" },
+  login: { state: "login", host: "shop.example", detail: "Confirm your email." },
+  devtools: { state: "devtools" },
+  viewer: { state: "viewer" },
+  transfer: { state: "transfer" },
+} as const;
+export const noticeFixtures = {
+  popup: {
+    text: "This page wants to open a new tab at shop.example",
+    label: "Allow",
+    dismissLabel: "Block",
+  },
+  pdf: { text: "PDF ready", label: "Open" },
+  clipboard: { text: "Copy the page's selected text", label: "Copy" },
+  streamed: {
+    text: "This tab shares the streamed browser with other tabs in this profile.",
+    label: "Use this computer",
+  },
+  reconnecting: { text: "Reconnecting…" },
+  error: { text: "Could not refresh this tab.", label: "Retry" },
+};
+export const viewportFixtures = {
+  dormant: { state: "dormant", onRetry: noop, onBrowser: noop },
+  closed: {
+    state: "closed",
+    description: "The agent closed this tab.",
+    onRetry: noop,
+    onBrowser: noop,
+  },
+  failed: { state: "failed", loadCode: "net::ERR_CONNECTION_REFUSED", onRetry: noop },
+  unavailable: {
+    state: "unavailable",
+    description: "The computer is offline.",
+    onRetry: noop,
+    onBrowser: noop,
+  },
+  protected: { state: "protected" },
+  connecting: { state: "connecting" },
+} as const;
+export const fixtureAction = noop;
+
+export const promptFixtures = {
+  profile: "Shop",
+  count: 3,
+  host: "shop.example",
+  dialog: {
+    dialog_id: "dialog-1",
+    document_gen: 5,
+    type: "prompt",
+    message: "What name should appear on the receipt?",
+    default_prompt: "Jordan",
+  },
+  auth: {
+    dialog_id: "dialog-2",
+    document_gen: 5,
+    type: "http_auth",
+    message: "Sign in to your account.",
+    default_prompt: "",
+  },
+  chooser: {
+    chooser_id: "chooser-1",
+    document_gen: 5,
+    multiple: true,
+    accept: ["image/*", ".pdf"],
+  },
+  menu: {
+    type: "select_menu" as const,
+    x: 180,
+    y: 120,
+    selector: "#delivery",
+    options: [
+      { label: "Standard", selected: true },
+      { label: "Express" },
+      { label: "Pickup", disabled: true },
+    ],
+  },
+  viewport: { mode: "fill", width: 800, height: 600 },
+};

@@ -3,18 +3,18 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"log/slog"
 	"strings"
 	"time"
-
-	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
+
+const targetAttached = "Target.attachedToTarget"
 
 type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
-	TargetInfo                                                                  struct{ Type, TargetID string }
+	TargetInfo                                                                  struct{ Type, TargetID, OpenerID string }
 	Frame                                                                       struct{ ID, URL, ParentID string }
 	Request                                                                     struct{ URL, Method string }
 	Response                                                                    struct {
@@ -29,6 +29,13 @@ type pageEvent struct {
 }
 
 func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
+	if err := t.startWorkers(ctx, cfg); err != nil {
+		return err
+	}
+	return t.guard(ctx, "", targetPage)
+}
+
+func (t *liveTab) startWorkers(ctx context.Context, cfg ServiceConfig) error {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	t.cancel = cancel
 	t.watchDone = life.Done()
@@ -37,6 +44,10 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 	if err != nil {
 		return err
 	}
+	t.nav.refresh = make(chan struct{}, 1)
+	t.iconRequests = make(chan iconRequest, 1)
+	t.workers.Go(func() { t.watchIcons(life) })
+	t.workers.Go(func() { t.watchMetadata(life) })
 	t.workers.Go(func() {
 		defer t.watches.lost()
 		for {
@@ -45,65 +56,21 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 				return
 			case e, ok := <-events:
 				if !ok {
-					cancel()
+					t.failEventWorker(life)
 					return
+				}
+				if t.routePopup(e) {
+					continue
 				}
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
-					cancel()
+					t.failEventWorker(life)
 					return
 				}
 			}
 		}
 	})
-	return t.guard(ctx, "", targetPage)
-}
-
-func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
-	call := func(method string, params any) error { return t.driver.Call(ctx, sid, 0, method, params, nil) }
-	runtime := t.snapshot().Runtime
-	if runtime != RuntimeDesktop {
-		patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
-		if kind == targetPage || kind == targetIFrame {
-			patterns = append(patterns, map[string]string{"urlPattern": "*", "requestStage": "Response"})
-		}
-		if err := call("Fetch.enable", map[string]any{"patterns": patterns, "handleAuthRequests": true}); err != nil {
-			return err
-		}
-		if sid == "" {
-			// Page.getFrameTree waits for navigation. Never request it while Fetch holds the response.
-			var tree struct {
-				FrameTree struct{ Frame struct{ ID string } }
-			}
-			if err := t.driver.Call(ctx, "", 0, cdpGetFrameTree, nil, &tree); err != nil {
-				return err
-			}
-			t.mu.Lock()
-			t.media.mainFrameID = tree.FrameTree.Frame.ID
-			t.mu.Unlock()
-		}
-	}
-	if sid != "" {
-		if err := call(
-			"Target.setAutoAttach",
-			map[string]bool{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true},
-		); err != nil {
-			return err
-		}
-	}
-	if sid != "" && kind == targetPage && runtime == RuntimeHeadless {
-		t.startPopup(sid)
-		return nil
-	}
-	if kind == targetPage || kind == targetIFrame {
-		if err := t.enablePage(ctx, sid); err != nil {
-			return err
-		}
-	}
-	if sid != "" {
-		return call("Runtime.runIfWaitingForDebugger", nil)
-	}
 	return nil
 }
 
@@ -113,17 +80,44 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 			return err
 		}
 	}
+	if sid == "" {
+		if err := t.installPageEvents(ctx); err != nil {
+			return err
+		}
+	}
 	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}, nil)
 }
 
 func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) error {
+	switch e.Method {
+	case "Page.windowOpen":
+		if e.SessionID == "" {
+			t.expectPopup()
+		}
+		return nil
+	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
+		t.pageEvent(e)
+		return nil
+	}
+	if e.Method == cdpPageNavigatedWithinDocument {
+		var frame struct{ FrameID string }
+		if err := json.Unmarshal(e.Params, &frame); err != nil {
+			return err
+		}
+		t.mu.Lock()
+		isMain := e.SessionID == "" && frame.FrameID != "" && frame.FrameID == t.media.mainFrameID
+		t.mu.Unlock()
+		if !isMain {
+			return nil
+		}
+	}
 	if handled, err := t.mediaEvent(ctx, e); handled {
 		return err
 	}
 	var p pageEvent
 	switch e.Method {
-	case cdpFetchRequestPaused,
-		"Target.attachedToTarget",
+	case frameLoading, frameStopped, cdpFetchRequestPaused,
+		targetAttached,
 		cdpTargetDetachedFromTarget,
 		cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
@@ -140,37 +134,15 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 			return err
 		}
 	}
-	return t.handlePageEvent(ctx, cfg, e, p)
-}
-
-func (t *liveTab) checkNavigation(ctx context.Context, cfg ServiceConfig, req NavigationRequest) error {
-	req.TabID = t.id
-	req.Actor = t.owner
-	// The desktop relay can request a guard before the tab has a controller.
-	ready := true
-	if m := t.manager; m != nil {
-		m.mu.Lock()
-		ready = t.ready
-		m.mu.Unlock()
-	}
-	if ready {
+	if e.Method == frameLoading || e.Method == frameStopped {
 		t.mu.Lock()
-		req.FromURL = t.info.URL
+		root := e.SessionID == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID
 		t.mu.Unlock()
-		c := t.control
-		c.mu.Lock()
-		if c.state.Owner != Unclaimed {
-			req.Actor = c.owner
+		if !root {
+			return nil
 		}
-		c.mu.Unlock()
 	}
-	if err := cfg.Guard.Check(ctx, req, cfg.Hooks); err != nil || cfg.PreNavigate == nil {
-		return err
-	}
-	t.mu.Lock()
-	tainted := t.info.VaultTainted
-	t.mu.Unlock()
-	return cfg.PreNavigate(ctx, req, tainted)
+	return t.handlePageEvent(ctx, cfg, e, p)
 }
 
 func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPEvent, p pageEvent) error {
@@ -179,22 +151,7 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 	defer stop()
 	switch e.Method {
 	case cdpFetchRequestPaused:
-		req := NavigationRequest{
-			URL:          p.Request.URL,
-			ResourceType: p.ResourceType,
-			TopLevel:     p.ResourceType == resourceDocument,
-			IsRedirect:   p.RedirectedRequestID != "",
-		}
-		method := "Fetch.continueRequest"
-		args := map[string]string{fieldRequestID: p.RequestID}
-		if err := t.checkNavigation(ctx, cfg, req); err != nil {
-			t.mu.Lock()
-			t.blocked++
-			t.mu.Unlock()
-			method = "Fetch.failRequest"
-			args["errorReason"] = "BlockedByClient"
-		}
-		return t.driver.Call(ctx, sid, 0, method, args, nil)
+		return t.continueRequest(ctx, cfg, sid, p)
 	case cdpNetworkResponseReceived:
 		if err := cfg.Guard.checkResponse(ctx, p.Response.URL, p.Response.RemoteIPAddress); err != nil {
 			t.mu.Lock()
@@ -203,7 +160,10 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 			t.mu.Unlock()
 			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
 		}
-	case "Target.attachedToTarget":
+	case targetAttached:
+		if p.TargetInfo.Type == targetPage && p.SessionID != "" && t.snapshot().Runtime == RuntimeHeadless {
+			return t.attachPopup(ctx, p)
+		}
 		if p.TargetInfo.Type == targetIFrame {
 			t.mu.Lock()
 			t.frames[p.SessionID] = p.TargetInfo.TargetID
@@ -230,6 +190,29 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 	return t.updatePageEvent(e, p)
 }
 
+func (t *liveTab) continueRequest(ctx context.Context, cfg ServiceConfig, sid string, p pageEvent) error {
+	req := NavigationRequest{
+		URL:          p.Request.URL,
+		ResourceType: p.ResourceType,
+		TopLevel:     p.ResourceType == resourceDocument,
+		IsRedirect:   p.RedirectedRequestID != "",
+	}
+	method := "Fetch.continueRequest"
+	args := map[string]string{fieldRequestID: p.RequestID}
+	if err := t.checkNavigation(ctx, cfg, req); err != nil {
+		t.mu.Lock()
+		t.blocked++
+		t.mu.Unlock()
+		method = cdpFailRequest
+		args["errorReason"] = "BlockedByClient"
+	}
+	err := t.driver.Call(ctx, sid, 0, method, args, nil)
+	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
+		t.retirePopup(CloseBlocked)
+	}
+	return err
+}
+
 func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	sid := e.SessionID
 	switch e.Method {
@@ -248,11 +231,64 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	}
 }
 
+func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
+	if e.SessionID != "" {
+		return
+	}
+	switch e.Method {
+	case cdpPageFrameNavigated:
+		if p.Frame.ParentID == "" {
+			t.pageContext = 0
+			t.iconVersion++
+			t.info.FaviconURL = ""
+			if !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix) {
+				t.info.URL = t.values.Scrub(p.Frame.URL)
+				t.info.LoadError = nil
+				t.nav.retryURL = ""
+				t.info.Title = ""
+			}
+			t.queueMetadata()
+			t.media.mainFrameID = p.Frame.ID
+			t.media.capturedLoaderID = ""
+			t.info.PendingFileChoosers = []FileChooser{}
+			t.info.PendingDialog = nil
+		}
+	case cdpPageNavigatedWithinDocument:
+		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
+			t.info.URL = t.values.Scrub(p.URL)
+			t.info.LoadError = nil
+			t.nav.retryURL = ""
+			t.queueMetadata()
+		}
+	}
+}
+
+func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
+	t.networkAt = time.Now()
+	if sid == "" && p.Type == resourceDocument && p.FrameID != "" && p.FrameID == t.media.mainFrameID {
+		t.nav.documentRequest = key
+	}
+	t.requests[key] = LogEntry{
+		Kind:      logNetwork,
+		Method:    p.Request.Method,
+		URL:       p.Request.URL,
+		Timestamp: t.networkAt,
+	}
+}
+
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	key := sid + "/" + p.RequestID
+	t.mu.Lock()
+	switch e.Method {
+	case frameLoading, frameStopped, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+		defer t.notifyNavigation()
+	case cdpNetworkLoadingFailed:
+		if key == t.nav.documentRequest {
+			defer t.notifyNavigation()
+		}
+	}
+	defer t.mu.Unlock()
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
 		delete(t.frames, p.SessionID)
@@ -262,26 +298,15 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 				t.networkAt = time.Now()
 			}
 		}
-	case cdpPageFrameNavigated:
-		if p.Frame.ParentID == "" && sid == "" {
-			t.info.URL = t.values.Scrub(p.Frame.URL)
-			t.media.mainFrameID = p.Frame.ID
-			t.media.capturedLoaderID = ""
-			t.info.PendingFileChoosers = []FileChooser{}
-			t.info.PendingDialog = nil
-		}
-	case cdpPageNavigatedWithinDocument:
-		if sid == "" {
-			t.info.URL = t.values.Scrub(p.URL)
-		}
+	case frameLoading:
+		t.startFrameLocked()
+	case frameStopped:
+		t.info.Loading = false
+		t.queueMetadata()
+	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+		t.trackNavigationLocked(e, p)
 	case "Network.requestWillBeSent":
-		t.networkAt = time.Now()
-		t.requests[key] = LogEntry{
-			Kind:      logNetwork,
-			Method:    p.Request.Method,
-			URL:       p.Request.URL,
-			Timestamp: t.networkAt,
-		}
+		t.startRequestLocked(sid, key, p)
 	case cdpNetworkResponseReceived:
 		entry := t.requests[key]
 		entry.Kind = logNetwork
@@ -301,191 +326,47 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		entry.DurationMS = t.networkAt.Sub(entry.Timestamp).Milliseconds()
 		entry.Failed = e.Method == cdpNetworkLoadingFailed || entry.Status >= 400
 		entry.ErrorText = p.ErrorText
+		t.finishRequestLocked(key, entry)
 		return t.logs.Append(entry)
 	}
 	return nil
 }
 
-func (t *liveTab) blockedCount() uint64 { t.mu.Lock(); defer t.mu.Unlock(); return t.blocked }
-
-func (t *liveTab) read(ctx context.Context, expression string, out any) error {
-	var reply evaluateReply
-	err := t.driver.Call(
-		ctx,
-		"",
-		0,
-		cdpEvaluate,
-		map[string]any{fieldExpression: expression, fieldReturnByValue: true, fieldSilent: true},
-		&reply,
-	)
-	if err != nil {
-		return err
+// The manager owns cleanup because stopping the driver joins this worker.
+func (t *liveTab) failEventWorker(life context.Context) {
+	m := t.manager
+	if life.Err() != nil || m == nil {
+		return
 	}
-	if reply.ExceptionDetails != nil {
-		return invalidAction()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer t.cancel()
+	if m.closed || m.tabs[t.id] != t || !t.ready {
+		// Open and runtime switches check driverStopped before publishing the tab.
+		return
 	}
-	return json.Unmarshal(reply.Result.Value, out)
+	m.retireFailedTabLocked(life, t)
 }
 
-func (t *liveTab) metadata(ctx context.Context) (SnapshotPage, error) {
-	var state struct{ Title, URL, Text string }
-	if err := t.read(
-		ctx,
-		"({title:document.title,url:location.href,text:document.body?.innerText?.slice(0,32768)||''})",
-		&state,
-	); err != nil {
-		return SnapshotPage{}, err
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.info.Title = t.values.Scrub(state.Title)
-	t.info.URL = t.values.Scrub(state.URL)
-	return SnapshotPage{
-		TabID:       t.id,
-		URL:         t.info.URL,
-		Title:       t.info.Title,
-		Viewport:    t.info.Viewport,
-		VisibleText: t.values.Scrub(state.Text),
-	}, nil
-}
-
-func (t *liveTab) navigate(
-	ctx context.Context,
-	epoch uint64,
-	r NavigateRequest,
-	guard NavGuard,
-) (NavigateResult, error) {
-	result := NavigateResult{TabID: t.id}
-	if r.TimeoutMS < 0 {
-		return result, invalidAction()
-	}
-	if r.TimeoutMS == 0 {
-		r.TimeoutMS = 30000
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
-	defer cancel()
-	before := t.blockedCount()
-	var err error
-	switch {
-	case r.Reload && r.URL == "" && r.Direction == "":
-		err = t.driver.Call(ctx, "", epoch, "Page.reload", nil, nil)
-	case (r.Direction == "back" || r.Direction == "forward") && r.URL == "" && !r.Reload:
-		entryID, historyErr := t.historyEntry(ctx, epoch, r.Direction, guard)
-		if historyErr != nil {
-			return result, historyErr
+// Reserve the failed tab before the worker exits. Cleanup can wait for the profile lease.
+func (m *Manager) retireFailedTabLocked(life context.Context, t *liveTab) {
+	t.ready = false
+	m.cleanup.Go(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(life), 10*time.Second)
+		defer cancel()
+		m.mu.Lock()
+		if m.tabs[t.id] != t {
+			m.mu.Unlock()
+			return
 		}
-		err = t.driver.Call(
-			ctx,
-			"",
-			epoch,
-			"Page.navigateToHistoryEntry",
-			map[string]int{"entryId": entryID},
-			nil,
-		)
-	case r.URL != "" && !r.Reload && r.Direction == "":
-		if err := guard.CheckURL(ctx, r.URL, true); err != nil {
-			return result, err
-		}
-		if page, ok := t.driver.(*headlessPage); ok {
-			err = page.Navigate(ctx, "", epoch, r.URL)
-			// A captured document ends with a 204. Only its own loader can report this expected abort.
-			if abort, ok := errors.AsType[*headless.NavigationAborted](err); ok && abort.LoaderID != "" {
-				t.mu.Lock()
-				if abort.LoaderID == t.media.capturedLoaderID {
-					err = nil
-				}
-				t.mu.Unlock()
-			}
-		} else {
-			err = t.driver.Call(ctx, "", epoch, "Page.navigate", map[string]string{"url": r.URL}, nil)
-		}
-	default:
-		return result, invalidAction()
-	}
-	return t.navigationResult(ctx, r, result, before, err)
-}
-
-func (t *liveTab) navigationResult(
-	ctx context.Context,
-	r NavigateRequest,
-	result NavigateResult,
-	before uint64,
-	err error,
-) (NavigateResult, error) {
-	if before != t.blockedCount() {
-		return result, navigationBlocked()
-	}
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			return result, driverError(err)
-		}
-		result.LoadError = "Chromium could not load the page."
-		result.URL = t.values.Scrub(r.URL)
-		t.mu.Lock()
-		t.info.URL = result.URL
-		t.mu.Unlock()
-		return result, nil
-	}
-	if r.Readiness != readinessNone {
-		if err := t.until(ctx, func() (bool, error) {
-			var state string
-			if err := t.read(ctx, "document.readyState", &state); err != nil {
-				return false, err
-			}
-			return (state == "complete" || state == "interactive" && r.Readiness == "domcontentloaded") &&
-				(r.Readiness != "network_idle" || t.idle()), nil
-		}); err != nil {
-			return result, err
-		}
-	}
-	page, err := t.metadata(ctx)
-	if err != nil {
-		return result, err
-	}
-	result.Title = page.Title
-	result.URL = page.URL
-	t.mu.Lock()
-	result.HTTPStatus = t.status
-	t.mu.Unlock()
-	return result, nil
-}
-
-func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRequest) (out NavigateResult, err error) {
-	t, err := m.lookup(ctx, a, id)
-	if err != nil {
-		return out, err
-	}
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
 		var err error
-		out, err = t.navigate(ctx, epoch, r, m.cfg.Guard)
+		if t.snapshot().Runtime == RuntimeDesktop {
+			err = m.desktopDetachedLocked(ctx, t)
+		} else {
+			err = m.closeTabLocked(ctx, t, CloseCrashed)
+		}
 		if err != nil {
-			return err
+			slog.WarnContext(ctx, "Cannot retire the failed browser tab.", fieldTabID, t.id, "error", err)
 		}
-		return m.persist(ctx, t, false)
 	})
-	return out, err
-}
-
-func (t *liveTab) historyEntry(ctx context.Context, epoch uint64, direction string, guard NavGuard) (int, error) {
-	var h struct {
-		CurrentIndex int
-		Entries      []struct {
-			ID  int
-			URL string
-		}
-	}
-	if err := t.driver.Call(ctx, "", epoch, "Page.getNavigationHistory", nil, &h); err != nil {
-		return 0, err
-	}
-	index := h.CurrentIndex - 1
-	if direction == "forward" {
-		index += 2
-	}
-	if index < 0 || index >= len(h.Entries) {
-		return 0, invalidAction()
-	}
-	if err := guard.CheckURL(ctx, h.Entries[index].URL, true); err != nil {
-		return 0, err
-	}
-	return h.Entries[index].ID, nil
 }

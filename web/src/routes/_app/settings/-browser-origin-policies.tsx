@@ -1,5 +1,5 @@
-import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -9,7 +9,11 @@ import {
   Button,
   buttonVariants,
   Input,
-  NativeSelect,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
   Spinner,
 } from "@compozy/ui";
 import { AlertTriangle, Globe, KeyRound, Link2, ShieldCheck, X } from "@compozy/ui/icons";
@@ -53,10 +57,13 @@ export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: P
     <SettingsGroup
       title={
         <BrowserSettingLabel icon={ShieldCheck}>
-          {m.web_routes_vault_origin_policies({}, { locale })}
+          {m.web_routes_site_access({}, { locale })}
         </BrowserSettingLabel>
       }
-      description={scope.profile + " / " + workspaceName}
+      description={m.web_routes_choose_which_sites_can_use_secrets_from_profile(
+        { profile: scope.profile, workspace: workspaceName },
+        { locale }
+      )}
       action={
         <Link
           to="/vault"
@@ -142,15 +149,22 @@ function OriginEditor({
         }
         error={save.error?.message}
         control={
-          <NativeSelect
+          <Select
             value={secret}
             disabled={save.isPending}
-            onChange={event => onSelect(event.target.value)}
+            onValueChange={next => next !== null && onSelect(next)}
           >
-            {refs.map(item => (
-              <option key={item}>{item}</option>
-            ))}
-          </NativeSelect>
+            <SelectTrigger aria-label={m.web_routes_secret({}, { locale })}>
+              <SelectValue>{secret}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {refs.map(item => (
+                <SelectItem key={item} value={item}>
+                  {item}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         }
       />
       {!allowed.length && (

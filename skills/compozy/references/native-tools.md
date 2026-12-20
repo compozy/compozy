@@ -11,6 +11,7 @@
 - Workspace boundary
 - Window management tools
 - Terminal tools
+- Browser tools
 - Command and skill tools
 - Loop tools (executions, bulk node recovery, Goals)
 - Loop tools
@@ -1116,6 +1117,30 @@ Toolset `compozy__terminal` contains `compozy__terminal_exec`, `compozy__termina
 and `compozy__terminal_request_input`. Resolve each descriptor before calling it. Read `terminal.md`
 for activation, approval, shared-input, generation, capability, error, and CLI-fallback rules. To wait
 on a command, inside or outside the turn, pair `terminal_exec` with `compozy__monitor_create`.
+
+## Browser Tools
+
+Use `compozy__browser_get` to read the tab, its driver and pending prompts.
+If another user controls the tab, wait for release.
+For sign-in, use `compozy__browser_request_login`. Wait for the result.
+If a reference is stale, use `compozy__browser_snapshot` to get a new reference.
+
+Use `compozy__browser_act` for page actions.
+For a dialog answer, send the current `dialog_id` and `document_gen` in `dialog`.
+If `human_action_required` is true, ask the operator to resolve the popup or dialog.
+If `outcome` is `applied_unrecorded`, the action succeeded but the journal write failed.
+Read `journal_warning`. Do not repeat the action.
+
+For browser tool errors, read `error.details` or `error.partial_result.structured`.
+The `phase` field identifies the failure stage (`validate`, `execute` or `result`).
+If `effect_may_have_committed` is true, inspect the page before you continue.
+Retry only if `retryable` is true and `effect_may_have_committed` is false.
+
+Use `compozy__browser_journal` with `action` set to `list` or `export`.
+Use `q` for a text search and `actor_kind` for the actor filter.
+Use `outcome=failed` to include failed actions and older error entries.
+Keep the same filters when you pass `next_cursor` as `cursor`.
+For an export, select `json-zip` or `markdown-zip` in `format`.
 
 ## Command And Skill Tools
 

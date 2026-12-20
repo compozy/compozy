@@ -36,6 +36,8 @@ func (s *DriverSnapshotSource) Screenshot(ctx context.Context, width int) ([]byt
 	return s.Capture(ctx, width)
 }
 
+const cdpTrue = "true"
+
 type axValue struct{ Value json.RawMessage }
 
 func (v axValue) text() string {
@@ -146,7 +148,7 @@ func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
 						return nil, err
 					}
 				case "protected":
-					n.Password = p.Value.text() == "true"
+					n.Password = p.Value.text() == cdpTrue
 				}
 			}
 			if n.Role == "textbox" && n.Value != "" && !n.Password {

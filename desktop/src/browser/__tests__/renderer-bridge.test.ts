@@ -10,6 +10,54 @@ import { createBrowserBridge } from "../renderer-bridge";
 vi.mock("electron", () => ({ app: {}, session: {}, dialog: {} }));
 
 describe("product browser IPC", () => {
+  it("accepts download progress and sends only an opaque ID to reveal the file", async () => {
+    const on = vi.fn();
+    const invoke = vi.fn();
+    const bridge = createBrowserBridge({ invoke, on, removeListener: vi.fn() });
+    const listener = vi.fn();
+    bridge.on("download", listener);
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:download")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
+    const notice = {
+      tab_id: "tab",
+      download_id: "d1",
+      filename: "doc.txt",
+      state: "progressing",
+      received: 10,
+      total: 20,
+    };
+    receive({}, { ...notice, filename: "../file" });
+    receive({}, { ...notice, received: -1 });
+    receive({}, { ...notice, state: "unknown" });
+    receive({}, notice);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(notice);
+    await expect(bridge.showDownload("/file")).rejects.toThrow();
+    await bridge.showDownload("d1");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:show-download", "d1");
+  });
+
+  it("accepts only browser shortcuts and valid native display settings", async () => {
+    const on = vi.fn();
+    const invoke = vi.fn();
+    const bridge = createBrowserBridge({ invoke, on, removeListener: vi.fn() });
+    await bridge.setDisplay("tab_1", true, 1.25);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:display", "tab_1", true, 1.25);
+    await expect(bridge.setDisplay("tab_1", true, Number.NaN)).rejects.toThrow();
+    const listener = vi.fn();
+    bridge.on("shortcut", listener);
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:shortcut")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
+    const shortcut = { tab_id: "tab_1", key: "l", meta: false };
+    receive({}, { ...shortcut, key: "q" });
+    receive({}, { ...shortcut, meta: 1 });
+    receive({}, shortcut);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(shortcut);
+  });
+
   it("returns only a blank guest URL and the bound partition", async () => {
     const src = "about:blank#tab=tab_1&gen=3&nonce=" + "a".repeat(48);
     const partition = "persist:browser-0123456789abcdef0123";

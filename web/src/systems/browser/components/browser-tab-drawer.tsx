@@ -1,10 +1,17 @@
-import * as m from "@compozy/i18n/messages/browser";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
-import { useState, type ReactNode } from "react";
+import * as m from "@compozy/i18n/messages/browser";
+import { useState, useRef, useEffect, type ReactNode } from "react";
 import {
   Button,
   Empty,
-  NativeSelect,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Timeline,
+  TimelineEvent,
   ResizableDrawer,
   Spinner,
   Switch,
@@ -14,9 +21,10 @@ import {
   TabsTrigger,
 } from "@compozy/ui";
 import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
-import { useBrowserLogs } from "../hooks/use-browser-journal";
-import type { BrowserScope, BrowserTab } from "../types";
-import { BrowserJournalResults } from "./browser-workspace-journal";
+import { browserJournalKind } from "./browser-journal-kind";
+import { journalTitle } from "./browser-journal-rows";
+import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
+import type { BrowserLog, BrowserScope, BrowserTab } from "../types";
 
 interface BrowserTabDrawerProps {
   open: boolean;
@@ -33,7 +41,6 @@ export function BrowserTabDrawer({
   open,
   onClose,
   onOpenJournal,
-  readOnly,
   children,
 }: BrowserTabDrawerProps) {
   const locale = useLocale();
@@ -47,7 +54,7 @@ export function BrowserTabDrawer({
       onOpenChange={next => {
         if (!next) onClose();
       }}
-      title={m.browser_tab_activity({}, { locale })}
+      title={m.browser_journal_and_logs({}, { locale })}
       inlineBreakpoint={840}
       breakpointBasis="container"
       modal={false}
@@ -69,14 +76,10 @@ export function BrowserTabDrawer({
                   title={m.browser_incognito_tabs_are_not_recorded_in_the_journal({}, { locale })}
                 />
               ) : (
-                <BrowserJournalResults
-                  scope={scope}
-                  filters={{ tab_id: tab.tab_id }}
-                  readOnly={readOnly}
-                />
+                <TabHistory scope={scope} tabId={tab.tab_id} />
               )}
               <Button variant="ghost" size="sm" onClick={onOpenJournal}>
-                {m.browser_workspace_journal({}, { locale })}
+                {m.browser_open_journal({}, { locale })}
                 <ArrowRight />
               </Button>
             </TabsContent>
@@ -94,6 +97,64 @@ export function BrowserTabDrawer({
   );
 }
 
+function TabHistory({ scope, tabId }: { scope: BrowserScope; tabId: string }) {
+  const locale = useLocale();
+
+  const history = useBrowserJournal(scope, { tab_id: tabId });
+  if (history.isPending) return <Spinner />;
+  if (history.error)
+    return (
+      <Empty
+        size="compact"
+        title={m.browser_could_not_load_the_journal({}, { locale })}
+        action={
+          <Button onClick={() => void history.refetch()}>{m.browser_retry({}, { locale })}</Button>
+        }
+      />
+    );
+  if (!history.entries.length)
+    return (
+      <Empty size="compact" icon={SearchX} title={m.browser_no_activity_yet({}, { locale })} />
+    );
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <Timeline>
+        {history.entries.map(entry => {
+          const kind = browserJournalKind(entry.kind, locale);
+          return (
+            <TimelineEvent
+              key={entry.id}
+              icon={kind.icon}
+              title={journalTitle(entry, locale)}
+              description={entry.url}
+              tone={entry.outcome === "failed" ? "destructive" : kind.tone}
+              time={new Date(entry.created_at).toLocaleTimeString(locale)}
+            />
+          );
+        })}
+      </Timeline>
+      {history.hasNextPage && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={history.isFetchingNextPage}
+          onClick={() => void history.fetchNextPage()}
+        >
+          {m.browser_show_more({}, { locale })}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+const levels = (locale: Locale) => [
+  { value: "", label: m.browser_all_levels({}, { locale }) },
+  { value: "debug", label: m.browser_debug({}, { locale }) },
+  { value: "info", label: m.browser_information({}, { locale }) },
+  { value: "warn", label: m.browser_warnings({}, { locale }) },
+  { value: "error", label: m.browser_errors({}, { locale }) },
+];
+
 function BrowserLogs({
   scope,
   tabId,
@@ -105,46 +166,93 @@ function BrowserLogs({
 }) {
   const locale = useLocale();
 
-  const [level, setLevel] = useState("");
-  const [failed, setFailed] = useState(false);
-  const [after, setAfter] = useState("");
+  const [filters, setFilters] = useState({ level: "", failed_only: false, after_seq: "" });
+  const [follow, setFollow] = useState(false);
+  const tail = useRef<HTMLDivElement>(null);
+  // Follow the entire ring for this log kind. A paged read can miss the newest entry.
+  const limit = follow ? 200 : 100;
   const logs = useBrowserLogs(scope, tabId, {
     kind,
-    level,
-    failed_only: failed,
-    after_seq: after,
-    limit: 100,
+    ...filters,
+    after_seq: follow ? "" : filters.after_seq,
+    limit,
   });
   const entries = logs.data?.entries ?? [];
+  const hasMore =
+    logs.data && "has_more" in logs.data ? logs.data.has_more === true : entries.length === limit;
+  const last = entries.at(-1)?.seq;
+  useEffect(() => {
+    if (follow) tail.current?.scrollIntoView({ block: "nearest" });
+  }, [follow, last]);
   return (
     <div className="space-y-3">
-      {kind === "console" ? (
-        <NativeSelect
-          size="sm"
-          aria-label={m.browser_level({}, { locale })}
-          value={level}
-          onChange={e => {
-            setLevel(e.target.value);
-            setAfter("");
-          }}
-        >
-          <option value="">{m.browser_all_levels({}, { locale })}</option>
-          {["debug", "info", "warn", "error"].map(name => (
-            <option key={name}>{name}</option>
-          ))}
-        </NativeSelect>
-      ) : (
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-canvas py-1">
+        {kind === "console" ? (
+          <Select
+            items={levels(locale)}
+            value={filters.level}
+            onValueChange={value => {
+              setFilters({ ...filters, level: value ?? "", after_seq: "" });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={m.browser_level({}, { locale })}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {levels(locale).map(item => (
+                <SelectItem value={item.value} key={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <label className="flex items-center gap-2 text-meta">
+            <Switch
+              aria-label={m.browser_failed_only({}, { locale })}
+              checked={filters.failed_only}
+              onCheckedChange={next => {
+                setFilters({ ...filters, failed_only: next, after_seq: "" });
+              }}
+            />
+            {m.browser_failed_only({}, { locale })}
+          </label>
+        )}
         <label className="flex items-center gap-2 text-meta">
           <Switch
-            checked={failed}
-            onCheckedChange={next => {
-              setFailed(next);
-              setAfter("");
-            }}
+            aria-label={m.browser_follow({}, { locale })}
+            checked={follow}
+            onCheckedChange={setFollow}
           />
-          {m.browser_failed_only({}, { locale })}
+          {m.browser_follow({}, { locale })}
         </label>
+      </div>
+      <BrowserLogEntries logs={logs} />
+      <div ref={tail} />
+      {!follow && filters.after_seq && (
+        <Button size="sm" variant="ghost" onClick={() => setFilters({ ...filters, after_seq: "" })}>
+          {m.browser_show_earliest({}, { locale })}
+        </Button>
       )}
+      {!follow && hasMore && Boolean(logs.data?.next_after_seq) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setFilters({ ...filters, after_seq: String(logs.data?.next_after_seq) })}
+        >
+          {m.browser_show_newer({}, { locale })}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function BrowserLogEntries({ logs }: { logs: ReturnType<typeof useBrowserLogs> }) {
+  const locale = useLocale();
+
+  const entries = logs.data?.entries ?? [];
+  return (
+    <>
       {Boolean(logs.data?.dropped_before_seq) && (
         <p className="text-meta text-muted-foreground">
           {m.browser_earlier_entries_have_expired({}, { locale })}
@@ -159,37 +267,36 @@ function BrowserLogs({
           <Empty icon={SearchX} title={m.browser_no_matching_logs({}, { locale })} />
         )
       )}
-      <ol className="divide-y divide-line font-mono text-meta">
+      <Timeline>
         {entries.map(item => (
-          <li key={item.seq} className="space-y-1 break-all py-2">
-            <time className="text-muted-foreground">
-              {new Date(item.timestamp).toLocaleTimeString(locale)}
-            </time>{" "}
-            <span
-              className={item.failed || item.level === "error" ? "text-destructive" : undefined}
-            >
-              {item.level || item.method} {item.status} {item.url} {item.text} {item.error_text}
-            </span>
-            {item.duration_ms !== undefined && (
-              <span> · {item.duration_ms.toLocaleString(locale)} ms</span>
-            )}
-          </li>
+          <BrowserLogEvent key={item.seq} item={item} />
         ))}
-      </ol>
-      {after && (
-        <Button size="sm" variant="ghost" onClick={() => setAfter("")}>
-          {m.browser_first_page({}, { locale })}
-        </Button>
-      )}
-      {entries.length === 100 && logs.data?.next_after_seq && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setAfter(String(logs.data?.next_after_seq))}
-        >
-          {m.browser_next_page({}, { locale })}
-        </Button>
-      )}
-    </div>
+      </Timeline>
+    </>
+  );
+}
+
+function BrowserLogEvent({ item }: { item: BrowserLog }) {
+  const locale = useLocale();
+  return (
+    <TimelineEvent
+      tone={
+        item.failed || item.level === "error"
+          ? "destructive"
+          : item.level === "warn"
+            ? "warning"
+            : "neutral"
+      }
+      time={new Date(item.timestamp).toLocaleTimeString(locale)}
+      title={<span className="wrap-anywhere">{item.text || item.url || item.error_text}</span>}
+      description={item.url && item.error_text ? item.error_text : undefined}
+      meta={
+        <span className="text-meta">
+          {item.level || item.method} {item.status}{" "}
+          {item.duration_ms !== undefined &&
+            " · " + item.duration_ms.toLocaleString(locale) + " ms"}
+        </span>
+      }
+    />
   );
 }

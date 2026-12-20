@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// ExtensionLogsResponse is a daemon API value.
+type ExtensionLogsResponse struct {
+	Logs        []ExtensionLogPayload `json:"logs"`
+	StreamEpoch string                `json:"stream_epoch"`
+}
+
 // ExtensionPayload is a daemon API value.
 type ExtensionPayload struct {
 	TranscriptComponents []ExtensionComponent              `json:"transcript_components,omitempty"`
@@ -219,9 +225,10 @@ type FileChangePayload struct {
 
 // FileChooser is a daemon API value.
 type FileChooser struct {
-	ChooserID string   `json:"chooser_id"`
-	Accept    []string `json:"accept"`
-	Multiple  bool     `json:"multiple"`
+	DocumentGen uint64   `json:"document_gen,omitempty"`
+	ChooserID   string   `json:"chooser_id"`
+	Accept      []string `json:"accept"`
+	Multiple    bool     `json:"multiple"`
 }
 
 // FileContentResponse is a daemon API value.
@@ -335,6 +342,19 @@ type FileSearchTotals struct {
 	Matches int `json:"matches"`
 }
 
+// FindRequest is a daemon API value.
+type FindRequest struct {
+	Query     string `json:"query,omitempty"`
+	Direction string `json:"direction,omitempty"`
+}
+
+// FindResult is a daemon API value.
+type FindResult struct {
+	Count       int  `json:"count"`
+	ActiveIndex int  `json:"active_index"`
+	Truncated   bool `json:"truncated"`
+}
+
 // FinishedSessionDayPayload is a daemon API value.
 type FinishedSessionDayPayload struct {
 	Date     string `json:"date"`
@@ -419,28 +439,4 @@ type GapsConfig struct {
 	Right  float64 `json:"right"`
 	Bottom float64 `json:"bottom"`
 	Left   float64 `json:"left"`
-}
-
-// GateCriterion is a daemon API value.
-type GateCriterion struct {
-	ID       string         `json:"id"`
-	Type     CriterionType  `json:"type"`
-	Check    string         `json:"check,omitempty"`
-	Expect   string         `json:"expect,omitempty"`
-	Contains string         `json:"contains,omitempty"`
-	Agent    string         `json:"agent,omitempty"`
-	Runtime  RuntimeSpec    `json:"runtime,omitzero"`
-	Rubric   string         `json:"rubric,omitempty"`
-	Prompt   string         `json:"prompt,omitempty"`
-	Tool     string         `json:"tool,omitempty"`
-	Inputs   map[string]any `json:"inputs,omitempty"`
-	Metric   *MetricSpec    `json:"metric,omitzero"`
-}
-
-// GatewayRemovalNoticePayload is a daemon API value.
-type GatewayRemovalNoticePayload struct {
-	Devices                     int `json:"devices"`
-	Providers                   int `json:"providers"`
-	ConnectionProfiles          int `json:"connection_profiles"`
-	BindingsNeedingConfirmation int `json:"bindings_needing_confirmation"`
 }

@@ -15,6 +15,51 @@ import (
 // UT-042 owns the exact browser surface matrix, including intentional exclusions.
 func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Parallel()
+	t.Run("Should accept a chooser cancellation without multipart file parts", func(t *testing.T) {
+		t.Parallel()
+		upload := sharedSpecDocument(t).Paths.Value(browserTabPath + "/uploads").Post
+		form := upload.RequestBody.Value.Content.Get(RequestUploadForm).Schema.Value
+		if err := form.VisitJSON(map[string]any{"chooser_id": "fc_test"}); err != nil {
+			t.Fatalf("The chooser rejected a cancellation: %v", err)
+		}
+		if err := form.VisitJSON(map[string]any{"chooser_id": "fc_test", "files": []any{}}); err != nil {
+			t.Fatalf("The chooser rejected an empty file list: %v", err)
+		}
+		if err := form.VisitJSON(map[string]any{}); err == nil {
+			t.Fatal("The chooser accepted a cancellation without a chooser ID.")
+		}
+	})
+	t.Run("Should use closed browser values across snapshots and journal filters", func(t *testing.T) {
+		t.Parallel()
+		doc := sharedSpecDocument(t)
+		actors := []string{"agent", "human", "app", "extension", "system"}
+		tab := jsonResponseSchema(t, doc.Paths.Value(browserTabPath).Get, 200)
+		assertEnumValues(t, propertySchema(t, propertySchema(t, tab, "origin"), "creator_kind"), actors...)
+		assertEnumValues(t, propertySchema(t, tab, "runtime_reason"),
+			"requested", "remote", "unattended", "visible_desktop", "desktop_unavailable",
+			"attach_failed", "profile_lease", "runtime_switch")
+		assertEnumValues(
+			t,
+			propertySchema(t, propertySchema(t, tab, "load_error"), "code"),
+			browser.NavigationErrorCodes()...)
+		navigation := jsonRequestSchema(t, doc.Paths.Value(browserTabPath+"/navigate").Post)
+		assertEnumValues(t, propertySchema(t, navigation, "direction"), "", "back", "forward", "stop")
+		assertParameter(t, doc.Paths.Value(browserTabPath+"/stream").Get, "paused", "query", false)
+		logs := jsonResponseSchema(t, doc.Paths.Value(browserTabPath+"/logs").Get, 200)
+		if !slices.Contains(logs.Required, "has_more") {
+			t.Fatal("Browser logs must report whether the next page has entries.")
+		}
+		files := jsonResponseSchema(t, doc.Paths.Value(browserTabPath+"/downloads").Get, 200)
+		assertEnumValues(t, propertySchema(t, propertySchema(t, files, "downloads").Items.Value, "state"), "ready")
+		journal := browserWorkspacePath + "/browser-journal"
+		page := jsonResponseSchema(t, doc.Paths.Value(journal).Get, 200)
+		assertEnumValues(t, propertySchema(t, propertySchema(t, page, "entries").Items.Value, "actor_kind"), actors...)
+		for _, suffix := range []string{"", "/facets", "/export"} {
+			op := doc.Paths.Value(journal + suffix).Get
+			assertParameterEnumValues(t, op, "actor_kind", actors...)
+			assertParameterEnumValues(t, op, "outcome", "ok", "failed", "interrupted", "applied_unrecorded")
+		}
+	})
 	t.Run("Should bind every native browser tool to its remote scope", func(t *testing.T) {
 		t.Parallel()
 		want := map[string]remoteproto.Scope{}
@@ -69,7 +114,8 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			"Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles Servers Uploads Download Pdf JournalList JournalExport",
 		)
 		denied := strings.Fields(
-			"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
+			"Find JournalFacets RecentVisits Downloads DownloadDismiss " +
+				"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileClearPreview ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
 		)
 		seen := map[string]bool{}
 		for _, op := range browserOperations() {
@@ -100,7 +146,8 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			t.Fatalf("Found %d browser operations", len(seen))
 		}
 		for op := range strings.FieldsSeq(
-			"control evaluate runtime request-login login-resolve vault-put vault-policies " +
+			"find journal-facets recent-visits downloads download-dismiss " +
+				"control evaluate runtime request-login login-resolve vault-put vault-policies " +
 				"profile-create profile-delete cookie-batch import-sources relay-ticket desktop-relay annotation-start",
 		) {
 			if browser.AllowsApp(op) {

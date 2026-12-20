@@ -69,8 +69,8 @@ func buildRequestBody(schemas openapi3.Schemas, spec OperationSpec) (*openapi3.R
 				WithProperty("files", openapi3.NewArraySchema().WithItems(fileSchema)).
 				WithProperty("chooser_id", openapi3.NewStringSchema()).
 				WithoutAdditionalProperties()
-			formSchema.Required = []string{"files", "chooser_id"}
-			description = "Upload up to 20 files for the active file chooser"
+			formSchema.Required = []string{"chooser_id"}
+			description = "Send chooser_id first. Upload up to 20 files or omit files to cancel and keep the current selection."
 		}
 		body := openapi3.NewRequestBody().
 			WithContent(openapi3.Content{

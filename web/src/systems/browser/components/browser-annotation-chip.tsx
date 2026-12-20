@@ -1,8 +1,17 @@
-import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/browser";
+import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useState } from "react";
-import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
+import {
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Eyebrow,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@compozy/ui";
 import { MousePointerClick, X } from "@compozy/ui/icons";
 import { sessionAttachmentBytesURL } from "@/systems/session/lib/attachment-url";
 import type { PendingBrowserAnnotation } from "../types";
@@ -34,7 +43,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
           render={
             <Button
               variant="ghost"
-              aria-label={m.browser_inspect({}, { locale }) + title}
+              aria-label={m.browser_inspect_title({ title }, { locale })}
               className="h-auto! min-w-0 gap-2 rounded-md py-1.5"
             />
           }
@@ -73,25 +82,35 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
         </PopoverContent>
       </Popover>
       {onRemove && (
-        <Button
-          size="icon-xs"
-          variant="quiet"
-          aria-label={m.browser_remove({}, { locale }) + title}
-          onClick={() => onRemove(annotation.id)}
-        >
-          <X />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="quiet"
+                aria-label={m.browser_remove_title({ title }, { locale })}
+                onClick={() => onRemove(annotation.id)}
+              >
+                <X />
+              </Button>
+            }
+          />
+          <TooltipContent>{m.browser_remove_annotation({}, { locale })}</TooltipContent>
+        </Tooltip>
       )}
     </div>
   );
 }
 
-function annotationTitle(annotation: PendingBrowserAnnotation["annotation"], locale = getLocale()) {
+function annotationTitle(
+  annotation: PendingBrowserAnnotation["annotation"],
+  locale: Locale = getLocale()
+) {
   if (annotation.target_summary) return annotation.target_summary;
   const count = annotation.elements?.length ?? 0;
   if (!count) return m.browser_marked_region({}, { locale });
   return (
-    count +
+    count.toLocaleString(locale) +
     (count === 1 ? m.browser_element_2({}, { locale }) : m.browser_elements_2({}, { locale }))
   );
 }
@@ -115,7 +134,7 @@ function AnnotationDetails({
       <p className="whitespace-pre-wrap break-words text-small-body">{annotation.comment}</p>
       {marks > 0 && (
         <p className="text-meta">
-          {m.browser_visual_marks({}, { locale })} {marks}
+          {m.browser_visual_marks({}, { locale })} {marks.toLocaleString(locale)}
         </p>
       )}
       {annotation.style_changes?.map(change => (

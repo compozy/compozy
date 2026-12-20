@@ -2,16 +2,29 @@ import type { IpcRenderer } from "electron";
 
 const channels = [
   "open_tab",
+  "release",
   "popup",
   "crash",
+  "shortcut",
+  "download",
   "turn",
   "pointer",
-  "viewer_size",
+  "disconnected",
   "pick",
   "pick_cancelled",
   "devtools",
 ] as const;
 type BrowserEvent = (typeof channels)[number];
+
+export function validBrowserZoom(value: unknown): value is number {
+  return typeof value === "number" && value >= 0.25 && value <= 5;
+}
+
+const shortcutKeys = new Set(["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"]);
+
+export function isBrowserShortcut(key: unknown): key is string {
+  return typeof key === "string" && shortcutKeys.has(key);
+}
 
 export function validBrowserID(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{1,256}$/u.test(value);
@@ -61,6 +74,24 @@ function validEvent(
     return false;
   const value = data as Record<string, unknown>;
   switch (event) {
+    case "download":
+      return (
+        validBrowserID(value.download_id) &&
+        typeof value.filename === "string" &&
+        value.filename.length > 0 &&
+        value.filename.length <= 255 &&
+        !/[/\\]/u.test(value.filename) &&
+        (value.state === "progressing" ||
+          value.state === "completed" ||
+          value.state === "failed") &&
+        Number.isSafeInteger(value.received) &&
+        Number(value.received) >= 0 &&
+        Number.isSafeInteger(value.total) &&
+        Number(value.total) >= 0
+      );
+    case "disconnected":
+    case "release":
+      return true;
     case "pick_cancelled":
       return validBrowserID(value.annotation_session_id);
     case "pick":
@@ -71,13 +102,14 @@ function validEvent(
       );
     case "popup":
       return typeof value.url === "string" && /^https?:\/\//iu.test(value.url);
+    case "shortcut":
+      return isBrowserShortcut(value.key) && typeof value.meta === "boolean";
     case "crash":
       return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
     case "devtools":
       return typeof value.open === "boolean";
     case "turn":
       return typeof value.active === "boolean";
-    case "viewer_size":
     case "pointer":
       return !!value.params && typeof value.params === "object";
   }
@@ -109,6 +141,15 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       const result: unknown = await ipc.invoke("browser:authorize", tab);
       if (!validAttachReply(result, tab)) throw new Error("Browser authorization failed.");
       return { src: result.src, partition: result.partition };
+    },
+    async setDisplay(tab: string, fill: boolean, zoom: number) {
+      if (!validBrowserID(tab) || typeof fill !== "boolean" || !validBrowserZoom(zoom))
+        throw new TypeError("Invalid browser viewport.");
+      await ipc.invoke("browser:display", tab, fill, zoom);
+    },
+    async showDownload(id: string): Promise<void> {
+      if (!validBrowserID(id)) throw new TypeError("Invalid download.");
+      await ipc.invoke("browser:show-download", id);
     },
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");

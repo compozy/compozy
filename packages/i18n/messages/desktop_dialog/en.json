@@ -47,12 +47,17 @@
     "desktop_dialog_exe": "The editor command is invalid: use the editor's .exe path.",
     "desktop_dialog_deny": "Deny",
     "desktop_dialog_allow": "Allow",
-    "desktop_dialog_allow_site": "Allow {permission} for {site}?",
     "desktop_dialog_trust_site": "Trust {site} for {error}?\nSHA-256 {fingerprint}",
     "desktop_dialog_quote": "unbalanced quote",
     "desktop_dialog_empty": "is empty",
     "desktop_dialog_placeholder": "unknown placeholder {name}; allowed: {path}, {line}, {col}",
     "desktop_dialog_path_required": "must contain {path}",
     "desktop_dialog_executable": "the executable cannot contain a placeholder",
-    "desktop_dialog_invalid_reason": "It {reason}."
+    "desktop_dialog_invalid_reason": "It {reason}.",
+    "desktop_dialog_allow_copy": "Allow {site} to copy text?",
+    "desktop_dialog_allow_fullscreen": "Allow {site} to enter full screen?",
+    "desktop_dialog_allow_pointer_lock": "Allow {site} to use pointer lock?",
+    "desktop_dialog_allow_media": "Allow {site} to use your camera and microphone?",
+    "desktop_dialog_allow_location": "Allow {site} to access your location?",
+    "desktop_dialog_allow_read_clipboard": "Allow {site} to read the clipboard?"
 }

@@ -1,8 +1,23 @@
-import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/browser";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useState } from "react";
-import { Button, Checkbox, Eyebrow, Input, NativeSelect, Pill, Textarea } from "@compozy/ui";
+import {
+  Button,
+  Checkbox,
+  Eyebrow,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Pill,
+  Textarea,
+} from "@compozy/ui";
 import { Eraser, MousePointerClick, Pencil, Square, SlidersHorizontal, X } from "@compozy/ui/icons";
 import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-button-view";
 import { VoiceModelDialog } from "@/components/assistant-ui/session-voice-model-dialog";
@@ -11,14 +26,14 @@ import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import { useBrowserAnnotationKeys } from "../hooks/use-browser-annotation-keys";
 import { useBrowserDictation } from "../hooks/use-browser-dictation";
 
-const toolsForLocale = (locale = getLocale()) =>
+const tools = (locale: Locale) =>
   [
     ["select", m.browser_select({}, { locale }), MousePointerClick],
     ["marquee", m.browser_marquee({}, { locale }), Square],
     ["draw", m.browser_draw({}, { locale }), Pencil],
     ["erase", m.browser_erase({}, { locale }), Eraser],
   ] as const;
-const propertiesForLocale = (locale = getLocale()) => ({
+const properties = (locale: Locale) => ({
   "font-family": m.browser_font({}, { locale }),
   "font-size": m.browser_size({}, { locale }),
   "font-weight": m.browser_weight({}, { locale }),
@@ -65,7 +80,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
       className="absolute right-0 bottom-0 z-20 flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3 outline-none @3xl/annotation:static @3xl/annotation:max-h-full"
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop">
-        {toolsForLocale(locale).map(([key, label, Icon]) => (
+        {tools(locale).map(([key, label, Icon]) => (
           <Button
             size="sm"
             variant="ghost"
@@ -78,16 +93,23 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             {label}
           </Button>
         ))}
-        <Button
-          size="icon-sm"
-          variant="quiet"
-          className="ml-auto"
-          aria-label={m.browser_cancel_annotation({}, { locale })}
-          disabled={busy}
-          onClick={editor.cancel}
-        >
-          <X />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="quiet"
+                className="ml-auto"
+                aria-label={m.browser_cancel_annotation({}, { locale })}
+                disabled={busy}
+                onClick={editor.cancel}
+              >
+                <X />
+              </Button>
+            }
+          />
+          <TooltipContent>{m.browser_cancel_annotation({}, { locale })}</TooltipContent>
+        </Tooltip>
       </div>
       <div className="flex min-h-0 flex-col rounded-lg border border-line bg-popover shadow-overlay">
         <div className="min-h-0 space-y-3 overflow-y-auto p-4">
@@ -109,22 +131,32 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
               key={element.target_id}
               className="flex items-center justify-between gap-2 text-small-body"
             >
-              <span className="truncate" title={element.selector}>
-                {element.component_name || element.summary || element.selector}
-              </span>
-              <Button
-                size="icon-xs"
-                variant="quiet"
-                disabled={busy}
-                aria-label={m.browser_remove({}, { locale }) + element.selector}
-                onClick={() =>
-                  editor.setTargets(items =>
-                    items.filter(t => t.element.target_id !== element.target_id)
-                  )
-                }
-              >
-                <X />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger render={<span className="truncate" />}>
+                  {element.component_name || element.summary || element.selector}
+                </TooltipTrigger>
+                <TooltipContent>{element.selector}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-xs"
+                      variant="quiet"
+                      disabled={busy}
+                      aria-label={m.browser_remove_title({ title: element.selector }, { locale })}
+                      onClick={() =>
+                        editor.setTargets(items =>
+                          items.filter(t => t.element.target_id !== element.target_id)
+                        )
+                      }
+                    >
+                      <X />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{m.browser_remove_selection({}, { locale })}</TooltipContent>
+              </Tooltip>
             </div>
           ))}
           <Textarea
@@ -136,20 +168,31 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             onChange={e => setComment(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect
-              size="sm"
-              aria-label={m.browser_target_session({}, { locale })}
-              value={target}
-              disabled={busy}
-              onChange={event => setTarget(event.target.value)}
-            >
-              <option value="">{m.browser_choose_session({}, { locale })}</option>
-              {sessions.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </NativeSelect>
+            {!sessions.length && editor.createSession ? (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={editor.createSession}>
+                {m.browser_start_session({}, { locale })}
+              </Button>
+            ) : (
+              <Select
+                items={sessions.map(item => ({ value: item.id, label: item.title }))}
+                value={target || null}
+                disabled={busy || !sessions.length}
+                onValueChange={value => {
+                  if (value) setTarget(value);
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={m.browser_target_session({}, { locale })}>
+                  <SelectValue placeholder={m.browser_choose_session({}, { locale })} />
+                </SelectTrigger>
+                <SelectContent>
+                  {sessions.map(item => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -216,7 +259,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
   );
   return (
     <div className="grid grid-cols-2 gap-2">
-      {Object.entries(propertiesForLocale(locale)).map(([property, label]) => {
+      {Object.entries(properties(locale)).map(([property, label]) => {
         const previous = editor.styles[element.target_id + "-" + property];
         return (
           <label key={property} className="text-meta text-muted-foreground">
@@ -244,7 +287,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
                 variant="ghost"
                 size="sm"
                 disabled={editor.busy}
-                aria-label={m.browser_reset_2({}, { locale }) + label}
+                aria-label={m.browser_reset_label({ label }, { locale })}
                 onClick={() =>
                   editor.preview({
                     targetId: element.target_id,

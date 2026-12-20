@@ -1,3 +1,4 @@
+import { GuestInput } from "./guest-input";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -41,14 +42,27 @@ export class GuestDriver {
   readonly #pending = new Set<Promise<unknown>>();
   readonly #keys = new Map<string, Record<string, unknown>>();
   readonly #buttons = new Map<string, Record<string, unknown>>();
+  #pageBinding: Record<string, unknown> | undefined;
+  #pageScript: Record<string, unknown> | undefined;
   readonly #documents = new Map<string, { loader: string; generation: number }>();
   #epoch = 1;
   #inputSeq = 0;
   #agentActive = false;
   #devTools = false;
   #draining = false;
+  #awaitingFence = false;
   #closed = false;
-  #deadline: ReturnType<typeof setTimeout> | undefined;
+  readonly #input: GuestInput;
+  #toolsRevision = 0;
+  #inspecting = false;
+  #navigating: string | undefined = "";
+  #size = "";
+  #reporting = false;
+  #resized = false;
+  #humanActive = false;
+  #nativeFill = true;
+  #zoom: number | undefined;
+  #lastMetrics: Record<string, unknown> | undefined;
 
   constructor(guest: WebContents, emit: Emit) {
     this.#guest = guest;
@@ -56,35 +70,164 @@ export class GuestDriver {
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
+      if (!session && method === "Page.frameResized") {
+        this.#reportSize();
+        return;
+      }
       if (method === "Page.frameNavigated") this.#record(params.frame);
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
     guest.on("devtools-opened", () => {
-      if (this.#closed || this.#devTools) return;
+      if (this.#closed || this.#inspecting) return;
+      this.#inspecting = true;
+      this.#toolsRevision++;
       this.#devTools = true;
       emit("devtools", { open: true });
       if (guest.debugger.isAttached()) guest.debugger.detach();
     });
     guest.on("devtools-closed", () => {
-      if (this.#closed) return;
-      try {
-        if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
-        this.#devTools = false;
-        emit("devtools", { open: false });
-      } catch {
-        this.close();
+      if (!this.#inspecting) return;
+      this.#inspecting = false;
+      void this.#restoreDebugger(++this.#toolsRevision);
+    });
+    this.#input = new GuestInput(
+      guest,
+      () =>
+        this.#closed ||
+        this.#agentActive ||
+        (this.#draining && !this.#awaitingFence && !this.#humanActive),
+      press => this.#draining || (press && this.#humanInput()),
+      (key, meta) => {
+        if (!this.#closed) emit("shortcut", { key, meta });
       }
+    );
+    guest.on("did-navigate", () => {
+      if (this.#closed || this.#zoom === undefined) return;
+      guest.setZoomFactor(this.#zoom);
+      this.#reportSize();
     });
-    guest.on("before-input-event", (event, input) => {
-      if (this.#draining || (input.type === "keyDown" && this.#humanInput()))
-        event.preventDefault();
+    guest.on("did-start-navigation", event => {
+      if (event.isMainFrame && !event.isSameDocument) this.#navigating = event.url;
     });
-    guest.on("before-mouse-event", (event, mouse) => {
-      if (this.#draining || (mouse.type === "mouseDown" && this.#humanInput()))
-        event.preventDefault();
+    guest.on("did-redirect-navigation", event => {
+      if (event.isMainFrame) this.#navigating = event.url;
     });
-    guest.on("did-fail-load", (_e, _code, _text, url, main) => {
-      if (main && !this.#closed) emit("load_failed", { url });
+    guest.on("did-finish-load", () => {
+      this.#navigating = undefined;
+    });
+    guest.on("did-fail-load", (_e, code, _text, url, main) => {
+      if (
+        main &&
+        code !== -3 &&
+        !this.#closed &&
+        (this.#navigating === "" || url === this.#navigating)
+      )
+        emit("load_failed", { url, code });
+    });
+  }
+
+  async #restoreDebugger(revision: number) {
+    if (this.#closed) return;
+    const debug = this.#guest.debugger;
+    try {
+      if (!debug.isAttached()) debug.attach("1.3");
+      await debug.sendCommand("Page.enable", {});
+      if (this.#closed || revision !== this.#toolsRevision) return;
+      // The daemon resets the page context on navigation. Runtime.enable then
+      // reports the isolated worlds that already exist in the current document.
+      const { frameTree } = await debug.sendCommand("Page.getFrameTree");
+      if (this.#closed || revision !== this.#toolsRevision) return;
+      if (frameTree?.frame) {
+        this.#record(frameTree.frame);
+        this.#emit("cdp_event", {
+          method: "Page.frameNavigated",
+          params: { frame: frameTree.frame },
+        });
+      }
+      for (const [method, params] of [
+        ["Network.enable", {}],
+        ["Runtime.enable", {}],
+        ["Runtime.addBinding", this.#pageBinding],
+        ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
+        ["Page.setInterceptFileChooserDialog", { enabled: true }],
+      ] as const) {
+        if (!params) continue;
+        await debug.sendCommand(method, params);
+        if (this.#closed || revision !== this.#toolsRevision) return;
+      }
+      this.#devTools = false;
+      this.#emit("devtools", { open: false });
+      this.#reportSize();
+    } catch {
+      if (!this.#closed && revision === this.#toolsRevision) this.#emit("devtools", { open: true });
+    }
+  }
+
+  #reportSize() {
+    if (this.#closed || this.#devTools || !this.#nativeFill) return;
+    if (this.#reporting) {
+      this.#resized = true;
+      return;
+    }
+    this.#reporting = true;
+    void this.#guest.debugger
+      .sendCommand("Page.getLayoutMetrics")
+      .then(({ cssLayoutViewport }) => {
+        if (!cssLayoutViewport || this.#closed || !this.#nativeFill) return;
+        const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
+        if (
+          !Number.isSafeInteger(width) ||
+          !Number.isSafeInteger(height) ||
+          width < 100 ||
+          height < 100
+        )
+          return;
+        const key = width + "x" + height;
+        if (this.#size === key) return;
+        this.#size = key;
+        this.#emit("viewer_size", { width, height });
+      })
+      .catch(() => {
+        this.#size = "";
+      })
+      .finally(() => {
+        this.#reporting = false;
+        if (this.#resized) {
+          this.#resized = false;
+          this.#reportSize();
+        }
+      });
+  }
+
+  async setDisplay(fill: boolean, zoom: number) {
+    if (this.#closed) return;
+    // The daemon can receive the initial resize before it creates the viewport.
+    // The first display update comes from the ready tab and confirms its size.
+    if (this.#zoom === undefined) this.#size = "";
+    if (this.#zoom !== zoom) {
+      this.#guest.setZoomFactor(zoom);
+      this.#zoom = zoom;
+    }
+    if (this.#nativeFill === fill) {
+      this.#reportSize();
+      return;
+    }
+    this.#nativeFill = fill;
+    this.#size = "";
+    if (this.#lastMetrics) await this.#metrics(this.#lastMetrics);
+    else this.#reportSize();
+  }
+
+  async #metrics(params: Record<string, unknown>) {
+    this.#lastMetrics = params;
+    if (this.#nativeFill && !params.mobile) {
+      const result = await this.#guest.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
+      this.#reportSize();
+      return result;
+    }
+    return this.#guest.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
+      ...params,
+      deviceScaleFactor: 0,
     });
   }
 
@@ -96,29 +239,41 @@ export class GuestDriver {
     return generation;
   }
 
-  #beginDrain(epoch: number) {
-    this.#epoch = epoch;
-    this.#draining = true;
-    this.#deadline = setTimeout(() => this.close(), 250);
-  }
-
   #humanInput(): boolean {
-    if (this.#closed || this.#draining) return true;
-    if (this.#inputSeq && !this.#agentActive) return false;
-    this.#agentActive = false;
-    this.#beginDrain(this.#epoch + 1);
-    this.#emit("human_input", { epoch: this.#epoch, desktop_input_seq: ++this.#inputSeq });
+    if (this.#humanActive) return false;
+    // The daemon can grant an agent control before the guest receives the turn.
+    // Hold this press until the daemon confirms a human writer.
+    this.#awaitingFence = true;
+    this.#draining = true;
+    this.#emit("human_input", { epoch: this.#epoch + 1, desktop_input_seq: ++this.#inputSeq });
     return true;
   }
 
-  setAgentActive(active: boolean): void {
-    if (active) this.#agentActive = true;
+  rejectInput(sequence: number | undefined): void {
+    if (this.#closed || !this.#awaitingFence || sequence !== this.#inputSeq) return;
+    this.#input.discard();
+    this.#humanActive = false;
+    this.#awaitingFence = false;
+    this.#draining = false;
   }
 
-  async drain(epoch: number): Promise<void> {
-    if (this.#closed || !Number.isSafeInteger(epoch) || epoch < this.#epoch) return;
-    if (!this.#draining) this.#beginDrain(epoch);
-    if (epoch !== this.#epoch) return this.close();
+  setAgentActive(active: boolean, human = false): void {
+    this.#agentActive = active;
+    this.#humanActive = human && !active;
+    if (active && this.#awaitingFence) {
+      this.#awaitingFence = false;
+      this.#draining = false;
+    }
+    if (!this.#humanActive && !this.#awaitingFence) this.#input.discard();
+  }
+
+  async drain(epoch: number, writer: { active?: boolean; human?: boolean } = {}): Promise<void> {
+    if (this.#closed || !Number.isSafeInteger(epoch) || epoch <= this.#epoch) return;
+    if (this.#draining && (!this.#awaitingFence || epoch !== this.#epoch + 1)) return;
+    this.#awaitingFence = false;
+    this.#draining = true;
+    this.#epoch = epoch;
+    this.setAgentActive(writer.active === true, writer.human === true);
     await Promise.allSettled(this.#pending);
     if (this.#closed) return;
     try {
@@ -137,14 +292,14 @@ export class GuestDriver {
         });
       }
       if (this.#closed) return;
-      this.#agentActive = false;
       this.#keys.clear();
       this.#buttons.clear();
-      clearTimeout(this.#deadline);
+
       this.#emit("fence_drained", { epoch });
       this.#draining = false;
+      if (this.#humanActive) this.#input.replay(this.#guest);
     } catch {
-      this.close();
+      this.#draining = true;
     }
   }
 
@@ -175,7 +330,6 @@ export class GuestDriver {
       this.#guard(command);
       if (command.expected_epoch) {
         this.#epoch = command.expected_epoch;
-        this.#agentActive = true;
       }
       const pending = this.#execute(command);
       if (command.expected_epoch) this.#pending.add(pending);
@@ -187,7 +341,9 @@ export class GuestDriver {
         this.#pending.delete(pending);
       }
     } catch {
-      if (!this.#closed && (!this.#draining || !command.expected_epoch))
+      // The relay cancels commands only after it accepts the fence. A rejected
+      // press must not leave a command waiting for a reply.
+      if (!this.#closed && (!this.#draining || this.#awaitingFence || !command.expected_epoch))
         this.#emit("cdp_reply", {
           request_id,
           error: this.#devTools ? "browser_devtools_open" : "Browser command failed.",
@@ -252,7 +408,26 @@ export class GuestDriver {
       }
     }
     if (!method) throw new Error("Missing browser command.");
+    if (!session && method === "Emulation.setDeviceMetricsOverride" && params)
+      return this.#metrics(params);
+    // The renderer can switch to Fill before the main frame acknowledges the clear.
+    const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
+    if (clearMetrics) this.#lastMetrics = undefined;
     const result: unknown = await debug.sendCommand(method, params, session);
+    // Replay only the daemon's isolated page observer after a debugger detach.
+    if (
+      !session &&
+      method === "Runtime.addBinding" &&
+      params?.executionContextName === "compozy.page"
+    )
+      this.#pageBinding = params;
+    if (
+      !session &&
+      method === "Page.addScriptToEvaluateOnNewDocument" &&
+      params?.worldName === "compozy.page"
+    )
+      this.#pageScript = params;
+    if (clearMetrics) this.#reportSize();
     if (method === "Input.dispatchKeyEvent" && params) {
       const key = String(params.code ?? params.key);
       if (params.type === "keyUp") this.#keys.delete(key);
@@ -266,11 +441,10 @@ export class GuestDriver {
     return result;
   }
 
-  close(): void {
+  close(reason: "closed" | "crashed" | "disconnected" = "closed"): void {
     if (this.#closed) return;
     this.#closed = true;
-    clearTimeout(this.#deadline);
-    this.#emit("detached");
+    this.#emit("detached", { reason });
     if (!this.#guest.isDestroyed()) {
       if (this.#guest.debugger.isAttached()) this.#guest.debugger.detach();
       this.#guest.close();
