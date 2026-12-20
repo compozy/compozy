@@ -73,6 +73,21 @@ describe("loop-bindings-map", () => {
     expect(webhook?.meta).toBe("endpoint push");
   });
 
+  it("Should localize missing metadata and preserve binding kinds and event identifiers", () => {
+    const event = trigger({ event: "" });
+    const webhook = trigger({ webhook_id: "wbh_1", endpoint_slug: "" });
+    expect(triggerToBindingRow(event, WS, "en")).toMatchObject({ kind: "trigger", meta: "event" });
+    expect(triggerToBindingRow(event, WS, "pt-BR")).toMatchObject({
+      kind: "trigger",
+      meta: "evento",
+    });
+    expect(triggerToBindingRow(webhook, WS, "pt-BR")).toMatchObject({
+      kind: "webhook",
+      meta: "webhook",
+    });
+    expect(triggerToBindingRow(trigger({}), WS, "pt-BR")?.meta).toBe("hook.review.completed");
+  });
+
   it("Should index loops by name with distinct sorted kinds and per-loop rows", () => {
     const index = buildLoopBindingIndex(
       [trigger({ webhook_id: "wbh_1", endpoint_slug: "push" })],
