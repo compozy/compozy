@@ -208,11 +208,7 @@ function display(
   };
 }
 
-function commandDisplay(
-  command: string,
-  tense: ToolDisplayTense,
-  locale: Locale = getLocale()
-): ToolDisplay {
+function commandDisplay(command: string, tense: ToolDisplayTense, locale: Locale): ToolDisplay {
   const intent = inferShellIntent(command);
   switch (intent?.action) {
     case "read":
@@ -244,7 +240,7 @@ function registeredDisplay(
   name: string,
   args: Record<string, unknown>,
   tense: ToolDisplayTense,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ToolDisplay | null {
   switch (name) {
     case "Bash": {
@@ -303,7 +299,7 @@ function inferredDisplay(
   name: string,
   args: Record<string, unknown>,
   tense: ToolDisplayTense,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ToolDisplay | null {
   const command = stringArg(args, "command", "cmd");
   if (command) return commandDisplay(command, tense, locale);
@@ -329,7 +325,7 @@ function labelledDisplay(
   name: string,
   args: Record<string, unknown>,
   tense: ToolDisplayTense,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const verb = getToolLabel(name, tense, locale).replace(/…$/u, "");
   const summary = getToolCompactSummary(name, args);

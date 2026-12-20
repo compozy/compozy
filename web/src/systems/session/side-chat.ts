@@ -79,6 +79,8 @@ export {
   parseSideCommand,
   SIDE_CHAT_COPY,
   SIDE_CHAT_PANEL_TOGGLE,
+  sideChatCopy,
+  sideChatPanelToggle,
   SIDE_CHAT_QUOTE_MAX,
   SIDE_CHAT_TITLE_MAX,
   sideChatHostRefusal,

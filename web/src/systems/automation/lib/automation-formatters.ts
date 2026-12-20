@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import type { StateGlyphState } from "@compozy/ui";
-import { DESTINATION_COPY } from "@/systems/workspace";
+import { destinationCopy } from "@/systems/workspace";
 
 import type {
   AutomationCatchUpPolicy,
@@ -235,7 +235,9 @@ export function automationSourceLabel(
 
 /** Scope label: `workspace` reads as "Project" per the COPY.md surface aliases. */
 export function automationScopeLabel(scope: AutomationScope, locale = getLocale()): string {
-  return scope === "workspace" ? m.automation_project({}, { locale }) : DESTINATION_COPY.user;
+  return scope === "workspace"
+    ? m.automation_project({}, { locale })
+    : destinationCopy(locale).user;
 }
 
 /** Run label that names a durable skip: `Skipped` / `Missed`, else the status label. */

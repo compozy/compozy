@@ -1,4 +1,4 @@
-import { type Locale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useState } from "react";
@@ -17,7 +17,7 @@ export interface BrowserNeedsYouCardProps {
   onResolve: (outcome: "completed" | "canceled") => void;
   onAcknowledge?: () => void;
 }
-const states = (locale: Locale): Record<string, string> => ({
+const statesForLocale = (locale: Locale): Record<string, string> => ({
   completed: m.browser_sign_in_resolved({}, { locale }),
   canceled: m.browser_sign_in_canceled({}, { locale }),
   timed_out: m.browser_request_expired({}, { locale }),
@@ -55,7 +55,7 @@ export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
               ? captcha
                 ? m.browser_agent_needs_human_verification({ agent: agentName }, { locale })
                 : m.browser_agent_needs_you_to_sign_in({ agent: agentName }, { locale })
-              : (states(locale)[request.status] ?? request.status)}
+              : (statesForLocale(locale)[request.status] ?? request.status)}
           </p>
           <p className="truncate text-meta text-muted-foreground">
             {sessionTitle || request.title}
@@ -117,7 +117,7 @@ function LoginActions({
         </>
       ) : (
         <>
-          <Pill>{states(locale)[request.status] ?? request.status}</Pill>
+          <Pill>{statesForLocale(locale)[request.status] ?? request.status}</Pill>
           {onAcknowledge && (
             <Button size="sm" variant="ghost" disabled={disabled} onClick={onAcknowledge}>
               {m.browser_dismiss({}, { locale })}

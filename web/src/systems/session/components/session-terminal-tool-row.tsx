@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, ToolCallRow, formatDuration } from "@compozy/ui";
@@ -114,7 +114,7 @@ function terminalRowPresentation(
   facts: SessionTerminalFacts,
   catalog: TerminalInfo | undefined,
   scope: TerminalScope | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const run = resolveSessionTerminalRun(facts, catalog);
   const outcome = sessionTerminalOutcome(run, message.toolError === true, locale);

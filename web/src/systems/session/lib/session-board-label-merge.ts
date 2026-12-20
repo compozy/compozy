@@ -83,7 +83,7 @@ function boardRootSortKey(
   entry: Pick<BoardMergeSourceEntry, "computerId" | "profileId">,
   session: SessionPayload,
   sort: SessionListSort,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionThreadSortKey {
   return sessionThreadSortKey(
     {

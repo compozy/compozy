@@ -34,7 +34,7 @@ export function LoopRequestSettledRow({ view, withDivider }: LoopRequestSettledR
       </div>
       {view.resolution?.at ? (
         <span className="shrink-0 pt-0.5 font-mono text-mono-id whitespace-nowrap text-subtle">
-          {formatRelativeTime(view.resolution.at)}
+          {formatRelativeTime(view.resolution.at, undefined, locale)}
         </span>
       ) : null}
     </div>

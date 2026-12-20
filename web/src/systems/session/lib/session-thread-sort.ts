@@ -69,7 +69,7 @@ function firstTimestampNanos(...values: Array<string | null | undefined>): bigin
 /** Mirrors `session.ClassForBadge` / `sessionCatalogAttentionRankExpression` (0, 1, 2). */
 export function sessionCatalogAttentionBand(
   session: Pick<SessionPayload, "badge">,
-  locale: Locale = getLocale()
+  locale: Locale
 ): 0 | 1 | 2 {
   const { attention } = sessionBadgeSignal(session.badge, undefined, locale);
   if (attention === "needs-you") return 0;
@@ -127,7 +127,7 @@ function resolveThreadSourceIdentity(input: SessionThreadSortInput): {
 export function sessionThreadSortKey(
   input: SessionThreadSortInput,
   sort: SessionListSort,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionThreadSortKey {
   const { owner } = input;
   const ownerId = (input.ownerId ?? owner.label_root_id ?? owner.id).trim();

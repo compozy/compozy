@@ -30,7 +30,7 @@ const ACTIVITY_LOG_RECENT = 6;
 export function ActivityLogBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
 
-  const entries = activityLogModel(block);
+  const entries = activityLogModel(block, locale);
   const recent = entries.slice(-ACTIVITY_LOG_RECENT);
   const earlier = entries.slice(0, Math.max(0, entries.length - ACTIVITY_LOG_RECENT));
   return (
@@ -59,7 +59,7 @@ export function ActivityLogBlock({ block }: { block: PanelBlock }) {
 export function BranchGraphBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
 
-  const { branch, headSha, commits } = branchGraphModel(block);
+  const { branch, headSha, commits } = branchGraphModel(block, locale);
   return (
     <div className="min-w-0" data-slot="panel-branch-graph-block">
       <BranchGraph

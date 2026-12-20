@@ -1,5 +1,5 @@
 // Share the transcript's projection without importing the session window and panel host.
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import {
   deriveToolRowStatus,
   hasToolInput,
@@ -83,7 +83,7 @@ function messageRows(
   message: SessionMessage,
   outcomes: SessionTurnOutcomes,
   live: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const rows: MemberActivityRow[] = [];
   const timestamp = isRecord(message.metadata)
@@ -142,7 +142,7 @@ function isActivityError(data: unknown) {
 export function memberActivity(
   response: NormalizedSessionTranscriptResponse,
   live: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const entries = response.entries.slice(-MEMBER_ACTIVITY_LIMIT);
   const messages = flattenTranscriptMessages({

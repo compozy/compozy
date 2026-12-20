@@ -29,7 +29,7 @@ const DESKTOP_CARD_TAB_ROWS = 4;
 function tabCount(count: number, locale: Locale = getLocale()): string {
   return count === 1
     ? m.shell_1_tab({}, { locale })
-    : m.shell_tabs({ count: count.toLocaleString(getLocale()) }, { locale });
+    : m.shell_tabs({ count: count.toLocaleString(locale) }, { locale });
 }
 
 /** The card's layout thumbnail; pressing it switches to the desktop. */

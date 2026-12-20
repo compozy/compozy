@@ -42,7 +42,6 @@ export function SessionNativeSubagentActivity({
   const rows = deriveSessionRows(
     activity,
     {
-      locale,
       expandedWorkGroupIds: expansion.expandedWorkGroups,
       expandedChangedFilesIds: expansion.expandedChangedFiles,
     },

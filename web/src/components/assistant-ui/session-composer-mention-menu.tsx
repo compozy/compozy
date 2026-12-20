@@ -68,10 +68,12 @@ interface MentionRowProps {
 }
 
 function SessionMentionRow({ item, flatIndex, query, highlightable }: MentionRowProps) {
+  const locale = useLocale();
+
   const titled = item.metadata?.titled === true;
   const updatedAt = typeof item.metadata?.updatedAt === "string" ? item.metadata.updatedAt : "";
   const agent = item.description ?? "";
-  const updated = updatedAt ? formatRelativeTime(updatedAt) : "";
+  const updated = updatedAt ? formatRelativeTime(updatedAt, undefined, locale) : "";
   return (
     <TriggerMenuRow
       item={item}

@@ -24,7 +24,9 @@ export function AutomationListFooter({
   nextRunAt: string | null;
 }) {
   const locale = useLocale();
-  const next = nextRunAt ? formatRelativeTime(nextRunAt).replace(/^(?:In|Em|Daqui a) /i, "") : null;
+  const next = nextRunAt
+    ? formatRelativeTime(nextRunAt, locale).replace(/^(?:In|Em|Daqui a) /i, "")
+    : null;
   return (
     <p
       className="px-1 pt-3 text-caption text-subtle tabular-nums"

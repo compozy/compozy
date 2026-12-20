@@ -90,7 +90,7 @@ function formatMinutes(hour: number) {
 }
 
 export function everyLabel(stop: number, locale: Locale = getLocale()) {
-  return m.agent_editors_every_label({ label: String(HOW_OFTEN[stop]!.label) }, { locale });
+  return m.agent_editors_every_label({ label: String(HOW_OFTEN[stop]!.label(locale)) }, { locale });
 }
 
 function matchesDays(days: readonly CheckInWeekday[] | undefined, day: CheckInWeekday): boolean {

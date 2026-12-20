@@ -6,52 +6,38 @@ export type ProviderUsageSettingsConfig = SettingsProviderUsageSection["config"]
 
 export interface ProviderUsageIntervalOption {
   value: string;
-  label: string;
+  label: typeof m.settings_providers_every_minute;
 }
 
 /** The refresh cadences the section offers; the daemon accepts 1m–1h. */
 export const PROVIDER_USAGE_INTERVAL_OPTIONS: readonly ProviderUsageIntervalOption[] = [
   {
     value: "1m",
-    get label() {
-      return m.settings_providers_every_minute();
-    },
+    label: m.settings_providers_every_minute,
   },
   {
     value: "2m",
-    get label() {
-      return m.settings_providers_every_2_minutes();
-    },
+    label: m.settings_providers_every_2_minutes,
   },
   {
     value: "5m",
-    get label() {
-      return m.settings_providers_every_5_minutes();
-    },
+    label: m.settings_providers_every_5_minutes,
   },
   {
     value: "10m",
-    get label() {
-      return m.settings_providers_every_10_minutes();
-    },
+    label: m.settings_providers_every_10_minutes,
   },
   {
     value: "15m",
-    get label() {
-      return m.settings_providers_every_15_minutes();
-    },
+    label: m.settings_providers_every_15_minutes,
   },
   {
     value: "30m",
-    get label() {
-      return m.settings_providers_every_30_minutes();
-    },
+    label: m.settings_providers_every_30_minutes,
   },
   {
     value: "1h",
-    get label() {
-      return m.settings_providers_every_hour();
-    },
+    label: m.settings_providers_every_hour,
   },
 ];
 

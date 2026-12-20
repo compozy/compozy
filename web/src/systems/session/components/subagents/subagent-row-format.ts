@@ -57,14 +57,11 @@ const TOKEN_FORMAT = {
   }),
 };
 
-export function subagentTokenLabel(tokens: number): string {
-  return TOKEN_FORMAT[getLocale()].format(tokens).toLowerCase();
+export function subagentTokenLabel(tokens: number, locale: Locale = getLocale()): string {
+  return TOKEN_FORMAT[locale].format(tokens).toLowerCase();
 }
 
-export function subagentFinishedLabel(
-  counts: SubagentCounts,
-  locale: Locale = getLocale()
-): string {
+export function subagentFinishedLabel(counts: SubagentCounts, locale: Locale): string {
   return m.session_subagents_live_of_total_finished(
     {
       live: counts.total - counts.live,
@@ -109,7 +106,7 @@ export function subagentRosterViewWith(
   subagents: readonly SubagentView[],
   view: SubagentRosterView,
   id: string | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SubagentRosterView {
   const groups = subagentRosterGroups(subagents, locale);
   const pinned = [...groups.failed, ...groups.live];

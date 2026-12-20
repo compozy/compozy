@@ -58,7 +58,7 @@ export function useSessionSameSetup() {
         void invalidateWorkspaceSessionCatalog(queryClient, workspaceId);
         return updated;
       } catch (error) {
-        toast.error(sessionSameSetupRuntimeFailed(), {
+        toast.error(sessionSameSetupRuntimeFailed({}, { locale }), {
           description: error instanceof Error ? error.message : undefined,
         });
         return created;

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { withSessionComputer } from "../lib/session-row-ref";
@@ -35,7 +35,7 @@ function rewindFence(
   workspaceId: string,
   sessionId: string,
   computerId: ComputerId,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const transcript = queryClient.getQueryData<SessionTranscriptData>(
     sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId)

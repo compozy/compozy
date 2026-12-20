@@ -1,5 +1,3 @@
-import { getLocale, type Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/settings_providers";
 import { createStoreLogic } from "@xstate/store";
 
 import type {
@@ -23,6 +21,8 @@ export type ProviderLastAction =
   | { kind: "saved"; name: string; result: SettingsMutationResult }
   | { hadFallback: boolean; kind: "deleted"; name: string; result: SettingsMutationResult };
 
+type ProviderSaveError = string | { kind: "saveFailed" };
+
 export type ProviderInspectorFlow = {
   deleteTarget: SettingsProviderEntry | null;
   draftRevision: number;
@@ -31,7 +31,7 @@ export type ProviderInspectorFlow = {
   nextAttempt: number;
   pendingDeleteAttempt: number | null;
   pendingSave: { attempt: number; revision: number } | null;
-  saveError: string | null;
+  saveError: ProviderSaveError | null;
 };
 
 /** Per-page provider CRUD workflow with event-scoped mutation executors. */
@@ -173,7 +173,7 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
             result: await event.execute(),
           });
         } catch (error) {
-          trigger.saveFailed({ attempt, error: saveErrorMessage(error, getLocale()), revision });
+          trigger.saveFailed({ attempt, error: providerSaveError(error), revision });
         }
       });
       return {
@@ -183,7 +183,10 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
         saveError: null,
       };
     },
-    saveFailed: (context, event: { attempt: number; error: string; revision: number }) => {
+    saveFailed: (
+      context,
+      event: { attempt: number; error: ProviderSaveError; revision: number }
+    ) => {
       if (
         context.pendingSave?.attempt !== event.attempt ||
         context.pendingSave.revision !== event.revision
@@ -234,8 +237,8 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
   },
 });
 
-function saveErrorMessage(error: unknown, locale: Locale = getLocale()): string {
+function providerSaveError(error: unknown): ProviderSaveError {
   return error instanceof Error && error.message.trim() !== ""
     ? error.message
-    : m.settings_providers_failed_to_save_provider({}, { locale });
+    : { kind: "saveFailed" };
 }

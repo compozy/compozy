@@ -14,6 +14,7 @@ import {
 } from "../lib/voice-dictation-parts";
 import {
   DISCARD_UNDO_MS,
+  dictationLimitNotice,
   captureEndedNotice,
   getFallbackMicrophoneNotice,
   MAX_RECORDING_MS,
@@ -33,6 +34,7 @@ import { discardForUndo, type HeldResult } from "../lib/voice-dictation-discard"
 import { openMicrophone, savedMicrophoneId, stopTracks } from "../lib/voice-microphone";
 import { switchMicrophone } from "../lib/voice-microphone-switch";
 import { VoicePartQueue, type VoicePartQueueResult } from "../lib/voice-part-queue";
+import { useDictationCallbacks, watchMicrophoneTracks } from "./voice-dictation-callbacks";
 import { useDictationClock } from "./use-dictation-clock";
 import { usePendingDiscard } from "./use-pending-discard";
 
@@ -46,16 +48,8 @@ export { DISCARD_UNDO_MS, MAX_RECORDING_MS, MIN_RECORDING_MS, voiceRecordingSupp
  * is transcribed while recording continues, so finishing waits for the last part only. Each part's
  * final text reaches the draft once, for review; no model runs here and nothing reaches the agent.
  */
-export function useVoiceDictation({
-  transcribe,
-  maxBytes,
-  onText,
-  onProgress,
-  onError,
-  onWarning,
-  onNotice,
-  onUntranscribed,
-}: VoiceDictationOptions): VoiceDictation {
+export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictation {
+  const { transcribe, maxBytes } = options;
   const locale = useLocale();
 
   const [phase, setPhase] = useState<VoiceDictationPhase>("idle");
@@ -90,12 +84,7 @@ export function useVoiceDictation({
   } = usePendingDiscard();
   // A discarded recorder may still fire `stop` after a new dictation began; it must not touch it.
   const discardedRef = useRef(new WeakSet<MediaRecorder>());
-  const callbacks = { onText, onProgress, onError, onWarning, onNotice, onUntranscribed };
-  const callbacksRef = useRef(callbacks);
-  // The recorder callbacks outlive the render that created them; read the newest handlers.
-  useLayoutEffect(() => {
-    callbacksRef.current = callbacks;
-  });
+  const callbacksRef = useDictationCallbacks(options);
 
   const resetDictationClock = useCallback(() => {
     resetClock();
@@ -136,7 +125,7 @@ export function useVoiceDictation({
       onDone: result => finishRef.current(result),
     });
     return queueRef.current;
-  }, []);
+  }, [callbacksRef]);
   useLayoutEffect(() => {
     optionsRef.current = { transcribe };
     finishRef.current = result => {
@@ -240,6 +229,7 @@ export function useVoiceDictation({
       return part;
     },
     [
+      callbacksRef,
       elapsedNow,
       enterPhase,
       forgetDiscard,
@@ -302,28 +292,15 @@ export function useVoiceDictation({
     setSegment(false);
     setAtLimit(true);
     enterPhase("paused");
-    callbacksRef.current.onNotice?.(
-      m.session_actions_dictation_paused_at_the_minutes_minute_limit_everything(
-        {
-          minutes: MAX_RECORDING_MS / 60_000,
-        },
-        { locale }
-      )
-    );
-  }, [cutPart, elapsedNow, enterPhase, setSegment, locale]);
+    callbacksRef.current.onNotice?.(dictationLimitNotice(locale));
+  }, [callbacksRef, cutPart, elapsedNow, enterPhase, setSegment, locale]);
   useLayoutEffect(() => {
     checkCutRef.current = watchLevel;
   });
 
   /** An unplugged device ends the track; what was captured is still transcribed, not lost. */
   const watchTracks = useCallback((media: MediaStream) => {
-    for (const track of media.getTracks()) {
-      track.onended = () => {
-        microphoneLostRef.current = true;
-        const recorder = recorderRef.current;
-        if (recorder && recorder.state !== "inactive") recorder.stop();
-      };
-    }
+    watchMicrophoneTracks(media, microphoneLostRef, recorderRef);
   }, []);
 
   const start = useCallback(() => {
@@ -351,7 +328,7 @@ export function useVoiceDictation({
           return;
         }
         if (fellBack) {
-          callbacksRef.current.onNotice?.(getFallbackMicrophoneNotice());
+          callbacksRef.current.onNotice?.(getFallbackMicrophoneNotice({}, { locale }));
         }
         // Held before the recorder exists, so a recorder that fails to start still frees the mic.
         streamRef.current = media;
@@ -373,6 +350,7 @@ export function useVoiceDictation({
       });
   }, [
     beginPart,
+    callbacksRef,
     enterPhase,
     partQueue,
     releaseMicrophone,
@@ -402,7 +380,7 @@ export function useVoiceDictation({
         onWarning: message => callbacksRef.current.onWarning?.(message),
         onNotice: message => callbacksRef.current.onNotice?.(message),
       }),
-    [cutPart, watchTracks]
+    [callbacksRef, cutPart, watchTracks]
   );
 
   const stop = useCallback(() => {
@@ -472,7 +450,7 @@ export function useVoiceDictation({
     enterPhase("idle");
     resetDictationClock();
     if (text !== "") callbacksRef.current.onText(text, parts);
-  }, [enterPhase, partQueue, resetDictationClock]);
+  }, [callbacksRef, enterPhase, partQueue, resetDictationClock]);
 
   // Leaving the session mid-recording must free the microphone and drop the request.
   useEffect(

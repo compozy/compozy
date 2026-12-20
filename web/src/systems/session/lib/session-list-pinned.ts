@@ -83,7 +83,7 @@ export function sessionListPinnedFilters(groupFilters: SessionListFilters): Sess
 export function sessionListPinnedCount(
   pinned: PinnedCountRead,
   filtering: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): number | string | null {
   if (filtering) return null;
   const loaded = buildSessionListThreads(pinned.sessions, "", undefined, locale).length;

@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -20,11 +20,11 @@ function retainedArtifact(result: ToolUseResult): ToolArtifactRef | undefined {
   return result.artifacts?.find(artifact => artifact.uri.startsWith(TOOL_ARTIFACT_URI_PREFIX));
 }
 
-function byteProgress(loaded: number, total: number, locale: Locale = getLocale()): string {
+function byteProgress(loaded: number, total: number, locale: Locale): string {
   return m.transcript_cards_loaded_of_total_bytes(
     {
-      loaded: BYTE_FORMATTER[getLocale()].format(loaded),
-      total: BYTE_FORMATTER[getLocale()].format(total),
+      loaded: BYTE_FORMATTER[locale].format(loaded),
+      total: BYTE_FORMATTER[locale].format(total),
     },
     { locale }
   );

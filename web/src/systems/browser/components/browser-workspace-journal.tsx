@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useTopbarSlot } from "@compozy/ui";
@@ -34,7 +34,7 @@ export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
   return <JournalController key={JSON.stringify([props.tabId, props.journalKind])} {...props} />;
 }
 
-function actorName(entry: BrowserJournalEntry, locale: Locale = getLocale()) {
+function actorName(entry: BrowserJournalEntry, locale: Locale) {
   if (entry.actor_kind === "human") return m.browser_you({}, { locale });
   const name = entry.actor_label?.trim();
   if (name && name !== entry.session_id && !/^(agent:|sess-|brw_)/.test(name)) return name;

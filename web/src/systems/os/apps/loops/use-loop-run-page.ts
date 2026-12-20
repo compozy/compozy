@@ -62,21 +62,25 @@ function isGenerationBusy(
 
 function runControlFeedback(
   failure: unknown,
-  runId: string
+  runId: string,
+  locale: Locale
 ): { answer?: LoopControlAnswer; error?: string } {
   if (failure instanceof LoopLifecycleConflictError) {
     return {
-      answer: loopControlAnswer({
-        code: failure.code,
-        message: failure.message,
-        actualState: failure.actualState,
-        allowedTransitions: failure.allowedTransitions,
-        winnerActorKind: failure.winnerActorKind,
-        winnerActorId: failure.winnerActorId,
-        winnerReason: failure.winnerReason,
-        winnerRequestedAt: failure.winnerRequestedAt,
-        subject: runId,
-      }),
+      answer: loopControlAnswer(
+        {
+          code: failure.code,
+          message: failure.message,
+          actualState: failure.actualState,
+          allowedTransitions: failure.allowedTransitions,
+          winnerActorKind: failure.winnerActorKind,
+          winnerActorId: failure.winnerActorId,
+          winnerReason: failure.winnerReason,
+          winnerRequestedAt: failure.winnerRequestedAt,
+          subject: runId,
+        },
+        locale
+      ),
     };
   }
   if (failure instanceof Error) return { error: failure.message };
@@ -146,16 +150,19 @@ export function useLoopRunPage(
 
   const nowMs = useNowTick(isLive && liveDataEnabled);
   const view = run
-    ? projectLoopRunPageView({
-        run,
-        generations,
-        live,
-        definition,
-        nowMs,
-        nodeControls: runQuery.data?.node_controls,
-        waits: runQuery.data?.waits,
-        requests: runQuery.data?.requests,
-      })
+    ? projectLoopRunPageView(
+        {
+          run,
+          generations,
+          live,
+          definition,
+          nowMs,
+          nodeControls: runQuery.data?.node_controls,
+          waits: runQuery.data?.waits,
+          requests: runQuery.data?.requests,
+        },
+        locale
+      )
     : null;
   const effectiveRun = view?.effectiveRun ?? run;
   const nodeLifecycles = view?.nodeLifecycles ?? [];
@@ -189,18 +196,21 @@ export function useLoopRunPage(
     isGenerationBusy: isGenerationBusy(run, generations),
     versionLabel,
     live,
-    registers: projectLoopRunRegisters({
-      briefing: briefingRead.briefing,
-      nodes: rosterRead.nodes,
-      rollups: rosterRead.rollups,
-      timeline: timelineRead.entries,
-      // The fork point in the story links the related run, and the run record is
-      // the only place that branch is recorded (US-009.EC-3).
-      lineage: runLineage(effectiveRun),
-      graph: view?.graph ?? null,
-      rosterIsComplete: rosterRead.isComplete,
-      rosterIsTruncated: rosterRead.isTruncated,
-    }),
+    registers: projectLoopRunRegisters(
+      {
+        briefing: briefingRead.briefing,
+        nodes: rosterRead.nodes,
+        rollups: rosterRead.rollups,
+        timeline: timelineRead.entries,
+        // The fork point in the story links the related run, and the run record is
+        // the only place that branch is recorded (US-009.EC-3).
+        lineage: runLineage(effectiveRun),
+        graph: view?.graph ?? null,
+        rosterIsComplete: rosterRead.isComplete,
+        rosterIsTruncated: rosterRead.isTruncated,
+      },
+      locale
+    ),
     rosterNodes: rosterRead.nodes,
     rosterRollups: rosterRead.rollups,
     onLoadMoreRoster: rosterRead.loadMore,
@@ -337,7 +347,7 @@ function useRunControls(workspaceId: string, runId: string) {
       toast.success(m.shell_apps_cancellation_requested({}, { locale }));
       return true;
     } catch (failure) {
-      const feedback = runControlFeedback(failure, runId);
+      const feedback = runControlFeedback(failure, runId, locale);
       if (feedback.answer) {
         toast.info(feedback.answer.title, { description: feedback.answer.detail });
       } else {
@@ -376,8 +386,8 @@ function useRunControls(workspaceId: string, runId: string) {
     isPausePending: pauseMutation.isPending,
     isResumePending: resumeMutation.isPending,
     isCancelPending: cancelMutation.isPending,
-    cancelAnswer: runControlFeedback(cancelMutation.error, runId).answer,
-    cancelError: runControlFeedback(cancelMutation.error, runId).error,
+    cancelAnswer: runControlFeedback(cancelMutation.error, runId, locale).answer,
+    cancelError: runControlFeedback(cancelMutation.error, runId, locale).error,
     resetRunControlErrors,
     // The daemon settles one run verb before the next is offerable, so the
     // controls read a single in-flight verb rather than four parallel flags.

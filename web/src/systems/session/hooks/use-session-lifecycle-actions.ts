@@ -1,6 +1,5 @@
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSessionBatchMenuActions } from "@/systems/session/hooks/use-session-batch-menu-actions";
 import { batchSkipNote, batchVerbPast, reportBatch } from "../lib/session-batch-feedback";
@@ -15,7 +14,7 @@ import {
   runSessionBatch,
   type SessionBatchResult,
 } from "../lib/session-batch";
-import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
+import { sessionRowKeyFor } from "../lib/session-row-ref";
 
 import {
   sessionBatchCoverage,
@@ -35,6 +34,7 @@ import { confirmSessionDelete } from "./session-delete-confirmation";
 import { useSessionDeleteTarget } from "./use-session-delete-target";
 import {
   archiveTarget,
+  lifecycleComputerScope,
   notifyArchivedSessions,
   descendantsOf,
   reportActionError,
@@ -84,14 +84,7 @@ export function useSessionLifecycleActions(
     computerNameOf,
     ...deleteOptions
   } = options;
-  const rowComputerId = (session: SessionPayload): ComputerId | undefined => {
-    const resolved = computerOf?.(session) ?? sessionComputerOf(session);
-    return isRemoteComputerId(resolved) ? resolved : undefined;
-  };
-  const withComputer = <T extends SessionPayload>(session: T): T & { computerId?: ComputerId } => {
-    const targetComputer = rowComputerId(session);
-    return targetComputer ? { ...session, computerId: targetComputer } : session;
-  };
+  const { rowComputerId, withComputer } = lifecycleComputerScope(computerOf);
   const stop = useStopSession();
   const archive = useArchiveSession({ requestOwnerId: archiveRequestOwnerId });
   const unarchive = useUnarchiveSession();

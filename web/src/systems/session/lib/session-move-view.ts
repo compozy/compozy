@@ -121,7 +121,7 @@ export function sessionMoveNoteText(
   note: SessionMoveNote,
   source: string,
   target: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   switch (note.kind) {
     case "ignored-not-copied":
@@ -293,7 +293,7 @@ export type SessionMovedWorktreeReason =
 export function sessionMovedWorktreeText(
   reason: SessionMovedWorktreeReason,
   source: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   switch (reason) {
     case "changed_after_move":

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext } from "react";
@@ -99,7 +99,7 @@ function evaluateBoardStatusLaneHeads(
     deniedOfflineSources: readonly SessionLabelSourceCatalog[];
     gateStore: LabeledCatalogGateStore | null;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { headSpecs, headQueries, deniedOfflineSources, gateStore } = input;
   const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();

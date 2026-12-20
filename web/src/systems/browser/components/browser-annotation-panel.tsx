@@ -1,4 +1,4 @@
-import { type Locale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useState } from "react";
@@ -26,14 +26,14 @@ import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import { useBrowserAnnotationKeys } from "../hooks/use-browser-annotation-keys";
 import { useBrowserDictation } from "../hooks/use-browser-dictation";
 
-const tools = (locale: Locale) =>
+const toolsForLocale = (locale: Locale) =>
   [
     ["select", m.browser_select({}, { locale }), MousePointerClick],
     ["marquee", m.browser_marquee({}, { locale }), Square],
     ["draw", m.browser_draw({}, { locale }), Pencil],
     ["erase", m.browser_erase({}, { locale }), Eraser],
   ] as const;
-const properties = (locale: Locale) => ({
+const propertiesForLocale = (locale: Locale) => ({
   "font-family": m.browser_font({}, { locale }),
   "font-size": m.browser_size({}, { locale }),
   "font-weight": m.browser_weight({}, { locale }),
@@ -80,7 +80,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
       className="absolute right-0 bottom-0 z-20 flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3 outline-none @3xl/annotation:static @3xl/annotation:max-h-full"
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop">
-        {tools(locale).map(([key, label, Icon]) => (
+        {toolsForLocale(locale).map(([key, label, Icon]) => (
           <Button
             size="sm"
             variant="ghost"
@@ -259,7 +259,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
   );
   return (
     <div className="grid grid-cols-2 gap-2">
-      {Object.entries(properties(locale)).map(([property, label]) => {
+      {Object.entries(propertiesForLocale(locale)).map(([property, label]) => {
         const previous = editor.styles[element.target_id + "-" + property];
         return (
           <label key={property} className="text-meta text-muted-foreground">

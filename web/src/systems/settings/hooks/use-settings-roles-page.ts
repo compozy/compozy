@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { useSelector } from "@xstate/store-react";
@@ -92,13 +93,13 @@ export function useSettingsRolesPage() {
       settingsRolesDraftLogic.createStore({
         baseline,
         baselineRevision,
-        lastAppliedLabel: null,
+        hasApplied: false,
       }),
     previous =>
       settingsRolesDraftLogic.createStore({
         baseline,
         baselineRevision,
-        lastAppliedLabel: previous.getSnapshot().context.lastAppliedLabel,
+        hasApplied: previous.getSnapshot().context.hasApplied,
       }),
     current =>
       shouldAdoptRolesBaseline(current.store.getSnapshot().context, baseline, baselineRevision)
@@ -261,7 +262,9 @@ export function useSettingsRolesPage() {
     isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: errorMessage(mutation.error),
     warnings: mutation.data?.warnings,
-    lastAppliedLabel: draftFlow.lastAppliedLabel,
+    lastAppliedLabel: draftFlow.hasApplied
+      ? m.settings_providers_saved_applied_immediately({}, { locale })
+      : null,
     restart: page.restart,
     setRoleEnabled,
     setRoleAgent,

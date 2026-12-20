@@ -121,7 +121,7 @@ export function reconcileRetrySnapshot(
     edits: readonly LabelPendingChange[];
     fallbackAttachedLabels?: readonly SessionLabelPayload[];
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): ReconciledRetryResult {
   const {
     expectedRootId,

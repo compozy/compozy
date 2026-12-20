@@ -4,10 +4,11 @@ import type { QueryCacheNotifyEvent } from "@tanstack/react-query";
 import { effectiveWindowManagerConfig } from "../lib/window-manager-config";
 import type {
   WindowManagerClientView,
+  WindowManagerCommandInput,
   WindowManagerConfig,
   WindowManagerSnapshot,
 } from "../lib/window-manager-types";
-import type { DesktopTransitionIntent } from "../stores/window-manager-store";
+import type { DesktopTransitionIntent, WindowRouteIntent } from "../stores/window-manager-store";
 import type { WindowManagerRuntimeBinding } from "./window-manager-runtime-core";
 
 /** How long a refused-command notice stays before the surface clears it on its own. */
@@ -117,4 +118,18 @@ export function desktopTransitionIntent(
     direction: desktopTransitionDirection(snapshot.desktops, fromDesktopId, toDesktopId),
     mode: config.desktopTransition,
   };
+}
+
+export type RouteDependency = Required<Pick<WindowRouteIntent, "windowId" | "instanceKey">>;
+
+// Capture the projected owner before a later navigation can replace the intent.
+export function routeDependency(
+  command: WindowManagerCommandInput,
+  routeIntent: (id: string) => WindowRouteIntent | undefined
+): RouteDependency | undefined {
+  if (command.commandId !== "window.navigate") return;
+  const { window_id: id, route, instance_key: key } = command.payload;
+  if (route === undefined || key !== undefined || typeof id !== "string") return;
+  const instanceKey = routeIntent(id)?.instanceKey;
+  return instanceKey === undefined ? undefined : { windowId: id, instanceKey };
 }

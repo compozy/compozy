@@ -166,7 +166,7 @@ export function queueDeliveryLabel(
 function inputOwner(
   input: SessionInputPayload,
   sender: SessionMessageOrigin | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): QueuedPromptOwner | null {
   const extension = extensionMessageSource({ origin: input.origin }, locale);
   if (extension) return { kind: "extension", id: extension };
@@ -178,7 +178,7 @@ function inputOwner(
   return null;
 }
 
-export function queuedWakeLabel(kind: string | undefined, locale: Locale = getLocale()): string {
+export function queuedWakeLabel(kind: string | undefined, locale: Locale): string {
   switch (kind) {
     case "monitor":
       return m.transcript_status_monitor({}, { locale });

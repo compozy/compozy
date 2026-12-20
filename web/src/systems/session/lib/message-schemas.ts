@@ -166,7 +166,7 @@ function toolCallIdForValidation(part: Record<string, unknown>, toolName: string
   );
 }
 
-function normalizeToolPartForValidation(part: unknown, locale: Locale = getLocale()): unknown {
+function normalizeToolPartForValidation(part: unknown, locale: Locale): unknown {
   if (!isToolPart(part) && !isDynamicToolPart(part)) {
     return part;
   }
@@ -208,7 +208,7 @@ function normalizeToolPartForValidation(part: unknown, locale: Locale = getLocal
   }
 }
 
-function messagesForValidation(messages: unknown, locale: Locale = getLocale()): unknown {
+function messagesForValidation(messages: unknown, locale: Locale): unknown {
   if (!Array.isArray(messages)) {
     return messages;
   }

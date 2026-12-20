@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -12,7 +12,7 @@ import type {
   StatusLabelLaneNoticeModel,
 } from "../hooks/use-sessions-board-status-label-lanes";
 import { sessionKeys } from "./query-keys";
-import { SESSION_BOARD_COLUMNS } from "./session-board-contract";
+import { sessionBoardColumns } from "./session-board-contract";
 import {
   resolveBoardLabelActiveSources,
   resolveBoardLabelFacet,
@@ -72,7 +72,7 @@ export function buildBoardStatusLaneHeadPlan(
     offline: boolean;
     gateStore: LabeledCatalogGateStore | null;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const {
     scope,
@@ -227,7 +227,7 @@ export function assembleBoardStatusLabelLanesResult(
     writableComputers?: ReadonlySet<ComputerId>;
     computerBySessionId?: ReadonlyMap<string, SessionRowComputerInfo>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionsBoardStatusLabelLanesModel {
   const {
     plan,
@@ -279,7 +279,7 @@ export function assembleBoardStatusLabelLanesResult(
             ].flatMap(cid => {
               const filterVariants: SessionListFilters[] = [
                 baseFilters,
-                ...SESSION_BOARD_COLUMNS.map(col => ({
+                ...sessionBoardColumns(locale).map(col => ({
                   ...baseFilters,
                   board_column: [col.id],
                 })),

@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -64,12 +64,21 @@ interface DerivedState {
  */
 function deriveStatus(
   request: WorktreeMaterializationRequestState,
-  worktree: WorktreePayload | undefined
+  worktree: WorktreePayload | undefined,
+  locale: Locale
 ): DerivedState {
   if (request.status === "idle") return { status: "idle" };
   if (request.status === "creating") return { status: "creating" };
   if (request.status === "canceled") return { status: "canceled" };
-  if (request.status === "failed") return { status: "failed", error: request.error };
+  if (request.status === "failed")
+    return {
+      status: "failed",
+      error:
+        request.error ??
+        (request.worktreeId
+          ? m.workspace_worktree_creation_failed_and_was_rolled_back({}, { locale })
+          : m.workspace_failed_to_create_the_worktree({}, { locale })),
+    };
   if (!worktree) {
     // Accepted, but the row is not in the list yet — still creating, not missing.
     return { status: "creating" };
@@ -119,7 +128,7 @@ export function useWorktreeMaterialization(
   const failure = useQuery(
     worktreeMaterializationFailureOptions(workspaceId, request.worktreeId ?? "", scopedComputerId)
   );
-  const derived = deriveStatus(request, worktree);
+  const derived = deriveStatus(request, worktree, locale);
 
   useEffect(() => {
     if (request.status !== "active" || !request.worktreeId) {
@@ -129,9 +138,7 @@ export function useWorktreeMaterialization(
     if (!observedError && (worktree || !worktrees.isFetched || worktrees.isFetching)) return;
     store.trigger.failureObserved({
       worktreeId: request.worktreeId,
-      error:
-        observedError ||
-        m.workspace_worktree_creation_failed_and_was_rolled_back({}, { locale: getLocale() }),
+      error: observedError || undefined,
     });
   }, [
     failure.data,

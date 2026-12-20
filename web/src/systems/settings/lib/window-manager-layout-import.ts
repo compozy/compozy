@@ -1,50 +1,6 @@
-import { getLocale, type Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/settings_layout";
+import { LayoutEditorError } from "./window-manager-layout-errors";
 
-/** What the editor says when a document it sent for conversion does not come back. */
-export interface LayoutConversionMessages {
-  /** The daemon read the document and refused it: a version or shape it does not accept. */
-  refused: string;
-  /** The request was over the daemon's body limit before the document was read. */
-  tooLarge: string;
-  /**
-   * The check did not finish (daemon unreachable, unexpected answer) or ran
-   * against a revision the editor has since moved past: trying again works.
-   */
-  failed: string;
-}
-
-export const LAYOUT_FILE_CONVERSION: LayoutConversionMessages = {
-  get refused() {
-    return m.settings_layout_compozyos_cant_open_this_layout_document_it_may();
-  },
-  get tooLarge() {
-    return m.settings_layout_this_layout_document_is_too_large_to_open();
-  },
-  get failed() {
-    return m.settings_layout_couldnt_check_the_layout_file_try_again();
-  },
-};
-
-export const SAVED_LAYOUT_CONVERSION: LayoutConversionMessages = {
-  get refused() {
-    return m.settings_layout_this_saved_layout_could_not_be_opened();
-  },
-  get tooLarge() {
-    return m.settings_layout_this_saved_layout_could_not_be_opened();
-  },
-  get failed() {
-    return m.settings_layout_couldnt_open_this_saved_layout_try_again();
-  },
-};
-
-/** A failure the editor already words for people; its message is shown as is. */
-export class LayoutImportError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "LayoutImportError";
-  }
-}
+export type LayoutConversionSource = "file" | "saved";
 
 /**
  * Reads an imported file into the wire object the daemon converts. A file that
@@ -56,27 +12,21 @@ export async function readLayoutFile(file: File): Promise<Record<string, unknown
   try {
     text = await file.text();
   } catch {
-    throw new LayoutImportError(
-      m.settings_layout_the_selected_file_could_not_be_read({}, { locale: getLocale() })
-    );
+    throw new LayoutEditorError("readFile");
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new LayoutImportError(
-      m.settings_layout_the_selected_file_is_not_a_layout_document({}, { locale: getLocale() })
-    );
+    throw new LayoutEditorError("invalidFile");
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new LayoutImportError(
-      m.settings_layout_the_selected_file_is_not_a_layout_document({}, { locale: getLocale() })
-    );
+    throw new LayoutEditorError("invalidFile");
   }
   return value as Record<string, unknown>;
 }
 
-type ConversionFailure = keyof LayoutConversionMessages | "scope";
+type ConversionFailure = "refused" | "tooLarge" | "failed" | "scope";
 
 interface DaemonAnswer {
   status: number;
@@ -129,14 +79,13 @@ function conversionFailure(cause: unknown): ConversionFailure {
  */
 export function layoutConversionError(
   cause: unknown,
-  messages: LayoutConversionMessages,
-  locale: Locale = getLocale()
-): LayoutImportError {
-  if (cause instanceof LayoutImportError) return cause;
+  source: LayoutConversionSource
+): LayoutEditorError {
+  if (cause instanceof LayoutEditorError) return cause;
   const failure = conversionFailure(cause);
-  return new LayoutImportError(
-    failure === "scope"
-      ? m.settings_layout_layouts_for_this_project_and_profile_arent_available({}, { locale })
-      : messages[failure]
-  );
+  if (failure === "scope") return new LayoutEditorError("scope");
+  if (source === "saved") {
+    return new LayoutEditorError(failure === "failed" ? "savedFailed" : "savedRefused");
+  }
+  return new LayoutEditorError(failure);
 }

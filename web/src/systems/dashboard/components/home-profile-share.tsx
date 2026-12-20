@@ -50,7 +50,7 @@ export function HomeProfileShare({ profiles, windowDays }: HomeProfileShareProps
             <div className="flex items-center justify-between gap-3">
               <ProfileOwnerTag owner={ownerFromRow(entry)} />
               <span className="text-eyebrow tabular-nums text-subtle">
-                {formatHomeTokens(entry.tokens)}
+                {formatHomeTokens(entry.tokens, locale)}
               </span>
             </div>
             <span

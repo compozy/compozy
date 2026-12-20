@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -320,7 +320,7 @@ function resolveScopeLabel(
   session: SessionPayload,
   instance: AgentInstancePayload | null | undefined,
   workspaceId: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   if (instance?.scope) return agentScopeLabel(instance.scope);
   if (session.scope === "global" || !workspaceId) return m.session_background_user({}, { locale });

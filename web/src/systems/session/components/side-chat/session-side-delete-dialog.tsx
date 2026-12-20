@@ -112,7 +112,7 @@ export function SessionSideDeleteDialog({
         <DialogHeader className="gap-1">
           <DialogTitle className="wrap-anywhere">
             {m.session_side_delete({}, { locale })}
-            {sideChatTitle(side)}”?
+            {sideChatTitle(side, locale)}”?
           </DialogTitle>
           <DialogDescription className="flex items-center gap-1">
             {sideMessages.composer_states_side_delete_undo({}, { locale })}

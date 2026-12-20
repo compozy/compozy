@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -34,7 +34,7 @@ export interface InspectorCommandInvocation {
   runUnlisted: () => void;
 }
 
-function receiptLabel(advertised: boolean, turnId: string, locale: Locale = getLocale()): string {
+function receiptLabel(advertised: boolean, turnId: string, locale: Locale): string {
   if (!advertised) return m.session_actions_sent_not_advertised_2({}, { locale });
   return turnId
     ? m.session_actions_accepted_turn_turn_id({ turn_id: turnId }, { locale })

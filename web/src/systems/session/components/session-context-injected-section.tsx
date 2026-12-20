@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { Collapsible, CollapsibleContent, StatusBreakdown, cn } from "@compozy/ui";
@@ -15,7 +15,7 @@ type InjectedRow = NonNullable<SessionContextPayload["injected"]>["rows"][number
 const INDENT = "pl-4.75";
 
 /** One sentence per row: when it was sent, then every caveat that still applies. */
-function rowSuffix(row: InjectedRow, locale: Locale = getLocale()): string {
+function rowSuffix(row: InjectedRow, locale: Locale): string {
   const parts: string[] = [];
   if (row.owner_kind === "startup_opaque") {
     parts.push(m.session_inspector_included_in_the_startup_prompt({}, { locale }));
@@ -68,7 +68,7 @@ function SessionContextInjectedRow({
           </span>
           {row.owner_kind !== "startup_opaque" ? (
             <span className="font-mono text-mono-id tabular-nums text-muted-foreground">
-              {formatContextBytes(row.bytes)}
+              {formatContextBytes(row.bytes, locale)}
             </span>
           ) : null}
         </div>
@@ -81,7 +81,7 @@ function SessionContextInjectedRow({
               id: `${row.key}/${row.delivery_sequence}`,
               label,
               value: row.tokens ?? 0,
-              formattedValue: `≈ ${formatContextTokens(row.tokens ?? 0)}`,
+              formattedValue: `≈ ${formatContextTokens(row.tokens ?? 0, locale)}`,
               tone: "brand",
               showBar,
             },
@@ -115,7 +115,7 @@ export function SessionContextInjectedSection({
         <SessionInspectorDisclosureHead
           meta={
             total != null ? (
-              <>≈ {formatContextTokens(total)}</>
+              <>≈ {formatContextTokens(total, locale)}</>
             ) : (
               `${rows.length} ${rows.length === 1 ? m.session_inspector_row({}, { locale }) : m.session_inspector_rows({}, { locale })}`
             )

@@ -215,7 +215,7 @@ export function ComputerScopePicker({
               data-checked={value === "all" ? "true" : "false"}
               data-testid={`${testIdPrefix}-item-all`}
               onSelect={() => select("all")}
-              value="All computers"
+              value={m.computers_all_computers({}, { locale })}
             >
               <Monitor aria-hidden="true" className="size-4 shrink-0 text-subtle" />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">

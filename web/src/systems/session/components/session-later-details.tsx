@@ -51,9 +51,9 @@ export function SessionLaterDetails({
           <span
             className="shrink-0"
             data-testid={`session-later-return-${session.id}`}
-            title={formatAbsoluteTime(details.returnAt)}
+            title={formatAbsoluteTime(details.returnAt, locale)}
           >
-            {m.session_dialogs_back({}, { locale })} {formatLaterReturn(details.returnAt)}
+            {m.session_dialogs_back({}, { locale })} {formatLaterReturn(details.returnAt, locale)}
           </span>
         ) : null}
         <span className="min-w-0 truncate" data-testid={`session-later-parked-${session.id}`}>

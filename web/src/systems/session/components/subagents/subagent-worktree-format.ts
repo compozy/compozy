@@ -48,10 +48,7 @@ export function subagentPullRequestLabel(pr: SubagentPullRequestView): string {
   return `#${pr.number}`;
 }
 
-export function subagentPullRequestAriaLabel(
-  pr: SubagentPullRequestView,
-  locale: Locale = getLocale()
-): string {
+export function subagentPullRequestAriaLabel(pr: SubagentPullRequestView, locale: Locale): string {
   return m.session_subagents_pull_request_number_state(
     { number: pr.number, state: pr.state },
     { locale }
@@ -82,10 +79,7 @@ const shortSha = (sha: string) => sha.slice(0, SHORT_SHA_CHARS);
  * (`origin/main · 4be1c9d`); the short sha alone when no ref was requested
  * (the daemon then records the parent's HEAD sha as `base_ref`).
  */
-function baseFact(
-  worktree: SubagentWorktreeView,
-  locale: Locale = getLocale()
-): SubagentWorktreeFact {
+function baseFact(worktree: SubagentWorktreeView, locale: Locale): SubagentWorktreeFact {
   const ref = worktree.base_ref.trim();
   const sha = worktree.base_sha;
   const refIsSha = SHA.test(ref) && (sha === null || sha.startsWith(ref));
@@ -104,10 +98,7 @@ function baseFact(
   };
 }
 
-function commitsFact(
-  worktree: SubagentWorktreeView,
-  locale: Locale = getLocale()
-): SubagentWorktreeFact | null {
+function commitsFact(worktree: SubagentWorktreeView, locale: Locale): SubagentWorktreeFact | null {
   const { commits_ahead: ahead, dirty_files: dirty } = worktree;
   if (ahead === null && dirty === null) return null;
   return {
@@ -125,7 +116,7 @@ function commitsFact(
 
 function pullRequestFact(
   worktree: SubagentWorktreeView,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SubagentWorktreeFact | null {
   switch (worktree.pull_request_status) {
     case null:
@@ -134,13 +125,13 @@ function pullRequestFact(
       return {
         label: m.session_subagents_pr({}, { locale }),
         kind: "pull-request-note",
-        text: getSubagentPrUnknown(),
+        text: getSubagentPrUnknown({}, { locale }),
       };
     case "none":
       return {
         label: m.session_subagents_pr({}, { locale }),
         kind: "pull-request-note",
-        text: getSubagentPrNone(),
+        text: getSubagentPrNone({}, { locale }),
       };
     default:
       return worktree.pull_request
@@ -152,7 +143,7 @@ function pullRequestFact(
         : {
             label: m.session_subagents_pr({}, { locale }),
             kind: "pull-request-note",
-            text: getSubagentPrUnknown(),
+            text: getSubagentPrUnknown({}, { locale }),
           };
   }
 }

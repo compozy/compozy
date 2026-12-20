@@ -121,7 +121,13 @@ export function findShortcutConflicts(
   for (const [chord, actionIds] of byChord) {
     if (actionIds.length > 1) conflicts.push({ chord, kind: "blocked", actionIds });
     const winner = SURFACE_LOCAL_CHORDS.get(chord);
-    if (winner) conflicts.push({ chord, kind: "shadowed", actionIds, winner });
+    if (winner)
+      conflicts.push({
+        chord,
+        kind: "shadowed",
+        actionIds,
+        winner: { surface: winner.surface, label: winner.label(locale) },
+      });
   }
   return conflicts;
 }

@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import { z } from "zod";
 
 import type { AgentEventPayload } from "@/systems/session/types";
@@ -185,7 +185,10 @@ export function parseClarifyEvent(data: AgentEventPayload): ClarifyEventView | n
  * Static, non-ticking deadline hint (absolute local time). The broker enforces the timeout server
  * side and emits a `timed_out` event; the client never runs a countdown.
  */
-export function formatClarifyDeadline(deadline: string | null | undefined): string | null {
+export function formatClarifyDeadline(
+  deadline: string | null | undefined,
+  locale: Locale = getLocale()
+): string | null {
   if (!deadline) {
     return null;
   }
@@ -193,7 +196,7 @@ export function formatClarifyDeadline(deadline: string | null | undefined): stri
   if (Number.isNaN(time.getTime())) {
     return null;
   }
-  return time.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
+  return time.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 }
 
 /**

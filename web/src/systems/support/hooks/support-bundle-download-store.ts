@@ -59,10 +59,7 @@ type SupportBundleDownloadTrigger = TriggerObject<SupportBundleDownloadEventPayl
 
 const DEFAULT_OPERATION_TIMEOUT_MS = 120_000;
 
-export function createSupportBundleDownloadLogic(
-  options: SupportBundleDownloadOptions = {},
-  locale: Locale = getLocale()
-) {
+export function createSupportBundleDownloadLogic(options: SupportBundleDownloadOptions = {}) {
   const activeRequests = new WeakMap<SupportBundleDownloadTrigger, ActiveRequest>();
   const timeoutMs = options.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS;
 
@@ -77,15 +74,7 @@ export function createSupportBundleDownloadLogic(
         const requestId = context.requestId + 1;
         enqueue.emit.requestAccepted({ requestId });
         enqueue.effect(({ trigger }) => {
-          startRequest(
-            event.execute,
-            activeRequests,
-            trigger,
-            event.input,
-            requestId,
-            timeoutMs,
-            locale
-          );
+          startRequest(event.execute, activeRequests, trigger, event.input, requestId, timeoutMs);
         });
         return { error: null, operation: null, phase: "pending", requestId };
       },
@@ -123,7 +112,7 @@ export function createSupportBundleDownloadLogic(
           cancelActiveRequest(
             activeRequests,
             trigger,
-            m.web_core_support_bundle_request_was_canceled({}, { locale })
+            m.web_core_support_bundle_request_was_canceled({}, { locale: getLocale() })
           );
         });
         return { error: null, operation: null, phase: "idle", requestId: context.requestId + 1 };
@@ -138,13 +127,12 @@ function startRequest(
   trigger: SupportBundleDownloadTrigger,
   input: SupportBundleDownloadInput,
   requestId: number,
-  timeoutMs: number,
-  locale: Locale = getLocale()
+  timeoutMs: number
 ) {
   cancelActiveRequest(
     activeRequests,
     trigger,
-    m.web_core_support_bundle_request_was_replaced({}, { locale })
+    m.web_core_support_bundle_request_was_replaced({}, { locale: getLocale() })
   );
   const controller = new AbortController();
   const activeRequest: ActiveRequest = {

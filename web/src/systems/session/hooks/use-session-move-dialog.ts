@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -165,7 +165,7 @@ function moveDialogModel(
   selectedId: string | null,
   /** The chosen profile's preflight reads: the chosen row shows none of the old profile's facts. */
   targetLoading: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { source } = input;
   const response = preflight;
@@ -178,7 +178,7 @@ function moveDialogModel(
     {
       targets: rows,
       selectedId,
-      ignored: sessionMoveIgnoredFacts(response?.capture),
+      ignored: sessionMoveIgnoredFacts(response?.capture, locale),
       turnRunning: hasActivePrompt(source),
       pullRequestLabel: response ? sessionMovePullRequestLabel(response, locale) : null,
       monitorsCancelled: response ? sessionMoveMonitorsCancelled(response) : 0,
@@ -238,7 +238,7 @@ function moveDialogActions(
     view: ReturnType<typeof moveDialogModel>;
     queryClient: ReturnType<typeof useQueryClient>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const { source, sourceComputer } = input;
   const { model, startWriters, review } = view;
@@ -459,7 +459,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     targetLoading: profile.pending,
     /** The target profile line (C3): the target's profiles, the reviewed one selected. */
     profile: profile.choice,
-    capture: sessionMoveCaptureView(response?.capture),
+    capture: sessionMoveCaptureView(response?.capture, locale),
     writers: view.writerRows,
     writersNotice: draft.notice,
     message: draft.message,

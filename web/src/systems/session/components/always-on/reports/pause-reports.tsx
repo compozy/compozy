@@ -18,7 +18,7 @@ import { Notice } from "./report-entry";
 
 /** The Resume control as it looks pending and failed; the caller owns the mutation. */
 export function ResumeButton({
-  label = m.session_background_resume(),
+  label: providedLabel,
   pending = false,
   failed = false,
   reason,
@@ -34,6 +34,7 @@ export function ResumeButton({
   onResume?: () => void;
 }) {
   const locale = useLocale();
+  const label = providedLabel ?? m.session_background_resume({}, { locale });
 
   return (
     <span className="flex flex-wrap items-center gap-2">

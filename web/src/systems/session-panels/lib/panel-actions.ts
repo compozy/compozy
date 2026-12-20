@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { SessionPanelApiError } from "../adapters/session-panels-api";
 import type { PanelAction, PanelActionRequest, PanelBlock } from "../types";
@@ -73,13 +73,11 @@ export type PanelActionFailure =
   | { kind: "failed"; message: string };
 
 /** Maps a refused or failed action to what the host shows at that action (ADR-007 decision 4). */
-export function panelActionFailure(
-  error: unknown,
-  locale: Locale = getLocale()
-): PanelActionFailure {
+export function panelActionFailure(error: unknown, locale: Locale): PanelActionFailure {
   if (error instanceof SessionPanelApiError) {
     if (error.code === "tool_denied") return { kind: "denied", message: error.message };
-    if (error.code === "action_stale") return { kind: "stale", message: panelActionStaleMessage() };
+    if (error.code === "action_stale")
+      return { kind: "stale", message: panelActionStaleMessage({}, { locale }) };
   }
   const message =
     error instanceof Error && error.message !== ""

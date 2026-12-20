@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -201,7 +201,8 @@ function TimelinePlayback({
           </span>
         </div>
         <span className="font-mono text-micro text-muted-foreground">
-          {replayClock(cursorMs)} · {formatDuration(cursorMs - from)} / {formatDuration(to - from)}
+          {replayClock(cursorMs, locale)} · {formatDuration(cursorMs - from)} /{" "}
+          {formatDuration(to - from)}
         </span>
       </div>
       <div className="px-1.5">
@@ -241,7 +242,7 @@ function TimelinePlayback({
         <Slider<number>
           aria-label={m.panels_replay_position({}, { locale })}
           className="-mx-1.5 data-horizontal:w-[calc(100%+0.75rem)] [&_[data-slot=slider-range]]:bg-brand-strong/85 [&_[data-slot=slider-thumb]]:border-brand-strong"
-          getAriaValueText={() => replayClock(cursorMs)}
+          getAriaValueText={() => replayClock(cursorMs, locale)}
           min={0}
           max={100}
           value={Math.round(replay.ratio * 100)}
@@ -280,7 +281,7 @@ function timelineAxisCaption(
   block: PanelBlock,
   marks: readonly LaneChartMark[],
   cursorMs: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (block.type === "lanes") {
     const count = block.lanes?.length ?? 0;

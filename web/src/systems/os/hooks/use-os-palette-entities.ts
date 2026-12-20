@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -254,7 +254,7 @@ export function useOsPaletteEntities({
   });
   const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
   const sessionRows = mergeRemotePaletteSessions(
-    projectPaletteSessions(sessions.sessions, profile, agentLabelOf, {
+    projectPaletteSessions(sessions.sessions, profile, agentLabelOf, locale, {
       dataScope,
       workspaces,
       query: remoteQuery,
@@ -373,6 +373,7 @@ function projectPaletteSessions(
   sessions: readonly SessionPayload[],
   profile: ReturnType<typeof useProfileReadScope>,
   agentLabelOf: SessionAgentLabelOf,
+  locale: Locale,
   {
     dataScope,
     workspaces,
@@ -391,7 +392,7 @@ function projectPaletteSessions(
     if (agentName === "") continue;
     sessionRows.push({
       sessionId: session.id,
-      title: getSessionDisplayTitle(session, agentLabelOf),
+      title: getSessionDisplayTitle(session, agentLabelOf, locale),
       agentName,
       workspaceId,
       workspaceLabel:
@@ -464,7 +465,7 @@ function projectPaletteTabs(
   desktopData: Pick<OsDesktopRuntimeStore, "desktops" | "windows">,
   slots: ReadonlyMap<string, ReturnType<typeof windowSlotSnapshot>>,
   agentLabelOf: SessionAgentLabelOf,
-  locale: Locale = getLocale()
+  locale: Locale
 ): OsPaletteTabResult[] {
   const tabs: OsPaletteTabResult[] = [];
   if (open) {
@@ -478,9 +479,9 @@ function projectPaletteTabs(
       const slot = slots.get(win.id);
       const label =
         app === "session" && session
-          ? getSessionDisplayTitle(session, agentLabelOf)
+          ? getSessionDisplayTitle(session, agentLabelOf, locale)
           : (slot?.tabLabel ??
-            (typeof slot?.crumb === "string" ? slot.crumb : getOsAppDescriptor(app).title));
+            (typeof slot?.crumb === "string" ? slot.crumb : getOsAppDescriptor(app).title(locale)));
       tabs.push({
         windowId: win.id,
         app,

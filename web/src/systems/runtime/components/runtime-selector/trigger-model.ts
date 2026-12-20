@@ -88,7 +88,7 @@ function triggerMeter(
     meter: { position: reasoningEffortPosition(currentEffort), hollow: false },
     spoken: m.web_core_reasoning_reasoning_effort_label(
       {
-        reasoning_effort_label: String(reasoningEffortLabel(currentEffort)),
+        reasoning_effort_label: String(reasoningEffortLabel(currentEffort, locale)),
       },
       { locale }
     ),

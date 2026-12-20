@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { memo } from "react";
 
@@ -78,7 +78,7 @@ export interface SessionListThreadProps {
 /** A folded annotated branch lifts only what must not hide: a row that needs you, then a failure. */
 function branchEscalation(
   rows: readonly SessionPayload[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionDescendantsEscalation | null {
   const signal = childSessionSignalState(rows, locale);
   return signal === "attention" || signal === "failed" ? signal : null;

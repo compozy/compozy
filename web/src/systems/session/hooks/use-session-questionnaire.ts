@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector } from "@xstate/store-react";
@@ -32,7 +32,7 @@ function retryableErrorMessage(
   error: unknown,
   kind: "answer" | "cancel" | null,
   single: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (error == null || isClarificationTerminalGone(error)) return null;
   // Retryable causes span 400, 503 and the network, so the copy names no single cause. Controls

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Transcript component actions (`_uiux.md` S4, S5): which action kinds the session host runs,
 // whether a block has any action the daemon must authorize, and the operator-facing sentence
@@ -78,7 +78,7 @@ const ACTION_FAILURES = (locale: Locale): Record<string, string> => ({
 });
 
 /** The sentence under a failed action's toast; the daemon message for an unknown code. */
-export function componentActionFailure(error: unknown, locale: Locale = getLocale()): string {
+export function componentActionFailure(error: unknown, locale: Locale): string {
   const code = error instanceof SessionApiError ? error.code : null;
   if (code && Object.hasOwn(ACTION_FAILURES(locale), code))
     return ACTION_FAILURES(locale)[code] ?? "";
@@ -91,11 +91,7 @@ export function componentActionFailure(error: unknown, locale: Locale = getLocal
  * The toast of a refused action. Invalid input reads "Action failed: invalid input" with the
  * action title (US-006.EC-4). Other refusals name the action and give the reason.
  */
-export function toastComponentActionFailure(
-  title: string,
-  error: unknown,
-  locale: Locale = getLocale()
-): void {
+export function toastComponentActionFailure(title: string, error: unknown, locale: Locale): void {
   if (error instanceof SessionApiError && error.code === INVALID_INPUT) {
     toast.error(m.transcript_status_action_failed_invalid_input({}, { locale }), {
       description: title,
@@ -146,7 +142,7 @@ export async function settleComponentApproval(
 /** The operator-facing outcome of a decided approval; `null` when the operator denied it. */
 export function componentApprovalOutcome(
   status: ComponentToolApprovalStatus,
-  locale: Locale = getLocale()
+  locale: Locale
 ): { tone: "success" | "error"; message: string } | null {
   if (status.approval_status === "denied") return null;
   if (status.approval_status === "timeout") {

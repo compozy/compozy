@@ -230,7 +230,7 @@ function StartedBy({ row }: { row: ActivityRow }) {
   }
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="wrap-anywhere">{STARTER_LABEL[row.starter]}</span>
+      <span className="wrap-anywhere">{STARTER_LABEL[row.starter]({}, { locale })}</span>
       {row.source ? (
         <span className="wrap-anywhere text-meta text-subtle">{row.source}</span>
       ) : null}

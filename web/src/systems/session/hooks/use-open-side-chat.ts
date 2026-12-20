@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
@@ -14,7 +16,7 @@ import {
 import { findSideDraft, sideDraftSending } from "../contexts/session-side-panel-state";
 import type { SessionWindowDrawerStore } from "../contexts/session-window-drawer-store";
 import { sessionKeys } from "../lib/query-keys";
-import { newSideDraftId, SIDE_CHAT_COPY } from "../lib/session-side";
+import { newSideDraftId, sideChatCopy } from "../lib/session-side";
 import { isSessionSidesQuery } from "../lib/session-side-query-options";
 
 /**
@@ -62,10 +64,10 @@ function isRefusal(error: unknown): error is SessionApiError {
   );
 }
 
-function failureMessage(error: unknown): string {
+function failureMessage(error: unknown, locale: Locale): string {
   return error instanceof SessionApiError && error.code !== null && error.message.trim() !== ""
     ? error.message
-    : SIDE_CHAT_COPY.openFailed;
+    : sideChatCopy(locale).openFailed;
 }
 
 function sideSessionId(result: OpenSessionSideResult): string {
@@ -108,6 +110,8 @@ export function useOpenSideChat({
   /** A refusal's reason, for the host to show where the question was typed. */
   onRefused: (message: string) => void;
 }) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId();
   const keys = sessionKeys.forComputer(computerId);
@@ -182,10 +186,10 @@ export function useOpenSideChat({
       return "opened";
     } catch (error) {
       if (!isRefusal(error)) {
-        store.trigger.sideDraftFailed({ key, error: failureMessage(error) });
+        store.trigger.sideDraftFailed({ key, error: failureMessage(error, locale) });
         return "failed";
       }
-      onRefused(failureMessage(error));
+      onRefused(failureMessage(error, locale));
       // A question typed in the main composer stays there.
       if (fromMain) {
         settleMain(key, "refused");

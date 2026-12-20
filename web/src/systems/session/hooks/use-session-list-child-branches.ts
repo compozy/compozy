@@ -65,7 +65,7 @@ export interface ThreadCatalogInput {
 function projectThreads(
   { threads, collapsedThreads, currentSessionId, selectedIds }: ThreadCatalogInput,
   disclosures: ReadonlyMap<string, Disclosure>,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const projections = new Map<string, ChildBranch | null>();
   const retained = new Map<string, Disclosure>();

@@ -1,9 +1,7 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 import { toast } from "@compozy/ui";
-
 import type { ComputerId } from "@/lib/computer-scope";
-
 import { SessionApiError } from "../adapters/session-api-errors";
 import {
   isAuthoritativeRewindRefusal,
@@ -21,16 +19,16 @@ import { mapRewindErrorToState } from "./session-rewind-copy";
 import {
   buildLockedRequest,
   canRestoreFilesForPreview,
-  defaultModeForPreview,
   previewVersionKey,
   showRewindReceiptToast,
-  toViewPreview,
 } from "./session-rewind-dialog-helpers";
-import type {
-  RewindMode,
-  SessionRewindErrorState,
-  SessionRewindPreview,
-} from "./session-rewind-types";
+import type { RewindMode, SessionRewindErrorState } from "./session-rewind-types";
+import { type DerivedDialogSnapshot } from "./session-rewind-dialog-snapshot";
+
+export {
+  type DerivedDialogSnapshot,
+  resolveDialogSnapshot,
+} from "./session-rewind-dialog-snapshot";
 
 export interface UnresolvedRewindAttempt {
   target: SessionRewindTarget;
@@ -73,20 +71,6 @@ export interface UnresolvedController {
   setActive: (next: UnresolvedRewindAttempt | null) => void;
 }
 
-export interface DerivedDialogSnapshot {
-  rawPreview: SessionRewindPreviewResponse | null;
-  effectiveTarget: SessionRewindTarget;
-  matchingPagination: FilePaginationState | null;
-  effectiveExtraFiles: SessionRewindRestoredFile[];
-  combinedFileCount: number;
-  effectiveAllFilesLoaded: boolean;
-  effectiveMode: RewindMode;
-  viewPreview: SessionRewindPreview | null;
-  activeError: SessionRewindErrorState | null;
-  recoveryCheckoutRoot: string;
-  recoveryToken: string;
-}
-
 interface RewindSubmitInput {
   target: SessionRewindTarget;
   request: SessionRewindRequest;
@@ -124,95 +108,9 @@ export interface RewindDialogActionDeps {
   setLoadingRemainingFiles: (loading: boolean) => void;
 }
 
-function nonBlankString(value: string | undefined): string {
-  return typeof value === "string" && value.trim().length > 0 ? value : "";
-}
-
-export function resolveDialogSnapshot(
-  {
-    activeUnresolved,
-    target,
-    previewData,
-    previewIsError,
-    previewError,
-    selectedMode,
-    submitError,
-    pagination,
-  }: {
-    activeUnresolved: UnresolvedRewindAttempt | null;
-    target: SessionRewindTarget;
-    previewData: SessionRewindPreviewResponse | undefined;
-    previewIsError: boolean;
-    previewError: unknown;
-    selectedMode: RewindMode | null;
-    submitError: SessionRewindErrorState | null;
-    pagination: FilePaginationState | null;
-  },
-  locale: Locale = getLocale()
-): DerivedDialogSnapshot {
-  const rawPreview = activeUnresolved?.preview ?? previewData ?? null;
-  const effectiveTarget = activeUnresolved?.target ?? target;
-  const currentVersionKey = rawPreview ? previewVersionKey(rawPreview) : null;
-  const matchingPagination =
-    activeUnresolved === null &&
-    currentVersionKey !== null &&
-    pagination !== null &&
-    pagination.versionKey === currentVersionKey
-      ? pagination
-      : null;
-  const effectiveExtraFiles = activeUnresolved
-    ? activeUnresolved.extraFiles
-    : (matchingPagination?.extraFiles ?? []);
-  const combinedFileCount = (rawPreview?.files_to_restore.length ?? 0) + effectiveExtraFiles.length;
-  const effectiveAllFilesLoaded =
-    activeUnresolved !== null ||
-    (rawPreview !== null &&
-      (!rawPreview.files_truncated ||
-        (matchingPagination?.allFilesLoaded === true &&
-          combinedFileCount >= rawPreview.total_files_to_restore)));
-  const filesEligibleForCurrentPreview = rawPreview ? canRestoreFilesForPreview(rawPreview) : false;
-  const resolvedFreshMode: RewindMode =
-    selectedMode === "files" && rawPreview !== null && !filesEligibleForCurrentPreview
-      ? "conversation"
-      : (selectedMode ?? (rawPreview ? defaultModeForPreview(rawPreview) : "conversation"));
-  const effectiveMode: RewindMode = activeUnresolved?.mode ?? resolvedFreshMode;
-  const viewPreview = rawPreview
-    ? toViewPreview(rawPreview, effectiveTarget, effectiveExtraFiles)
-    : null;
-  const activeError: SessionRewindErrorState | null =
-    activeUnresolved?.error ??
-    submitError ??
-    (previewIsError
-      ? mapRewindErrorToState(previewError, { attemptLocked: false, mode: effectiveMode }, locale)
-      : null);
-  // Only use the daemon's explicit, caller-authorized recovery target & token — never guess or
-  // trim paths, and never mix an error's recovery details with a stale preview's token (`CR-006`, `ARCH-2`).
-  const useErrorRecovery = activeError?.canRecoverCheckout === true && !activeError.attemptLocked;
-  const recoveryCheckoutRoot = useErrorRecovery
-    ? nonBlankString(activeError.recoveryCheckoutRoot)
-    : nonBlankString(rawPreview?.recovery_checkout_root);
-  const recoveryToken = useErrorRecovery
-    ? nonBlankString(activeError.recoveryToken)
-    : nonBlankString(rawPreview?.recovery_token);
-
-  return {
-    rawPreview,
-    effectiveTarget,
-    matchingPagination,
-    effectiveExtraFiles,
-    combinedFileCount,
-    effectiveAllFilesLoaded,
-    effectiveMode,
-    viewPreview,
-    activeError,
-    recoveryCheckoutRoot,
-    recoveryToken,
-  };
-}
-
 function showRecoveryAcknowledgedToast(
   result: RecoverCheckoutRewindResponse,
-  locale: Locale = getLocale()
+  locale: Locale
 ): void {
   const pendingCleanup = result.pending_cleanup_refs ?? 0;
   if (pendingCleanup > 0) {

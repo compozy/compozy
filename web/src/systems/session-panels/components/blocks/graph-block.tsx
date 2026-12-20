@@ -75,7 +75,7 @@ function GraphRoutes({
       {ranked.map(link => {
         const from = panelGraphNodeTitle(nodes, link.from);
         const to = panelGraphNodeTitle(nodes, link.to);
-        const count = formatGraphWeight(link.weight);
+        const count = formatGraphWeight(link.weight, locale);
         return (
           <button
             type="button"
@@ -171,7 +171,7 @@ function SelectionLine({
       </span>
       {link ? (
         <span className="shrink-0 text-micro text-subtle tabular-nums">
-          {formatGraphWeight(link.weight)}
+          {formatGraphWeight(link.weight, locale)}
         </span>
       ) : sessionId && onOpenSession ? (
         <Button onClick={() => onOpenSession(sessionId)} size="xs" type="button" variant="quiet">

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
@@ -47,10 +47,7 @@ function TierLabel({ children, approx }: { children: string; approx?: boolean })
   );
 }
 
-function compozyTierItem(
-  tiers: SessionContextTiersView,
-  locale: Locale = getLocale()
-): StatusBreakdownItem[] {
+function compozyTierItem(tiers: SessionContextTiersView, locale: Locale): StatusBreakdownItem[] {
   const { compozy } = tiers;
   if (!compozy) return [];
   const caveat = compozy.exceeds
@@ -64,9 +61,12 @@ function compozyTierItem(
       label: <TierLabel approx>{m.session_inspector_compozy_os_context({}, { locale })}</TierLabel>,
       swatch: <TierSwatch className={tiers.stale ? "bg-brand-dim" : "bg-brand"} />,
       value: compozy.value,
-      formattedValue: formatContextTokens(compozy.value),
+      formattedValue: formatContextTokens(compozy.value, locale),
       detail: compozy.exceeds
-        ? m.session_inspector_of_value({ value: formatContextTokens(compozy.raw) }, { locale })
+        ? m.session_inspector_of_value(
+            { value: formatContextTokens(compozy.raw, locale) },
+            { locale }
+          )
         : undefined,
       note: caveat ? <span className="text-warning">{caveat}</span> : undefined,
       tone: "brand",
@@ -86,7 +86,7 @@ function SessionContextTiers({ tiers }: { tiers: SessionContextTiersView }) {
       label: <TierLabel>{m.session_inspector_agent_conversation({}, { locale })}</TierLabel>,
       swatch: <TierSwatch className="bg-muted-foreground" />,
       value: tiers.agent,
-      formattedValue: formatContextTokens(tiers.agent),
+      formattedValue: formatContextTokens(tiers.agent, locale),
       tone: "neutral",
       showBar: false,
     },
@@ -95,7 +95,7 @@ function SessionContextTiers({ tiers }: { tiers: SessionContextTiersView }) {
       label: <TierLabel>{m.session_inspector_free({}, { locale })}</TierLabel>,
       swatch: <TierSwatch className="bg-surface-2 shadow-hairline-inset" />,
       value: tiers.free,
-      formattedValue: formatContextTokens(tiers.free),
+      formattedValue: formatContextTokens(tiers.free, locale),
       tone: "neutral",
       showBar: false,
     },
@@ -105,7 +105,10 @@ function SessionContextTiers({ tiers }: { tiers: SessionContextTiersView }) {
       <StackedProgress
         className={tiers.stale ? "[&_[data-tone=brand]]:bg-brand-dim" : undefined}
         ariaLabel={m.session_inspector_context_window_value_of_detail1_used(
-          { value: formatContextTokens(tiers.used), detail1: formatContextTokens(tiers.total) },
+          {
+            value: formatContextTokens(tiers.used, locale),
+            detail1: formatContextTokens(tiers.total, locale),
+          },
           { locale }
         )}
         total={tiers.total}

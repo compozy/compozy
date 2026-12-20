@@ -148,7 +148,7 @@ function renderGrantRows(
   }[] = [];
   const other: ToolApprovalGrant[] = [];
   for (const grant of grants) {
-    const terminalGrant = terminalGrantFromToolGrant(grant);
+    const terminalGrant = terminalGrantFromToolGrant(grant, locale);
     if (terminalGrant) {
       terminalGrants.push({ source: grant, grant: terminalGrant });
     } else {
@@ -195,7 +195,7 @@ function revokeDescription(target: ToolApprovalGrant | null, locale: Locale): st
   const owner = target.workspace_id
     ? m.approvals_this_project({}, { locale })
     : m.approvals_user_scope({}, { locale });
-  const terminal = terminalGrantFromToolGrant(target);
+  const terminal = terminalGrantFromToolGrant(target, locale);
   if (terminal) {
     return m.approvals_forget_command({ owner }, { locale });
   }

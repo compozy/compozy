@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import type { FilterFieldConfig } from "@compozy/ui";
@@ -29,6 +30,7 @@ export function useProjectFilter(
   scope: DataScope | null,
   projects: ReadonlyArray<{ id: string; name: string }>
 ): ProjectFilterModel {
+  const locale = useLocale();
   const allProjects = scope?.kind === "all";
   const [state, setState] = useState({ allProjects, values: NO_FILTER });
   if (state.allProjects !== allProjects) {
@@ -40,6 +42,6 @@ export function useProjectFilter(
     values,
     setValues: next => setState({ allProjects, values: [...new Set(next)] }),
     clear: () => setState({ allProjects, values: NO_FILTER }),
-    field: allProjects ? projectFilterField(projects) : null,
+    field: allProjects ? projectFilterField(projects, locale) : null,
   };
 }

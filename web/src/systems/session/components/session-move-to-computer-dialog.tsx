@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -64,7 +64,7 @@ export function SessionMoveToComputerDialog({
   );
 }
 
-function moveDialogSubmit(dialog: SessionMoveDialogState, locale: Locale = getLocale()) {
+function moveDialogSubmit(dialog: SessionMoveDialogState, locale: Locale) {
   switch (dialog.phase) {
     case "writers-changed":
       return {

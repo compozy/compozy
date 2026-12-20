@@ -69,13 +69,13 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function signalNoun(kind: string, locale: Locale = getLocale()): string {
+function signalNoun(kind: string, locale: Locale): string {
   return SIGNAL_NOUN(locale)[kind as SessionWorkSignalKind] ?? kind.replaceAll("_", " ");
 }
 
 type SourceState = NonNullable<SessionPayload["supervision"]>["sources"][number];
 
-function sourceSummary(source: SourceState, locale: Locale = getLocale()): string {
+function sourceSummary(source: SourceState, locale: Locale): string {
   const noun = signalNoun(source.kind, locale);
   if (source.state === "attention")
     return (
@@ -87,7 +87,7 @@ function sourceSummary(source: SourceState, locale: Locale = getLocale()): strin
   return m.session_status_cant_check_noun({ noun }, { locale });
 }
 
-function sourceDetail(source: SourceState, locale: Locale = getLocale()): string {
+function sourceDetail(source: SourceState, locale: Locale): string {
   const summary = sourceSummary(source, locale);
   const error = source.error?.trim();
   return source.state !== "attention" && error ? `${summary}: ${error}` : summary;
@@ -108,21 +108,24 @@ export function sessionAttentionReason(
   if (session.returned_from_later_at) {
     if (badge === "needs-attention" && session.attention === ENDED_EARLY_ATTENTION) {
       return {
-        summary: `${getBackFromLaterReason()} (+1)`,
-        detail: `${getBackFromLaterReason()}\n${getEndedEarlyDetail()}`,
+        summary: `${getBackFromLaterReason({}, { locale })} (+1)`,
+        detail: `${getBackFromLaterReason({}, { locale })}\n${getEndedEarlyDetail({}, { locale })}`,
       };
     }
-    return { summary: getBackFromLaterReason(), detail: getBackFromLaterReason() };
+    return {
+      summary: getBackFromLaterReason({}, { locale }),
+      detail: getBackFromLaterReason({}, { locale }),
+    };
   }
   if (badge !== "needs-attention") return null;
   const lines: string[] = [];
   const summaries: string[] = [];
   if (sessionStopAttention(session)) {
-    lines.push(getStopReason());
-    summaries.push(getStopReason());
+    lines.push(getStopReason({}, { locale }));
+    summaries.push(getStopReason({}, { locale }));
   } else if (session.attention === ENDED_EARLY_ATTENTION) {
-    lines.push(getEndedEarlyDetail());
-    summaries.push(getEndedEarlyReason());
+    lines.push(getEndedEarlyDetail({}, { locale }));
+    summaries.push(getEndedEarlyReason({}, { locale }));
   }
   const sources = (session.supervision?.sources ?? [])
     .filter(source => source.state in SOURCE_RANK)

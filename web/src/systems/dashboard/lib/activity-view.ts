@@ -69,32 +69,19 @@ export const ACTIVITY_WINDOW_DAYS = 14;
 /** The route's cap; the rollups stay the exact totals past it. */
 export const ACTIVITY_ENTRIES_LIMIT = 1000;
 
-export const STARTER_LABEL: Record<ActivityStarter, string> = {
-  get human() {
-    return m.dashboard_you();
-  },
-  get automation() {
-    return m.dashboard_automation();
-  },
-  get daemon() {
-    return m.dashboard_heartbeat();
-  },
-  get extension() {
-    return m.dashboard_extension();
-  },
-  get agent_session() {
-    return m.dashboard_another_agent();
-  },
-  get app() {
-    return m.dashboard_app();
-  },
-  get unknown() {
-    return m.dashboard_unknown();
-  },
+export const STARTER_LABEL = {
+  human: m.dashboard_you,
+  automation: m.dashboard_automation,
+  daemon: m.dashboard_heartbeat,
+  extension: m.dashboard_extension,
+  agent_session: m.dashboard_another_agent,
+  app: m.dashboard_app,
+  unknown: m.dashboard_unknown,
 };
 
 const STARTER_GROUP = (locale: Locale): Record<ActivityStarter, string> => ({
-  ...STARTER_LABEL,
+  human: STARTER_LABEL.human({}, { locale }),
+  unknown: STARTER_LABEL.unknown({}, { locale }),
   get automation() {
     return m.dashboard_automations({}, { locale });
   },
@@ -190,7 +177,7 @@ function dayLabel(at: Date, now: Date, locale: Locale = getLocale()) {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (dayKey(at) === dayKey(yesterday)) return m.dashboard_yesterday({}, { locale });
-  return at.toLocaleDateString(getLocale(), { month: "short", day: "numeric" });
+  return at.toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
 function clock(at: Date) {
@@ -219,14 +206,14 @@ export function activityRow(
   };
 }
 
-function dailySeries(rollups: readonly PermissionRollupRow[], until: Date) {
+function dailySeries(rollups: readonly PermissionRollupRow[], until: Date, locale: Locale) {
   const days: (ActivityDay & { key: string })[] = [];
   for (let back = ACTIVITY_WINDOW_DAYS - 1; back >= 0; back -= 1) {
     const day = new Date(until);
     day.setUTCDate(until.getUTCDate() - back);
     days.push({
       key: day.toISOString().slice(0, 10),
-      date: day.toLocaleDateString(getLocale(), {
+      date: day.toLocaleDateString(locale, {
         month: "short",
         day: "numeric",
         timeZone: "UTC",
@@ -275,7 +262,7 @@ export function deriveActivityModel(
   now: Date,
   locale = getLocale()
 ): ActivityModel {
-  const days = dailySeries(rollups, until);
+  const days = dailySeries(rollups, until, locale);
   const allowed = days.reduce((sum, day) => sum + day.allowed, 0);
   const declined = days.reduce((sum, day) => sum + day.declined, 0);
   const expired = days.reduce((sum, day) => sum + day.expired, 0);

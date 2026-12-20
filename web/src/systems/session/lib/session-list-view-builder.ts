@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { useProfileReadScope } from "@/systems/profiles";
 import { workspaceSelectorOrAll, type DataScope } from "@/systems/workspace";
@@ -80,7 +80,7 @@ export function buildSessionListViewModel(
     groupFolds: ReturnType<typeof useSessionGroupFolds>;
     labels: ReturnType<typeof useSessionListLabelRead>;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionListViewModel {
   const {
     options,

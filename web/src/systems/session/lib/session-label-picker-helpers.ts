@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
@@ -103,7 +103,7 @@ export function derivePickerVisibility(
     forbidden: boolean;
     memberCount: (labelId: string) => number;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const {
     targets,
@@ -158,7 +158,7 @@ export function formatSingleToggleAnnouncement(
   effectiveGroups: readonly SessionLabelGroupPayload[],
   effectiveLabels: readonly SessionLabelPayload[],
   beforeSet: ReadonlySet<string>,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   const last = effectiveEdits.at(-1);
   if (!last) return null;

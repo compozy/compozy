@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { useMCPDefinitionAuthorization } from "../use-mcp-definition-authorization";
 import { getSettingsMCPServer } from "../../adapters/settings-api";
 vi.mock("../../adapters/settings-api", async importOriginal => ({
@@ -194,6 +195,31 @@ describe("useMCPAuthorize", () => {
     });
     await waitFor(() => expect(result.current.phase).toBe("waiting"));
     expect(result.current.begin?.state).toBe("compozy_mcp_retry");
+  });
+
+  it("translates a redirect error without restarting the sign-in attempt", async () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      vi.mocked(beginSettingsMCPAuth).mockResolvedValue(beginResponse);
+      const { wrapper } = createWrapper();
+      const { result } = renderHook(() => useMCPAuthorize(), { wrapper });
+      act(() => result.current.requestAuthorize(filter, serverEntry, trigger));
+      await waitFor(() => expect(result.current.phase).toBe("waiting"));
+      act(() => result.current.enterManual());
+      await waitFor(() => expect(result.current.phase).toBe("manual"));
+      act(() => result.current.submitManual("invalid"));
+      expect(result.current.error).toBe("Callback URL must be a complete HTTP or HTTPS URL.");
+      act(() => setLocalePreference("pt-BR"));
+      expect(result.current.error).toBe(
+        "A URL de retorno deve ser uma URL HTTP ou HTTPS completa."
+      );
+      expect(result.current.phase).toBe("failed");
+      expect(beginSettingsMCPAuth).toHaveBeenCalledTimes(2);
+      expect(exchangeSettingsMCPAuth).not.toHaveBeenCalled();
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
   });
 
   it("completes manual exchange with a full redirect URL only on a confirmed credential", async () => {

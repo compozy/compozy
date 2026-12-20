@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, CornerDownRight, Pause, Scissors } from "@compozy/ui/icons";
@@ -61,7 +61,7 @@ const REPLY_WORD = (locale: Locale): Record<Exclude<SessionSentReplyState, "none
 function sentReplyDescription(
   callState: SessionSentCallState,
   reply: SessionSentReplyState,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (callState !== "sent" || reply === "none") return null;
   return REPLY_WORD(locale)[reply].toLowerCase();

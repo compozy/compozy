@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { toast } from "@compozy/ui";
 
@@ -78,7 +78,7 @@ function afterSessions(
 function skippingSubagents<T extends unknown[]>(
   handler: (...args: T) => void,
   subagents: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   return (...args: T) => {
     handler(...args);
@@ -94,7 +94,7 @@ function skippingSubagents<T extends unknown[]>(
 function sessionsOnly<T extends unknown[]>(
   handler: ((...args: T) => void) | undefined,
   subagents: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   return handler ? skippingSubagents(handler, subagents, locale) : undefined;
 }
@@ -113,7 +113,7 @@ export function withSubagentVerbs(
   actions: SubagentSelectionActions | undefined,
   titleOf: (session: SessionPayload) => string,
   halves: SessionHalves = {},
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionSelectionVerbs {
   if (entries.length === 0 || !actions) return verbs;
   const sub = subagentSelectionCounts(entries, locale);

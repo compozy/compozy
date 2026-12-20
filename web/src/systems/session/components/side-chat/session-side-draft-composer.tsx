@@ -75,7 +75,7 @@ function DraftAttachments({
             sizeLabel:
               item.state === "uploading"
                 ? m.session_side_saving({}, { locale })
-                : formatAttachmentBytes(item.bytes),
+                : formatAttachmentBytes(item.bytes, locale),
             state: item.state,
             retryable: false,
           }}

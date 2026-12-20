@@ -143,7 +143,12 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     const withheld = new Map(
       current().entries.flatMap(entry =>
         failed.has(entry.key) && !inFamily(entry)
-          ? [[subagentParentRowKey(entry.scope), new Error(subagentDeleteWithheld())] as const]
+          ? [
+              [
+                subagentParentRowKey(entry.scope),
+                new Error(subagentDeleteWithheld({}, { locale })),
+              ] as const,
+            ]
           : []
       )
     );

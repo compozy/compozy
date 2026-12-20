@@ -335,7 +335,7 @@ export function NoteCard({
   note,
   today,
   pending,
-  scopeLabel = agentScopeLabel,
+  scopeLabel,
   onEdit,
   onKind,
   onRemove,
@@ -377,7 +377,12 @@ export function NoteCard({
             <div className="mt-auto flex flex-col gap-1.5 pt-1">
               <Forgets note={note} today={today} />
               <div className="flex min-h-6 items-center gap-1 pr-3">
-                <Source agent={agent} note={note} scopeLabel={scopeLabel} today={today} />
+                <Source
+                  agent={agent}
+                  note={note}
+                  scopeLabel={scopeLabel ?? (scope => agentScopeLabel(scope, locale))}
+                  today={today}
+                />
                 <NoteMarks pending={pending} rule={rule} />
               </div>
             </div>

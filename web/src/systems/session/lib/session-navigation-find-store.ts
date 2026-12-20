@@ -65,7 +65,7 @@ function beginJump(
   sequence: number,
   handlers: SessionFindJumpHandlers,
   enqueue: { effect: (fn: (api: { trigger: SessionFindTrigger }) => void | Promise<void>) => void },
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionFindContext {
   const loaded = handlers.isSequenceLoaded(sequence);
   enqueue.effect(async ({ trigger }) => {

@@ -16,7 +16,7 @@ import {
 
 import { AutomationFormSection } from "./automation-form-section";
 import { ProfileDestinationChip } from "@/systems/profiles";
-import { DESTINATION_COPY } from "@/systems/workspace";
+import { destinationCopy } from "@/systems/workspace";
 
 /** 01 Name, with the daemon's name conflict on the field. */
 export function AutomationNameSection({
@@ -149,7 +149,9 @@ function AutomationDestinationNote({
   const locale = useLocale();
 
   // No project is the User scope (COPY.md): the word is "User", never "Global".
-  const place = <span className="font-medium text-fg">{destination ?? DESTINATION_COPY.user}</span>;
+  const place = (
+    <span className="font-medium text-fg">{destination ?? destinationCopy(locale).user}</span>
+  );
   const text =
     mode === "edit" ? (
       <>

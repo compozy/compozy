@@ -1,46 +1,25 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
-import type { StateGlyphState, StatusDotTone } from "@compozy/ui";
+import type { StateGlyphState } from "@compozy/ui";
 import { markdownLineToPlainText } from "../../lib/markdown-plain-text";
-import type { SubagentStatus, SubagentView } from "./types";
+import type { SubagentView } from "./types";
+import {
+  type SubagentDotSignal,
+  subagentDot,
+  isSubagentLive,
+  isSubagentStoppable,
+} from "./subagent-status";
+
+export {
+  type SubagentDotSignal,
+  subagentDot,
+  isSubagentLive,
+  isSubagentStoppable,
+} from "./subagent-status";
+
 export { type SubagentLocationRow, subagentLocationRows } from "./subagent-location";
 
 export const getSubagentBannerStopFailed = m.session_subagents_could_not_stop_subagents;
-
-/** Avatar dot per state. Queued draws a hollow indicator ring (`ring` = null tone). */
-export interface SubagentDotSignal {
-  tone: StatusDotTone | null;
-  pulse: boolean;
-}
-
-export function subagentDot(status: SubagentStatus): SubagentDotSignal {
-  switch (status) {
-    case "queued":
-      return { tone: null, pulse: false };
-    case "running":
-      return { tone: "success", pulse: true };
-    case "waiting":
-      return { tone: "attn", pulse: false };
-    case "completed":
-      return { tone: "success", pulse: false };
-    case "failed":
-      return { tone: "destructive", pulse: false };
-    case "canceled":
-    case "interrupted":
-      return { tone: "faint", pulse: false };
-  }
-}
-
-const LIVE_STATUSES: ReadonlySet<SubagentStatus> = new Set(["queued", "running", "waiting"]);
-
-/** A waiting subagent counts as live: it has not settled. */
-export function isSubagentLive(status: SubagentStatus): boolean {
-  return LIVE_STATUSES.has(status);
-}
-
-export function isSubagentStoppable(subagent: SubagentView): boolean {
-  return subagent.origin === "delegated" && isSubagentLive(subagent.status);
-}
 
 /** Whitespace collapsed to single spaces. */
 export function collapseWhitespace(text: string | null | undefined): string {

@@ -357,7 +357,7 @@ export function AlwaysOnScheduleFields({ draft, form }: AlwaysOnScheduleFieldsPr
           id="automation-expires-at"
           onValueChange={date => form.onExpiresAt(date ? toRfc3339(date) : null)}
           placeholder={m.automation_never_expires({}, { locale })}
-          presets={createDefaultExpiresPresets(() => new Date(form.now))}
+          presets={createDefaultExpiresPresets(() => new Date(form.now), locale)}
           value={expiresAt}
         />
       </Field>

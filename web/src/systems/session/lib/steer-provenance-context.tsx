@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
@@ -11,7 +11,7 @@ import { SteerProvenanceContext } from "./steer-provenance-context-value";
 // nothing is patched into the runtime or the query cache.
 const indexByMessages = new WeakMap<object, SteerProvenanceIndex>();
 
-function indexFor(messages: readonly object[], locale: Locale = getLocale()): SteerProvenanceIndex {
+function indexFor(messages: readonly object[], locale: Locale): SteerProvenanceIndex {
   const cached = indexByMessages.get(messages);
   if (cached) return cached;
   const index = deriveSteerProvenance(messages, locale);

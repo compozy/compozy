@@ -278,7 +278,7 @@ export function trailKeyTarget(key: string, index: number, count: number): numbe
 /** Use the recorded identity without fetching session details for every tick in the history. */
 export function trailMessageSource(
   entry: SessionTranscriptOutlineEntry,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   const { origin } = entry;
   if (!origin) return null;
@@ -318,7 +318,7 @@ export function trailMessageSource(
 export function trailTickLabel(
   entry: SessionTranscriptOutlineEntry,
   ordinal: number,
-  source = trailMessageSource(entry),
+  providedSource?: string | null,
   locale: Locale = getLocale()
 ): string {
   const preview =
@@ -326,6 +326,7 @@ export function trailTickLabel(
       .split(/\r?\n/)
       .find(line => line.trim().length > 0)
       ?.trim() ?? "";
+  const source = providedSource === undefined ? trailMessageSource(entry, locale) : providedSource;
   const label = source
     ? m.session_status_message_ordinal_source({ ordinal, source }, { locale })
     : m.session_status_message_ordinal({ ordinal }, { locale });

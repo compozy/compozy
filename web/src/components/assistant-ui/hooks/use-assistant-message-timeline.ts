@@ -343,7 +343,6 @@ export function useAssistantMessageTimeline() {
   const rows = deriveSessionRows(
     parts,
     {
-      locale,
       settledSubagentIds: new Set(settledIds),
       activeTurnId: workingPart?.turnId,
       foldSettledTurns: true,

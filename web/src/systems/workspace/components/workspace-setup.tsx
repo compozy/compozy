@@ -62,11 +62,11 @@ function WorkspaceSetupDialog({ open, onOpenChange, model }: WorkspaceSetupDialo
         unframed
       >
         <EntityDialogHeader
-          description={WORKSPACE_SETUP_COPY.dialog.description}
+          description={WORKSPACE_SETUP_COPY.dialog.description({}, { locale })}
           eyebrow={m.workspace_projects({}, { locale })}
           icon={Layers}
           onClose={isSubmitting ? undefined : () => onOpenChange(false)}
-          title={WORKSPACE_SETUP_COPY.dialog.title}
+          title={WORKSPACE_SETUP_COPY.dialog.title({}, { locale })}
         />
 
         <EntityModeToolbar mode={mode} onModeChange={setMode} testIdPrefix="workspace-setup" />
@@ -90,7 +90,7 @@ function WorkspaceSetupDialog({ open, onOpenChange, model }: WorkspaceSetupDialo
             isSaving={setup.submissionMode === "create"}
             onCancel={() => onOpenChange(false)}
             primaryDisabled={!setup.canSubmit}
-            primaryLabel={WORKSPACE_SETUP_COPY.dialog.action}
+            primaryLabel={WORKSPACE_SETUP_COPY.dialog.action({}, { locale })}
             primaryTestId="workspace-setup-submit"
             primaryType="submit"
           />

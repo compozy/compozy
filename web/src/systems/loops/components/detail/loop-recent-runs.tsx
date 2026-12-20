@@ -45,7 +45,7 @@ export function LoopRecentRuns({ runs }: LoopRecentRunsProps) {
           aria-label={m.loops_value_run_started_value2(
             {
               value: loopStatusLabel(run.status, locale),
-              value2: formatRelativeTime(run.created_at),
+              value2: formatRelativeTime(run.created_at, undefined, locale),
             },
             { locale }
           )}

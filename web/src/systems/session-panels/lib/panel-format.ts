@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import type { LaneChartSpanTone } from "@compozy/ui";
 
@@ -108,8 +108,8 @@ export function panelShortName(item: PanelNamedItem): string {
 }
 
 /** A graph weight as a short count: integers plain, fractions to one decimal. */
-export function formatGraphWeight(weight: number): string {
-  return weight.toLocaleString(getLocale(), {
+export function formatGraphWeight(weight: number, locale: Locale): string {
+  return weight.toLocaleString(locale, {
     useGrouping: false,
     maximumFractionDigits: 1,
     minimumFractionDigits: Number.isInteger(weight) ? 0 : 1,

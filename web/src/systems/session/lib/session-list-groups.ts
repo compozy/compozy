@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type {
@@ -305,7 +305,7 @@ export function sessionListGroupName(group: Pick<SessionListGroupSpec, "badge" |
 /** What the collapsed signal says, for a name that replaces the header's content. */
 export function sessionListGroupSignalLabel(
   group: Pick<SessionListGroupSpec, "needsYou" | "working">,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (group.needsYou > 0) return needsYouLabel(group.needsYou, locale);
   return group.working > 0 ? workspaceWorkingLabel(group.working, locale) : null;
@@ -318,7 +318,7 @@ export function sessionListGroupSignalLabel(
 export function sessionListGroupEmptyMessage(
   group: Pick<SessionListGroupSpec, "badge" | "owner">,
   shelf: SessionListShelf,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   return m.session_list_no_value_in_detail1_yet(
     {

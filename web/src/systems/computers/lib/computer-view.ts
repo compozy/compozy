@@ -146,8 +146,8 @@ function isRouteIdentityMismatch(lastError: string | null | undefined): boolean 
 
 function formatRelativeLabel(
   iso: string | null | undefined,
-  emptyFallback = m.computers_never(),
-  locale: Locale = getLocale()
+  locale: Locale,
+  emptyFallback = m.computers_never({}, { locale })
 ): string {
   if (!iso) return emptyFallback;
   const parsed = Date.parse(iso);
@@ -174,7 +174,7 @@ function buildDiagnosisView(
       ? computer.diagnosis.step
       : "route";
   const failIdx = DIAGNOSIS_HOPS(locale).findIndex(item => item.hop === failingStep);
-  const relativeAt = formatRelativeLabel(computer.diagnosis.at, "", locale);
+  const relativeAt = formatRelativeLabel(computer.diagnosis.at, locale, "");
 
   const steps: ComputerDiagnosisStepFixture[] = DIAGNOSIS_HOPS(locale).map((item, idx) => {
     if (idx < failIdx) {
@@ -323,7 +323,7 @@ export function toComputerView(
     projects: [],
     addedAt: computer.added_at,
     lastConnectedAt: computer.last_connected_at ?? "",
-    lastConnectedLabel: formatRelativeLabel(computer.last_connected_at, undefined, locale),
+    lastConnectedLabel: formatRelativeLabel(computer.last_connected_at, locale),
     ...(cloudRoute ? { hostedUrl: cloudRoute.address } : {}),
   };
 }

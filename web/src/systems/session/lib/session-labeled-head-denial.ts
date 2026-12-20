@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -238,7 +238,7 @@ export function resetProfileLabeledQueries(
     pendingTimers?: Set<ReturnType<typeof setTimeout>>;
     onResetQuery?: (info: LabeledCatalogKeyInfo) => void;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): number {
   const {
     queryClient,

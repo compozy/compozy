@@ -141,7 +141,8 @@ function notificationRow(
             type: item.session_type,
             instance_id: item.instance_id,
           },
-          agentLabelOf
+          agentLabelOf,
+          locale
         ),
         badge: toSessionBadge(item.badge),
         agentName: item.agent_name ?? "",

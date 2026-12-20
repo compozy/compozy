@@ -326,10 +326,12 @@ export function HomeAttentionZone({
   needsYou,
   actions,
   notificationScope,
-  scopeLabel = m.dashboard_selected_scope(),
+  scopeLabel: scopeLabelProp,
   bindItemsToOwner = false,
 }: HomeAttentionZoneProps) {
   const locale = useLocale();
+  const scopeLabel =
+    scopeLabelProp === undefined ? m.dashboard_selected_scope({}, { locale }) : scopeLabelProp;
 
   const [showAll, setShowAll] = useState(false);
 

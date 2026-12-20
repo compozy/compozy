@@ -13,7 +13,7 @@ import {
   Spinner,
 } from "@compozy/ui";
 
-import { DESTINATION_COPY } from "@/systems/workspace";
+import { destinationCopy } from "@/systems/workspace";
 import type { OnboardingWorkspacesApi } from "../hooks/use-onboarding-workspaces";
 
 interface StepWorkspacesProps {
@@ -163,7 +163,7 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
               type="button"
               variant="secondary"
             >
-              {DESTINATION_COPY.skipOnboarding}
+              {destinationCopy(locale).skipOnboarding}
             </Button>
           </div>
         </section>

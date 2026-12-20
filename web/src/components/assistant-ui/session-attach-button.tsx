@@ -10,10 +10,11 @@ export type SessionAttachButtonViewProps = ComponentProps<typeof InputGroupButto
 export function SessionAttachButtonView({
   disabled = false,
   className,
-  title = m.web_chat_attach_files(),
+  title: providedTitle,
   ...props
 }: SessionAttachButtonViewProps) {
   const locale = useLocale();
+  const title = providedTitle ?? m.web_chat_attach_files({}, { locale });
 
   return (
     <InputGroupButton

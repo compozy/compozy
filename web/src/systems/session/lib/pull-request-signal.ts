@@ -20,20 +20,20 @@ import type {
 
 export type PullRequestShape = "open" | "draft" | "merged" | "closed";
 
-export const PULL_REQUEST_SHAPE_WORD: Record<PullRequestShape, string> = {
+export const PULL_REQUEST_SHAPE_WORD = (locale: Locale): Record<PullRequestShape, string> => ({
   get open() {
-    return m.session_status_open();
+    return m.session_status_open({}, { locale });
   },
   get draft() {
-    return m.session_status_draft();
+    return m.session_status_draft({}, { locale });
   },
   get merged() {
-    return m.session_status_merged();
+    return m.session_status_merged({}, { locale });
   },
   get closed() {
-    return m.session_status_closed();
+    return m.session_status_closed({}, { locale });
   },
-};
+});
 
 /** Branch label width in the chip, keeping the tail; the full name rides the tooltip. */
 export const PULL_REQUEST_BRANCH_MAX_CHARS = 32;
@@ -71,7 +71,7 @@ export interface PullRequestSignalPart {
   mark: "dot" | "spinner" | "check" | "none";
 }
 
-function checksSignal(pr: SessionPullRequest, locale: Locale = getLocale()): PullRequestSignalPart {
+function checksSignal(pr: SessionPullRequest, locale: Locale): PullRequestSignalPart {
   const { checks } = pr;
   switch (checks.state) {
     case "failing":
@@ -112,10 +112,7 @@ function checksSignal(pr: SessionPullRequest, locale: Locale = getLocale()): Pul
   }
 }
 
-function reviewSignal(
-  pr: SessionPullRequest,
-  locale: Locale = getLocale()
-): PullRequestSignalPart | null {
+function reviewSignal(pr: SessionPullRequest, locale: Locale): PullRequestSignalPart | null {
   if (pr.review_decision === "changes_requested") {
     return {
       id: "review",
@@ -158,7 +155,7 @@ function reviewSignal(
 export function pullRequestChipSignals(
   pr: SessionPullRequest,
   lookup: SessionPullRequestLookup | null | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): PullRequestSignalPart[] {
   if (pr.state !== "open") return [];
   if (pullRequestIsReady(pr, lookup)) {
@@ -225,7 +222,7 @@ export function pullRequestCauseText(
     return text;
   }
   return m.session_status_text_until_detail1(
-    { text, detail1: formatMessageTimestamp(resumesAt) },
+    { text, detail1: formatMessageTimestamp(resumesAt, locale) },
     { locale }
   );
 }
@@ -241,10 +238,7 @@ export interface PullRequestDetailLine {
   stale?: boolean;
 }
 
-function checksDetail(
-  { checks }: SessionPullRequest,
-  locale: Locale = getLocale()
-): PullRequestDetailLine {
+function checksDetail({ checks }: SessionPullRequest, locale: Locale): PullRequestDetailLine {
   const total = checks.passed + checks.failed + checks.pending;
   const line = { id: "checks" as const, tone: null };
   switch (checks.state) {
@@ -280,7 +274,7 @@ function checksDetail(
   }
 }
 
-function reviewDetail(pr: SessionPullRequest, locale: Locale = getLocale()): PullRequestDetailLine {
+function reviewDetail(pr: SessionPullRequest, locale: Locale): PullRequestDetailLine {
   const line = { id: "review" as const, tone: null };
   switch (pr.review_decision) {
     case "approved":
@@ -301,7 +295,7 @@ function reviewDetail(pr: SessionPullRequest, locale: Locale = getLocale()): Pul
   }
 }
 
-function mergeDetail(pr: SessionPullRequest, locale: Locale = getLocale()): PullRequestDetailLine {
+function mergeDetail(pr: SessionPullRequest, locale: Locale): PullRequestDetailLine {
   const line = { id: "merge" as const, tone: null };
   if (pr.mergeable === "conflicting") {
     return {
@@ -320,7 +314,7 @@ function mergeDetail(pr: SessionPullRequest, locale: Locale = getLocale()): Pull
 function pullRequestDetailLines(
   pr: SessionPullRequest,
   fresh: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): PullRequestDetailLine[] {
   const lines = [checksDetail(pr, locale), reviewDetail(pr, locale), mergeDetail(pr, locale)];
   return fresh ? lines : lines.map(line => ({ ...line, tone: null, stale: true }));
@@ -359,7 +353,7 @@ export type PullRequestChipModel =
 
 function branchDetail(
   lookup: SessionPullRequestLookup | null | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   marker: "pending" | "unavailable" | "incomplete" | null;
   detail: string;
@@ -411,7 +405,7 @@ export function pullRequestChipModel(
     };
   }
   const shape = pullRequestShape(pr);
-  const word = PULL_REQUEST_SHAPE_WORD[shape];
+  const word = PULL_REQUEST_SHAPE_WORD(locale)[shape];
   const failedNames = pr.checks.state === "failing" ? pr.checks.failed_names.slice(0, 5) : [];
   return {
     kind: "pull-request",

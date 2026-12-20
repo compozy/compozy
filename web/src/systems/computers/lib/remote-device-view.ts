@@ -22,8 +22,8 @@ const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
 
 function formatRelativeLabel(
   iso: string | null | undefined,
-  emptyFallback = m.computers_never(),
-  locale: Locale = getLocale()
+  locale: Locale,
+  emptyFallback = m.computers_never({}, { locale })
 ): string {
   if (!iso) return emptyFallback;
   const parsed = Date.parse(iso);
@@ -73,7 +73,7 @@ export function toRemoteDeviceView(
     admin: device.admin,
     thisDevice: Boolean(currentDeviceId && device.id === currentDeviceId),
     lastSeenAt: device.last_seen_at ?? "",
-    lastSeenLabel: formatRelativeLabel(device.last_seen_at, undefined, locale),
+    lastSeenLabel: formatRelativeLabel(device.last_seen_at, locale),
     keyFingerprint: device.approvals?.[0]?.jkt ?? "",
     scopesOnLocal,
   };
@@ -107,7 +107,7 @@ export function extractLocalPendingApprovals(
         deviceKind: normalizeRemoteDeviceKind(accountDevice?.kind, deviceName),
         keyFingerprint: approval.jkt,
         createdAt: approval.created_at,
-        createdLabel: formatRelativeLabel(approval.created_at, undefined, locale),
+        createdLabel: formatRelativeLabel(approval.created_at, locale),
         state: "pending",
         appliedResult: null,
         canDecide: true,
@@ -130,7 +130,7 @@ export function extractLocalPendingApprovals(
       deviceKind: normalizeRemoteDeviceKind(undefined, deviceName),
       keyFingerprint: approval.key_fingerprint || existing?.keyFingerprint || "",
       createdAt: approval.created_at,
-      createdLabel: formatRelativeLabel(approval.created_at, undefined, locale),
+      createdLabel: formatRelativeLabel(approval.created_at, locale),
       state: isDelivering ? "delivering" : "pending",
       appliedResult: null,
       canDecide: existing ? true : Boolean(options.currentDeviceIsAdmin),

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
@@ -11,7 +11,7 @@ import type { SessionReportData } from "../types";
 const NO_INSTANCE = { id: "", profile_name: "" };
 
 /** Check-in reports whose picks, dispositions, read audit, and tool calls the daemon keeps live. */
-function isProjected(data: SessionReportData, locale: Locale = getLocale()) {
+function isProjected(data: SessionReportData, locale: Locale) {
   return (
     data.kind === "activity" ||
     data.kind === "scheduled_briefing" ||

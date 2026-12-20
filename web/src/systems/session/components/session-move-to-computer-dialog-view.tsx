@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { CircleSlash, MonitorUp, TriangleAlert } from "@compozy/ui/icons";
@@ -328,7 +328,7 @@ function MoveWritersDetails({
 function movePrimaryAction(
   props: SessionMoveToComputerDialogViewProps,
   target: SessionMoveTargetRow | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const primary = { label: props.primaryLabel, submit: props.onSubmit };
   if (props.phase !== "choose") return { ...primary, blocked: false };
@@ -405,9 +405,10 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
 
 function moveDialogTitle(
   phase: SessionMoveDialogPhase,
-  target = m.session_moves_the_other_computer(),
-  locale: Locale = getLocale()
+  targetName: string | undefined,
+  locale: Locale
 ) {
+  const target = targetName ?? m.session_moves_the_other_computer({}, { locale });
   switch (phase) {
     case "progress":
       return m.session_moves_moving_to_target({ target }, { locale });

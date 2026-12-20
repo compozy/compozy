@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import type { TopbarSlotValue } from "@compozy/ui";
 
 import {
@@ -18,17 +20,20 @@ export function osWindowTitle(
   win: OsWindow,
   session: SessionPayload | undefined,
   slot: TopbarSlotValue | null,
-  agentLabelOf?: SessionAgentLabelOf
+  agentLabelOf: SessionAgentLabelOf | undefined,
+  locale: Locale
 ): string {
-  if (win.app === "session" && session) return getSessionDisplayTitle(session, agentLabelOf);
+  if (win.app === "session" && session)
+    return getSessionDisplayTitle(session, agentLabelOf, locale);
   const label = slot?.tabLabel ?? slot?.crumb;
   return typeof label === "string" && label.trim() !== ""
     ? label
-    : getOsAppDescriptor(win.app).title;
+    : getOsAppDescriptor(win.app).title(locale);
 }
 
 /** `osWindowTitle` kept live against the slot its window's surface publishes. */
 export function useOsWindowTitle(win: OsWindow, session: SessionPayload | undefined): string {
+  const locale = useLocale();
   const slot = useWindowMemberSlot(ensureWindowSlotStore(win.id));
   return osWindowTitle(
     win,
@@ -38,6 +43,7 @@ export function useOsWindowTitle(win: OsWindow, session: SessionPayload | undefi
       workspace: session?.workspace_id,
       profile: session?.profile_name,
       enabled: win.app === "session" && session !== undefined && sessionTitleNamesAgent(session),
-    })
+    }),
+    locale
   );
 }

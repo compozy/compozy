@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 import { AssistantChatTransport } from "@assistant-ui/react-ai-sdk";
 import type { UIMessage } from "ai";
 
+import { GoalCommandFailure, GOAL_FAILURE_HEADER } from "./session-goal-chat-transport";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { parseSessionPromptRefusal, SESSION_REBIND_TIMEOUT_CODE } from "./session-prompt-refusal";
 
@@ -63,6 +64,9 @@ export function createSessionPromptChatTransport(
     fetch: async (input, init) => {
       const response = await fetch(input, init);
       if (response.ok) return response;
+      if (response.headers.get(GOAL_FAILURE_HEADER) === "1") {
+        throw new GoalCommandFailure(await response.text());
+      }
       const { reason, rebindTimeout } = parseSessionPromptRefusal(
         response.status,
         await response.text(),

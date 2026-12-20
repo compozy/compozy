@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as sideMessages from "@compozy/i18n/messages/composer_states";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -22,9 +22,9 @@ import { SessionSideSignalMark } from "./session-side-signal-mark";
 /** More conversations than this get a filter field (`_uiux.md` S1). */
 const SEARCH_THRESHOLD = 6;
 
-function currentTitle(model: SessionSideHeaderModel, locale: Locale = getLocale()): string {
+function currentTitle(model: SessionSideHeaderModel, locale: Locale): string {
   const { current } = model;
-  if (current?.kind === "side") return sideChatTitle(current.side);
+  if (current?.kind === "side") return sideChatTitle(current.side, locale);
   if (current?.kind === "draft") return current.draft.title;
   return sideMessages.composer_states_side_toggle({}, { locale });
 }
@@ -118,7 +118,7 @@ function SwitcherList({ model, close }: { model: SessionSideHeaderModel; close: 
             data-checked={selected}
             data-testid={`side-chat-switcher-item-${side.id}`}
             key={side.id}
-            keywords={[sideChatTitle(side), side.agent_name]}
+            keywords={[sideChatTitle(side, locale), side.agent_name]}
             onSelect={() => {
               model.onSelectSide(side.id);
               close();
@@ -132,8 +132,8 @@ function SwitcherList({ model, close }: { model: SessionSideHeaderModel; close: 
                 side={side}
               />
             </span>
-            <span className="min-w-0 flex-1 truncate" title={sideChatTitle(side)}>
-              {sideChatTitle(side)}
+            <span className="min-w-0 flex-1 truncate" title={sideChatTitle(side, locale)}>
+              {sideChatTitle(side, locale)}
             </span>
             <span className="shrink-0 text-micro text-subtle">{side.agent_name}</span>
           </CommandItem>

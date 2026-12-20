@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
@@ -33,7 +33,7 @@ function targetPreflightState(
   targetId: string | null,
   profileId: string | null,
   targeted: UseQueryResult<SessionMovePreflightResponse>,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   if (profileId === null) {
     return {

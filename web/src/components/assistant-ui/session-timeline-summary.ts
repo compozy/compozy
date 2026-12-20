@@ -76,7 +76,7 @@ export function isAbsorbedToolFailure(part: SessionTimelineToolPart): boolean {
 
 export function classifyToolSummaryCategory(
   part: SessionTimelineToolPart,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionToolSummaryCategory {
   const name = resolveRegisteredToolName(part.toolName);
   if (isSubagentToolName(name)) return "subagent";
@@ -103,7 +103,7 @@ export function classifyToolSummaryCategory(
 // are one file). A relative shell path resolves against its leading `cd`, so
 // `package.json` read in two directories stays two files. Entries with no file
 // info count as one unit each so the total never under-reports work.
-function entryFileKeys(part: SessionTimelineToolPart, locale: Locale = getLocale()): string[] {
+function entryFileKeys(part: SessionTimelineToolPart, locale: Locale): string[] {
   const display = resolveToolDisplay({ toolName: part.toolName, args: part.args }, "past", locale);
   const raw = display.targetKind === "file" ? display.fullTarget : undefined;
   if (typeof raw !== "string") return [];
@@ -176,7 +176,7 @@ function singleFileLabel(
   category: SessionToolSummaryCategory,
   files: ReadonlySet<string> | undefined,
   count: number,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (count !== 1 || files?.size !== 1) return null;
   const [path] = files;
@@ -257,7 +257,7 @@ export function summarizeToolGroup(
  */
 function subagentSummaryParts(
   parts: readonly SessionTimelineToolPart[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionToolGroupSummaryPart[] {
   const byTool = new Map<string, { count: number; succeeded: number }>();
   for (const part of parts) {
@@ -294,7 +294,7 @@ function subagentSummaryParts(
 /** The "· N failed" suffix a group or fold appends after its sentence; `null` when nothing failed. */
 export function summaryFailureSuffix(
   summary: SessionToolGroupSummary | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (!summary || summary.failedCount === 0) return null;
   return m.web_chat_failed_count_failed({ failed_count: summary.failedCount }, { locale });

@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertDescription, Button, Spinner, cn } from "@compozy/ui";
@@ -76,11 +77,14 @@ function deriveLabelColumnsSourceNames(model: BoardLabelColumnsModel) {
   return { failedNames, deniedNames, unsupportedNames, offlineNames };
 }
 
-function buildRemoteCreateDialogRequest(remoteCreate: BoardLabelColumnsModel["remoteCreate"]) {
+function buildRemoteCreateDialogRequest(
+  remoteCreate: BoardLabelColumnsModel["remoteCreate"],
+  locale: Locale
+) {
   if (!remoteCreate) return null;
   return {
     sessionId: remoteCreate.card.id,
-    sessionTitle: getSessionDisplayTitle(remoteCreate.card),
+    sessionTitle: getSessionDisplayTitle(remoteCreate.card, undefined, locale),
     workspaceId: remoteCreate.card.workspace_id ?? "",
     computerId: remoteCreate.plan.computerId,
     computerName: remoteCreate.plan.computerName,
@@ -405,7 +409,7 @@ export function SessionsBoardLabelColumns({
       </div>
 
       <SessionLabelRemoteCreateDialog
-        request={buildRemoteCreateDialogRequest(remoteCreate)}
+        request={buildRemoteCreateDialogRequest(remoteCreate, locale)}
         isPending={remoteCreate ? model.pendingCardId === remoteCreate.card.id : false}
         error={remoteCreate?.error}
         confirmLabel={

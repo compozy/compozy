@@ -757,6 +757,29 @@ describe("Heartbeat", () => {
     await user.click(await screen.findByRole("option", { name: option }));
   }
 
+  it("Should translate cadence stops without replacing the selected interval", async () => {
+    serveHeartbeat(sourcesPayload([]));
+    seedCheckingInstance();
+    const previous = getLocalePreference();
+    renderEditor(<AgentCheckInsEditor {...props()} />);
+    const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "How often" });
+    const value = slider.value;
+    expect(screen.getByText("4 hr")).toBeInTheDocument();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("slider", { name: "Frequência" })).toBe(slider);
+      expect(slider.value).toBe(value);
+      expect(screen.getByText("4 h")).toBeInTheDocument();
+      expect(screen.queryByText("4 hr")).toBeNull();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should keep a source draft and third-party titles when the GitHub labels change language", async () => {
     serveHeartbeat(sourcesPayload([]));
     serveSourceCatalog({

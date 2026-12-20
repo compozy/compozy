@@ -140,9 +140,11 @@ export function SessionArchivedToggle({
   onArchivedChange,
   testId,
 }: SessionArchivedToggleProps) {
+  const locale = useLocale();
+
   return (
     <ToolbarToggle
-      copy={SESSION_ARCHIVED_COPY}
+      copy={SESSION_ARCHIVED_COPY(locale)}
       icon={Archive}
       on={archived}
       busy={false}
@@ -172,9 +174,11 @@ export function SessionLaterToggle({
   count,
   testId,
 }: SessionLaterToggleProps) {
+  const locale = useLocale();
+
   return (
     <ToolbarToggle
-      copy={SESSION_LATER_COPY}
+      copy={SESSION_LATER_COPY(locale)}
       count={count}
       icon={Bookmark}
       on={later}
@@ -205,9 +209,11 @@ export function SessionPinnedToggle({
   count,
   testId,
 }: SessionPinnedToggleProps) {
+  const locale = useLocale();
+
   return (
     <ToolbarToggle
-      copy={SESSION_PINNED_COPY}
+      copy={SESSION_PINNED_COPY(locale)}
       count={count}
       icon={Pin}
       on={pinned}

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
@@ -20,7 +20,7 @@ export interface SessionGoalStripProps extends SessionGoalControlsProps {
 /** Maps durable Goal and run state to the visible status and tone. */
 function goalState(
   snapshot: SessionGoalSnapshot,
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   state: string;
   label: string;
@@ -81,7 +81,7 @@ function goalState(
 function goalStateGuidance(
   state: string,
   cause: SessionGoalSnapshot["cause"],
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (cause === "goal_wait_timeout" || cause === "goal_wait_unavailable") {
     return describeGoalCommandFailure(cause, locale);

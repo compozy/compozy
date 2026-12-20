@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import type { ReactNode } from "react";
@@ -59,7 +59,7 @@ type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout
 function emptySessionListMessage(
   filtering: boolean,
   view: SessionListViewModel,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (sessionListHasPriorityRows(view)) return null;
   if (filtering)

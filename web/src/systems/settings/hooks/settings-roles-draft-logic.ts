@@ -1,5 +1,3 @@
-import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/settings_providers";
 import { createStoreLogic } from "@xstate/store";
 
 import type { SettingsRolesConfig } from "../types";
@@ -10,7 +8,7 @@ type RolesDraftFlow = {
   draftBaseRevision: string | undefined;
   hasDraftBaseRevision: boolean;
   draft: SettingsRolesConfig | null;
-  lastAppliedLabel: string | null;
+  hasApplied: boolean;
   nextAttempt: number;
   pendingSaveAttempt: number | null;
 };
@@ -18,7 +16,7 @@ type RolesDraftFlow = {
 interface RolesDraftInput {
   baseline: SettingsRolesConfig | null;
   baselineRevision?: string;
-  lastAppliedLabel: string | null;
+  hasApplied: boolean;
 }
 
 function readResultRevision(result: unknown): string | undefined {
@@ -46,7 +44,7 @@ export const settingsRolesDraftLogic = createStoreLogic<
     draftBaseRevision: undefined,
     hasDraftBaseRevision: false,
     draft: input.baseline,
-    lastAppliedLabel: input.lastAppliedLabel,
+    hasApplied: input.hasApplied,
     nextAttempt: 0,
     pendingSaveAttempt: null,
   }),
@@ -93,10 +91,7 @@ export const settingsRolesDraftLogic = createStoreLogic<
             baselineRevision: event.nextRevision ?? context.baselineRevision,
             draftBaseRevision: undefined,
             hasDraftBaseRevision: false,
-            lastAppliedLabel: m.settings_providers_saved_applied_immediately(
-              {},
-              { locale: getLocale() }
-            ),
+            hasApplied: true,
             pendingSaveAttempt: null,
           }
         : undefined,

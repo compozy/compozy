@@ -1,19 +1,9 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type InfiniteData,
-  type UseInfiniteQueryResult,
-  type UseQueryResult,
-} from "@tanstack/react-query";
-
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ComputerChangePayload, ComputerPayload } from "@/systems/computers";
-
 import {
   editSessionLabelCatalog,
   isSessionLabelUnsupportedError,
@@ -35,64 +25,17 @@ import {
 import type {
   SessionLabelCatalogEditRequest,
   SessionLabelCatalogEditResponse,
-  SessionLabelCatalogResponse,
   SessionLabelPayload,
   SessionRootLabelsPatchRequest,
   SessionRootLabelsResponse,
 } from "../lib/session-labels-types";
-
-function isForbiddenCatalogError(err: unknown): boolean {
-  return (
-    err instanceof SessionLabelApiError &&
-    (err.status === 403 || err.labelCode === "session_label_forbidden")
-  );
-}
+import { deriveLabelCatalogView } from "./session-label-catalog-view";
 
 export interface UseSessionLabelCatalogOptions {
   profile?: string;
   computerId?: ComputerId;
   enabled?: boolean;
   includeArchived?: boolean;
-}
-
-function deriveLabelCatalogView(
-  activeQuery: UseQueryResult<SessionLabelCatalogResponse>,
-  archivedQuery: UseInfiniteQueryResult<InfiniteData<SessionLabelCatalogResponse>>,
-  includeArchived: boolean
-) {
-  const archivedUnsupported =
-    includeArchived && isSessionLabelUnsupportedError(archivedQuery.error);
-  const archivedForbidden = includeArchived && isForbiddenCatalogError(archivedQuery.error);
-  const archivedError = includeArchived && archivedQuery.isError ? archivedQuery.error : null;
-  const unsupported = isSessionLabelUnsupportedError(activeQuery.error) || archivedUnsupported;
-  const forbidden = isForbiddenCatalogError(activeQuery.error) || archivedForbidden;
-
-  const activeGroups = forbidden || activeQuery.isError ? [] : (activeQuery.data?.groups ?? []);
-  const activeLabels = forbidden || activeQuery.isError ? [] : (activeQuery.data?.labels ?? []);
-  const archivedLabels: SessionLabelPayload[] =
-    !includeArchived || forbidden || archivedForbidden || archivedQuery.isError
-      ? []
-      : (archivedQuery.data?.pages.flatMap(page => page.labels) ?? []);
-
-  return {
-    catalog: forbidden || activeQuery.isError ? undefined : activeQuery.data,
-    groups: activeGroups,
-    labels: activeLabels,
-    revision: activeQuery.data?.revision ?? "c0",
-    archivedLabels,
-    archivedError,
-    archivedForbidden,
-    hasMoreArchived:
-      includeArchived &&
-      !forbidden &&
-      !archivedForbidden &&
-      !archivedQuery.isError &&
-      archivedQuery.hasNextPage,
-    isLoadingArchived: includeArchived && archivedQuery.isLoading,
-    isFetchingMoreArchived: includeArchived && archivedQuery.isFetchingNextPage,
-    unsupported,
-    forbidden,
-  };
 }
 
 type LabelCatalogComputer = Pick<

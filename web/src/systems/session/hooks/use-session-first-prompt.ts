@@ -84,7 +84,8 @@ export function useSessionFirstPrompt({
         }
         return stageFilesAndSend(text, first.files);
       },
-      signal
+      signal,
+      getLocale()
     );
 
     /** Uploads through native composer ownership and waits for its published state before dispatch. */

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { StatusDotTone } from "@compozy/ui";
 
@@ -45,16 +45,13 @@ export function sessionMCPSummary(
   return session.mcp_summary ?? null;
 }
 
-export function sessionMCPToolCount(count: number, locale: Locale = getLocale()): string {
+export function sessionMCPToolCount(count: number, locale: Locale): string {
   return count === 1
     ? m.session_status_1_tool({}, { locale })
     : m.session_status_count_tools({ count }, { locale });
 }
 
-export function sessionMCPStateView(
-  state: string,
-  locale: Locale = getLocale()
-): SessionMCPStateView {
+export function sessionMCPStateView(state: string, locale: Locale): SessionMCPStateView {
   switch (state) {
     case "ready":
       return { label: m.session_status_ready({}, { locale }) };
@@ -90,7 +87,7 @@ export function sessionMCPStateView(
 export function sessionMCPRuntimeStateView(
   row: SessionRuntimeMCPRow,
   runtime: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionMCPStateView | null {
   switch (row.state) {
     case "loaded_by_runtime":
@@ -122,7 +119,7 @@ export interface SessionMCPControlView {
 
 export function sessionMCPControlView(
   data: SessionMCPResponse,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionMCPControlView {
   const runtimeName = data.runtime_display_name || data.runtime;
   const needsYou = (row: SessionMCPServerRow) =>
@@ -158,7 +155,7 @@ export function sessionMCPReloadFailed(
 export function sessionMCPControlLabel(
   summary: SessionMCPSummary,
   options: { reloadFailed?: boolean } = {},
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const parts = [m.session_status_mcp_servers_usable_ready({ usable: summary.usable }, { locale })];
   if (summary.attention > 0)

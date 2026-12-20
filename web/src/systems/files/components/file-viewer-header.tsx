@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import type { FileViewerMode } from "../lib/file-preview";
 import { formatFileSize } from "../lib/format-file-size";
 
-const modeLabelsForLocale = (locale = getLocale()): Record<FileViewerMode, string> => ({
+const modeLabelsForLocale = (locale: Locale): Record<FileViewerMode, string> => ({
   source: m.files_source({}, { locale }),
   preview: m.files_preview({}, { locale }),
   split: m.files_split({}, { locale }),

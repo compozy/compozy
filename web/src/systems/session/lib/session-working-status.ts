@@ -66,7 +66,7 @@ export interface SessionLastTurn {
 }
 
 /** "no work for 40 minutes" — the supervision episode from its start to the stop, in words. */
-export function formatNoWorkDuration(ms: number, locale: Locale = getLocale()): string {
+export function formatNoWorkDuration(ms: number, locale: Locale): string {
   return formatQuietDurationWords(ms, locale);
 }
 
@@ -177,7 +177,7 @@ export function runningAgentCount(
 // transcript, one line above; repeating it here said the same fact twice.
 function currentActivity(
   session: SessionWorkingStatusInput["session"],
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   return session.pending_interactions.some(interactionBlocksAgent)
     ? m.transcript_status_waiting_for_your_decision({}, { locale })

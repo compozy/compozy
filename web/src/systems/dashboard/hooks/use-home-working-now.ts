@@ -32,7 +32,7 @@ export function useHomeWorkingNow(
     scope.dataScope.kind === "all"
       ? (workspaceId: string | undefined) => ({
           project: {
-            badge: workspaceBadgeIdentity(workspaceId, workspaceNames),
+            badge: workspaceBadgeIdentity(workspaceId, workspaceNames, locale),
             binding: windowBindingValue(ownerDataScope(workspaceId)),
           },
         })

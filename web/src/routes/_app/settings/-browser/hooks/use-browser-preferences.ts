@@ -35,27 +35,21 @@ export type Preferences = z.infer<typeof browserBlock>;
 export const limits = [
   {
     key: "max_fps",
-    get name() {
-      return m.web_routes_frame_rate();
-    },
+    name: m.web_routes_frame_rate,
     unit: "fps",
     min: 1,
     max: 30,
   },
   {
     key: "max_quality",
-    get name() {
-      return m.web_routes_jpeg_quality();
-    },
+    name: m.web_routes_jpeg_quality,
     unit: "%",
     min: 10,
     max: 90,
   },
   {
     key: "max_width",
-    get name() {
-      return m.web_routes_maximum_width();
-    },
+    name: m.web_routes_maximum_width,
     unit: "px",
     min: 320,
     max: 2560,

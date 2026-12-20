@@ -138,7 +138,7 @@ function HomeFinishedTodayTile({
     <Link className={KPI_LINK_CLASS} to={to}>
       <Metric
         className={KPI_LINK_METRIC}
-        label={HOME_KPI_LABELS.finishedToday}
+        label={HOME_KPI_LABELS.finishedToday({}, { locale })}
         subtext={
           finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished, locale)
         }
@@ -172,7 +172,7 @@ export function HomeKpiStrip({
       <Link className={KPI_LINK_CLASS} to={workingNowLoopsOnly ? "/loop-runs" : "/sessions"}>
         <Metric
           className={KPI_LINK_METRIC}
-          label={HOME_KPI_LABELS.workingNow}
+          label={HOME_KPI_LABELS.workingNow({}, { locale })}
           subtext={workingNowLoading ? <SkeletonText className="w-28" /> : workingNowDetail}
           value={workingNowLoading ? <SkeletonText className="w-12" /> : workingNowTotal}
         />
@@ -181,7 +181,7 @@ export function HomeKpiStrip({
         <div className="min-w-0 rounded-lg" data-slot="home-kpi-needs-you">
           <Metric
             className="h-full"
-            label={HOME_KPI_LABELS.needsYou}
+            label={HOME_KPI_LABELS.needsYou({}, { locale })}
             subtext={m.dashboard_nothing_waiting({}, { locale })}
             value={0}
           />
@@ -212,7 +212,7 @@ export function HomeKpiStrip({
               />
             ) : undefined
           }
-          value={formatHomeTokens(overview.usage.total_tokens)}
+          value={formatHomeTokens(overview.usage.total_tokens, locale)}
         />
       </div>
     </MetricGrid>

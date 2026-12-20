@@ -234,12 +234,15 @@ export function useSessionsBoardComputers(options: {
     labelView,
     labelSources: mode.activeLabelSources,
   });
-  const { multiArchive, multiLater, togetherColumns } = resolveBoardMultiGatedViews({
-    mode,
-    multiArchiveRaw,
-    multiLaterRaw,
-    togetherBoardColumns: togetherBoard.columns,
-  });
+  const { multiArchive, multiLater, togetherColumns } = resolveBoardMultiGatedViews(
+    {
+      mode,
+      multiArchiveRaw,
+      multiLaterRaw,
+      togetherBoardColumns: togetherBoard.columns,
+    },
+    locale
+  );
 
   const computerBySessionId = new Map<string, SessionRowComputerInfo>(
     togetherBoard.computerBySessionId

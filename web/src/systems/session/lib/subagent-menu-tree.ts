@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
  * One subagent row's menu on the rail, in the session menu's order: Rename, Copy ▸, Mark as seen,
@@ -77,7 +77,7 @@ function copyNode(
   subagent: SubagentView,
   testId: string,
   onCopy: SubagentMenuHandlers["onCopy"],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const branch = subagentBranchName(subagent);
   const pullRequest = subagentPullRequestUrl(subagent);
@@ -126,7 +126,7 @@ export function subagentMenuTree(
   subagent: SubagentView,
   testId: string,
   handlers: SubagentMenuHandlers,
-  locale: Locale = getLocale()
+  locale: Locale
 ): MenuTreeNode[] {
   const copy = copyNode(subagent, testId, handlers.onCopy, locale);
   if (!isSubagentSelectable(subagent)) return tidyMenuTree([copy]);

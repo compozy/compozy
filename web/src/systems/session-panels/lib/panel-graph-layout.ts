@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
@@ -161,7 +161,7 @@ export function layoutPanelGraph(
   nodes: readonly PanelNode[],
   placement: PanelGraphPlacement,
   selection: PanelGraphSelection,
-  locale: Locale = getLocale()
+  locale: Locale
 ): PanelGraphLayout {
   const { links, density, radial } = placement;
   const titles = new Map(nodes.map(node => [node.id, node.title]));

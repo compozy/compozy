@@ -34,7 +34,7 @@ export function mergeRemotePaletteSessions(
     const workspaceId = row.session.workspace_id ?? "";
     merged.push({
       sessionId: row.session.id,
-      title: getSessionDisplayTitle(row.session),
+      title: getSessionDisplayTitle(row.session, undefined, locale),
       agentName,
       workspaceId,
       workspaceLabel: row.offline

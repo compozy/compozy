@@ -87,6 +87,7 @@ export function useAutomationDetailEntity(
   workspaceLoading: boolean,
   profileScope?: ProfileScopeParams
 ) {
+  const locale = useLocale();
   const isJob = kind === "job";
   const scope = profileScope ? { profileScope } : {};
   const jobQuery = useAutomationJob(id, {
@@ -101,7 +102,8 @@ export function useAutomationDetailEntity(
   const accessError = automationWorkspaceAccessError(
     detailQuery.data,
     activeWorkspaceId,
-    workspaceLoading
+    workspaceLoading,
+    locale
   );
   const entity: AutomationEntity | undefined =
     workspaceLoading || accessError ? undefined : detailQuery.data;

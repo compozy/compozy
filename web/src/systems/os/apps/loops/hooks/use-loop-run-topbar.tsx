@@ -24,7 +24,10 @@ export function useLoopRunTopbar(
   const loopName = page.run?.loop_name;
   // The run id stays in About; the crumb names the run by when it started.
   const runLabel = page.run
-    ? m.shell_apps_run_from({ relativeTime: formatRelativeTime(page.run.created_at) }, { locale })
+    ? m.shell_apps_run_from(
+        { relativeTime: formatRelativeTime(page.run.created_at, undefined, locale) },
+        { locale }
+      )
     : undefined;
   useTopbarSlot({
     ...loopRunsTrail(

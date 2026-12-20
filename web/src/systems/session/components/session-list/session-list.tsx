@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
@@ -95,7 +95,7 @@ function resolveToolbarNewFolder(
     openSessionFolder: () => void;
     openProjectFolder: () => void;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): { onNewFolder?: () => void; newFolderUnavailable: string | null } {
   const {
     multiComputerVisible,
@@ -109,7 +109,7 @@ function resolveToolbarNewFolder(
   if (multiComputerVisible) {
     return {
       onNewFolder: undefined,
-      newFolderUnavailable: getSessionListNewFolderMultiComputerNote(),
+      newFolderUnavailable: getSessionListNewFolderMultiComputerNote({}, { locale }),
     };
   }
   if (scopedRemoteSource) {
@@ -468,7 +468,7 @@ function sessionListVisibleCount(
   pinnedRead: SessionListViewModel["pinned"],
   threads: ReturnType<typeof buildSessionListThreads>,
   filter: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): number | null {
   // The Pinned shelf counts pins, as its toggle does: a carried session lists under its pin.
   if (view.shelf === "pinned")

@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useState, type DragEvent } from "react";
 import { toast } from "@compozy/ui";
@@ -378,7 +378,7 @@ export function sessionRowNestTarget(
   roots: ReadonlyMap<string, SessionPayload>,
   target: SessionPayload,
   onAdopt: ((session: SessionPayload, parent: SessionPayload) => void) | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionRowNestTarget | undefined {
   if (!onAdopt) return undefined;
   const targetComputer = sessionComputerOf(target);

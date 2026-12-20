@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import type { UseQueryResult } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -147,7 +147,7 @@ export function aggregateMultiProfileCatalogResult(
     sort: SessionListSort;
     enabled: boolean;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): MultiProfileLabelCatalogResult {
   const { specs, paged, normalizedComputer, computerSortFacet, labelView, sort, enabled } = input;
   const rankMap = buildCommonLabelRankMap(

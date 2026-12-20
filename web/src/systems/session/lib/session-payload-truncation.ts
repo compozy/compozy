@@ -48,10 +48,10 @@ export function truncatePayload(
 }
 
 /** "1.8 MB", "412 KB", "96 B" — one decimal only above a megabyte. */
-export function formatPayloadSize(bytes: number): string {
+export function formatPayloadSize(bytes: number, locale: Locale = getLocale()): string {
   if (bytes < 1_024) return `${bytes} B`;
   if (bytes < 1_024 * 1_024) return `${Math.round(bytes / 1_024)} KB`;
-  return `${(bytes / (1_024 * 1_024)).toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB`;
+  return `${(bytes / (1_024 * 1_024)).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB`;
 }
 
 /** The strip sentence: "Showing the first 200 of 12,480 lines". */
@@ -61,8 +61,8 @@ export function payloadTruncationNote(
 ) {
   return m.session_status_showing_the_first_value_of_detail1_lines(
     {
-      value: LINE_FORMATTER[getLocale()].format(model.shownLines),
-      detail1: LINE_FORMATTER[getLocale()].format(model.totalLines),
+      value: LINE_FORMATTER[locale].format(model.shownLines),
+      detail1: LINE_FORMATTER[locale].format(model.totalLines),
     },
     { locale }
   );

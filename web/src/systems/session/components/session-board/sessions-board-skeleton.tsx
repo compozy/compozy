@@ -4,7 +4,7 @@ import { Archive } from "@compozy/ui/icons";
 
 import { Skeleton, SkeletonRegion, SkeletonText, cn } from "@compozy/ui";
 
-import { SESSION_BOARD_COLUMNS, type SessionBoardColumnId } from "../../lib/session-board-contract";
+import { sessionBoardColumns, type SessionBoardColumnId } from "../../lib/session-board-contract";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 import {
   SESSIONS_BOARD_SHELF_BAR,
@@ -193,9 +193,11 @@ function ColumnsRowSkeleton({
   count?: number;
   className?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <div className={cn(SESSIONS_BOARD_COLUMNS_ROW[layout], className)}>
-      {SESSION_BOARD_COLUMNS.map(column => (
+      {sessionBoardColumns(locale).map(column => (
         <SessionsBoardColumnSkeleton
           count={count}
           id={column.id}

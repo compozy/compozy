@@ -67,7 +67,7 @@ export function OsCommandPalette({
   const { root, execution, viewStack } = surface;
   const activeFrameRef = useRef<HTMLDivElement | null>(null);
   const activeView =
-    viewStack.activeViewId === null ? null : paletteViewDefinition(viewStack.activeViewId);
+    viewStack.activeViewId === null ? null : paletteViewDefinition(viewStack.activeViewId, locale);
 
   useLayoutEffect(() => {
     if (viewStack.activeViewId === null) return;
@@ -128,7 +128,7 @@ export function OsCommandPalette({
                   key
                     .slice(1)
                     .split("/")
-                    .map(id => paletteViewDefinition(id)?.title ?? id)
+                    .map(id => paletteViewDefinition(id, locale)?.title ?? id)
                 )}
                 client={client}
                 dispatch={dispatch}

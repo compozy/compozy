@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { Bot, ChevronRight, CornerDownRight } from "@compozy/ui/icons";
@@ -87,7 +87,7 @@ function childIndicator(
     SessionListBranchToggleProps,
     "session" | "childCount" | "childSignal" | "childSummary" | "segment" | "summary" | "nested"
   >,
-  locale: Locale = getLocale()
+  locale: Locale
 ): Indicator | null {
   if (childCount <= 0) return null;
   if (summary) {
@@ -119,7 +119,7 @@ function childIndicator(
             m.session_sidebar_nested_session({}, { locale }),
             m.session_sidebar_nested_session_many({}, { locale })
           ),
-          detail1: getSessionDisplayTitle(session),
+          detail1: getSessionDisplayTitle(session, undefined, locale),
         },
         { locale }
       ),
@@ -162,7 +162,7 @@ function childIndicator(
 function subagentIndicator(
   session: SessionPayload,
   subagentCounts: SessionSubagentCounts | null,
-  locale: Locale = getLocale()
+  locale: Locale
 ): Indicator | null {
   if (subagentCounts === null) return null;
   const chip = subagentChipState(subagentCounts, isSessionRunning(session), locale);
@@ -192,10 +192,7 @@ function countLayout({ counts }: Indicator) {
 }
 
 /** Keep both buttons on the same branch state, even when they occupy different lines. */
-function sessionListBranchControls(
-  props: SessionListBranchToggleProps,
-  locale: Locale = getLocale()
-) {
+function sessionListBranchControls(props: SessionListBranchToggleProps, locale: Locale) {
   const { session, segment, branchId, testIdPrefix, onChange } = props;
   const child = childIndicator(props, locale);
   const subagent = subagentIndicator(session, props.subagentCounts, locale);

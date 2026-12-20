@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -60,19 +61,19 @@ function useNativeDirectoryDialog(
   onChoose: (value: string) => void
 ) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const dialogs = typeof window === "undefined" ? undefined : window.compozyShell?.dialogs;
 
   const open = (shell: NonNullable<typeof dialogs>) => {
     setPending(true);
-    setError(null);
+    setFailed(false);
     void shell
       .pickDirectory(defaultPath ? { default_path: defaultPath } : {})
       .then(
         chosen => {
           if (chosen) onChoose(contractHome(chosen, home));
         },
-        () => setError(DIRECTORY_PATH_COPY.browseFailed)
+        () => setFailed(true)
       )
       .then(() => setPending(false));
   };
@@ -80,8 +81,8 @@ function useNativeDirectoryDialog(
   return {
     browse: dialogs ? () => open(dialogs) : undefined,
     pending,
-    error,
-    clearError: () => setError(null),
+    failed,
+    clearError: () => setFailed(false),
   };
 }
 
@@ -147,6 +148,7 @@ export function useDirectoryPathField({
   enabled = true,
   computerId = LOCAL_COMPUTER_ID,
 }: UseDirectoryPathFieldOptions): DirectoryPathField {
+  const locale = useLocale();
   const remote = isRemoteComputerId(computerId);
   // The unscoped listing names the daemon's home and doubles as the empty-field suggestions.
   const homeListing = useQuery(directoryBrowseOptions({ dirsOnly: true }, enabled, computerId));
@@ -182,17 +184,20 @@ export function useDirectoryPathField({
   });
 
   const isSettled = settledTyped === typed;
-  const { status, message } = judgeDirectoryPath({
-    typed,
-    expanded,
-    candidate,
-    home,
-    homeUnavailable: homeListing.isError,
-    validation: isSettled
-      ? { error: validation.error, resolved: validation.data?.path ?? null }
-      : null,
-    isProject,
-  });
+  const { status, message } = judgeDirectoryPath(
+    {
+      typed,
+      expanded,
+      candidate,
+      home,
+      homeUnavailable: homeListing.isError,
+      validation: isSettled
+        ? { error: validation.error, resolved: validation.data?.path ?? null }
+        : null,
+      isProject,
+    },
+    locale
+  );
   const valid = status === "valid";
   // Browse opens at the typed folder whenever it exists, even if it cannot be added.
   const folderExists = isSettled && validation.data !== undefined;
@@ -207,7 +212,7 @@ export function useDirectoryPathField({
     suggestions,
     status,
     path: valid ? candidate : null,
-    message: message ?? dialog.error,
+    message: message ?? (dialog.failed ? DIRECTORY_PATH_COPY.browseFailed({}, { locale }) : null),
     // Client-OS native folder picker is hidden for remote computers (US-012.AC-2, UT-090).
     browse: remote ? undefined : dialog.browse,
     browsePending: remote ? false : dialog.pending,

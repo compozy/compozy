@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Steer markers (VC-07): how the operator's message reached the turn, read from
 // the daemon's own transcript markers — never inferred from the bubble.
@@ -54,7 +54,7 @@ const META_TEXT = (locale: Locale): Record<SteerMarkerKind, string> => ({
 });
 
 /** The words of the meta line for a steer kind (VC-07). */
-export function steerMetaText(kind: SteerMarkerKind, locale: Locale = getLocale()): string {
+export function steerMetaText(kind: SteerMarkerKind, locale: Locale): string {
   return META_TEXT(locale)[kind];
 }
 
@@ -80,7 +80,7 @@ function evidenceString(marker: TranscriptMarkerPayload, key: string): string | 
  */
 export function steerMarkerView(
   marker: TranscriptMarkerPayload,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SteerMarkerView | null {
   let kind: SteerMarkerKind;
   let meta: string | null = null;

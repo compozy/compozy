@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
@@ -34,13 +35,14 @@ import {
 
 /** Runtime-off or daemon 503: the one reason automations can't be read or operated. */
 export function automationUnavailableMessage(
+  locale: Locale,
   runtime: SettingsAutomationSection["runtime"] | null,
   ...errors: (Error | null | undefined)[]
 ): string | null {
   if (runtime && !runtime.available)
-    return m.shell_apps_automations_are_turned_off_turn_on_automations_in();
+    return m.shell_apps_automations_are_turned_off_turn_on_automations_in({}, { locale });
   if (errors.some(error => error instanceof AutomationApiError && error.status === 503)) {
-    return m.shell_apps_compozy_os_couldnt_load_your_automations_right_now();
+    return m.shell_apps_compozy_os_couldnt_load_your_automations_right_now({}, { locale });
   }
   return null;
 }

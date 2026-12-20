@@ -88,6 +88,7 @@ export {
 export {
   PROFILE_EMOJIBASE_URL,
   PROFILE_IDENTITY_SWATCHES,
+  profileIdentitySwatches,
   PROFILE_SPRITE_URL,
   starterIdentity,
   symbolOf,

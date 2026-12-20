@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { Trash2 } from "@compozy/ui/icons";
@@ -76,7 +76,7 @@ const IDLE: StripMode = { kind: "idle" };
 function interruptedEdit(
   edit: Extract<StripMode, { kind: "editing" }>,
   prompts: QueuedPrompt[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): StripMode {
   if (edit.text.trim() === edit.original.trim()) return IDLE;
   const row = prompts.find(prompt => prompt.id === edit.id);

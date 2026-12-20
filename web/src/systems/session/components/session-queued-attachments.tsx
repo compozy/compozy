@@ -1,12 +1,9 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { type QueuedPromptAttachmentSummary } from "../lib/queued-prompt";
 
-function queuedAttachmentSuffix(
-  summary: QueuedPromptAttachmentSummary,
-  locale: Locale = getLocale()
-): string {
+function queuedAttachmentSuffix(summary: QueuedPromptAttachmentSummary, locale: Locale): string {
   const parts: string[] = [];
   if (summary.imageCount > 0) {
     parts.push(

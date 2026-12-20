@@ -15,14 +15,10 @@ import { parseSessionRowKey, sessionComputerOf, sessionRowKeyFor } from "./sessi
 
 type FeedbackVerb = BatchVerb | "mark-seen" | "make-top-level" | "move-under";
 
-const sessionCount = (count: number, locale: Locale = getLocale()) =>
+const sessionCount = (count: number, locale: Locale) =>
   `${count} ${count === 1 ? m.session_list_session({}, { locale }) : m.session_list_sessions({}, { locale })}`;
 
-export function batchVerbPast(
-  action: FeedbackVerb,
-  count = 1,
-  locale: Locale = getLocale()
-): string {
+export function batchVerbPast(action: FeedbackVerb, count = 1, locale: Locale): string {
   if (action === "mark-seen") return m.session_list_marked_as_seen({}, { locale });
   if (action === "make-top-level") return m.session_list_made_top_level({}, { locale });
   if (action === "move-under") return m.session_list_moved({}, { locale });
@@ -39,11 +35,7 @@ export function batchVerbPast(
 }
 
 /** "Couldn't move 2 sessions to Later". */
-function batchFailureTitle(
-  action: FeedbackVerb,
-  count: string,
-  locale: Locale = getLocale()
-): string {
+function batchFailureTitle(action: FeedbackVerb, count: string, locale: Locale): string {
   if (action === "mark-seen")
     return m.session_list_couldnt_mark_count_as_seen({ count }, { locale });
   if (action === "make-top-level")
@@ -59,7 +51,7 @@ function batchFailureTitle(
 }
 
 /** The selection a verb skipped, by reason: "2 skipped: 1 already archived, 1 not running". */
-function skipReasonText(reason: string, count: number, locale: Locale = getLocale()): string {
+function skipReasonText(reason: string, count: number, locale: Locale): string {
   if (reason === BATCH_CHILD_SKIP)
     return `${count} ${count === 1 ? m.session_list_child_session_follows_its_parent({}, { locale }) : m.session_list_children_follow_parent({}, { locale })}`;
   if (reason === BATCH_SUBAGENT_SKIP)
@@ -69,14 +61,14 @@ function skipReasonText(reason: string, count: number, locale: Locale = getLocal
 
 export function batchSkipNote(
   skipped: ReadonlyMap<string, number>,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | undefined {
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
   const reasons = [...skipped]
     .map(([reason, count]) => skipReasonText(reason, count, locale))
     .join(", ");
-  const next = skipped.has(getSubagentParentArchivedSkip())
+  const next = skipped.has(getSubagentParentArchivedSkip({}, { locale }))
     ? m.session_list_unarchive_the_parent_session_first({}, { locale })
     : "";
   return m.session_list_total_skipped_reasons_next({ total, reasons, next }, { locale });

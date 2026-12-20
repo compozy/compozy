@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -31,10 +31,7 @@ import { useSessionTitleOf } from "./use-session-display-title";
 type LaterVerb = Extract<BatchVerb, "later" | "back-from-later">;
 
 /** A captured session without a project belongs to User, unlike an absent UI selection. */
-function ownerWorkspace(
-  workspaceId: string | null | undefined,
-  locale: Locale = getLocale()
-): string {
+function ownerWorkspace(workspaceId: string | null | undefined, locale: Locale): string {
   return requireWorkspace(workspaceId ?? "", locale);
 }
 
@@ -48,7 +45,7 @@ export interface SessionLaterConfirmation {
   onConfirm: (request: MoveSessionToLaterRequest) => void;
 }
 
-function reportError(action: LaterVerb, error: unknown, locale: Locale = getLocale()): void {
+function reportError(action: LaterVerb, error: unknown, locale: Locale): void {
   toast.error(
     error instanceof Error && error.message
       ? error.message
@@ -61,7 +58,7 @@ function eligibleFor(
   action: LaterVerb,
   sessions: readonly SessionPayload[],
   alsoSkipped: ReadonlyMap<string, number> = new Map(),
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const eligible: SessionPayload[] = [];
   const skipped = new Map(alsoSkipped);

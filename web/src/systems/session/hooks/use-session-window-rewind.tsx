@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -34,7 +34,7 @@ import type {
 export function withRewindCommandCatalog(
   catalog: SessionCommandMenuCatalog | undefined,
   eligible: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionCommandMenuCatalog | undefined {
   const rewindCommand: SessionCommandMenuItem = {
     id: "builtin:rewind",

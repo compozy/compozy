@@ -218,7 +218,7 @@ export function buildLocalSource(
     profilesDiscovery: ResolvedProfilesDiscovery;
     scope: DataScope | null;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ): ComputerSessionsSource {
   const { localView, localFacetsQuery, registeredWorkspaces, profilesDiscovery, scope } = input;
   const localRead = mapComputerRead({

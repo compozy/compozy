@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,10 +24,7 @@ function isStaleCursorApiError(error: unknown): boolean {
   return error instanceof SessionApiError && error.code === "checkpoint_cursor_stale";
 }
 
-function toCheckpointItem(
-  row: SessionCheckpointPayload,
-  locale: Locale = getLocale()
-): SessionCheckpointItem {
+function toCheckpointItem(row: SessionCheckpointPayload, locale: Locale): SessionCheckpointItem {
   return {
     messageId: row.message_id,
     turnId: row.turn_id,
@@ -46,7 +43,7 @@ function toCheckpointItem(
 
 function flattenCheckpointPages(
   pages: readonly SessionCheckpointsResponse[] | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ): SessionCheckpointItem[] {
   const seenIds = new Set<string>();
   const checkpoints: SessionCheckpointItem[] = [];
@@ -78,7 +75,7 @@ function derivePickerMeta(
     error: unknown;
     isStaleCursorError: boolean;
   },
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const firstPage = pages?.[0];
   const totalCount =

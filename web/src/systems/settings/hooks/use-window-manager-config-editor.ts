@@ -1,3 +1,4 @@
+import { LayoutEditorError, layoutEditorError } from "../lib/window-manager-layout-errors";
 import { getLocale, type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_layout";
@@ -225,15 +226,7 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
           const result = await event.execute(draft, expectedRevision);
           trigger.saveSucceeded({ draftRevision, operation, revision, result });
         } catch (cause) {
-          const error =
-            cause instanceof Error
-              ? cause
-              : new Error(
-                  m.settings_layout_unable_to_save_window_manager_settings(
-                    {},
-                    { locale: getLocale() }
-                  )
-                );
+          const error = cause instanceof Error ? cause : new LayoutEditorError("saveConfig");
           trigger.saveFailed({ draftRevision, error, operation, revision });
         }
       });
@@ -397,7 +390,7 @@ export function useWindowManagerConfigEditor(
       (dirty || context.error !== null) && problems.length === 0 && context.phase !== "saving",
     dirty,
     draft: context.draft,
-    error: context.error,
+    error: layoutEditorError(context.error, locale),
     isConflict: isSettingsStaleError(context.error) || context.phase === "conflict",
     result: context.result,
     phase: context.phase,

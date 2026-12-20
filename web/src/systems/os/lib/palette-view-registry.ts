@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { paletteSectionLabel } from "./palette-section-label";
 /**
@@ -43,80 +43,61 @@ export interface PaletteViewDefinition {
   readonly domainTitle?: string;
 }
 
-export const PALETTE_VIEWS: Readonly<Record<string, PaletteViewDefinition>> = {
-  sessions: {
+const PALETTE_VIEWS: Readonly<Record<string, (locale: Locale) => PaletteViewDefinition>> = {
+  sessions: locale => ({
     id: "sessions",
-    get title() {
-      return m.shell_commands_sessions();
-    },
+    title: m.shell_commands_sessions({}, { locale }),
     icon: OS_APP_DESCRIPTORS.session.icon,
-    get placeholder() {
-      return m.shell_commands_search_sessions();
-    },
-    get enterHint() {
-      return m.shell_commands_open_session();
-    },
-    get description() {
-      return m.shell_commands_filter_sessions_by_state_and_open_one();
-    },
-  },
-  worktrees: domainView("worktrees", "Worktrees", GitBranch),
-  loops: domainView("loops", "Loops", OS_APP_DESCRIPTORS.loops.icon),
-  automations: domainView("automations", "Automations", OS_APP_DESCRIPTORS.automations.icon),
-  agents: domainView("agents", "Agents", OS_APP_DESCRIPTORS.agents.icon),
-  vault: domainView("vault", "Vault", OS_APP_DESCRIPTORS.vault.icon),
-  marketplace: domainView("marketplace", "Marketplace", OS_APP_DESCRIPTORS.marketplace.icon),
-  extensions: domainView("extensions", "Extensions", Blocks),
+    placeholder: m.shell_commands_search_sessions({}, { locale }),
+    enterHint: m.shell_commands_open_session({}, { locale }),
+    description: m.shell_commands_filter_sessions_by_state_and_open_one({}, { locale }),
+  }),
+  worktrees: locale => domainView("worktrees", "Worktrees", GitBranch, locale),
+  loops: locale => domainView("loops", "Loops", OS_APP_DESCRIPTORS.loops.icon, locale),
+  automations: locale =>
+    domainView("automations", "Automations", OS_APP_DESCRIPTORS.automations.icon, locale),
+  agents: locale => domainView("agents", "Agents", OS_APP_DESCRIPTORS.agents.icon, locale),
+  vault: locale => domainView("vault", "Vault", OS_APP_DESCRIPTORS.vault.icon, locale),
+  marketplace: locale =>
+    domainView("marketplace", "Marketplace", OS_APP_DESCRIPTORS.marketplace.icon, locale),
+  extensions: locale => domainView("extensions", "Extensions", Blocks, locale),
   // Profiles owns a dedicated controller rather than the generic domain search:
   // its rows are identities with switch semantics, not catalog entries to open.
-  profiles: {
+  profiles: locale => ({
     id: "profiles",
-    get title() {
-      return m.shell_commands_profiles();
-    },
+    title: m.shell_commands_profiles({}, { locale }),
     icon: UsersRound,
-    get placeholder() {
-      return m.shell_commands_switch_profile();
-    },
-    get enterHint() {
-      return m.shell_commands_switch();
-    },
-    get description() {
-      return m.shell_commands_switch_create_and_manage_profiles();
-    },
-  },
+    placeholder: m.shell_commands_switch_profile({}, { locale }),
+    enterHint: m.shell_commands_switch({}, { locale }),
+    description: m.shell_commands_switch_create_and_manage_profiles({}, { locale }),
+  }),
 };
 
 function domainView(
   id: string,
   title: string,
   icon: OsAppDescriptor["icon"],
-  locale: Locale = getLocale()
+  locale: Locale
 ): PaletteViewDefinition {
+  const localizedTitle = paletteSectionLabel(title, locale);
+  const lowerTitle = localizedTitle.toLocaleLowerCase(locale);
   return {
     id,
-    get title() {
-      return paletteSectionLabel(title);
-    },
+    title: localizedTitle,
     icon,
-    get placeholder() {
-      const lowerTitle = this.title.toLocaleLowerCase();
-      return m.shell_commands_search({ lowerTitle }, { locale });
-    },
-    get enterHint() {
-      return m.shell_commands_open_3({}, { locale });
-    },
-    get description() {
-      const lowerTitle = this.title.toLocaleLowerCase();
-      return m.shell_commands_search_and_open({ lowerTitle }, { locale });
-    },
+    placeholder: m.shell_commands_search({ lowerTitle }, { locale }),
+    enterHint: m.shell_commands_open_3({}, { locale }),
+    description: m.shell_commands_search_and_open({ lowerTitle }, { locale }),
     domainTitle: title,
   };
 }
 
 /** Null for a view id this client has no renderer for — the caller degrades. */
-export function paletteViewDefinition(id: PaletteViewId): PaletteViewDefinition | null {
-  return PALETTE_VIEWS[id] ?? null;
+export function paletteViewDefinition(
+  id: PaletteViewId,
+  locale: Locale
+): PaletteViewDefinition | null {
+  return Object.hasOwn(PALETTE_VIEWS, id) ? (PALETTE_VIEWS[id]?.(locale) ?? null) : null;
 }
 
 /** One activatable result. `value` is the row's stable identity, not a search string. */

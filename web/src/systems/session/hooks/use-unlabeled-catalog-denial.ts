@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
@@ -69,7 +69,7 @@ function resolveDeniedComputerProbeState(input: {
 function buildDeniedComputerSourceResult(
   rawSource: ComputerSessionsSource,
   storeDenied: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): ComputerSessionsSource {
   if (!storeDenied || rawSource.read === "denied") return rawSource;
   return {

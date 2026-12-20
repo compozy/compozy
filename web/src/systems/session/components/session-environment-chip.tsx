@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useState, type ReactNode } from "react";
@@ -44,7 +44,7 @@ function environmentAccessibleName(
   label: string,
   hasMenu: boolean,
   unavailableReason: string | undefined,
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const environment = `${state === "worktree" ? m.session_dialogs_worktree({}, { locale }) : m.session_dialogs_project({}, { locale })}: ${label}`;
   let action = "";

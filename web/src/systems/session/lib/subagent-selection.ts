@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
  * Subagent rows in the rail's bulk selection. A roster row is not a catalog session, so it joins
@@ -87,9 +87,9 @@ export function subagentSkipReason(
   verb: SubagentVerb,
   subagent: SubagentView,
   parentArchived = false,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
-  if (!isSubagentSelectable(subagent)) return getSubagentNativeSkip();
+  if (!isSubagentSelectable(subagent)) return getSubagentNativeSkip({}, { locale });
   const archived = isSubagentArchived(subagent);
   const live = isSubagentLive(subagent.status);
   switch (verb) {
@@ -105,7 +105,7 @@ export function subagentSkipReason(
     case "unarchive":
       // The daemon refuses it while the parent stays archived.
       if (!archived) return m.session_list_not_archived({}, { locale });
-      return parentArchived ? getSubagentParentArchivedSkip() : null;
+      return parentArchived ? getSubagentParentArchivedSkip({}, { locale }) : null;
     case "mark-seen":
       return subagent.attention_dismissible === true
         ? null
@@ -120,7 +120,7 @@ export function subagentVerbAllowed(
   verb: SubagentVerb,
   subagent: SubagentView,
   parentArchived = false,
-  locale: Locale = getLocale()
+  locale: Locale
 ): boolean {
   return subagentSkipReason(verb, subagent, parentArchived, locale) === null;
 }
@@ -128,7 +128,7 @@ export function subagentVerbAllowed(
 /** How many selected subagents each verb applies to, for the selection menu's counts. */
 export function subagentSelectionCounts(
   entries: readonly SubagentSelectionEntry[],
-  locale: Locale = getLocale()
+  locale: Locale
 ) {
   const count = (verb: SubagentVerb) =>
     entries.filter(entry =>
@@ -169,7 +169,7 @@ export function withSubagentOrder(
 export function subagentSkips(
   verb: SubagentVerb,
   entries: readonly SubagentSelectionEntry[],
-  locale: Locale = getLocale()
+  locale: Locale
 ): { eligible: SubagentSelectionEntry[]; skipped: Map<string, number> } {
   const eligible: SubagentSelectionEntry[] = [];
   const skipped = new Map<string, number>();
@@ -185,7 +185,7 @@ export function subagentSkips(
 export function subagentActionErrorMessage(
   error: unknown,
   fallback: string,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const code =
     error && typeof error === "object" && "code" in error

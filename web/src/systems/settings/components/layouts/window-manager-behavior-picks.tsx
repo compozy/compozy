@@ -36,25 +36,17 @@ interface PickRow<TKey extends keyof WindowManagerConfig> {
 
 const NEW_WINDOW = (locale: Locale): PickRow<"newWindowPolicy"> => ({
   key: "newWindowPolicy",
-  get label() {
-    return m.settings_layout_new_windows({}, { locale });
-  },
-  get description() {
-    return m.settings_layout_where_a_window_lands_when_it_opens_without({}, { locale });
-  },
+  label: m.settings_layout_new_windows({}, { locale }),
+  description: m.settings_layout_where_a_window_lands_when_it_opens_without({}, { locale }),
   options: [
     {
       value: "tab",
-      get label() {
-        return m.settings_layout_new_tab({}, { locale });
-      },
+      label: m.settings_layout_new_tab({}, { locale }),
       diagram: DiagramTabInFocus,
     },
     {
       value: "beside_focus",
-      get label() {
-        return m.settings_layout_split_beside_focus({}, { locale });
-      },
+      label: m.settings_layout_split_beside_focus({}, { locale }),
       diagram: DiagramSplitBesideFocus,
     },
   ],
@@ -62,25 +54,17 @@ const NEW_WINDOW = (locale: Locale): PickRow<"newWindowPolicy"> => ({
 
 const SMALL_VIEWPORT = (locale: Locale): PickRow<"smallViewportPolicy"> => ({
   key: "smallViewportPolicy",
-  get label() {
-    return m.settings_layout_not_enough_room({}, { locale });
-  },
-  get description() {
-    return m.settings_layout_when_the_screen_can_no_longer_hold_every({}, { locale });
-  },
+  label: m.settings_layout_not_enough_room({}, { locale }),
+  description: m.settings_layout_when_the_screen_can_no_longer_hold_every({}, { locale }),
   options: [
     {
       value: "stack",
-      get label() {
-        return m.settings_layout_one_window_at_a_time({}, { locale });
-      },
+      label: m.settings_layout_one_window_at_a_time({}, { locale }),
       diagram: DiagramOneAtATime,
     },
     {
       value: "reject",
-      get label() {
-        return m.settings_layout_refuse_the_layout({}, { locale });
-      },
+      label: m.settings_layout_refuse_the_layout({}, { locale }),
       diagram: DiagramRefuse,
     },
   ],
@@ -88,25 +72,17 @@ const SMALL_VIEWPORT = (locale: Locale): PickRow<"smallViewportPolicy"> => ({
 
 const FOCUS = (locale: Locale): PickRow<"focusPolicy"> => ({
   key: "focusPolicy",
-  get label() {
-    return m.settings_layout_taking_focus({}, { locale });
-  },
-  get description() {
-    return m.settings_layout_whether_a_click_can_move_focus_or_only({}, { locale });
-  },
+  label: m.settings_layout_taking_focus({}, { locale }),
+  description: m.settings_layout_whether_a_click_can_move_focus_or_only({}, { locale }),
   options: [
     {
       value: "click_directional",
-      get label() {
-        return m.settings_layout_click_and_keys({}, { locale });
-      },
+      label: m.settings_layout_click_and_keys({}, { locale }),
       diagram: DiagramClickAndKeys,
     },
     {
       value: "directional",
-      get label() {
-        return m.settings_layout_keys_only({}, { locale });
-      },
+      label: m.settings_layout_keys_only({}, { locale }),
       diagram: DiagramKeysOnly,
     },
   ],
@@ -114,32 +90,22 @@ const FOCUS = (locale: Locale): PickRow<"focusPolicy"> => ({
 
 const TRANSITION = (locale: Locale): PickRow<"desktopTransition"> => ({
   key: "desktopTransition",
-  get label() {
-    return m.settings_layout_switching_desktops({}, { locale });
-  },
-  get description() {
-    return m.settings_layout_how_this_browser_moves_between_desktops({}, { locale });
-  },
+  label: m.settings_layout_switching_desktops({}, { locale }),
+  description: m.settings_layout_how_this_browser_moves_between_desktops({}, { locale }),
   options: [
     {
       value: "slide",
-      get label() {
-        return m.settings_layout_slide({}, { locale });
-      },
+      label: m.settings_layout_slide({}, { locale }),
       diagram: DiagramSlide,
     },
     {
       value: "crossfade",
-      get label() {
-        return m.settings_layout_crossfade({}, { locale });
-      },
+      label: m.settings_layout_crossfade({}, { locale }),
       diagram: DiagramCrossfade,
     },
     {
       value: "instant",
-      get label() {
-        return m.settings_layout_instant({}, { locale });
-      },
+      label: m.settings_layout_instant({}, { locale }),
       diagram: DiagramInstant,
     },
   ],
@@ -158,12 +124,8 @@ const MODIFIER_KEYS = (
   { value: "shift", symbol: "⇧", name: "Shift" },
   {
     value: "none",
-    get symbol() {
-      return m.settings_layout_none({}, { locale });
-    },
-    get name() {
-      return m.settings_layout_none({}, { locale });
-    },
+    symbol: m.settings_layout_none({}, { locale }),
+    name: m.settings_layout_none({}, { locale }),
   },
 ];
 
@@ -171,21 +133,13 @@ const TOGGLES = (locale: Locale) =>
   [
     {
       key: "focusWrap",
-      get label() {
-        return m.settings_layout_wrap_directional_focus({}, { locale });
-      },
-      get description() {
-        return m.settings_layout_at_the_last_window_in_a_direction_continue({}, { locale });
-      },
+      label: m.settings_layout_wrap_directional_focus({}, { locale }),
+      description: m.settings_layout_at_the_last_window_in_a_direction_continue({}, { locale }),
     },
     {
       key: "focusFollowsPointer",
-      get label() {
-        return m.settings_layout_focus_follows_the_pointer({}, { locale });
-      },
-      get description() {
-        return m.settings_layout_a_window_takes_focus_as_soon_as_the({}, { locale });
-      },
+      label: m.settings_layout_focus_follows_the_pointer({}, { locale }),
+      description: m.settings_layout_a_window_takes_focus_as_soon_as_the({}, { locale }),
     },
   ] as const;
 

@@ -71,7 +71,7 @@ export function useSessionRewindToHereAction() {
     const timestampMs = latestPartTimestampMs(message.content);
     requestRewind({
       messageId: gate.messageId,
-      createdAtLabel: timestampMs !== null ? formatMessageTimestamp(timestampMs) : "",
+      createdAtLabel: timestampMs !== null ? formatMessageTimestamp(timestampMs, locale) : "",
       promptPreview: text,
       attachmentCount: attachments.length,
     });

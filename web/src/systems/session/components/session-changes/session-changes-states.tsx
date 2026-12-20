@@ -220,8 +220,8 @@ export function ChangesLargeBanner({
           {m.session_work_this_diff_is_large_showing_one_file_at({}, { locale })}
         </span>
         <span className="shrink-0 tabular-nums" data-testid="changes-large-position">
-          {formatChangeCount(index + 1)} {m.session_work_of({}, { locale })}{" "}
-          {formatChangeCount(count)}
+          {formatChangeCount(index + 1, undefined, locale)} {m.session_work_of({}, { locale })}{" "}
+          {formatChangeCount(count, undefined, locale)}
         </span>
         <ChangesIconAction
           label={m.session_work_previous_file({}, { locale })}
@@ -253,8 +253,8 @@ export function ChangesTruncatedNote({ shown, total }: { shown: number; total: n
       className="shrink-0 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
       data-testid="changes-truncated"
     >
-      {m.session_work_showing({}, { locale })} {formatChangeCount(shown)}{" "}
-      {m.session_work_of({}, { locale })} {formatChangeCount(total)}{" "}
+      {m.session_work_showing({}, { locale })} {formatChangeCount(shown, undefined, locale)}{" "}
+      {m.session_work_of({}, { locale })} {formatChangeCount(total, undefined, locale)}{" "}
       {m.session_work_files({}, { locale })}
     </p>
   );

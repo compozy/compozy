@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import type { AgentAvatarState, PillTone } from "@compozy/ui";
 
@@ -90,7 +90,7 @@ const AUTO_ACCEPT_NOTES = (locale: Locale): Record<string, string> => ({
 export function extractCompanionProposals(
   reports: readonly AgentInstanceReport[],
   nowMs: number = Date.now(),
-  locale: Locale = getLocale()
+  locale: Locale
 ): CompanionProposalItem[] {
   const items: CompanionProposalItem[] = [];
   for (const report of reports) {
@@ -187,22 +187,22 @@ export function extractCompanionBudget(instance: AgentInstancePayload): Companio
   };
 }
 
-function formatUsd(value: number): string {
-  return value.toLocaleString(getLocale(), {
+function formatUsd(value: number, locale: Locale): string {
+  return value.toLocaleString(locale, {
     style: "currency",
     currency: "USD",
     useGrouping: false,
   });
 }
 
-function formatTokens(value: number): string {
-  return value.toLocaleString(getLocale());
+function formatTokens(value: number, locale: Locale): string {
+  return value.toLocaleString(locale);
 }
 
 /** Truthful daily budget headline: never hides unpriced usage or fabricates zero spend. */
 export function formatCompanionBudgetHeadline(
   budget: CompanionBudgetSnapshot,
-  locale: Locale = getLocale()
+  locale: Locale
 ): {
   primary: string;
   secondary: string;
@@ -214,12 +214,12 @@ export function formatCompanionBudgetHeadline(
     : m.session_background_est_2({}, { locale });
   const primary =
     budget.capUsd !== null
-      ? `${formatUsd(budget.spentUsd)}${suffix} / ${formatUsd(budget.capUsd)}`
+      ? `${formatUsd(budget.spentUsd, locale)}${suffix} / ${formatUsd(budget.capUsd, locale)}`
       : budget.spentUsd === 0 && !budget.hasUnpricedUsage
         ? m.session_background_unlimited_0_00_today({}, { locale })
         : m.session_background_unlimited_amount_suffix_today(
             {
-              amount: formatUsd(budget.spentUsd),
+              amount: formatUsd(budget.spentUsd, locale),
               suffix,
             },
             { locale }
@@ -229,13 +229,13 @@ export function formatCompanionBudgetHeadline(
     budget.capTokens !== null
       ? m.session_background_used_limit_tokens(
           {
-            used: formatTokens(budget.usedTokens),
-            limit: formatTokens(budget.capTokens),
+            used: formatTokens(budget.usedTokens, locale),
+            limit: formatTokens(budget.capTokens, locale),
           },
           { locale }
         )
       : m.session_background_value_tokens_today(
-          { value: formatTokens(budget.usedTokens) },
+          { value: formatTokens(budget.usedTokens, locale) },
           { locale }
         );
 
@@ -258,7 +258,7 @@ export function companionStateBadge(
   instance: AgentInstancePayload,
   needsYouCount: number,
   archived: boolean,
-  locale: Locale = getLocale()
+  locale: Locale
 ): { label: string; tone: PillTone; avatarState: AgentAvatarState } {
   if (archived) {
     return {
@@ -304,9 +304,9 @@ export function companionStateBadge(
 }
 
 /** Human-readable schedule cadence + optional IANA timezone. */
-export function formatJobCadence(job: AutomationJob, locale: Locale = getLocale()): string {
+export function formatJobCadence(job: AutomationJob, locale: Locale): string {
   const cadence = job.schedule
-    ? describeSchedule(job.schedule)
+    ? describeSchedule(job.schedule, undefined, locale)
     : m.session_background_scheduled({}, { locale });
   const tz = job.schedule?.timezone?.trim();
   return tz ? `${cadence} · ${tz}` : cadence;
@@ -329,13 +329,13 @@ const LOCAL_JOB_NEXT_RUN_FORMATTER = {
 
 const TZ_JOB_NEXT_RUN_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
-function getJobNextRunFormatter(tz?: string): Intl.DateTimeFormat {
-  if (!tz) return LOCAL_JOB_NEXT_RUN_FORMATTER[getLocale()];
-  const key = getLocale() + ":" + tz;
+function getJobNextRunFormatter(tz: string | undefined, locale: Locale): Intl.DateTimeFormat {
+  if (!tz) return LOCAL_JOB_NEXT_RUN_FORMATTER[locale];
+  const key = locale + ":" + tz;
   const cached = TZ_JOB_NEXT_RUN_FORMATTERS.get(key);
   if (cached) return cached;
   try {
-    const formatter = new Intl.DateTimeFormat(getLocale(), {
+    const formatter = new Intl.DateTimeFormat(locale, {
       month: "short",
       day: "numeric",
       hour: "2-digit",
@@ -345,16 +345,16 @@ function getJobNextRunFormatter(tz?: string): Intl.DateTimeFormat {
     TZ_JOB_NEXT_RUN_FORMATTERS.set(key, formatter);
     return formatter;
   } catch {
-    return LOCAL_JOB_NEXT_RUN_FORMATTER[getLocale()];
+    return LOCAL_JOB_NEXT_RUN_FORMATTER[locale];
   }
 }
 
 /** Formats `job.next_run` in the job's effective IANA timezone (falling back cleanly to local). */
-export function formatJobNextRun(job: AutomationJob): string | null {
+export function formatJobNextRun(job: AutomationJob, locale: Locale): string | null {
   if (!job.next_run) return null;
   const at = new Date(job.next_run);
   if (Number.isNaN(at.getTime())) return null;
-  return getJobNextRunFormatter(job.schedule?.timezone?.trim()).format(at);
+  return getJobNextRunFormatter(job.schedule?.timezone?.trim(), locale).format(at);
 }
 
 /** Group MCP tools exposed to this agent into per-server readiness pills. */

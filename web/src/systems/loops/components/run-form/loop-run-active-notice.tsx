@@ -49,7 +49,10 @@ export function LoopRunActiveNotice({ run, concurrency }: LoopRunActiveNoticePro
     <LoopRailSection
       data-testid="loop-run-active-notice"
       defaultOpen
-      gist={m.loops_started_value({ value: formatRelativeTime(run.created_at) }, { locale })}
+      gist={m.loops_started_value(
+        { value: formatRelativeTime(run.created_at, undefined, locale) },
+        { locale }
+      )}
       icon={<Activity aria-hidden="true" className="size-3.5" />}
       title={m.loops_already_running({}, { locale })}
     >

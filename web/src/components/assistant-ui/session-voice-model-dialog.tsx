@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -16,43 +16,35 @@ import {
 
 import type { VoiceEngine } from "@/systems/session/hooks/use-voice-engine";
 
-function megabytes(bytes: number): string {
-  return `${Math.round(bytes / 1_000_000).toLocaleString(getLocale())} MB`;
+function megabytes(bytes: number, locale: Locale): string {
+  return `${Math.round(bytes / 1_000_000).toLocaleString(locale)} MB`;
 }
 
 /** The size is unknown until the daemon answers; zero would read as an empty download. */
-function sizeNote(total: number | undefined): string {
-  return total === undefined ? "" : ` (${megabytes(total)})`;
+function sizeNote(total: number | undefined, locale: Locale): string {
+  return total === undefined ? "" : ` (${megabytes(total, locale)})`;
 }
 
-function progressText(
-  done: number,
-  total: number | undefined,
-  locale: Locale = getLocale()
-): string {
+function progressText(done: number, total: number | undefined, locale: Locale): string {
   return total === undefined
-    ? megabytes(done)
+    ? megabytes(done, locale)
     : m.web_chat_megabytes_of_megabytes_1(
         {
-          megabytes: String(megabytes(done)),
-          megabytes_1: String(megabytes(total)),
+          megabytes: String(megabytes(done, locale)),
+          megabytes_1: String(megabytes(total, locale)),
         },
         { locale }
       );
 }
 
-function acceptLabel(
-  step: VoiceEngine["step"],
-  total: number | undefined,
-  locale: Locale = getLocale()
-): string {
+function acceptLabel(step: VoiceEngine["step"], total: number | undefined, locale: Locale): string {
   if (step === "failed") return m.web_chat_try_again({}, { locale });
   return total === undefined
     ? m.web_chat_download({}, { locale })
-    : m.web_chat_download_megabytes({ megabytes: String(megabytes(total)) }, { locale });
+    : m.web_chat_download_megabytes({ megabytes: String(megabytes(total, locale)) }, { locale });
 }
 
-function failureText(error: string, locale: Locale = getLocale()): string {
+function failureText(error: string, locale: Locale): string {
   return m.web_chat_the_speech_model_could_not_be_set_up(
     {
       value: String(error !== "" ? `: ${error}` : "."),
@@ -82,7 +74,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
           <DialogTitle>{m.web_chat_set_up_dictation_on_this_device({}, { locale })}</DialogTitle>
           <DialogDescription>
             {m.web_chat_dictation_runs_whisper_on_this_computers_graphics_card({}, { locale })}
-            {sizeNote(total)}
+            {sizeNote(total, locale)}
             {m.web_chat_and_checks_every_file_before_keeping_it_your({}, { locale })}
           </DialogDescription>
         </DialogHeader>

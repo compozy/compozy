@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type FormEvent } from "react";
@@ -29,18 +29,14 @@ import { useSessionTitleOf } from "../hooks/use-session-display-title";
 
 export type SessionLaterDialogProps = SessionLaterConfirmation;
 
-function laterDialogTitle(count: number, locale: Locale = getLocale()): string {
+function laterDialogTitle(count: number, locale: Locale): string {
   return count === 1
     ? m.session_dialogs_move_to_later({}, { locale })
     : m.session_dialogs_move_count_sessions_to_later({ count }, { locale });
 }
 
 /** Parking stops the tree, so the dialog says so before the operator confirms. */
-function laterDialogDescription(
-  count: number,
-  title: string | null,
-  locale: Locale = getLocale()
-): string {
+function laterDialogDescription(count: number, title: string | null, locale: Locale): string {
   if (count === 1) {
     // Titles can carry Markdown from the agent; the quote reads it as plain text.
     const plain = title ? markdownLineToPlainText(title) : "";

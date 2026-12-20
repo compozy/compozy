@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   Bot,
@@ -23,7 +24,7 @@ import type { PixelSize } from "./window-manager-types";
 
 export interface OsAppDescriptor {
   id: OsAppId;
-  title: string;
+  title: (locale: Locale) => string;
   icon: LucideIcon;
   /** Route prefixes owned by this app's window subtree. */
   paths: readonly string[];
@@ -87,18 +88,14 @@ export function filesAppRoute(
 export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   dashboard: {
     id: "dashboard",
-    get title() {
-      return m.shell_commands_dashboard();
-    },
+    title: locale => m.shell_commands_dashboard({}, { locale }),
     icon: LayoutDashboard,
     paths: ["/", "/activity"],
     dock: { group: 1 },
   },
   session: {
     id: "session",
-    get title() {
-      return m.shell_commands_session();
-    },
+    title: locale => m.shell_commands_session({}, { locale }),
     icon: MessagesSquare,
     paths: [SESSION_EMPTY_PATH],
     dock: "sessions-launcher",
@@ -107,9 +104,7 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   terminal: {
     id: "terminal",
-    get title() {
-      return m.shell_commands_terminal();
-    },
+    title: locale => m.shell_commands_terminal({}, { locale }),
     icon: SquareTerminal,
     paths: ["/terminal"],
     minimumSize: { width: OS_WINDOW_MIN_WIDTH, height: OS_WINDOW_MIN_HEIGHT },
@@ -119,9 +114,7 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   browser: {
     id: "browser",
-    get title() {
-      return m.shell_commands_browser();
-    },
+    title: locale => m.shell_commands_browser({}, { locale }),
     icon: Globe,
     paths: ["/browser"],
     dock: { group: 1 },
@@ -130,27 +123,21 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   "new-tab": {
     id: "new-tab",
-    get title() {
-      return m.shell_commands_new_tab();
-    },
+    title: locale => m.shell_commands_new_tab({}, { locale }),
     icon: Plus,
     paths: ["/new-tab"],
     dock: null,
   },
   agents: {
     id: "agents",
-    get title() {
-      return m.shell_commands_agents();
-    },
+    title: locale => m.shell_commands_agents({}, { locale }),
     icon: Bot,
     paths: ["/agents"],
     dock: { group: 2 },
   },
   files: {
     id: "files",
-    get title() {
-      return m.shell_commands_files();
-    },
+    title: locale => m.shell_commands_files({}, { locale }),
     icon: FolderTree,
     paths: [FILES_APP_PATH],
     dock: { group: 2 },
@@ -159,9 +146,7 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   loops: {
     id: "loops",
-    get title() {
-      return m.shell_commands_loops();
-    },
+    title: locale => m.shell_commands_loops({}, { locale }),
     icon: Repeat2,
     paths: ["/loops", "/loop-runs"],
     dock: { group: 2 },
@@ -169,45 +154,35 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   automations: {
     id: "automations",
-    get title() {
-      return m.shell_commands_automations();
-    },
+    title: locale => m.shell_commands_automations({}, { locale }),
     icon: Zap,
     paths: ["/automations"],
     dock: { group: 2 },
   },
   marketplace: {
     id: "marketplace",
-    get title() {
-      return m.shell_commands_marketplace();
-    },
+    title: locale => m.shell_commands_marketplace({}, { locale }),
     icon: Store,
     paths: ["/marketplace"],
     dock: { group: 3 },
   },
   vault: {
     id: "vault",
-    get title() {
-      return m.shell_commands_vault();
-    },
+    title: locale => m.shell_commands_vault({}, { locale }),
     icon: KeyRound,
     paths: ["/vault"],
     dock: { group: 4 },
   },
   usage: {
     id: "usage",
-    get title() {
-      return m.shell_commands_usage();
-    },
+    title: locale => m.shell_commands_usage({}, { locale }),
     icon: Gauge,
     paths: ["/usage"],
     dock: null,
   },
   settings: {
     id: "settings",
-    get title() {
-      return m.shell_commands_settings();
-    },
+    title: locale => m.shell_commands_settings({}, { locale }),
     icon: Settings,
     paths: ["/settings"],
     dock: null,

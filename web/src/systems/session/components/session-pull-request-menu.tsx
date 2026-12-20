@@ -33,11 +33,12 @@ export type SessionPullRequestMenuProps = Omit<
  */
 export function SessionPullRequestMenu({
   header,
-  label = m.session_work_pull_request_actions(),
+  label: providedLabel,
   onOpenWorktree,
   ...props
 }: SessionPullRequestMenuProps) {
   const locale = useLocale();
+  const label = providedLabel ?? m.session_work_pull_request_actions({}, { locale });
 
   const nodes = pullRequestMenuTree(
     {

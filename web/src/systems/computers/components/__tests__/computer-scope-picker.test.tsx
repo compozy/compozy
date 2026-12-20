@@ -80,6 +80,38 @@ describe("ComputerScopePicker (T-F8)", () => {
     expect(screen.getByTestId("computer-scope-item-cmp_devbox")).toBeInTheDocument();
   });
 
+  it("Should find the all-computers scope by its translated label without changing its value", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const previous = getLocalePreference();
+    render(
+      <ComputerScopePicker
+        computers={[DEVBOX]}
+        countsByComputer={new Map()}
+        defaultOpen
+        local={LOCAL_COMPUTER}
+        onChange={onChange}
+        value="local"
+      />
+    );
+    const search = screen.getByRole("combobox", { name: "Search computers" });
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      await user.type(search, "todos");
+      expect(screen.queryByTestId("computer-scope-item-cmp_devbox")).not.toBeInTheDocument();
+      const all = screen.getByTestId("computer-scope-item-all");
+      expect(all).toHaveTextContent("Todos os computadores");
+      await user.click(all);
+      expect(onChange).toHaveBeenCalledWith("all");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should display facet counts, active-scope border, offline indicator, and emit selection", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

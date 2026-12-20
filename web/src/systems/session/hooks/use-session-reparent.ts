@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ type ReparentVariables =
   | { kind: "detach"; session: SessionPayload; computerId?: ComputerId };
 
 function failed(error: unknown) {
-  toast.error(m.session_actions_couldnt_move_the_session(), {
+  toast.error(m.session_actions_couldnt_move_the_session({}, { locale: getLocale() }), {
     description: error instanceof Error ? error.message : undefined,
   });
 }

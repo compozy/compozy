@@ -20,23 +20,17 @@ const EXTERNAL_LINKS = (locale: Locale) =>
   [
     {
       id: "documentation",
-      get label() {
-        return m.shell_documentation({}, { locale });
-      },
+      label: m.shell_documentation({}, { locale }),
       href: "https://compozy.com/docs/",
     },
     {
       id: "marketplace",
-      get label() {
-        return m.shell_marketplace({}, { locale });
-      },
+      label: m.shell_marketplace({}, { locale }),
       href: "https://compozy.com/marketplace/",
     },
     {
       id: "changelog",
-      get label() {
-        return m.shell_whats_new({}, { locale });
-      },
+      label: m.shell_whats_new({}, { locale }),
       href: "https://compozy.com/changelog/",
     },
   ] as const;

@@ -80,12 +80,7 @@ export function parseAsciicast(source: string, locale: Locale = getLocale()): As
 }
 
 /** A terminal dimension: a whole number of cells, at least one. */
-function readDimension(
-  value: unknown,
-  fallback: number,
-  field: string,
-  locale: Locale = getLocale()
-): number {
+function readDimension(value: unknown, fallback: number, field: string, locale: Locale): number {
   if (value === undefined || value === null) return fallback;
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
     throw new AsciicastParseError(
@@ -95,7 +90,7 @@ function readDimension(
   return value;
 }
 
-function parseHeader(line: string, locale: Locale = getLocale()): AsciicastHeader {
+function parseHeader(line: string, locale: Locale): AsciicastHeader {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -125,7 +120,7 @@ function parseHeader(line: string, locale: Locale = getLocale()): AsciicastHeade
   };
 }
 
-function parseFrame(line: string, locale: Locale = getLocale()): AsciicastFrame | null {
+function parseFrame(line: string, locale: Locale): AsciicastFrame | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -171,8 +166,10 @@ function parseFrame(line: string, locale: Locale = getLocale()): AsciicastFrame 
   };
 }
 
-function renderAsciicastFrame(frame: AsciicastFrame): string {
-  return frame.kind === "output" ? frame.data : renderTerminalRedactedInput(frame.characters);
+function renderAsciicastFrame(frame: AsciicastFrame, locale: Locale): string {
+  return frame.kind === "output"
+    ? frame.data
+    : renderTerminalRedactedInput(frame.characters, locale);
 }
 
 export interface AsciicastPlaybackSink {
@@ -236,7 +233,9 @@ export class AsciicastPlayback {
       this.index < this.options.cast.frames.length &&
       this.options.cast.frames[this.index].atMs <= this.positionMs
     ) {
-      this.options.sink.write(renderAsciicastFrame(this.options.cast.frames[this.index]));
+      this.options.sink.write(
+        renderAsciicastFrame(this.options.cast.frames[this.index], getLocale())
+      );
       this.index += 1;
     }
     this.options.onProgress(this.positionMs);
@@ -259,7 +258,7 @@ export class AsciicastPlayback {
     this.cancel = schedule(() => {
       this.cancel = null;
       if (!this.playing) return;
-      this.options.sink.write(renderAsciicastFrame(frame));
+      this.options.sink.write(renderAsciicastFrame(frame, getLocale()));
       this.index += 1;
       this.positionMs = frame.atMs;
       this.options.onProgress(this.positionMs);

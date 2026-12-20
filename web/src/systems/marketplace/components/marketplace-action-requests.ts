@@ -49,11 +49,12 @@ export function installRequestScope(request: ExtensionInstallRequest) {
 }
 
 export function updatedToast(name: string, version: string | null | undefined) {
+  const locale = getLocale();
   const display = formatMarketplaceVersion(version);
   toast.success(
     display
-      ? m.marketplace_name_updated_to_display({ name, display })
-      : m.marketplace_name_updated({ name })
+      ? m.marketplace_name_updated_to_display({ name, display }, { locale })
+      : m.marketplace_name_updated({ name }, { locale })
   );
 }
 

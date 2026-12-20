@@ -136,7 +136,7 @@ export function annotatedGroupSummary(
 
 function annotatedSummaryText(
   rollup: NonNullable<SessionPayload["annotated"]>,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string {
   const base =
     rollup.total === 0

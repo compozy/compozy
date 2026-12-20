@@ -1,4 +1,5 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { session_actions_dictation_paused_at_the_minutes_minute_limit_everything } from "@compozy/i18n/messages/session_actions";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_states";
 import { VoiceTranscriptionError } from "../adapters/session-voice-api";
 import type { Part } from "./voice-dictation-types";
@@ -51,7 +52,7 @@ export function voiceRecordingSupported(): boolean {
 export function captureEndedNotice(
   microphoneLost: boolean,
   part: Part,
-  locale: Locale = getLocale()
+  locale: Locale
 ): string | null {
   if (microphoneLost)
     return m.composer_states_the_microphone_disconnected_transcribing_what_was_recorded(
@@ -69,7 +70,7 @@ export function captureEndedNotice(
 export const getFallbackMicrophoneNotice =
   m.composer_states_the_chosen_microphone_is_not_available_recording_from;
 
-export function microphoneErrorMessage(error: unknown, locale: Locale = getLocale()): string {
+export function microphoneErrorMessage(error: unknown, locale: Locale): string {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
     return m.composer_states_microphone_access_was_blocked_allow_it_for_this({}, { locale });
@@ -83,7 +84,7 @@ export function microphoneErrorMessage(error: unknown, locale: Locale = getLocal
   return m.composer_states_couldnt_start_the_microphone({}, { locale });
 }
 
-export function transcriptionErrorMessage(error: unknown, locale: Locale = getLocale()): string {
+export function transcriptionErrorMessage(error: unknown, locale: Locale): string {
   if (error instanceof VoiceTranscriptionError) {
     if (error.statusCode === 503) {
       return m.composer_states_dictation_is_off_set_session_voice_endpoint_in({}, { locale });
@@ -101,11 +102,7 @@ export function transcriptionErrorMessage(error: unknown, locale: Locale = getLo
 }
 
 /** Tells the operator that some parts failed and that their audio is kept for a retry. */
-export function untranscribedMessage(
-  failed: number,
-  error: unknown,
-  locale: Locale = getLocale()
-): string {
+export function untranscribedMessage(failed: number, error: unknown, locale: Locale): string {
   const parts =
     failed === 1
       ? m.composer_states_1_part({}, { locale })
@@ -115,6 +112,13 @@ export function untranscribedMessage(
       parts,
       detail1: transcriptionErrorMessage(error, locale),
     },
+    { locale }
+  );
+}
+
+export function dictationLimitNotice(locale: Locale): string {
+  return session_actions_dictation_paused_at_the_minutes_minute_limit_everything(
+    { minutes: MAX_RECORDING_MS / 60_000 },
     { locale }
   );
 }
