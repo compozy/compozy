@@ -5269,5 +5269,21 @@
     "cli: --profile requires --scope profile": "cli: --profile exige --scope profile",
     "cli: marketplace read scope must be user, profile, or workspace": "cli: use user, profile ou workspace como escopo de leitura do marketplace",
     "cli: marketplace source index is unavailable": "cli: o índice de fontes do marketplace está indisponível",
-    "cli: search limit must be positive: %s": "cli: o limite de resultados da busca deve ser positivo: %s"
+    "cli: search limit must be positive: %s": "cli: o limite de resultados da busca deve ser positivo: %s",
+    "cli: daemon socket path is required": "cli: informe o caminho do socket do daemon",
+    "cli: parse connection target": "cli: falha ao interpretar o destino da conexão",
+    "cli: unsupported connection target scheme %q": "cli: o destino da conexão usa um esquema incompatível: %q",
+    "cli: %s is required": "cli: informe %s",
+    "cli: vault ref is required": "cli: informe a referência do cofre",
+    "cli: drain api error response": "cli: falha ao ler o restante da resposta de erro da API",
+    "cli: read api error response": "cli: falha ao ler a resposta de erro da API",
+    "cli: drain %s %s response": "cli: falha ao ler o restante da resposta de %s %s",
+    "cli: context is required": "cli: informe o contexto",
+    "cli: http client is required": "cli: informe o cliente HTTP",
+    "cli: close %s %s response body": "cli: falha ao fechar o corpo da resposta de %s %s",
+    "cli: encode %s %s request": "cli: falha ao codificar a solicitação %s %s",
+    "cli: build %s %s request": "cli: falha ao preparar a solicitação %s %s",
+    "cli: %s %s via %s": "cli: falha em %s %s via %s",
+    "Daemon unavailable": "Daemon indisponível",
+    "CompozyOS daemon is not reachable at %s while requesting %s %s.": "Não foi possível acessar o daemon do CompozyOS em %s durante a solicitação %s %s."
 }

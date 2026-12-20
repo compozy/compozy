@@ -278,10 +278,10 @@ func readAPIError(response *http.Response) error {
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, apiErrorBodyLimit))
 	drainErr := discardResponseBodyBounded(response.Body)
 	if drainErr != nil {
-		drainErr = fmt.Errorf("cli: drain api error response: %w", drainErr)
+		drainErr = wrapCLIError("cli: drain api error response", drainErr)
 	}
 	if readErr != nil {
-		return errors.Join(fmt.Errorf("cli: read api error response: %w", readErr), drainErr)
+		return errors.Join(wrapCLIError("cli: read api error response", readErr), drainErr)
 	}
 	return errors.Join(readAPIErrorBody(response.StatusCode, response.Status, body), drainErr)
 }
@@ -463,7 +463,7 @@ func parseToolAPIError(statusCode int, status string, body []byte) (bool, error)
 
 func drainResponseBody(method string, path string, body io.Reader) error {
 	if err := discardResponseBodyBounded(body); err != nil {
-		return fmt.Errorf("cli: drain %s %s response: %w", method, path, err)
+		return wrapCLIError("cli: drain %s %s response", err, method, path)
 	}
 	return nil
 }
@@ -473,7 +473,7 @@ func decodeJSONResponseBody(method string, path string, body io.Reader, target a
 	decodeErr := decoder.Decode(target)
 	drainErr := drainResponseBody(method, path, io.MultiReader(decoder.Buffered(), body))
 	if decodeErr != nil {
-		decodeErr = fmt.Errorf("cli: decode %s %s response: %w", method, path, decodeErr)
+		decodeErr = wrapCLIError("cli: decode %s %s response", decodeErr, method, path)
 	}
 	return errors.Join(decodeErr, drainErr)
 }

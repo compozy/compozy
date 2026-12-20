@@ -5604,3 +5604,27 @@ func TestUnixSocketClientLoopExecutionAndBulkNodeMethods(t *testing.T) {
 		t.Fatalf("BulkAmendLoopNodes() = %#v, %v", amended, err)
 	}
 }
+
+func TestDaemonTransportLanguage(t *testing.T) {
+	t.Run("Should keep the HTTP method, path and decoder cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var result map[string]any
+		err := decodeJSONResponseBody(http.MethodGet, "/api/active", strings.NewReader("{"), &result)
+		assertErrorContains(t, err, "decode GET /api/active response")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, io.ErrUnexpectedEOF) ||
+			!strings.Contains(got, "falha ao decodificar a resposta de GET /api/active") {
+			t.Fatalf("human response = %q", got)
+		}
+	})
+
+	t.Run("Should keep the required path field name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := requirePathValue("session_id", " ")
+		assertErrorContains(t, err, "session_id is required")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe session_id") {
+			t.Fatalf("human request = %q", got)
+		}
+	})
+}

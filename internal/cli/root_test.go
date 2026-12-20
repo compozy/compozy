@@ -456,3 +456,23 @@ func TestRemovedGatewayLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestDaemonUnavailableLanguage(t *testing.T) {
+	t.Run("Should preserve the socket, request and recovery command", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := newDaemonUnavailableError("/tmp/active.sock", http.MethodGet, "/api/extensions", os.ErrNotExist)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Daemon indisponível") ||
+			!strings.Contains(got, "em /tmp/active.sock durante a solicitação GET /api/extensions.") ||
+			!strings.Contains(got, "compozy daemon start") {
+			t.Fatalf("daemon diagnostic = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError([]string{"extension", "list", "-o", "json"}, err)
+		var payload contract.ErrorPayload
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.Diagnostic == nil ||
+			payload.Diagnostic.Title != "Daemon unavailable" ||
+			payload.Diagnostic.Code != contract.CodeDaemonUnavailable {
+			t.Fatalf("daemon diagnostic JSON = %s", data)
+		}
+	})
+}

@@ -65,6 +65,15 @@ func renderHumanDiagnosticError(err error) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if item.ID == "cli.daemon_unavailable" && usePortuguese() {
+		item.Title = humanLabel(item.Title)
+		socket, hasSocket := item.Evidence["socket_path"].(string)
+		method, hasMethod := item.Evidence["method"].(string)
+		path, hasPath := item.Evidence[automationPathKey].(string)
+		if hasSocket && hasMethod && hasPath {
+			item.Message = fmt.Sprintf(humanLabel(daemonUnavailableMessage), socket, method, path)
+		}
+	}
 	if item.ID == "agentidentity."+item.Code {
 		item.Title = humanLabel(item.Title)
 		item.Message = humanLabel(item.Message)
