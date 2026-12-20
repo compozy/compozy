@@ -104,10 +104,7 @@ func TestBrowserControlLifecycle(t *testing.T) {
 			controls := &browserReleaseRecorder{}
 			notifier := newHooksNotifier(nil, nil)
 			notifier.AddLoopTerminalObserver(browserLifecycleObserver{controls: controls})
-			payload := hookspkg.LoopTerminalPayload{
-				LoopContext: hookspkg.LoopContext{LoopRunID: "loop-run"},
-				Status:      string(tc.status),
-			}
+			payload := hookspkg.LoopTerminalPayload{LoopRunID: "loop-run", Status: string(tc.status)}
 			notifier.notifyLoopTerminalObservers(t.Context(), payload)
 			if controls.loopRunID != payload.LoopRunID || controls.reason != tc.reason {
 				t.Fatalf("Loop %s closed %q with reason %q", tc.status, controls.loopRunID, controls.reason)
