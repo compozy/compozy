@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -75,28 +78,9 @@ func (h *BaseHandlers) CancelSubagent(c *gin.Context) {
 		h.respondSubagentError(c, session.ErrSubagentNotCancelable)
 		return
 	}
-	actor := session.SubagentActor{Kind: session.SubagentActorOperator}
-	credentials := agentCallerCredentialsFromRequest(c)
-	if hasAgentCallerIdentityCredentials(credentials) {
-		caller, err := h.resolveAgentCallerForWorkspace(
-			c.Request.Context(),
-			credentials,
-			"subagent.cancel",
-			row.WorkspaceID,
-		)
-		if err != nil {
-			h.respondError(c, StatusForAgentIdentityError(err), err)
-			return
-		}
-		actor = session.SubagentActor{
-			Kind: session.SubagentActorAgent,
-			ID:   caller.Session.ID,
-			Caller: &session.SubagentCaller{
-				WorkspaceID: caller.Session.WorkspaceID,
-				SessionID:   caller.Session.ID,
-				AgentName:   caller.Session.AgentName,
-			},
-		}
+	actor, ok := h.subagentMutationActor(c, row.WorkspaceID, "subagent.cancel")
+	if !ok {
+		return
 	}
 	outcome, err := h.Subagents.Cancel(c.Request.Context(), actor, row.ID, request.Reason)
 	if err != nil {
@@ -189,7 +173,11 @@ func (h *BaseHandlers) subagentWorkspace(c *gin.Context, code, message string) (
 		subagentError(c, 503, "feature_unavailable", "Workspace resolver is unavailable.")
 		return "", false
 	}
-	resolved, err := h.Workspaces.Resolve(c.Request.Context(), workspaceRefFromRoute(c))
+	ref := workspaceRefFromRoute(c)
+	if workspacepkg.ParseRef(ref).Kind == workspacepkg.RefUser {
+		return "", true
+	}
+	resolved, err := h.Workspaces.Resolve(c.Request.Context(), ref)
 	if err != nil {
 		subagentError(c, 404, code, message)
 		return "", false
@@ -208,11 +196,12 @@ func (h *BaseHandlers) authorizeSubagentParent(
 		subagentError(c, 404, code, message)
 		return nil
 	}
+	scopeWorkspace := cmp.Or(strings.TrimSpace(workspaceID), workspaceaccess.UserSelector)
 	var selection resolvedProfileReadScope
 	if write {
-		selection, err = h.resolveProfileMutationSelectionForWorkspace(c, workspaceID)
+		selection, err = h.resolveProfileMutationSelectionForWorkspace(c, scopeWorkspace)
 	} else {
-		selection, err = h.resolveProfileReadSelectionForWorkspace(c, workspaceID)
+		selection, err = h.resolveProfileReadSelectionForWorkspace(c, scopeWorkspace)
 	}
 	if err != nil || !selection.Scope.Matches(info.ProfileID) {
 		subagentError(c, 404, code, message)
