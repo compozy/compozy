@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnosticcontract"
@@ -86,4 +87,29 @@ func renderHumanDiagnosticError(err error) (string, bool) {
 		lines = append(lines, humanLabel("try: ")+command)
 	}
 	return strings.Join(lines, "\n"), true
+}
+
+func humanBootstrapErrorText(err error) (string, bool) {
+	if lock, ok := errors.AsType[*bootstrapLockOwnerBusy](err); ok && lock.Error() == err.Error() && lock.cause != nil {
+		return fmt.Sprintf(
+			humanLabel(
+				"cli: CompozyOS daemon pid=%d owns the runtime lock: %v",
+			),
+			lock.pid,
+			humanCLIErrorText(lock.cause),
+		), true
+	}
+	if config, ok := errors.AsType[*bootstrapConfigFailure](err); ok && config.Error() == err.Error() {
+		return humanLabel("cli: CompozyOS configuration could not be loaded: ") + humanCLIErrorText(config.cause), true
+	}
+	if launch, ok := errors.AsType[*bootstrapUnlaunchable](err); ok && launch.Error() == err.Error() {
+		return humanLabel("cli: the CompozyOS runtime cannot be launched: ") + humanCLIErrorText(launch.cause), true
+	}
+	if upgrade, ok := errors.AsType[*bootstrapUpgradeFailure](
+		err,
+	); ok && upgrade.cause == nil &&
+		upgrade.Error() == err.Error() {
+		return humanLabel("cli: CompozyOS database upgrade failed: ") + upgrade.Code, true
+	}
+	return "", false
 }

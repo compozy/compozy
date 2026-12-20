@@ -18,10 +18,10 @@ import (
 const serviceInstallVerb = "install"
 
 var (
-	errLocalDaemonAlreadyRunning = errors.New("cli: daemon already running")
+	errLocalDaemonAlreadyRunning = cliErrorf("cli: daemon already running")
 	errLaunchdKeepAlive          = errors.New("cli: launchd daemon exited after shutdown")
-	errServiceDaemonChanged      = errors.New("cli: the user service daemon changed before attachment. Retry bootstrap")
-	errServiceDidNotStart        = errors.New(
+	errServiceDaemonChanged      = cliErrorf("cli: the user service daemon changed before attachment. Retry bootstrap")
+	errServiceDidNotStart        = cliErrorf(
 		"cli: the user service did not start a daemon for this home. Check the service manager log",
 	)
 )
@@ -152,8 +152,9 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 				e.options.minimumRuntime,
 				e.options.appVersion,
 			); err != nil {
-				err = fmt.Errorf(
-					"cli: wait for active turns to end, stop the user service, and reopen the desktop app: %w", err,
+				err = wrapCLIError(
+					"cli: wait for active turns to end, stop the user service, and reopen the desktop app",
+					err,
 				)
 				return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeListeningUnhealthy, err)
 			}

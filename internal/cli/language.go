@@ -163,6 +163,9 @@ func humanCLIErrorText(err error) string {
 	if message, ok := humanWorkspaceErrorText(err); ok {
 		return message
 	}
+	if message, ok := humanBootstrapErrorText(err); ok {
+		return message
+	}
 	contextErr, ok := errors.AsType[*cliContextError](err)
 	if !ok {
 		for _, stop := range []error{context.DeadlineExceeded, context.Canceled} {

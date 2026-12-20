@@ -5131,5 +5131,19 @@
     "cli: runtime version %q is invalid; repair the runtime installation": "cli: a versão %q do runtime é inválida. Repare a instalação do runtime",
     "update: runtime %s requires CompozyOS app %s or newer; installed app is %s": "atualização: o runtime %s exige o app CompozyOS %s ou mais recente. A versão instalada é %s",
     "update: compare installed app against runtime requirement: ": "atualização: falha ao comparar a versão instalada do app com a exigida pelo runtime: ",
-    "cli: %s; update or repair the desktop app before attaching": "cli: %s. Atualize ou repare o app para desktop antes de conectar."
+    "cli: %s; update or repair the desktop app before attaching": "cli: %s. Atualize ou repare o app para desktop antes de conectar.",
+    "cli: daemon already running": "cli: o daemon já está em execução",
+    "cli: the user service daemon changed before attachment. Retry bootstrap": "cli: o daemon do serviço de usuário mudou antes da conexão. Tente inicializar novamente.",
+    "cli: the user service did not start a daemon for this home. Check the service manager log": "cli: o serviço de usuário não iniciou um daemon para esta pasta inicial. Consulte o log do gerenciador de serviços.",
+    "cli: wait for active turns to end, stop the user service, and reopen the desktop app": "cli: aguarde o fim dos turnos ativos, pare o serviço de usuário e abra novamente o app para desktop",
+    "cli: inspect daemon lock owner": "cli: falha ao identificar o processo que mantém o bloqueio do daemon",
+    "cli: running daemon did not report healthy status": "cli: o daemon em execução não confirmou o funcionamento normal",
+    "cli: daemon status does not match the local discovery record": "cli: o status do daemon não corresponde ao registro de descoberta local",
+    "cli: the running CompozyOS daemon pid=%d exited before it became ready; inspect the runtime log": "cli: o daemon do CompozyOS pid=%d encerrou antes de ficar pronto. Consulte o log do runtime.",
+    "cli: the running CompozyOS daemon pid=%d did not become ready within %s; it may still be starting, inspect the runtime log before retrying": "cli: o daemon do CompozyOS pid=%d não ficou pronto em %s. Ele ainda pode estar iniciando. Consulte o log do runtime antes de tentar novamente",
+    "cli: stopped waiting for the running CompozyOS daemon pid=%d": "cli: a espera pelo daemon do CompozyOS pid=%d terminou",
+    "cli: CompozyOS daemon pid=%d owns the runtime lock: %v": "cli: o daemon do CompozyOS pid=%d mantém o bloqueio do runtime: %v",
+    "cli: CompozyOS configuration could not be loaded: ": "cli: falha ao carregar a configuração do CompozyOS: ",
+    "cli: the CompozyOS runtime cannot be launched: ": "cli: não foi possível iniciar o runtime do CompozyOS: ",
+    "cli: CompozyOS database upgrade failed: ": "cli: falha na atualização do banco de dados do CompozyOS: "
 }

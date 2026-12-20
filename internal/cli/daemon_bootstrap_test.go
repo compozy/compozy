@@ -2389,3 +2389,31 @@ func TestBootstrapCompatibilityLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestBootstrapServiceLanguage(t *testing.T) {
+	t.Run("Should preserve the service timeout sentinel", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		wait := serviceBootWait{}
+		err := wait.observe(0)
+		if !errors.Is(err, errServiceDidNotStart) || !strings.Contains(err.Error(), "user service did not start") {
+			t.Fatalf("service timeout = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o serviço de usuário não iniciou um daemon") {
+			t.Fatalf("human timeout = %q", got)
+		}
+	})
+
+	t.Run("Should keep the lock owner PID and localize the nested failure", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &bootstrapLockOwnerBusy{pid: 1234, cause: errLocalDaemonAlreadyRunning}
+		if !errors.Is(err, errLocalDaemonAlreadyRunning) || !strings.Contains(err.Error(), "daemon already running") {
+			t.Fatalf("lock error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "pid=1234 mantém o bloqueio do runtime") ||
+			!strings.Contains(got, "o daemon já está em execução") {
+			t.Fatalf("human lock error = %q", got)
+		}
+	})
+}
