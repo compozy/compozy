@@ -222,16 +222,17 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	}
 	v.closed = true
 	h := v.hub
-	defer func() {
-		h.mu.Lock()
-		delete(h.viewers, v)
-		h.mu.Unlock()
-	}()
+	h.mu.Lock()
+	delete(h.viewers, v)
 	if v.mode != AttachOperate {
+		h.mu.Unlock()
 		return nil
 	}
+	// A reconnect with the same identity must observe the release fence.
+	// Let Fill see the remaining viewers before the transfer notifies it.
 	c := h.control
 	c.mu.Lock()
+	h.mu.Unlock()
 	if !c.owns(v.actor) {
 		c.mu.Unlock()
 		return nil

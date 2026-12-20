@@ -63,5 +63,8 @@ Integrated Browser · S7 · US-013 · E2E-013
 43. End the agent turn. Check that Fill uses the first panel's 900 × 600 size.
 44. Move the first panel from a 1× display to a 2× display during an agent snapshot.
 45. Check that the snapshot matches the CSS size. Check that the page uses 2× density after the move.
+46. Reconnect the second operator on a 3× display. Give this operator control and resize the panel to 700 × 400.
+47. Disconnect the second operator. Check that Fill restores 900 × 600 at 2× without input from the first operator.
+48. Repeat steps 46 and 47 with the tab unclaimed. Check that the first panel regains its size and density.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.

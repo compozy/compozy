@@ -168,13 +168,20 @@ func TestViewport(t *testing.T) {
 			s, agent := newAgentFillStream(t)
 			tab := s.tab
 			publish := make(chan struct{})
-			tab.driver = mockPage{call: func(context.Context, string, uint64, string, any, any) error {
-				<-publish
-				return nil
+			tab.driver = mockPage{call: func(work context.Context, _ string, _ uint64, _ string, _, _ any) error {
+				select {
+				case <-publish:
+					return nil
+				case <-work.Done():
+					return work.Err()
+				}
 			}}
+			release, cancel := context.WithCancel(ctx)
+			defer cancel()
 			released := make(chan error, 1)
-			go func() { released <- tab.control.Release(ctx, agent) }()
+			go func() { released <- tab.control.Release(release, agent) }()
 			synctest.Wait()
+			cancel()
 			mutated := make(chan error, 1)
 			go func() {
 				mutated <- tab.control.Mutate(ctx, agent, func(context.Context, uint64) error {
@@ -193,6 +200,47 @@ func TestViewport(t *testing.T) {
 			requireOK(t, <-mutated)
 		})
 	})
+	t.Run("Should reject a waiting claim when Chromium never acknowledges Fill", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s, agent := newAgentFillStream(t)
+			tab := s.tab
+			sent := make(chan struct{})
+			tab.driver = mockPage{call: func(work context.Context, _ string, _ uint64, method string, _, _ any) error {
+				if method != "Emulation.setDeviceMetricsOverride" {
+					t.Errorf("Unexpected Fill command: %s", method)
+				}
+				close(sent)
+				<-work.Done()
+				return work.Err()
+			}}
+			start := time.Now()
+			tab.media.viewport.metricsMu.Lock()
+			released := make(chan error, 1)
+			go func() { released <- tab.control.TurnSettled(ctx, agent) }()
+			time.Sleep(time.Second)
+			tab.media.viewport.metricsMu.Unlock()
+			<-sent
+			next := agent
+			next.ID = "next"
+			claim := make(chan error, 1)
+			go func() { claim <- tab.control.Take(ctx, next) }()
+			synctest.Wait()
+			select {
+			case err := <-claim:
+				t.Fatalf("The claim completed before the Fill deadline: %v", err)
+			default:
+			}
+			requireOK(t, <-released)
+			requireCode(t, <-claim, ErrorCodeControlLost)
+			info := tab.snapshot()
+			if time.Since(start) != 5*time.Second || !info.Control.Draining || info.Viewport.Width != 1280 {
+				t.Fatalf("The unconfirmed target was not retired within the Fill budget: %+v", info)
+			}
+			requireCode(t, tab.control.Take(ctx, next), ErrorCodeControlLost)
+		})
+	})
 	t.Run("Should resume Fill for a remaining operator when the last operator leaves", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -208,6 +256,34 @@ func TestViewport(t *testing.T) {
 		requireOK(t, s.tab.control.Release(ctx, agent))
 		if got := s.tab.snapshot().Viewport; got.Width != 900 || got.Height != 600 {
 			t.Fatalf("Fill did not use the live operator: %+v", got)
+		}
+	})
+	t.Run("Should refit the live panel when the last operator to resize disconnects", func(t *testing.T) {
+		t.Parallel()
+		for _, owner := range []bool{true, false} {
+			ctx := t.Context()
+			s, agent := newAgentFillStream(t)
+			tab := s.tab
+			requireOK(t, tab.control.Release(ctx, agent))
+			other := &Viewer{hub: tab.hub, actor: s.viewer.actor, mode: AttachOperate, window: &viewerBuffer{}}
+			other.actor.ID = "departing"
+			tab.hub.viewers[other] = struct{}{}
+			last := &Stream{tab: tab, viewer: other}
+			if owner {
+				requireOK(t, tab.control.Take(ctx, other.actor))
+			}
+			requireOK(t, last.setDisplay(ctx, displayRequest{CSSWidth: 700, CSSHeight: 400, DPR: 3}))
+			before, revision := tab.media.viewport.Current()
+			if before.Width != 700 || before.Height != 400 {
+				t.Fatalf("The departing operator did not set the viewport: %+v", before)
+			}
+			requireOK(t, last.Close(ctx))
+			info := tab.snapshot()
+			_, after := tab.media.viewport.Current()
+			if info.Control.Owner != Unclaimed || info.Scale != 2 || after != revision+1 ||
+				info.Viewport != (Viewport{Mode: viewportFill, Width: 900, Height: 600}) {
+				t.Fatalf("Fill did not restore the remaining panel once (owner=%t): %+v", owner, info)
+			}
 		}
 	})
 	t.Run("Should bound lifecycle releases while waiting for viewport and screenshot locks", func(t *testing.T) {
