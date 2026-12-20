@@ -5334,5 +5334,8 @@
     "Check the email preference and try again.": "Verifique a preferência de e-mail e tente novamente.",
     "daemon client does not support computer commands": "o cliente do daemon não aceita comandos de computador",
     "daemon client does not support remote commands": "o cliente do daemon não aceita comandos de acesso remoto",
-    "daemon client does not support selecting a computer": "o cliente do daemon não permite selecionar um computador"
+    "daemon client does not support selecting a computer": "o cliente do daemon não permite selecionar um computador",
+    "warning: window_manager.stack.grouped is retired and never fires; use window_manager.tab.split or window_manager.tab.unsplit for split transitions. It will be deleted in v0.8.0.": "aviso: o evento window_manager.stack.grouped foi descontinuado e não é mais emitido. Use window_manager.tab.split ou window_manager.tab.unsplit para acompanhar as divisões. O evento será removido na v0.8.0.",
+    "warning: window_manager.stack.ungrouped is retired and never fires; use window_manager.tab.split or window_manager.tab.unsplit for split transitions. It will be deleted in v0.8.0.": "aviso: o evento window_manager.stack.ungrouped foi descontinuado e não é mais emitido. Use window_manager.tab.split ou window_manager.tab.unsplit para acompanhar as divisões. O evento será removido na v0.8.0.",
+    "warning: window_manager.stack.activated is deprecated; use window_manager.tab.activated. It will be deleted in v0.8.0.": "aviso: o evento window_manager.stack.activated está obsoleto. Use window_manager.tab.activated. O evento será removido na v0.8.0."
 }

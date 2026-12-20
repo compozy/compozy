@@ -79,7 +79,7 @@ shows such a hook once, at its lowest order; JSON, JSONL and TOON keep every sco
 			for _, hook := range hooks {
 				warning := hookspkg.RetiredWindowManagerEventWarning(hookspkg.HookEvent(hook.Event))
 				if warning != "" && !seen[hook.Event] {
-					cmd.PrintErrln("warning: " + warning)
+					cmd.PrintErrln(commandLabel(cmd, "warning: "+warning))
 					seen[hook.Event] = true
 				}
 			}

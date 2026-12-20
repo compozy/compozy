@@ -511,6 +511,36 @@ func TestHooksListCollapsesWorkspaceScopedCopies(t *testing.T) {
 
 // IT-015: hooks list owns stderr warnings while preserving the catalog JSON.
 func TestHooksListRetiredWindowEvents(t *testing.T) {
+	t.Run("Should localize each warning once and preserve machine diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			hookCatalogFn: func(context.Context, HookCatalogQuery) ([]HookCatalogRecord, error) {
+				return []HookCatalogRecord{
+					{Name: "first", Event: "window_manager.stack.grouped"},
+					{Name: "second", Event: "window_manager.stack.grouped"},
+					{Name: "third", Event: "window_manager.stack.ungrouped"},
+					{Name: "fourth", Event: "window_manager.stack.activated"},
+				}, nil
+			},
+		})
+		_, stderr, err := executeRootCommand(t, deps, "hooks", "list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range []string{"grouped", "ungrouped", "activated"} {
+			if strings.Count(stderr, "aviso: o evento window_manager.stack."+event+" ") != 1 {
+				t.Fatalf("event %s warnings = %q", event, stderr)
+			}
+		}
+		if !strings.Contains(stderr, "Use window_manager.tab.activated.") ||
+			!strings.Contains(stderr, "window_manager.tab.split ou window_manager.tab.unsplit") {
+			t.Fatalf("missing hook replacements in %q", stderr)
+		}
+		_, stderr, err = executeRootCommand(t, deps, "hooks", "list", "--json")
+		if err != nil || strings.Count(stderr, "warning: window_manager.stack.") != 3 {
+			t.Fatalf("machine warnings = %q, error = %v", stderr, err)
+		}
+	})
 	t.Run("Should warn once per retired event and preserve catalog JSON", func(t *testing.T) {
 		t.Parallel()
 		deps := newWorkspaceTestDeps(
