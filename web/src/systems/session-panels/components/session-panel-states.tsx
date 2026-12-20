@@ -153,6 +153,13 @@ export function PanelBlockedState({
     );
   }
   const timedOut = phase === "timeout";
+  const message =
+    failure?.code === "not_connected"
+      ? m.panels_this_window_isnt_connected_to_the_project_yet({}, { locale })
+      : (failure?.message ??
+        (failure?.code === "unavailable"
+          ? m.panels_the_panel_is_unavailable({}, { locale })
+          : undefined));
   return (
     <Empty
       action={
@@ -166,7 +173,7 @@ export function PanelBlockedState({
               { extension_name: extensionName },
               { locale }
             )
-          : (failure?.message ??
+          : (message ??
             m.panels_the_extension_name_extension_is_not_available(
               { extension_name: extensionName },
               { locale }

@@ -228,16 +228,20 @@ export function describeGoalCommandFailure(
   return null;
 }
 
-export function isGoalCommandFailureGuidance(
-  message: string,
-  locale: Locale = getLocale()
-): boolean {
-  return Object.values(GOAL_COMMAND_FAILURE_GUIDANCE(locale)).some(
-    guidance => guidance === message
-  );
+// The chat SDK stores only Error.message on an incomplete assistant turn.
+export const GOAL_FAILURE_HEADER = "X-Compozy-Goal-Failure";
+export const GOAL_FAILURE_MARKER = "compozy:goal-command-failed";
+
+export class GoalCommandFailure extends Error {
+  constructor(readonly guidance: string) {
+    super(GOAL_FAILURE_MARKER);
+  }
 }
 
-function goalCommandFailureMessage(reasonCode: unknown, locale: Locale = getLocale()): string {
+export function goalCommandFailureMessage(
+  reasonCode: unknown,
+  locale: Locale = getLocale()
+): string {
   return (
     describeGoalCommandFailure(reasonCode, locale) ??
     m.transcript_status_goal_command_failed_refresh_goal_status_then_retry({}, { locale })
@@ -303,7 +307,7 @@ export function createGoalAwareFetch(
       return new Response(goalCommandFailureMessage(result.reason_code, locale), {
         status: response.status,
         statusText: response.statusText,
-        headers: { "content-type": "text/plain; charset=utf-8" },
+        headers: { "content-type": "text/plain; charset=utf-8", [GOAL_FAILURE_HEADER]: "1" },
       });
     }
 

@@ -2773,6 +2773,22 @@ describe("SessionChatRuntimeProvider", () => {
       ).toBe(reasonCode);
       expect(await screen.findByRole("alert")).toHaveTextContent(guidance);
       expect(screen.queryByText(reasonCode)).not.toBeInTheDocument();
+      const previous = getLocalePreference();
+      try {
+        await act(async () => {
+          setLocalePreference("pt-BR");
+        });
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          reasonCode === "goal_objective_required"
+            ? "Adicione um objetivo após /goal e tente de novo."
+            : "Encurte o objetivo da meta e tente de novo."
+        );
+        expect(screen.queryByTestId("session-message-error")).not.toBeInTheDocument();
+      } finally {
+        await act(async () => {
+          setLocalePreference(previous);
+        });
+      }
       expect(composer).not.toHaveAttribute("inert");
       await setComposerText("Retry draft");
       expect(composerText()).toBe("Retry draft");

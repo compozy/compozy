@@ -156,8 +156,8 @@ function turnsMeta(
   locale: Locale = getLocale()
 ): string | undefined {
   if (count > 0)
-    return `${count.toLocaleString(getLocale())} ${count === 1 ? m.session_inspector_turn_2({}, { locale }) : m.session_inspector_turns_2({}, { locale })}`;
-  return unavailable ? "unavailable" : undefined;
+    return `${count.toLocaleString(locale)} ${count === 1 ? m.session_inspector_turn_2({}, { locale }) : m.session_inspector_turns_2({}, { locale })}`;
+  return unavailable ? m.session_inspector_unavailable({}, { locale }) : undefined;
 }
 
 /** Ships folded: the head carries the count, the per-turn history opens on demand. */

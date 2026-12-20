@@ -5,7 +5,7 @@ import { Pause, Play } from "@compozy/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  AGENT_AVATAR_STATE_LABEL,
+  agentAvatarStateLabels,
   Button,
   Eyebrow,
   HoverCardContent,
@@ -229,7 +229,7 @@ export function AlwaysOnHoverCardContent({
         </div>
         {state === "unknown" ? null : (
           <Pill size="sm" tone={STATE_TONE[state] ?? "neutral"}>
-            {AGENT_AVATAR_STATE_LABEL[state]}
+            {agentAvatarStateLabels(locale)[state]}
           </Pill>
         )}
       </div>
