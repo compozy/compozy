@@ -1,15 +1,19 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_boot";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export function linuxDesktopEntry(executable: string, version: string): string {
-  if (/[\r\n]/u.test(executable + version)) throw new Error("Invalid desktop entry value.");
+  const comment = m.desktop_boot_linux_launcher_comment({}, { locale: getLocale() });
+  if (/[\r\n]/u.test(executable + version + comment))
+    throw new Error("Invalid desktop entry value.");
   const quoted = executable
     .replaceAll("%", "%%")
     .replace(/[\\"`$]/gu, "\\$&")
     .replaceAll("\\", "\\\\");
-  return `[Desktop Entry]\nType=Application\nName=CompozyOS\nComment=CompozyOS Electron desktop shell\nExec="${quoted}" %u\nIcon=compozyos\nTerminal=false\nCategories=Development;\nMimeType=x-scheme-handler/compozyos;\nStartupWMClass=compozyos\nX-Compozy-Version=${version}\nX-AppImage-Version=${version}\n`;
+  return `[Desktop Entry]\nType=Application\nName=CompozyOS\nComment=${comment}\nExec="${quoted}" %u\nIcon=compozyos\nTerminal=false\nCategories=Development;\nMimeType=x-scheme-handler/compozyos;\nStartupWMClass=compozyos\nX-Compozy-Version=${version}\nX-AppImage-Version=${version}\n`;
 }
 
 export function linuxDesktopIconTarget(dataHome: string): string {

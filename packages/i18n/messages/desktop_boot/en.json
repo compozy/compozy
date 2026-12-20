@@ -1,4 +1,5 @@
 {
+    "desktop_boot_linux_launcher_comment": "CompozyOS Electron desktop shell",
     "desktop_boot_resolving": "Looking for CompozyOS",
     "desktop_boot_provisioning": "Setting up CompozyOS",
     "desktop_boot_starting": "Starting CompozyOS",

@@ -190,6 +190,19 @@ async function start(): Promise<void> {
   const locale = new DesktopLocale(join(paths.home, "desktop-locale.json"), menu);
   await Promise.all([windowTheme.load(), locale.load(app.getPreferredSystemLanguages())]);
   const resources = resourcePaths();
+  if (process.platform === "linux" && app.isPackaged) {
+    try {
+      await registerLinuxDesktop(
+        process.env.APPIMAGE || process.execPath,
+        app.getVersion(),
+        process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+        resources.icon,
+        error => logger.error("install Linux desktop icon", error)
+      );
+    } catch (error) {
+      logger.error("register Linux desktop URI handler", error);
+    }
+  }
   const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
   const shortcutPolicy = new GlobalShortcutPolicy({
     globalShortcut: shortcutRuntime,
@@ -456,19 +469,6 @@ if (!app.requestSingleInstanceLock()) {
       void trimOversizedDiskCache(session.defaultSession).catch(error => {
         logger.error("trim desktop HTTP cache", error);
       });
-      if (process.platform === "linux" && app.isPackaged) {
-        try {
-          await registerLinuxDesktop(
-            process.env.APPIMAGE || process.execPath,
-            app.getVersion(),
-            process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-            resourcePaths().icon,
-            error => logger.error("install Linux desktop icon", error)
-          );
-        } catch (error) {
-          logger.error("register Linux desktop URI handler", error);
-        }
-      }
       await start();
     })
     .catch(error => {
