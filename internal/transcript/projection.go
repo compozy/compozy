@@ -55,7 +55,12 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 			return Projection{}, fmt.Errorf("%w: missing identity for %q", ErrProjectionCorrupt, key)
 		}
 		identity.MessageID = strings.TrimSpace(identity.BaseMessageID)
-		entry, projectErr := projectAssignedDecodedOrRaw(groups[key], decodedGroups[key], identity, projector.Decisions(key))
+		entry, projectErr := projectAssignedDecodedOrRaw(
+			groups[key],
+			decodedGroups[key],
+			identity,
+			projector.Decisions(key),
+		)
 		if projectErr != nil {
 			return Projection{}, projectErr
 		}
@@ -64,7 +69,12 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 			usedMessageIDs[uniqueID] = struct{}{}
 			if uniqueID != identity.MessageID {
 				identity.MessageID = uniqueID
-				entry, projectErr = projectAssignedDecodedOrRaw(groups[key], decodedGroups[key], identity, projector.Decisions(key))
+				entry, projectErr = projectAssignedDecodedOrRaw(
+					groups[key],
+					decodedGroups[key],
+					identity,
+					projector.Decisions(key),
+				)
 				if projectErr != nil {
 					return Projection{}, projectErr
 				}
@@ -85,7 +95,11 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 }
 
 // ProjectAssignedEntry reduces only the raw events assigned to one stable entry.
-func ProjectAssignedEntry(events []store.SessionEvent, identity EntryIdentity, decisions ...ToolDecision) (*Entry, error) {
+func ProjectAssignedEntry(
+	events []store.SessionEvent,
+	identity EntryIdentity,
+	decisions ...ToolDecision,
+) (*Entry, error) {
 	if len(events) == 0 {
 		return nil, nil
 	}

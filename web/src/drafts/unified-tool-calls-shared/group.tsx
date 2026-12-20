@@ -81,6 +81,64 @@ export interface WorkGroupProps {
   activity?: "running" | "thinking" | "canceled";
 }
 
+function buildWorkGroupSummary(
+  entries: readonly WorkEntry[],
+  calls: readonly ToolFixture[],
+  visible: readonly ToolFixture[],
+  active: WorkGroupProps["activity"],
+  summary: "semantic" | "counts",
+  t: ReturnType<typeof useTranscriptCopy>
+) {
+  const parts: string[] = [];
+  function add(key: keyof typeof t.counts, n: number) {
+    if (n) parts.push(countLabel(t, key, n));
+  }
+  if (active) parts.push(t[active]);
+  if (summary === "counts") {
+    add("tools", visible.length);
+  } else {
+    for (const category of categories) add(category, categoryCount(visible, category));
+  }
+  add("thoughts", entries.length - calls.length);
+  for (const outcome of ["failed", "declined", "timed_out", "canceled"] as const) {
+    add(outcome, visible.filter(call => call.outcome === outcome).length);
+  }
+  const hidden = calls.length - visible.length;
+  if (summary === "counts" || !parts.length) add("internal", hidden);
+  return { label: parts.join(" · "), hidden };
+}
+
+function WorkGroupStep({
+  entry,
+  automatic,
+  expandedCallId,
+}: {
+  entry: WorkEntry;
+  automatic: readonly PermissionFixture[];
+  expandedCallId?: string;
+}) {
+  if ("thought" in entry) {
+    return (
+      <div className="session-rail-step">
+        <p className="px-1 py-1 text-transcript-body leading-prose wrap-anywhere text-subtle">
+          {entry.thought}
+        </p>
+      </div>
+    );
+  }
+  if (internalRead(entry)) return null;
+  return (
+    <div className="session-rail-step">
+      <UnifiedToolRow
+        call={entry}
+        onRail
+        permissions={automatic}
+        defaultExpanded={entry.id === expandedCallId}
+      />
+    </div>
+  );
+}
+
 export function UnifiedWorkGroup({
   entries,
   permissions = [],
@@ -99,23 +157,7 @@ export function UnifiedWorkGroup({
   const active =
     activity ?? (visible.some(call => call.outcome === "running") ? "running" : undefined);
   const live = active === "running" || active === "thinking";
-  const parts: string[] = [];
-  function add(key: keyof typeof t.counts, n: number) {
-    if (n) parts.push(countLabel(t, key, n));
-  }
-  if (active) parts.push(t[active]);
-  if (summary === "counts") {
-    add("tools", visible.length);
-  } else {
-    for (const category of categories) add(category, categoryCount(visible, category));
-  }
-  add("thoughts", entries.length - calls.length);
-  for (const outcome of ["failed", "declined", "timed_out", "canceled"] as const) {
-    add(outcome, visible.filter(call => call.outcome === outcome).length);
-  }
-  const hidden = calls.length - visible.length;
-  if (summary === "counts" || !parts.length) add("internal", hidden);
-
+  const { label, hidden } = buildWorkGroupSummary(entries, calls, visible, active, summary, t);
   const automatic = permissions.filter(isAutomaticApproval);
   const unmatched = automatic.filter(item => !calls.some(call => matchesCall(item, call.id)));
   const receipts = permissions.filter(item => !isAutomaticApproval(item));
@@ -128,34 +170,21 @@ export function UnifiedWorkGroup({
           expanded={open}
           aria-controls={open ? id : undefined}
           className="tabular-nums [&>span:last-child]:whitespace-normal"
-          label={parts.join(" · ")}
+          label={label}
           trailing={live ? <Spinner className="size-3 shrink-0" aria-hidden="true" /> : undefined}
           onToggle={() => setOpen(!open)}
         />
       ) : null}
       {open && entries.length ? (
         <div id={id} className="session-rail min-w-0">
-          {entries.map(entry => {
-            if ("thought" in entry)
-              return (
-                <div key={entry.id} className="session-rail-step">
-                  <p className="px-1 py-1 text-transcript-body leading-prose wrap-anywhere text-subtle">
-                    {entry.thought}
-                  </p>
-                </div>
-              );
-            if (internalRead(entry)) return null;
-            return (
-              <div key={entry.id} className="session-rail-step">
-                <UnifiedToolRow
-                  call={entry}
-                  onRail
-                  permissions={automatic}
-                  defaultExpanded={entry.id === expandedCallId}
-                />
-              </div>
-            );
-          })}
+          {entries.map(entry => (
+            <WorkGroupStep
+              key={entry.id}
+              entry={entry}
+              automatic={automatic}
+              expandedCallId={expandedCallId}
+            />
+          ))}
           {hidden ? (
             <div className="session-rail-step">
               <InternalReadsDisclosure

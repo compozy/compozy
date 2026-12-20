@@ -25,14 +25,20 @@ export const meta = definePrototype({
   ],
 });
 
+const matchedApprovals = [permissions.matched, permissions.matchedHosted];
+const firstTurnEntries = [calls.read, calls.toolSearch];
+const firstTurnPermissions = [permissions.policy];
+const secondTurnEntries = [calls.listPosts, calls.getPost];
+const secondTurnPermissions = [permissions.rule];
+const deniedPermissions = [permissions.denied];
+
 export function QuietMatchedApproval() {
-  const approvals = [permissions.matched, permissions.matchedHosted];
   return (
     <UnifiedTranscriptFrame title="Consultar a agenda">
       <UserTurn>Procure a ferramenta de agendamento e conte as publicações agendadas.</UserTurn>
       <div className="min-w-0">
-        <UnifiedToolRow call={calls.toolSearch} permissions={approvals} defaultExpanded />
-        <UnifiedToolRow call={calls.listPosts} permissions={approvals} defaultExpanded />
+        <UnifiedToolRow call={calls.toolSearch} permissions={matchedApprovals} defaultExpanded />
+        <UnifiedToolRow call={calls.listPosts} permissions={matchedApprovals} defaultExpanded />
       </div>
       <AgentTurn>A agenda tem 24 publicações entre 21 de dezembro e 13 de janeiro.</AgentTurn>
     </UnifiedTranscriptFrame>
@@ -44,15 +50,17 @@ export function TurnPermissionsAuditState() {
     <UnifiedTranscriptFrame title="Conferir o agendamento">
       <UserTurn>Leia o roteiro e procure as ferramentas de agendamento.</UserTurn>
       <UnifiedWorkGroup
-        entries={[calls.read, calls.toolSearch]}
-        permissions={[permissions.policy]}
+        entries={firstTurnEntries}
+        permissions={firstTurnPermissions}
         defaultExpanded
       />
-      <AgentTurn>Posso consultar a agenda completa ou verificar uma publicação específica.</AgentTurn>
+      <AgentTurn>
+        Posso consultar a agenda completa ou verificar uma publicação específica.
+      </AgentTurn>
       <UserTurn>Confira se o post 029 está agendado e me diga o horário.</UserTurn>
       <UnifiedWorkGroup
-        entries={[calls.listPosts, calls.getPost]}
-        permissions={[permissions.rule]}
+        entries={secondTurnEntries}
+        permissions={secondTurnPermissions}
         defaultExpanded
         defaultAuditExpanded
       />
@@ -156,7 +164,7 @@ function DeclinedPublishRow({ defaultExpanded = false }: { defaultExpanded?: boo
         </>
       }
     >
-      <UnifiedToolInspector call={call} permissions={[permissions.denied]} />
+      <UnifiedToolInspector call={call} permissions={deniedPermissions} />
     </ToolCallRow>
   );
 }

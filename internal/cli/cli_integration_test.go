@@ -3168,7 +3168,13 @@ func (d *integrationDriver) Prompt(
 	req acp.PromptRequest,
 ) (<-chan acp.AgentEvent, error) {
 	ch := make(chan acp.AgentEvent, 4)
-	tool := acp.AgentEvent{Type: acp.EventTypeToolCall, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: time.Now().UTC(), ToolCallID: "cross-turn"}
+	tool := acp.AgentEvent{
+		Type:       acp.EventTypeToolCall,
+		SessionID:  proc.SessionID,
+		TurnID:     req.TurnID,
+		Timestamp:  time.Now().UTC(),
+		ToolCallID: "cross-turn",
+	}
 	switch {
 	case strings.Contains(req.Message, "__tool_result__"):
 		ch <- tool

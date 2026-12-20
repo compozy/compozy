@@ -74,7 +74,10 @@ func TestPromptToolIdentitySnapshot(t *testing.T) {
 	h.manager.SetMCPReader(reader)
 	index := func(workspace string) {
 		t.Helper()
-		if _, err := registry.DiagnosticProjection(t.Context(), tools.Scope{WorkspaceID: workspace, Operator: true}); err != nil {
+		if _, err := registry.DiagnosticProjection(
+			t.Context(),
+			tools.Scope{WorkspaceID: workspace, Operator: true},
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,11 +95,30 @@ func TestPromptToolIdentitySnapshot(t *testing.T) {
 			provider.removed = tc.label != ""
 			index(tc.ws)
 		}}
-		session := &Session{ID: "session-" + tc.label, WorkspaceID: tc.ws, Workspace: h.workspace, AgentName: "coder", recorder: recorder}
+		session := &Session{
+			ID:          "session-" + tc.label,
+			WorkspaceID: tc.ws,
+			Workspace:   h.workspace,
+			AgentName:   "coder",
+			recorder:    recorder,
+		}
 		state := &promptTurnDispatchState{session: session, turnID: "turn-1"}
 		loop := &promptPumpLoopState{}
-		event := acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: "tc"}.WithTool("mcp__catalog__list", json.RawMessage(tc.input), false).WithToolKind("read")
-		prepared, skip := h.manager.preparePromptPumpEventForDelivery(t.Context(), session, state, loop, event, false, false, &promptPumpFatal{})
+		event := acp.AgentEvent{
+			Type:       acp.EventTypeToolCall,
+			ToolCallID: "tc",
+		}.WithTool("mcp__catalog__list", json.RawMessage(tc.input), false).
+			WithToolKind("read")
+		prepared, skip := h.manager.preparePromptPumpEventForDelivery(
+			t.Context(),
+			session,
+			state,
+			loop,
+			event,
+			false,
+			false,
+			&promptPumpFatal{},
+		)
 		if skip || !prepared.ToolIdentityEnriched() || reader.calls != before+1 {
 			t.Fatalf("unexpected preparation: skip=%t calls=%d", skip, reader.calls-before)
 		}
@@ -124,12 +146,21 @@ func TestPromptToolIdentitySnapshot(t *testing.T) {
 			copy.Label = "changed"
 		}
 		for _, got := range []acp.AgentEvent{delivered, observed[0], stored} {
-			if !got.ToolIdentityEnriched() || got.ToolIdentity() != prepared.ToolIdentity() || got.ToolIdentity().Strength != 4 ||
-				!reflect.DeepEqual(got.ToolPresentation(), want) || !json.Valid(got.ToolInput()) {
-				t.Fatalf("%s: identity=%+v presentation=%+v, want %+v", tc.ws, got.ToolIdentity(), got.ToolPresentation(), want)
+			if !got.ToolIdentityEnriched() || got.ToolIdentity() != prepared.ToolIdentity() ||
+				got.ToolIdentity().Strength != 4 ||
+				!reflect.DeepEqual(got.ToolPresentation(), want) ||
+				!json.Valid(got.ToolInput()) {
+				t.Fatalf(
+					"%s: identity=%+v presentation=%+v, want %+v",
+					tc.ws,
+					got.ToolIdentity(),
+					got.ToolPresentation(),
+					want,
+				)
 			}
 			var outer, original map[string]any
-			if json.Unmarshal(got.ToolInput(), &outer) != nil || json.Unmarshal([]byte(tc.input), &original) != nil || !reflect.DeepEqual(outer, original) {
+			if json.Unmarshal(got.ToolInput(), &outer) != nil || json.Unmarshal([]byte(tc.input), &original) != nil ||
+				!reflect.DeepEqual(outer, original) {
 				t.Fatalf("changed input: %s", got.ToolInput())
 			}
 		}
@@ -155,7 +186,9 @@ func TestPromptToolPresentation(t *testing.T) {
 		{"mcp__app__search", `{"server":"app","tool":"search","arguments":{"query":"hidden"}}`, "none", "", "List records"},
 		{"mcp__app__search", `{"ServerName":"app","ToolName":"search","Arguments":{"query":"hidden","password":"hidden"}}`, "arg:password", "", ""},
 	} {
-		reader := &identityReader{descriptor: &toolmeta.DescriptorMetadata{FriendlyVerb: "List records", Preview: tc.hint}}
+		reader := &identityReader{
+			descriptor: &toolmeta.DescriptorMetadata{FriendlyVerb: "List records", Preview: tc.hint},
+		}
 		h.manager.SetMCPReader(reader)
 		event := acp.AgentEvent{Type: acp.EventTypeToolCall}.WithTool(tc.name, json.RawMessage(tc.input), false)
 		got := h.manager.enrichToolIdentity(s, event)
@@ -171,9 +204,15 @@ func TestRetainedToolSnapshotSafety(t *testing.T) {
 	t.Parallel()
 	preview := "api_key=raw-snapshot-secret\n" + strings.Repeat("a", 300)
 	wire, err := json.Marshal(map[string]any{
-		"schema": transcript.CanonicalSchema, "type": acp.EventTypeToolCall,
-		"tool_target": preview, "tool_identity_strength": 4,
-		"tool_presentation": toolmeta.ToolPresentationSnapshot{Source: "descriptor", Label: "Invalid\nlabel", Preview: preview},
+		"schema":                 transcript.CanonicalSchema,
+		"type":                   acp.EventTypeToolCall,
+		"tool_target":            preview,
+		"tool_identity_strength": 4,
+		"tool_presentation": toolmeta.ToolPresentationSnapshot{
+			Source:  "descriptor",
+			Label:   "Invalid\nlabel",
+			Preview: preview,
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +223,10 @@ func TestRetainedToolSnapshotSafety(t *testing.T) {
 	}
 	presentation := event.ToolPresentation()
 	if presentation == nil || presentation.Label != "" || presentation.Preview != event.ToolIdentity().Target ||
-		strings.Contains(presentation.Preview, "raw-snapshot-secret") || strings.Contains(presentation.Preview, "\n") || len([]rune(presentation.Preview)) > 256 {
+		strings.Contains(
+			presentation.Preview,
+			"raw-snapshot-secret",
+		) || strings.Contains(presentation.Preview, "\n") || len([]rune(presentation.Preview)) > 256 {
 		t.Fatalf("unsafe restored snapshot: %+v", presentation)
 	}
 }

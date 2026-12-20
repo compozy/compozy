@@ -96,7 +96,9 @@ func (payload *agentEventPayload) hasStructuredFacts() bool {
 
 func (payload *agentEventPayload) hasProviderToolFacts() bool {
 	return payload.toolIdentityEnriched || payload.providerMCPServer != "" || payload.providerToolCallID != "" || payload.originalDenialActor != "" ||
-		payload.parentToolCallID != "" || payload.providerToolName != "" || payload.toolStatus != "" ||
+		payload.parentToolCallID != "" ||
+		payload.providerToolName != "" ||
+		payload.toolStatus != "" ||
 		payload.providerToolAsync
 }
 
@@ -380,7 +382,10 @@ func (e AgentEvent) PromptOrigin() *PromptOriginMeta {
 }
 
 // WithToolIdentity freezes both a descriptor hit and a completed miss.
-func (e AgentEvent) WithToolIdentity(id toolmeta.ToolIdentity, presentation *toolmeta.ToolPresentationSnapshot) AgentEvent {
+func (e AgentEvent) WithToolIdentity(
+	id toolmeta.ToolIdentity,
+	presentation *toolmeta.ToolPresentationSnapshot,
+) AgentEvent {
 	payload := e.clonePayload()
 	id.Target = safeToolPreview(id.Target)
 	id.MCPServer, id.MCPTool = redact.String(id.MCPServer), redact.String(id.MCPTool)
@@ -389,7 +394,8 @@ func (e AgentEvent) WithToolIdentity(id toolmeta.ToolIdentity, presentation *too
 	if presentation != nil {
 		snapshot := *presentation
 		snapshot.Preview = safeToolPreview(snapshot.Preview)
-		if snapshot.Source != toolmeta.PresentationSourceDescriptor || toolmeta.ValidateDescriptorMetadata(snapshot.Label, "") != nil {
+		if snapshot.Source != toolmeta.PresentationSourceDescriptor ||
+			toolmeta.ValidateDescriptorMetadata(snapshot.Label, "") != nil {
 			snapshot.Label = ""
 		}
 		payload.toolPresentation = &snapshot
@@ -418,7 +424,9 @@ func (e AgentEvent) ToolIdentity() toolmeta.ToolIdentity {
 		return *e.payload.toolIdentity
 	}
 	if e.Type == EventTypePermission {
-		return toolmeta.ToolIdentity{Outcome: toolmeta.PermissionOutcome(e.Decision, e.ResolvedByValue(), e.OriginalDenialActor())}
+		return toolmeta.ToolIdentity{
+			Outcome: toolmeta.PermissionOutcome(e.Decision, e.ResolvedByValue(), e.OriginalDenialActor()),
+		}
 	}
 	return toolmeta.ToolIdentity{}
 }

@@ -181,7 +181,11 @@ func (part *UIMessagePart) MergeToolIdentity(next toolmeta.ToolIdentity, snapsho
 		part.ToolPresentation = nil
 	}
 	if snapshot != nil && next.Strength >= prev.Strength {
-		presentation := ToolPresentationPart{Source: string(snapshot.Source), Label: snapshot.Label, Preview: snapshot.Preview}
+		presentation := ToolPresentationPart{
+			Source:  string(snapshot.Source),
+			Label:   snapshot.Label,
+			Preview: snapshot.Preview,
+		}
 		if prior := part.ToolPresentation; prior != nil {
 			presentation.Source = cmp.Or(prior.Source, presentation.Source)
 			presentation.Label = cmp.Or(prior.Label, presentation.Label)
@@ -189,7 +193,9 @@ func (part *UIMessagePart) MergeToolIdentity(next toolmeta.ToolIdentity, snapsho
 		}
 		part.ToolPresentation = &presentation
 	}
-	part.CanonicalToolID, part.ToolCategory, part.ToolKind = merged.CanonicalToolID, string(merged.Category), merged.ToolKind
+	part.CanonicalToolID, part.ToolCategory, part.ToolKind = merged.CanonicalToolID, string(
+		merged.Category,
+	), merged.ToolKind
 	part.MCPServer, part.MCPTool, part.ToolTarget = merged.MCPServer, merged.MCPTool, merged.Target
 	part.ToolVisibility, part.ToolOutcome = string(merged.Visibility), string(merged.Outcome)
 	part.ToolIdentityStrength = merged.Strength

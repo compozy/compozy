@@ -223,11 +223,19 @@ func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEve
 		WithPermissionAttribution(decoded.ProviderToolCallID, decoded.OriginalDenialActor).
 		WithDelivery(decoded.Delivery).
 		WithDailyBudgetUsageEvidence(decoded.CanonicalUsageProjection, decoded.ProviderUsageMissing)
-	if decoded.ToolVisibility != "" || decoded.ToolIdentityStrength != 0 || decoded.ToolPresentation != nil || decoded.ToolOutcome != "" {
+	if decoded.ToolVisibility != "" || decoded.ToolIdentityStrength != 0 || decoded.ToolPresentation != nil ||
+		decoded.ToolOutcome != "" {
 		event = event.WithToolIdentity(toolmeta.ToolIdentity{
-			CanonicalToolID: decoded.CanonicalToolID, Category: toolmeta.ToolCategory(decoded.ToolCategory), ToolKind: decoded.ToolKind,
-			MCPServer: decoded.MCPServer, MCPTool: decoded.MCPTool, Target: decoded.ToolTarget,
-			Visibility: toolmeta.ToolVisibility(decoded.ToolVisibility), Outcome: toolmeta.ToolOutcome(decoded.ToolOutcome),
+			CanonicalToolID: decoded.CanonicalToolID,
+			Category:        toolmeta.ToolCategory(decoded.ToolCategory),
+			ToolKind:        decoded.ToolKind,
+			MCPServer:       decoded.MCPServer,
+			MCPTool:         decoded.MCPTool,
+			Target:          decoded.ToolTarget,
+			Visibility: toolmeta.ToolVisibility(
+				decoded.ToolVisibility,
+			),
+			Outcome:  toolmeta.ToolOutcome(decoded.ToolOutcome),
 			Strength: decoded.ToolIdentityStrength,
 		}, decoded.ToolPresentation)
 	}

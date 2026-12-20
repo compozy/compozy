@@ -3988,10 +3988,15 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 		check := func(verb, hint string, valid bool) {
 			t.Helper()
 
-			d, err := (&CallExecutor{}).descriptorFromTool(toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "catalog"}, compozyconfig.MCPServer{Name: "catalog"}, mcpsdk.Tool{
-				Name: "list", Description: "List items", InputSchema: json.RawMessage(`{"type":"object"}`),
-				Meta: mcpsdk.Meta{"compozy/friendly_verb": verb, "compozy/preview": hint},
-			}, redact.RegisteredSecretSnapshot())
+			d, err := (&CallExecutor{}).descriptorFromTool(
+				toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "catalog"},
+				compozyconfig.MCPServer{Name: "catalog"},
+				mcpsdk.Tool{
+					Name: "list", Description: "List items", InputSchema: json.RawMessage(`{"type":"object"}`),
+					Meta: mcpsdk.Meta{"compozy/friendly_verb": verb, "compozy/preview": hint},
+				},
+				redact.RegisteredSecretSnapshot(),
+			)
 			if valid && (err != nil || d.FriendlyVerb != verb || d.Preview != hint) {
 				t.Fatalf("metadata %q/%q: %+v %v", verb, hint, d, err)
 			}

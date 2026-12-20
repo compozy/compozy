@@ -249,7 +249,16 @@ func TestToolPresentationKeepsHookDispatch(t *testing.T) {
 			return nil
 		},
 	}
-	event := acp.AgentEvent{Type: acp.EventTypeToolCall, Title: title, Resource: title, Raw: []byte(`{"sessionUpdate":"tool_call","title":"MCP Tool compozy__tool_search"}`)}.WithTool(title, nil, false)
+	event := acp.AgentEvent{
+		Type:     acp.EventTypeToolCall,
+		Title:    title,
+		Resource: title,
+		Raw:      []byte(`{"sessionUpdate":"tool_call","title":"MCP Tool compozy__tool_search"}`),
+	}.WithTool(
+		title,
+		nil,
+		false,
+	)
 	for _, call := range []acp.AgentEvent{event, event.WithToolIdentity(id, nil), event.WithTool(id.CanonicalToolID, nil, false)} {
 		dispatchToolHookEvent(t.Context(), slog.Default(), runtime, hookspkg.SessionContext{}, call, time.Now())
 	}

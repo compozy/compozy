@@ -143,9 +143,15 @@ func TestRenderRedactsBeforeCappingAndFormatsUnknownFallback(t *testing.T) {
 		for _, tc := range []struct{ id, hint string }{
 			{"compozy__config_show", "query"}, {"compozy__tool_search", "none"},
 		} {
-			raw := json.RawMessage(`{"ServerName":"compozy-hosted-tools","ToolName":"` + tc.id + `","Arguments":{"query":"private"}}`)
+			raw := json.RawMessage(
+				`{"ServerName":"compozy-hosted-tools","ToolName":"` + tc.id + `","Arguments":{"query":"private"}}`,
+			)
 			id, args := UnwrapToolArguments(InferCanonicalIdentity(IdentityInput{RawInput: raw}), raw)
-			if got := Render(id, args, RenderOptions{Descriptor: DescriptorMetadata{Preview: tc.hint}}); got.Preview != "" {
+			if got := Render(
+				id,
+				args,
+				RenderOptions{Descriptor: DescriptorMetadata{Preview: tc.hint}},
+			); got.Preview != "" {
 				t.Fatal(got)
 			}
 		}
@@ -154,9 +160,15 @@ func TestRenderRedactsBeforeCappingAndFormatsUnknownFallback(t *testing.T) {
 	t.Run("Should sanitize malformed historical labels and cap redacted preview text", func(t *testing.T) {
 		t.Parallel()
 		got := Render("ext__app__lookup", []byte(`{"status":"api_key=raw-preview-secret more text"}`), RenderOptions{
-			Descriptor: DescriptorMetadata{FriendlyVerb: "List\napi_key=raw-label-secret", Preview: "arg:status"}, PreviewLimit: 16,
+			Descriptor: DescriptorMetadata{
+				FriendlyVerb: "List\napi_key=raw-label-secret",
+				Preview:      "arg:status",
+			},
+			PreviewLimit: 16,
 		})
-		if strings.Contains(got.Label, "\n") || strings.Contains(got.Label, "raw-label") || strings.Contains(got.Preview, "raw-preview") || len([]rune(got.Preview)) > 16 {
+		if strings.Contains(got.Label, "\n") || strings.Contains(got.Label, "raw-label") ||
+			strings.Contains(got.Preview, "raw-preview") ||
+			len([]rune(got.Preview)) > 16 {
 			t.Fatal(got)
 		}
 	})

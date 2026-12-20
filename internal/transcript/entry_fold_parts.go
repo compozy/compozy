@@ -34,7 +34,10 @@ func NewEntryPartFold(identity EntryIdentity) (*EntryFold, error) {
 }
 
 // AppendPartChanges returns only part changes made by this batch on an entry part fold.
-func (f *EntryFold) AppendPartChanges(events []store.SessionEvent, decisions ...ToolDecision) ([]ProjectedPartChange, error) {
+func (f *EntryFold) AppendPartChanges(
+	events []store.SessionEvent,
+	decisions ...ToolDecision,
+) ([]ProjectedPartChange, error) {
 	return f.appendPartChangesWith(func() error {
 		if err := f.Append(events); err != nil {
 			return err
@@ -45,7 +48,10 @@ func (f *EntryFold) AppendPartChanges(events []store.SessionEvent, decisions ...
 }
 
 // AppendDecodedPartChanges returns only part changes made by already-decoded events on an entry part fold.
-func (f *EntryFold) AppendDecodedPartChanges(events []*DecodedEvent, decisions ...ToolDecision) ([]ProjectedPartChange, error) {
+func (f *EntryFold) AppendDecodedPartChanges(
+	events []*DecodedEvent,
+	decisions ...ToolDecision,
+) ([]ProjectedPartChange, error) {
 	return f.appendPartChangesWith(func() error {
 		if err := f.AppendDecoded(events); err != nil {
 			return err

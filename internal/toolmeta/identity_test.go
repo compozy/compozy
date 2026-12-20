@@ -37,8 +37,17 @@ func TestInferCanonicalIdentity(t *testing.T) {
 	} {
 		t.Run("Should normalize "+tc.provider+" "+tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: tc.name, ToolKind: tc.kind, RawInput: json.RawMessage(tc.input), WorkspaceRoot: "/work", KnownWorkspaceRoot: true})
-			if got.CanonicalToolID != tc.id || got.Target != tc.target || got.Strength != tc.rank || got.ToolKind != tc.kind {
+			got := toolmeta.InferCanonicalIdentity(
+				toolmeta.IdentityInput{
+					ToolName:           tc.name,
+					ToolKind:           tc.kind,
+					RawInput:           json.RawMessage(tc.input),
+					WorkspaceRoot:      "/work",
+					KnownWorkspaceRoot: true,
+				},
+			)
+			if got.CanonicalToolID != tc.id || got.Target != tc.target || got.Strength != tc.rank ||
+				got.ToolKind != tc.kind {
 				t.Fatalf("identity = %+v, want %s %q rank %d", got, tc.id, tc.target, tc.rank)
 			}
 		})
@@ -69,12 +78,17 @@ func TestRegistryIdentity(t *testing.T) {
 		if id.CanonicalToolID != "mcp__server__tool" || id.Strength != 2 {
 			t.Errorf("pair %q: %+v", name, id)
 		}
-		if id := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: name, ToolKind: "read"}); id.Category == toolmeta.CategoryMCP {
+		if id := toolmeta.InferCanonicalIdentity(
+			toolmeta.IdentityInput{ToolName: name, ToolKind: "read"},
+		); id.Category == toolmeta.CategoryMCP {
 			t.Errorf("split read path %q", name)
 		}
 	}
 	const prose = "MCP Tool compozy__tool_search"
-	if id, ok := toolmeta.ParsePresentationTitle(prose); !ok || id.Strength != 1 || id.CanonicalToolID != "compozy__tool_search" || toolmeta.NormalizeHostedToolName(prose) != prose {
+	if id, ok := toolmeta.ParsePresentationTitle(
+		prose,
+	); !ok || id.Strength != 1 || id.CanonicalToolID != "compozy__tool_search" ||
+		toolmeta.NormalizeHostedToolName(prose) != prose {
 		t.Fatalf("presentation changed dispatch: %+v", id)
 	}
 }
@@ -89,16 +103,29 @@ func TestToolArgumentWrappers(t *testing.T) {
 		raw := json.RawMessage(tc.input)
 		id := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolKind: "read", RawInput: raw})
 		key, args := toolmeta.UnwrapToolArguments(id, raw)
-		if key != tc.id || id.Category != toolmeta.CategoryMCP || id.Strength != 4 || string(args) != `{"query":"a"}` || string(raw) != tc.input {
+		if key != tc.id || id.Category != toolmeta.CategoryMCP || id.Strength != 4 || string(args) != `{"query":"a"}` ||
+			string(raw) != tc.input {
 			t.Fatalf("identity=%+v args=%s outer=%s", id, args, raw)
 		}
 	}
-	hosted := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: "mcp__compozy-hosted-tools__compozy__notify"})
+	hosted := toolmeta.InferCanonicalIdentity(
+		toolmeta.IdentityInput{ToolName: "mcp__compozy-hosted-tools__compozy__notify"},
+	)
 	raw := json.RawMessage(`{"ServerName":"compozy-hosted-tools","Arguments":{"title":"notice"}}`)
-	if key, got := toolmeta.UnwrapToolArguments(hosted, raw); key != "compozy__notify" || string(got) != `{"title":"notice"}` {
+	if key, got := toolmeta.UnwrapToolArguments(
+		hosted,
+		raw,
+	); key != "compozy__notify" ||
+		string(got) != `{"title":"notice"}` {
 		t.Fatalf("server-qualified AGY input: %q %s", key, got)
 	}
-	id := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ProviderToolName: "mcp__github__lookup", MCPServer: "github", RawInput: json.RawMessage(`{"server":"wrong","tool":"x"}`)})
+	id := toolmeta.InferCanonicalIdentity(
+		toolmeta.IdentityInput{
+			ProviderToolName: "mcp__github__lookup",
+			MCPServer:        "github",
+			RawInput:         json.RawMessage(`{"server":"wrong","tool":"x"}`),
+		},
+	)
 	if id.CanonicalToolID != "mcp__github__lookup" {
 		t.Fatal(id)
 	}
@@ -112,8 +139,14 @@ func TestToolArgumentWrappers(t *testing.T) {
 func TestMergeToolIdentity(t *testing.T) {
 	t.Parallel()
 	prev := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{Title: "File a"})
-	next := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolKind: "read", RawInput: json.RawMessage(`{"Path":"a"}`), IsResult: true})
-	if got := toolmeta.MergeIdentity(prev, next); prev.Strength != 1 || got.Strength != 3 || got.Target != "a" || got.Outcome != "completed" {
+	next := toolmeta.InferCanonicalIdentity(
+		toolmeta.IdentityInput{ToolKind: "read", RawInput: json.RawMessage(`{"Path":"a"}`), IsResult: true},
+	)
+	if got := toolmeta.MergeIdentity(
+		prev,
+		next,
+	); prev.Strength != 1 || got.Strength != 3 || got.Target != "a" ||
+		got.Outcome != "completed" {
 		t.Fatal(got)
 	}
 	strong := toolmeta.ToolIdentity{Strength: 4, Target: "a", CanonicalToolID: "Read", Visibility: "internal"}
@@ -123,13 +156,20 @@ func TestMergeToolIdentity(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	result := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: "Command exited with code 1", ToolError: true})
-	if got := toolmeta.MergeIdentity(strong, result); result.Strength != 1 || got.Strength != 4 || got.Visibility != "visible" || got.Outcome != "failed" || got.Target != "a" {
+	result := toolmeta.InferCanonicalIdentity(
+		toolmeta.IdentityInput{ToolName: "Command exited with code 1", ToolError: true},
+	)
+	if got := toolmeta.MergeIdentity(
+		strong,
+		result,
+	); result.Strength != 1 || got.Strength != 4 || got.Visibility != "visible" || got.Outcome != "failed" ||
+		got.Target != "a" {
 		t.Fatal(got)
 	}
 	for _, outcome := range []toolmeta.ToolOutcome{"declined", "timed_out", "canceled"} {
 		got := toolmeta.MergeIdentity(strong, toolmeta.ToolIdentity{Outcome: outcome})
-		if got.Outcome != outcome || outcome != "canceled" && got.Visibility != "visible" || toolmeta.MergeIdentity(got, result).Outcome != outcome {
+		if got.Outcome != outcome || outcome != "canceled" && got.Visibility != "visible" ||
+			toolmeta.MergeIdentity(got, result).Outcome != outcome {
 			t.Fatal(got)
 		}
 	}
@@ -163,13 +203,19 @@ func TestPermissionAndHostedOutcomes(t *testing.T) {
 		{`"approval_canceled","hook_denied"`, "canceled"}, {`"approval_unreachable","visibility_denied"`, "declined"},
 		{`"approval_required"`, "failed"}, {`"approval_required","approval_unreachable"`, "failed"},
 	} {
-		raw := fmt.Sprintf(`{"rawOutput":{"structuredContent":{"error":{"code":"approval_required","reason_codes":[%s]}}}}`, tc.codes)
+		raw := fmt.Sprintf(
+			`{"rawOutput":{"structuredContent":{"error":{"code":"approval_required","reason_codes":[%s]}}}}`,
+			tc.codes,
+		)
 		if got := toolmeta.ExtractHostedResultOutcome(json.RawMessage(raw), false); got != tc.want {
 			t.Errorf("%s: %s", raw, got)
 		}
 	}
 	for _, code := range []string{"policy_denied", "approval_self_denied", "self_target_denied", "session_denied", "workspace_access_denied", "hook_denied", "visibility_denied"} {
-		if got := toolmeta.ExtractHostedResultOutcome(json.RawMessage(fmt.Sprintf(`{"error":{"code":%q}}`, code)), true); got != "declined" {
+		if got := toolmeta.ExtractHostedResultOutcome(
+			json.RawMessage(fmt.Sprintf(`{"error":{"code":%q}}`, code)),
+			true,
+		); got != "declined" {
 			t.Errorf("%s: %s", code, got)
 		}
 	}
@@ -192,7 +238,13 @@ func TestSchemaReadVisibility(t *testing.T) {
 		{"/home/u/work", cache, false, "", "visible"}, {"", cache, true, "", "visible"},
 		{"/home/u/work", cache, true, "failed", "visible"},
 	} {
-		if got := toolmeta.ClassifyInternalSchemaRead("read", tc.outcome, tc.target, tc.root, tc.known); got != tc.want {
+		if got := toolmeta.ClassifyInternalSchemaRead(
+			"read",
+			tc.outcome,
+			tc.target,
+			tc.root,
+			tc.known,
+		); got != tc.want {
 			t.Errorf("%+v: %s", tc, got)
 		}
 	}

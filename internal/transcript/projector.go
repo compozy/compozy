@@ -360,7 +360,11 @@ func (p *Projector) compactionEntryKey(decoded *decodedStoredEvent) string {
 // Decisions returns only cross-entry hints. The receipt stays in its assigned entry.
 func (p *Projector) Decisions(key string) []ToolDecision { return p.decisions[key] }
 
-func (p *Projector) assignDecision(ctx context.Context, decoded *decodedStoredEvent, receipt EntryIdentity) (string, error) {
+func (p *Projector) assignDecision(
+	ctx context.Context,
+	decoded *decodedStoredEvent,
+	receipt EntryIdentity,
+) (string, error) {
 	if decoded.parsed.Type != acp.EventTypePermission {
 		return "", nil
 	}

@@ -3669,7 +3669,8 @@ func TestHostedToolPermissionGates(t *testing.T) {
 			} else {
 				assertOutcome(t, response, "reject-once")
 				receipts := collectEventsUntilCount(t, active.events, 2)
-				if receipts[0].Decision != "" || receipts[1].ToolIdentity().Outcome != "timed_out" || receipts[1].Resource != *request.ToolCall.Title {
+				if receipts[0].Decision != "" || receipts[1].ToolIdentity().Outcome != "timed_out" ||
+					receipts[1].Resource != *request.ToolCall.Title {
 					t.Fatal(receipts)
 				}
 			}
@@ -4067,13 +4068,16 @@ func TestToolMetadataOnlyUpgrade(t *testing.T) {
 	}
 	defer proc.endPrompt(active)
 	for _, meta := range []string{`{"toolName":"lookup"}`, `{"toolName":"lookup","mcpServer":{"name":"catalog"}}`} {
-		raw := json.RawMessage(`{"sessionId":"sess-direct","update":{"sessionUpdate":"tool_call","toolCallId":"tc","title":"lookup","kind":"other","status":"in_progress","_meta":{"claudeCode":` + meta + `}}}`)
+		raw := json.RawMessage(
+			`{"sessionId":"sess-direct","update":{"sessionUpdate":"tool_call","toolCallId":"tc","title":"lookup","kind":"other","status":"in_progress","_meta":{"claudeCode":` + meta + `}}}`,
+		)
 		if err := proc.handleSessionUpdate(raw); err != nil {
 			t.Fatal(err)
 		}
 	}
 	events := collectEventsUntilCount(t, active.events, 2)
-	if events[0].ProviderMCPServer() != "" || events[1].ProviderMCPServer() != "catalog" || events[1].ProviderToolName() != "lookup" {
+	if events[0].ProviderMCPServer() != "" || events[1].ProviderMCPServer() != "catalog" ||
+		events[1].ProviderToolName() != "lookup" {
 		t.Fatal(events)
 	}
 }

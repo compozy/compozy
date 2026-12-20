@@ -2123,7 +2123,14 @@ func TestPermissionProjectionAcrossEntries(t *testing.T) {
 			next := call
 			next.TurnID = "owner"
 			user := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "queued", Text: "Next"}
-			permission := acp.AgentEvent{Type: acp.EventTypePermission, TurnID: "owner", ToolCallID: "approval", Decision: tc.decision, Action: "session/request_permission", Resource: "Read"}
+			permission := acp.AgentEvent{
+				Type:       acp.EventTypePermission,
+				TurnID:     "owner",
+				ToolCallID: "approval",
+				Decision:   tc.decision,
+				Action:     "session/request_permission",
+				Resource:   "Read",
+			}
 			permission = permission.WithPermissionAttribution("call", tc.original).WithResolvedBy(tc.actor)
 			projection, err := BuildProjection([]store.SessionEvent{
 				mustUIAgentSessionEvent(t, "old", 1, at, call),
@@ -2135,14 +2142,23 @@ func TestPermissionProjectionAcrossEntries(t *testing.T) {
 				t.Fatalf("projection = %#v, %v", projection, err)
 			}
 			old, owner, receipt := projection.Segments[0], projection.Segments[1], projection.Segments[3]
-			if old.Entry.Message.Parts[0].ToolOutcome != "" || owner.Entry.Sequence != 4 || len(owner.Events) != 1 || len(owner.Entry.Message.Parts) != 1 || owner.Entry.Message.Parts[0].ToolOutcome != tc.want || owner.Entry.Message.Parts[0].ToolVisibility != "visible" {
+			if old.Entry.Message.Parts[0].ToolOutcome != "" || owner.Entry.Sequence != 4 || len(owner.Events) != 1 ||
+				len(owner.Entry.Message.Parts) != 1 ||
+				owner.Entry.Message.Parts[0].ToolOutcome != tc.want ||
+				owner.Entry.Message.Parts[0].ToolVisibility != "visible" {
 				t.Fatalf("tool ownership = %#v", projection)
 			}
-			if receipt.Entry.Sequence != 4 || len(receipt.Entry.Message.Parts) != 1 || receipt.Entry.Message.Parts[0].Type != uiPartDataPermission || projection.EventEntryKeys["decision"] != receipt.Identity.Key {
+			if receipt.Entry.Sequence != 4 || len(receipt.Entry.Message.Parts) != 1 ||
+				receipt.Entry.Message.Parts[0].Type != uiPartDataPermission ||
+				projection.EventEntryKeys["decision"] != receipt.Identity.Key {
 				t.Fatalf("receipt = %#v", receipt)
 			}
 			var data UIAgentEventPayload
-			if err := json.Unmarshal(receipt.Entry.Message.Parts[0].Data, &data); err != nil || data.ProviderToolCallID != "call" || data.ResolvedBy != tc.actor || data.OriginalDenialActor != tc.original || data.Resource != permission.Resource || data.Action != permission.Action {
+			if err := json.Unmarshal(
+				receipt.Entry.Message.Parts[0].Data,
+				&data,
+			); err != nil || data.ProviderToolCallID != "call" || data.ResolvedBy != tc.actor || data.OriginalDenialActor != tc.original || data.Resource != permission.Resource ||
+				data.Action != permission.Action {
 				t.Fatalf("permission = %#v, %v", data, err)
 			}
 		})

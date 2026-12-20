@@ -203,10 +203,20 @@ func TestResolveManifestToolDescriptorsIncludesDigestAndMetadata(t *testing.T) {
 		check := func(verb, hint string, valid bool) {
 			t.Helper()
 
-			ds, err := ResolveManifestToolDescriptors(&Manifest{Name: "catalog", Resources: ResourcesConfig{Tools: map[string]ToolConfig{
-				"list": {Description: "List items", FriendlyVerb: verb, Preview: hint, Backend: ToolBackendConfig{Kind: "extension_host", Handler: "list"}, InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true},
-			}}})
-			if valid && (err != nil || len(ds) != 1 || ds[0].Tool.Presentation().Preview != hint || ds[0].Tool.Presentation().FriendlyVerb != verb) {
+			ds, err := ResolveManifestToolDescriptors(
+				&Manifest{Name: "catalog", Resources: ResourcesConfig{Tools: map[string]ToolConfig{
+					"list": {
+						Description:  "List items",
+						FriendlyVerb: verb,
+						Preview:      hint,
+						Backend:      ToolBackendConfig{Kind: "extension_host", Handler: "list"},
+						InputSchema:  json.RawMessage(`{"type":"object"}`),
+						ReadOnly:     true,
+					},
+				}}},
+			)
+			if valid &&
+				(err != nil || len(ds) != 1 || ds[0].Tool.Presentation().Preview != hint || ds[0].Tool.Presentation().FriendlyVerb != verb) {
 				t.Fatalf("metadata %q/%q: %+v %v", verb, hint, ds, err)
 			}
 

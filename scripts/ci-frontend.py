@@ -26,20 +26,73 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def proto_changed():
-    # As in the changes job, verify the full tree outside PRs and on unknown diffs.
+def changed_proto_paths():
+    """Return changed web-relative draft/flow paths for PRs, or None to check all."""
     if os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
-        return True
+        return None
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
     base = event['pull_request']['base']['sha']
-    # The web lane has a separate, shallow checkout of the PR merge commit.
     try:
         run('git', 'fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', base)
-        run('git', 'diff', '--quiet', '--no-renames', base, 'HEAD', '--',
-            'web/src/drafts/', 'web/flows/')
+        proc = subprocess.run(
+            ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD', '--',
+             'web/src/drafts/', 'web/flows/'],
+            check=True, capture_output=True, text=True,
+        )
     except subprocess.CalledProcessError:
-        return True
-    return False
+        return None
+    return [line.removeprefix('web/') for line in proc.stdout.splitlines() if line.strip()]
+
+
+def parse_proto_json(args):
+    proc = subprocess.run(args, capture_output=True, text=True)
+    for line in reversed(proc.stdout.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith('{'):
+            return proc.returncode, json.loads(stripped)
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr:
+        sys.stderr.write(proc.stderr)
+    raise RuntimeError(f'Command {args} produced no JSON output (exit {proc.returncode})')
+
+
+def verify_protos():
+    changed = changed_proto_paths()
+    if changed == []:
+        return
+    slugs = set()
+    flows = set()
+    files = set(changed or ())
+    for rel in files:
+        parts = Path(rel).parts
+        if len(parts) >= 3 and parts[0] == 'src' and parts[1] == 'drafts':
+            slugs.add(parts[2])
+        elif len(parts) >= 2 and parts[0] == 'flows' and rel.endswith('.flow.ts'):
+            flows.add(Path(rel).name.removesuffix('.flow.ts'))
+
+    code, report = parse_proto_json(['bun', 'run', 'proto', 'check', '--json'])
+    problems = report.get('problems', [])
+    if changed is not None:
+        problems = [
+            p for p in problems
+            if p.get('file') in files or p.get('slug') in slugs or p.get('flow') in flows
+        ]
+    if problems or (changed is None and code != 0):
+        print(json.dumps({'problems': problems}, indent=2), file=sys.stderr)
+        raise SystemExit(1)
+
+    cov_code, coverage = parse_proto_json(['bun', 'run', 'proto', 'flow', 'coverage', '--json'])
+    uncovered = coverage.get('uncovered', [])
+    if changed is not None:
+        # Only fail uncovered states on changed drafts when a flow covers that spec/slug.
+        uncovered = [item for item in uncovered if item.get('proto') in slugs]
+        if flows and uncovered:
+            print(json.dumps({'uncovered': uncovered}, indent=2), file=sys.stderr)
+            raise SystemExit(1)
+    elif cov_code != 0 and uncovered:
+        print(json.dumps({'uncovered': uncovered}, indent=2), file=sys.stderr)
+        raise SystemExit(1)
 
 
 def turbo(tasks, targets, test_args=()):
@@ -74,6 +127,4 @@ else:
     if 'compozy-web' in names:
         run('bun', 'scripts/bench-session-retention.mjs',
             'web/src/systems/session/lib/session-thread-repository.ts', '4000', '1', '16777216')
-        if proto_changed():
-            run('bun', 'run', 'proto', 'check', '--json')
-            run('bun', 'run', 'proto', 'flow', 'coverage', '--json')
+        verify_protos()

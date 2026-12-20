@@ -71,6 +71,51 @@ interface RowProps extends InspectorProps {
   onRail?: boolean;
 }
 
+function toolRowStatModel(call: ToolFixture, t: ReturnType<typeof useTranscriptCopy>) {
+  const { diff, outcome, server, exitCode, origin } = call;
+  const exit = outcome === "failed" && exitCode !== undefined ? t.exit + " " + exitCode : undefined;
+  const chip =
+    outcome === "completed" || outcome === "running" || outcome === "failed"
+      ? undefined
+      : t[outcome];
+  const tone: "warning" | "neutral" = outcome === "timed_out" ? "warning" : "neutral";
+  const diffLabel = diff ? t.diff(diff.added, diff.removed) : undefined;
+  const statLabel = [server, origin, diffLabel, exit ?? chip].filter(Boolean).join(" · ");
+  return { diff, origin, server, exit, chip, tone, statLabel };
+}
+
+function ToolRowStats({ model }: { model: ReturnType<typeof toolRowStatModel> }) {
+  const { diff, origin, server, exit, chip, tone } = model;
+  return (
+    <>
+      {diff ? (
+        <>
+          <span className="text-success">+{diff.added}</span>
+          <span className="text-muted-foreground">−{diff.removed}</span>
+        </>
+      ) : null}
+      {origin ? (
+        <span className="font-sans text-transcript-caption text-subtle">{origin}</span>
+      ) : null}
+      {server ? (
+        <Pill mono size="sm" tone="neutral">
+          {server}
+        </Pill>
+      ) : null}
+      {exit ? (
+        <Pill mono size="xs" tone="destructive">
+          {exit}
+        </Pill>
+      ) : null}
+      {chip ? (
+        <Pill tone={tone} size="xs">
+          {chip}
+        </Pill>
+      ) : null}
+    </>
+  );
+}
+
 export function UnifiedToolRow({
   call,
   permissions = [],
@@ -82,59 +127,22 @@ export function UnifiedToolRow({
   const attached = permissions.filter(
     item => isAutomaticApproval(item) && matchesCall(item, call.id)
   );
-  const { diff, outcome, server, exitCode, origin } = call;
-  const exit = outcome === "failed" && exitCode !== undefined ? t.exit + " " + exitCode : undefined;
-  const chip =
-    outcome === "completed" || outcome === "running" || outcome === "failed"
-      ? undefined
-      : t[outcome];
-  const tone = outcome === "timed_out" ? "warning" : "neutral";
-  const diffLabel = diff ? t.diff(diff.added, diff.removed) : undefined;
-  const statLabel = [server, origin, diffLabel, exit ?? chip].filter(Boolean).join(" · ");
+  const model = toolRowStatModel(call, t);
   const target =
     call.intent === "search" && locale === "pt-BR"
       ? call.target?.replace(" in ", " em ")
       : call.target;
   const line = (
     <ToolCallRow
-      data-outcome={outcome}
+      data-outcome={outcomeFor(call)}
       data-call-id={call.id}
       icon={onRail ? null : icons[call.intent ?? call.category]}
       toolName={<span>{verbFor(call, t)}</span>}
       preview={target}
       status={rowStatus(call)}
       defaultExpanded={defaultExpanded}
-      statLabel={statLabel}
-      stat={
-        statLabel ? (
-          <>
-            {diff ? (
-              <>
-                <span className="text-success">+{diff.added}</span>
-                <span className="text-muted-foreground">−{diff.removed}</span>
-              </>
-            ) : null}
-            {origin ? (
-              <span className="font-sans text-transcript-caption text-subtle">{origin}</span>
-            ) : null}
-            {server ? (
-              <Pill mono size="sm" tone="neutral">
-                {server}
-              </Pill>
-            ) : null}
-            {exit ? (
-              <Pill mono size="xs" tone="destructive">
-                {exit}
-              </Pill>
-            ) : null}
-            {chip ? (
-              <Pill tone={tone} size="xs">
-                {chip}
-              </Pill>
-            ) : null}
-          </>
-        ) : undefined
-      }
+      statLabel={model.statLabel}
+      stat={model.statLabel ? <ToolRowStats model={model} /> : undefined}
     >
       {hasDetails(call, attached) ? (
         <UnifiedToolInspector call={call} permissions={attached} />
@@ -150,4 +158,8 @@ export function UnifiedToolRow({
       <TooltipContent className="max-w-xs font-mono wrap-anywhere">{target}</TooltipContent>
     </Tooltip>
   );
+}
+
+function outcomeFor(call: ToolFixture) {
+  return call.outcome;
 }

@@ -2047,34 +2047,64 @@ func TestHostedPermissionReceiptReopen(t *testing.T) {
 			view := toolApprovalTestView()
 			call := toolApprovalTestCall(view.Descriptor.ID, owner.WorkspaceID)
 			call.ToolCallID, call.CorrelationID = tc.provider, tc.correlation
-			requester := permissionRequesterFunc(func(_ context.Context, _ string, request acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
-				providerID, linked := request.Meta[acp.PermissionProviderToolCallIDMetaKey].(string)
-				if linked != (tc.provider != "") || providerID != tc.provider || request.ToolCall.ToolCallId == "" {
-					t.Fatalf("request attribution = %+v", request.Meta)
-				}
-				if tc.decision == "" {
-					return acp.RequestPermissionResponse{}, errors.New("channel closed")
-				}
-				// The ACP handler suite covers emission. Model its response at the session boundary here.
-				receipt := acp.AgentEvent{Type: acp.EventTypePermission, TurnID: "turn-1", Timestamp: time.Now().UTC(), ToolCallID: string(request.ToolCall.ToolCallId),
-					Action: "session/request_permission", Resource: *request.ToolCall.Title, Decision: tc.decision}.
-					WithRequestID(string(request.ToolCall.ToolCallId)).WithResolvedBy(tc.actor).WithPermissionAttribution(providerID, tc.prior)
-				content, err := transcript.MarshalAgentEvent(receipt)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := db.Record(ctx, store.SessionEvent{Type: receipt.Type, TurnID: receipt.TurnID, AgentName: "codex", Content: content, Timestamp: receipt.Timestamp}); err != nil {
-					t.Fatal(err)
-				}
-				if tc.actor == "timeout" || tc.prior == "timeout" {
-					return acp.RequestPermissionResponse{}, acp.ErrPermissionExpired
-				}
-				if tc.decision == "canceled" {
-					return acp.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}, nil
-				}
-				return acp.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeSelected(toolApprovalRejectOnceID)}, nil
-			})
-			bridge := newToolApprovalBridge(func() sessionPermissionRequester { return requester }, time.Second, nil, nil, nil)
+			requester := permissionRequesterFunc(
+				func(_ context.Context, _ string, request acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+					providerID, linked := request.Meta[acp.PermissionProviderToolCallIDMetaKey].(string)
+					if linked != (tc.provider != "") || providerID != tc.provider || request.ToolCall.ToolCallId == "" {
+						t.Fatalf("request attribution = %+v", request.Meta)
+					}
+					if tc.decision == "" {
+						return acp.RequestPermissionResponse{}, errors.New("channel closed")
+					}
+					// The ACP handler suite covers emission. Model its response at the session boundary here.
+					receipt := acp.AgentEvent{
+						Type:       acp.EventTypePermission,
+						TurnID:     "turn-1",
+						Timestamp:  time.Now().UTC(),
+						ToolCallID: string(request.ToolCall.ToolCallId),
+						Action:     "session/request_permission",
+						Resource:   *request.ToolCall.Title,
+						Decision:   tc.decision,
+					}.
+						WithRequestID(string(request.ToolCall.ToolCallId)).
+						WithResolvedBy(tc.actor).
+						WithPermissionAttribution(providerID, tc.prior)
+					content, err := transcript.MarshalAgentEvent(receipt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := db.Record(
+						ctx,
+						store.SessionEvent{
+							Type:      receipt.Type,
+							TurnID:    receipt.TurnID,
+							AgentName: "codex",
+							Content:   content,
+							Timestamp: receipt.Timestamp,
+						},
+					); err != nil {
+						t.Fatal(err)
+					}
+					if tc.actor == "timeout" || tc.prior == "timeout" {
+						return acp.RequestPermissionResponse{}, acp.ErrPermissionExpired
+					}
+					if tc.decision == "canceled" {
+						return acp.RequestPermissionResponse{
+							Outcome: acpsdk.NewRequestPermissionOutcomeCancelled(),
+						}, nil
+					}
+					return acp.RequestPermissionResponse{
+						Outcome: acpsdk.NewRequestPermissionOutcomeSelected(toolApprovalRejectOnceID),
+					}, nil
+				},
+			)
+			bridge := newToolApprovalBridge(
+				func() sessionPermissionRequester { return requester },
+				time.Second,
+				nil,
+				nil,
+				nil,
+			)
 			err := bridge.RequestToolApproval(ctx, toolspkg.Scope{SessionID: owner.SessionID}, &call, &view)
 			failure, ok := errors.AsType[*toolspkg.ToolError](err)
 			if !ok {
@@ -2107,16 +2137,22 @@ func TestHostedPermissionReceiptReopen(t *testing.T) {
 				OriginalDenialActor string               `json:"original_denial_actor"`
 				Outcome             toolmeta.ToolOutcome `json:"tool_outcome"`
 			}
-			if len(rows) != 1 || json.Unmarshal([]byte(rows[0].Content), &wire) != nil || wire.Schema != "compozy.session.event.v1" ||
-				wire.ProviderToolCallID != tc.provider || wire.OriginalDenialActor != tc.prior || wire.Outcome != tc.want {
+			if len(rows) != 1 || json.Unmarshal([]byte(rows[0].Content), &wire) != nil ||
+				wire.Schema != "compozy.session.event.v1" ||
+				wire.ProviderToolCallID != tc.provider ||
+				wire.OriginalDenialActor != tc.prior ||
+				wire.Outcome != tc.want {
 				t.Fatalf("unexpected receipt: %+v", rows)
 			}
 			restored, err := transcript.UnmarshalAgentEvent(rows[0].Content)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if restored.ProviderToolCallID() != tc.provider || restored.OriginalDenialActor() != tc.prior || restored.ToolIdentity().Outcome != tc.want ||
-				restored.ToolCallID != call.ToolCallID || restored.Resource != "Approval Probe" || restored.ResolvedByValue() != tc.actor {
+			if restored.ProviderToolCallID() != tc.provider || restored.OriginalDenialActor() != tc.prior ||
+				restored.ToolIdentity().Outcome != tc.want ||
+				restored.ToolCallID != call.ToolCallID ||
+				restored.Resource != "Approval Probe" ||
+				restored.ResolvedByValue() != tc.actor {
 				t.Fatalf("unexpected stored attribution: %s", rows[0].Content)
 			}
 		})

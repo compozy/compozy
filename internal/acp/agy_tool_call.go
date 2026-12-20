@@ -52,7 +52,8 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 	encodedInput := event.ToolInput()
 	_, hasServer := input["ServerName"].(string)
 	_, hasTool := input["ToolName"].(string)
-	if strings.HasPrefix(name, "mcp__"+toolmeta.HostedServerName+"__") || hasServer && hasTool && input["Arguments"] != nil {
+	if strings.HasPrefix(name, "mcp__"+toolmeta.HostedServerName+"__") ||
+		hasServer && hasTool && input["Arguments"] != nil {
 		var wire struct {
 			Input json.RawMessage `json:"rawInput"`
 		}

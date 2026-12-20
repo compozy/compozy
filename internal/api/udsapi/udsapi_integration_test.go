@@ -1856,7 +1856,13 @@ func (d *integrationDriver) Prompt(
 	req acp.PromptRequest,
 ) (<-chan acp.AgentEvent, error) {
 	ch := make(chan acp.AgentEvent, 4)
-	tool := acp.AgentEvent{Type: acp.EventTypeToolCall, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: time.Now().UTC(), ToolCallID: "remote"}
+	tool := acp.AgentEvent{
+		Type:       acp.EventTypeToolCall,
+		SessionID:  proc.SessionID,
+		TurnID:     req.TurnID,
+		Timestamp:  time.Now().UTC(),
+		ToolCallID: "remote",
+	}
 	if strings.Contains(req.Message, "__finish_remote__") {
 		ch <- tool
 		tool.Type = acp.EventTypeToolResult
@@ -2807,7 +2813,12 @@ func TestUDSScheduledInstanceJob(t *testing.T) {
 func TestUDSToolTranscriptParity(t *testing.T) {
 	t.Parallel()
 	runtime := newIntegrationRuntime(t)
-	client, err := sdk.New(t.Context(), sdk.WithBaseURL("http://unix"), sdk.WithHTTPClient(runtime.client), sdk.WithToken(""))
+	client, err := sdk.New(
+		t.Context(),
+		sdk.WithBaseURL("http://unix"),
+		sdk.WithHTTPClient(runtime.client),
+		sdk.WithToken(""),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2833,7 +2844,14 @@ func TestUDSToolTranscriptParity(t *testing.T) {
 				}
 				continue
 			}
-			resp := mustUnixRequest(t, runtime.client, http.MethodPost, base+"/prompt", integrationPromptJSON(t, msg), nil)
+			resp := mustUnixRequest(
+				t,
+				runtime.client,
+				http.MethodPost,
+				base+"/prompt",
+				integrationPromptJSON(t, msg),
+				nil,
+			)
 			body := string(readAndCloseHTTPBody(t, resp))
 			if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"canonicalToolId":"mcp__demo__find"`) {
 				t.Fatalf("prompt = %s", body)
@@ -2844,9 +2862,15 @@ func TestUDSToolTranscriptParity(t *testing.T) {
 		}
 		var page *sdk.SessionTranscriptResponse
 		if global {
-			page, err = client.GetGlobalSessionTranscript(t.Context(), sdk.GetGlobalSessionTranscriptParams{SessionID: created.ID})
+			page, err = client.GetGlobalSessionTranscript(
+				t.Context(),
+				sdk.GetGlobalSessionTranscriptParams{SessionID: created.ID},
+			)
 		} else {
-			page, err = client.GetSessionTranscript(t.Context(), sdk.GetSessionTranscriptParams{WorkspaceID: created.WorkspaceID, SessionID: created.ID})
+			page, err = client.GetSessionTranscript(
+				t.Context(),
+				sdk.GetSessionTranscriptParams{WorkspaceID: created.WorkspaceID, SessionID: created.ID},
+			)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -2862,7 +2886,9 @@ func TestUDSToolTranscriptParity(t *testing.T) {
 				}
 			}
 		}
-		if tool.ToolOutcome != "completed" || tool.MCPServer != "demo" || tool.MCPTool != "find" || !strings.Contains(string(tool.Input), `"Arguments"`) || !strings.Contains(string(tool.Output), `"raw_output":{"ok":true}`) {
+		if tool.ToolOutcome != "completed" || tool.MCPServer != "demo" || tool.MCPTool != "find" ||
+			!strings.Contains(string(tool.Input), `"Arguments"`) ||
+			!strings.Contains(string(tool.Output), `"raw_output":{"ok":true}`) {
 			t.Fatalf("non-hosted projection = %#v", tool)
 		}
 		for _, route := range []string{"/events?type=tool_result&limit=1", "/history?limit=1"} {

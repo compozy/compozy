@@ -275,32 +275,78 @@ func TestToolIdentityProjection(t *testing.T) {
 	t.Run("Should retain the call target and raw output after a weaker cross-turn failure", func(t *testing.T) {
 		t.Parallel()
 		events := []store.SessionEvent{
-			{ID: "call", Sequence: 1, TurnID: "first", Type: acp.EventTypeToolCall, Content: `{"schema":"compozy.session.event.v1","type":"tool_call","tool_call_id":"id","tool_name":"File lib.go","tool_kind":"read","tool_input":{"Path":"lib.go"}}`},
-			{ID: "update", Sequence: 2, TurnID: "next", Type: acp.EventTypeToolCall, Content: `{"type":"tool_call","tool_call_id":"id"}`},
-			{ID: "result", Sequence: 3, TurnID: "next", Type: acp.EventTypeToolResult, Content: `{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"id","tool_name":"File not found","tool_error":true,"tool_result":{"raw_output":{"code":2}}}`},
+			{
+				ID:       "call",
+				Sequence: 1,
+				TurnID:   "first",
+				Type:     acp.EventTypeToolCall,
+				Content:  `{"schema":"compozy.session.event.v1","type":"tool_call","tool_call_id":"id","tool_name":"File lib.go","tool_kind":"read","tool_input":{"Path":"lib.go"}}`,
+			},
+			{
+				ID:       "update",
+				Sequence: 2,
+				TurnID:   "next",
+				Type:     acp.EventTypeToolCall,
+				Content:  `{"type":"tool_call","tool_call_id":"id"}`,
+			},
+			{
+				ID:       "result",
+				Sequence: 3,
+				TurnID:   "next",
+				Type:     acp.EventTypeToolResult,
+				Content:  `{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"id","tool_name":"File not found","tool_error":true,"tool_result":{"raw_output":{"code":2}}}`,
+			},
 		}
 		messages, err := ToUIMessages(events)
 		if err != nil || len(messages) != 1 {
 			t.Fatalf("projected messages = %#v, %v", messages, err)
 		}
 		part := findUIToolPart(messages[0].Parts, "tool-File lib.go", "id")
-		if part == nil || part.ToolName != "" || part.ToolIdentityStrength != 3 || part.ToolTarget != "lib.go" || part.CanonicalToolID != "Read" || part.ToolOutcome != "failed" || part.ToolVisibility != "visible" {
+		if part == nil || part.ToolName != "" || part.ToolIdentityStrength != 3 || part.ToolTarget != "lib.go" ||
+			part.CanonicalToolID != "Read" ||
+			part.ToolOutcome != "failed" ||
+			part.ToolVisibility != "visible" {
 			t.Fatalf("part = %#v", part)
 		}
 		var output UIAgentEventPayload
-		if err := json.Unmarshal(part.Output, &output); err != nil || output.Type != "tool_result" || !strings.Contains(string(output.Raw), `"raw_output":{"code":2}`) {
+		if err := json.Unmarshal(
+			part.Output,
+			&output,
+		); err != nil || output.Type != "tool_result" ||
+			!strings.Contains(string(output.Raw), `"raw_output":{"code":2}`) {
 			t.Fatalf("output = %s, %v", part.Output, err)
 		}
 	})
 	t.Run("Should replace presentation without mutating the previous header", func(t *testing.T) {
 		t.Parallel()
-		fold, err := NewEntryPartFold(EntryIdentity{Key: "entry", Kind: EntryKindAssistant, MessageID: "turn", LogicalID: "turn", StartSequence: 1})
+		fold, err := NewEntryPartFold(
+			EntryIdentity{
+				Key:           "entry",
+				Kind:          EntryKindAssistant,
+				MessageID:     "turn",
+				LogicalID:     "turn",
+				StartSequence: 1,
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
-		call := acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "call", Title: "ext__test__list"}
-		id := toolmeta.ToolIdentity{CanonicalToolID: call.Title, Category: toolmeta.CategoryMCP, Strength: 4, Visibility: toolmeta.VisibilityVisible}
-		snapshot := toolmeta.ToolPresentationSnapshot{Source: toolmeta.PresentationSourceDescriptor, Label: "List files"}
+		call := acp.AgentEvent{
+			Type:       acp.EventTypeToolCall,
+			TurnID:     "turn",
+			ToolCallID: "call",
+			Title:      "ext__test__list",
+		}
+		id := toolmeta.ToolIdentity{
+			CanonicalToolID: call.Title,
+			Category:        toolmeta.CategoryMCP,
+			Strength:        4,
+			Visibility:      toolmeta.VisibilityVisible,
+		}
+		snapshot := toolmeta.ToolPresentationSnapshot{
+			Source: toolmeta.PresentationSourceDescriptor,
+			Label:  "List files",
+		}
 		add := func(seq int64) ProjectedPartChange {
 			t.Helper()
 			event := mustUIAgentSessionEvent(t, call.ToolCallID, seq, time.Now(), call.WithToolIdentity(id, &snapshot))
@@ -313,7 +359,12 @@ func TestToolIdentityProjection(t *testing.T) {
 		initial := add(1).Part
 		snapshot.Preview = "src"
 		update := add(2)
-		if initial.ToolPresentation == nil || initial.ToolPresentation.Preview != "" || update.Before.ToolPresentation != initial.ToolPresentation || update.Part.ToolPresentation == nil || update.Part.ToolPresentation.Preview != "src" || update.Part.ToolPresentation.Label != "List files" || update.Part.ToolIdentityStrength != 4 {
+		if initial.ToolPresentation == nil || initial.ToolPresentation.Preview != "" ||
+			update.Before.ToolPresentation != initial.ToolPresentation ||
+			update.Part.ToolPresentation == nil ||
+			update.Part.ToolPresentation.Preview != "src" ||
+			update.Part.ToolPresentation.Label != "List files" ||
+			update.Part.ToolIdentityStrength != 4 {
 			t.Fatalf("initial = %#v, update = %#v", initial, update)
 		}
 	})

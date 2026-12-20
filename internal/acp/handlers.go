@@ -276,7 +276,14 @@ func (p *AgentProcess) resolvePermissionRequest(
 	if cancellationActor == permissionActorSystem {
 		providerID, _ = request.Meta[PermissionProviderToolCallIDMetaKey].(string)
 	}
-	if response, err := p.interceptPermissionResponse(ctx, request, turnID, requestID, providerID); response != nil || err != nil {
+	if response, err := p.interceptPermissionResponse(
+		ctx,
+		request,
+		turnID,
+		requestID,
+		providerID,
+	); response != nil ||
+		err != nil {
 		if response != nil {
 			return *response, err
 		}
@@ -298,7 +305,15 @@ func (p *AgentProcess) resolvePermissionRequest(
 	if !interactive {
 		outcome, appliedDecision, raw := p.automaticPermissionOutcome(requestID, request, decision, resolvedBy)
 		p.emitPermissionEvent(
-			sessionID, turnID, requestID, title, toolCallID, resource, appliedDecision, resolvedBy, permissionReceipt(raw, providerID, ""),
+			sessionID,
+			turnID,
+			requestID,
+			title,
+			toolCallID,
+			resource,
+			appliedDecision,
+			resolvedBy,
+			permissionReceipt(raw, providerID, ""),
 		)
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	}
@@ -323,7 +338,18 @@ func (p *AgentProcess) resolvePermissionRequest(
 	defer p.clearPendingPermission(requestID)
 	raw := buildPermissionEventRaw(requestID, decisionPending, request)
 	expiresAt := pending.expiresAt
-	p.emitPermissionEvent(sessionID, turnID, requestID, title, toolCallID, resource, "", "", permissionReceipt(raw, providerID, ""), expiresAt)
+	p.emitPermissionEvent(
+		sessionID,
+		turnID,
+		requestID,
+		title,
+		toolCallID,
+		resource,
+		"",
+		"",
+		permissionReceipt(raw, providerID, ""),
+		expiresAt,
+	)
 	wait := max(time.Until(expiresAt), 0)
 
 	waitSpan := startPermissionWaitSpan(ctx, turnSpan)
@@ -340,7 +366,17 @@ func (p *AgentProcess) resolvePermissionRequest(
 		p.rememberHostedApproval(request, appliedDecision)
 	}
 	raw = buildPermissionEventRaw(requestID, appliedDecision, request)
-	p.emitPermissionEvent(sessionID, turnID, requestID, title, toolCallID, resource, appliedDecision, actor, permissionReceipt(raw, providerID, ""))
+	p.emitPermissionEvent(
+		sessionID,
+		turnID,
+		requestID,
+		title,
+		toolCallID,
+		resource,
+		appliedDecision,
+		actor,
+		permissionReceipt(raw, providerID, ""),
+	)
 	if cancellationActor == permissionActorSystem && actor == permissionActorTimeout {
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
 	}

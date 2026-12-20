@@ -149,7 +149,11 @@ func limitLogPayloads(
 	return events[:limit]
 }
 
-func (n *daemonNativeTools) sessionHistoryPayload(ctx context.Context, history []store.TurnHistory, info *session.Info) []any {
+func (n *daemonNativeTools) sessionHistoryPayload(
+	ctx context.Context,
+	history []store.TurnHistory,
+	info *session.Info,
+) []any {
 	payload := make([]any, 0, len(history))
 	for _, turn := range history {
 		events := make([]any, 0, len(turn.Events))

@@ -3788,7 +3788,13 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 	runtime.driver.mu.Lock()
 	runtime.driver.promptHook = func(proc *session.AgentProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 		ch := make(chan acp.AgentEvent, 4)
-		event := acp.AgentEvent{Type: acp.EventTypeToolCall, SessionID: proc.SessionID, TurnID: req.TurnID, Timestamp: time.Now().UTC(), ToolCallID: "hosted"}
+		event := acp.AgentEvent{
+			Type:       acp.EventTypeToolCall,
+			SessionID:  proc.SessionID,
+			TurnID:     req.TurnID,
+			Timestamp:  time.Now().UTC(),
+			ToolCallID: "hosted",
+		}
 		if strings.Contains(req.Message, "finish hosted") {
 			ch <- event
 			receipt := event
@@ -3807,7 +3813,14 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 	runtime.driver.mu.Unlock()
 	prompt := func(message string) string {
 		t.Helper()
-		resp := mustHTTPRequest(t, runtime.client, http.MethodPost, path+"/prompt", integrationPromptJSON(t, message), nil)
+		resp := mustHTTPRequest(
+			t,
+			runtime.client,
+			http.MethodPost,
+			path+"/prompt",
+			integrationPromptJSON(t, message),
+			nil,
+		)
 		body := readAndCloseHTTPBody(t, resp)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("prompt %d: %s", resp.StatusCode, body)
@@ -3818,7 +3831,8 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 		return string(body)
 	}
 	first := prompt("start hosted")
-	if !strings.Contains(first, `"Arguments":{"query":"schedule"}`) || !strings.Contains(first, `"tool-input-available"`) {
+	if !strings.Contains(first, `"Arguments":{"query":"schedule"}`) ||
+		!strings.Contains(first, `"tool-input-available"`) {
 		t.Fatalf("first stream = %s", first)
 	}
 	params := sdk.GetSessionTranscriptParams{WorkspaceID: "ws-workspace", SessionID: id}
@@ -3842,15 +3856,26 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 			}
 		}
 	}
-	if tool.Type != "tool-mcp__compozy-hosted-tools__compozy__tool_search" || tool.ToolName != "" || tool.ToolOutcome != "declined" || tool.CanonicalToolID != "compozy__tool_search" || tool.ToolPresentation == nil || tool.ToolPresentation.Source != "curated" || string(tool.Input) != `{"query":"schedule"}` {
+	if tool.Type != "tool-mcp__compozy-hosted-tools__compozy__tool_search" || tool.ToolName != "" ||
+		tool.ToolOutcome != "declined" ||
+		tool.CanonicalToolID != "compozy__tool_search" ||
+		tool.ToolPresentation == nil ||
+		tool.ToolPresentation.Source != "curated" ||
+		string(tool.Input) != `{"query":"schedule"}` {
 		t.Fatalf("materialized tool = %#v", tool)
 	}
 	var output transcript.UIAgentEventPayload
-	if err := json.Unmarshal(tool.Output, &output); err != nil || output.Type != "tool_result" || !bytes.Contains(output.Raw, []byte(`"raw_output":{"code":"denied"}`)) {
+	if err := json.Unmarshal(
+		tool.Output,
+		&output,
+	); err != nil || output.Type != "tool_result" ||
+		!bytes.Contains(output.Raw, []byte(`"raw_output":{"code":"denied"}`)) {
 		t.Fatalf("tool output = %s, %v", tool.Output, err)
 	}
 	snapshot, err := json.Marshal(tool.ToolPresentation)
-	if err != nil || !strings.Contains(second, `"toolPresentation":`+string(snapshot)) || !strings.Contains(second, `"toolOutcome":"declined"`) || !strings.Contains(second, `"provider_tool_call_id":"hosted"`) {
+	if err != nil || !strings.Contains(second, `"toolPresentation":`+string(snapshot)) ||
+		!strings.Contains(second, `"toolOutcome":"declined"`) ||
+		!strings.Contains(second, `"provider_tool_call_id":"hosted"`) {
 		t.Fatalf("second stream = %s, %v", second, err)
 	}
 	for _, route := range []string{"/events?type=tool_result&limit=1", "/history?limit=1", "/transcript"} {
@@ -3885,7 +3910,8 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 		if closeErr := stream.Close(); closeErr != nil {
 			t.Error(closeErr)
 		}
-		if err != nil || !bytes.Contains(frame.Data.Raw, []byte(`"toolOutcome":"declined"`)) || !bytes.Contains(frame.Data.Raw, []byte(`"resolved_by":"policy"`)) {
+		if err != nil || !bytes.Contains(frame.Data.Raw, []byte(`"toolOutcome":"declined"`)) ||
+			!bytes.Contains(frame.Data.Raw, []byte(`"resolved_by":"policy"`)) {
 			t.Fatalf("%s = %s, %v", kind, frame.Data.Raw, err)
 		}
 	}
@@ -3893,9 +3919,18 @@ func TestHTTPToolTranscriptParity(t *testing.T) {
 	if err != nil || len(ledger) != 1 || strings.Contains(ledger[0].Content, "compozy__tool_search") {
 		t.Fatalf("result ledger = %#v, %v", ledger, err)
 	}
-	raw := mustHTTPRequest(t, runtime.client, http.MethodGet, path+"/stream?frames=raw", nil, map[string]string{"Last-Event-ID": strconv.FormatInt(ledger[0].Sequence-1, 10)})
+	raw := mustHTTPRequest(
+		t,
+		runtime.client,
+		http.MethodGet,
+		path+"/stream?frames=raw",
+		nil,
+		map[string]string{"Last-Event-ID": strconv.FormatInt(ledger[0].Sequence-1, 10)},
+	)
 	records := collectLiveSSE(t, raw.Body, 1, 3*time.Second)
-	if len(records) != 1 || records[0].Event != "tool_result" || bytes.Contains(records[0].Data, []byte("compozy__tool_search")) || bytes.Contains(records[0].Data, []byte("tool_target")) {
+	if len(records) != 1 || records[0].Event != "tool_result" ||
+		bytes.Contains(records[0].Data, []byte("compozy__tool_search")) ||
+		bytes.Contains(records[0].Data, []byte("tool_target")) {
 		t.Fatalf("raw replay = %#v", records)
 	}
 }
@@ -3906,15 +3941,28 @@ func TestHTTPRawStreamOriginReplay(t *testing.T) {
 	id := createIntegrationSession(t, runtime)
 	origin := acp.ExtensionPromptOrigin("tool-audit")
 	origin.Hop = 2
-	events, err := runtime.manager.PromptWithOpts(t.Context(), id, session.PromptOpts{Message: "extension notice", PromptMeta: acp.PromptMeta{Origin: origin}})
+	events, err := runtime.manager.PromptWithOpts(
+		t.Context(),
+		id,
+		session.PromptOpts{Message: "extension notice", PromptMeta: acp.PromptMeta{Origin: origin}},
+	)
 	collectIntegrationPromptEvents(t, mustIntegrationPrompt(t, events, err), 5*time.Second)
 	rows, err := runtime.manager.Events(t.Context(), id, store.EventQuery{Type: acp.EventTypeUserMessage, Limit: 1})
 	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Content, `"hop":2`) {
 		t.Fatalf("private origin = %#v, %v", rows, err)
 	}
-	resp := mustHTTPRequest(t, runtime.client, http.MethodGet, mustURL(runtime.host, runtime.port, "/api/workspaces/ws-workspace/sessions/"+id+"/stream?frames=raw"), nil, map[string]string{"Last-Event-ID": strconv.FormatInt(rows[0].Sequence-1, 10)})
+	resp := mustHTTPRequest(
+		t,
+		runtime.client,
+		http.MethodGet,
+		mustURL(runtime.host, runtime.port, "/api/workspaces/ws-workspace/sessions/"+id+"/stream?frames=raw"),
+		nil,
+		map[string]string{"Last-Event-ID": strconv.FormatInt(rows[0].Sequence-1, 10)},
+	)
 	records := collectLiveSSE(t, resp.Body, 1, 3*time.Second)
-	if len(records) != 1 || records[0].ID != strconv.FormatInt(rows[0].Sequence, 10) || !bytes.Contains(records[0].Data, []byte(origin.Provenance)) || bytes.Contains(records[0].Data, []byte(`"hop":2`)) {
+	if len(records) != 1 || records[0].ID != strconv.FormatInt(rows[0].Sequence, 10) ||
+		!bytes.Contains(records[0].Data, []byte(origin.Provenance)) ||
+		bytes.Contains(records[0].Data, []byte(`"hop":2`)) {
 		t.Fatalf("public origin = %#v", records)
 	}
 }

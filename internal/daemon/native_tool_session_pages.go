@@ -234,7 +234,11 @@ func nativeTurnFirstSequence(turn store.TurnHistory) int64 {
 	return first
 }
 
-func (n *daemonNativeTools) sessionEventsPayload(ctx context.Context, info *session.Info, events []store.SessionEvent) []any {
+func (n *daemonNativeTools) sessionEventsPayload(
+	ctx context.Context,
+	info *session.Info,
+	events []store.SessionEvent,
+) []any {
 	payload := make([]any, 0, len(events))
 	for _, event := range core.EnrichDisplayEventPage(ctx, n.deps.Sessions, info.ID, events) {
 		payload = append(payload, core.SessionEventPayloadFromEvent(event, info))

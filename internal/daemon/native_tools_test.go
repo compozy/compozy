@@ -18652,7 +18652,11 @@ func TestSideLoopAdmission(t *testing.T) {
 func TestNativeSessionToolDisplayPages(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, err := sessiondb.OpenSessionDB(ctx, store.SessionDBOwner{SessionID: "sess-tools", WorkspaceID: "ws-stable"}, filepath.Join(t.TempDir(), "events.db"))
+	db, err := sessiondb.OpenSessionDB(
+		ctx,
+		store.SessionDBOwner{SessionID: "sess-tools", WorkspaceID: "ws-stable"},
+		filepath.Join(t.TempDir(), "events.db"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18663,7 +18667,15 @@ func TestNativeSessionToolDisplayPages(t *testing.T) {
 	})
 	record := func(turn, kind, fields string) {
 		t.Helper()
-		if err := db.Record(ctx, store.SessionEvent{TurnID: turn, Type: kind, AgentName: "coder", Content: `{"schema":"compozy.session.event.v1","type":"` + kind + `",` + fields + `}`}); err != nil {
+		if err := db.Record(
+			ctx,
+			store.SessionEvent{
+				TurnID:    turn,
+				Type:      kind,
+				AgentName: "coder",
+				Content:   `{"schema":"compozy.session.event.v1","type":"` + kind + `",` + fields + `}`,
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -18682,13 +18694,26 @@ func TestNativeSessionToolDisplayPages(t *testing.T) {
 		}
 		return db.TranscriptPage(ctx, q)
 	}
-	registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Sessions: manager, Workspaces: nativeTestWorkspaceService(t)}, nativeApproveAllPolicyInputs())
+	registry := newDaemonNativeRegistry(
+		t,
+		&daemonNativeToolsDeps{Sessions: manager, Workspaces: nativeTestWorkspaceService(t)},
+		nativeApproveAllPolicyInputs(),
+	)
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionEvents, toolspkg.ToolIDSessionHistory, toolspkg.ToolIDSessionDescribe} {
-		result, err := registry.Call(ctx, toolspkg.Scope{Operator: true}, toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-tools","limit":1}`)})
-		if err != nil || !bytes.Contains(result.Structured, []byte(`"tool_target":"new.txt"`)) || bytes.Contains(result.Structured, []byte("old.txt")) {
+		result, err := registry.Call(
+			ctx,
+			toolspkg.Scope{Operator: true},
+			toolspkg.CallRequest{
+				ToolID: id,
+				Input:  json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-tools","limit":1}`),
+			},
+		)
+		if err != nil || !bytes.Contains(result.Structured, []byte(`"tool_target":"new.txt"`)) ||
+			bytes.Contains(result.Structured, []byte("old.txt")) {
 			t.Fatalf("%s = %s, %v", id, result.Structured, err)
 		}
-		if id == toolspkg.ToolIDSessionEvents && !bytes.Contains(result.Structured, []byte(`"next_before_sequence":5`)) {
+		if id == toolspkg.ToolIDSessionEvents &&
+			!bytes.Contains(result.Structured, []byte(`"next_before_sequence":5`)) {
 			t.Fatalf("cursor = %s", result.Structured)
 		}
 	}
@@ -18697,8 +18722,16 @@ func TestNativeSessionToolDisplayPages(t *testing.T) {
 		t.Fatalf("ledger = %#v, %v", ledger, err)
 	}
 	record("orphan", "tool_result", `"tool_call_id":"unknown"`)
-	result, err := registry.Call(ctx, toolspkg.Scope{Operator: true}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionEvents, Input: json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-tools","limit":1}`)})
-	if err != nil || bytes.Contains(result.Structured, []byte("new.txt")) || !bytes.Contains(result.Structured, []byte("unknown")) {
+	result, err := registry.Call(
+		ctx,
+		toolspkg.Scope{Operator: true},
+		toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionEvents,
+			Input:  json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-tools","limit":1}`),
+		},
+	)
+	if err != nil || bytes.Contains(result.Structured, []byte("new.txt")) ||
+		!bytes.Contains(result.Structured, []byte("unknown")) {
 		t.Fatalf("orphan = %s, %v", result.Structured, err)
 	}
 }

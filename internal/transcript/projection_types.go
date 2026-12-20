@@ -47,8 +47,11 @@ func (q PageQuery) Normalize() (PageQuery, error) {
 		return PageQuery{}, errors.New("transcript: through sequence cannot be negative")
 	}
 	if q.AssignedSequence != 0 {
-		if q.AssignedSequence < 0 || q.BeforeSequence != 0 || q.ThroughSequence != nil || q.ConversationTail || q.MetadataOnly {
-			return PageQuery{}, errors.New("transcript: an event assignment requires a positive sequence and no other cursors")
+		if q.AssignedSequence < 0 || q.BeforeSequence != 0 || q.ThroughSequence != nil || q.ConversationTail ||
+			q.MetadataOnly {
+			return PageQuery{}, errors.New(
+				"transcript: an event assignment requires a positive sequence and no other cursors",
+			)
 		}
 		// The store reserves negative bounds for exact event assignments. Public cursors are positive.
 		q.BeforeSequence = -q.AssignedSequence

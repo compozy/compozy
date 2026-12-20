@@ -10,7 +10,8 @@ import (
 
 // enrichToolIdentity runs after provider redaction. A completed miss is final for this event.
 func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp.AgentEvent {
-	if event.ToolIdentityEnriched() || session == nil || (event.Type != acp.EventTypeToolCall && event.Type != acp.EventTypeToolResult) {
+	if event.ToolIdentityEnriched() || session == nil ||
+		(event.Type != acp.EventTypeToolCall && event.Type != acp.EventTypeToolResult) {
 		return event
 	}
 	session.mu.RLock()
@@ -44,7 +45,10 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 		if id.CanonicalToolID == "" {
 			return event.WithToolIdentity(id, nil)
 		}
-		return event.WithToolIdentity(id, &toolmeta.ToolPresentationSnapshot{Source: toolmeta.PresentationSourceCurated, Preview: id.Target})
+		return event.WithToolIdentity(
+			id,
+			&toolmeta.ToolPresentationSnapshot{Source: toolmeta.PresentationSourceCurated, Preview: id.Target},
+		)
 	}
 	registryID, args := toolmeta.UnwrapToolArguments(id, facts.RawInput)
 	if registryID == "" {

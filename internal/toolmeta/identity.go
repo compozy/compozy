@@ -228,13 +228,16 @@ func UnwrapToolArguments(id ToolIdentity, rawInput json.RawMessage) (string, jso
 		return registryID, rawInput
 	}
 	// AGY can put the hosted tool name only in the structured call ID.
-	if obj["ServerName"] != nil && obj["ToolName"] == nil && server == HostedServerName && id.MCPServer == server && id.Strength == 4 {
+	if obj["ServerName"] != nil && obj["ToolName"] == nil && server == HostedServerName && id.MCPServer == server &&
+		id.Strength == 4 {
 		tool = id.MCPTool
-	} else if json.Unmarshal(obj[keys[1]], &tool) != nil || tool == "" {
+	} else if json.Unmarshal(obj[keys[1]], &tool) != nil ||
+		tool == "" {
 		return registryID, rawInput
 	}
 	inner := obj[keys[2]]
-	if ResolveRegistryToolID(ToolIdentity{MCPServer: server, MCPTool: tool}) != registryID || decodeInput(inner) == nil {
+	if ResolveRegistryToolID(ToolIdentity{MCPServer: server, MCPTool: tool}) != registryID ||
+		decodeInput(inner) == nil {
 		return registryID, rawInput
 	}
 	return registryID, inner
@@ -338,7 +341,10 @@ func builtinTarget(category ToolCategory, args map[string]any, root string) stri
 		}
 		return cmp.Or(src, dst)
 	case CategorySearch:
-		return cmp.Or(textArg(args, "pattern", "query", "Query"), cleanTarget(textArg(args, "path", "SearchPath", "DirectoryPath"), root))
+		return cmp.Or(
+			textArg(args, "pattern", "query", "Query"),
+			cleanTarget(textArg(args, "path", "SearchPath", "DirectoryPath"), root),
+		)
 	case CategoryFetch:
 		u, err := url.Parse(textArg(args, "url", "Url", "uri"))
 		if err != nil || u.Host == "" {
@@ -366,11 +372,20 @@ var schemaPath = regexp.MustCompile(`/mcp/[^/]+/[^/]+\.json$`)
 var agyCache = regexp.MustCompile(`/\.local/share/agy-[^/]+/(.*/)?mcp/`)
 
 // ClassifyInternalSchemaRead defaults to visible when replay lacks a trusted workspace root.
-func ClassifyInternalSchemaRead(category ToolCategory, outcome ToolOutcome, target, workspaceRoot string, knownWorkspaceRoot bool) ToolVisibility {
+func ClassifyInternalSchemaRead(
+	category ToolCategory,
+	outcome ToolOutcome,
+	target, workspaceRoot string,
+	knownWorkspaceRoot bool,
+) ToolVisibility {
 	if category != CategoryRead {
 		return VisibilityVisible
 	}
-	return classifyRead(outcome, target, IdentityInput{WorkspaceRoot: workspaceRoot, KnownWorkspaceRoot: knownWorkspaceRoot})
+	return classifyRead(
+		outcome,
+		target,
+		IdentityInput{WorkspaceRoot: workspaceRoot, KnownWorkspaceRoot: knownWorkspaceRoot},
+	)
 }
 
 func withinRoot(root, path string) bool {
@@ -390,8 +405,9 @@ func classifyRead(outcome ToolOutcome, target string, in IdentityInput) ToolVisi
 		return VisibilityVisible
 	}
 	slash := filepath.ToSlash(path)
-	if schemaPath.MatchString(slash) && (agyCache.MatchString(slash) || in.CompozyHome == "" && strings.Contains(slash, "/.compozy/") ||
-		filepath.IsAbs(in.CompozyHome) && withinRoot(in.CompozyHome, path)) {
+	if schemaPath.MatchString(slash) &&
+		(agyCache.MatchString(slash) || in.CompozyHome == "" && strings.Contains(slash, "/.compozy/") ||
+			filepath.IsAbs(in.CompozyHome) && withinRoot(in.CompozyHome, path)) {
 		return VisibilityInternal
 	}
 	return VisibilityVisible
@@ -480,7 +496,13 @@ func ExtractHostedResultOutcome(rawResult json.RawMessage, toolError bool) ToolO
 					return OutcomeTimedOut
 				case "approval_canceled":
 					outcome = OutcomeCanceled
-				case "policy_denied", "approval_self_denied", "self_target_denied", "session_denied", "workspace_access_denied", "hook_denied", "visibility_denied":
+				case "policy_denied",
+					"approval_self_denied",
+					"self_target_denied",
+					"session_denied",
+					"workspace_access_denied",
+					"hook_denied",
+					"visibility_denied":
 					if outcome != OutcomeCanceled {
 						outcome = OutcomeDeclined
 					}

@@ -33,37 +33,37 @@ export const meta = definePrototype({
 
 const approvals = [permissions.matched, permissions.matchedHosted];
 
-function PreviousToolRow({ call, locale }: { call: ToolFixture; locale: TranscriptLocale }) {
-  const approval = approvals.find(item => matchesCall(item, call.id));
+function previousRowDisplay(call: ToolFixture, locale: TranscriptLocale) {
   const en = locale === "en";
   const failed = call.outcome === "failed";
   const shell = call.category === "execute";
-  const verb = shell ? transcriptCopy[locale].verbs.execute[1] : en ? "Used tool" : "Usou ferramenta";
+  const verb = shell
+    ? transcriptCopy[locale].verbs.execute[1]
+    : en
+      ? "Used tool"
+      : "Usou ferramenta";
   let preview = `${en ? "File" : "Arquivo"} ${call.target}`;
   if (call.category === "mcp") {
     preview = `${en ? "MCP Tool" : "Ferramenta MCP"} ${call.input?.ToolName}`;
   } else if (shell) {
-    preview = call.command?.split("\n")[0] ?? "";
-    if (failed) {
-      preview = en
+    preview = failed
+      ? en
         ? `Command exited with code ${call.exitCode}. failed`
-        : `O comando terminou com código ${call.exitCode}. falhou`;
-    }
+        : `O comando terminou com código ${call.exitCode}. falhou`
+      : (call.command?.split("\n")[0] ?? "");
   }
+  const approval = approvals.find(item => matchesCall(item, call.id));
   const once = approval?.decision === "allow-once" ? (en ? " once" : " uma vez") : "";
+  const receipt = approval ? { ...approval, subject: `${preview}${once} — ${preview}` } : undefined;
+  return { verb, preview, status: failed ? ("failed" as const) : ("success" as const), receipt };
+}
+
+function PreviousToolRow({ call, locale }: { call: ToolFixture; locale: TranscriptLocale }) {
+  const { verb, preview, status, receipt } = previousRowDisplay(call, locale);
   return (
     <>
-      <ToolCallRow
-        icon={null}
-        toolName={verb}
-        preview={preview}
-        status={failed ? "failed" : "success"}
-      />
-      {approval ? (
-        <PermissionReceipt
-          permission={{ ...approval, subject: `${preview}${once} — ${preview}` }}
-        />
-      ) : null}
+      <ToolCallRow icon={null} toolName={verb} preview={preview} status={status} />
+      {receipt ? <PermissionReceipt permission={receipt} /> : null}
     </>
   );
 }
