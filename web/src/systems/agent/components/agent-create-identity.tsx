@@ -149,6 +149,7 @@ function TemplateGroup({
   value: string;
   onSelect: (template: AgentInstructionTemplate) => void;
 }) {
+  const locale = useLocale();
   return (
     <div className="flex flex-col gap-2">
       <Eyebrow className="text-subtle">{heading}</Eyebrow>
@@ -166,7 +167,7 @@ function TemplateGroup({
               variant="secondary"
             >
               {active ? <Check aria-hidden="true" className="size-3" /> : null}
-              {template.label}
+              {template.label({}, { locale })}
             </Button>
           );
         })}
@@ -224,7 +225,7 @@ export function AgentCreateInstructions({
             {activeTemplate ? (
               <span className="text-eyebrow text-subtle">
                 {m.agent_suggested_schedule({}, { locale })}
-                {activeTemplate.scheduleHint}
+                {activeTemplate.scheduleHint({}, { locale })}
               </span>
             ) : null}
             <AgentFillWithAi

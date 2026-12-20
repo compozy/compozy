@@ -8,29 +8,21 @@ export interface DailyBudgetPreset {
   readonly value: number | null;
 }
 
-export const USD_BUDGET_PRESETS: readonly DailyBudgetPreset[] = [
+export const dailyBudgetPresets = (locale: Locale): readonly DailyBudgetPreset[] => [
   {
-    get label() {
-      return m.agent_editors_1_day();
-    },
+    label: m.agent_editors_1_day({}, { locale }),
     value: 1,
   },
   {
-    get label() {
-      return m.agent_editors_5_day();
-    },
+    label: m.agent_editors_5_day({}, { locale }),
     value: 5,
   },
   {
-    get label() {
-      return m.agent_editors_10_day();
-    },
+    label: m.agent_editors_10_day({}, { locale }),
     value: 10,
   },
   {
-    get label() {
-      return m.agent_editors_no_usd_cap();
-    },
+    label: m.agent_editors_no_usd_cap({}, { locale }),
     value: null,
   },
 ];
@@ -61,14 +53,13 @@ export function parseKnownUsd(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
-export function formatUsd(value: number): string {
-  const locale = getLocale();
+export function formatUsd(value: number, locale: Locale): string {
   if (locale !== "en") return value.toLocaleString(locale, { style: "currency", currency: "USD" });
   return `$${value.toFixed(2)}`;
 }
 
-function formatTokens(value: number): string {
-  return value.toLocaleString(getLocale());
+function formatTokens(value: number, locale: Locale): string {
+  return value.toLocaleString(locale);
 }
 
 export function dailyBudgetDraftFromInstance(
@@ -131,16 +122,16 @@ export function formatDailyBudgetMeter(
   let primary: string;
   if (capUsd !== null) {
     if (knownUsd !== null) {
-      primary = `${formatUsd(knownUsd)}${suffix} / ${formatUsd(capUsd)}`;
+      primary = `${formatUsd(knownUsd, locale)}${suffix} / ${formatUsd(capUsd, locale)}`;
     } else if (hasUnpricedUsage) {
       primary = m.agent_editors_unpriced_usage_format_usd(
         {
-          format_usd: String(formatUsd(capUsd)),
+          format_usd: String(formatUsd(capUsd, locale)),
         },
         { locale }
       );
     } else {
-      primary = `${formatUsd(0)} / ${formatUsd(capUsd)}`;
+      primary = `${formatUsd(0, locale)} / ${formatUsd(capUsd, locale)}`;
     }
   } else if (knownUsd === null) {
     primary = hasUnpricedUsage
@@ -151,7 +142,7 @@ export function formatDailyBudgetMeter(
   } else {
     primary = m.agent_editors_unlimited_format_usd_suffix_today(
       {
-        format_usd: String(formatUsd(knownUsd)),
+        format_usd: String(formatUsd(knownUsd, locale)),
         suffix,
       },
       { locale }
@@ -162,15 +153,15 @@ export function formatDailyBudgetMeter(
   if (capTokens !== null) {
     secondary = m.agent_editors_format_tokens_format_tokens_1_tokens(
       {
-        format_tokens: String(formatTokens(usedTokens ?? 0)),
-        format_tokens_1: String(formatTokens(capTokens)),
+        format_tokens: String(formatTokens(usedTokens ?? 0, locale)),
+        format_tokens_1: String(formatTokens(capTokens, locale)),
       },
       { locale }
     );
   } else if (usedTokens !== null) {
     secondary = m.agent_editors_format_tokens_tokens_today(
       {
-        format_tokens: String(formatTokens(usedTokens)),
+        format_tokens: String(formatTokens(usedTokens, locale)),
       },
       { locale }
     );

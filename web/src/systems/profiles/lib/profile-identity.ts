@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/profiles";
 import spriteUrl from "lucide-static/sprite.svg?url";
 
@@ -33,56 +34,47 @@ export async function loadProfileIconCatalog(): Promise<SymbolIconOption[]> {
  * never be mistaken for a status. A typed value may still land on one — that is
  * the operator's data, and the picker accepts it.
  */
-export const PROFILE_IDENTITY_SWATCHES: readonly SymbolSwatch[] = [
+export const PROFILE_IDENTITY_SWATCHES = [
   {
-    get label() {
-      return m.profiles_gray();
-    },
+    label: m.profiles_gray,
     value: "#8a8f98",
   },
   {
-    get label() {
-      return m.profiles_blue();
-    },
+    label: m.profiles_blue,
     value: "#4ea7fc",
   },
   {
-    get label() {
-      return m.profiles_teal();
-    },
+    label: m.profiles_teal,
     value: "#2aa8a8",
   },
   {
-    get label() {
-      return m.profiles_green();
-    },
+    label: m.profiles_green,
     value: "#4cb782",
   },
   {
-    get label() {
-      return m.profiles_violet();
-    },
+    label: m.profiles_violet,
     value: "#c26ad6",
   },
   {
-    get label() {
-      return m.profiles_pink();
-    },
+    label: m.profiles_pink,
     value: "#e56aa2",
   },
   {
-    get label() {
-      return m.profiles_amber();
-    },
+    label: m.profiles_amber,
     value: "#e8b04a",
   },
   {
-    get label() {
-      return m.profiles_brown();
-    },
+    label: m.profiles_brown,
     value: "#b58e5f",
   },
 ];
+
+export function profileIdentitySwatches(locale: Locale): SymbolSwatch[] {
+  return PROFILE_IDENTITY_SWATCHES.map(({ value, label }) => ({
+    value,
+    label: label({}, { locale }),
+  }));
+}
 
 const STARTER_ICONS = [
   "compass",

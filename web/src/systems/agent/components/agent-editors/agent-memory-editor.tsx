@@ -24,7 +24,7 @@ function LoadedEditor({ payload, ...props }: AgentEditorProps & { payload: Agent
   });
   const { workspaces } = useActiveWorkspace();
   const scopeLabel = (scope: string) =>
-    workspaces.find(item => item.id === scope)?.name ?? agentScopeLabel(scope);
+    workspaces.find(item => item.id === scope)?.name ?? agentScopeLabel(scope, locale);
   return (
     <>
       <AgentMemoryView

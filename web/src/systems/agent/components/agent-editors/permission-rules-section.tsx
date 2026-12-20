@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S14: a short list of exceptions, closed until someone needs one. */
@@ -21,17 +22,18 @@ import {
 } from "@compozy/ui";
 
 import {
-  PERMISSION_RULE_KINDS,
+  permissionRuleKinds,
   PERMISSION_RULE_LIMIT,
   permissionRuleKindLabel,
   type PermissionRuleDecision,
   type PermissionRuleDraft,
 } from "../../lib/agent-permission-rules";
 
-function kindOptions(current: string) {
-  return PERMISSION_RULE_KINDS.some(kind => kind.value === current)
-    ? PERMISSION_RULE_KINDS
-    : [...PERMISSION_RULE_KINDS, { value: current, label: current }];
+function kindOptions(current: string, locale: Locale) {
+  const kinds = permissionRuleKinds(locale);
+  return kinds.some(kind => kind.value === current)
+    ? kinds
+    : [...kinds, { value: current, label: current }];
 }
 
 function RuleRow({
@@ -67,10 +69,10 @@ function RuleRow({
           className="min-w-0 w-full @max-lg/rules:col-span-full"
           size="sm"
         >
-          <SelectValue>{permissionRuleKindLabel(rule.kind)}</SelectValue>
+          <SelectValue>{permissionRuleKindLabel(rule.kind, locale)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {kindOptions(rule.kind).map(kind => (
+          {kindOptions(rule.kind, locale).map(kind => (
             <SelectItem key={kind.value} value={kind.value}>
               {kind.label}
             </SelectItem>

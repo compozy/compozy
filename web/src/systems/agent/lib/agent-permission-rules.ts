@@ -16,53 +16,41 @@ export interface PermissionRuleDraft {
 
 export const PERMISSION_RULE_LIMIT = 64;
 
-export const PERMISSION_RULE_KINDS: readonly { value: string; label: string }[] = [
+export const permissionRuleKinds = (
+  locale: Locale
+): readonly { value: string; label: string }[] => [
   {
     value: "edit",
-    get label() {
-      return m.agent_editors_edit_files();
-    },
+    label: m.agent_editors_edit_files({}, { locale }),
   },
   {
     value: "delete",
-    get label() {
-      return m.agent_editors_suggestion_delete();
-    },
+    label: m.agent_editors_suggestion_delete({}, { locale }),
   },
   {
     value: "read",
-    get label() {
-      return m.agent_editors_read_files();
-    },
+    label: m.agent_editors_read_files({}, { locale }),
   },
   {
     value: "execute",
-    get label() {
-      return m.agent_editors_run_commands();
-    },
+    label: m.agent_editors_run_commands({}, { locale }),
   },
   {
     value: "fetch",
-    get label() {
-      return m.agent_editors_use_the_web();
-    },
+    label: m.agent_editors_use_the_web({}, { locale }),
   },
   {
     value: "other",
-    get label() {
-      return m.agent_editors_anything_else();
-    },
+    label: m.agent_editors_anything_else({}, { locale }),
   },
   {
     value: "any",
-    get label() {
-      return m.agent_editors_any_action();
-    },
+    label: m.agent_editors_any_action({}, { locale }),
   },
 ];
 
-export function permissionRuleKindLabel(kind: string): string {
-  return PERMISSION_RULE_KINDS.find(option => option.value === kind)?.label ?? kind;
+export function permissionRuleKindLabel(kind: string, locale: Locale): string {
+  return permissionRuleKinds(locale).find(option => option.value === kind)?.label ?? kind;
 }
 
 type AgentRulePayload = NonNullable<AgentPayload["permission_rules"]>[number];

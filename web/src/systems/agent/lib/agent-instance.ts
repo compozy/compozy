@@ -14,8 +14,8 @@ export const GLOBAL_SCOPE = "@user";
 /** What the daemon resolves for an agent that saved no appearance. */
 const DERIVED_APPEARANCE_COLOR = "#7c5cff";
 
-export function agentScopeLabel(scope: string) {
-  return scope === GLOBAL_SCOPE ? m.agent_user() : scope;
+export function agentScopeLabel(scope: string, locale: Locale = getLocale()) {
+  return scope === GLOBAL_SCOPE ? m.agent_user({}, { locale }) : scope;
 }
 
 type CountedReason = "" | "fatigue" | "unattended";

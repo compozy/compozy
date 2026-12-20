@@ -57,7 +57,7 @@ function PlacePicker({
       <CommandSelectTrigger
         aria-label={m.agent_editors_project({}, { locale })}
         className="h-7 w-auto max-w-44 gap-1 border-0 bg-transparent px-2 hover:bg-hover"
-        label={agentScopeLabel(place.scope)}
+        label={agentScopeLabel(place.scope, locale)}
         selected
       />
       <CommandSelectShell
@@ -74,9 +74,9 @@ function PlacePicker({
                   onChange(item.id);
                   setOpen(false);
                 }}
-                value={agentScopeLabel(item.scope)}
+                value={agentScopeLabel(item.scope, locale)}
               >
-                {agentScopeLabel(item.scope)}
+                {agentScopeLabel(item.scope, locale)}
               </CommandItem>
             ))}
           </CommandSelectGroup>

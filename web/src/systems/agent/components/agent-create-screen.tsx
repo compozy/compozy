@@ -136,7 +136,8 @@ function screenTitle(screen: AgentCreateScreenProps, locale: Locale = getLocale(
 function applyStarterTemplate(
   draft: AgentCreateDialogDraft,
   template: AgentInstructionTemplate,
-  nextPrompt: string
+  nextPrompt: string,
+  locale: Locale
 ): AgentCreateDialogDraft {
   const nameIsDefault =
     draft.displayName.trim() === "" ||
@@ -146,7 +147,7 @@ function applyStarterTemplate(
     ...draft,
     prompt: nextPrompt,
     ...(nameIsDefault ? { displayName: template.suggestedName } : {}),
-    ...(descIsDefault ? { description: template.describe() } : {}),
+    ...(descIsDefault ? { description: template.describe({}, { locale }) } : {}),
   };
 }
 
@@ -199,7 +200,7 @@ function AgentCreateMain({
             models={runtimeModels}
             onChange={prompt => onDraftChange({ ...draft, prompt })}
             onSelectTemplate={(template, nextPrompt) =>
-              onDraftChange(applyStarterTemplate(draft, template, nextPrompt))
+              onDraftChange(applyStarterTemplate(draft, template, nextPrompt, locale))
             }
             providers={providerOptions}
           />
