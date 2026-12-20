@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import type { ReasoningEffort, RuntimeSpeed } from "@/lib/api-contract";
 import type { RuntimeACPOptionSelection } from "@/systems/runtime";
@@ -11,18 +12,14 @@ import type { RoleFallbackEntry, RoleName, SettingsRolesConfig } from "../types"
 export const ROLE_ORDER: readonly RoleName[] = ["auto_title"];
 
 /** Sentence-case role names for panel headers. */
-export const ROLE_LABELS: Record<RoleName, string> = {
-  get auto_title() {
-    return m.settings_providers_auto_title();
-  },
-};
+export const ROLE_LABELS = (locale: Locale): Record<RoleName, string> => ({
+  auto_title: m.settings_providers_auto_title({}, { locale }),
+});
 
 /** One-line description of what each background role does. */
-export const ROLE_DESCRIPTIONS: Record<RoleName, string> = {
-  get auto_title() {
-    return m.settings_providers_names_new_sessions_from_their_first_exchange();
-  },
-};
+export const ROLE_DESCRIPTIONS = (locale: Locale): Record<RoleName, string> => ({
+  auto_title: m.settings_providers_names_new_sessions_from_their_first_exchange({}, { locale }),
+});
 
 export type RoleFieldKind = "switch" | "text" | "select" | "number";
 

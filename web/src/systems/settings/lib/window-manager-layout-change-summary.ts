@@ -22,9 +22,9 @@ const WINDOW: CountedNoun = [
   m.settings_layout_change_window_many,
 ];
 
-function counted(count: number, [one, many]: CountedNoun): string | null {
+function counted(count: number, [one, many]: CountedNoun, locale: Locale): string | null {
   if (count === 0) return null;
-  return (count === 1 ? one : many)({ count: count.toLocaleString(getLocale()) });
+  return (count === 1 ? one : many)({ count: count.toLocaleString(locale) }, { locale });
 }
 
 function collectSplitIds(node: WindowManagerLayoutNode, into: Set<string>): void {
@@ -53,10 +53,10 @@ export function layoutChangeSummary(
 ): string {
   const { changes } = preview;
   const parts = [
-    counted(changes.desktopIds.length, DESKTOP),
-    counted(changes.tabIds.length, TAB),
-    counted(changedSplitCount(preview), SPLIT),
-    counted(changes.windowIds.length, WINDOW),
+    counted(changes.desktopIds.length, DESKTOP, locale),
+    counted(changes.tabIds.length, TAB, locale),
+    counted(changedSplitCount(preview), SPLIT, locale),
+    counted(changes.windowIds.length, WINDOW, locale),
   ].filter((part): part is string => part !== null);
   return parts.length === 0
     ? m.settings_layout_nothing_changes({}, { locale })

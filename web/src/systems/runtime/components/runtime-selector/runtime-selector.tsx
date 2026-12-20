@@ -75,7 +75,7 @@ export function RuntimeSelector({
   disabled = false,
   readOnly = false,
   loading = false,
-  modelPlaceholder = m.web_core_select_model(),
+  modelPlaceholder: providedModelPlaceholder,
   onRefreshCatalog,
   refreshing = false,
   catalogStatus,
@@ -91,6 +91,10 @@ export function RuntimeSelector({
   className,
 }: RuntimeSelectorProps) {
   const locale = useLocale();
+  const modelPlaceholder =
+    providedModelPlaceholder === undefined
+      ? m.web_core_select_model({}, { locale })
+      : providedModelPlaceholder;
 
   const providers = selectableProviders(providerOptions, value.provider);
   const models = selectableModels(modelOptions, providerOptions, value);

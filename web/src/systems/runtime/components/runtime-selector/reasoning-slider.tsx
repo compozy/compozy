@@ -55,7 +55,7 @@ export function ReasoningSlider({
   const tipLabel =
     slider.markedIndex < 0
       ? m.web_core_provider_default({}, { locale })
-      : reasoningEffortLabel(slider.stops[slider.valueNow]);
+      : reasoningEffortLabel(slider.stops[slider.valueNow], locale);
   const thumbCenter = `calc(${slider.p} * (100% - ${REASONING_SLIDER_TRACK_PX}px) + ${REASONING_SLIDER_TRACK_PX / 2}px)`;
 
   return (

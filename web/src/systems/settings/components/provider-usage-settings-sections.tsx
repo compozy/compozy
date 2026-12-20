@@ -26,11 +26,14 @@ interface DraftProps {
   disabled?: boolean;
 }
 
-function intervalOptions(current: string) {
-  const known = PROVIDER_USAGE_INTERVAL_OPTIONS.some(option => option.value === current);
-  return known
-    ? PROVIDER_USAGE_INTERVAL_OPTIONS
-    : [...PROVIDER_USAGE_INTERVAL_OPTIONS, { value: current, label: current }];
+function intervalOptions(current: string, locale: Locale) {
+  const options = PROVIDER_USAGE_INTERVAL_OPTIONS.map(({ value, label }) => ({
+    value,
+    label: label({}, { locale }),
+  }));
+  return options.some(option => option.value === current)
+    ? options
+    : [...options, { value: current, label: current }];
 }
 
 /** Master switch and background cadence. */
@@ -76,7 +79,7 @@ export function ProviderUsageCollectionSection({ draft, onChange, disabled }: Dr
               size="sm"
               value={interval}
             >
-              {intervalOptions(interval).map(option => (
+              {intervalOptions(interval, locale).map(option => (
                 <NativeSelectOption key={option.value} value={option.value}>
                   {option.label}
                 </NativeSelectOption>

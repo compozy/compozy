@@ -36,27 +36,19 @@ const EDGES = (
 ): ReadonlyArray<{ value: WindowManagerLayoutEdge; label: string }> => [
   {
     value: "left",
-    get label() {
-      return m.settings_layout_left({}, { locale });
-    },
+    label: m.settings_layout_left({}, { locale }),
   },
   {
     value: "right",
-    get label() {
-      return m.settings_layout_right({}, { locale });
-    },
+    label: m.settings_layout_right({}, { locale }),
   },
   {
     value: "top",
-    get label() {
-      return m.settings_layout_above({}, { locale });
-    },
+    label: m.settings_layout_above({}, { locale }),
   },
   {
     value: "bottom",
-    get label() {
-      return m.settings_layout_below({}, { locale });
-    },
+    label: m.settings_layout_below({}, { locale }),
   },
 ];
 

@@ -9,27 +9,19 @@ const SYSTEM_STATE = (
   locale: Locale
 ): Record<SystemNotificationState, { label: string; tone: PillTone }> => ({
   granted: {
-    get label() {
-      return m.settings_forms_allowed({}, { locale });
-    },
+    label: m.settings_forms_allowed({}, { locale }),
     tone: "success",
   },
   denied: {
-    get label() {
-      return m.settings_forms_blocked({}, { locale });
-    },
+    label: m.settings_forms_blocked({}, { locale }),
     tone: "warning",
   },
   unsupported: {
-    get label() {
-      return m.settings_forms_unavailable({}, { locale });
-    },
+    label: m.settings_forms_unavailable({}, { locale }),
     tone: "neutral",
   },
   default: {
-    get label() {
-      return m.settings_forms_not_allowed_yet({}, { locale });
-    },
+    label: m.settings_forms_not_allowed_yet({}, { locale }),
     tone: "neutral",
   },
 });

@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { type ReasoningEffort } from "@/lib/api-contract";
 
@@ -19,31 +20,15 @@ export const REASONING_EFFORT_ORDER = [
   "ultra",
 ] as const satisfies readonly ReasoningEffort[];
 
-export const REASONING_EFFORT_LABELS: Record<ReasoningEffort, string> = {
-  get none() {
-    return m.web_core_none();
-  },
-  get minimal() {
-    return m.web_core_minimal();
-  },
-  get low() {
-    return m.web_core_low();
-  },
-  get medium() {
-    return m.web_core_medium();
-  },
-  get high() {
-    return m.web_core_high();
-  },
-  get xhigh() {
-    return m.web_core_extra_high();
-  },
-  get max() {
-    return m.web_core_max();
-  },
-  get ultra() {
-    return m.web_core_ultra();
-  },
+export const REASONING_EFFORT_LABELS: Record<ReasoningEffort, typeof m.web_core_none> = {
+  none: m.web_core_none,
+  minimal: m.web_core_minimal,
+  low: m.web_core_low,
+  medium: m.web_core_medium,
+  high: m.web_core_high,
+  xhigh: m.web_core_extra_high,
+  max: m.web_core_max,
+  ultra: m.web_core_ultra,
 };
 
 /** 1-based canonical position used to fill the intensity meter. */
@@ -52,8 +37,9 @@ export function reasoningEffortPosition(effort: string): number {
   return index < 0 ? 0 : index + 1;
 }
 
-export function reasoningEffortLabel(effort: string): string {
-  return (REASONING_EFFORT_LABELS as Record<string, string>)[effort] ?? effort;
+export function reasoningEffortLabel(effort: string, locale: Locale = getLocale()): string {
+  if (!Object.hasOwn(REASONING_EFFORT_LABELS, effort)) return effort;
+  return REASONING_EFFORT_LABELS[effort as ReasoningEffort]({}, { locale });
 }
 
 /**

@@ -43,6 +43,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
   const appId = osAppId(win.app);
   if (appId === null) return null;
   const app = getOsApp(appId);
+  const title = app.title(locale);
   const Controller = app.Controller;
   const AppIcon = app.icon;
 
@@ -52,7 +53,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
       onFocusCapture={member.handleFocusCapture}
       onPointerDownCapture={member.handlePointerDownCapture}
       onPointerEnter={member.handlePointerEnter}
-      title={app.title}
+      title={title}
       controlsInToolbar={appId === "browser" && win.instanceKey !== null}
       // Root heads show the app in the identity well until the surface
       // publishes its own glyph (or a drill-in trail replaces it).
@@ -69,7 +70,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
       hidden={!visible}
       // Named region landmark per window: assistive tech can jump between
       // windows the way sighted users scan the desktop (WCAG landmarks).
-      aria-label={m.shell_window_2({ title: app.title }, { locale })}
+      aria-label={m.shell_window_2({ title }, { locale })}
       data-testid={`os-window-${windowId}`}
       data-window-id={windowId}
       data-app={win.app}
@@ -79,7 +80,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
     >
       <OverlayContainerContext.Provider value={contentHost}>
         {contentHost && deskBound ? (
-          <OsWindowErrorBoundary title={app.title}>
+          <OsWindowErrorBoundary title={title}>
             <Suspense
               fallback={
                 <OsWindowLoadingFallback

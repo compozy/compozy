@@ -1,5 +1,3 @@
-import { type Locale, getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import type {
@@ -70,17 +68,21 @@ interface MCPAuthorizeConfirmedState extends MCPAuthorizeAttempt {
   begin: SettingsMCPAuthBeginResponse;
 }
 
+export type MCPAuthorizeError =
+  | string
+  | { kind: "invalidRedirect" | "missingCredential" | "begin" | "exchange" };
+
 interface MCPAuthorizeBeginFailedState extends MCPAuthorizeAttempt {
   phase: "failed";
   stage: "begin";
-  error: string;
+  error: MCPAuthorizeError;
 }
 
 interface MCPAuthorizeCompletionFailedState extends MCPAuthorizeAttempt {
   phase: "failed";
   stage: "completion";
   begin: SettingsMCPAuthBeginResponse;
-  error: string;
+  error: MCPAuthorizeError;
 }
 
 export type MCPAuthorizeState =
@@ -138,13 +140,13 @@ type MCPAuthorizeEventPayloadMap = {
     value: string;
   };
   beginSucceeded: { attemptId: number; begin: SettingsMCPAuthBeginResponse };
-  beginFailed: { attemptId: number; error: string };
+  beginFailed: { attemptId: number; error: MCPAuthorizeError };
   exchangeSucceeded: {
     attemptId: number;
     onConfirmed: (server: string) => void;
     status: SettingsMCPAuthStatusResponse;
   };
-  exchangeFailed: { attemptId: number; error: string };
+  exchangeFailed: { attemptId: number; error: MCPAuthorizeError };
   statusObserved: {
     onConfirmed: (server: string) => void;
     status: string;
@@ -154,7 +156,7 @@ type MCPAuthorizeEventPayloadMap = {
   beginRetried: { begin: MCPAuthorizeBegin };
 };
 
-export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
+export function createMCPAuthorizeLogic() {
   return createStoreLogic<MCPAuthorizeState, MCPAuthorizeEventPayloadMap>({
     context: { phase: "idle", attemptId: 0 },
     on: {
@@ -187,8 +189,7 @@ export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
           context.server,
           context.filter,
           context.mode,
-          context.scopeApproval,
-          locale
+          context.scopeApproval
         );
         return { ...context, phase: "beginning", attemptId };
       },
@@ -209,8 +210,7 @@ export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
           event.server,
           event.filter,
           event.mode,
-          scopeApproval,
-          locale
+          scopeApproval
         );
         return {
           phase: "beginning",
@@ -239,8 +239,7 @@ export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
           context.server,
           context.filter,
           "manual",
-          context.scopeApproval,
-          locale
+          context.scopeApproval
         );
         return {
           phase: "beginning",
@@ -260,10 +259,10 @@ export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
             ...context,
             phase: "failed",
             stage: "completion",
-            error: m.settings_mcp_callback_url_must_be_a_complete_http_or({}, { locale }),
+            error: { kind: "invalidRedirect" },
           };
         }
-        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed, locale);
+        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed);
         return { ...context, phase: "exchanging" };
       },
       manualCompletionRetried: (context, event, enqueue) => {
@@ -274,7 +273,7 @@ export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
         ) {
           return;
         }
-        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed, locale);
+        enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed);
         return { ...context, phase: "exchanging" };
       },
       beginSucceeded: (context, event) => {
@@ -298,7 +297,7 @@ export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
           ...context,
           phase: "failed",
           stage: "completion",
-          error: m.settings_mcp_the_provider_did_not_return_a_confirmed_credential({}, { locale }),
+          error: { kind: "missingCredential" },
         };
       },
       exchangeFailed: (context, event) => {
@@ -327,8 +326,7 @@ export function createMCPAuthorizeLogic(locale: Locale = getLocale()) {
           context.server,
           context.filter,
           context.mode,
-          context.scopeApproval,
-          locale
+          context.scopeApproval
         );
         return {
           phase: "beginning",
@@ -370,8 +368,7 @@ function enqueueBegin(
   server: string,
   filter: SettingsMCPAuthFilter,
   mode: SettingsMCPAuthBeginMode,
-  scopeApproval?: MCPAuthorizeScopeApproval,
-  locale: Locale = getLocale()
+  scopeApproval?: MCPAuthorizeScopeApproval
 ): void {
   enqueue.effect(async ({ trigger }) => {
     try {
@@ -387,7 +384,7 @@ function enqueueBegin(
     } catch (error) {
       trigger.beginFailed({
         attemptId,
-        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_start({}, { locale })),
+        error: errorMessage(error, { kind: "begin" }),
       });
     }
   });
@@ -398,8 +395,7 @@ function enqueueExchange(
   enqueue: MCPAuthorizeEnqueue,
   context: MCPAuthorizeManualState | MCPAuthorizeCompletionFailedState,
   value: string,
-  onConfirmed: (server: string) => void,
-  locale: Locale = getLocale()
+  onConfirmed: (server: string) => void
 ): void {
   const attemptId = context.attemptId;
   const server = context.server;
@@ -415,7 +411,7 @@ function enqueueExchange(
     } catch (error) {
       trigger.exchangeFailed({
         attemptId,
-        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_be_finished({}, { locale })),
+        error: errorMessage(error, { kind: "exchange" }),
       });
     }
   });
@@ -434,6 +430,6 @@ function toExchangeBody(value: string): SettingsMCPAuthExchangeRequest {
   return { redirect_url: normalizeMCPRedirectURL(value) };
 }
 
-function errorMessage(error: unknown, fallback: string): string {
+function errorMessage(error: unknown, fallback: MCPAuthorizeError): MCPAuthorizeError {
   return error instanceof Error && error.message.trim() !== "" ? error.message : fallback;
 }

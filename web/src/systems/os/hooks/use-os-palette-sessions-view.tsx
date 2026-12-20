@@ -132,7 +132,7 @@ function emptySessionsMessage(
     return m.shell_commands_no_archived_sessions_yet({}, { locale });
   if (input.filterId === "all" && input.allWorkspaces)
     return m.shell_commands_no_sessions_across_projects_yet({}, { locale });
-  return paletteSessionFilter(input.filterId).emptyMessage;
+  return paletteSessionFilter(input.filterId).emptyMessage(locale);
 }
 
 function paletteSessionFilterParams(filter: PaletteSessionFilterId) {
@@ -246,7 +246,7 @@ function paletteSessionsNote(
         : visibleCount > 0
           ? m.shell_commands_sessions_loaded(
               {
-                visibleCount: visibleCount.toLocaleString(getLocale()),
+                visibleCount: visibleCount.toLocaleString(locale),
               },
               { locale }
             )

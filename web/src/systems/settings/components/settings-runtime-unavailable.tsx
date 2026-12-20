@@ -4,12 +4,19 @@ import { AlertTriangle } from "@compozy/ui/icons";
 
 export function SettingsRuntimeUnavailable({
   slug,
-  description = m.settings_forms_live_runtime_data_is_unavailable_saved_configuration_remains(),
+  description: providedDescription,
 }: {
   slug: string;
   description?: string;
 }) {
   const locale = useLocale();
+  const description =
+    providedDescription === undefined
+      ? m.settings_forms_live_runtime_data_is_unavailable_saved_configuration_remains(
+          {},
+          { locale }
+        )
+      : providedDescription;
 
   return (
     <div

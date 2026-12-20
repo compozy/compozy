@@ -97,9 +97,7 @@ export const SURFACE_LOCAL_CHORDS = new Map([
   [
     "meta+KeyB",
     {
-      get label() {
-        return m.shell_commands_bold();
-      },
+      label: (locale: Locale) => m.shell_commands_bold({}, { locale }),
       surface: "composer",
     },
   ],

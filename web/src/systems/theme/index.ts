@@ -13,7 +13,7 @@ export { themePreferenceStore } from "./stores/theme-preference-store";
 
 export {
   DEFAULT_FONT_APPEARANCE,
-  FONT_CATALOG,
+  fontCatalog,
   cssFontFamily,
   fontLabel,
   isStorableFontFamily,

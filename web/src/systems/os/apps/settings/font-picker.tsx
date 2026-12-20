@@ -16,7 +16,7 @@ import {
 // Leaf modules, not the `@/systems/theme` barrel: it re-exports the daemon-bound
 // font hook, and this picker renders in prototypes from fixtures.
 import {
-  FONT_CATALOG,
+  fontCatalog,
   fontLabel,
   isStorableFontFamily,
   preloadCatalogFonts,
@@ -59,7 +59,7 @@ export function FontPicker({
   const [search, setSearch] = useState("");
   const [installed, setInstalled] = useState<InstalledFonts | null>(null);
 
-  const catalog = FONT_CATALOG.filter(entry => entry.roles.includes(role));
+  const catalog = fontCatalog(locale).filter(entry => entry.roles.includes(role));
   const catalogFamilies = new Set(catalog.map(entry => entry.family));
   const installedFamilies = (installed?.families ?? []).filter(
     family =>
@@ -113,7 +113,7 @@ export function FontPicker({
             className="min-w-0 flex-1 truncate text-start text-small-body text-fg"
             style={{ fontFamily: previewFontFamily(value, role) }}
           >
-            {fontLabel(value, role)}
+            {fontLabel(value, role, locale)}
           </span>
         </CommandSelectTrigger>
         <CommandSelectShell
@@ -126,7 +126,10 @@ export function FontPicker({
           <CommandList>
             <CommandEmpty>{m.shell_apps_no_fonts_found({}, { locale })}</CommandEmpty>
             <CommandSelectGroup>
-              {renderItem("", m.shell_apps_default({ fontLabel: fontLabel("", role) }, { locale }))}
+              {renderItem(
+                "",
+                m.shell_apps_default({ fontLabel: fontLabel("", role, locale) }, { locale })
+              )}
               {catalog.map(entry => renderItem(entry.family, entry.label))}
               {orphan ? renderItem(value, value) : null}
             </CommandSelectGroup>

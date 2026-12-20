@@ -43,6 +43,9 @@ describe("palette domain filter projection", () => {
     );
     expect(domainEmptyMessage("Loops", "auth", "all", false, null)).toBe("No loops match “auth”.");
     expect(domainEmptyMessage("Loops", "", "queued", false, null)).toBe("No loops are queued.");
+    expect(domainEmptyMessage("Loops", "", "queued", false, null, "pt-BR")).toBe(
+      "Nenhum resultado em loops com o filtro “na fila”."
+    );
     expect(domainEmptyMessage("Loops", "", "all", false, null)).toBe("No loops yet.");
   });
 });

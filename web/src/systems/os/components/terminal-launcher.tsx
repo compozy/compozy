@@ -78,7 +78,7 @@ export function TerminalLauncher({
   const branchIdPrefix = useId();
   const shownRunning = running.filter(terminal =>
     terminalLauncherMatches(query, [
-      terminalDisplayTitle(terminal),
+      terminalDisplayTitle(terminal, locale),
       workspaceBadgeIdentity(terminal.workspace_id, projectNames).name,
       ...(readOnly ? [terminal.profile_name] : []),
     ])
@@ -132,7 +132,7 @@ export function TerminalLauncher({
                 >
                   <TerminalSquare aria-hidden="true" className="text-subtle" />
                   <span className="min-w-0 whitespace-normal wrap-anywhere">
-                    {terminalDisplayTitle(terminal)}
+                    {terminalDisplayTitle(terminal, locale)}
                   </span>
                   <span className="ms-auto flex min-w-0 max-w-1/2 flex-wrap items-center justify-end gap-x-2 gap-y-1 ps-1.5">
                     {/* All profiles: the owner tells same-titled terminals apart. */}

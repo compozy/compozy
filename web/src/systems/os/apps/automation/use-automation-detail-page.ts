@@ -193,6 +193,7 @@ function useAutomationDetailPresentation(
   });
   const timeZone = automationTimeZoneOf(settingsQuery.data);
   const runtimeUnavailable = automationUnavailableMessage(
+    locale,
     settingsQuery.data?.runtime ?? null,
     detailError
   );

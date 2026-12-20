@@ -318,7 +318,7 @@ function toSessionRow(
   return {
     kind: "session",
     id: session.id,
-    title: getSessionDisplayTitle(session),
+    title: getSessionDisplayTitle(session, undefined, locale),
     agentName: session.agent_name,
     workspaceId,
     workspaceLabel: input.workspaceLabels.get(workspaceId) ?? workspaceId,
@@ -373,7 +373,7 @@ export function deriveAttentionSections(
     terminalRows.push({
       kind: "terminal-input",
       id: request.id,
-      title: terminalInputAttentionTitle(request.redacted, getLocale()),
+      title: terminalInputAttentionTitle(request.redacted, locale),
       agentName: request.requester_id,
       terminalId: request.terminal_id,
       workspaceId,

@@ -14,7 +14,7 @@ export function domainFilter(row: OsPaletteDomainRow): string {
   return status;
 }
 
-export function filterLabel(filter: string, locale = getLocale()): string {
+export function filterLabel(filter: string, locale: Locale): string {
   return paletteStatusLabel(filter, locale).replaceAll("-", " ");
 }
 
@@ -46,20 +46,21 @@ export function domainEmptyMessage(
   error: string | null,
   locale: Locale = getLocale()
 ): string {
-  if (loading) return m.shell_commands_loading({ title: title.toLocaleLowerCase() }, { locale });
+  if (loading)
+    return m.shell_commands_loading({ title: title.toLocaleLowerCase(locale) }, { locale });
   if (error) return error;
   if (query.trim() !== "")
     return m.shell_commands_no_match(
-      { title: title.toLocaleLowerCase(), query: query.trim() },
+      { title: title.toLocaleLowerCase(locale), query: query.trim() },
       { locale }
     );
   if (filter !== "all")
     return m.shell_commands_no_are(
       {
-        title: title.toLocaleLowerCase(),
-        filterLabel: filterLabel(filter).toLocaleLowerCase(),
+        title: title.toLocaleLowerCase(locale),
+        filterLabel: filterLabel(filter, locale).toLocaleLowerCase(locale),
       },
       { locale }
     );
-  return m.shell_commands_no_yet({ title: title.toLocaleLowerCase() }, { locale });
+  return m.shell_commands_no_yet({ title: title.toLocaleLowerCase(locale) }, { locale });
 }

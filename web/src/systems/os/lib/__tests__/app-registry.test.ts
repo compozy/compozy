@@ -61,8 +61,9 @@ describe("app registry", () => {
 
   it("Should register Browser with separate tab instances and static routes", () => {
     expect(defaultOsWindowRoute("browser")).toEqual({ pathname: "/browser", search: {} });
+    expect(OS_APPS.browser.title("en")).toBe("Browser");
+    expect(OS_APPS.browser.title("pt-BR")).toBe("Navegador");
     expect(OS_APPS.browser).toMatchObject({
-      title: "Browser",
       dock: { group: 1 },
       badge: "browser",
     });
@@ -91,8 +92,9 @@ describe("app registry", () => {
     expect(ids).not.toContain("jobs");
     expect(ids).not.toContain("triggers");
     expect(ids.indexOf("automations")).toBe(ids.indexOf("loops") + 1);
+    expect(OS_APPS.automations.title("en")).toBe("Automations");
+    expect(OS_APPS.automations.title("pt-BR")).toBe("Automações");
     expect(OS_APPS.automations).toMatchObject({
-      title: "Automations",
       paths: ["/automations"],
       dock: { group: 2 },
     });
@@ -104,7 +106,9 @@ describe("app registry", () => {
     const group = dockApps().find(apps => apps.some(app => app.id === "agents")) ?? [];
     const ids = group.map(app => app.id);
     expect(ids.indexOf("files")).toBe(ids.indexOf("agents") + 1);
-    expect(OS_APPS.files).toMatchObject({ title: "Files", paths: ["/files"], dock: { group: 2 } });
+    expect(OS_APPS.files.title("en")).toBe("Files");
+    expect(OS_APPS.files.title("pt-BR")).toBe("Arquivos");
+    expect(OS_APPS.files).toMatchObject({ paths: ["/files"], dock: { group: 2 } });
   });
 
   it("Should key one Files window per project, whichever surface opens it (UT-046)", () => {
@@ -323,7 +327,7 @@ describe("app loading fallbacks", () => {
       const { container } = render(
         createElement(
           OsWindowSurface,
-          { title: definition.title },
+          { title: definition.title("en") },
           createElement(Fallback, { route: { pathname, search }, aggregate })
         )
       );
@@ -334,7 +338,7 @@ describe("app loading fallbacks", () => {
       expect(body?.querySelector('[data-slot="toolbar-skeleton"]')).toBeNull();
       expect(row?.compareDocumentPosition(body as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       // Only the strip is published: the head still names the window.
-      expect(screen.getByTestId("topbar-title-text")).toHaveTextContent(definition.title);
+      expect(screen.getByTestId("topbar-title-text")).toHaveTextContent(definition.title("en"));
       expect(screen.getAllByRole("status")).toHaveLength(1);
       expect([...(row?.querySelectorAll(FOCUSABLE) ?? [])]).toEqual([]);
     }

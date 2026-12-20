@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
@@ -147,31 +147,20 @@ const FALLBACK_COPY = (
   { note: string; option: (zone: string) => string; unset: (zone: string) => string }
 > => ({
   automation: {
-    get note() {
-      return m.web_routes_from_automation({}, { locale });
-    },
-    option: zone =>
-      m.web_routes_use_default_zone_from_automation({ zone }, { locale: getLocale() }),
+    note: m.web_routes_from_automation({}, { locale }),
+    option: zone => m.web_routes_use_default_zone_from_automation({ zone }, { locale }),
     unset: zone =>
-      m.web_routes_not_set_agents_and_scheduled_automations_use_the(
-        { zone },
-        { locale: getLocale() }
-      ),
+      m.web_routes_not_set_agents_and_scheduled_automations_use_the({ zone }, { locale }),
   },
   host: {
-    get note() {
-      return m.web_routes_this_machine({}, { locale });
-    },
-    option: zone =>
-      m.web_routes_follow_this_machines_time_zone_zone({ zone }, { locale: getLocale() }),
-    unset: zone =>
-      m.web_routes_not_set_agents_use_this_machines_time_zone({ zone }, { locale: getLocale() }),
+    note: m.web_routes_this_machine({}, { locale }),
+    option: zone => m.web_routes_follow_this_machines_time_zone_zone({ zone }, { locale }),
+    unset: zone => m.web_routes_not_set_agents_use_this_machines_time_zone({ zone }, { locale }),
   },
   utc: {
     note: "default",
-    option: () => m.web_routes_use_default_utc({}, { locale: getLocale() }),
-    unset: () =>
-      m.web_routes_not_set_agents_and_scheduled_automations_use_utc({}, { locale: getLocale() }),
+    option: () => m.web_routes_use_default_utc({}, { locale }),
+    unset: () => m.web_routes_not_set_agents_and_scheduled_automations_use_utc({}, { locale }),
   },
 });
 

@@ -45,8 +45,9 @@ function SessionsPaletteViewFrame({
   onDismiss,
   ...shell
 }: PaletteViewFrameProps) {
+  const locale = useLocale();
   const content = useOsPaletteSessionsView({ query: shell.query, onDismiss });
-  const definition = paletteViewDefinition("sessions");
+  const definition = paletteViewDefinition("sessions", locale);
   if (definition === null) return null;
   return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
 }
@@ -62,8 +63,9 @@ function ProfilesPaletteViewFrame({
   onDismiss,
   ...shell
 }: PaletteViewFrameProps) {
+  const locale = useLocale();
   const content = useProfilesPaletteView({ query: shell.query, onDismiss });
-  const definition = paletteViewDefinition("profiles");
+  const definition = paletteViewDefinition("profiles", locale);
   if (definition === null) return null;
   return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
 }
@@ -78,7 +80,7 @@ function DomainPaletteViewFrame({
 }: PaletteViewFrameProps & { viewId: string; openDomainRow: (row: OsPaletteDomainRow) => void }) {
   const locale = useLocale();
 
-  const definition = paletteViewDefinition(viewId);
+  const definition = paletteViewDefinition(viewId, locale);
   const fallbackDefinition = definition ?? unavailableDefinition(viewId, locale);
   const content = useOsPaletteDomainView(fallbackDefinition, {
     query: shell.query,
@@ -179,11 +181,12 @@ export function OsPaletteViewStack({
   onDismiss,
   openDomainRow,
 }: OsPaletteViewStackProps) {
+  const locale = useLocale();
   const [ownedQuery, setOwnedQuery] = useState({ viewId, value: "" });
   if (ownedQuery.viewId !== viewId) {
     setOwnedQuery({ viewId, value: "" });
   }
-  const definition = paletteViewDefinition(viewId);
+  const definition = paletteViewDefinition(viewId, locale);
   const shell = {
     breadcrumb,
     client,

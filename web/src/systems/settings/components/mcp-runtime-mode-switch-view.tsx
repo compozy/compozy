@@ -24,11 +24,15 @@ export function MCPRuntimeModeSwitchView({
   pending = false,
   error,
   onCheckedChange,
-  label = m.settings_mcp_use_in_compozyos_sessions(),
+  label: providedLabel,
   className,
   "data-testid": testId,
 }: MCPRuntimeModeSwitchViewProps) {
   const locale = useLocale();
+  const label =
+    providedLabel === undefined
+      ? m.settings_mcp_use_in_compozyos_sessions({}, { locale })
+      : providedLabel;
 
   const errorId = useId();
   return (

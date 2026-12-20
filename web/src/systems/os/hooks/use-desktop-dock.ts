@@ -111,7 +111,8 @@ export function useDesktopDock(
     const state = windowStates[app.id];
     entries.push({
       id: app.id,
-      name: app.id === sessionApp.id ? m.shell_commands_sessions({}, { locale }) : app.title,
+      name:
+        app.id === sessionApp.id ? m.shell_commands_sessions({}, { locale }) : app.title(locale),
       icon: dockIconForApp(app),
       running:
         app.id === "terminal" ? terminalLive === true : state === "open" || state === "focused",
