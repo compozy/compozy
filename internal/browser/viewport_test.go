@@ -1,10 +1,13 @@
 package browser
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +16,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 func newAgentFillStream(t *testing.T) (*Stream, Actor) {
@@ -222,6 +227,55 @@ func TestViewport(t *testing.T) {
 			close(publish)
 			requireOK(t, <-released)
 			requireOK(t, <-mutated)
+		})
+	})
+	t.Run("Should publish Fill before a release can fence the CDP session", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			local, peer := net.Pipe()
+			client := cdp.New(local)
+			defer func() {
+				requireOK(t, client.Close())
+				requireOK(t, peer.Close())
+			}()
+			s := testInputStream(t, AttachOperate, mockPage{call: client.Call})
+			tab := s.tab
+			tab.control.driver = client
+			tab.hub.viewers[s.viewer] = struct{}{}
+			tab.info.Viewport.Mode = viewportFill
+			requireOK(t, tab.control.Take(ctx, s.viewer.actor))
+			generation := client.DriverGeneration()
+			applied := make(chan error, 1)
+			go func() {
+				applied <- s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2})
+			}()
+			data, err := bufio.NewReader(peer).ReadBytes(0)
+			requireOK(t, err)
+			var command struct {
+				ID     uint64
+				Method string
+			}
+			requireOK(t, json.Unmarshal(data[:len(data)-1], &command))
+			if command.Method != "Emulation.setDeviceMetricsOverride" {
+				t.Fatalf("Unexpected command: %s", command.Method)
+			}
+			released := make(chan error, 1)
+			go func() { released <- tab.control.Release(ctx, s.viewer.actor) }()
+			time.Sleep(2 * DrainTimeout)
+			synctest.Wait()
+			if state := tab.control.Observe(); state.Draining || state.Owner != s.viewer.actor.OwnerKey() {
+				t.Errorf("Release fenced a pending resize: %+v", state)
+			}
+			_, err = fmt.Fprintf(peer, `{"id":%d,"result":{}}`+"\x00", command.ID)
+			requireOK(t, err)
+			requireOK(t, <-applied)
+			requireOK(t, <-released)
+			view := tab.snapshot()
+			if view.Control.Draining || view.Control.Owner != Unclaimed || generation != client.DriverGeneration() ||
+				view.Viewport.Width != 900 || view.Viewport.Height != 600 || view.Scale != 2 {
+				t.Fatalf("Release lost the resize or invalidated the driver: %+v", view)
+			}
 		})
 	})
 	t.Run("Should publish a late Fill reply before the next claim without retiring the tab", func(t *testing.T) {

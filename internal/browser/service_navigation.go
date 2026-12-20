@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -110,14 +109,20 @@ func (t *liveTab) navigate(
 	var err error
 	switch {
 	case r.Reload && r.URL == "" && r.Direction == "":
-		revision = t.beginNavigation()
+		revision, err = t.beginNavigation(ctx)
+		if err != nil {
+			return result, driverError(err)
+		}
 		err = t.driver.Call(ctx, "", epoch, "Page.reload", nil, nil)
 	case (r.Direction == "back" || r.Direction == directionForward) && r.URL == "" && !r.Reload:
 		entryID, historyErr := t.historyEntry(ctx, epoch, r.Direction, guard)
 		if historyErr != nil {
 			return result, historyErr
 		}
-		revision = t.beginNavigation()
+		revision, err = t.beginNavigation(ctx)
+		if err != nil {
+			return result, driverError(err)
+		}
 		err = t.driver.Call(
 			ctx,
 			"",
@@ -130,24 +135,32 @@ func (t *liveTab) navigate(
 		if err := guard.CheckURL(ctx, r.URL, true); err != nil {
 			return result, err
 		}
-		revision = t.beginNavigation()
-		if page, ok := t.driver.(*headlessPage); ok {
-			err = page.Navigate(ctx, "", epoch, r.URL)
-			// A captured document ends with a 204. Only its own loader can report this expected abort.
-			if abort, ok := errors.AsType[*headless.NavigationAborted](err); ok && abort.LoaderID != "" {
-				t.mu.Lock()
-				if abort.LoaderID == t.media.capturedLoaderID {
-					err = nil
-				}
-				t.mu.Unlock()
-			}
-		} else {
-			err = t.driver.Call(ctx, "", epoch, "Page.navigate", map[string]string{fieldURL: r.URL}, nil)
+		revision, err = t.beginNavigation(ctx)
+		if err != nil {
+			return result, driverError(err)
 		}
+		err = t.navigateURL(ctx, epoch, r.URL)
 	default:
 		return result, invalidAction()
 	}
 	return t.navigationResult(ctx, r, result, before, revision, err)
+}
+
+func (t *liveTab) navigateURL(ctx context.Context, epoch uint64, url string) error {
+	page, ok := t.driver.(*headlessPage)
+	if !ok {
+		return t.driver.Call(ctx, "", epoch, "Page.navigate", map[string]string{fieldURL: url}, nil)
+	}
+	err := page.Navigate(ctx, "", epoch, url)
+	// A captured document ends with a 204. Only its own loader can report this expected abort.
+	if abort, ok := errors.AsType[*headless.NavigationAborted](err); ok && abort.LoaderID != "" {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if abort.LoaderID == t.media.capturedLoaderID {
+			return nil
+		}
+	}
+	return err
 }
 
 func navigationErrorCode(err error) string {
@@ -290,24 +303,38 @@ type tabNavigation struct {
 	retryURL        string
 	published       navigationState
 	documentRequest string
-	command         sync.Mutex
+	command         displayMutex
 	refresh         chan struct{}
 	awaitingStart   bool
 }
 
-func (t *liveTab) beginNavigation() uint64 {
-	defer t.notifyNavigation()
-	t.nav.command.Lock()
+func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
+	// Wait for any pending capture without blocking Stop. A timeout must
+	// leave the current navigation and its loading state unchanged.
+	metrics := &t.media.viewport.metricsMu
+	if err := metrics.LockContext(ctx); err != nil {
+		return 0, err
+	}
+	defer metrics.Unlock()
+	if err := t.nav.command.LockContext(ctx); err != nil {
+		return 0, err
+	}
 	defer t.nav.command.Unlock()
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		t.mu.Unlock()
+		return 0, err
+	}
 	t.info.NavigationID++
 	t.nav.documentRequest = ""
 	t.info.Loading = true
 	t.info.LoadError = nil
 	t.nav.retryURL = ""
 	t.nav.awaitingStart = true
-	return t.info.NavigationID
+	revision := t.info.NavigationID
+	t.mu.Unlock()
+	t.notifyNavigation()
+	return revision, nil
 }
 
 func (t *liveTab) startFrameLocked() {
@@ -334,7 +361,9 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	if r.NavigationID == 0 || r.URL != "" || r.Reload || r.Readiness != "" {
 		return result, invalidAction()
 	}
-	t.nav.command.Lock()
+	if err := t.nav.command.LockContext(ctx); err != nil {
+		return result, err
+	}
 	defer t.nav.command.Unlock()
 	c := t.control
 	c.mu.Lock()

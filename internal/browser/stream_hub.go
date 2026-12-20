@@ -221,8 +221,12 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	if v.closed {
 		return nil
 	}
-	v.closed = true
 	h := v.hub
+	// Fill needs the viewer list to publish. Wait before locking the hub.
+	if v.mode == AttachOperate {
+		h.control.admission.Lock()
+	}
+	v.closed = true
 	h.mu.Lock()
 	delete(h.viewers, v)
 	if v.mode != AttachOperate {
@@ -234,6 +238,7 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	c := h.control
 	c.mu.Lock()
 	h.mu.Unlock()
+	c.admission.Unlock()
 	if !c.owns(v.actor) {
 		c.mu.Unlock()
 		return nil
@@ -392,17 +397,17 @@ func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done 
 			if e.SessionID != "" || e.Method != headless.ScreencastFrameEvent {
 				continue
 			}
-			// A navigation can commit while Chromium processes the ACK.
+			// Capture the revision before the ACK. Fill can publish during the call.
+			rev, available := t.media.viewport.castRevision()
 			generation := t.control.Refs().annotationSequence()
 			data, err := headless.AcceptScreencastFrame(ctx, t.driver, e.Params)
 			if err != nil {
 				t.hub.failCast(ctx)
 				return
 			}
-			if t.vault.Tainted(t.id) {
+			if !available || t.vault.Tainted(t.id) {
 				continue
 			}
-			_, rev := t.media.viewport.Current()
 			frame := &castFrame{
 				data:       data,
 				revision:   rev,

@@ -25,12 +25,8 @@ func (t *liveTab) captureScreenshot(
 	if err := state.metricsMu.LockContext(ctx); err != nil {
 		return "", TabSnapshot{}, err
 	}
-	// beginNavigation takes this lock before it marks the outgoing page
-	// as loading. Do not race its replacement with a surface capture.
-	if streamNavigation != nil {
-		t.nav.command.Lock()
-		defer t.nav.command.Unlock()
-	}
+	// Navigation takes metricsMu before changing the document. The stream
+	// checks the document again after it acquires the same lock.
 	info := t.snapshot()
 	if streamNavigation != nil && (info.Loading || info.NavigationID != *streamNavigation) {
 		state.metricsMu.Unlock()

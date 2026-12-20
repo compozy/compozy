@@ -61,10 +61,10 @@ func (t *liveTab) initializeDisplay(ctx context.Context, v Viewport, scheme stri
 
 func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string, zoom *float64) error {
 	state := &t.media.viewport
-	if err := state.mu.LockContext(ctx); err != nil {
+	if err := state.lockUpdate(ctx); err != nil {
 		return err
 	}
-	defer state.mu.Unlock()
+	defer state.unlockUpdate()
 	if scheme != "" {
 		resolved := scheme
 		if scheme == systemColorScheme {
@@ -200,10 +200,10 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 		return err
 	}
 	state := &t.media.viewport
-	if err := state.mu.LockContext(ctx); err != nil {
+	if err := state.lockUpdate(ctx); err != nil {
 		return err
 	}
-	defer state.mu.Unlock()
+	defer state.unlockUpdate()
 	info := t.snapshot()
 	v = box
 	scale := 1.0
@@ -274,7 +274,7 @@ func (s *Stream) sendViewerError(code ErrorCode, message string) error {
 	return s.window.Control(data)
 }
 
-// Limit the caller's wait. The worker keeps the viewport lock through
+// Limit the caller's wait. The worker serializes writers through
 // publication, even if a sent resize outlasts the caller.
 func (t *liveTab) updateDisplay(ctx context.Context, update func(context.Context) error) error {
 	work, cancel := context.WithTimeout(ctx, displayTimeout)
@@ -284,13 +284,13 @@ func (t *liveTab) updateDisplay(ctx context.Context, update func(context.Context
 		defer stop()
 	}
 	state := &t.media.viewport
-	if err := state.mu.LockContext(work); err != nil {
+	if err := state.lockUpdate(work); err != nil {
 		return err
 	}
 	done := make(chan error, 1)
 	go func() {
 		err := update(work)
-		state.mu.Unlock()
+		state.unlockUpdate()
 		done <- err
 	}()
 	select {
@@ -329,6 +329,8 @@ func (s *Stream) applyDisplay(work context.Context, next displayRequest) error {
 			if err := t.fitDisplay(work, info.Control.Epoch, s.viewer, resized); err != nil {
 				s.viewer.display = previous
 				if updateTheme && !t.control.Observe().Draining {
+					t.media.viewport.mu.Unlock()
+					defer t.media.viewport.mu.Lock()
 					rollback, stop := context.WithTimeout(t.media.life, time.Second)
 					defer stop()
 					return errors.Join(err, t.applyTheme(rollback, info.Control.Epoch, t.viewerTheme()))
@@ -402,7 +404,7 @@ func (t *liveTab) fitDisplay(
 	}
 	defer t.control.admission.Unlock()
 	info := t.snapshot()
-	if viewer == nil && (info.Control.Epoch != epoch || info.Control.Draining) {
+	if info.Control.Draining || viewer == nil && info.Control.Epoch != epoch {
 		return nil
 	}
 	viewer = t.fillViewer(info.Control.Owner, viewer)
@@ -413,7 +415,7 @@ func (t *liveTab) fitDisplay(
 	v, box := current, state.box
 	next := viewer.display
 	canFit := info.Control.Owner == Unclaimed || info.Control.Owner == viewer.actor.OwnerKey()
-	frozen := info.Control.Annotating || info.Control.DevTools || info.Control.Draining
+	frozen := info.Control.Annotating || info.Control.DevTools
 	if canFit && !frozen && v.Mode == viewportFill && resized && next.CSSWidth >= 100 && next.CSSHeight >= 100 {
 		box = Viewport{
 			Mode:   viewportFill,
@@ -443,6 +445,11 @@ func (t *liveTab) applyFitMetrics(ctx context.Context, epoch uint64, v Viewport,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Readers can still use the last published viewport. The writer,
+	// metrics and admission locks protect this update through publication.
+	state := &t.media.viewport
+	state.mu.Unlock()
+	defer state.mu.Lock()
 	if err := t.applyMetrics(t.media.life, epoch, v, scale); err != nil {
 		return err
 	}

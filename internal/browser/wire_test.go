@@ -412,6 +412,101 @@ func TestStreamInput(t *testing.T) {
 			t.Fatalf("actions = %v, want %v", actions, want)
 		}
 	})
+	t.Run("Should drain events and stop casting while disconnect waits for a late Fill reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			events := make(chan CDPEvent, 256)
+			ack := make(chan struct{})
+			frames := 0
+			s := testInputStream(t, AttachOperate, mockPage{
+				PageDriver: &runtimeTestPage{events: events},
+				call: func(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+					switch method {
+					case "Emulation.setDeviceMetricsOverride":
+						<-ack
+					case "Page.screencastFrameAck":
+						frames++
+					}
+					return nil
+				},
+			})
+			tab := s.tab
+			tab.hub.viewers[s.viewer] = struct{}{}
+			tab.info.Viewport.Mode = viewportFill
+			requireOK(t, tab.control.Take(ctx, s.viewer.actor))
+			requireOK(t, s.setCasting(ctx, true))
+			err := s.setDisplay(ctx, displayRequest{DPR: 2, CSSWidth: 900, CSSHeight: 600})
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Expected a display timeout, got %v", err)
+			}
+			if _, rev := tab.media.viewport.Current(); rev != 0 {
+				t.Error("Fill published before the reply.")
+			}
+			frame := CDPEvent{Method: headless.ScreencastFrameEvent, Params: []byte(`{"data":"image","sessionId":1}`)}
+			events <- frame
+			synctest.Wait()
+			for range cap(events) + 1 {
+				events <- CDPEvent{Method: "Page.loadEventFired"}
+			}
+			events <- frame
+			synctest.Wait()
+			if frames != 2 || s.latest.Load() != nil || len(events) != 0 {
+				t.Error("The subscriber must acknowledge and discard frames during Fill.")
+			}
+			requireOK(t, s.setCasting(ctx, false))
+			disconnected := make(chan error, 1)
+			go func() { disconnected <- s.viewer.Disconnect(ctx) }()
+			synctest.Wait()
+			if state := tab.control.Observe(); state.Draining || state.Owner != s.viewer.actor.OwnerKey() {
+				t.Errorf("Disconnect fenced a pending resize: %+v", state)
+			}
+			close(ack)
+			requireOK(t, <-disconnected)
+			if view := tab.snapshot(); view.Viewport.Width != 900 || view.Control.Owner != Unclaimed || view.Control.Draining {
+				t.Fatalf("Disconnect lost the resized page: %+v", view)
+			}
+		})
+	})
+	t.Run("Should expire navigation before a stalled screenshot without marking the page loading", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			ack := make(chan struct{})
+			started := make(chan struct{})
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method != "Page.captureScreenshot" {
+						t.Errorf("Unexpected command after the navigation deadline: %s", method)
+						return nil
+					}
+					close(started)
+					<-ack
+					return json.Unmarshal([]byte(`{"data":"image"}`), out)
+				},
+			})
+			tab := s.tab
+			before := tab.snapshot()
+			captured := make(chan error, 1)
+			go func() {
+				_, _, err := tab.captureScreenshot(ctx, nil, 0, &before.NavigationID)
+				captured <- err
+			}()
+			<-started
+			start := time.Now()
+			_, err := tab.navigate(ctx, before.Control.Epoch, NavigateRequest{Reload: true, TimeoutMS: 25}, NavGuard{})
+			requireCode(t, err, ErrorCodeTimeout)
+			if time.Since(start) != 25*time.Millisecond || !tab.nav.command.TryLock() {
+				t.Fatal("The stalled capture blocked navigation commands.")
+			}
+			tab.nav.command.Unlock()
+			close(ack)
+			requireOK(t, <-captured)
+			if view := tab.snapshot(); view.Loading || view.NavigationID != before.NavigationID || view.LoadError != nil {
+				t.Fatalf("An expired navigation changed the page: %+v", view)
+			}
+		})
+	})
 	t.Run("Should keep an attached viewer live through take, click, navigation and another click", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

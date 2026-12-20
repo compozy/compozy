@@ -309,8 +309,10 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		tab, err := m.lookup(ctx, operator, view.TabID)
 		requireOK(t, err)
-		first := tab.beginNavigation()
-		second := tab.beginNavigation()
+		first, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
+		second, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
 		_, err = m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: first})
 		requireCode(t, err, ErrorCodeStaleRef)
 		_, err = tab.navigationResult(ctx, NavigateRequest{URL: "https://old.invalid"},
@@ -326,7 +328,8 @@ func TestBrowserService(t *testing.T) {
 		if len(calls) == 0 || calls[len(calls)-1] != "Page.stopLoading" || tab.snapshot().Loading {
 			t.Fatalf("Stop calls = %v", calls)
 		}
-		finished := tab.beginNavigation()
+		finished, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
 		tab.finishNavigation(finished, true)
 		result, err := m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: finished})
 		requireOK(t, err)
@@ -398,7 +401,9 @@ func TestBrowserService(t *testing.T) {
 		} {
 			const location = "https://example.test/page"
 			req := NavigateRequest{URL: location + "?token=private#section"}
-			_, err := tab.navigationResult(ctx, req, NavigateResult{}, 0, tab.beginNavigation(), tc.err)
+			revision, err := tab.beginNavigation(ctx)
+			requireOK(t, err)
+			_, err = tab.navigationResult(ctx, req, NavigateResult{}, 0, revision, tc.err)
 			requireOK(t, err)
 			got := tab.snapshot().LoadError
 			if got == nil || got.Code != tc.code || got.URL != location {

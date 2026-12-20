@@ -73,6 +73,16 @@ func (m *displayMutex) Lock() {
 	m.token <- struct{}{}
 }
 
+func (m *displayMutex) TryLock() bool {
+	m.init()
+	select {
+	case m.token <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 func (m *displayMutex) LockContext(ctx context.Context) error {
 	m.init()
 	select {
@@ -93,11 +103,42 @@ type ViewportState struct {
 	// Chromium restores the metrics it saved when a screenshot started.
 	// Keep input revision reads independent of the screenshot.
 	metricsMu  displayMutex
+	writer     displayMutex
 	mu         displayMutex
 	revision   uint64
 	current    Viewport
 	box        Viewport
 	lastViewer string
+}
+
+// Writers stay serialized even when Fill releases the read lock for a late ACK.
+func (s *ViewportState) lockUpdate(ctx context.Context) error {
+	if err := s.writer.LockContext(ctx); err != nil {
+		return err
+	}
+	if err := s.mu.LockContext(ctx); err != nil {
+		s.writer.Unlock()
+		return err
+	}
+	return nil
+}
+
+func (s *ViewportState) unlockUpdate() {
+	s.mu.Unlock()
+	s.writer.Unlock()
+}
+
+// The event subscriber must keep draining while a display change is pending.
+func (s *ViewportState) castRevision() (uint64, bool) {
+	if !s.writer.TryLock() {
+		return 0, false
+	}
+	defer s.writer.Unlock()
+	if !s.mu.TryLock() {
+		return 0, false
+	}
+	defer s.mu.Unlock()
+	return s.revision, true
 }
 
 // Resize serializes dispatch and acknowledgment for one tab.
@@ -110,10 +151,10 @@ func (s *ViewportState) Resize(
 	if err != nil {
 		return 0, err
 	}
-	if err := s.mu.LockContext(ctx); err != nil {
+	if err := s.lockUpdate(ctx); err != nil {
 		return 0, err
 	}
-	defer s.mu.Unlock()
+	defer s.unlockUpdate()
 	next := s.revision + 1
 	if err := apply(ctx, v, next); err != nil {
 		return 0, err
