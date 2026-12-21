@@ -123,7 +123,10 @@ type SoulRepo struct{ *repoBase }
 type ModelCatalogRepo struct{ *repoBase }
 type MarketplaceRepo struct{ *repoBase }
 type SkillExposureRepo struct{ *repoBase }
-type ObserveRepo struct{ *repoBase }
+type ObserveRepo struct {
+	*repoBase
+	tallies *eventSummaryTallies
+}
 type AttentionRepo struct{ *repoBase }
 type ToolRuntimeRepo struct{ *repoBase }
 type SessionProcessRepo struct{ *repoBase }
@@ -190,7 +193,7 @@ func (g *GlobalDB) initializeRepositories(config *openConfig) {
 	g.ModelCatalogRepo = &ModelCatalogRepo{repoBase: base}
 	g.MarketplaceRepo = &MarketplaceRepo{repoBase: base}
 	g.SkillExposureRepo = &SkillExposureRepo{repoBase: base}
-	g.ObserveRepo = &ObserveRepo{repoBase: base}
+	g.ObserveRepo = &ObserveRepo{repoBase: base, tallies: newEventSummaryTallies()}
 	g.NotificationRepo = &NotificationRepo{repoBase: base}
 	g.AttentionRepo = &AttentionRepo{repoBase: base}
 	g.ToolRuntimeRepo = &ToolRuntimeRepo{repoBase: base}
