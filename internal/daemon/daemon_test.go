@@ -7063,10 +7063,13 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 
 	t.Run("Should list watched profiles without counting their owned work", func(t *testing.T) {
 		t.Parallel()
-		names, err := activeResourceProfileNames(t.Context(), identityProfileCatalogStub{identities: []profilepkg.Profile{
-			{ID: store.DefaultProfileID, Name: "default", State: profilepkg.StateActive},
-			{ID: "pf-archived", Name: "archived", State: profilepkg.StateArchived},
-		}})
+		names, err := activeResourceProfileNames(
+			t.Context(),
+			identityProfileCatalogStub{identities: []profilepkg.Profile{
+				{ID: store.DefaultProfileID, Name: "default", State: profilepkg.StateActive},
+				{ID: "pf-archived", Name: "archived", State: profilepkg.StateArchived},
+			}},
+		)
 		if err != nil || !slices.Equal(names, []string{"default"}) {
 			t.Fatalf("watched profiles = %v, %v; want the active identity only", names, err)
 		}

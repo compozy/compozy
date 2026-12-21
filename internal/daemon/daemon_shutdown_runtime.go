@@ -80,7 +80,11 @@ func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutd
 	}
 	if targets.terminals != nil {
 		closing.Go(func() {
-			d.timeConcurrentShutdownStep(ctx, "close_terminals", func() { terminalErr = targets.terminals.Shutdown(ctx) })
+			d.timeConcurrentShutdownStep(
+				ctx,
+				"close_terminals",
+				func() { terminalErr = targets.terminals.Shutdown(ctx) },
+			)
 		})
 	}
 	closing.Wait()
