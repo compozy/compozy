@@ -29,6 +29,8 @@ const (
 	// defaultConnMaxIdleTime closes the connections that a burst opened. Each one keeps
 	// its page cache and statement cache while it waits.
 	defaultConnMaxIdleTime = time.Minute
+	// restartWALRetainBytes is the WAL size that a restart keeps on disk after a write burst.
+	restartWALRetainBytes   = 16 << 20
 	maxSQLiteReadMapBytes32 = 64 << 20
 	// maxSQLiteReadMapBytes64 is the largest mapping that SQLite accepts. A page outside the
 	// mapping costs about twice its size in private memory, a mapped page costs none.
@@ -131,6 +133,7 @@ func sqliteCheckpointDSN(path string) string {
 	query.Add("_pragma", "busy_timeout(0)")
 	query.Add("_pragma", "synchronous(NORMAL)")
 	query.Add("_pragma", "wal_autocheckpoint(0)")
+	query.Add("_pragma", fmt.Sprintf("journal_size_limit(%d)", restartWALRetainBytes))
 	u.RawQuery = query.Encode()
 	return u.String()
 }
