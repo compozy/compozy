@@ -22,6 +22,7 @@ import {
   rowDropEdge,
   rowDragged,
 } from "../../hooks/use-session-list-dnd";
+import { useSessionRootLookup } from "../../hooks/use-session-list-row-wiring";
 import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import { sessionHasOwnPlacement } from "../../lib/session-folders";
 import { sessionListSelectedOwnerKeys } from "../../lib/session-list-label-occurrence";
@@ -70,8 +71,8 @@ export function SessionListThreadList({
   const excludedRowKeys = use(SessionListExcludedRowKeysContext);
   const visibleThreads = sessionListThreadsWithoutExcluded(threads, excludedRowKeys);
   const dnd = useSessionListDnd(undefined, { manual: false, reorderable: false });
-  const roots = new Map(
-    visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session])
+  const roots = useSessionRootLookup(
+    new Map(visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session]))
   );
   // Branches keep a selected child visible. A Multiple label section counts only its own copies.
   const occurrenceKey = use(SessionListRowOccurrenceContext);

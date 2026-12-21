@@ -21,6 +21,11 @@ import {
   sessionRowNestTarget,
   type SessionSelectionDrag,
 } from "../../hooks/use-session-list-dnd";
+import {
+  type SessionRootLookup,
+  useSessionRootLookup,
+  useStableIds,
+} from "../../hooks/use-session-list-row-wiring";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import {
   MAX_SESSION_LAYOUT_ORDER,
@@ -57,6 +62,8 @@ import type {
   SessionThreadFoldSet,
   SessionSubagentFolds,
 } from "../../lib/session-sidebar-scope";
+
+const NO_IDS: readonly string[] = [];
 
 export interface SessionListSectionsProps {
   ownerOf?: (session: ProfileOwnerLabel) => ProfileOwner;
@@ -121,11 +128,13 @@ export function SessionListSections({
   // Rows the expanded `Needs you` tab shows leave the sections, so no row renders twice.
   const sections = sectionsWithoutExcluded(servedSections, use(SessionListExcludedRowKeysContext));
   const folderIds = sections.folders.map(section => section.folder.id);
-  const roots = new Map(
-    [...sections.folders.flatMap(section => section.threads), ...sections.root].map(thread => [
-      sessionRowKeyFor(thread.session),
-      thread.session,
-    ])
+  const roots = useSessionRootLookup(
+    new Map(
+      [...sections.folders.flatMap(section => section.threads), ...sections.root].map(thread => [
+        sessionRowKeyFor(thread.session),
+        thread.session,
+      ])
+    )
   );
   const allFolderIds = layout.folders.map(folder => folder.id);
   const renderThreads = (threads: readonly SessionThreadModel[], folderId: string | null) => {
@@ -158,9 +167,8 @@ export function SessionListSections({
           collapsedThreads={collapsedThreads}
           subagentThreads={subagentThreads}
           onThreadBranchChange={onThreadBranchChange}
-          onSelectSession={session => {
-            if (!page?.placeholder) onSelectSession(session);
-          }}
+          placeholder={page?.placeholder === true}
+          onSelectSession={onSelectSession}
           selection={selection}
           sessionActions={sessionActions}
           testIdPrefix={testIdPrefix}
@@ -281,6 +289,7 @@ function SectionThreads({
   selectionDrag,
   orderable,
   roots,
+  placeholder,
   ownerOf,
   currentSessionId,
   collapsedThreads,
@@ -308,20 +317,29 @@ function SectionThreads({
 > & {
   threads: readonly SessionThreadModel[];
   folderId: string | null;
-  roots: ReadonlyMap<string, SessionPayload>;
+  roots: SessionRootLookup;
+  /** The rows stand in for a page that still loads, so they do not open. */
+  placeholder: boolean;
 }) {
   const locale = useLocale();
 
-  const ids = threads.flatMap(thread =>
+  const placedIds = threads.flatMap(thread =>
     sessionHasOwnPlacement(thread.session) ? [thread.session.id] : []
   );
-  const containerOrderable = orderable && ids.length <= MAX_SESSION_LAYOUT_ORDER;
+  const containerOrderable = orderable && placedIds.length <= MAX_SESSION_LAYOUT_ORDER;
+  // Only an order verb reads the served order, so a list sorted by activity keeps its wiring.
+  const ids = useStableIds(containerOrderable ? placedIds : NO_IDS);
   const container: SessionDropContainer = {
     folderId,
     orderable: containerOrderable,
     ids,
   };
-  const rootIds = new Set(threads.map(thread => sessionRowKeyFor(thread.session)));
+  const rootIds = new Set(
+    useStableIds(threads.map(thread => sessionRowKeyFor(thread.session)).sort())
+  );
+  const selectSession = (session: SessionListTarget) => {
+    if (!placeholder) onSelectSession(session);
+  };
   // Only a thread's root row carries folder moves, order verbs, and its own drag source.
   const layoutFor = (session: SessionPayload): SessionThreadRootLayout => {
     const id = session.id;
@@ -390,7 +408,7 @@ function SectionThreads({
             threadFolds={collapsedThreads}
             subagentThreads={subagentThreads}
             onThreadBranchChange={onThreadBranchChange}
-            onSelectSession={onSelectSession}
+            onSelectSession={selectSession}
             selection={selection}
             sessionActions={sessionActions}
             testIdPrefix={testIdPrefix}
