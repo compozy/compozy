@@ -321,6 +321,16 @@ func (c *Client) GetSettingsProvider(ctx context.Context, params GetSettingsProv
 	return &out, nil
 }
 
+// GetSettingsProviderAdapters Read the managed ACP adapter settings section
+func (c *Client) GetSettingsProviderAdapters(ctx context.Context) (*SettingsProviderAdaptersResponse, error) {
+	path := "/api/settings/provider-adapters"
+	var out SettingsProviderAdaptersResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSettingsProviderUsage Read the provider usage settings section
 func (c *Client) GetSettingsProviderUsage(ctx context.Context) (*SettingsProviderUsageResponse, error) {
 	path := "/api/settings/provider-usage"
@@ -417,30 +427,4 @@ type GetSettingsWindowManagerParams struct {
 	WorkspaceID   *string `url:"workspace_id"`
 	ClientID      *string `url:"client_id"`
 	ClientProfile *string `url:"client_profile"`
-}
-
-// GetSettingsWindowManager Read the window-manager settings section
-func (c *Client) GetSettingsWindowManager(ctx context.Context, params GetSettingsWindowManagerParams) (*SettingsWindowManagerResponse, error) {
-	path := "/api/settings/window-manager"
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.ClientID != nil {
-		query.Set("client_id", *params.ClientID)
-	}
-	if params.ClientProfile != nil {
-		query.Set("client_profile", *params.ClientProfile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsWindowManagerResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

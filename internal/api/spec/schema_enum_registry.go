@@ -288,6 +288,14 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(contract.ProviderRuntimeStrategyLaunchArg),
 			string(contract.ProviderRuntimeStrategyProviderManaged),
 		},
+		reflect.TypeFor[contract.ProviderAdapterState](): {
+			string(contract.ProviderAdapterStateNotInstalled),
+			string(contract.ProviderAdapterStateCurrent),
+			string(contract.ProviderAdapterStateUpdateAvailable),
+			string(contract.ProviderAdapterStateInstalling),
+			string(contract.ProviderAdapterStateFailed),
+			string(contract.ProviderAdapterStateBlocked),
+		},
 		reflect.TypeFor[contract.ProviderRuntimeLiveApply](): {
 			string(contract.ProviderRuntimeLiveApplyNextStep),
 			string(contract.ProviderRuntimeLiveApplyNextTurn),

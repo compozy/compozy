@@ -85,6 +85,7 @@ type BaseHandlerConfig struct {
 	ContextWindowResolver     ContextWindowResolver
 	ModelCatalog              ModelCatalogService
 	ProviderUsage             ProviderUsageService
+	ProviderAdapters          ProviderAdapterService
 	MarketplaceCatalog        MarketplaceCatalogService
 	// VoiceModels is the one on-device dictation model store; every handler set must share it.
 	VoiceModels                 *localmodel.Store
@@ -189,6 +190,7 @@ type BaseHandlers struct {
 	ContextWindowResolver        ContextWindowResolver
 	ModelCatalog                 ModelCatalogService
 	ProviderUsage                ProviderUsageService
+	ProviderAdapters             ProviderAdapterService
 	MarketplaceCatalog           MarketplaceCatalogService
 	OnProviderAuthSuccess        func()
 	ProviderAuthVerdicts         *authproviders.AuthVerdicts
@@ -329,6 +331,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		ContextWindowResolver:        cfg.ContextWindowResolver,
 		ModelCatalog:                 cfg.ModelCatalog,
 		ProviderUsage:                cfg.ProviderUsage,
+		ProviderAdapters:             cfg.ProviderAdapters,
 		MarketplaceCatalog:           cfg.MarketplaceCatalog,
 		OnProviderAuthSuccess:        cfg.OnProviderAuthSuccess,
 		ProviderAuthVerdicts:         cfg.ProviderAuthVerdicts,
@@ -489,12 +492,4 @@ func (h *BaseHandlers) ShutdownWindowManagerStreams(ctx context.Context) error {
 		return nil
 	}
 	return h.windowManagerStreams.shutdown(ctx)
-}
-
-// ShutdownTerminalStreams stops upgrades and waits for every terminal stream.
-func (h *BaseHandlers) ShutdownTerminalStreams(ctx context.Context) error {
-	if h == nil || h.terminalStreams == nil {
-		return nil
-	}
-	return h.terminalStreams.shutdown(ctx)
 }

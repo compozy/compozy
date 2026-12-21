@@ -32,6 +32,7 @@ func Operations() []OperationSpec {
 	ops = append(ops, checkSettingsMCPOperationSpec(), setSettingsMCPServerEnabledOperationSpec())
 	ops = append(ops, settingsMCPApprovalOperations()...)
 	ops = append(ops, providerOperations()...)
+	ops = append(ops, providerAdapterOperations()...)
 	ops = append(ops, windowManagerOperations()...)
 	ops = append(ops, browserOperations()...)
 	ops = append(ops, terminalOperations()...)

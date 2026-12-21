@@ -376,6 +376,9 @@ import type {
   CheckoutAccountData,
   CheckoutAccountErrors,
   CheckoutAccountResponses,
+  CheckProviderAdapterData,
+  CheckProviderAdapterErrors,
+  CheckProviderAdapterResponses,
   CheckSessionMCPData,
   CheckSessionMCPErrors,
   CheckSessionMCPResponses,
@@ -986,6 +989,9 @@ import type {
   GetSettingsPersonaData,
   GetSettingsPersonaErrors,
   GetSettingsPersonaResponses,
+  GetSettingsProviderAdaptersData,
+  GetSettingsProviderAdaptersErrors,
+  GetSettingsProviderAdaptersResponses,
   GetSettingsProviderData,
   GetSettingsProviderErrors,
   GetSettingsProviderResponses,
@@ -1864,6 +1870,9 @@ import type {
   RollbackAgentSoulData,
   RollbackAgentSoulErrors,
   RollbackAgentSoulResponses,
+  RollbackProviderAdapterData,
+  RollbackProviderAdapterErrors,
+  RollbackProviderAdapterResponses,
   RunLoopData,
   RunLoopErrors,
   RunLoopResponses,
@@ -2044,6 +2053,9 @@ import type {
   UpdateProfileData,
   UpdateProfileErrors,
   UpdateProfileResponses,
+  UpdateProviderAdapterData,
+  UpdateProviderAdapterErrors,
+  UpdateProviderAdapterResponses,
   UpdateSessionLabelsData,
   UpdateSessionLabelsErrors,
   UpdateSessionLabelsResponses,
@@ -2074,6 +2086,9 @@ import type {
   UpdateSettingsPersonaData,
   UpdateSettingsPersonaErrors,
   UpdateSettingsPersonaResponses,
+  UpdateSettingsProviderAdaptersData,
+  UpdateSettingsProviderAdaptersErrors,
+  UpdateSettingsProviderAdaptersResponses,
   UpdateSettingsProviderUsageData,
   UpdateSettingsProviderUsageErrors,
   UpdateSettingsProviderUsageResponses,
@@ -11198,6 +11213,56 @@ export class settings extends HeyApiClient {
   }
 
   /**
+   * Read the managed ACP adapter settings section
+   */
+  public getSettingsProviderAdapters<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsProviderAdaptersData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsProviderAdaptersResponses,
+    GetSettingsProviderAdaptersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsProviderAdaptersResponses,
+      GetSettingsProviderAdaptersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-adapters",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the managed ACP adapter settings section
+   */
+  public updateSettingsProviderAdapters<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsProviderAdaptersData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsProviderAdaptersResponses,
+    UpdateSettingsProviderAdaptersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsProviderAdaptersResponses,
+      UpdateSettingsProviderAdaptersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-adapters",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Read the provider usage settings section
    */
   public getSettingsProviderUsage<ThrowOnError extends boolean = true>(
@@ -11998,6 +12063,75 @@ export class providers extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/providers/{provider_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the npm registry for a newer adapter release without an install
+   */
+  public checkProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<CheckProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    CheckProviderAdapterResponses,
+    CheckProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CheckProviderAdapterResponses,
+      CheckProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/check",
+      ...options,
+    });
+  }
+
+  /**
+   * Use the previous adapter version for new sessions
+   */
+  public rollbackProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<RollbackProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    RollbackProviderAdapterResponses,
+    RollbackProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RollbackProviderAdapterResponses,
+      RollbackProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/rollback",
+      ...options,
+    });
+  }
+
+  /**
+   * Start an install of the newest adapter release for new sessions
+   */
+  public updateProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<UpdateProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    UpdateProviderAdapterResponses,
+    UpdateProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UpdateProviderAdapterResponses,
+      UpdateProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/update",
       ...options,
     });
   }
