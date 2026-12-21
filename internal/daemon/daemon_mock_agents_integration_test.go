@@ -1044,23 +1044,22 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		cfg.Providers["codex"] = acpmock.ProviderConfig(driver)
 		cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
 	}}
+	fixture, err := acpmock.LoadFixture(mockFixturePath(t, "reasoning_negotiation_fixture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex, err := fixture.Agent("reasoning-codex-max")
+	if err != nil {
+		t.Fatal(err)
+	}
 	codexAgent := func(name string, turns ...acpmock.TurnFixture) acpmock.AgentFixture {
-		const model = "gpt-5.6-sol"
 		return acpmock.AgentFixture{
-			Name: name, Provider: "codex", Model: model, Permissions: "approve-all",
-			ConfigOptions: []acpmock.SessionConfigOptionFixture{
-				{
-					ID:      "mode",
-					Name:    "Mode",
-					Current: "agent-full-access",
-					Values: []acpmock.SessionConfigOptionValueFixture{
-						{Value: "agent-full-access", Label: "Full access"},
-					},
-				},
-				{ID: "model", Name: "Model", Category: "model", Current: model,
-					Values: []acpmock.SessionConfigOptionValueFixture{{Value: model, Label: "GPT-5.6 Sol"}}},
-			},
-			Turns: turns,
+			Name:          name,
+			Provider:      codex.Provider,
+			Model:         codex.Model,
+			Permissions:   codex.Permissions,
+			ConfigOptions: codex.ConfigOptions,
+			Turns:         turns,
 		}
 	}
 	addServer := func(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, name, endpoint string) {
