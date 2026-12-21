@@ -3860,7 +3860,9 @@ describe("SessionChatRuntimeProvider", () => {
 
     renderSessionThread();
 
-    const group = await screen.findByRole("button", { name: "1 tool · 1 thought · thinking" });
+    const group = await screen.findByRole("button", {
+      name: "Searched once · 1 thought · thinking",
+    });
     expect(group).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("Before search.")).toBeInTheDocument();
     expect(screen.getByText("After search.")).toBeInTheDocument();

@@ -470,6 +470,189 @@ func assertReconcileState(t *testing.T, db *swarmStore, id, want string) {
 func TestReconcileStall(t *testing.T) {
 	t.Parallel()
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
+	t.Run("Should recover an interrupted Antigravity plan once before the first member", testAgyPlanRecovery)
+	t.Run("Should retry the warning lookup before the normal reminder", testAgyPlanLookupRetry)
+	t.Run("Should discard delayed setup reminders after progress", testAgyPlanReminderScope)
+}
+
+const agyWarningText = "\n⚠ Request contains an invalid argument.\n"
+
+type agyWarningHost struct {
+	sessionHost
+	text       string
+	queries    []contracts.SessionEventsParams
+	firstError error
+	deadline   time.Time
+}
+
+func (h *agyWarningHost) Request(ctx context.Context, method sdk.HostAPIMethod, args, out any) error {
+	if q, ok := args.(contracts.SessionEventsParams); ok && method == sdk.HostAPIMethodSessionsEvents &&
+		q.Type == "agent_message" {
+		h.queries = append(h.queries, q)
+		if len(h.queries) == 1 {
+			h.deadline, _ = ctx.Deadline()
+			if h.firstError != nil {
+				return h.firstError
+			}
+		}
+		*out.(*[]contracts.SessionEvent) = []contracts.SessionEvent{{
+			Type: q.Type, TurnID: q.TurnID, Data: map[string]any{"text": h.text},
+		}}
+		return nil
+	}
+	return h.sessionHost.Request(ctx, method, args, out)
+}
+
+func testAgyPlanReminderScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		member, failed bool
+	}{
+		{"Should detect a newer lead turn", false, false},
+		{"Should detect a new member", true, false},
+		{"Should not retry a failed batch after a new lead turn", false, true},
+		{"Should not retry a failed batch after a member joins", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+			lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: "agy"}
+			lead.Turn = &contracts.ExtensionSessionTurn{ID: "interrupted", State: "completed"}
+			setReconcileCatalog(t, host, lead)
+			c.host = &agyWarningHost{sessionHost: host, text: agyWarningText}
+			now := time.Now()
+			if tc.failed {
+				host.failPrompt = true
+				if err := p.reconcileWorkspace(t.Context(), c.workspace, c.host, now); !errors.Is(err, errInterrupted) {
+					t.Fatalf("admission error = %v", err)
+				}
+			} else {
+				applySQL(
+					t,
+					c.db,
+					"UPDATE swarms SET wake_notice_due_ms = ? WHERE id = ?",
+					now.Add(time.Minute).UnixMilli(),
+					id,
+				)
+				requireReconciliation(t, p, c, now)
+			}
+			if len(host.prompts) != 0 || number(
+				t,
+				c.db,
+				"SELECT COUNT(*) FROM messages WHERE swarm_id = ? AND kind = 'system' AND text LIKE 'Antigravity%'",
+				id,
+			) != 1 {
+				t.Fatal("expected one feed entry before notice admission")
+			}
+			if tc.member {
+				addLiveReconcileMember(t, c, id)
+				setReconcileCatalog(t, host, lead, snapshot(id, "sess-api", roleMember, "api", "idle"))
+			} else {
+				lead.Turn.ID = "superseded"
+			}
+			requireReconciliation(t, p, c, now.Add(2*time.Minute))
+			if len(host.prompts) != 0 {
+				t.Fatalf("stale setup reminder: %+v", host.prompts)
+			}
+			requireReconciliation(t, p, c, now.Add(6*time.Minute))
+			if len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, stallNotice) {
+				t.Fatalf("missing ordinary reminder after discard: %+v", host.prompts)
+			}
+		})
+	}
+}
+
+func testAgyPlanLookupRetry(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: "agy"}
+	lead.Turn = &contracts.ExtensionSessionTurn{ID: "interrupted", State: "completed"}
+	setReconcileCatalog(t, host, lead)
+	warnings := &agyWarningHost{sessionHost: host, text: agyWarningText, firstError: context.DeadlineExceeded}
+	c.host = warnings
+	now := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if err := p.reconcileWorkspace(ctx, c.workspace, c.host, now); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first lookup = %v", err)
+	}
+	end, _ := ctx.Deadline()
+	if warnings.deadline.IsZero() || !warnings.deadline.Before(end) ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE id = ? AND quiet_since_ms IS NOT NULL", id) != 1 {
+		t.Fatal("warning lookup did not reserve time for the stall timer")
+	}
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	if len(warnings.queries) != 1 || len(host.prompts) != 0 {
+		t.Fatalf("unexpected repeated lookup or wake: %v, %v", warnings.queries, host.prompts)
+	}
+	requireReconciliation(t, p, c, now.Add(5*time.Minute))
+	if len(warnings.queries) != 2 || len(host.prompts) != 1 ||
+		!strings.Contains(host.prompts[0].Message, "ext__swarm__status") {
+		t.Fatalf("lookup retry: %v, prompts %v", warnings.queries, host.prompts)
+	}
+}
+
+func testAgyPlanRecovery(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, provider, text string
+		member, recoverPlan  bool
+	}{
+		{"Should replace the first stall reminder with a scoped recovery", "agy", agyWarningText, false, true},
+		{"Should ignore quoted warnings", "agy", "Example: " + agyWarningText, false, false},
+		{"Should ignore other providers", "codex", agyWarningText, false, false},
+		{"Should preserve an existing roster", "agy", agyWarningText, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+			lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: tc.provider}
+			lead.Turn = &contracts.ExtensionSessionTurn{ID: "plan-turn", State: "completed"}
+			rows := []contracts.AnnotatedSessionSummary{lead}
+			if tc.member {
+				addLiveReconcileMember(t, c, id)
+				rows = append(rows, snapshot(id, "sess-api", roleMember, "api", "idle"))
+			}
+			setReconcileCatalog(t, host, rows...)
+			warnings := &agyWarningHost{sessionHost: host, text: tc.text}
+			c.host = warnings
+			at := time.Now()
+			requireReconciliation(t, p, c, at)
+			restarted := &provider{stores: p.stores}
+			requireReconciliation(t, restarted, c, at.Add(time.Second))
+			reads := len(warnings.queries)
+			if !tc.recoverPlan {
+				if len(host.prompts) != 0 || reads > 1 {
+					t.Fatalf("unexpected recovery: %v, reads %d", host.prompts, reads)
+				}
+				return
+			}
+			if len(host.prompts) != 1 || reads != 1 {
+				t.Fatalf("recovery: %v, reads %d", host.prompts, reads)
+			}
+			q := warnings.queries[0]
+			if q.WorkspaceID != c.workspace || q.SessionID != lead.ID || q.TurnID != "plan-turn" ||
+				!q.TopLevelOnly || q.Limit != 1 || q.Forward {
+				t.Errorf("unscoped warning lookup: %+v", q)
+			}
+			prompt := host.prompts[0]
+			if prompt.SessionID != lead.ID || !strings.Contains(prompt.Message, "ext__swarm__status") ||
+				strings.Contains(prompt.Message, "ext__swarm__add") || strings.Contains(prompt.Message, "⚠") {
+				t.Fatalf("unsafe recovery prompt: %+v", prompt)
+			}
+			lead.Turn.ID = "recovery-turn"
+			requireReconciliation(t, restarted, c, at.Add(6*time.Minute))
+			got, err := readStatus(t.Context(), c.db, id)
+			if err != nil || !got.Stalled || len(host.prompts) != 1 || len(host.creates) != 0 {
+				t.Fatalf("repeated recovery: %+v, %v, prompts %v", got, err, host.prompts)
+			}
+		})
+	}
 }
 
 func testReconcileStall(t *testing.T) {

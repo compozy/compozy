@@ -484,7 +484,9 @@ describe("SessionThread navigation host", () => {
       truncated: false,
     };
     renderNavigationThread({ page });
-    const toggle = await screen.findByRole("button", { name: "2 tools · 1 thought" });
+    const toggle = await screen.findByRole("button", {
+      name: "Ran 1 command · Read ação-café.md · 1 thought",
+    });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     pressFindShortcut();
     await user.type(await screen.findByTestId("session-find-input"), "café");

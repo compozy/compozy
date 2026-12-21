@@ -29,7 +29,7 @@ import { SessionAnswerText, SessionDataEventMarker } from "./session-message-par
 import { SessionChangedFilesRowView } from "./session-changed-files-row";
 import { SessionLiveToolRowView, SessionLiveToolSpace } from "./session-live-tool-row";
 import { betweenGroupedCalls } from "./session-timeline-work";
-import { SessionWorkEntryView } from "./session-work-entry";
+import { SessionWorkEntries } from "./session-work-entry";
 import { SessionToolGroupRow } from "./session-tool-group-row";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
 import { toolComponentOf } from "./session-timeline-components";
@@ -117,7 +117,7 @@ function SessionDataRowView({ row }: { row: SessionDataRow }) {
     return <RuntimeActivityNotice event={row.part.data} count={row.count} />;
   }
   if (row.part.name === "data-compozy-permission" && isCompozyPermissionData(row.part.data)) {
-    return <PermissionDataPart data={row.part.data} />;
+    return <PermissionDataPart data={row.part.data} paired={row.pairedPermission} />;
   }
   if (row.part.name === "data-compozy-compaction" && isCompactionItemData(row.part.data)) {
     return <SessionCompactionItem item={row.part.data} />;
@@ -168,16 +168,7 @@ function SessionWorkRowView({ row }: { row: SessionWorkRow }) {
   }
   return (
     <div data-testid="work-row" className="flex min-w-0 flex-col gap-transcript-inline-gap">
-      {row.entries.map(entry => (
-        <SessionWorkEntryView
-          key={`${entry.kind}:${entry.id}`}
-          entry={entry}
-          approvals={row.approvals}
-          components={row.components}
-          active={row.active}
-          turnFailed={turnFailed}
-        />
-      ))}
+      <SessionWorkEntries row={row} turnFailed={turnFailed} />
     </div>
   );
 }

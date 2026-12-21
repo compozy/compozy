@@ -247,6 +247,7 @@ export type {
   TerminalInfoPayload,
   TerminalRunPayload,
   ToastEffect,
+  ToolPresentationPart,
   TranscriptblockNode,
   TranscriptDeltaPayload,
   TranscriptSnapshotPayload,

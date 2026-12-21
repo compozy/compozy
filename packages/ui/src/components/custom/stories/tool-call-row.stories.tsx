@@ -12,7 +12,7 @@ const meta: Meta<typeof ToolCallRow> = {
     docs: {
       description: {
         component:
-          "A compact transcript row shows the tool, preview and status. Open it with a tap, click, Enter or Space to read the full name, up to three lines of preview and the input or output. Names on static rows wrap in place.",
+          "A compact transcript row shows the tool, preview and status. Open it with a tap, click, Enter or Space to read the full name, up to three lines of preview and the input or output. A row with no body and no error is static, and its name wraps in place. A declined or timed-out call shows its outcome as a badge. A failed call keeps its target and shows the exit code as a badge.",
       },
     },
   },
@@ -45,6 +45,8 @@ const STATUSES: ToolCallStatus[] = [
   "failed",
   "absorbed",
   "stopped",
+  "declined",
+  "timed_out",
   "success",
   "empty",
 ];
@@ -91,6 +93,76 @@ export const FailureWithError: Story = {
     preview: "internal/api/handlers/sessions.go",
     status: "failed",
     errorMessage: "ENOENT: no such file or directory",
+  },
+};
+
+const FAILED_COMMAND = 'python3 -c "\nimport sys\nsys.exit(1)\n"';
+const FAILED_COMMAND_STDERR = "Traceback (most recent call last):\nSystemExit: 1";
+
+/** A failed command keeps its verb and target. The error text stays in the opened body. */
+export const FailedCommandKeepsTarget: Story = {
+  args: {
+    toolName: "Ran",
+    preview: 'python3 -c "…"',
+    status: "failed",
+    errorMessage: FAILED_COMMAND_STDERR,
+    badges: (
+      <ToolCallRow.Badge mono tone="destructive">
+        exit 1
+      </ToolCallRow.Badge>
+    ),
+  },
+  render: args => (
+    <ToolCallRow {...args}>
+      <ToolCallRow.Input source={FAILED_COMMAND} format="code" language="bash" />
+    </ToolCallRow>
+  ),
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: "Ran Toggle tool call (failed)" });
+    await expect(trigger).toHaveAccessibleDescription('python3 -c "…" exit 1');
+    await expect(canvas.queryByText(/Traceback/)).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    await expect(canvas.getByText(/Traceback/)).toBeVisible();
+  },
+};
+
+/** A denial is not an error: the row keeps the settled ink and a neutral badge. */
+export const Declined: Story = {
+  args: {
+    toolName: "Run",
+    preview: "git push --force origin main",
+    status: "declined",
+  },
+};
+
+/** An approval that nobody answered expires with the warning badge. */
+export const TimedOut: Story = {
+  args: {
+    toolName: "Write",
+    preview: "internal/api/core/session_recap.go",
+    status: "timed_out",
+  },
+};
+
+/** No body and no error: the row renders no trigger and no chevron. */
+export const StaticWithoutDetails: Story = {
+  render: () => (
+    <div className="flex flex-col gap-0.5">
+      <ToolCallRow toolName="Read" preview="compozy.config.toml" status="success" />
+      <ToolCallRow toolName="Listed" preview="internal/api/core" status="empty" />
+      <ToolCallRow toolName="Run" preview="make deploy" status="declined" />
+      <ToolCallRow toolName="Fetch" preview="registry.npmjs.org/react" status="timed_out" />
+    </div>
+  ),
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
+    await expect(canvasElement.querySelector('[data-slot="tool-call-row-chevron"]')).toBeNull();
+    await expect(canvas.getByText("Declined")).toBeVisible();
+    await expect(canvas.getByText("Timed out")).toBeVisible();
   },
 };
 
@@ -397,5 +469,30 @@ export const ComposedName: Story = {
     await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
     await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  },
+};
+
+/** A wrapped name keeps the icon and the trailing status on the first line. */
+export const NarrowMultilineAlignment: Story = {
+  args: {
+    toolName: "compozy__session_transcript_search",
+    preview: "workspace event history",
+    status: "timed_out",
+  },
+  decorators: narrowRow,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const slot = (name: string) =>
+      canvasElement.querySelector<HTMLElement>(`[data-slot="${name}"]`)!;
+    const name = slot("tool-call-row-tool");
+    const text = name.ownerDocument.createRange();
+    text.selectNodeContents(name);
+    const lines = text.getClientRects();
+    const center = (rect: DOMRect) => rect.top + rect.height / 2;
+    await expect(lines.length).toBeGreaterThan(1);
+    for (const part of [slot("tool-call-row-icon-well"), slot("pill")]) {
+      const offset = center(part.getBoundingClientRect()) - center(lines[0]!);
+      await expect(Math.abs(offset)).toBeLessThan(2);
+    }
   },
 };

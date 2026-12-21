@@ -1,0 +1,35 @@
+{
+    "format": 1,
+    "id": "7b2e6c94-8a41-4d3f-b5e2-9c1f0a6d4821",
+    "createdAt": "2026-12-21T00:39:37.635Z",
+    "commit": "47f5ce6f753deda6930d48fbb766dafbc7e1c945",
+    "digest": "83dadcc077c9a4c9cf97fa70e37c1c6bf50f6a4029eebe8a24907081aec75d53",
+    "creator": "agent",
+    "counts": {
+        "items": 1,
+        "screens": 1,
+        "views": 1,
+        "flows": 0,
+        "stories": 0,
+        "affected": 2
+    },
+    "affected": [
+        {
+            "slug": "unified-tool-calls-02-live-and-groups",
+            "reason": "Shares the redesigned unified-tool-calls-shared kit: 32px axis alignment, color-coded family icons preserved inside timeline rails, higher chevron/secondary-text contrast, and updated group summaries."
+        },
+        {
+            "slug": "unified-tool-calls-03-permissions-and-inspector",
+            "reason": "Shares the redesigned unified-tool-calls-shared kit: paired/standalone permission receipts on the 32px axis, removed duplicate DeclinedPublishRow, and specialized per-tool expanded inspectors."
+        }
+    ],
+    "items": [
+        {
+            "commentId": "unified-tool-calls-01-rows-1",
+            "requestId": "1f53b50f-8249-4b56-b1d0-ed8000df3636",
+            "replyId": "d2a2899d-3bdc-4e46-9ecf-4ce6b754d786",
+            "group": 1,
+            "resolvedAt": "2026-12-21T00:39:14.556Z"
+        }
+    ]
+}

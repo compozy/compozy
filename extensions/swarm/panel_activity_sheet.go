@@ -25,7 +25,7 @@ func attachActivityMessages(
 	if !ok {
 		return nil
 	}
-	query := selection.messageQuery(panelMessageQuery{limit: 50})
+	query := selection.messageQuery(panelMessageQuery{limit: 50}, locale)
 	if selection.replay != nil {
 		query.throughMS = &selection.replay.at
 	}

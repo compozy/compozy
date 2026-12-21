@@ -3000,6 +3000,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
 		addBrowserAnnotationFields(t, baseline, newComponents)
+		addUnifiedToolCallFields(t, baseline, newComponents)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -3078,6 +3079,45 @@ func addBrowserAnnotationFields(t *testing.T, baseline, components map[string]an
 		) == 0 {
 			t.Fatalf("no historical match for browser annotations on %s", change.component)
 		}
+	}
+}
+
+// Unified tool calls add optional canonical identity, outcome, visibility, and presentation fields to UIMessagePart.
+func addUnifiedToolCallFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := nodeAt(t, components, "UIMessagePart", "properties")
+	presentation := nodeAt(t, source, "toolPresentation")
+	oneOf, _ := presentation["oneOf"].([]any)
+	var ref string
+	if len(oneOf) == 2 {
+		if first, ok := oneOf[0].(map[string]any); ok {
+			ref, _ = first["$ref"].(string)
+		}
+	}
+	if ref != "#/components/schemas/ToolPresentationPart" {
+		t.Fatal("UIMessagePart.toolPresentation must reference ToolPresentationPart")
+	}
+	fields := []string{
+		"canonicalToolId",
+		"mcpServer",
+		"mcpTool",
+		"toolCategory",
+		"toolIdentityStrength",
+		"toolKind",
+		"toolOutcome",
+		"toolPresentation",
+		"toolTarget",
+		"toolVisibility",
+	}
+	if addSchemaPropertiesBySignature(
+		baseline,
+		[]string{"toolCallId", "toolName", "parentToolCallId", "preliminary"},
+		0,
+		fields,
+		source,
+		components,
+	) == 0 {
+		t.Fatal("no historical match for unified tool call fields on UIMessagePart")
 	}
 }
 

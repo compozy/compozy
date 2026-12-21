@@ -34,6 +34,7 @@ func TestTranslateAgyHostedToolCalls(t *testing.T) {
 		{"Should normalize the running hosted title", "Running mcp_compozy-hosted-tools_compozy__notify?", `{"title":"Notice"}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should resolve a server-qualified running tool", "Running compozy__notify", `{"ServerName":"compozy-hosted-tools","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should preserve a deferred hosted call", "MCP Tool compozy__notify", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should preserve the outer third-party MCP input", "mcp__github__lookup", `{"ServerName":"github","ToolName":"lookup","Arguments":{"query":"a"}}`, "mcp__github__lookup"},
 		{"Should preserve the named MCP proxy", "Run call_mcp_tool", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should leave another server unchanged", "Run mcp_other_server_compozy__notify", `{}`, "Run mcp_other_server_compozy__notify"},
 		{"Should reject a hosted server prefix collision", "Run mcp_compozy-hosted-tools_extra_compozy__notify", `{}`, "Run mcp_compozy-hosted-tools_extra_compozy__notify"},
@@ -3447,6 +3448,7 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 		}
 		defer first.endPrompt(active)
 		request := acpsdk.RequestPermissionRequest{
+			Meta:      map[string]any{PermissionProviderToolCallIDMetaKey: "provider-1"},
 			SessionId: "sess-direct",
 			ToolCall: acpsdk.ToolCallUpdate{
 				Kind:     new(acpsdk.ToolKindEdit),
@@ -3464,7 +3466,10 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 			t.Fatal(err)
 		}
 		events := collectEventsUntilCount(t, active.events, 2)
-		if events[1].ResolvedByValue() != "timeout" {
+		if events[0].ProviderToolCallID() != "provider-1" || events[1].ProviderToolCallID() != "provider-1" {
+			t.Fatal("pending or resolved permission lost its provider ID")
+		}
+		if events[1].ToolIdentity().Outcome != "timed_out" || events[1].ResolvedByValue() != "timeout" {
 			t.Fatalf("expiry actor=%q", events[1].ResolvedByValue())
 		}
 
@@ -3483,7 +3488,11 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 			t.Fatalf("repeat outcome=%+v", response.Outcome)
 		}
 		event := collectEventsUntilCount(t, next.events, 1)[0]
-		if event.ResolvedByValue() != "repeat_denied" || replacement.HasPendingPermission() {
+		if event.ProviderToolCallID() != "" {
+			t.Fatal("provider request supplied its own daemon link")
+		}
+		if event.OriginalDenialActor() != "timeout" || event.ToolIdentity().Outcome != "timed_out" ||
+			event.ResolvedByValue() != "repeat_denied" || replacement.HasPendingPermission() {
 			t.Fatalf("repeat event=%+v pending=%v", event, replacement.HasPendingPermission())
 		}
 		if _, err := replacement.RequestPermission(t.Context(), request); !errors.Is(err, ErrPermissionExpired) {
@@ -3608,6 +3617,7 @@ func TestHostedToolPermissionGates(t *testing.T) {
 	titleOnly := claudeRequest("", "", hostedName)
 	titleOnly.ToolCall.Meta = nil
 	bridges := map[string]string{
+		"agy": "agy acp", "gemini": "gemini --acp", "pi": "pi", "opencode": "opencode acp",
 		"claude": "npx -y @agentclientprotocol/claude-agent-acp",
 		"codex":  "npx -y @agentclientprotocol/codex-acp@latest",
 	}
@@ -3640,6 +3650,41 @@ func TestHostedToolPermissionGates(t *testing.T) {
 		if response.Outcome.Selected == nil || string(response.Outcome.Selected.OptionId) != want {
 			t.Fatalf("outcome = %+v, want %s", response.Outcome, want)
 		}
+	}
+
+	for _, bridge := range []string{"agy", "gemini", "pi", "opencode", "claude", "codex"} {
+		t.Run("Should require verified hosted provenance for "+bridge, func(t *testing.T) {
+			t.Parallel()
+			proc, active := newProcess(t, compozyconfig.PermissionModeApproveEdits, bridge, "minted")
+			request := codexRequest("compozy-hosted-tools")
+			request.ToolCall.Meta = claudeRequest("compozy-hosted-tools", "dynamic", hostedName).ToolCall.Meta
+			request.ToolCall.Title = new("MCP Tool compozy__worktree_create")
+			verified := bridge == "claude" || bridge == "codex"
+			response, err := proc.handleRequestPermission(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if verified {
+				assertOutcome(t, response, "allow-once")
+			} else {
+				assertOutcome(t, response, "reject-once")
+				receipts := collectEventsUntilCount(t, active.events, 2)
+				if receipts[0].Decision != "" || receipts[1].ToolIdentity().Outcome != "timed_out" ||
+					receipts[1].Resource != *request.ToolCall.Title {
+					t.Fatal(receipts)
+				}
+			}
+			proc.executionPolicy = ExecutionPolicyTriage
+			response, err = proc.handleRequestPermission(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if verified {
+				assertOutcome(t, response, "allow-once")
+			} else {
+				assertOutcome(t, response, "reject-once")
+			}
+		})
 	}
 
 	for _, mode := range []compozyconfig.PermissionMode{
@@ -4012,4 +4057,27 @@ func TestPrebindCommandAdmission(t *testing.T) {
 			t.Fatal("load snapshot lost")
 		}
 	})
+}
+
+func TestToolMetadataOnlyUpgrade(t *testing.T) {
+	t.Parallel()
+	proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+	active, err := proc.beginPrompt(t.Context(), "turn-meta", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.endPrompt(active)
+	for _, meta := range []string{`{"toolName":"lookup"}`, `{"toolName":"lookup","mcpServer":{"name":"catalog"}}`} {
+		raw := json.RawMessage(
+			`{"sessionId":"sess-direct","update":{"sessionUpdate":"tool_call","toolCallId":"tc","title":"lookup","kind":"other","status":"in_progress","_meta":{"claudeCode":` + meta + `}}}`,
+		)
+		if err := proc.handleSessionUpdate(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := collectEventsUntilCount(t, active.events, 2)
+	if events[0].ProviderMCPServer() != "" || events[1].ProviderMCPServer() != "catalog" ||
+		events[1].ProviderToolName() != "lookup" {
+		t.Fatal(events)
+	}
 }

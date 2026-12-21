@@ -254,7 +254,11 @@ func (p *provider) reconcileOpenRoster(
 		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
 	}
 	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id, catalog), refreshWakeStatuses(ctx, c, s.id, ""))
-	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now, !catalog[s.lead].Later))
+	lead := catalog[s.lead]
+	if result == nil && wakeErr == nil {
+		result = recoverAgyPlan(ctx, c, s, lead, now)
+	}
+	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now, !lead.Later))
 }
 
 func reconcileMember(

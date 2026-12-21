@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subagentid"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -907,4 +908,144 @@ func recordedPromptStream(t *testing.T, name string) []store.SessionEvent {
 		})
 	}
 	return rows
+}
+
+func TestPromptStreamToolMetadata(t *testing.T) {
+	t.Parallel()
+	type frame struct {
+		Type     string                         `json:"type"`
+		Input    json.RawMessage                `json:"input"`
+		Data     transcript.UIAgentEventPayload `json:"data"`
+		Output   transcript.UIAgentEventPayload `json:"output"`
+		Metadata struct {
+			Compozy transcript.UIMessagePart `json:"compozy"`
+		} `json:"providerMetadata"`
+	}
+	emit := func(t *testing.T, seeds []transcript.UIMessagePart, events ...acp.AgentEvent) map[string]frame {
+		t.Helper()
+		encoder := core.NewPromptStreamEncoder(nil)
+		encoder.SeedUnresolvedTools(seeds)
+		writer := &bufferFlusher{}
+		for _, event := range events {
+			mustEmitPromptEvent(t, encoder, writer, event)
+		}
+		frames := map[string]frame{}
+		for record := range strings.SplitSeq(writer.String(), "\n\n") {
+			data := promptSSEData(record)
+			if data == "" || data == "[DONE]" {
+				continue
+			}
+			var f frame
+			if err := json.Unmarshal([]byte(data), &f); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(data, `"parentToolCallId":""`) {
+				t.Fatalf("empty parent in %s", data)
+			}
+			frames[f.Type] = f
+		}
+		return frames
+	}
+	call := acp.AgentEvent{
+		Type:       acp.EventTypeToolCall,
+		TurnID:     "one",
+		ToolCallID: "id",
+		Title:      "MCP Tool compozy__tool_search",
+	}
+	input := json.RawMessage(
+		`{"ServerName":"compozy-hosted-tools","ToolName":"compozy__tool_search","Arguments":{"query":"schedule"}}`,
+	)
+	id := toolmeta.ToolIdentity{
+		CanonicalToolID: "compozy__tool_search",
+		Category:        toolmeta.CategoryMCP,
+		Target:          "schedule",
+		Strength:        4,
+		Visibility:      toolmeta.VisibilityVisible,
+	}
+	hosted := call.WithTool("mcp__compozy-hosted-tools__compozy__tool_search", input, false).
+		WithToolIdentity(id, &toolmeta.ToolPresentationSnapshot{Source: toolmeta.PresentationSourceCurated, Preview: "schedule"})
+	receipt := acp.AgentEvent{
+		Type:       acp.EventTypePermission,
+		TurnID:     "one",
+		ToolCallID: "approval",
+		Decision:   "reject-once",
+		Action:     "session/request_permission",
+	}
+	done := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "one"}
+	failure := acp.AgentEvent{
+		Type:       acp.EventTypeToolResult,
+		ToolCallID: "id",
+		TurnID:     "two",
+		Title:      "Command failed",
+		Error:      "denied",
+	}
+	t.Run("Should carry a hosted decline on real and synthetic outputs", func(t *testing.T) {
+		t.Parallel()
+		for _, last := range []acp.AgentEvent{failure, done} {
+			frames := emit(t, nil, hosted, receipt.WithResolvedBy("policy").WithPermissionAttribution("id", ""), last)
+			for _, kind := range []string{"tool-input-start", "tool-input-available", "tool-output-available"} {
+				part := frames[kind].Metadata.Compozy
+				if part.CanonicalToolID != id.CanonicalToolID || part.ToolTarget != "schedule" ||
+					part.ToolIdentityStrength != 4 ||
+					part.ToolPresentation == nil ||
+					part.ToolPresentation.Preview != "schedule" {
+					t.Fatalf("%s metadata = %#v", kind, part)
+				}
+			}
+			permission := frames["data-compozy-permission"].Data
+			output := frames["tool-output-available"]
+			if permission.ProviderToolCallID != "id" || permission.ResolvedBy != "policy" ||
+				permission.Action != receipt.Action ||
+				output.Output.Type != "tool_result" ||
+				output.Output.Error == "" ||
+				output.Metadata.Compozy.ToolOutcome != "declined" ||
+				!strings.Contains(string(frames["tool-input-available"].Input), "Arguments") {
+				t.Fatalf("frames = %#v", frames)
+			}
+		}
+	})
+	t.Run("Should distinguish expiry and interruption", func(t *testing.T) {
+		t.Parallel()
+		expired := receipt.WithPermissionAttribution("id", "timeout").WithResolvedBy("repeat_denied")
+		frames := emit(t, nil, hosted, expired, done)
+		if frames["tool-output-available"].Metadata.Compozy.ToolOutcome != "timed_out" ||
+			frames["data-compozy-permission"].Data.OriginalDenialActor != "timeout" {
+			t.Fatalf("expiry = %#v", frames)
+		}
+		interrupted := done
+		interrupted.PromptStopReason = acp.PromptStopReasonCancelled
+		if got := emit(t, nil, hosted, interrupted)["tool-output-available"].Metadata.Compozy.ToolOutcome; got != "canceled" {
+			t.Fatalf("interruption = %q", got)
+		}
+	})
+	t.Run("Should restore a late result and isolate a new call with the same ID", func(t *testing.T) {
+		t.Parallel()
+		read := call.WithTool("Read", json.RawMessage(`{"path":"schema.json"}`), false).
+			WithToolIdentity(toolmeta.ToolIdentity{
+				CanonicalToolID: "Read",
+				Category:        toolmeta.CategoryRead,
+				Target:          "schema.json",
+				Visibility:      toolmeta.VisibilityInternal,
+				Strength:        4,
+			}, nil)
+		first := emit(t, nil, read, done)
+		part := first["tool-input-available"].Metadata.Compozy
+		part.ToolCallID, part.State, part.Type = "id", "input-available", "tool-Read"
+		seeds := []transcript.UIMessagePart{part}
+		update := acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "two", ToolCallID: "id"}
+		for _, empty := range []acp.AgentEvent{update, update.WithTool("", json.RawMessage(`{}`), false)} {
+			late := emit(t, seeds, empty, failure)["tool-output-available"].Metadata.Compozy
+			if late.ToolTarget != "schema.json" || late.ToolOutcome != "failed" || late.ToolVisibility != "visible" {
+				t.Fatalf("late = %#v", late)
+			}
+		}
+		reused := emit(t, seeds, hosted, failure)["tool-output-available"].Metadata.Compozy
+		if reused.ToolTarget != "schedule" || reused.CanonicalToolID != id.CanonicalToolID {
+			t.Fatalf("reused = %#v", reused)
+		}
+		delayed := emit(t, nil, call, hosted, failure)["tool-output-available"].Metadata.Compozy
+		if delayed.ToolIdentityStrength != 4 || delayed.ToolTarget != "schedule" {
+			t.Fatalf("delayed = %#v", delayed)
+		}
+	})
 }

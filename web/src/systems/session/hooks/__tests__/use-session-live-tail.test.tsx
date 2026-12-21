@@ -279,6 +279,69 @@ function seedActiveSession(queryClient: QueryClient) {
 }
 
 describe("useSessionLiveTail", () => {
+  it.each(["dynamic-tool", "tool-Read"])(
+    "applies a metadata-only delta to a %s snapshot",
+    async type => {
+      vi.mocked(fetchSessionTranscript).mockResolvedValue(
+        transcriptResponse([sessionTranscriptFixture[0]!])
+      );
+      const queryClient = createQueryClient();
+      seedActiveSession(queryClient);
+      const { result, sources } = renderLiveTail({ queryClient });
+      await waitFor(() => expect(result.current.messages).toHaveLength(1));
+      const entry = (sequence: number, toolTarget: string) => ({
+        sequence,
+        start_sequence: 2,
+        message: {
+          id: "live",
+          role: "assistant",
+          parts: [
+            {
+              type,
+              toolName: "Read",
+              toolCallId: "call",
+              state: "input-available",
+              input: {},
+              providerMetadata: { compozy: { toolTarget, canonicalToolId: "Read" } },
+            },
+          ],
+        },
+      });
+      const base = { epoch: 1, generation: 1, session_id: SESSION_ID };
+      act(() =>
+        sources[0]?.emit(
+          "transcript_snapshot",
+          {
+            ...base,
+            entries: [entry(2, "first")],
+            max_sequence: 2,
+            has_older: true,
+            next_before_sequence: 2,
+            reset: false,
+          },
+          "2"
+        )
+      );
+      await waitFor(() =>
+        expect(result.current.messages.at(-1)?.content[0]).toMatchObject({ toolTarget: "first" })
+      );
+      const first = result.current.messages.at(-1);
+      act(() =>
+        sources[0]?.emit(
+          "transcript_delta",
+          { ...base, entries: [entry(3, "second")], cursor: 3, max_sequence: 3, has_more: false },
+          "3"
+        )
+      );
+      await waitFor(() =>
+        expect(result.current.messages.at(-1)?.content[0]).toMatchObject({
+          toolTarget: "second",
+          canonicalToolId: "Read",
+        })
+      );
+      expect(result.current.messages.at(-1)).not.toBe(first);
+    }
+  );
   beforeEach(() => {
     vi.clearAllMocks();
     resetSessionDebugTelemetry();

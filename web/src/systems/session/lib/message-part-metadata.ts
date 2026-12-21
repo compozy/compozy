@@ -1,11 +1,9 @@
-import type { SessionMessage } from "../types";
+import type { SessionMessage, ToolMetadata } from "../types";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
 
-interface PartMetadata {
+interface PartMetadata extends ToolMetadata {
   turnId?: string;
-  /** Provider-native subagent attribution (S8); text parts would otherwise join the parent flow. */
-  parentToolCallId?: string;
   timestamp?: string;
   bytes?: number;
   width?: number;
@@ -26,6 +24,82 @@ function numberField(record: Record<string, unknown>, key: string): number | und
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+const identityFields = [
+  "canonicalToolId",
+  "toolCategory",
+  "toolKind",
+  "mcpServer",
+  "mcpTool",
+  "toolTarget",
+] as const;
+
+const toolFields = [
+  ...identityFields,
+  "toolVisibility",
+  "toolOutcome",
+  "parentToolCallId",
+] as const;
+
+export function toolMetadata(value: unknown): ToolMetadata {
+  if (!isRecord(value)) return {};
+  const metadata: ToolMetadata = {};
+  const sources = [
+    value.callProviderMetadata,
+    value.providerMetadata,
+    value.resultProviderMetadata,
+  ].flatMap(provider =>
+    isRecord(provider) && isRecord(provider.compozy) ? [provider.compozy] : []
+  );
+  for (const source of [...sources, value]) {
+    const strength = numberField(source, "toolIdentityStrength");
+    const currentStrength = metadata.toolIdentityStrength ?? 0;
+    const nextStrength = strength ?? 0;
+    const promoted = nextStrength > currentStrength;
+    const weaker = source !== value && nextStrength < currentStrength;
+    if (promoted) {
+      for (const key of identityFields) delete metadata[key];
+      delete metadata.toolPresentation;
+    }
+    for (const key of toolFields) {
+      const field = stringField(source, key);
+      if (!field) continue;
+      if (promoted || !metadata[key] || key === "toolOutcome" || key === "toolVisibility") {
+        metadata[key] = field;
+      } else if (!weaker && source === value) {
+        metadata[key] = field;
+      }
+    }
+    if (strength !== undefined && !weaker) metadata.toolIdentityStrength = strength;
+    const presentation = source.toolPresentation;
+    if (isRecord(presentation) && typeof presentation.source === "string") {
+      if (promoted || !metadata.toolPresentation) {
+        metadata.toolPresentation = {
+          source: presentation.source,
+          label: stringField(presentation, "label"),
+          preview: stringField(presentation, "preview"),
+        };
+      } else if (!weaker) {
+        metadata.toolPresentation = {
+          source: metadata.toolPresentation.source || presentation.source,
+          label: metadata.toolPresentation.label ?? stringField(presentation, "label"),
+          preview: metadata.toolPresentation.preview ?? stringField(presentation, "preview"),
+        };
+      }
+    }
+  }
+  return metadata;
+}
+
+export function toolMetadataEqual(a: ToolMetadata, b: ToolMetadata) {
+  return (
+    toolFields.every(key => a[key] === b[key]) &&
+    a.toolIdentityStrength === b.toolIdentityStrength &&
+    a.toolPresentation?.source === b.toolPresentation?.source &&
+    a.toolPresentation?.label === b.toolPresentation?.label &&
+    a.toolPresentation?.preview === b.toolPresentation?.preview
+  );
+}
+
 // `validateUIMessages` parses every part against the AI SDK's schema, which drops
 // unknown sibling keys — so CompozyOS's custom metadata fields never survive
 // validation. Turn folding and attachment rendering need their turn, time, and
@@ -44,7 +118,11 @@ export function capturePartMetadata(messages: unknown): PartMetadata[][] {
       if (!isRecord(part)) {
         return {};
       }
-      const metadata: PartMetadata = {};
+      const metadata: PartMetadata =
+        typeof part.type === "string" &&
+        (part.type.startsWith("tool-") || part.type === "dynamic-tool")
+          ? toolMetadata(part)
+          : {};
       const turnId = stringField(part, "turnId") ?? stringField(part, "turn_id");
       if (turnId) {
         metadata.turnId = turnId;
@@ -87,27 +165,9 @@ export function reattachPartMetadata(
     let mutated = false;
     const nextParts = parts.map((part, partIndex) => {
       const meta = metas[partIndex];
-      if (
-        !meta ||
-        (!meta.turnId &&
-          !meta.timestamp &&
-          !meta.parentToolCallId &&
-          meta.bytes === undefined &&
-          meta.width === undefined &&
-          meta.height === undefined)
-      ) {
-        return part;
-      }
+      if (!meta || Object.keys(meta).length === 0) return part;
       mutated = true;
-      return {
-        ...part,
-        ...(meta.turnId ? { turnId: meta.turnId } : {}),
-        ...(meta.timestamp ? { timestamp: meta.timestamp } : {}),
-        ...(meta.parentToolCallId ? { parentToolCallId: meta.parentToolCallId } : {}),
-        ...(meta.bytes !== undefined ? { bytes: meta.bytes } : {}),
-        ...(meta.width !== undefined ? { width: meta.width } : {}),
-        ...(meta.height !== undefined ? { height: meta.height } : {}),
-      } as SessionMessagePart;
+      return { ...part, ...meta } as SessionMessagePart;
     });
     return mutated ? ({ ...message, parts: nextParts } as SessionMessage) : message;
   });

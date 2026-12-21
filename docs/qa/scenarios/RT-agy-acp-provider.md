@@ -6,7 +6,7 @@ persona: Ada
 journey: J-15
 expected: With the official Antigravity CLI on PATH (command agy, argument acp), no [providers.agy] block, and operator-selected approve-all for execution, explicit local login reuses the CLI's shared sign-in and updates the daemon's sign-in verdict, a remote probe reports readiness, and the first prompt persists under agy with an advertised logical model and its own thought_level effort (Hydrogen xhigh on the verified fixture). Narrower host policies refuse native execution before launch without widening permissions. A standalone-only installation is missing_cli with no fallback, logged-out or missing-CLI states give actionable guidance, and nothing triggers automatic login. Under approve-all, provider-native file tools complete individually during the turn; gateway-routed edits in Ask before changes wait for operator approval.
 entry_points: compozy provider auth login agy; compozy provider list; compozy provider auth status agy --remote; compozy session new --agent agy-example
-qa_status: pass
+qa_status: untested
 bug_ids: "#1881"
 fix_status: fixed
 retest_status: verified
@@ -35,6 +35,21 @@ story: As an operator with a Google Antigravity account I sign in once explicitl
 1. In a throwaway workspace with Antigravity signed in, prepare two text files with different contents. Start an `agy` session in Full access (`approve-all`, ACP mode `yolo`). Ask it to read and edit both files and create a third using file tools. Ask it to run `printf QA_TERMINAL` with its terminal tool after the file operations.
 2. Capture `compozy session prompt <id> <message> -o jsonl` and read back `compozy session events <id> -o json`. Match each provider-native file `tool_call` to its own successful `tool_result` by tool call ID. Results should arrive during the turn, before subsequent tool activity or the final reply, without a turn-end batch or `client_*` file calls. Confirm the edits and creation on disk. Verify the terminal call returns `QA_TERMINAL` with its own result.
 3. Note on Ask before changes (`approve-reads`): built-in native `agy acp` rejects `approve-reads` pre-launch (`native_tool_policy_unsupported`); an explicitly gateway-routed agent with ACP client FS enabled preserves pending edit approval (`compozy session approve <id> --request-id <request-id> --decision allow-once`).
+
+## Tool families across ACP providers
+
+1. Repeat the file and terminal steps with `agy`, Codex, Claude and Gemini under their supported permission modes.
+   Add a search, a hosted native call and an external MCP call.
+2. Compare the same actions across providers. Expect consistent icons, verbs and targets for reads, edits, commands and searches.
+   Inspect the inner arguments of hosted calls. Provider wrappers and raw MCP titles must not replace the target.
+3. Compare equivalent static `tool-*` and `dynamic-tool` parts during streaming and after reload.
+   Both show the same category, target, outcome and inspector. Static parts retain their type without an extra `toolName`.
+4. Inspect a successful schema read in a known harness MCP cache outside the workspace.
+   Only the internal reads disclosure contains it. Compare a workspace file at `fixtures/mcp/compozy-hosted-tools/custom.json`.
+   The workspace file, failed reads and historical reads without a trusted root stay visible.
+5. Check automatic approvals in the linked inspector or the turn audit. Keep manual decisions visible.
+   Only Claude and Codex defer eligible hosted permission checks. Antigravity and Gemini retain their normal checks.
+6. Switch between `en` and `pt-BR`. Compare live and settled labels. Preserve provider output and author verbs.
 
 ## Full access file approvals outside the session directory
 
@@ -192,6 +207,12 @@ and creation time. The original marker was recovered after both replay and resto
 Durable source receipts and `native-continuity-verdict.json` are linked from the current report.
 This closes the targeted real-continuity leg; the separate round-2 consent addendum closes the
 authentication leg.
+
+## Swarm setup
+
+Run [Interrupted Antigravity setup](ET-swarm.md#interrupted-antigravity-setup).
+Antigravity 1.6.1 can return `end_turn` after it reports a gateway error as assistant text.
+Verify that recovery checks the stored plan before it adds members.
 
 ## Hosted MCP core builtin deferral (#1969)
 
@@ -427,7 +448,7 @@ the stored events of 10 real `agy` sessions (about 1,900 tool calls).
    field shows inside its question. Answer one question with a choice and one with text: Antigravity
    receives both answers.
 3. Failed command. Ask for a command that exits with a non-zero code (for example `ls /no-such-dir`).
-   The tool card shows failed, and the output and exit code stay visible. A `tool.post_error` hook
+   The header retains the target and exit-code pill. Expand the inspector for output. A `tool.post_error` hook
    fires for the call, and `tool.post_call` does not.
 4. Hosted tool identity. Ask Antigravity to call `compozy__notify` and `compozy__subagent_delegate`.
    The transcript shows the same cards as on Claude and Codex, and a `tool.post_call` hook receives

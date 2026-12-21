@@ -596,16 +596,21 @@ func (q *Queries) ListTranscriptCostEntryKeysForUpgrade(ctx context.Context) ([]
 }
 
 const listTranscriptEntriesBefore = `-- name: ListTranscriptEntriesBefore :many
-SELECT entry_key, part_count, complete, message_json, start_sequence, updated_sequence, event_type, marker_json
-FROM transcript_entries
-WHERE message_json IS NOT NULL AND start_sequence < ?1
-ORDER BY start_sequence DESC
-LIMIT ?2
+SELECT t.entry_key, t.part_count, t.complete, t.message_json, t.start_sequence, t.updated_sequence, t.event_type, t.marker_json
+FROM transcript_entries AS t
+WHERE t.message_json IS NOT NULL AND t.start_sequence < ?2
+UNION ALL
+SELECT e.entry_key, e.part_count, e.complete, e.message_json, e.start_sequence, e.updated_sequence, e.event_type, e.marker_json
+FROM events AS v JOIN transcript_entries AS e ON e.entry_key = v.transcript_entry_key
+WHERE ?2 < 0 AND v.sequence = -?2
+  AND v.archived = 0 AND e.message_json IS NOT NULL
+ORDER BY 5 DESC
+LIMIT ?1
 `
 
 type ListTranscriptEntriesBeforeParams struct {
-	BeforeSequence int64 `json:"before_sequence"`
 	RowLimit       int64 `json:"row_limit"`
+	BeforeSequence int64 `json:"before_sequence"`
 }
 
 type ListTranscriptEntriesBeforeRow struct {
@@ -619,8 +624,9 @@ type ListTranscriptEntriesBeforeRow struct {
 	MarkerJson      sql.NullString `json:"marker_json"`
 }
 
+// Negative bounds select the event assignment by its unique sequence, independent of turn boundaries.
 func (q *Queries) ListTranscriptEntriesBefore(ctx context.Context, arg ListTranscriptEntriesBeforeParams) ([]ListTranscriptEntriesBeforeRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTranscriptEntriesBefore, arg.BeforeSequence, arg.RowLimit)
+	rows, err := q.db.QueryContext(ctx, listTranscriptEntriesBefore, arg.RowLimit, arg.BeforeSequence)
 	if err != nil {
 		return nil, err
 	}
@@ -999,6 +1005,53 @@ func (q *Queries) ListTranscriptSessionPromptEventsForUpgrade(ctx context.Contex
 	return items, nil
 }
 
+const listTranscriptTerminalTools = `-- name: ListTranscriptTerminalTools :many
+SELECT CAST(json_extract(h.content, '$.toolCallId') AS TEXT) AS call_id,
+       CAST(json_extract(h.content, '$.toolOutcome') AS TEXT) AS outcome
+FROM transcript_entry_parts AS h
+WHERE h.entry_key = ?1 AND h.field = ?2
+  AND json_extract(h.content, '$.toolOutcome') IS NOT NULL
+UNION ALL
+SELECT CAST(json_extract(part.value, '$.toolCallId') AS TEXT) AS call_id,
+       CAST(json_extract(part.value, '$.toolOutcome') AS TEXT) AS outcome
+FROM transcript_entries AS e, json_each(e.message_json, '$.parts') AS part
+WHERE e.entry_key = ?1 AND e.part_count = 0
+  AND json_extract(part.value, '$.toolOutcome') IS NOT NULL
+`
+
+type ListTranscriptTerminalToolsParams struct {
+	EntryKey    string `json:"entry_key"`
+	HeaderField int64  `json:"header_field"`
+}
+
+type ListTranscriptTerminalToolsRow struct {
+	CallID  string `json:"call_id"`
+	Outcome string `json:"outcome"`
+}
+
+func (q *Queries) ListTranscriptTerminalTools(ctx context.Context, arg ListTranscriptTerminalToolsParams) ([]ListTranscriptTerminalToolsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptTerminalTools, arg.EntryKey, arg.HeaderField)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptTerminalToolsRow{}
+	for rows.Next() {
+		var i ListTranscriptTerminalToolsRow
+		if err := rows.Scan(&i.CallID, &i.Outcome); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptTextEventsForUpgrade = `-- name: ListTranscriptTextEventsForUpgrade :many
 SELECT sequence, transcript_entry_key, content
 FROM events
@@ -1030,6 +1083,56 @@ func (q *Queries) ListTranscriptTextEventsForUpgrade(ctx context.Context, arg Li
 	for rows.Next() {
 		var i ListTranscriptTextEventsForUpgradeRow
 		if err := rows.Scan(&i.Sequence, &i.TranscriptEntryKey, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTranscriptToolAndPermissionEntryKeysForUpgrade = `-- name: ListTranscriptToolAndPermissionEntryKeysForUpgrade :many
+SELECT sequence, transcript_entry_key, type, content
+FROM events
+WHERE sequence > ?1
+  AND archived = 0 AND transcript_entry_key <> ''
+  AND type IN ('tool_call', 'tool_result', 'permission')
+ORDER BY sequence ASC
+LIMIT ?2
+`
+
+type ListTranscriptToolAndPermissionEntryKeysForUpgradeParams struct {
+	AfterSequence int64 `json:"after_sequence"`
+	RowLimit      int64 `json:"row_limit"`
+}
+
+type ListTranscriptToolAndPermissionEntryKeysForUpgradeRow struct {
+	Sequence           int64  `json:"sequence"`
+	TranscriptEntryKey string `json:"transcript_entry_key"`
+	Type               string `json:"type"`
+	Content            string `json:"content"`
+}
+
+func (q *Queries) ListTranscriptToolAndPermissionEntryKeysForUpgrade(ctx context.Context, arg ListTranscriptToolAndPermissionEntryKeysForUpgradeParams) ([]ListTranscriptToolAndPermissionEntryKeysForUpgradeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptToolAndPermissionEntryKeysForUpgrade, arg.AfterSequence, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptToolAndPermissionEntryKeysForUpgradeRow{}
+	for rows.Next() {
+		var i ListTranscriptToolAndPermissionEntryKeysForUpgradeRow
+		if err := rows.Scan(
+			&i.Sequence,
+			&i.TranscriptEntryKey,
+			&i.Type,
+			&i.Content,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -28,24 +28,27 @@ func AcceptedPromptStreamTurnID(result session.SendPromptResult) (string, error)
 }
 
 type promptAgentEventPayload struct {
-	Type          string                           `json:"type"`
-	SessionID     string                           `json:"session_id,omitempty"`
-	TurnID        string                           `json:"turn_id,omitempty"`
-	RequestID     string                           `json:"request_id,omitempty"`
-	Timestamp     string                           `json:"timestamp,omitempty"`
-	Text          string                           `json:"text,omitempty"`
-	Title         string                           `json:"title,omitempty"`
-	ToolCallID    string                           `json:"tool_call_id,omitempty"`
-	StopReason    string                           `json:"stop_reason,omitempty"`
-	Action        string                           `json:"action,omitempty"`
-	Resource      string                           `json:"resource,omitempty"`
-	Decision      string                           `json:"decision,omitempty"`
-	Error         string                           `json:"error,omitempty"`
-	ProviderError *acp.ProviderErrorDiagnostic     `json:"provider_error,omitzero"`
-	Delivery      *acp.DeliveryManifest            `json:"delivery,omitzero"`
-	Usage         *promptTokenUsagePayload         `json:"usage,omitzero"`
-	Runtime       *contract.RuntimeActivityPayload `json:"runtime,omitzero"`
-	Raw           json.RawMessage                  `json:"raw,omitempty"`
+	ProviderToolCallID  string                           `json:"provider_tool_call_id,omitempty"`
+	OriginalDenialActor string                           `json:"original_denial_actor,omitempty"`
+	ResolvedBy          string                           `json:"resolved_by,omitempty"`
+	Type                string                           `json:"type"`
+	SessionID           string                           `json:"session_id,omitempty"`
+	TurnID              string                           `json:"turn_id,omitempty"`
+	RequestID           string                           `json:"request_id,omitempty"`
+	Timestamp           string                           `json:"timestamp,omitempty"`
+	Text                string                           `json:"text,omitempty"`
+	Title               string                           `json:"title,omitempty"`
+	ToolCallID          string                           `json:"tool_call_id,omitempty"`
+	StopReason          string                           `json:"stop_reason,omitempty"`
+	Action              string                           `json:"action,omitempty"`
+	Resource            string                           `json:"resource,omitempty"`
+	Decision            string                           `json:"decision,omitempty"`
+	Error               string                           `json:"error,omitempty"`
+	ProviderError       *acp.ProviderErrorDiagnostic     `json:"provider_error,omitzero"`
+	Delivery            *acp.DeliveryManifest            `json:"delivery,omitzero"`
+	Usage               *promptTokenUsagePayload         `json:"usage,omitzero"`
+	Runtime             *contract.RuntimeActivityPayload `json:"runtime,omitzero"`
+	Raw                 json.RawMessage                  `json:"raw,omitempty"`
 }
 
 type promptTokenUsagePayload struct {
@@ -89,7 +92,17 @@ type promptProviderMetadata struct {
 }
 
 type promptCompozyPartMetadata struct {
-	ParentToolCallID string `json:"parentToolCallId"`
+	ParentToolCallID     string                           `json:"parentToolCallId,omitempty"`
+	CanonicalToolID      string                           `json:"canonicalToolId,omitempty"`
+	ToolCategory         string                           `json:"toolCategory,omitempty"`
+	ToolKind             string                           `json:"toolKind,omitempty"`
+	MCPServer            string                           `json:"mcpServer,omitempty"`
+	MCPTool              string                           `json:"mcpTool,omitempty"`
+	ToolTarget           string                           `json:"toolTarget,omitempty"`
+	ToolVisibility       string                           `json:"toolVisibility,omitempty"`
+	ToolOutcome          string                           `json:"toolOutcome,omitempty"`
+	ToolIdentityStrength uint8                            `json:"toolIdentityStrength,omitempty"`
+	ToolPresentation     *transcript.ToolPresentationPart `json:"toolPresentation,omitempty"`
 }
 
 func promptAttribution(parentToolCallID string) *promptProviderMetadata {
@@ -113,10 +126,11 @@ type promptToolInputStartPayload struct {
 }
 
 type promptToolInputAvailablePayload struct {
-	Type       string `json:"type"`
-	ToolCallID string `json:"toolCallId"`
-	ToolName   string `json:"toolName"`
-	Input      any    `json:"input"`
+	ProviderMetadata *promptProviderMetadata `json:"providerMetadata,omitempty"`
+	Type             string                  `json:"type"`
+	ToolCallID       string                  `json:"toolCallId"`
+	ToolName         string                  `json:"toolName"`
+	Input            any                     `json:"input"`
 }
 
 type promptDataEventEnvelope struct {
@@ -134,9 +148,10 @@ type promptSubagentDataPayload struct {
 }
 
 type promptToolOutputAvailablePayload struct {
-	Type       string                  `json:"type"`
-	ToolCallID string                  `json:"toolCallId"`
-	Output     promptAgentEventPayload `json:"output"`
+	ProviderMetadata *promptProviderMetadata `json:"providerMetadata,omitempty"`
+	Type             string                  `json:"type"`
+	ToolCallID       string                  `json:"toolCallId"`
+	Output           promptAgentEventPayload `json:"output"`
 }
 
 type promptErrorPayload struct {
@@ -148,6 +163,8 @@ type promptErrorPayload struct {
 // PromptStreamEncoder converts raw ACP agent events into the typed public
 // prompt stream envelope used by HTTP, UDS, and CLI streaming surfaces.
 type PromptStreamEncoder struct {
+	tools               map[string]transcript.UIMessagePart
+	seeds               map[string]transcript.UIMessagePart
 	sessionMessageCards map[string]transcript.UISessionMessagePayload
 	now                 func() string
 	sessionID           string
@@ -267,6 +284,9 @@ func (e *PromptStreamEncoder) ensureInitialized() {
 	}
 	if e.toolInputPending == nil {
 		e.toolInputPending = make(map[string]struct{})
+	}
+	if e.tools == nil {
+		e.tools = make(map[string]transcript.UIMessagePart)
 	}
 	if e.toolNames == nil {
 		e.toolNames = make(map[string]string)

@@ -1434,6 +1434,12 @@ export type ToastEffect = {
   tone: string;
 };
 
+export type ToolPresentationPart = {
+  label?: string;
+  preview?: string;
+  source: string;
+};
+
 export type TranscriptDeltaPayload = {
   cursor: number;
   entries: Array<Entry>;
@@ -1482,11 +1488,14 @@ export type UIMessage = {
 };
 
 export type UIMessagePart = {
+  canonicalToolId?: string;
   data?: unknown;
   errorText?: string;
   filename?: string;
   id?: string;
   input?: unknown;
+  mcpServer?: string;
+  mcpTool?: string;
   mediaType?: string;
   output?: unknown;
   parentToolCallId?: string;
@@ -1496,7 +1505,14 @@ export type UIMessagePart = {
   text?: string;
   title?: string;
   toolCallId?: string;
+  toolCategory?: string;
+  toolIdentityStrength?: number;
+  toolKind?: string;
   toolName?: string;
+  toolOutcome?: string;
+  toolPresentation?: ToolPresentationPart | null;
+  toolTarget?: string;
+  toolVisibility?: string;
   type: string;
   url?: string;
 };

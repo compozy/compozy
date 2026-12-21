@@ -9,12 +9,14 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/gin-gonic/gin"
 )
 
 // PromptDispatch owns the delivery context for one accepted prompt response.
 // Its lifecycle ends when a response writer finishes or disconnects.
 type PromptDispatch struct {
+	seeds          []transcript.UIMessagePart
 	sessionID      string
 	result         session.SendPromptResult
 	cancelDelivery context.CancelFunc
@@ -65,6 +67,14 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 		return nil, false
 	}
 
+	// Capture the previous entry before SendPrompt can append the new user message.
+	var seeds []transcript.UIMessagePart
+	if c.GetHeader("Accept") != gin.MIMEJSON && !strings.EqualFold(strings.TrimSpace(c.Query("format")), "raw") {
+		page, readErr := h.Sessions.TranscriptPage(c.Request.Context(), sessionID, transcript.PageQuery{Limit: 1})
+		if readErr == nil && len(page.Entries) > 0 {
+			seeds = page.Entries[len(page.Entries)-1].Message.Parts
+		}
+	}
 	deliveryContext, cancelDelivery := context.WithCancel(c.Request.Context())
 	result, err := h.Sessions.SendPrompt(
 		context.WithoutCancel(c.Request.Context()),
@@ -95,7 +105,7 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 		h.respondSessionPromptError(c, err)
 		return nil, false
 	}
-	return &PromptDispatch{sessionID: sessionID, result: result, cancelDelivery: cancelDelivery}, true
+	return &PromptDispatch{seeds: seeds, sessionID: sessionID, result: result, cancelDelivery: cancelDelivery}, true
 }
 
 func (h *BaseHandlers) respondSessionPromptError(c *gin.Context, err error) {
@@ -142,6 +152,8 @@ func (h *BaseHandlers) RespondPromptV1(c *gin.Context, dispatch *PromptDispatch)
 	}
 	encoder := NewPromptStreamEncoder(h.Now)
 	encoder.SetSessionID(dispatch.sessionID)
+	encoder.SeedUnresolvedTools(dispatch.seeds)
+	dispatch.seeds = nil
 	if err := encoder.Start(writer, turnID); err != nil {
 		h.Logger.Debug("api: prompt stream start failed", "transport", h.transportName(), "error", err)
 		return

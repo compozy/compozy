@@ -87,6 +87,7 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	if err != nil {
 		return err
 	}
+	providerToolCallID := strings.TrimSpace(call.ToolCallID)
 	request.ToolCallID = toolApprovalCallID(call)
 	if strings.TrimSpace(request.CorrelationID) == "" {
 		request.CorrelationID = request.ToolCallID
@@ -139,7 +140,7 @@ func (b *toolApprovalBridge) RequestToolApproval(
 		)
 	}
 	response, err := b.requestSessionToolApproval(
-		ctx, sessions, sessionID, call, descriptor, view, promptPolicy.remember,
+		ctx, sessions, sessionID, providerToolCallID, call, descriptor, view, promptPolicy.remember,
 	)
 	if err != nil {
 		return err
@@ -225,6 +226,7 @@ func (b *toolApprovalBridge) requestSessionToolApproval(
 	ctx context.Context,
 	sessions sessionPermissionRequester,
 	sessionID string,
+	providerToolCallID string,
 	call toolspkg.CallRequest,
 	descriptor toolspkg.Descriptor,
 	view *toolspkg.ToolView,
@@ -245,16 +247,20 @@ func (b *toolApprovalBridge) requestSessionToolApproval(
 	defer cancel(context.Canceled)
 	defer timer.Stop()
 	requestID := toolApprovalCallID(call)
+	meta := map[string]any{
+		acp.PermissionRequestIDMetaKey: requestID,
+		acp.PermissionToolIDMetaKey:    toolID.String(),
+		"compozy_input_digest":         inputDigest,
+	}
+	if providerToolCallID != "" {
+		meta[acp.PermissionProviderToolCallIDMetaKey] = providerToolCallID
+	}
 
 	response, err := sessions.RequestPermission(
 		approvalCtx,
 		sessionID,
 		acp.RequestPermissionRequest{
-			Meta: map[string]any{
-				acp.PermissionRequestIDMetaKey: requestID,
-				acp.PermissionToolIDMetaKey:    toolID.String(),
-				"compozy_input_digest":         inputDigest,
-			},
+			Meta:      meta,
 			SessionId: acpsdk.SessionId(sessionID),
 			ToolCall: acpsdk.ToolCallUpdate{
 				ToolCallId: acpsdk.ToolCallId(requestID),

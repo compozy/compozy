@@ -70,6 +70,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -18645,5 +18646,92 @@ func TestSideLoopAdmission(t *testing.T) {
 				t.Fatalf("started %d Loops", starts)
 			}
 		})
+	}
+}
+
+func TestNativeSessionToolDisplayPages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := sessiondb.OpenSessionDB(
+		ctx,
+		store.SessionDBOwner{SessionID: "sess-tools", WorkspaceID: "ws-stable"},
+		filepath.Join(t.TempDir(), "events.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	record := func(turn, kind, fields string) {
+		t.Helper()
+		if err := db.Record(
+			ctx,
+			store.SessionEvent{
+				TurnID:    turn,
+				Type:      kind,
+				AgentName: "coder",
+				Content:   `{"schema":"compozy.session.event.v1","type":"` + kind + `",` + fields + `}`,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("old", "tool_call", `"tool_call_id":"id","tool_name":"Read","tool_input":{"path":"old.txt"}`)
+	record("one", "tool_call", `"tool_call_id":"id","tool_name":"Read","tool_input":{"path":"new.txt"}`)
+	record("two", "user_message", `"text":"continue"`)
+	record("two", "tool_call", `"tool_call_id":"id"`)
+	record("two", "tool_result", `"tool_call_id":"id"`)
+	manager := nativeTestSessionManager("ws-stable")
+	manager.EventsFn = func(ctx context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+		return db.Query(ctx, q)
+	}
+	manager.TranscriptPageFn = func(ctx context.Context, _ string, q transcript.PageQuery) (transcript.Page, error) {
+		if q.AssignedSequence < 4 || q.Limit != 1 {
+			t.Fatalf("lookup before pagination = %+v", q)
+		}
+		return db.TranscriptPage(ctx, q)
+	}
+	registry := newDaemonNativeRegistry(
+		t,
+		&daemonNativeToolsDeps{Sessions: manager, Workspaces: nativeTestWorkspaceService(t)},
+		nativeApproveAllPolicyInputs(),
+	)
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionEvents, toolspkg.ToolIDSessionHistory, toolspkg.ToolIDSessionDescribe} {
+		result, err := registry.Call(
+			ctx,
+			toolspkg.Scope{Operator: true},
+			toolspkg.CallRequest{
+				ToolID: id,
+				Input:  json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-tools","limit":1}`),
+			},
+		)
+		if err != nil || !bytes.Contains(result.Structured, []byte(`"tool_target":"new.txt"`)) ||
+			bytes.Contains(result.Structured, []byte("old.txt")) {
+			t.Fatalf("%s = %s, %v", id, result.Structured, err)
+		}
+		if id == toolspkg.ToolIDSessionEvents &&
+			!bytes.Contains(result.Structured, []byte(`"next_before_sequence":5`)) {
+			t.Fatalf("cursor = %s", result.Structured)
+		}
+	}
+	ledger, err := db.Query(ctx, store.EventQuery{Limit: 1})
+	if err != nil || len(ledger) != 1 || strings.Contains(ledger[0].Content, "tool_target") {
+		t.Fatalf("ledger = %#v, %v", ledger, err)
+	}
+	record("orphan", "tool_result", `"tool_call_id":"unknown"`)
+	result, err := registry.Call(
+		ctx,
+		toolspkg.Scope{Operator: true},
+		toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionEvents,
+			Input:  json.RawMessage(`{"workspace":"ws-stable","session_id":"sess-tools","limit":1}`),
+		},
+	)
+	if err != nil || bytes.Contains(result.Structured, []byte("new.txt")) ||
+		!bytes.Contains(result.Structured, []byte("unknown")) {
+		t.Fatalf("orphan = %s, %v", result.Structured, err)
 	}
 }

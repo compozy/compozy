@@ -57,6 +57,7 @@ export interface SessionReasoningRow extends SessionBaseRow {
 }
 
 export interface SessionDataRow extends SessionBaseRow {
+  pairedPermission?: boolean;
   kind: "data";
   /** First clustered part — the render anchor for every data payload. */
   part: SessionTimelineDataPart;
@@ -93,6 +94,7 @@ export interface SessionWorkRow extends SessionBaseRow {
   entries: SessionWorkEntry[];
   /** Receipts of this row's calls; persisted parts stay as they are. */
   approvals?: SessionWorkApprovals;
+  audit?: readonly SessionTimelineDataPart[];
   /** Cards of this row's calls, drawn under each tool row. A summary row never carries them. */
   components?: SessionWorkComponents;
   /** Non-null when the run rests as a collapsed semantic summary line. */

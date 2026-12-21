@@ -148,6 +148,13 @@ type ToolPolicyDecisionPayload struct {
 	ReasonCodes          []ReasonCode `json:"reason_codes,omitempty"`
 }
 
+// ToolPresentationPart is a daemon API value.
+type ToolPresentationPart struct {
+	Source  string `json:"source"`
+	Label   string `json:"label,omitempty"`
+	Preview string `json:"preview,omitempty"`
+}
+
 // ToolResponse is a daemon API value.
 type ToolResponse struct {
 	Tool ToolPayload `json:"tool"`
@@ -331,23 +338,33 @@ type UIMessage struct {
 
 // UIMessagePart is a daemon API value.
 type UIMessagePart struct {
-	ParentToolCallID string          `json:"parentToolCallId,omitempty"`
-	Type             string          `json:"type"`
-	ID               string          `json:"id,omitempty"`
-	Text             string          `json:"text,omitempty"`
-	MediaType        string          `json:"mediaType,omitempty"`
-	URL              string          `json:"url,omitempty"`
-	Filename         string          `json:"filename,omitempty"`
-	State            string          `json:"state,omitempty"`
-	ToolName         string          `json:"toolName,omitempty"`
-	ToolCallID       string          `json:"toolCallId,omitempty"`
-	Title            string          `json:"title,omitempty"`
-	Input            json.RawMessage `json:"input,omitempty"`
-	RawInput         json.RawMessage `json:"rawInput,omitempty"`
-	Output           json.RawMessage `json:"output,omitempty"`
-	ErrorText        string          `json:"errorText,omitempty"`
-	Data             json.RawMessage `json:"data,omitempty"`
-	Preliminary      bool            `json:"preliminary,omitzero"`
+	CanonicalToolID      string                `json:"canonicalToolId,omitempty"`
+	ToolCategory         string                `json:"toolCategory,omitempty"`
+	ToolKind             string                `json:"toolKind,omitempty"`
+	MCPServer            string                `json:"mcpServer,omitempty"`
+	MCPTool              string                `json:"mcpTool,omitempty"`
+	ToolTarget           string                `json:"toolTarget,omitempty"`
+	ToolVisibility       string                `json:"toolVisibility,omitempty"`
+	ToolOutcome          string                `json:"toolOutcome,omitempty"`
+	ToolIdentityStrength uint8                 `json:"toolIdentityStrength,omitempty"`
+	ToolPresentation     *ToolPresentationPart `json:"toolPresentation,omitempty"`
+	ParentToolCallID     string                `json:"parentToolCallId,omitempty"`
+	Type                 string                `json:"type"`
+	ID                   string                `json:"id,omitempty"`
+	Text                 string                `json:"text,omitempty"`
+	MediaType            string                `json:"mediaType,omitempty"`
+	URL                  string                `json:"url,omitempty"`
+	Filename             string                `json:"filename,omitempty"`
+	State                string                `json:"state,omitempty"`
+	ToolName             string                `json:"toolName,omitempty"`
+	ToolCallID           string                `json:"toolCallId,omitempty"`
+	Title                string                `json:"title,omitempty"`
+	Input                json.RawMessage       `json:"input,omitempty"`
+	RawInput             json.RawMessage       `json:"rawInput,omitempty"`
+	Output               json.RawMessage       `json:"output,omitempty"`
+	ErrorText            string                `json:"errorText,omitempty"`
+	Data                 json.RawMessage       `json:"data,omitempty"`
+	Preliminary          bool                  `json:"preliminary,omitzero"`
 }
 
 // UnarchiveProfileResponse is a daemon API value.
@@ -428,18 +445,4 @@ type UpdateProfileRequest struct {
 	Color *string `json:"color,omitzero"`
 	Icon  *string `json:"icon,omitzero"`
 	Emoji *string `json:"emoji,omitzero"`
-}
-
-// UpdateSettingsAttentionPayload is a daemon API value.
-type UpdateSettingsAttentionPayload struct {
-	Toasts          bool      `json:"toasts"`
-	Sound           bool      `json:"sound"`
-	System          bool      `json:"system"`
-	MutedWorkspaces *[]string `json:"muted_workspaces,omitzero"`
-}
-
-// UpdateSettingsAttentionRequest is a daemon API value.
-type UpdateSettingsAttentionRequest struct {
-	Config           UpdateSettingsAttentionPayload `json:"config"`
-	ExpectedRevision string                         `json:"expected_revision,omitempty"`
 }

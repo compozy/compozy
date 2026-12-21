@@ -3,6 +3,7 @@
     "swarm_activity_view": "Visualização da atividade",
     "swarm_add_failed": "Não foi possível adicionar {member}. {reason}",
     "swarm_allow_helpers": "Permitir que membros adicionem ajudantes",
+    "swarm_antigravity_setup_check": "O Antigravity informou um erro ao iniciar o swarm. O Swarm agendou uma verificação de status.",
     "swarm_assignments": "Atribuições",
     "swarm_blocked": "Bloqueios",
     "swarm_brief": "Instruções nº {number}",

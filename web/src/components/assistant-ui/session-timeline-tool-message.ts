@@ -1,3 +1,4 @@
+import { toolMetadata } from "@/systems/session/lib/message-part-metadata";
 import { resolveToolResult, type UIMessage } from "@/systems/session";
 
 import type { SessionTimelineToolPart } from "./session-timeline.logic";
@@ -5,6 +6,7 @@ import type { SessionTimelineToolPart } from "./session-timeline.logic";
 /** The `UIMessage` shape `SessionToolCallRow` renders, from a derived tool part. */
 export function toolMessageFromPart(part: SessionTimelineToolPart): UIMessage {
   return {
+    ...toolMetadata(part),
     id: part.toolCallId,
     role:
       part.status === "settled" || part.result !== undefined || part.isError

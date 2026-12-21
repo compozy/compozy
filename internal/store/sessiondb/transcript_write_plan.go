@@ -128,6 +128,9 @@ func (s *SessionDB) prepareTranscriptWrite(
 			assignedDecoded[key] = append(assignedDecoded[key], assignment.Decoded)
 		}
 		affected[key] = struct{}{}
+		if owner := assignment.DecisionEntryKey; owner != "" {
+			affected[owner] = struct{}{}
+		}
 		for _, completed := range assignment.CompletedKeys {
 			affected[completed] = struct{}{}
 		}
@@ -186,7 +189,7 @@ func (s *SessionDB) prepareTranscriptEntries(
 		}
 		entry, err := s.prepareAssignedEntry(
 			ctx, db, projector.State().Generation, nextSequence, candidate,
-			assigned[identity.Key], assignedDecoded[identity.Key],
+			assigned[identity.Key], assignedDecoded[identity.Key], projector.Decisions(identity.Key),
 		)
 		if err != nil {
 			return nil, err
@@ -212,7 +215,7 @@ func (s *SessionDB) prepareTranscriptEntries(
 					nextSequence,
 					identity,
 					assigned[identity.Key],
-					assignedDecoded[identity.Key],
+					assignedDecoded[identity.Key], projector.Decisions(identity.Key),
 				)
 				if err != nil {
 					return nil, err
@@ -231,10 +234,11 @@ func (s *SessionDB) prepareTranscriptEntries(
 func (s *SessionDB) prepareAssignedEntry(
 	ctx context.Context, db projectionDB, generation int64, nextSequence int64,
 	identity transcript.EntryIdentity, added []store.SessionEvent, addedDecoded []*transcript.DecodedEvent,
+	decisions []transcript.ToolDecision,
 ) (preparedTranscriptEntry, error) {
 	if identity.Kind == transcript.EntryKindAssistant || identity.Kind == transcript.EntryKindComponent {
 		entry, count, parts, err := s.prepareFoldedEntry(
-			ctx, db, generation, nextSequence, identity, added, addedDecoded,
+			ctx, db, generation, nextSequence, identity, added, addedDecoded, decisions,
 		)
 		if err != nil {
 			return preparedTranscriptEntry{}, err

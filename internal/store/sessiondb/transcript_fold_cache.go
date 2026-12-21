@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -158,13 +159,26 @@ func (s *SessionDB) prepareFoldedEntry(
 	identity transcript.EntryIdentity,
 	added []store.SessionEvent,
 	addedDecoded []*transcript.DecodedEvent,
+	decisions []transcript.ToolDecision,
 ) (*transcript.Entry, int, []sqlcgen.UpsertTranscriptEntryPartParams, error) {
-	fold, err := s.extendCachedFold(ctx, tx, generation, nextSequence, identity)
-	if err != nil {
-		return nil, 0, nil, err
-	}
+	var err error
+	fold := s.transcriptFolds.takeVerified(generation, nextSequence, identity)
 	useDecoded := len(addedDecoded) == len(added)
 	if fold == nil {
+		if identity.StartSequence < nextSequence {
+			// Assigned events omit split receipts. Recover their durable outcomes after eviction or reopen.
+			terminal, err := terminalTools(ctx, tx, identity.Key)
+			if err != nil {
+				return nil, 0, nil, err
+			}
+			for _, tool := range terminal {
+				outcome := toolmeta.ToolOutcome(tool.Outcome)
+				switch outcome {
+				case toolmeta.OutcomeDeclined, toolmeta.OutcomeTimedOut, toolmeta.OutcomeCanceled:
+					decisions = append(decisions, transcript.ToolDecision{CallID: tool.CallID, Outcome: outcome})
+				}
+			}
+		}
 		var merged []store.SessionEvent
 		fold, merged, err = s.restorePartFold(ctx, tx, identity, added)
 		if err != nil {
@@ -177,9 +191,9 @@ func (s *SessionDB) prepareFoldedEntry(
 	}
 	var changes []transcript.ProjectedPartChange
 	if useDecoded {
-		changes, err = fold.AppendDecodedPartChanges(addedDecoded)
+		changes, err = fold.AppendDecodedPartChanges(addedDecoded, decisions...)
 	} else {
-		changes, err = fold.AppendPartChanges(added)
+		changes, err = fold.AppendPartChanges(added, decisions...)
 	}
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("store: extend prepared transcript entry %q: %w", identity.Key, err)
@@ -193,46 +207,16 @@ func (s *SessionDB) prepareFoldedEntry(
 	return &transcript.Entry{Message: message}, count, parts, err
 }
 
-func (s *SessionDB) extendCachedFold(
-	ctx context.Context,
-	tx projectionDB,
-	generation int64,
-	nextSequence int64,
-	identity transcript.EntryIdentity,
-) (*transcript.EntryFold, error) {
-	entry, ok := s.transcriptFolds.take(generation, identity)
-	if !ok || entry.fold == nil {
-		return nil, nil
+// A second writer can settle a call through an event assigned to another entry.
+// Rebuild from the durable projection when the local event tail cannot prove freshness.
+func (c *transcriptFoldCache) takeVerified(
+	generation, nextSequence int64, identity transcript.EntryIdentity,
+) *transcript.EntryFold {
+	entry, ok := c.take(generation, identity)
+	if !ok || entry.verifiedThrough == 0 || entry.verifiedThrough != nextSequence-1 {
+		return nil
 	}
-	// When this specific fold is already verified through nextSequence-1 in this generation,
-	// no external handle could have appended missed events for its entry.
-	if entry.verifiedThrough > 0 && entry.verifiedThrough == nextSequence-1 {
-		return entry.fold, nil
-	}
-	fold := entry.fold
-	queries := sqlcgen.New(tx)
-	rows, err := queries.ListEventsForTranscriptEntryAfter(ctx, sqlcgen.ListEventsForTranscriptEntryAfterParams{
-		TranscriptEntryKey: identity.Key,
-		AfterSequence:      fold.LastSequence(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("store: query new events for transcript entry %q: %w", identity.Key, err)
-	}
-	tail := make([]store.SessionEvent, 0, len(rows))
-	for _, row := range rows {
-		event, err := sessionEventFromSQLC(
-			row.ID, row.Sequence, row.TurnID, row.Type, row.AgentName,
-			row.Content, row.Archived, row.Timestamp, s.owner.SessionID,
-		)
-		if err != nil {
-			return nil, err
-		}
-		tail = append(tail, event)
-	}
-	if err := fold.Append(tail); err != nil {
-		return nil, nil
-	}
-	return fold, nil
+	return entry.fold
 }
 
 func (s *SessionDB) restorePartFold(
@@ -264,4 +248,23 @@ func (s *SessionDB) restorePartFold(
 		return nil, nil, fmt.Errorf("store: restore transcript entry %q: %w", identity.Key, err)
 	}
 	return fold, added, nil
+}
+
+func terminalTools(ctx context.Context, db projectionDB, key string) ([]sqlcgen.ListTranscriptTerminalToolsRow, error) {
+	return sqlcgen.New(db).ListTranscriptTerminalTools(ctx, sqlcgen.ListTranscriptTerminalToolsParams{
+		EntryKey: key, HeaderField: partHeaderField,
+	})
+}
+
+func (r projectionSQLResolver) ToolSettled(ctx context.Context, key, callID string) (bool, error) {
+	rows, err := terminalTools(ctx, r.db, key)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if row.CallID == callID {
+			return true, nil
+		}
+	}
+	return false, nil
 }

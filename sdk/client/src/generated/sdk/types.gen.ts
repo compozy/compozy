@@ -14942,6 +14942,12 @@ export type ToolPolicyDecisionPayload = {
   visible_to_session: boolean;
 };
 
+export type ToolPresentationPart = {
+  label?: string;
+  preview?: string;
+  source: string;
+};
+
 export type ToolResponse = {
   tool: ToolPayload;
 };
@@ -15171,11 +15177,14 @@ export type UIMessage = {
 };
 
 export type UIMessagePart = {
+  canonicalToolId?: string;
   data?: unknown;
   errorText?: string;
   filename?: string;
   id?: string;
   input?: unknown;
+  mcpServer?: string;
+  mcpTool?: string;
   mediaType?: string;
   output?: unknown;
   parentToolCallId?: string;
@@ -15185,7 +15194,14 @@ export type UIMessagePart = {
   text?: string;
   title?: string;
   toolCallId?: string;
+  toolCategory?: string;
+  toolIdentityStrength?: number;
+  toolKind?: string;
   toolName?: string;
+  toolOutcome?: string;
+  toolPresentation?: ToolPresentationPart | null;
+  toolTarget?: string;
+  toolVisibility?: string;
   type: string;
   url?: string;
 };

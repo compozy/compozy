@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -194,6 +195,52 @@ func TestResolveManifestToolDescriptorsIncludesDigestAndMetadata(t *testing.T) {
 		}
 		if got, want := runtime.Capabilities, []string{"logs.read", "tool.provider"}; !slices.Equal(got, want) {
 			t.Fatalf("RuntimeDescriptor.Capabilities = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should enforce the descriptor presentation contract at registration", func(t *testing.T) {
+		t.Parallel()
+		check := func(verb, hint, wantErr string) {
+			t.Helper()
+
+			ds, err := ResolveManifestToolDescriptors(
+				&Manifest{Name: "catalog", Resources: ResourcesConfig{Tools: map[string]ToolConfig{
+					"list": {
+						Description:  "List items",
+						FriendlyVerb: verb,
+						Preview:      hint,
+						Backend:      ToolBackendConfig{Kind: "extension_host", Handler: "list"},
+						InputSchema:  json.RawMessage(`{"type":"object"}`),
+						ReadOnly:     true,
+					},
+				}}},
+			)
+			if wantErr == "" {
+				if err != nil || len(ds) != 1 || ds[0].Tool.Presentation().Preview != hint ||
+					ds[0].Tool.Presentation().FriendlyVerb != verb {
+					t.Fatalf("metadata %q/%q: %+v %v", verb, hint, ds, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), wantErr) {
+				t.Errorf("metadata %q/%q error = %v, want substring %q", verb, hint, err, wantErr)
+			}
+		}
+		for _, hint := range []string{"auto", "none", "command", "path", "delegate", "query", "arg:status"} {
+			check("List items", hint, "")
+		}
+		for _, hint := range []string{"input.status", "url", "arg:password", "arg:multi\nline", "arg:" + strings.Repeat("x", 65)} {
+			check("List items", hint, "preview must be a supported declarative hint")
+		}
+		for _, tc := range []struct {
+			verb    string
+			wantErr string
+		}{
+			{"List\nitems", "friendly_verb must be one line"},
+			{strings.Repeat("x", 81), "friendly_verb exceeds 80 runes"},
+			{"api_key=raw-friendly-secret", "friendly_verb contains secret-shaped material"},
+		} {
+			check(tc.verb, "none", tc.wantErr)
 		}
 	})
 

@@ -9,6 +9,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/toolmeta"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -122,6 +123,9 @@ func mcpToolPresentationMetadata(tool mcpsdk.Tool) (string, string, error) {
 	preview, err := mcpToolMetadataString(tool.Meta, mcpPreviewMetadataKey)
 	if err != nil {
 		return "", "", err
+	}
+	if err := toolmeta.ValidateDescriptorMetadata(friendlyVerb, preview); err != nil {
+		return "", "", fmt.Errorf("mcp: invalid tool presentation metadata: %w", err)
 	}
 	return friendlyVerb, preview, nil
 }

@@ -1,11 +1,11 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
-
 	"fmt"
 	"log/slog"
-
+	"slices"
 	"strings"
 	"time"
 
@@ -268,4 +268,102 @@ func sessionEventProviderError(event store.SessionEvent) *acp.ProviderErrorDiagn
 		return nil
 	}
 	return decoded.ProviderError
+}
+
+type displayTranscriptReader interface {
+	TranscriptPage(context.Context, string, transcript.PageQuery) (transcript.Page, error)
+}
+
+type cachedDisplayEntry struct {
+	turnID        string
+	startSequence int64
+	endSequence   int64
+	partsByCallID map[string]transcript.UIMessagePart
+}
+
+func newCachedDisplayEntry(turnID string, entry transcript.Entry) cachedDisplayEntry {
+	partsByCallID := make(map[string]transcript.UIMessagePart, len(entry.Message.Parts))
+	for _, part := range entry.Message.Parts {
+		if part.ToolCallID != "" {
+			partsByCallID[part.ToolCallID] = part
+		}
+	}
+	return cachedDisplayEntry{
+		turnID:        turnID,
+		startSequence: entry.StartSequence,
+		endSequence:   entry.Sequence,
+		partsByCallID: partsByCallID,
+	}
+}
+
+func entryTurnID(entry transcript.Entry) string {
+	if len(entry.Message.Metadata) > 0 {
+		var meta struct {
+			TurnID string `json:"turn_id"`
+		}
+		if json.Unmarshal(entry.Message.Metadata, &meta) == nil && strings.TrimSpace(meta.TurnID) != "" {
+			return strings.TrimSpace(meta.TurnID)
+		}
+	}
+	return strings.TrimSpace(entry.Message.ID)
+}
+
+func (c *cachedDisplayEntry) lookup(
+	event store.SessionEvent, callID string,
+) (transcript.UIMessagePart, bool) {
+	if callID == "" || event.Sequence < c.startSequence || event.Sequence > c.endSequence {
+		return transcript.UIMessagePart{}, false
+	}
+	if strings.TrimSpace(event.TurnID) != c.turnID {
+		return transcript.UIMessagePart{}, false
+	}
+	part, ok := c.partsByCallID[callID]
+	return part, ok
+}
+
+// EnrichDisplayEventPage resolves only the assignments on the selected page.
+// A retained event remains readable when its projection is absent or archived.
+func EnrichDisplayEventPage(
+	ctx context.Context, reader displayTranscriptReader, sessionID string, events []store.SessionEvent,
+) []store.SessionEvent {
+	var result []store.SessionEvent
+	var cached []cachedDisplayEntry
+	for i, event := range events {
+		if event.Type != acp.EventTypeToolCall && event.Type != acp.EventTypeToolResult {
+			continue
+		}
+		if result == nil {
+			result = slices.Clone(events)
+		}
+		var parts []transcript.UIMessagePart
+		if reader != nil && !event.Archived && event.Sequence > 0 && ctx.Err() == nil {
+			callID := transcript.ToolCallID(event)
+			for idx := range cached {
+				if part, ok := cached[idx].lookup(event, callID); ok {
+					parts = []transcript.UIMessagePart{part}
+					break
+				}
+			}
+			if parts == nil {
+				page, err := reader.TranscriptPage(
+					ctx,
+					sessionID,
+					transcript.PageQuery{AssignedSequence: event.Sequence, Limit: 1},
+				)
+				if err == nil && len(page.Entries) == 1 {
+					entry := page.Entries[0]
+					parts = entry.Message.Parts
+					turnID := strings.TrimSpace(event.TurnID)
+					if turnID == "" || entryTurnID(entry) == turnID {
+						cached = append(cached, newCachedDisplayEntry(turnID, entry))
+					}
+				}
+			}
+		}
+		result[i].Content = transcript.DisplayToolContent(event, parts)
+	}
+	if result == nil {
+		return events
+	}
+	return result
 }

@@ -7,10 +7,18 @@ import (
 
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/mention"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 type agentEventPayload struct {
+	toolIdentity             *toolmeta.ToolIdentity
+	toolIdentityEnriched     bool
+	toolPresentation         *toolmeta.ToolPresentationSnapshot
+	providerMCPServer        string
+	providerToolCallID       string
+	originalDenialActor      string
 	expiresAt                *time.Time
 	parentToolCallID         string
 	providerToolName         string
@@ -87,7 +95,11 @@ func (payload *agentEventPayload) hasStructuredFacts() bool {
 }
 
 func (payload *agentEventPayload) hasProviderToolFacts() bool {
-	return payload.parentToolCallID != "" || payload.providerToolName != "" || payload.toolStatus != "" ||
+	return payload.toolIdentityEnriched || payload.providerMCPServer != "" ||
+		payload.providerToolCallID != "" || payload.originalDenialActor != "" ||
+		payload.parentToolCallID != "" ||
+		payload.providerToolName != "" ||
+		payload.toolStatus != "" ||
 		payload.providerToolAsync
 }
 
@@ -205,6 +217,17 @@ func (e *AgentEvent) MessageIDValue() string {
 func (e AgentEvent) WithRequestID(requestID string) AgentEvent {
 	payload := e.clonePayload()
 	payload.requestID = strings.TrimSpace(requestID)
+	// The ACP emitter builds the receipt before assigning its request ID.
+	if e.Type == EventTypePermission && len(e.Raw) > 0 {
+		var receipt struct {
+			ProviderToolCallID  string `json:"provider_tool_call_id"`
+			OriginalDenialActor string `json:"original_denial_actor"`
+		}
+		if json.Unmarshal(e.Raw, &receipt) == nil {
+			payload.providerToolCallID = receipt.ProviderToolCallID
+			payload.originalDenialActor = receipt.OriginalDenialActor
+		}
+	}
 	e.payload = normalizeAgentEventPayload(payload)
 	return e
 }
@@ -357,4 +380,92 @@ func (e AgentEvent) PromptOrigin() *PromptOriginMeta {
 		return nil
 	}
 	return ClonePromptOriginMeta(e.payload.origin)
+}
+
+// WithToolIdentity freezes both a descriptor hit and a completed miss.
+func (e AgentEvent) WithToolIdentity(
+	id toolmeta.ToolIdentity,
+	presentation *toolmeta.ToolPresentationSnapshot,
+) AgentEvent {
+	payload := e.clonePayload()
+	id.Target = safeToolPreview(id.Target)
+	id.MCPServer, id.MCPTool = redact.String(id.MCPServer), redact.String(id.MCPTool)
+	payload.toolIdentity, payload.toolIdentityEnriched = &id, true
+	payload.toolPresentation = nil
+	if presentation != nil {
+		snapshot := *presentation
+		snapshot.Preview = safeToolPreview(snapshot.Preview)
+		if snapshot.Source != toolmeta.PresentationSourceDescriptor ||
+			toolmeta.ValidateDescriptorMetadata(snapshot.Label, "") != nil {
+			snapshot.Label = ""
+		}
+		payload.toolPresentation = &snapshot
+	}
+	e.payload = payload
+	return e
+}
+
+// The codec can restore snapshots that predate the current descriptor validation.
+func safeToolPreview(value string) string {
+	const maxRunes = 256
+	value = strings.Join(strings.Fields(redact.String(value)), " ")
+	if len(value) > maxRunes {
+		runes := []rune(value)
+		return string(runes[:min(len(runes), maxRunes)])
+	}
+	return value
+}
+
+func (e AgentEvent) ToolIdentityEnriched() bool {
+	return e.payload != nil && e.payload.toolIdentityEnriched
+}
+
+func (e AgentEvent) ToolIdentity() toolmeta.ToolIdentity {
+	if e.ToolIdentityEnriched() {
+		return *e.payload.toolIdentity
+	}
+	if e.Type == EventTypePermission {
+		return toolmeta.ToolIdentity{
+			Outcome: toolmeta.PermissionOutcome(e.Decision, e.ResolvedByValue(), e.OriginalDenialActor()),
+		}
+	}
+	return toolmeta.ToolIdentity{}
+}
+
+func (e AgentEvent) ToolPresentation() *toolmeta.ToolPresentationSnapshot {
+	if e.payload == nil || e.payload.toolPresentation == nil {
+		return nil
+	}
+	return new(*e.payload.toolPresentation)
+}
+
+func (e AgentEvent) ProviderMCPServer() string {
+	if e.payload == nil {
+		return ""
+	}
+	return e.payload.providerMCPServer
+}
+
+func (e AgentEvent) WithPermissionAttribution(providerToolCallID, originalDenialActor string) AgentEvent {
+	if providerToolCallID == "" && originalDenialActor == "" {
+		return e
+	}
+	payload := e.clonePayload()
+	payload.providerToolCallID, payload.originalDenialActor = providerToolCallID, originalDenialActor
+	e.payload = payload
+	return e
+}
+
+func (e AgentEvent) ProviderToolCallID() string {
+	if e.payload == nil {
+		return ""
+	}
+	return e.payload.providerToolCallID
+}
+
+func (e AgentEvent) OriginalDenialActor() string {
+	if e.payload == nil {
+		return ""
+	}
+	return e.payload.originalDenialActor
 }

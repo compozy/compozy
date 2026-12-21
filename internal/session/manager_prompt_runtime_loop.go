@@ -358,6 +358,7 @@ func (m *Manager) preparePromptPumpEventForDelivery(
 	}
 	normalized = m.preparePromptEvent(ctx, turnState, normalized)
 	normalized = transcript.RedactAgentEvent(normalized)
+	normalized = m.enrichToolIdentity(session, normalized)
 	if isFatalPromptFailureEvent(normalized) || recoveryConfigurationFailed(normalized, recoveryFailure) {
 		session.setFailure(store.CloneSessionFailure(normalized.Failure))
 	}

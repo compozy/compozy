@@ -12,7 +12,9 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -656,7 +658,14 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 			damaged, entryKey); err != nil {
 			t.Fatal(err)
 		}
-		// Only entries holding a session-prompt call are reprojected; this sentinel must survive.
+		// Version 2 must select only the actual session prompt. Version 6 also repairs the shell tool.
+		selected := map[string]struct{}{}
+		if err := collectSessionMessageProjectionEntryKeys(ctx, sqlcgen.New(fixture), selected); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := selected[entryKey]; !ok || len(selected) != 1 {
+			t.Fatalf("version 2 repair keys = %v", selected)
+		}
 		const untouched = `{"id":"sentinel","role":"assistant","parts":[]}`
 		if _, err := fixture.ExecContext(ctx, `UPDATE transcript_entries SET message_json=?
 		WHERE kind='assistant' AND turn_id='turn-mention'`, untouched); err != nil {
@@ -738,9 +747,14 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 				t.Fatalf("round %d upgraded cards = %+v, want [%+v]", round, cards, want)
 			}
 			if version != transcript.ProjectionVersion || unrelatedAfter != unrelatedBefore ||
-				mentionAfter != untouched {
-				t.Fatalf("round %d upgrade version=%d, unrelated changed=%v, mention reprojected=%v",
-					round, version, unrelatedAfter != unrelatedBefore, mentionAfter != untouched)
+				!bytes.Contains([]byte(mentionAfter), []byte(`"toolCallId":"bash-1"`)) {
+				t.Fatalf(
+					"round %d upgrade version=%d, unrelated changed=%v, shell tool missing=%v",
+					round,
+					version,
+					unrelatedAfter != unrelatedBefore,
+					!bytes.Contains([]byte(mentionAfter), []byte(`"toolCallId":"bash-1"`)),
+				)
 			}
 		}
 	})
@@ -968,4 +982,197 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestToolProjectionUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner := testSessionDBOwner("sess-tool-upgrade")
+	path := filepath.Join(t.TempDir(), SessionDatabaseName)
+	open := func() *SessionDB {
+		t.Helper()
+		db, err := OpenSessionDB(ctx, owner, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open()
+	t.Cleanup(func() {
+		if err := db.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	reopen := func() {
+		t.Helper()
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db = open()
+	}
+	appendEvent := func(event acp.AgentEvent) store.SessionEvent {
+		t.Helper()
+		event.SessionID = owner.SessionID
+		event.Timestamp = time.Now().UTC()
+		stored, err := db.RecordPersisted(ctx, canonicalStoreEvent(t, event, "coder"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stored
+	}
+	call := acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "one", Title: "File schema", ToolCallID: "read"}
+	call = call.WithTool(call.Title, json.RawMessage(`{"Path":"/home/dev/.local/share/agy-acp/mcp/server/tool.json"}`), false).
+		WithToolKind("read")
+	first := appendEvent(call)
+	appendEvent(acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "queued", Text: "Continue"})
+	receipt := acp.AgentEvent{
+		Type:       acp.EventTypePermission,
+		TurnID:     "one",
+		ToolCallID: "approval",
+		Action:     "session/request_permission",
+		Decision:   "reject-once",
+	}
+	appendEvent(receipt.WithResolvedBy("user").WithPermissionAttribution("read", ""))
+	delta, err := db.TranscriptChanges(ctx, transcript.ChangeQuery{AfterSequence: 2, Limit: 1})
+	if err != nil || len(delta.Entries) != 2 || delta.Entries[0].Sequence != 3 || delta.Entries[1].Sequence != 3 ||
+		len(delta.Entries[0].Message.Parts) != 2 ||
+		delta.Entries[0].Message.Parts[1].Type != "data-compozy-event" ||
+		delta.Entries[0].Message.Parts[0].ToolOutcome != "declined" ||
+		delta.Entries[1].Message.Parts[0].Type != "data-compozy-permission" {
+		t.Fatalf("split delta = %#v, %v", delta, err)
+	}
+	reopen()
+	page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+	if err != nil || len(page.Entries) != 3 || page.Entries[0].Message.Parts[0].ToolOutcome != "declined" {
+		t.Fatalf("reopened page = %#v, %v", page, err)
+	}
+	call.TurnID = "two"
+	call = call.WithTool(
+		call.Title,
+		json.RawMessage(`{"Path":"nested/.local/share/agy-acp/mcp/server/tool.json"}`),
+		false,
+	)
+	appendEvent(call)
+	// Remove the projected headers to ensure the upgrade cannot reuse v6 display facts.
+	if _, err := db.db.ExecContext(ctx, `UPDATE transcript_projection_state SET projection_version=5`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.ExecContext(
+		ctx,
+		`UPDATE transcript_entries SET updated_sequence=2 WHERE start_sequence=1`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.ExecContext(ctx, `UPDATE transcript_entry_parts SET content='{}' WHERE field=0`); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	page, err = db.TranscriptPage(ctx, transcript.PageQuery{})
+	if err != nil || len(page.Entries) != 4 || page.Entries[0].Message.ID != delta.Entries[0].Message.ID ||
+		page.Entries[0].Sequence != 3 ||
+		page.Entries[2].Message.ID != delta.Entries[1].Message.ID {
+		t.Fatalf("upgraded entries = %#v, %v", page, err)
+	}
+	prior, latest := page.Entries[0].Message.Parts[0], page.Entries[3].Message.Parts[0]
+	if prior.Type != "tool-File schema" || prior.ToolVisibility != "visible" || prior.ToolOutcome != "declined" ||
+		latest.ToolOutcome != "" ||
+		latest.ToolVisibility != "visible" ||
+		latest.ToolIdentityStrength != 3 {
+		t.Fatalf("reused call = %#v, %#v", prior, latest)
+	}
+	rows, err := db.Query(ctx, store.EventQuery{Limit: 10})
+	if err != nil || len(rows) != 4 || rows[0].Content != first.Content ||
+		!bytes.Contains([]byte(first.Content), []byte(transcript.CanonicalSchema)) {
+		t.Fatalf("ledger = %#v, %v", rows, err)
+	}
+	result := appendEvent(acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: "late", ToolCallID: "read"})
+	assigned, err := db.TranscriptPage(ctx, transcript.PageQuery{AssignedSequence: result.Sequence})
+	if err != nil || len(assigned.Entries) != 1 || assigned.Entries[0].StartSequence != 4 ||
+		assigned.Entries[0].Message.Parts[0].ToolOutcome != "completed" {
+		t.Fatalf("assigned entry = %#v, %v", assigned, err)
+	}
+}
+
+func TestTranscriptToolHeaderUpdates(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner := testSessionDBOwner("sess-tool-header")
+	path := filepath.Join(t.TempDir(), SessionDatabaseName)
+	var db *SessionDB
+	for i := range 3 {
+		// Append the label to a cached fold, then reopen before the preview update.
+		if i != 1 {
+			opened, err := OpenSessionDB(ctx, owner, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db = opened
+			t.Cleanup(func() {
+				if err := opened.Close(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		event := acp.AgentEvent{
+			Type:       acp.EventTypeToolCall,
+			SessionID:  owner.SessionID,
+			TurnID:     "turn",
+			Title:      "ext__demo__find",
+			ToolCallID: "find",
+			Timestamp:  time.Now().UTC(),
+		}
+		id := toolmeta.ToolIdentity{
+			CanonicalToolID: event.Title,
+			Category:        toolmeta.CategoryMCP,
+			Strength:        4,
+			Visibility:      toolmeta.VisibilityVisible,
+		}
+		snapshot := &toolmeta.ToolPresentationSnapshot{Source: toolmeta.PresentationSourceDescriptor}
+		if i >= 1 {
+			snapshot.Label = "Find files"
+		}
+		if i == 2 {
+			snapshot.Preview = "docs"
+		}
+		if err := db.Record(ctx, canonicalStoreEvent(t, event.WithToolIdentity(id, snapshot), "coder")); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+		if err != nil || len(page.Entries) != 1 || len(page.Entries[0].Message.Parts) != i+2 {
+			t.Fatalf("page = %#v, %v", page, err)
+		}
+		for _, eventPart := range page.Entries[0].Message.Parts[1:] {
+			if eventPart.Type != "data-compozy-event" {
+				t.Fatalf("unexpected non-event part = %#v", page.Entries[0].Message.Parts)
+			}
+		}
+		part := page.Entries[0].Message.Parts[0]
+		if part.ToolPresentation == nil || part.ToolPresentation.Label != snapshot.Label ||
+			part.ToolPresentation.Preview != snapshot.Preview {
+			t.Fatalf("header = %#v", part)
+		}
+		copyPart := part
+		copyPart.ToolPresentation = new(*part.ToolPresentation)
+		if !transcriptPartHeaderEqual(part, copyPart) {
+			t.Fatal("equal snapshots changed the header")
+		}
+		copyPart.ToolPresentation.Label += "!"
+		if transcriptPartHeaderEqual(part, copyPart) {
+			t.Fatal("label update lost")
+		}
+		copyPart.ToolPresentation = nil
+		if transcriptPartHeaderEqual(part, copyPart) {
+			t.Fatal("nil presentation matched a snapshot")
+		}
+		copyPart = part
+		copyPart.ToolIdentityStrength--
+		if transcriptPartHeaderEqual(part, copyPart) {
+			t.Fatal("strength update lost")
+		}
+		if i == 1 {
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
