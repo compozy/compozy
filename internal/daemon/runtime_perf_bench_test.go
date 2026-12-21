@@ -13,12 +13,14 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -298,6 +300,43 @@ func BenchmarkRuntimeMCPUnrelatedState(b *testing.B) {
 		inventory.Poll(b.Context())
 		if err := model.refresh(b.Context()); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// Each session policy read enumerates the consented MCP servers and the published extension tools.
+func BenchmarkRuntimeMCPSourceGrants(b *testing.B) {
+	const servers, extensionTools = 24, 300
+	scope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
+	serverRecords := make([]resources.Record[config.MCPServer], servers)
+	for i := range serverRecords {
+		serverRecords[i] = resources.Record[config.MCPServer]{
+			ID: fmt.Sprintf("server-%02d", i), Version: 1, Scope: scope, Owner: *extensionOwner("notes"),
+			Spec: config.MCPServer{
+				Name: fmt.Sprintf("notes_%02d", i), Transport: "http", URL: "https://example.com/mcp",
+				Headers: map[string]string{"X-Client": "bench"},
+			},
+		}
+	}
+	toolRecords := make([]resources.Record[toolspkg.Tool], extensionTools)
+	for i := range toolRecords {
+		toolRecords[i] = resources.Record[toolspkg.Tool]{
+			ID: fmt.Sprintf("tool-%03d", i), Version: 1, Scope: scope, Owner: *extensionOwner("notes"),
+		}
+	}
+	state := &bootState{
+		mcpDigestKeys:    vault.NewMCPDigestKeyProvider(b.TempDir()),
+		mcpServerCatalog: newResourceCatalog(cloneDaemonMCPServer),
+		toolCatalog:      newResourceCatalog(cloneToolSpec),
+	}
+	state.mcpServerCatalog.Replace(1, serverRecords)
+	state.toolCatalog.Replace(1, toolRecords)
+	policyScope := toolspkg.Scope{ProfileID: store.DefaultProfileID}
+	b.ReportAllocs()
+	for b.Loop() {
+		grants, err := operatorConsentedSourceGrants(b.Context(), state, policyScope)
+		if err != nil || len(grants) != servers+extensionTools {
+			b.Fatalf("source grants = %d, %v", len(grants), err)
 		}
 	}
 }

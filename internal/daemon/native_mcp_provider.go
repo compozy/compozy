@@ -73,7 +73,7 @@ func (d *Daemon) newDaemonMCPToolProvider(
 		toolspkg.WithMCPBackgroundDiscovery(func() { state.toolProjectionEpoch.Advance() }, state.logger),
 		toolspkg.WithMCPDeadEntityService(state.deadEntities),
 		toolspkg.WithMCPConsent(func(ctx context.Context, source toolspkg.SourceRef, profileID string) (bool, error) {
-			decision, err := mcpSourceConsent(
+			decision, err := mcpSourceAdmission(
 				ctx,
 				state,
 				toolspkg.Scope{ProfileID: profileID, WorkspaceID: source.WorkspaceID},
