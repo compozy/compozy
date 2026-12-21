@@ -18,6 +18,7 @@ import (
 const panelFeedBytes = 64 * 1024
 
 type panelMessageQuery struct {
+	locale      panelLanguage
 	first, last int64
 	limit       int
 	filters     []string
@@ -255,14 +256,14 @@ func readPanelMessageItems(
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	items, err = collectPanelMessageItems(rows)
+	items, err = collectPanelMessageItems(rows, q.locale)
 	if q.first == 0 {
 		slices.Reverse(items)
 	}
 	return items, err
 }
 
-func collectPanelMessageItems(rows *sql.Rows) (items []contracts.PanelItem, err error) {
+func collectPanelMessageItems(rows *sql.Rows, locale panelLanguage) (items []contracts.PanelItem, err error) {
 	size := 2
 	for rows.Next() {
 		var message feedMessage
@@ -274,6 +275,9 @@ func collectPanelMessageItems(rows *sql.Rows) (items []contracts.PanelItem, err 
 		}
 		if err := jsonv2.Unmarshal([]byte(cites), &message.Cites); err != nil {
 			return nil, err
+		}
+		if message.Kind == system && message.Author.Name == system && message.Text == agyPlanFeed {
+			message.Text = locale.text("swarm_antigravity_setup_check")
 		}
 		item := panelMessageItem(message)
 		if err := jsonv2.Unmarshal([]byte(media), &item.Media); err != nil {

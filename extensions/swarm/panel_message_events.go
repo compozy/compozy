@@ -110,7 +110,7 @@ func (v *swarmPanelView) messageRange(
 		input.messages = query
 		return v.updateInput(ctx, input, updates)
 	}
-	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, selection.messageQuery(query))
+	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, selection.messageQuery(query, v.input.locale))
 	if err != nil {
 		return err
 	}

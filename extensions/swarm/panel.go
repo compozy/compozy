@@ -134,7 +134,7 @@ func (refresh *panelRefresh) render(
 	attention := operatorAttention(&r)
 	in = in.forSwarm(id)
 	selection := in.selection
-	page, err := readPanelMessages(ctx, c.db, id, selection.messageQuery(in.messages))
+	page, err := readPanelMessages(ctx, c.db, id, selection.messageQuery(in.messages, in.locale))
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}

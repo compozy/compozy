@@ -3,6 +3,7 @@
     "swarm_activity_view": "Activity view",
     "swarm_add_failed": "Could not add {member}. {reason}",
     "swarm_allow_helpers": "Allow members to add helpers",
+    "swarm_antigravity_setup_check": "Antigravity reported a setup error. Swarm scheduled a status check.",
     "swarm_assignments": "Assignments",
     "swarm_blocked": "Blocked",
     "swarm_brief": "Brief #{number}",

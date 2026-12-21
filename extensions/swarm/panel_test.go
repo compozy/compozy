@@ -666,7 +666,10 @@ func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
 func testPanelLanguages(t *testing.T) {
 	t.Parallel()
 	p, c, _ := newTestSwarm(t)
-	startTestSwarm(t, p, c)
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2, 'system', 'system', 'system', ?), (?, 3, 'lead', 'lead', 'note', ?)`,
+		id, agyPlanFeed, id, agyPlanFeed)
 	english := openActivityView(t, p, c)
 	pt, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
 		ViewSession: "view-br",
@@ -675,6 +678,19 @@ func testPanelLanguages(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, view := range []struct {
+		tree   contracts.Panel
+		notice string
+	}{
+		{english.tree, agyPlanFeed},
+		{pt, "O Antigravity informou um erro ao iniciar o swarm. O Swarm agendou uma verificação de status."},
+	} {
+		feed := messagesBlock(view.tree)
+		if feed == nil || len(feed.Items) != 3 || len(feed.Items[1].Spans) != 1 || len(feed.Items[2].Spans) != 1 ||
+			feed.Items[1].Spans[0].Text != view.notice || feed.Items[2].Spans[0].Text != agyPlanFeed {
+			t.Fatalf("expected a localized system notice and the original lead message, got %+v", feed)
+		}
 	}
 	if pt.Tabs[0].Title != "Visão geral" || english.tree.Tabs[0].Title != "Overview" {
 		t.Fatalf("tab titles = %q and %q", pt.Tabs[0].Title, english.tree.Tabs[0].Title)

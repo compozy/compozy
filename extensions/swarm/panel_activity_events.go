@@ -101,7 +101,8 @@ func (s swarmPanelSelection) graphFocused() bool {
 	return s.node != "" || s.edge.From != ""
 }
 
-func (s swarmPanelSelection) messageQuery(query panelMessageQuery) panelMessageQuery {
+func (s swarmPanelSelection) messageQuery(query panelMessageQuery, locale panelLanguage) panelMessageQuery {
+	query.locale = locale
 	query.node, query.edge = s.node, s.edge
 	return query
 }
