@@ -77,6 +77,50 @@ func runtimeRootFixture(
 	return registry, resolver, home, rows
 }
 
+// BenchmarkRuntimeWorkspaceRoot compares the complete resolution with the registration-only root that
+// session catalog reads need. The snapshot lifetime is zero, so each read is a cold one.
+func BenchmarkRuntimeWorkspaceRoot(b *testing.B) {
+	_, resolver, _, rows := runtimeRootFixture(b.Context(), b, 1, workspace.WithSnapshotTTL(0))
+	target := rows[len(rows)-1]
+	for i := range 96 {
+		dir := filepath.Join(target.RootDir, ".compozy", "skills", fmt.Sprintf("skill-%02d", i))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		body := fmt.Sprintf("---\nname: skill-%02d\ndescription: Benchmark skill\n---\nBody\n", i)
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	roots := daemonWorktreeWorkspaceResolver{resolver: resolver}
+	want, err := roots.ResolveWorktreeWorkspace(b.Context(), target.ID, "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		read func(context.Context) (string, error)
+	}{
+		{name: "complete", read: func(ctx context.Context) (string, error) {
+			resolved, err := roots.ResolveWorktreeWorkspace(ctx, target.ID, "")
+			return resolved.Root, err
+		}},
+		{name: "root", read: func(ctx context.Context) (string, error) {
+			return roots.ResolveWorktreeWorkspaceRoot(ctx, target.ID)
+		}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				got, err := tc.read(b.Context())
+				if err != nil || got != want.Root {
+					b.Fatalf("root = %q, %v; want %q", got, err, want.Root)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkRuntimeWorkspaceHookRebuild(b *testing.B) {
 	registry, resolver, _, _ := runtimeRootFixture(b.Context(), b, 3)
 	state := &bootState{registry: registry, workspaceResolver: resolver, logger: discardLogger(),
