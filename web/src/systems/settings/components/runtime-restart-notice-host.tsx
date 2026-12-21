@@ -36,7 +36,8 @@ function RuntimeRestartNotice({
 }) {
   const restart = useSettingsRestart();
   const tracking = restart.operationId !== null && !isTerminalRestartStatus(restart.status);
-  if (!canRestart && !tracking) return null;
+  // The notice warns about the sessions that a restart interrupts, so it waits for their count.
+  if (!tracking && !(canRestart && restart.isActiveSessionCountKnown)) return null;
   return (
     <SettingsRestartNotice
       className="rounded-none"
