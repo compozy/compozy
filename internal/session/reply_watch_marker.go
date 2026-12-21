@@ -59,8 +59,10 @@ func (s *replyWatchService) appendReplyMarker(ctx context.Context, marker store.
 		SessionID: marker.TargetSessionID, TurnID: marker.TurnID, Type: store.SessionReplySentEvent,
 		AgentName: sessionDaemonActorID, Timestamp: marker.FiredAt, Content: marker.Content,
 	}
-	persisted, inserted, err := s.manager.appendDurableSessionEvent(ctx, marker.TargetSessionID, event)
-	if inserted {
+	persisted, _, err := s.manager.appendDurableSessionEvent(ctx, marker.TargetSessionID, event)
+	// The writer can commit before a timeout hides its result. Replay returns the same
+	// durable sequence. Raw subscribers drop seen sequences and projection wakes read the ledger.
+	if persisted.Sequence > 0 {
 		s.manager.publishSessionEventByID(ctx, marker.TargetSessionID, persisted)
 	}
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {

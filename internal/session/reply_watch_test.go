@@ -287,6 +287,49 @@ func TestReplyWatchReconcile(t *testing.T) {
 }
 
 func TestReplyWatchRecovery(t *testing.T) {
+	t.Run("Should publish a committed marker once after its writer result times out", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w := replyWatchFixture(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*defaultLifecycleTimeout)
+		defer cancel()
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched"}.WithMessageID(w.MessageID))
+		recordReplyCompletion(t, h, target, "watched", "answer", acp.EventTypeDone)
+		stream, unsubscribe, err := h.manager.SubscribeSessionEvents(ctx, target.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsubscribe()
+		target.mu.Lock()
+		original := target.recorder
+		target.recorder = replyCommitTimeoutRecorder{original}
+		target.mu.Unlock()
+		defer func() { target.mu.Lock(); target.recorder = original; target.mu.Unlock() }()
+		if err := service.Reconcile(ctx, w.ID); err != nil {
+			t.Fatal(err)
+		}
+		requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		requireReplyMarkers(t, h, target.ID, 1)
+		pending, err := db.ListPendingReplyMarkers(ctx, w.ID)
+		if err != nil || len(pending) != 1 {
+			t.Fatalf("missing retry after timeout: %+v, %v", pending, err)
+		}
+		service.(*replyWatchService).sweep(ctx)
+		if err := service.(*replyWatchService).appendReplyMarker(ctx, pending[0]); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := db.ListPendingReplyMarkers(ctx, w.ID); err != nil || len(rows) != 0 {
+			t.Fatalf("pending after retry: %+v, %v", rows, err)
+		}
+		requireReplyMarkers(t, h, target.ID, 1)
+		if len(stream) != 1 {
+			t.Fatalf("received %d broadcasts, want one", len(stream))
+		}
+		if event := <-stream; event.Type != store.SessionReplySentEvent || event.Sequence == 0 {
+			t.Fatalf("broadcast = %+v", event)
+		}
+	})
+
 	t.Run("Should deliver both wakes while the receiver ledger cannot accept markers", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w := replyWatchFixture(t)
@@ -1870,6 +1913,20 @@ func TestReplyWatchRecoveryIsolation(t *testing.T) {
 			t.Fatalf("healthy watch = %+v, %v", got, err)
 		}
 	})
+}
+
+type replyCommitTimeoutRecorder struct{ EventRecorder }
+
+func (r replyCommitTimeoutRecorder) AppendEventIfAbsent(
+	ctx context.Context, event store.SessionEvent,
+) (store.SessionEvent, bool, error) {
+	persisted, inserted, err := r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
+	if err == nil && inserted && event.Type == store.SessionReplySentEvent {
+		// Model enqueueSessionWrite selecting cancellation after the writer committed.
+		<-ctx.Done()
+		return store.SessionEvent{}, false, ctx.Err()
+	}
+	return persisted, inserted, err
 }
 
 type stalledReplyMarkerStore struct{ store.ReplyWatchStore }
