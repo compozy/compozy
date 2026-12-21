@@ -32,6 +32,20 @@ func WithUsageWindowPageSize(size int) Option {
 	}
 }
 
+// UsageLedgerLender lends an event reader that is already open for the exact session owner.
+// It returns false when it has none.
+type UsageLedgerLender func(
+	ctx context.Context, owner store.SessionDBOwner,
+) (reader store.EventWindowReader, release func() error, ok bool)
+
+// WithUsageLedgerLender lets usage windows reuse open session handles. Without it, or when it has no
+// handle, each window opens the session database.
+func WithUsageLedgerLender(lender UsageLedgerLender) Option {
+	return func(observer *Observer) {
+		observer.borrowUsageLedger = lender
+	}
+}
+
 // The durable Done timestamp defines both membership and coverage. Receipts are
 // looked up by turn ID because their usage-sample timestamp can differ.
 func (o *Observer) queryTokenUsageWindow(
@@ -47,8 +61,20 @@ func (o *Observer) queryTokenUsageWindow(
 	if !ok {
 		return nil, errors.New("observe: session usage receipt store is unavailable")
 	}
-	path := store.SessionDBFile(filepath.Join(o.homePaths.SessionsDir, q.SessionID))
 	owner := store.SessionDBOwner{SessionID: q.SessionID, WorkspaceID: q.WorkspaceID}
+	if o.borrowUsageLedger != nil {
+		if ledger, release, ok := o.borrowUsageLedger(ctx, owner); ok {
+			stats, readErr := o.readTokenUsageWindow(ctx, ledger, source, q)
+			if releaseErr := release(); releaseErr != nil {
+				readErr = errors.Join(readErr, fmt.Errorf("release usage ledger for %q: %w", q.SessionID, releaseErr))
+			}
+			// A session that stops during the read closes its recorder. Its file has the same events.
+			if !errors.Is(readErr, store.ErrClosed) {
+				return stats, readErr
+			}
+		}
+	}
+	path := store.SessionDBFile(filepath.Join(o.homePaths.SessionsDir, q.SessionID))
 	ledger, err := sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -61,7 +87,12 @@ func (o *Observer) queryTokenUsageWindow(
 			err = errors.Join(err, fmt.Errorf("close completed-turn ledger for %q: %w", q.SessionID, closeErr))
 		}
 	}()
+	return o.readTokenUsageWindow(ctx, ledger, source, q)
+}
 
+func (o *Observer) readTokenUsageWindow(
+	ctx context.Context, ledger store.EventWindowReader, source sessionUsageReceipts, q store.TokenStatsQuery,
+) ([]store.TokenStats, error) {
 	first, last, err := ledger.EventWindowSequences(ctx, acp.EventTypeDone, q.From, q.To)
 	if err != nil {
 		return nil, fmt.Errorf("locate completed turns for %q: %w", q.SessionID, err)
