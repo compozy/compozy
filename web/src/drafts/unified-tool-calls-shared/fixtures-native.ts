@@ -188,7 +188,7 @@ export const brandMcpCalls = {
     server: "linear",
     friendlyVerb: "Create issue",
     target: "Align permission receipts",
-    input: { team: "Compozy", title: "Align permission receipts", priority: 2 },
+    input: { team: "CompozyOS", title: "Align permission receipts", priority: 2 },
     output: JSON.stringify({ identifier: "COM-482", state: "In review" }),
   },
   slackPost: {
