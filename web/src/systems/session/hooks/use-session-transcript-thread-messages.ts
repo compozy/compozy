@@ -5,6 +5,7 @@ import {
   SessionDecisionMessagesContext,
   SessionTranscriptErrorContext,
   SessionTranscriptFetchingOlderContext,
+  SessionTranscriptHasMessagesContext,
   SessionTranscriptHasOlderContext,
   SessionTranscriptLoadOlderContext,
   SessionTranscriptMessagesContext,
@@ -27,6 +28,11 @@ function requireContext<T>(value: T | undefined, name: string): T {
 
 export function useSessionTranscriptThreadMessages(): readonly ThreadMessage[] {
   return requireContext(use(SessionTranscriptMessagesContext), "message");
+}
+
+/** Reads only whether the transcript holds messages, so a streamed delta does not wake the caller. */
+export function useSessionTranscriptHasMessages(): boolean {
+  return requireContext(use(SessionTranscriptHasMessagesContext), "message");
 }
 
 export function useSessionDecisionMessages(): readonly ThreadMessage[] {

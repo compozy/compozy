@@ -141,6 +141,33 @@ describe("panel session store [UT-043]", () => {
     expect(rows.map(row => row.id)).toEqual(["unit", "e2e", "lint"]);
   });
 
+  it("Should share the untouched parts of the tree when a nested block takes a collection", () => {
+    const first = releasePanelTree();
+    const feed = first.tabs?.[1]?.blocks?.[0];
+    if (!feed) throw new Error("no feed");
+    first.tabs?.[1]?.blocks?.splice(0, 1, { type: "section", id: "log", blocks: [feed] });
+    const before = structuredClone(first);
+    const store = createPanelSessionStore();
+    store.trigger.opened({ frame: fullFrame("r1", first) });
+
+    store.trigger.frameReceived({
+      frame: collectionFrame("r2", {
+        from: "r1",
+        block: "activity",
+        op: "append",
+        items: [{ id: "i12", number: 12, text: "Deployed" }],
+        last_seq: 12,
+      }),
+    });
+
+    expect(feedNumbers(store)).toEqual([10, 11, 12]);
+    expect(first).toEqual(before);
+    const next = context(store).snapshot?.tree;
+    expect(next?.header).toBe(first.header);
+    expect(next?.tabs?.[0]).toBe(first.tabs?.[0]);
+    expect(block(next, "activity").items?.[0]).toBe(feed.items?.[0]);
+  });
+
   it("Should keep the last good tree on a revision gap and ask once for a full tree", () => {
     const store = openStore();
     const before = context(store).snapshot;
