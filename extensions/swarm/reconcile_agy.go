@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"time"
 
@@ -11,11 +12,15 @@ import (
 )
 
 const (
-	agyPlanNoticeKey = "agy:interrupted-plan"
-	agyPlanNotice    = "Antigravity interrupted Swarm setup. Check ext__swarm__status before you continue. " +
-		"Keep the current swarm and worktree. Skip planning if the plan already exists. " +
-		planStep + " Add only missing members, one at a time. " +
-		"Reuse the original request IDs for retries."
+	agyPlanNoticePrefix = "agy:interrupted-plan:"
+	agyPlanFeed         = "Antigravity reported a setup error. Swarm scheduled a status check."
+	// A frozen batch can reach the lead after a newer operator request.
+	// Ask for a state check, never for a plan write or member admission.
+	agyPlanNotice = "An earlier Antigravity turn reported a setup error. " +
+		"Check ext__swarm__status and the latest operator instructions. " +
+		"Ignore this notice if another turn superseded the error or a member joined. " +
+		"If setup is still pending, preserve the swarm, worktree, saved plan and request IDs. " +
+		"For a missing plan, ext__swarm__plan is a separate call. " + planFields
 )
 
 // agy 1.6.1 returns an ordinary end_turn after a failed generation. It sends
@@ -40,33 +45,72 @@ func recoverAgyPlan(
 				AND (s.quiet_since_ms IS NULL OR ? - s.quiet_since_ms >= s.stall_minutes * ?)
 				AND m.latest_turn_id = ? AND m.activity = 'standing_by' AND m.state = 'live'
 				AND NOT EXISTS (SELECT 1 FROM members WHERE swarm_id = s.id AND kind <> 'lead')
-				AND NOT EXISTS (SELECT 1 FROM provider_notice_events WHERE swarm_id = s.id AND event_key = ?))`,
-			s.id, s.epoch, now.UnixMilli(), time.Minute.Milliseconds(), lead.Turn.ID, agyPlanNoticeKey).Scan(&ok)
-		return ok, err
+				AND NOT EXISTS (SELECT 1 FROM provider_notice_events WHERE swarm_id = s.id AND event_key GLOB ?))`,
+			s.id, s.epoch, now.UnixMilli(), time.Minute.Milliseconds(), lead.Turn.ID, agyPlanNoticePrefix+"*").Scan(&ok)
+		if err != nil {
+			return false, fmt.Errorf("swarm %s: check Antigravity recovery eligibility: %w", s.id, err)
+		}
+		return ok, nil
 	}
 	if ok, err := eligible(c.db); err != nil || !ok {
 		return err
 	}
-	var events []contracts.SessionEvent
-	query := contracts.SessionEventsParams{
-		WorkspaceID: c.workspace, SessionID: lead.ID, TurnID: lead.Turn.ID,
-		Type: "agent_message", TopLevelOnly: true, Limit: 1,
-	}
-	if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsEvents, query, &events); err != nil {
+	if matched, err := readAgyWarning(ctx, c, lead.ID, lead.Turn.ID); err != nil || !matched {
 		return err
 	}
-	if len(events) != 1 || events[0].TurnID != query.TurnID || events[0].Type != query.Type ||
-		strings.TrimSpace(turnEventString(events[0].Data, "text")) != "⚠ Request contains an invalid argument." {
-		return nil
-	}
 	// The roster and lifecycle can change during the host read.
-	return c.db.write(ctx, func(tx *sql.Tx) error {
+	err := c.db.write(ctx, func(tx *sql.Tx) error {
 		if ok, err := eligible(tx); err != nil || !ok {
 			return err
 		}
-		if err := queueProviderNotice(ctx, tx, s.id, agyPlanNoticeKey, agyPlanNotice); err != nil {
+		if err := appendSystemMessage(ctx, tx, s.id, agyPlanFeed); err != nil {
+			return err
+		}
+		key := fmt.Sprintf("%s%d:%s", agyPlanNoticePrefix, s.epoch, lead.Turn.ID)
+		if err := queueProviderNotice(ctx, tx, s.id, key, agyPlanNotice); err != nil {
 			return err
 		}
 		return scheduleStallNotice(ctx, tx, s.id, now)
 	})
+	if err != nil {
+		return fmt.Errorf("swarm %s: record Antigravity recovery notice: %w", s.id, err)
+	}
+	return nil
+}
+
+func readAgyWarning(ctx context.Context, c call, sessionID, turnID string) (bool, error) {
+	var events []contracts.SessionEvent
+	query := contracts.SessionEventsParams{
+		WorkspaceID: c.workspace, SessionID: sessionID, TurnID: turnID,
+		Type: "agent_message", TopLevelOnly: true, Limit: 1,
+	}
+	// Reserve time for reconciliation to update the ordinary stall timer.
+	budget := wakeHostTimeout
+	if end, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(end)/2)
+	}
+	lookup, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	if err := c.host.Request(lookup, sdk.HostAPIMethodSessionsEvents, query, &events); err != nil {
+		return false, fmt.Errorf("session %s: read Antigravity warning: %w", sessionID, err)
+	}
+	return len(events) == 1 && events[0].TurnID == query.TurnID && events[0].Type == query.Type &&
+		strings.TrimSpace(turnEventString(events[0].Data, "text")) == "⚠ Request contains an invalid argument.", nil
+}
+
+// Keep the one-shot marker when a newer turn, a lifecycle change or a member
+// supersedes a pending reminder. Other notices in the same batch still apply.
+func suppressStaleAgyNotice(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
+		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB ?
+		AND NOT EXISTS (SELECT 1 FROM swarms s JOIN members m ON m.swarm_id = s.id AND m.kind = 'lead'
+			WHERE s.id = ? AND s.state = 'open' AND s.final_summary IS NULL
+				AND m.state = 'live' AND m.activity = 'standing_by'
+				AND event_key = ? || s.epoch || ':' || m.latest_turn_id
+				AND NOT EXISTS (SELECT 1 FROM members WHERE swarm_id = s.id AND kind <> 'lead'))`,
+		id, agyPlanNoticePrefix+"*", id, agyPlanNoticePrefix)
+	if err != nil {
+		return fmt.Errorf("swarm %s: discard stale Antigravity reminder: %w", id, err)
+	}
+	return nil
 }

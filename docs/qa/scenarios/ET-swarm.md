@@ -26,10 +26,11 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    {"type":"text","text":"\n⚠ Request contains an invalid argument.\n"}
    ```
 
-4. Confirm one automated notice before the normal stall timeout. Check the current roster and plan through `ext__swarm__status`.
+4. Confirm one system entry in the feed and one automated notice before the normal stall timeout. Check the roster and plan through `ext__swarm__status`.
 5. Save the missing plan. Add one member to a saved group. Verify one brief and the original swarm ID.
 6. Repeat step 3 during recovery instead of adding a member. Restart the extension. Verify no second recovery notice.
 7. Repeat with a quoted warning, a different provider, or an existing member. Verify the normal stall timer.
+8. Delay the notice batch. Start a new lead turn or admit a member. Verify that Swarm discards the pending reminder.
 
 ## Lead notice and operator copy
 

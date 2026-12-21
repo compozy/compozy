@@ -130,6 +130,9 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEven
 		id); err != nil {
 		return nil, fmt.Errorf("swarm %s: clear obsolete wake notices: %w", id, err)
 	}
+	if err := suppressStaleAgyNotice(ctx, tx, id); err != nil {
+		return nil, err
+	}
 	if err := queueUnreadReportNotice(ctx, tx, id); err != nil {
 		return nil, err
 	}

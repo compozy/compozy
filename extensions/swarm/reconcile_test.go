@@ -472,6 +472,83 @@ func TestReconcileStall(t *testing.T) {
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
 	t.Run("Should recover an interrupted Antigravity plan once before the first member", testAgyPlanRecovery)
 	t.Run("Should retry the warning lookup before the normal reminder", testAgyPlanLookupRetry)
+	t.Run("Should discard delayed setup reminders after progress", testAgyPlanReminderScope)
+}
+
+const agyWarningText = "\n⚠ Request contains an invalid argument.\n"
+
+type agyWarningHost struct {
+	sessionHost
+	text       string
+	queries    []contracts.SessionEventsParams
+	firstError error
+	deadline   time.Time
+}
+
+func (h *agyWarningHost) Request(ctx context.Context, method sdk.HostAPIMethod, args, out any) error {
+	if q, ok := args.(contracts.SessionEventsParams); ok && method == sdk.HostAPIMethodSessionsEvents &&
+		q.Type == "agent_message" {
+		h.queries = append(h.queries, q)
+		if len(h.queries) == 1 {
+			h.deadline, _ = ctx.Deadline()
+			if h.firstError != nil {
+				return h.firstError
+			}
+		}
+		*out.(*[]contracts.SessionEvent) = []contracts.SessionEvent{{
+			Type: q.Type, TurnID: q.TurnID, Data: map[string]any{"text": h.text},
+		}}
+		return nil
+	}
+	return h.sessionHost.Request(ctx, method, args, out)
+}
+
+func testAgyPlanReminderScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		member bool
+	}{
+		{"Should detect a newer lead turn", false},
+		{"Should detect a new member", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+			lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: "agy"}
+			lead.Turn = &contracts.ExtensionSessionTurn{ID: "interrupted", State: "completed"}
+			setReconcileCatalog(t, host, lead)
+			c.host = &agyWarningHost{sessionHost: host, text: agyWarningText}
+			now := time.Now()
+			applySQL(
+				t,
+				c.db,
+				"UPDATE swarms SET wake_notice_due_ms = ? WHERE id = ?",
+				now.Add(time.Minute).UnixMilli(),
+				id,
+			)
+			requireReconciliation(t, p, c, now)
+			if len(host.prompts) != 0 || number(
+				t,
+				c.db,
+				"SELECT COUNT(*) FROM messages WHERE swarm_id = ? AND kind = 'system' AND text LIKE 'Antigravity%'",
+				id,
+			) != 1 {
+				t.Fatal("expected one feed entry before notice admission")
+			}
+			if tc.member {
+				addLiveReconcileMember(t, c, id)
+				setReconcileCatalog(t, host, lead, snapshot(id, "sess-api", roleMember, "api", "idle"))
+			} else {
+				lead.Turn.ID = "superseded"
+			}
+			requireReconciliation(t, p, c, now.Add(2*time.Minute))
+			if len(host.prompts) != 0 {
+				t.Fatalf("stale setup reminder: %+v", host.prompts)
+			}
+		})
+	}
 }
 
 func testAgyPlanLookupRetry(t *testing.T) {
@@ -481,52 +558,41 @@ func testAgyPlanLookupRetry(t *testing.T) {
 	lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: "agy"}
 	lead.Turn = &contracts.ExtensionSessionTurn{ID: "interrupted", State: "completed"}
 	setReconcileCatalog(t, host, lead)
-	reads := 0
-	host.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
-		if method != sdk.HostAPIMethodSessionsEvents {
-			return false, nil
-		}
-		q := args.(contracts.SessionEventsParams)
-		if q.Type == "agent_message" {
-			reads++
-			if reads == 1 {
-				return true, errInterrupted
-			}
-			*out.(*[]contracts.SessionEvent) = []contracts.SessionEvent{
-				{
-					Type:   q.Type,
-					TurnID: q.TurnID,
-					Data:   map[string]any{"text": "\n⚠ Request contains an invalid argument.\n"},
-				},
-			}
-		}
-		return true, nil
-	}
+	warnings := &agyWarningHost{sessionHost: host, text: agyWarningText, firstError: context.DeadlineExceeded}
+	c.host = warnings
 	now := time.Now()
-	if err := p.reconcileWorkspace(t.Context(), c.workspace, c.host, now); !errors.Is(err, errInterrupted) {
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if err := p.reconcileWorkspace(ctx, c.workspace, c.host, now); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("first lookup = %v", err)
 	}
+	end, _ := ctx.Deadline()
+	if warnings.deadline.IsZero() || !warnings.deadline.Before(end) ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE id = ? AND quiet_since_ms IS NOT NULL", id) != 1 {
+		t.Fatal("warning lookup did not reserve time for the stall timer")
+	}
 	requireReconciliation(t, p, c, now.Add(time.Minute))
-	if reads != 1 || len(host.prompts) != 0 {
-		t.Fatalf("unexpected repeated lookup or wake: %d, %v", reads, host.prompts)
+	if len(warnings.queries) != 1 || len(host.prompts) != 0 {
+		t.Fatalf("unexpected repeated lookup or wake: %v, %v", warnings.queries, host.prompts)
 	}
 	requireReconciliation(t, p, c, now.Add(5*time.Minute))
-	if reads != 2 || len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, "ext__swarm__status") {
-		t.Fatalf("lookup retry: %d, prompts %v", reads, host.prompts)
+	if len(warnings.queries) != 2 || len(host.prompts) != 1 ||
+		!strings.Contains(host.prompts[0].Message, "ext__swarm__status") {
+		t.Fatalf("lookup retry: %v, prompts %v", warnings.queries, host.prompts)
 	}
 }
 
 func testAgyPlanRecovery(t *testing.T) {
 	t.Parallel()
-	const warning = "\n⚠ Request contains an invalid argument.\n"
+
 	for _, tc := range []struct {
 		name, provider, text string
 		member, recoverPlan  bool
 	}{
-		{"Should replace the first stall reminder with a scoped recovery", "agy", warning, false, true},
-		{"Should ignore quoted warnings", "agy", "Example: " + warning, false, false},
-		{"Should ignore other providers", "codex", warning, false, false},
-		{"Should preserve an existing roster", "agy", warning, true, false},
+		{"Should replace the first stall reminder with a scoped recovery", "agy", agyWarningText, false, true},
+		{"Should ignore quoted warnings", "agy", "Example: " + agyWarningText, false, false},
+		{"Should ignore other providers", "codex", agyWarningText, false, false},
+		{"Should preserve an existing roster", "agy", agyWarningText, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -540,28 +606,13 @@ func testAgyPlanRecovery(t *testing.T) {
 				rows = append(rows, snapshot(id, "sess-api", roleMember, "api", "idle"))
 			}
 			setReconcileCatalog(t, host, rows...)
-			reads := 0
-			host.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
-				if method != sdk.HostAPIMethodSessionsEvents {
-					return false, nil
-				}
-				q := args.(contracts.SessionEventsParams)
-				if q.Type == "agent_message" {
-					reads++
-					if q.WorkspaceID != c.workspace || q.SessionID != lead.ID || q.TurnID != "plan-turn" ||
-						!q.TopLevelOnly || q.Limit != 1 || q.Forward {
-						t.Errorf("unscoped warning lookup: %+v", q)
-					}
-					*out.(*[]contracts.SessionEvent) = []contracts.SessionEvent{{
-						Type: q.Type, TurnID: q.TurnID, Data: map[string]any{"text": tc.text},
-					}}
-				}
-				return true, nil
-			}
+			warnings := &agyWarningHost{sessionHost: host, text: tc.text}
+			c.host = warnings
 			at := time.Now()
 			requireReconciliation(t, p, c, at)
 			restarted := &provider{stores: p.stores}
 			requireReconciliation(t, restarted, c, at.Add(time.Second))
+			reads := len(warnings.queries)
 			if !tc.recoverPlan {
 				if len(host.prompts) != 0 || reads > 1 {
 					t.Fatalf("unexpected recovery: %v, reads %d", host.prompts, reads)
@@ -571,9 +622,14 @@ func testAgyPlanRecovery(t *testing.T) {
 			if len(host.prompts) != 1 || reads != 1 {
 				t.Fatalf("recovery: %v, reads %d", host.prompts, reads)
 			}
+			q := warnings.queries[0]
+			if q.WorkspaceID != c.workspace || q.SessionID != lead.ID || q.TurnID != "plan-turn" ||
+				!q.TopLevelOnly || q.Limit != 1 || q.Forward {
+				t.Errorf("unscoped warning lookup: %+v", q)
+			}
 			prompt := host.prompts[0]
 			if prompt.SessionID != lead.ID || !strings.Contains(prompt.Message, "ext__swarm__status") ||
-				!strings.Contains(prompt.Message, "ext__swarm__plan") || strings.Contains(prompt.Message, "⚠") {
+				strings.Contains(prompt.Message, "ext__swarm__add") || strings.Contains(prompt.Message, "⚠") {
 				t.Fatalf("unsafe recovery prompt: %+v", prompt)
 			}
 			lead.Turn.ID = "recovery-turn"
