@@ -93,14 +93,14 @@ func (f *fakeNPM) install(ctx context.Context, dir string, req installRequest) e
 	return nil
 }
 
-func (f *fakeNPM) releases(context.Context, string) (catalog, error) {
+func (f *fakeNPM) releases(context.Context, string) (registryAnswer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
 	if f.offline {
-		return catalog{}, errOffline
+		return registryAnswer{}, errOffline
 	}
-	return catalog{latest: f.latest, releases: slices.Clone(f.published)}, nil
+	return registryAnswer{latest: f.latest, releases: slices.Clone(f.published)}, nil
 }
 
 func (f *fakeNPM) deprecated(_ context.Context, _, version string) (bool, error) {

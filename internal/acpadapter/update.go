@@ -75,7 +75,8 @@ func (m *Manager) maintain(u *unit) time.Duration {
 	}
 	due := !m.now().Before(last.Add(checkInterval))
 	_, damaged := u.receipt(active)
-	baseline := m.autoUpdate.Load() && len(u.rec.candidates(catalog{}, u.adapter.Baseline, m.now(), releaseMinAge)) > 0
+	baseline := m.autoUpdate.Load() &&
+		len(u.rec.candidates(registryAnswer{}, u.adapter.Baseline, m.now(), releaseMinAge)) > 0
 	if !due && damaged == nil && !baseline {
 		u.mu.Unlock()
 		return last.Add(checkInterval).Sub(m.now())
@@ -86,7 +87,7 @@ func (m *Manager) maintain(u *unit) time.Duration {
 				return m.fail(u, active, err)
 			}
 		}
-		var found catalog
+		var found registryAnswer
 		if due {
 			var err error
 			if found, err = m.refresh(ctx, u); err != nil && !baseline {
@@ -108,7 +109,7 @@ func (m *Manager) maintain(u *unit) time.Duration {
 }
 
 // refresh reads the registry and records the newest usable release.
-func (m *Manager) refresh(ctx context.Context, u *unit) (catalog, error) {
+func (m *Manager) refresh(ctx context.Context, u *unit) (registryAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
 	found, err := m.npm.releases(ctx, u.adapter.Package)
@@ -125,7 +126,7 @@ func (m *Manager) refresh(ctx context.Context, u *unit) (catalog, error) {
 		err = fmt.Errorf("%w: %w", ErrRegistry, err)
 	}
 	if m.lifetime.Err() != nil {
-		return catalog{}, errors.Join(err, m.lifetime.Err())
+		return registryAnswer{}, errors.Join(err, m.lifetime.Err())
 	}
 	writeErr := m.updateRecord(u, func(r *record) {
 		r.LastCheckAt = m.now().UTC()
@@ -146,7 +147,7 @@ func (m *Manager) refresh(ctx context.Context, u *unit) (catalog, error) {
 
 // newest returns the newest candidate that its author did not deprecate.
 func (m *Manager) newest(
-	ctx context.Context, u *unit, rec record, found catalog, minAge time.Duration,
+	ctx context.Context, u *unit, rec record, found registryAnswer, minAge time.Duration,
 ) (string, error) {
 	for i, version := range rec.candidates(found, u.adapter.Baseline, m.now(), minAge) {
 		if version == u.adapter.Baseline {
@@ -167,7 +168,7 @@ func (m *Manager) newest(
 }
 
 // advance installs, verifies, and activates the newest candidate.
-func (m *Manager) advance(ctx context.Context, u *unit, found catalog, minAge time.Duration) error {
+func (m *Manager) advance(ctx context.Context, u *unit, found registryAnswer, minAge time.Duration) error {
 	u.mu.Lock()
 	rec := u.rec.clone()
 	if minAge == 0 {

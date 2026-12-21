@@ -116,7 +116,7 @@ func TestCandidates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := tc.rec.candidates(
-				catalog{tc.latest, tc.releases},
+				registryAnswer{tc.latest, tc.releases},
 				tc.baseline,
 				now,
 				tc.minAge,

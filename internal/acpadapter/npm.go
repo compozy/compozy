@@ -28,7 +28,7 @@ const (
 type npmClient interface {
 	// install fills node_modules of dir. A locked install follows the lockfile exactly.
 	install(ctx context.Context, dir string, req installRequest) error
-	releases(ctx context.Context, pkg string) (catalog, error)
+	releases(ctx context.Context, pkg string) (registryAnswer, error)
 	deprecated(ctx context.Context, pkg, version string) (bool, error)
 }
 
@@ -59,10 +59,10 @@ func (n npmCLI) install(ctx context.Context, dir string, req installRequest) err
 	return err
 }
 
-func (n npmCLI) releases(ctx context.Context, pkg string) (catalog, error) {
+func (n npmCLI) releases(ctx context.Context, pkg string) (registryAnswer, error) {
 	data, err := n.view(ctx, pkg, "versions", "time", "dist-tags")
 	if err != nil {
-		return catalog{}, err
+		return registryAnswer{}, err
 	}
 	var document struct {
 		Versions stringList        `json:"versions"`
@@ -70,11 +70,11 @@ func (n npmCLI) releases(ctx context.Context, pkg string) (catalog, error) {
 		Tags     map[string]string `json:"dist-tags"`
 	}
 	if err := json.Unmarshal(data, &document); err != nil {
-		return catalog{}, fmt.Errorf("acpadapter: decode npm releases: %w", err)
+		return registryAnswer{}, fmt.Errorf("acpadapter: decode npm releases: %w", err)
 	}
-	found := catalog{latest: document.Tags["latest"]}
+	found := registryAnswer{latest: document.Tags["latest"]}
 	if _, err := semver.StrictNewVersion(found.latest); err != nil {
-		return catalog{}, fmt.Errorf("acpadapter: npm returned no usable latest version: %w", err)
+		return registryAnswer{}, fmt.Errorf("acpadapter: npm returned no usable latest version: %w", err)
 	}
 	for _, version := range document.Versions {
 		published, err := time.Parse(time.RFC3339, document.Time[version])

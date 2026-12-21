@@ -18,8 +18,8 @@ type release struct {
 	publishedAt time.Time
 }
 
-// catalog is one answer of the registry for a package.
-type catalog struct {
+// registryAnswer is one answer of the registry for a package.
+type registryAnswer struct {
 	latest   string
 	releases []release
 }
@@ -48,8 +48,8 @@ func (r record) allowed(version string) bool {
 }
 
 // candidates returns the releases that can replace the active version, newest first.
-// An empty catalog means that the registry gave no answer in this pass.
-func (r record) candidates(found catalog, baseline string, now time.Time, minAge time.Duration) []string {
+// An empty answer means that the registry was not read in this pass.
+func (r record) candidates(found registryAnswer, baseline string, now time.Time, minAge time.Duration) []string {
 	usable := func(version string) bool {
 		_, blocked := r.Blocked[version]
 		// An automatic update stops after two attempts. A user can still ask for one.
