@@ -42,7 +42,7 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 	}
 	id := toolmeta.InferCanonicalIdentity(facts)
 	if facts.IsResult {
-		if prior, ok := session.takeRoutedIdentity(event); ok {
+		if prior, ok := session.lookupRoutedIdentity(event); ok {
 			prior.identity.Outcome = id.Outcome
 			return event.WithToolIdentity(prior.identity, prior.presentation)
 		}
@@ -96,7 +96,7 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 	return event
 }
 
-// Retain only the redacted presentation for outstanding calls in the current turn.
+// Retain the redacted identity until the turn ends. ACP can send more output after a synthetic result.
 type routedIdentity struct {
 	identity     toolmeta.ToolIdentity
 	presentation *toolmeta.ToolPresentationSnapshot
@@ -109,19 +109,21 @@ type routedCallIdentities struct {
 func (s *Session) recordRoutedIdentity(event acp.AgentEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.currentTurnID != event.TurnID {
+		return
+	}
 	if s.routedCalls.turn != event.TurnID || s.routedCalls.calls == nil {
 		s.routedCalls = routedCallIdentities{event.TurnID, make(map[string]routedIdentity)}
 	}
 	s.routedCalls.calls[event.ToolCallID] = routedIdentity{event.ToolIdentity(), event.ToolPresentation()}
 }
 
-func (s *Session) takeRoutedIdentity(event acp.AgentEvent) (routedIdentity, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Session) lookupRoutedIdentity(event acp.AgentEvent) (routedIdentity, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.routedCalls.turn != event.TurnID {
 		return routedIdentity{}, false
 	}
 	prior, ok := s.routedCalls.calls[event.ToolCallID]
-	delete(s.routedCalls.calls, event.ToolCallID)
 	return prior, ok
 }

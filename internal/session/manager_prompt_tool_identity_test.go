@@ -67,7 +67,7 @@ func TestPromptToolIdentitySnapshot(t *testing.T) {
 	t.Run("Should correlate routed results by turn and call ID [UT-059]", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{}
-		s := &Session{}
+		s := &Session{currentTurnID: "a"}
 		for _, name := range []string{"compozy__skill_view", "ext__swarm__done"} {
 			call := acp.AgentEvent{
 				Type:       acp.EventTypeToolCall,
@@ -95,6 +95,22 @@ func TestPromptToolIdentitySnapshot(t *testing.T) {
 			if got := manager.enrichToolIdentity(s, result).ToolIdentity().CanonicalToolID; got != name {
 				t.Fatalf("result identity %q", got)
 			}
+			late := result.WithTool("", nil, true)
+			got := manager.enrichToolIdentity(s, late).ToolIdentity()
+			if got.CanonicalToolID != name || got.Outcome != toolmeta.OutcomeFailed {
+				t.Fatalf("late result identity = %+v", got)
+			}
+		}
+		result := acp.AgentEvent{Type: acp.EventTypeToolResult, ToolCallID: "compozy__skill_view", TurnID: "b"}
+		if got := manager.enrichToolIdentity(s, result).ToolIdentity().CanonicalToolID; got != "" {
+			t.Fatalf("another turn reused identity %q", got)
+		}
+		if !clearPromptState(s, "a") {
+			t.Fatal("failed to release the turn")
+		}
+		result.TurnID = "a"
+		if got := manager.enrichToolIdentity(s, result).ToolIdentity().CanonicalToolID; got != "" {
+			t.Fatalf("released turn retained identity %q", got)
 		}
 	})
 
