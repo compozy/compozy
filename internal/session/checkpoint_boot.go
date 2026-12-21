@@ -155,7 +155,11 @@ var (
 
 // RecoverCheckpointRewinds returns nil if recovery cannot identify all affected checkouts.
 // A partial recovery returns both its errors and the filter for the remaining boot work.
-func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResumeFilter, error) {
+// rewindClear reports a session whose current files are proven to hold no pending rewind, so its
+// database stays closed. It runs under the session's guards. Nil reads every database.
+func (m *Manager) RecoverCheckpointRewinds(
+	ctx context.Context, rewindClear func(sessionID string) bool,
+) (*CheckpointResumeFilter, error) {
 	blocked := NewCheckpointResumeFilter()
 	blocked.lookup = m.sessionCheckoutRoot
 	if m.checkpoints == nil {
@@ -203,6 +207,9 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResu
 		failures = append(failures, err)
 	}
 	err := m.visitCheckpointSessions(ctx, blocked, func(ctx context.Context, id string) error {
+		if rewindClear != nil && rewindClear(id) {
+			return nil
+		}
 		if writers.blocks(ctx, id) {
 			// Hold the session only when a rewind receipt still waits for recovery.
 			_, pending, err := m.pendingRewind(ctx, id)
