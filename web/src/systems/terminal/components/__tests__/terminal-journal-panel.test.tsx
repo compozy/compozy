@@ -105,8 +105,8 @@ describe("TerminalJournalPanel", () => {
       const callback = target === "new" ? actions.onStartSession : actions.onChooseSession;
       expect(callback).toHaveBeenCalledExactlyOnceWith(entry.terminal_id, {
         text: `${entry.command}\nExit code 1`,
-        startLine: 1,
-        endLine: 2,
+        source: "error_preview",
+        origin: "terminal",
       });
       expect(actions.onSendSelection).not.toHaveBeenCalled();
     }

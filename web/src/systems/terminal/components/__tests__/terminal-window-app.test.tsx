@@ -187,8 +187,8 @@ describe("TerminalWindowApp — S1 states", () => {
     await user.type(preview, "reviewed details");
     await user.click(screen.getByRole("button", { name: "Add to draft" }));
     expect(actions.onSendSelection).toHaveBeenCalledExactlyOnceWith(terminal.id, {
-      startLine: 1,
-      endLine: 1,
+      source: "error_preview",
+      origin: "terminal",
       text: "reviewed details",
     });
     expect(actions.onCopySelection).not.toHaveBeenCalled();
@@ -348,6 +348,11 @@ describe("TerminalWindowApp — S1 states", () => {
     await screen.findByRole("menu");
     expect(screen.queryByRole("menuitem", { name: "Start recording" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "New shell" })).toBeNull();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reset font size" }));
+    const target = grid.closest('[data-slot="context-menu-trigger"]');
+    await waitFor(() => expect(target).toHaveFocus());
+    await userEvent.keyboard("{Control>}{Shift>}f{/Shift}{/Control}");
+    expect(await screen.findByRole("searchbox", { name: "Find in terminal" })).toHaveFocus();
   });
 
   it("Should preserve TUI mouse reporting and offer Shift+right click for terminal actions", async () => {
@@ -907,6 +912,77 @@ describe("TerminalWindowApp — S1 states", () => {
       false
     );
   });
+
+  it.each([true, false])(
+    "Should reveal exactly one copy of hidden output after exit with a retained tail=%s",
+    async retained => {
+      const engine = await stubEngineLoader();
+      const renderer = engine.createTerminal({});
+      const write = vi.spyOn(renderer, "write");
+      const reset = vi.spyOn(renderer, "reset");
+      engine.createTerminal = () => renderer;
+      const socket = recordingSocketFactory();
+      const read = vi.spyOn(terminalAPI, "readTerminal");
+      if (retained) {
+        read.mockResolvedValue({
+          content: "last\n",
+          seq: 6n,
+          busy: false,
+          truncated: false,
+          untrusted: true,
+        });
+      } else {
+        read.mockRejectedValue(new Error("Retained tail unavailable"));
+      }
+      const props: TerminalWindowAppProps = {
+        actions: stubWindowActions({ visible: false }),
+        engineLoader: async () => engine,
+        inputRequests: [],
+        journal: null,
+        profile: TERMINAL_FIXTURE_PROFILE,
+        socketFactory: socket.factory,
+        terminals: [DEV_SERVER_TERMINAL],
+        viewerId: TERMINAL_FIXTURE_VIEWER,
+        workspaceId: "ws-atlas",
+      };
+      const view = renderWindow(props);
+      await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+      await socket.ready();
+      await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+      await socket.deliverOutput(1n, "last\n");
+      await socket.deliver(TERMINAL_SERVER_OP.exit, {
+        cause: "exited",
+        exit_code: 0,
+        signal: null,
+      });
+      await socket.drop();
+      const terminals = [
+        { ...DEV_SERVER_TERMINAL, state: "exited" as const, exit: SSH_STAGING_TERMINAL.exit },
+      ];
+      view.rerender(<TerminalWindowApp {...props} terminals={terminals} />);
+      await waitFor(() => expect(read).toHaveBeenCalledOnce());
+      if (retained) {
+        await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+        expect(write.mock.calls[0]?.[0]).toBe("last\r\n");
+      } else {
+        expect(write).not.toHaveBeenCalled();
+      }
+      const resets = reset.mock.calls.length;
+      await act(async () => {
+        view.rerender(
+          <TerminalWindowApp
+            {...props}
+            actions={{ ...props.actions, visible: true }}
+            terminals={terminals}
+          />
+        );
+      });
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      if (retained) expect(reset).toHaveBeenCalledTimes(resets);
+      else expect(write.mock.calls[0]?.[0]).toEqual(new TextEncoder().encode("last\n"));
+      expect(socket.connectionCount()).toBe(1);
+    }
+  );
 
   it.each([false, true])(
     "Should drain final output after catalog exit with earlier output=%s",

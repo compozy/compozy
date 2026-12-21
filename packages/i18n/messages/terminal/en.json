@@ -259,6 +259,7 @@
     "terminal_ask_about_error": "Ask agent about this error",
     "terminal_review_error": "Review the command and output. You can edit the quote before you add it to a draft.",
     "terminal_error_preview": "Error details",
+    "terminal_error_quote_label": "Error preview",
     "terminal_error_status": "Exit code {code}",
     "terminal_error_loading": "Reading recent output…",
     "terminal_error_no_output": "No recent output is available.",

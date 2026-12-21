@@ -1,6 +1,11 @@
-import { terminalActivityRetryInterval } from "../../lib/query-options";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  terminalActivityQuery,
+  terminalActivityRetryInterval,
+  terminalScope,
+} from "../../lib/query-options";
 import {
   parseTerminalCatalogEvent,
   TerminalCatalogProtocolError,
@@ -604,6 +609,37 @@ describe("terminalStreamPath", () => {
 });
 
 describe("terminal activity recovery", () => {
+  it("Should restart recovery at five seconds after a successful read", async () => {
+    const client = new QueryClient();
+    const options = terminalActivityQuery(
+      terminalScope(WORKSPACE_ID, PROFILE.profile),
+      TERMINAL_ID
+    );
+    const query = client.getQueryCache().build(client, options);
+    const interval = options.refetchInterval;
+    if (typeof interval !== "function") throw new Error("Expected activity polling");
+
+    const failRead = async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network"));
+      const read = query.fetch();
+      // Observers recalculate the interval while the next request is pending.
+      interval(query);
+      await expect(read).rejects.toThrow();
+    };
+
+    await failRead();
+    expect(interval(query)).toBe(5000);
+    expect(interval(query)).toBe(5000);
+    await failRead();
+    expect(interval(query)).toBe(10000);
+    respond({ activity: { state: "busy", revision: "shell.3", reasons: ["shell_command"] } });
+    await query.fetch();
+    expect(interval(query)).toBe(1500);
+    await failRead();
+    expect(interval(query)).toBe(5000);
+    client.clear();
+  });
+
   it.each([
     new TypeError("network"),
     new TerminalProtocolError(502),

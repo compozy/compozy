@@ -57,7 +57,16 @@ describe("TerminalSettingsSections", () => {
     expect(lines).toHaveValue("5000");
     await user.selectOptions(screen.getByLabelText("Cursor shape"), "underline");
     await user.click(screen.getByLabelText("Blink cursor"));
-    await user.selectOptions(screen.getByLabelText("Minimum contrast ratio"), "4.5");
+    const contrast = screen.getByRole("combobox", { name: "Minimum contrast ratio" });
+    expect(contrast.id).not.toBe("");
+    expect(contrast).toHaveAttribute(
+      "aria-labelledby",
+      screen.getByText("Minimum contrast ratio").id
+    );
+    expect(contrast).toHaveAccessibleDescription(
+      "Automatic uses 4.5 in light themes and preserves the original colors in dark themes."
+    );
+    await user.selectOptions(contrast, "4.5");
     await user.clear(lines);
     await user.type(lines, "50001");
     expect(lines).toHaveAttribute("aria-invalid", "true");

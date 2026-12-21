@@ -7,6 +7,7 @@ import type { TerminalSettingsSectionProps } from "./terminal-settings-section-t
 
 export function TerminalLimitsSettingsSection({
   draft,
+  resetRevision,
   patch,
   validationErrors,
   onValidationError,
@@ -18,6 +19,7 @@ export function TerminalLimitsSettingsSection({
       <SettingRow
         control={
           <OptionalLimitInput
+            key={resetRevision}
             ariaLabel={m.settings_forms_terminals_per_project({}, { locale })}
             testId="settings-terminal-max-per-workspace"
             value={draft.max_per_workspace}
@@ -35,6 +37,7 @@ export function TerminalLimitsSettingsSection({
       <SettingRow
         control={
           <OptionalLimitInput
+            key={resetRevision}
             ariaLabel={m.settings_forms_terminals_per_installation({}, { locale })}
             testId="settings-terminal-max-per-daemon"
             value={draft.max_per_daemon}
@@ -52,6 +55,7 @@ export function TerminalLimitsSettingsSection({
       <SettingRow
         control={
           <OptionalLimitInput
+            key={resetRevision}
             ariaLabel={m.settings_forms_viewers_per_terminal({}, { locale })}
             testId="settings-terminal-max-subscribers"
             value={draft.max_subscribers}

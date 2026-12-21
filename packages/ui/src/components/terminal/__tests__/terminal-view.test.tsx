@@ -162,6 +162,10 @@ describe("TerminalView", () => {
     });
     expect(ref.current!.findNext("[", { regex: true })).toBe(false);
     expect(results).toHaveBeenLastCalledWith(expect.objectContaining({ invalidRegex: true }));
+    const notifications = results.mock.calls.length;
+    publish({ resultIndex: -1, resultCount: 0 });
+    expect(results).toHaveBeenCalledTimes(notifications);
+    expect(results).toHaveBeenLastCalledWith(expect.objectContaining({ invalidRegex: true }));
     ref.current!.findNext("ready", { regex: true });
     publish({ resultIndex: 0, resultCount: 1 });
     expect(results).toHaveBeenLastCalledWith({ current: 1, total: 1, limited: false });

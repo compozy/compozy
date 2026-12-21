@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, type QueryState } from "@tanstack/react-query";
 
 import {
   TerminalApiError,
@@ -42,6 +42,22 @@ export function terminalActivityRetryInterval(error: unknown, failures: number):
   return Math.min(30_000, 5000 * 2 ** Math.min(3, Math.max(0, failures - 1)));
 }
 
+// Options are recreated on render and can have several observers. Count each
+// failed read once per cached query, starting a new streak after each success.
+const activityFailures = new WeakMap<object, { dataVersion: number; firstError: number }>();
+
+function consecutiveFailures(query: {
+  state: Pick<QueryState, "dataUpdateCount" | "errorUpdateCount">;
+}) {
+  const { dataUpdateCount, errorUpdateCount } = query.state;
+  const streak = activityFailures.get(query);
+  if (!streak || streak.dataVersion !== dataUpdateCount || errorUpdateCount < streak.firstError) {
+    activityFailures.set(query, { dataVersion: dataUpdateCount, firstError: errorUpdateCount });
+    return 1;
+  }
+  return errorUpdateCount - streak.firstError + 1;
+}
+
 /** Display only. Closing always obtains a fresh revision outside the query cache. */
 export function terminalActivityQuery(
   scope: TerminalProfileQueryScope,
@@ -64,8 +80,10 @@ export function terminalActivityQuery(
     refetchInterval: query => {
       if (retained) return false;
       if (query.state.status === "error") {
-        return terminalActivityRetryInterval(query.state.error, query.state.errorUpdateCount);
+        return terminalActivityRetryInterval(query.state.error, consecutiveFailures(query));
       }
+      // A retry without cached data becomes pending before it succeeds or fails.
+      if (query.state.status === "success") activityFailures.delete(query);
       const reasons = query.state.data?.reasons;
       return reasons?.some(reason => reason === "foreground_process" || reason === "shell_command")
         ? 1500

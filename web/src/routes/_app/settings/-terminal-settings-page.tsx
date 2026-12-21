@@ -60,12 +60,19 @@ export function TerminalSettingsPage() {
       draft={page.draft}
       projection={projection}
       restart={page.restart}
+      resetRevision={page.resetRevision}
       saveBarState={saveBarState}
       setDraft={page.setDraft}
       setValidationError={setValidationError}
       validationErrors={validationErrors}
-      onReset={page.handleReset}
-      onReload={page.handleReloadLatest}
+      onReset={() => {
+        setValidationErrors({});
+        page.handleReset();
+      }}
+      onReload={() => {
+        setValidationErrors({});
+        page.handleReloadLatest();
+      }}
       onReapply={page.handleReapply}
       onSave={page.handleSave}
     />
@@ -76,6 +83,7 @@ function TerminalSettingsLoaded({
   draft,
   projection,
   restart,
+  resetRevision,
   saveBarState,
   setDraft,
   setValidationError,
@@ -88,6 +96,7 @@ function TerminalSettingsLoaded({
   draft: NonNullable<ReturnType<typeof useSettingsGeneralPage>["draft"]>;
   projection: ReturnType<typeof readTerminalSettings>;
   restart: ReturnType<typeof useSettingsGeneralPage>["restart"];
+  resetRevision: number;
   saveBarState: ReturnType<typeof useSettingsSaveBarState>;
   setDraft: ReturnType<typeof useSettingsGeneralPage>["setDraft"];
   setValidationError: (key: string) => (message: string | null) => void;
@@ -124,6 +133,7 @@ function TerminalSettingsLoaded({
       {projection.status === "ready" ? (
         <TerminalSettingsSections
           draft={projection.values}
+          resetRevision={resetRevision}
           setDraft={update =>
             setDraft(previous => {
               const current = previous ?? draft;

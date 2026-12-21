@@ -255,6 +255,55 @@ describe("TerminalProtocolClient", () => {
     expect(ackCredits(socket)).toEqual([]);
   });
 
+  it("Should discard a suspended write and its queue without releasing the visibility hold", async () => {
+    const { client, sockets, sink } = buildClient({});
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    socket.deliver(attachedFrame());
+    await nextTurn();
+    client.setVisible(false);
+    socket.deliver(serverOutputFrame("0", "old"));
+    socket.deliver(
+      serverControlFrame(TERMINAL_SERVER_OP.redactedInput, { seq: "3", characters: 2 })
+    );
+    socket.deliver(serverOutputFrame("4", "tail"));
+    await nextTurn();
+    await client.discardPendingOutput();
+    socket.deliver(serverOutputFrame("8", "later"));
+    socket.deliver(
+      serverControlFrame(TERMINAL_SERVER_OP.redactedInput, { seq: "13", characters: 1 })
+    );
+    await nextTurn();
+    expect(sink.parsed).toEqual([]);
+    client.setVisible(true);
+    await sink.waitForParse(2);
+    expect(sink.parsed).toEqual(["later", expect.stringContaining("1")]);
+  });
+
+  it("Should wait for an active parse before replacing the live screen", async () => {
+    const { client, sockets, sink } = buildClient({ autoParse: false });
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    socket.deliver(attachedFrame());
+    await nextTurn();
+    socket.deliver(serverOutputFrame("0", "parsing"));
+    await sink.waitForWrite(1);
+    socket.deliver(serverOutputFrame("7", "obsolete"));
+    const replaced = vi.fn();
+    const replacement = client.discardPendingOutput().then(replaced);
+    await nextTurn();
+    expect(replaced).not.toHaveBeenCalled();
+    sink.completeWrite(0);
+    await replacement;
+    expect(sink.parsed).toEqual(["parsing"]);
+    expect(sink.writeCount()).toBe(1);
+    expect(replaced).toHaveBeenCalledOnce();
+  });
+
   it("Should never combine a redacted marker with output on either side", async () => {
     const { client, sockets, sink, redactedInputs } = buildClient();
     client.start();

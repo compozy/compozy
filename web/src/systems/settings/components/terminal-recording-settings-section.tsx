@@ -9,6 +9,7 @@ import type { TerminalSettingsSectionProps } from "./terminal-settings-section-t
 
 export function TerminalRecordingSettingsSection({
   draft,
+  resetRevision,
   patch,
   validationErrors,
   onValidationError,
@@ -55,6 +56,7 @@ export function TerminalRecordingSettingsSection({
               />
             ) : (
               <SettingsNumberInput
+                resetRevision={resetRevision}
                 aria-label={m.settings_forms_keep_recordings_for_in_days({}, { locale })}
                 className="w-28 text-right font-mono"
                 data-testid="settings-terminal-recording-retention"

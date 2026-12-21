@@ -10,6 +10,7 @@ import { validatePositiveDuration } from "../lib/terminal-settings-duration";
 
 export function TerminalRetentionSettingsSection({
   draft,
+  resetRevision,
   patch,
   validationErrors,
   onValidationError,
@@ -21,6 +22,7 @@ export function TerminalRetentionSettingsSection({
       <SettingRow
         control={
           <SettingsByteField
+            key={resetRevision}
             data-testid="settings-terminal-scrollback"
             label={m.settings_forms_scrollback_kept_per_terminal({}, { locale })}
             minBytes={1}

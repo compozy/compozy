@@ -4,7 +4,7 @@ import { notifyUser } from "@/lib/user-feedback";
 
 import { parseTerminalQuote } from "@/systems/terminal/parts";
 
-import { stageSessionTerminalQuote } from "./session-terminal-quote";
+import { stageChosenSessionTerminalQuote } from "./session-terminal-quote";
 import { sessionStore, type SessionFirstPrompt } from "../stores/session-store";
 
 /** What the operator is told when the runtime refuses the message they typed. */
@@ -35,12 +35,7 @@ export function sendFirstPrompt(
   sessionStore.trigger.firstPromptClaimed({ sessionId });
   const quote = parseTerminalQuote(prompt.text);
   if (quote) {
-    stageSessionTerminalQuote({
-      sessionId,
-      terminalId: quote.terminalId,
-      fromLine: quote.fromLine,
-      lines: quote.lines,
-    });
+    stageChosenSessionTerminalQuote(sessionId, quote);
     sessionStore.trigger.firstPromptSent({ sessionId });
     return;
   }

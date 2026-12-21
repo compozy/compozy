@@ -189,6 +189,7 @@ export function createTerminalNavigation() {
     attach(next: TerminalInstance) {
       instance = next;
       const subscription = next.search.onDidChangeResults(({ resultIndex, resultCount }) => {
+        if (query?.invalid) return;
         for (const listener of results) {
           listener({
             current: resultIndex < 0 ? null : resultIndex + 1,

@@ -38,6 +38,8 @@ The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex an
   Relative file links require a live directory inside the project or worktree. OSC 7, 8, and 52 and DCS remain filtered.
 - **Internal code.** The existing xterm adapter owns the pinned search addon, font size, and renderer lifetime.
   The Web stream retains `flow: "drop"`. A bounded queue commits parsed output and recovers gaps with a screen snapshot.
+  A retained tail replaces pending live frames only after the read succeeds.
+  Edited error previews use `source="error_preview"` in the session draft. Only grid selections include screen line numbers.
   The desktop preload routes trusted page zoom outside the terminal. The native View menu still changes page scale.
   All internal consumers use the same handles and paths. No compatibility aliases or removal window are necessary.
 - **Web, skill, and QA.** The window distinguishes idle prompts from work, requests, recording, and unknown activity.

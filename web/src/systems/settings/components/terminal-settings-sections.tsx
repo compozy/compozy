@@ -22,6 +22,7 @@ export type { TerminalSettingsConfig } from "../lib/terminal-settings-types";
  */
 export interface TerminalSettingsSectionsProps {
   draft: Partial<TerminalSettingsConfig>;
+  resetRevision?: number;
   setDraft: Dispatch<SetStateAction<Partial<TerminalSettingsConfig> | null>>;
   /** Per-key refusals from config validation, keyed by the TOML key. */
   validationErrors: Record<string, string | null>;
@@ -30,6 +31,7 @@ export interface TerminalSettingsSectionsProps {
 
 export function TerminalSettingsSections({
   draft,
+  resetRevision,
   setDraft,
   validationErrors,
   onValidationError,
@@ -39,7 +41,7 @@ export function TerminalSettingsSections({
   const patch: PatchTerminalSetting = (key, value) => {
     setDraft(current => (current === null ? current : { ...current, [key]: value }));
   };
-  const sectionProps = { draft, onValidationError, patch, validationErrors };
+  const sectionProps = { draft, onValidationError, patch, resetRevision, validationErrors };
 
   return (
     <>

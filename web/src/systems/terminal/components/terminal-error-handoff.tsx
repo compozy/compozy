@@ -22,7 +22,7 @@ import {
 } from "../hooks/use-terminal-window-host";
 import { readTerminalErrorPreview, type TerminalFailure } from "../lib/terminal-error-preview";
 import { terminalInstanceKey } from "../lib/terminal-scope-key";
-import { terminalSelectionLines } from "../lib/terminal-quote";
+import type { TerminalErrorPreview } from "../lib/terminal-quote";
 
 type Target = "current" | "existing" | "new";
 type Preview =
@@ -92,18 +92,22 @@ function ErrorAction({
   }
 
   function stage(text: string, target: Target) {
-    const selection = { text, startLine: 1, endLine: terminalSelectionLines(text).length };
+    const excerpt: TerminalErrorPreview = {
+      source: "error_preview",
+      origin: failure.terminalId == null ? "command" : "terminal",
+      text,
+    };
     const { actions } = host;
     close();
     switch (target) {
       case "current":
-        actions.onSendSelection(source, selection);
+        actions.onSendSelection(source, excerpt);
         break;
       case "existing":
-        actions.onChooseSession(source, selection);
+        actions.onChooseSession(source, excerpt);
         break;
       case "new":
-        actions.onStartSession(source, selection);
+        actions.onStartSession(source, excerpt);
         break;
     }
   }

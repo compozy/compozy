@@ -22,7 +22,7 @@ overlaps: ET-terminal-browser-lifecycle
 2. Rename the tab. Run a long command. Check the command label, then the unchanged custom title.
 3. Trigger a bell in the background. Check for a silent indicator and clear it by focusing the terminal.
 4. Select one line of repeated output. Open Find with Command+F or Ctrl+Shift+F.
-5. Check case, whole words, and regex. Try an invalid expression, then correct it.
+5. Check case, whole words, and regex. Leave an invalid expression open during output. Its warning must persist until correction.
 6. Inspect the counter. Use Enter and Shift+Enter to cycle. Escape returns focus to the terminal.
 7. Scroll back with Shift+Page Up while output continues. Select **Show new output** and type at the prompt.
 8. Test the menu and selection with mouse reporting disabled. With mouse reporting enabled, use Shift+right-click.
@@ -33,6 +33,7 @@ overlaps: ET-terminal-browser-lifecycle
 13. Exit and select **Restart shell**. Check the new ID, original profile and worktree, and last valid directory.
 14. Repeat in English and Brazilian Portuguese at narrow and wide widths in both themes.
 15. Check that the search field, counter, selection actions, and confirmation controls remain reachable by keyboard.
+16. In a read-only terminal, select **Reset font size**. Open Find from the keyboard without another click.
 
 Reset by ADR-019 (agent-opened interactive terminals auto-materialize managed Terminal windows) and re-walked on 2026-09-01 — see `last_report`.
 

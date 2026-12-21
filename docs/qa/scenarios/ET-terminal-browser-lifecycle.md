@@ -28,6 +28,9 @@ overlaps:
 8. Restore the connection. Confirm that live activity updates resume without reloading the window.
 9. Refuse the read with 401 or 403. Expect no termination request.
 10. Check the header after switching tabs. The current command can appear while busy. The idle shell has no busy mark.
+11. Run `cat`. Send two lines, press Ctrl+D, and close at the next prompt without confirmation.
+12. Repeat with a multiline `if` command and with `read answer`. Answer the prompt before closing.
+13. After several 503 responses, allow one activity read. The next transient failure must retry after five seconds.
 
 The live command indicator supersedes the October 30 expectation about a running command. Preserve the exit-state checks below.
 

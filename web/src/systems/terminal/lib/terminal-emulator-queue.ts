@@ -144,11 +144,6 @@ export class TerminalEmulatorQueue {
     return this.chain;
   }
 
-  dispose(): void {
-    this.discard();
-    this.setVisible(true);
-  }
-
   private cancelSchedule(): void {
     if (this.deadline !== undefined) clearTimeout(this.deadline);
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
@@ -164,11 +159,12 @@ export class TerminalEmulatorQueue {
   }
 
   private overflow(through: bigint): void {
-    this.discard();
+    void this.discardPending();
     this.onOverflow(through);
   }
 
-  private discard(): void {
+  /** Drop unparsed work, then wait for any write already inside xterm. */
+  discardPending(): Promise<void> {
     this.cancelSchedule();
     this.batch = undefined;
     for (const pending of this.pending) {
@@ -176,6 +172,10 @@ export class TerminalEmulatorQueue {
       this.release(pending);
     }
     this.pending.clear();
+    // Release a cancelled queue head without making subsequent output visible.
+    this.resume?.();
+    this.resume = undefined;
+    return this.chain;
   }
 
   private release(pending: PendingOperation): void {

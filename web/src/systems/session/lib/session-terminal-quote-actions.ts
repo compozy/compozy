@@ -1,5 +1,7 @@
 import {
+  buildTerminalQuote,
   copySourcedTerminalQuote,
+  type TerminalErrorPreview,
   terminalQuoteFromSelection,
   type TerminalQuote,
 } from "@/systems/terminal/parts";
@@ -9,6 +11,17 @@ import { stageChosenSessionTerminalQuote } from "./session-terminal-quote";
 export interface TerminalQuoteSelection {
   startLine: number;
   text: string;
+}
+
+type TerminalExcerpt = TerminalQuoteSelection | TerminalErrorPreview;
+
+function quoteFromExcerpt(id: string, excerpt: TerminalExcerpt): TerminalQuote {
+  if ("startLine" in excerpt) return terminalQuoteFromSelection(id, excerpt);
+  return buildTerminalQuote({
+    source: excerpt.source,
+    ...(excerpt.origin === "command" ? { commandId: id } : { terminalId: id }),
+    lines: excerpt.text.replace(/\r\n?/g, "\n").split("\n"),
+  });
 }
 
 export interface TerminalQuoteHost {
@@ -37,21 +50,21 @@ export interface TerminalQuoteHost {
  */
 export function createTerminalQuoteHostActions(host: TerminalQuoteHost) {
   return {
-    onSendSelection(terminalId: string, selection: TerminalQuoteSelection): void {
+    onSendSelection(sourceId: string, excerpt: TerminalExcerpt): void {
       const sessionId = host.getActiveSessionId();
       if (!sessionId) return;
-      const quote = terminalQuoteFromSelection(terminalId, selection);
+      const quote = quoteFromExcerpt(sourceId, excerpt);
       stageChosenSessionTerminalQuote(sessionId, quote);
       host.activateSession(sessionId);
     },
     onCopySelection(terminalId: string, selection: TerminalQuoteSelection): void {
       void copySourcedTerminalQuote(terminalId, selection);
     },
-    onChooseSession(terminalId: string, selection: TerminalQuoteSelection): void {
-      host.openSessionPicker(terminalQuoteFromSelection(terminalId, selection));
+    onChooseSession(sourceId: string, excerpt: TerminalExcerpt): void {
+      host.openSessionPicker(quoteFromExcerpt(sourceId, excerpt));
     },
-    onStartSession(terminalId: string, selection: TerminalQuoteSelection): void {
-      host.startSessionWithQuote(terminalQuoteFromSelection(terminalId, selection));
+    onStartSession(sourceId: string, excerpt: TerminalExcerpt): void {
+      host.startSessionWithQuote(quoteFromExcerpt(sourceId, excerpt));
     },
   };
 }

@@ -259,6 +259,7 @@
     "terminal_ask_about_error": "Perguntar ao agente sobre este erro",
     "terminal_review_error": "Revise o comando e a saída. Você pode editar a citação antes de adicioná-la ao rascunho.",
     "terminal_error_preview": "Detalhes do erro",
+    "terminal_error_quote_label": "Prévia do erro",
     "terminal_error_status": "Código de saída {code}",
     "terminal_error_loading": "Lendo a saída recente…",
     "terminal_error_no_output": "Não há saída recente disponível.",

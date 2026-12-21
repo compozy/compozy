@@ -34,8 +34,8 @@ const TERMINAL_QUOTE_COLLAPSE_THRESHOLD = 12;
 /**
  * A terminal excerpt waiting in the composer.
  *
- * It carries where it came from and states the one thing that can go stale:
- * line numbers are scrollback-relative and shift as old output is trimmed.
+ * Grid selections carry scrollback-relative line numbers. Edited error previews
+ * identify the command or terminal without claiming a screen range.
  *
  * Any selection size fits: the excerpt scrolls inside a viewport-bounded body
  * (shorter on narrow screens), keeping the composer input and controls in view,
@@ -48,6 +48,9 @@ export function TerminalQuoteBlock({ quote, onRemove }: TerminalQuoteBlockProps)
   const locale = useLocale();
 
   const lineCount = quote.lines.length;
+  const preview = quote.source === "error_preview";
+  const source = "commandId" in quote ? quote.commandId : quote.terminalId;
+  const previewLabel = m.terminal_error_quote_label({}, { locale });
   const [expanded, setExpanded] = useState(lineCount <= TERMINAL_QUOTE_COLLAPSE_THRESHOLD);
   // Every staging builds a new quote, so a replacement excerpt starts from its
   // own default even when it repeats the previous terminal and line range.
@@ -65,9 +68,16 @@ export function TerminalQuoteBlock({ quote, onRemove }: TerminalQuoteBlockProps)
     >
       <div className="flex min-h-7 items-center gap-1.75 pr-1 pl-3 font-mono text-micro text-subtle">
         <TerminalSquare aria-hidden="true" className="size-3 shrink-0" />
-        <span className="min-w-0 truncate">
-          {quote.terminalId} {m.terminal_lines_2({}, { locale })} {quote.fromLine}–{quote.toLine}
-        </span>
+        {preview ? (
+          <>
+            <span className="min-w-0 truncate">{source} </span>
+            <span className="shrink-0">· {previewLabel}</span>
+          </>
+        ) : (
+          <span className="min-w-0 truncate">
+            {source} {m.terminal_lines_2({}, { locale })} {quote.fromLine}–{quote.toLine}
+          </span>
+        )}
         {/* The count never truncates: on a phone the source id gives way first. */}
         {expanded ? null : (
           <span className="shrink-0 whitespace-nowrap" data-testid="terminal-quote-line-count">
@@ -103,24 +113,30 @@ export function TerminalQuoteBlock({ quote, onRemove }: TerminalQuoteBlockProps)
           className="max-h-[25dvh] overflow-auto focus-visible:shadow-focus-inset focus-visible:outline-none px-3 pb-1.5 font-mono text-badge leading-normal text-fg-3 sm:max-h-[40dvh]"
           data-testid="terminal-quote-lines"
           role="region"
-          aria-label={m.terminal_quoted_terminal_lines({}, { locale })}
+          aria-label={preview ? previewLabel : m.terminal_quoted_terminal_lines({}, { locale })}
           tabIndex={0}
         >
-          {quote.lines.map((line, index) => (
-            <span
-              className="block w-max min-w-full whitespace-pre"
-              key={`${quote.fromLine + index}`}
-            >
-              <span aria-hidden="true" className="mr-2.5 text-faint select-none">
-                {quote.fromLine + index}
+          {preview ? (
+            <span className="block w-max min-w-full whitespace-pre">{quote.lines.join("\n")}</span>
+          ) : (
+            quote.lines.map((line, index) => (
+              <span
+                className="block w-max min-w-full whitespace-pre"
+                key={`${quote.fromLine + index}`}
+              >
+                <span aria-hidden="true" className="mr-2.5 text-faint select-none">
+                  {quote.fromLine + index}
+                </span>
+                {line}
               </span>
-              {line}
-            </span>
-          ))}
+            ))
+          )}
         </div>
-        <div className="px-3 pt-0.75 pb-2 text-eyebrow text-subtle">
-          {m.terminal_line_numbers_can_shift_as_old_output_is({}, { locale })}
-        </div>
+        {preview ? null : (
+          <div className="px-3 pt-0.75 pb-2 text-eyebrow text-subtle">
+            {m.terminal_line_numbers_can_shift_as_old_output_is({}, { locale })}
+          </div>
+        )}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -159,7 +175,7 @@ export function TerminalSelectionActions({
   const locale = useLocale();
 
   const handleCopy = () => {
-    if (quote) {
+    if (quote && quote.source !== "error_preview") {
       void copySourcedTerminalQuote(quote.terminalId, {
         startLine: quote.fromLine,
         text: quote.lines.join("\n"),

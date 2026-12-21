@@ -35,6 +35,7 @@ const initialDraft: TerminalPageDraft = {
 vi.mock("@/systems/settings/hooks/use-settings-general-page", () => ({
   useSettingsGeneralPage: () => {
     const [draft, setDraft] = useState<TerminalPageDraft>(initialDraft);
+    const [resetRevision, setResetRevision] = useState(0);
     const isDirty = JSON.stringify(draft) !== JSON.stringify(initialDraft);
     return {
       isLoading: false,
@@ -64,7 +65,12 @@ vi.mock("@/systems/settings/hooks/use-settings-general-page", () => ({
         triggerError: null,
         dismiss: vi.fn(),
       },
-      handleReset: mocks.handleReset,
+      resetRevision,
+      handleReset: () => {
+        mocks.handleReset();
+        setDraft(initialDraft);
+        setResetRevision(revision => revision + 1);
+      },
       handleReloadLatest: mocks.handleReloadLatest,
       handleReapply: mocks.handleReapply,
       handleSave: mocks.handleSave,
@@ -91,6 +97,28 @@ describe("TerminalSettingsPage", () => {
     await user.type(lines, "9");
     expect(lines).toHaveValue("9999");
     expect(screen.getByLabelText("Cursor shape")).toHaveValue("bar");
+    expect(screen.getByTestId("settings-page-terminal-save")).toBeEnabled();
+  });
+
+  it("Should discard an invalid scrollback draft even when the saved value never changed", async () => {
+    const user = userEvent.setup();
+    renderWithTopbar(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <TerminalSettingsPage />
+      </UIProvider>
+    );
+    const lines = screen.getByLabelText("Scrollback lines");
+    await user.clear(lines);
+    await user.type(lines, "50001");
+    expect(lines).toHaveValue("50001");
+    expect(lines).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Enter a whole number from 1,000 to 50,000.")).toBeVisible();
+    expect(screen.getByTestId("settings-page-terminal-save")).toBeDisabled();
+    await user.click(screen.getByTestId("settings-page-terminal-reset"));
+    expect(lines).toHaveValue("5000");
+    expect(lines).not.toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText("Enter a whole number from 1,000 to 50,000.")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Cursor shape"), "bar");
     expect(screen.getByTestId("settings-page-terminal-save")).toBeEnabled();
   });
 

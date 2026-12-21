@@ -59,6 +59,7 @@ export function TerminalContextMenu({
 }) {
   const locale = useLocale();
   const [snapshot, setSnapshot] = useState<MenuSnapshot | null>(null);
+  const trigger = useRef<HTMLDivElement>(null);
   const returnToGrid = useRef(true);
   const selection = snapshot?.selection;
   const link = snapshot?.link;
@@ -79,6 +80,8 @@ export function TerminalContextMenu({
       }}
     >
       <ContextMenuTrigger
+        ref={trigger}
+        tabIndex={readOnly ? -1 : undefined}
         className="flex min-h-0 min-w-0 flex-1 flex-col"
         onContextMenu={event => {
           if (event.shiftKey || !handleRef.current?.isMouseTracking()) return;
@@ -90,7 +93,10 @@ export function TerminalContextMenu({
       </ContextMenuTrigger>
       <ContextMenuContent
         finalFocus={() => {
-          if (returnToGrid.current) handleRef.current?.focus();
+          if (!returnToGrid.current) return false;
+          // A viewer has no stdin. Its context target still receives navigation shortcuts.
+          if (readOnly) return trigger.current ?? true;
+          handleRef.current?.focus();
           return false;
         }}
       >

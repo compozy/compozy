@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -414,6 +415,29 @@ describe("TerminalQuoteBlock", () => {
     expect(screen.queryByTestId("terminal-quote-lines")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Remove quote" }));
     expect(onRemove).toHaveBeenCalledOnce();
+  });
+
+  it("Should label an edited error preview without screen line numbers in both locales", () => {
+    const previous = getLocalePreference();
+    const quote = buildTerminalQuote({
+      terminalId: "term-test",
+      source: "error_preview",
+      lines: ["Exit code 1", "edited detail"],
+    });
+    try {
+      render(<TerminalQuoteBlock onRemove={vi.fn()} quote={quote} />);
+      const block = screen.getByTestId("terminal-quote-block");
+      expect(block).toHaveTextContent("term-test · Error preview");
+      expect(block).not.toHaveTextContent(/lines 1–2|line numbers/i);
+      expect(screen.getByRole("region", { name: "Error preview" }).textContent).toBe(
+        "Exit code 1\nedited detail"
+      );
+      act(() => setLocalePreference("pt-BR"));
+      expect(block).toHaveTextContent("term-test · Prévia do erro");
+      expect(screen.getByRole("region", { name: "Prévia do erro" })).toBeInTheDocument();
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
   });
 
   it("Should mount a short quote expanded", () => {

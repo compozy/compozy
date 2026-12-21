@@ -164,6 +164,7 @@ export function useSettingsGeneralPage() {
     envelope,
     draft,
     setDraft,
+    resetRevision: draftStore.resetRevision,
     isDirty,
     handleReset,
     handleSave: () => {

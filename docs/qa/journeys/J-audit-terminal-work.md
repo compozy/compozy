@@ -23,7 +23,7 @@ flowchart TD
   G --> I[Select a bounded line range]
   H --> I
   I --> J[Stage the terminal context block in the active session composer]
-  J --> K[Side effect: composer contains source terminal, line range, and untrusted marker]
+  J --> K[Composer identifies untrusted context by grid range or error preview]
   K -->|operator sends| Z[True end: journal, recording, excerpt, and sent conversation context agree]
   C -.->|operator clears filters| X1[Abandon: return to the unfiltered journal without losing the selected profile]
   I -.->|operator cancels sending| X2[Abandon: composer and conversation remain unchanged]
@@ -52,7 +52,7 @@ journey:
       expected_observable: "The selection identifies the source. Only an explicit preview request reads a failed command’s sanitized output."
     - step: 4
       verb: "Stage the reviewed quote in the chosen session"
-      expected_observable: "The composer receives one removable terminal_context block. No message goes to the provider until the operator sends it."
+      expected_observable: "The removable terminal_context block identifies a grid range or an error preview. Only the operator sends it."
   goal:
     observable: "History, replay, CLI output, and conversation evidence point to the same terminal command and owner."
     side_effects: [journal-query-issued, recording-read, terminal-context-staged, conversation-message-sent]

@@ -24,6 +24,8 @@ overlaps: ET-terminal-browser-lifecycle; ET-agent-terminal-window-materializatio
 4. Include literal markup in the output. Verify that it remains inside the escaped `<terminal_context>` block.
 5. Cancel a preview or abandon the session picker. A later conversation must not inherit the quote.
 6. Repeat from a read-only surface. No draft action, clipboard write, or provider message may result.
+7. Check the **Error preview** label and `source="error_preview"` attribute. Edited previews must have no screen line numbers.
+8. Select actual grid lines. Check that the composer and the escaped block retain their line range.
 
 QA impact 2026-09-04: supervised terminal blocks no longer carry controller or watch state. Reset to
 verify live output, window focus, presence, and untrusted-data marking under shared control.

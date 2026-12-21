@@ -133,6 +133,12 @@ export class TerminalProtocolClient {
     this.consumers.emulator.setVisible(visible);
   }
 
+  /** A retained tail supersedes the live stream and any snapshot still in flight. */
+  discardPendingOutput(): Promise<void> {
+    this.connectionEpoch += 1;
+    return this.consumers.emulator.discardPending();
+  }
+
   start(): void {
     if (this.stopped) return;
     void this.connect();
@@ -142,9 +148,7 @@ export class TerminalProtocolClient {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
-    this.consumers.emulator.dispose();
-    // Anything still in flight belongs to a connection nobody is watching.
-    this.connectionEpoch += 1;
+    void this.discardPendingOutput();
     this.cancelReconnect?.();
     this.cancelReconnect = null;
     this.clearAttachDeadline();

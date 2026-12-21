@@ -27,6 +27,8 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-limits-capabilities
 7. During resize bursts, observe one initial size and no repeated votes for an unchanged grid.
 8. Simulate repeated WebGL loss. Verify a bounded recovery attempt and a usable DOM renderer after a second failure.
 9. Reconnect during a clear, a redaction marker, and an exit. No old frames can cross these boundaries.
+10. Hide a new terminal before its first output. Print one line and exit. Restore the tab after the retained read.
+11. Check for one copy of that line. Repeat with the retained read unavailable. The queued line must still appear once.
 
 qa-impact: 2026-11-12 (#1607) each Web attach attempt now has a 10 s deadline to reach `ATTACHED`,
 covering the pass mint and a socket that stays in `CONNECTING` or opens silently. A stalled attempt

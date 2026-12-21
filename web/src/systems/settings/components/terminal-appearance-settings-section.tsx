@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useLocale } from "@compozy/i18n/react";
 import { NativeSelect, NativeSelectOption, Switch } from "@compozy/ui";
+import type { ComponentProps } from "react";
 
 import { SettingRow } from "./setting-row";
 import { SettingsGroup } from "./settings-group";
@@ -9,7 +10,12 @@ import type { TerminalSettingsSectionProps } from "./terminal-settings-section-t
 
 const ratios = [0, 1, 3, 4.5, 7, 21];
 
-function ContrastSelect({ ratio, onChange }: { ratio: number; onChange: (value: number) => void }) {
+type ContrastSelectProps = Pick<
+  ComponentProps<typeof NativeSelect>,
+  "id" | "aria-labelledby" | "aria-describedby" | "aria-invalid"
+> & { ratio: number; onChange: (value: number) => void };
+
+function ContrastSelect({ ratio, onChange, ...association }: ContrastSelectProps) {
   const locale = useLocale();
   const choices = ratios.includes(ratio) ? ratios : [...ratios, ratio].sort((a, b) => a - b);
   function label(value: number) {
@@ -19,7 +25,7 @@ function ContrastSelect({ ratio, onChange }: { ratio: number; onChange: (value: 
   }
   return (
     <NativeSelect
-      aria-label={m.settings_forms_terminal_contrast({}, { locale })}
+      {...association}
       onChange={event => onChange(Number(event.target.value))}
       size="sm"
       value={String(ratio)}
@@ -35,6 +41,7 @@ function ContrastSelect({ ratio, onChange }: { ratio: number; onChange: (value: 
 
 export function TerminalAppearanceSettingsSection({
   draft,
+  resetRevision,
   patch,
   validationErrors,
   onValidationError,
@@ -105,6 +112,7 @@ export function TerminalAppearanceSettingsSection({
           <SettingsNumberInput
             aria-label={lines}
             className="w-28 text-right font-mono"
+            resetRevision={resetRevision}
             min={1000}
             max={50000}
             value={appearance.scrollback_lines}

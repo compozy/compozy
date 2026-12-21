@@ -42,6 +42,7 @@ export {
   sourcedTerminalQuoteText,
   terminalQuoteFromSelection,
   terminalSelectionLines,
+  type TerminalErrorPreview,
   type TerminalQuote,
 } from "./lib/terminal-quote";
 export {

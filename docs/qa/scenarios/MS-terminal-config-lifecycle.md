@@ -26,6 +26,8 @@ overlaps:
 6. Update a separate shell setting from an older client without `appearance`. Verify the four preferences survive.
 7. Connect to an older daemon. The UI must omit unsupported controls and preserve the older request shape.
 8. Change font size in only one terminal. Neither the saved preferences nor the daemon's byte retention policy may change.
+9. Enter 50,001 lines and select **Discard**. Check the saved value, then save another valid change.
+10. Focus the contrast selector with a screen reader. Check its label and help text.
 
 Flagged by integrated-terminal tasks 01 and 06. Task 10 owns the real-user walk, evidence, and
 verdict.

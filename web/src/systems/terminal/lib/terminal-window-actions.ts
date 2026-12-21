@@ -1,5 +1,6 @@
 import type { TerminalSelectionRange } from "@compozy/ui";
 
+import type { TerminalErrorPreview } from "./terminal-quote";
 import type { TerminalDirectoryTarget, TerminalFileTarget } from "./terminal-links";
 import type { TerminalInfo, TerminalInputRequest } from "../types";
 
@@ -123,11 +124,20 @@ export interface TerminalWindowActions {
    * window has no opinion about *which* conversation a quote goes to — that is
    * the host's — but it will not offer the gesture until the host can answer.
    */
-  onSendSelection: (terminalId: string, selection: TerminalSelectionRange) => void;
+  onSendSelection: (
+    sourceId: string,
+    excerpt: TerminalSelectionRange | TerminalErrorPreview
+  ) => void;
   onCopySelection: (terminalId: string, selection: TerminalSelectionRange) => void;
   /** No conversation is open: the gesture offers a way in rather than failing. */
-  onChooseSession: (terminalId: string, selection: TerminalSelectionRange) => void;
-  onStartSession: (terminalId: string, selection: TerminalSelectionRange) => void;
+  onChooseSession: (
+    sourceId: string,
+    excerpt: TerminalSelectionRange | TerminalErrorPreview
+  ) => void;
+  onStartSession: (
+    sourceId: string,
+    excerpt: TerminalSelectionRange | TerminalErrorPreview
+  ) => void;
   /** True while a conversation is open to send to. */
   hasActiveSession: boolean;
   /** Raising the cap lives in Settings; the window only points at it. */
