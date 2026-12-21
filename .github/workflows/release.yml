@@ -66,7 +66,7 @@ concurrency:
 
 env:
   CGO_ENABLED: 0
-  GO_VERSION: "1.27.3"
+  GO_VERSION: "1.27.5"
   COMPOZY_GO_TEST_JSONFILE_DIR: /tmp/gotest-json
   NODE_VERSION: "22"
   NPM_VERSION: "11.9.0"

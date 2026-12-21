@@ -1,6 +1,6 @@
 module github.com/compozy/compozy
 
-go 1.27.3
+go 1.27.5
 
 require (
 	ariga.io/atlas v1.3.0
