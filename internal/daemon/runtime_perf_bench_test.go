@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
@@ -284,4 +286,36 @@ func BenchmarkRuntimeProcessInit(b *testing.B) {
 	}
 	b.ReportMetric(size/runs, "B/op")
 	b.ReportMetric(allocs/runs, "allocs/op")
+}
+
+// Each browser call checks access after the workspace snapshot can expire.
+func BenchmarkRuntimeBrowserAccess(b *testing.B) {
+	registry, resolver, home, rows := runtimeRootFixture(b.Context(), b, 1, workspace.WithSnapshotTTL(0))
+	profiles, err := profile.NewManager(profile.WithStore(registry.GlobalDB), profile.WithHomePaths(home))
+	if err != nil {
+		b.Fatal(err)
+	}
+	target := rows[len(rows)-1]
+	for i := range 100 {
+		name := fmt.Sprintf("skill-%03d", i)
+		dir := filepath.Join(target.RootDir, ".compozy", "skills", name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		body := fmt.Sprintf("---\nname: %s\ndescription: Benchmark skill.\n---\n", name)
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	state := &bootState{workspaceResolver: resolver, profiles: profiles}
+	operator := browser.Actor{
+		Kind: browser.ActorHuman, ID: "operator", IsOperator: true,
+		ProfileID: store.DefaultProfileID, WorkspaceID: target.ID,
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := state.authorizeBrowser(b.Context(), operator); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
