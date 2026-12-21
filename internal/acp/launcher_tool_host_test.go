@@ -1647,10 +1647,11 @@ func TestLocalLauncherManagedAdapter(t *testing.T) {
 	baseline := adapters[slices.IndexFunc(adapters, func(a acpadapter.Adapter) bool { return a.ID == id })].Baseline
 
 	type fixture struct {
-		root    string
-		manager *acpadapter.Manager
-		start   func(*testing.T) *AgentProcess
-		calls   func(*testing.T) []string
+		root     string
+		manager  *acpadapter.Manager
+		launcher *localLauncher
+		start    func(*testing.T) *AgentProcess
+		calls    func(*testing.T) []string
 	}
 	newFixture := func(t *testing.T, files ...string) fixture {
 		t.Helper()
@@ -1659,12 +1660,13 @@ func TestLocalLauncherManagedAdapter(t *testing.T) {
 			"npm": `echo "npm $1" >> ROOT/calls
 if [ "$1" = view ]; then
   case "$2" in
-  pi-acp) echo '{"versions":["NEXT"],"time":{"NEXT":"2026-01-01T00:00:00Z"}}';;
+  pi-acp) echo '{"versions":["NEXT"],"time":{"NEXT":"2026-01-01T00:00:00Z"},"dist-tags":{"latest":"NEXT"}}';;
   *) echo '"NEXT"';;
   esac
   exit 0
 fi
 test ! -f ROOT/offline || exit 1
+while test -f ROOT/hang; do sleep 0.1; done
 version=BASELINE
 if [ "$1" = install ]; then
   version=NEXT
@@ -1727,7 +1729,7 @@ exec HELPER
 		driver := New(WithLogger(testDiscardLogger()))
 		driver.launcher = launcher
 		return fixture{
-			root: root, manager: manager,
+			root: root, manager: manager, launcher: launcher,
 			start: func(t *testing.T) *AgentProcess {
 				t.Helper()
 				process, err := driver.Start(t.Context(), StartOpts{
@@ -1776,6 +1778,23 @@ exec HELPER
 		if got, want := f.calls(t), []string{"npm:ci", "npx", "npx"}; !slices.Equal(got, want) {
 			t.Fatalf("processes = %q, want %q", got, want)
 		}
+	})
+
+	t.Run("Should start with npx while an install does not end", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, "hang")
+		f.launcher.prepareBudget = testutil.Scaled(t, 5*time.Second)
+		f.start(t)
+		if got, want := f.calls(t), []string{"npm:ci", "npx", "npx"}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+		if err := os.Remove(filepath.Join(f.root, "hang")); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, "the background install", 30*time.Second, func() bool {
+			status, _ := f.manager.Status(id)
+			return status.Installed == baseline
+		})
 	})
 
 	t.Run("Should replace and block a version that stops to initialize", func(t *testing.T) {

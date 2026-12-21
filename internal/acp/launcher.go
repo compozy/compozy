@@ -27,6 +27,8 @@ type localLauncher struct {
 	stderrSink    io.Writer
 	niceness      int
 	installations *npxInstallations
+	// prepareBudget limits the installs that a start waits for.
+	prepareBudget time.Duration
 	// adapters returns the store of this process, or nil when it has none.
 	adapters func() *acpadapter.Manager
 }
@@ -55,6 +57,7 @@ func newLocalLauncher(logger *slog.Logger, stopTimeout time.Duration, niceness i
 		stopTimeout:   stopTimeout,
 		niceness:      niceness,
 		installations: processInstallations,
+		prepareBudget: defaultNPXPrepareTimeout,
 		adapters:      processAdapters.Load,
 	}
 }

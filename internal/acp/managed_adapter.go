@@ -30,6 +30,8 @@ type managedAdapter struct {
 	args []string
 	// avoid is the version that just failed to initialize in this start.
 	avoid string
+	// waited is the part of the preparation budget that the managed install used.
+	waited time.Duration
 }
 
 // selectAdapter replaces npx with Node and the entry point of an installed
@@ -44,11 +46,16 @@ func (l *localLauncher) selectAdapter(
 	}
 	started := time.Now()
 	env := acpadapter.LaunchEnvironment(spec.Env, spec.Cwd)
-	lease, node, err := l.acquireAdapter(ctx, manager, spec, env)
+	// A registry that does not answer must not hold the start. The install continues
+	// after this limit, and npx gets the rest of the same budget.
+	waitCtx, cancel := context.WithTimeout(ctx, l.prepareBudget/5*4)
+	defer cancel()
+	lease, node, err := l.acquireAdapter(waitCtx, manager, spec, env)
 	if err != nil {
 		if ctx.Err() != nil || spec.adapter.avoid != "" {
 			return spec, nil, err
 		}
+		spec.adapter.waited = time.Since(started)
 		l.logger.Warn("acp: start the adapter with npx", "adapter", spec.adapter.id, "error", err)
 		return spec, nil, nil
 	}
