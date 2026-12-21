@@ -16,7 +16,7 @@ import (
 const (
 	hostedToolLimit         = 2048
 	hostedBuiltinSource     = "compozy"
-	hostedDirectLimitNotice = "The server reached its tool limit. Only tools in tools/list are available. Check the list before you start."
+	hostedDirectLimitNotice = "The server reached its tool limit. Check tools/list for available tools."
 )
 
 var hostedCoreBuiltinTools = map[tools.ToolID]struct{}{
