@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -24,6 +25,7 @@ type stubGoalPromptStore struct {
 	prepareTicket  goalpkg.PromptTicket
 	prepareErr     error
 
+	entryMu  sync.Mutex
 	entry    store.SessionInputQueueEntry
 	entryErr error
 
@@ -46,7 +48,16 @@ func (s *stubGoalPromptStore) GetSessionInputQueueEntryByID(
 	context.Context,
 	string,
 ) (store.SessionInputQueueEntry, error) {
+	s.entryMu.Lock()
+	defer s.entryMu.Unlock()
 	return s.entry, s.entryErr
+}
+
+// settleEntry changes the row as another store connection does while a wait reads it.
+func (s *stubGoalPromptStore) settleEntry(at time.Time, kind string) {
+	s.entryMu.Lock()
+	defer s.entryMu.Unlock()
+	s.entry.TerminalAt, s.entry.TerminalKind = &at, kind
 }
 
 func (s *stubGoalPromptStore) GetLoopRunByID(context.Context, looppkg.RunID) (looppkg.Run, error) {
@@ -382,9 +393,7 @@ func TestLoopManagedPromptShouldObserveSettlement(t *testing.T) {
 					done <- err
 				}()
 				synctest.Wait()
-				settledAt := time.Now()
-				prompts.entry.TerminalAt = &settledAt
-				prompts.entry.TerminalKind = string(looppkg.ActionPromptOutcomeCompleted)
+				prompts.settleEntry(time.Now(), string(looppkg.ActionPromptOutcomeCompleted))
 				if tc.wake {
 					lifecycle.promptSettled("goalq_settlement")
 				}
