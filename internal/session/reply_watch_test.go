@@ -1859,6 +1859,43 @@ func (r replyScopedRecorder) AppendEventIfAbsent(
 
 // Invariant: one broken watch cannot prevent recovery of a healthy row (M-3).
 func TestReplyWatchRecoveryIsolation(t *testing.T) {
+	t.Run("Should retry another receiver when the oldest marker consumes the deadline", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, blocked, first := replyWatchFixture(t)
+		healthy := createSession(t, h)
+		second := registerReplyTestWatch(t, h, db, sender, healthy, "second")
+		for _, w := range []store.ReplyWatch{first, second} {
+			marker := store.SessionReplySent{
+				WatchID: w.ID, MessageID: w.MessageID, SenderSessionID: sender.ID,
+				TurnID: "watched", AnswerID: "answer", Outcome: store.ReplyOutcomeCompleted,
+			}
+			fired, err := db.FireReplyWatch(t.Context(), w.ID, store.ReplyWatchFire{
+				Outcome: marker.Outcome, Text: "answer", TurnID: marker.TurnID, Marker: &marker,
+			})
+			if err != nil || !fired {
+				t.Fatalf("fire %s = %t, %v", w.ID, fired, err)
+			}
+		}
+		blocked.mu.Lock()
+		original := blocked.recorder
+		blocked.recorder = stalledReplyMarkerRecorder{original}
+		blocked.mu.Unlock()
+		defer func() { blocked.mu.Lock(); blocked.recorder = original; blocked.mu.Unlock() }()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 3*defaultLifecycleTimeout)
+		defer cancel()
+		replies := service.(*replyWatchService)
+		replies.drainReplyMarkers(ctx, "")
+		requireReplyMarkers(t, h, healthy.ID, 0)
+		replies.drainReplyMarkers(ctx, "")
+		requireReplyMarkers(t, h, healthy.ID, 1)
+		requireReplyMarkers(t, h, blocked.ID, 0)
+		rows, err := db.ListPendingReplyMarkers(t.Context(), "")
+		if err != nil || len(rows) != 1 || rows[0].WatchID != first.ID {
+			t.Fatalf("pending markers = %+v, %v", rows, err)
+		}
+	})
+
 	t.Run("Should deliver with the original context after a marker timeout", func(t *testing.T) {
 		t.Parallel()
 		h, db, _, sender, target, w := replyWatchFixture(t)
@@ -1913,6 +1950,18 @@ func TestReplyWatchRecoveryIsolation(t *testing.T) {
 			t.Fatalf("healthy watch = %+v, %v", got, err)
 		}
 	})
+}
+
+type stalledReplyMarkerRecorder struct{ EventRecorder }
+
+func (r stalledReplyMarkerRecorder) AppendEventIfAbsent(
+	ctx context.Context, event store.SessionEvent,
+) (store.SessionEvent, bool, error) {
+	if event.Type != store.SessionReplySentEvent {
+		return r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
+	}
+	<-ctx.Done()
+	return store.SessionEvent{}, false, ctx.Err()
 }
 
 type replyCommitTimeoutRecorder struct{ EventRecorder }

@@ -3,6 +3,9 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
+	"sort"
+	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
@@ -45,12 +48,37 @@ func (s *replyWatchService) drainReplyMarkers(ctx context.Context, watch string)
 		s.logError(ctx, err)
 		return
 	}
-	for _, marker := range markers {
+	start := 0
+	if watch == "" {
+		start = s.markerRetryStart(markers)
+	}
+	for i := range markers {
 		if ctx.Err() != nil {
 			return
 		}
+		marker := markers[(start+i)%len(markers)]
 		s.logError(ctx, s.appendReplyMarker(ctx, marker))
+		if watch == "" && ctx.Err() != nil {
+			target := marker.TargetSessionID
+			s.markerAfter.Store(&target)
+			return
+		}
 	}
+}
+
+// After a timeout, resume at the next receiver and wrap around. The stable sort
+// preserves fire order within each receiver, even if the pending rows changed.
+func (s *replyWatchService) markerRetryStart(markers []store.PendingReplyMarker) int {
+	after := s.markerAfter.Swap(nil)
+	if after == nil {
+		return 0
+	}
+	slices.SortStableFunc(markers, func(a, b store.PendingReplyMarker) int {
+		return strings.Compare(a.TargetSessionID, b.TargetSessionID)
+	})
+	return sort.Search(len(markers), func(i int) bool {
+		return markers[i].TargetSessionID > *after
+	})
 }
 
 func (s *replyWatchService) appendReplyMarker(ctx context.Context, marker store.PendingReplyMarker) error {

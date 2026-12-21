@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -41,6 +42,7 @@ type replyWatchService struct {
 	manager       *Manager
 	sweepInterval time.Duration
 	recoveryGate  <-chan struct{}
+	markerAfter   atomic.Pointer[string]
 	// resuming holds senders with a reply-driven resume in flight; wakes joins those resumes on Close.
 	// closed (under lifecycleMu) stops admitting new resumes once shutdown begins.
 	resuming    sync.Map
