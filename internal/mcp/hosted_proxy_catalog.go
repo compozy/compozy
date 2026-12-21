@@ -63,22 +63,25 @@ func (c *hostedProxyCatalog) budgeted() bool {
 	return c.threshold > 0 && !c.catalogMode
 }
 
+// apply returns only the tools that the direct listing cut from this projection.
 func (c *hostedProxyCatalog) apply(
 	server *sdkmcp.Server, client HostedProxyClient, bindID string, projection HostedProjectionResponse,
-) {
+) []tools.ToolView {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	full := tools.NewAdvertisedCatalog(projection.Tools)
 	var changed bool
+	var overflow []tools.ToolView
 	switch {
 	case c.catalogMode:
-		listed, counts, capped := catalogListing(projection.Tools)
+		listed, counts, cut := catalogListing(projection.Tools)
+		overflow = cut
 		listing := hostedListing{views: listed, catalog: true}
 		// MCP sends instructions only at initialization. A new tools/list can read the current directory.
 		if len(counts) > 0 {
 			listing.directory = "\n\n" + catalogSourceDirectory(counts)
-		} else if capped {
-			listing.directory = "\n\n" + hostedDirectLimitNotice
+		} else if len(overflow) > 0 {
+			listing.directory = "\n\n" + hostedDirectLimitNotice(listed)
 		}
 		next := reconcileHostedListing(server, client, bindID, c.listed, listing)
 		changed = hostedToolFingerprintsChanged(c.listed, next)
@@ -94,6 +97,7 @@ func (c *hostedProxyCatalog) apply(
 		c.freshness.advanceCatalog()
 	}
 	c.catalog = full
+	return overflow
 }
 
 func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string) sdkmcp.Middleware {
@@ -167,15 +171,9 @@ func (c *hostedProxyCatalog) callMiddleware(
 		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
 			call, ok := req.(*sdkmcp.CallToolRequest)
 			if method == mcpToolsCallMethod && ok && call.Params != nil && !c.serves(server, call.Params.Name) {
-				c.refresh(ctx, server, client, bindID)
+				overflow := c.refresh(ctx, server, client, bindID)
 				if c.catalogMode && !c.serves(server, call.Params.Name) {
-					failure := tools.NewToolError(
-						tools.ErrorCodeNotFound,
-						"",
-						"Tool not found.",
-						tools.ErrToolNotFound,
-						tools.ReasonToolUnknown,
-					)
+					failure := catalogMiss(call.Params.Name, overflow)
 					return &sdkmcp.CallToolResult{
 						IsError:           true,
 						Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: hostedToolErrorMessage(failure)}},
@@ -202,14 +200,14 @@ func (c *hostedProxyCatalog) serves(server *sdkmcp.Server, name string) bool {
 
 func (c *hostedProxyCatalog) refresh(
 	ctx context.Context, server *sdkmcp.Server, client HostedProxyClient, bindID string,
-) {
+) []tools.ToolView {
 	projection, err := client.HostedMCPProjection(ctx, bindID)
 	if err != nil {
 		slog.WarnContext(ctx, "mcp.hosted.call_refresh_failed",
 			"bind_id", bindID, "error", diagnostics.RedactAndBound(err.Error(), 1024))
-		return
+		return nil
 	}
-	c.apply(server, client, bindID, projection)
+	return c.apply(server, client, bindID, projection)
 }
 
 func (c *hostedProxyCatalog) listSnapshot(

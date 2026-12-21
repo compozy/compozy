@@ -14,9 +14,8 @@ import (
 )
 
 const (
-	hostedToolLimit         = 2048
-	hostedBuiltinSource     = "compozy"
-	hostedDirectLimitNotice = "The server reached its tool limit. Check tools/list for available tools."
+	hostedToolLimit     = 2048
+	hostedBuiltinSource = "compozy"
 )
 
 var hostedCoreBuiltinTools = map[tools.ToolID]struct{}{
@@ -92,7 +91,7 @@ func compareHostedNames(a, b string) int {
 }
 
 // catalogListing receives only callable session views. A hidden router requires direct registration.
-func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int, bool) {
+func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int, []tools.ToolView) {
 	routed := CatalogRouterListed(views)
 	listed := make([]tools.ToolView, 0, min(len(views), hostedToolLimit))
 	counts := make(map[string]int)
@@ -111,14 +110,46 @@ func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int, b
 		}
 		counts[source]++
 	}
-	capped := len(listed) > hostedToolLimit
-	if capped {
+	var overflow []tools.ToolView
+	if len(listed) > hostedToolLimit {
 		slices.SortFunc(listed, func(a, b tools.ToolView) int {
 			return compareHostedNames(a.Descriptor.ID.String(), b.Descriptor.ID.String())
 		})
-		listed = listed[:hostedToolLimit]
+		overflow = listed[hostedToolLimit:]
+		listed = listed[:hostedToolLimit:hostedToolLimit]
 	}
-	return listed, counts, capped
+	return listed, counts, overflow
+}
+
+func hostedDirectLimitNotice(listed []tools.ToolView) string {
+	return fmt.Sprintf(
+		"The server reached its limit of %d tools. The last listed ID is %s. "+
+			"Check tools/list for required tools before use and after each update.",
+		len(listed), listed[len(listed)-1].Descriptor.ID,
+	)
+}
+
+// Explain a direct miss only if the refreshed session projection still permits the tool.
+func catalogMiss(name string, overflow []tools.ToolView) *tools.ToolError {
+	for i := range overflow {
+		id := overflow[i].Descriptor.ID
+		if id.String() == name {
+			return tools.NewToolError(
+				tools.ErrorCodeNotFound,
+				id,
+				"The server's tool limit excludes this tool. Ask the operator to narrow the tool list.",
+				tools.ErrToolNotFound,
+				tools.ReasonToolUnknown,
+			)
+		}
+	}
+	return tools.NewToolError(
+		tools.ErrorCodeNotFound,
+		"",
+		"Tool not found.",
+		tools.ErrToolNotFound,
+		tools.ReasonToolUnknown,
+	)
 }
 
 func hostedServerOptions(catalog bool, views []tools.ToolView) *sdkmcp.ServerOptions {
@@ -127,10 +158,10 @@ func hostedServerOptions(catalog bool, views []tools.ToolView) *sdkmcp.ServerOpt
 	}
 	if catalog {
 		opts.PageSize = hostedToolLimit
-		_, counts, capped := catalogListing(views)
+		listed, counts, overflow := catalogListing(views)
 		opts.Instructions = catalogInstructions(counts)
-		if capped {
-			opts.Instructions = hostedDirectLimitNotice
+		if len(overflow) > 0 {
+			opts.Instructions = hostedDirectLimitNotice(listed)
 		}
 	}
 	return opts

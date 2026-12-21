@@ -3419,6 +3419,7 @@ func TestHostedCatalogListing(t *testing.T) {
 			views = append(views, hostedBuiltinTestView(id))
 		}
 		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "direct", Tools: views, Digest: "direct"})
+		stub.callResult = HostedCallResponse{Result: tools.ToolResult{Structured: []byte(`{"ok":true}`)}}
 		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
 		instructions := session.InitializeResult().Instructions
 		if strings.Contains(instructions, tools.ToolIDToolCall.String()) ||
@@ -3448,9 +3449,51 @@ func TestHostedCatalogListing(t *testing.T) {
 		if params.Cursor != "" || names[2047] != "mcp__fixture__echo2042" || !slices.IsSorted(names[5:]) {
 			t.Fatal("incorrect overflow cut")
 		}
-		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "mcp__fixture__echo2043"})
-		if err != nil || !result.IsError || !strings.Contains(fmt.Sprint(result.StructuredContent), "tool_not_found") {
-			t.Fatalf("overflow = %v %v", result, err)
+		last := names[len(names)-1]
+		if !strings.Contains(instructions, last) {
+			t.Fatalf("missing cutoff %q in %q", last, instructions)
+		}
+		miss := func(name string) contract.ToolErrorPayload {
+			t.Helper()
+			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: name})
+			if err != nil || result == nil || !result.IsError {
+				t.Fatalf("call %q = %v %v", name, result, err)
+			}
+			data, err := json.Marshal(result.StructuredContent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var failure contract.ToolErrorResponse
+			if err := json.Unmarshal(data, &failure); err != nil || failure.Error.Code != tools.ErrorCodeNotFound {
+				t.Fatalf("call %q = %s, %v", name, data, err)
+			}
+			return failure.Error
+		}
+		if got := miss("mcp__fixture__echo2043"); got.ToolID != "mcp__fixture__echo2043" ||
+			!strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("overflow error = %+v", got)
+		}
+		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: last})
+		if err != nil || result == nil || result.IsError {
+			t.Fatalf("last listed tool = %v %v", result, err)
+		}
+
+		// A new tool sorts ahead of the last listed tool. Both remain in the permitted projection.
+		expanded := append(slices.Clone(views), hostedBudgetTestView("alpha", "first"))
+		stub.mu.Lock()
+		stub.bind.Tools, stub.bind.Digest = expanded, "expanded"
+		stub.mu.Unlock()
+		stub.emitProjection(t, HostedProjectionResponse{Tools: expanded, Digest: "expanded"})
+		if got := miss(last); got.ToolID.String() != last || !strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("displaced tool error = %+v", got)
+		}
+		if got := miss("mcp__fixture__absent"); got.ToolID != "" || strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("unknown tool error = %+v", got)
+		}
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		if len(stub.calls) != 1 || stub.calls[0].ToolName != last {
+			t.Fatalf("expected one dispatch of %q, got %d calls", last, len(stub.calls))
 		}
 	})
 }

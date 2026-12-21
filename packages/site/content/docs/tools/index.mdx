@@ -114,6 +114,9 @@ The server instructions list up to 16 sources and their tool counts.
 For example, `{"tool_id":"compozy__tool_list","arguments":{"limit":10}}` requests the first ten tools.
 If you omit `arguments`, the tool receives `{}`. Search does not change the hosted list.
 The router cannot call itself. If policy denies the router, the server lists up to 2,048 permitted tools directly.
+At this limit, check `tools/list` for required tools before use and after each update.
+A new tool can displace a previously listed tool. Calls to permitted tools beyond the limit return `tool_not_found` with the tool ID.
+Reduce the permitted tool set to make room for the tools you need.
 
 The target keeps its access rules, hooks and approvals. The provider can request approval even for a read.
 For invalid target input, `schema_invalid` includes `input_schema` for schemas up to 32 KiB.
