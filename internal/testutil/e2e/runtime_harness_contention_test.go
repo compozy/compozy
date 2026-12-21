@@ -5,10 +5,12 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -568,6 +570,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		if err := capture(ctx, "cpu", "idle", "--seconds", "10"); err != nil {
 			t.Fatal(err)
 		}
+		recordWorkspaceProfileMemory(t, h, output, "idle")
 		for _, mode := range []string{"lookups", "agent-lookups"} {
 			latency := measureWorkspaceCLI(t, h, agent, callers, mode, capture)
 			name := "lookup-ms.json"
@@ -576,11 +579,73 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			}
 			writeContentionJSON(t, filepath.Join(output, name), latency)
 		}
+		recordWorkspaceProfileMemory(t, h, output, "loaded")
 		if err := capture(ctx, "goroutine", "binds-after"); err != nil {
 			t.Fatal(err)
 		}
 		measureWorkspaceProfileDetail(t, h, output)
 	})
+}
+
+type workspaceProfileMemory struct {
+	RSSAnonKB       int `json:"rss_anon_kb"`
+	RSSFileKB       int `json:"rss_file_kb"`
+	PeakRSSKB       int `json:"peak_rss_kb"`
+	Handles         int `json:"handles"`
+	DatabaseHandles int `json:"database_handles"`
+}
+
+// A heap profile does not show memory outside the Go heap or open files, so this reads both from the kernel.
+// Only Linux has /proc. The paired CI job runs there.
+func recordWorkspaceProfileMemory(t *testing.T, h *RuntimeHarness, output, name string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return
+	}
+	root := filepath.Join("/proc", strconv.Itoa(h.process.Process.Pid))
+	status, err := os.ReadFile(filepath.Join(root, "status"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var memory workspaceProfileMemory
+	fields := map[string]*int{
+		"RssAnon": &memory.RSSAnonKB, "RssFile": &memory.RSSFileKB, "VmHWM": &memory.PeakRSSKB,
+	}
+	for line := range strings.Lines(string(status)) {
+		key, value, _ := strings.Cut(line, ":")
+		target, wanted := fields[key]
+		if !wanted {
+			continue
+		}
+		if *target, err = strconv.Atoi(
+			strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(value), "kB")),
+		); err != nil {
+			t.Fatalf("read %s: %v", key, err)
+		}
+		delete(fields, key)
+	}
+	if len(fields) != 0 {
+		t.Fatalf("daemon status has no value for %d memory fields", len(fields))
+	}
+	handles, err := os.ReadDir(filepath.Join(root, "fd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory.Handles = len(handles)
+	for _, handle := range handles {
+		target, err := os.Readlink(filepath.Join(root, "fd", handle.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue // The daemon closed this handle after the directory read.
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(filepath.Base(target), ".db") {
+			memory.DatabaseHandles++
+		}
+	}
+	t.Logf("daemon memory %s: %+v", name, memory)
+	writeContentionJSON(t, filepath.Join(output, "memory-"+name+".json"), memory)
 }
 
 // The second profile shares the workspace but owns none of its 2,020 sessions.
