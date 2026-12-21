@@ -9,7 +9,7 @@ import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
 import { browserQueries } from "../lib/query-options";
-import type { BrowserScope, BrowserTab } from "../types";
+import type { BrowserProfileScope, BrowserScope, BrowserTab } from "../types";
 import type { BrowserAnnotationEditor } from "./use-browser-annotations";
 import { useBrowserTabs } from "./use-browser-tabs";
 import type { BrowserWindowOptions } from "./use-browser-window";
@@ -46,13 +46,13 @@ function blockerMessage(blocker: string, locale: Locale = getLocale()) {
 }
 
 export function useProfileActionScope(
-  scope: BrowserScope & { tabId?: string },
+  scope: BrowserProfileScope & { tabId?: string },
   id: string,
   clear: boolean
 ) {
   const locale = useLocale();
 
-  const pages = useBrowserTabs(scope, !clear);
+  const pages = useBrowserTabs({ ...scope, workspaceId: "global" }, !clear);
   const preview = useQuery(browserQueries.clearPreview(scope, clear ? id : ""));
   // Settings can clear an unused profile. A tab must count itself in its preview.
   return clear
@@ -166,14 +166,7 @@ export function useWindowActions({ props, tab, bridge, editor, locked, refresh }
       setConfirm(undefined);
     },
     onSettled: () => {
-      const prefix = browserKeys.all(scope);
-      void client.invalidateQueries({
-        queryKey: prefix,
-        predicate: query => {
-          const kind = query.queryKey[prefix.length];
-          return kind === "tab" || kind === "tabs" || kind === "profiles" || kind === "login";
-        },
-      });
+      void client.invalidateQueries({ queryKey: browserKeys.profile(scope) });
     },
   });
   const screenshot = useMutation({

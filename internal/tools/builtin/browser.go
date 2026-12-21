@@ -167,7 +167,7 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserProfiles,
 		toolspkg.RiskRead,
 		"Browser Profiles",
-		"List browser profiles in this workspace.",
+		"List browser profiles shared by projects and User in this CompozyOS profile.",
 		`{"type":"object","properties":{},"additionalProperties":false}`,
 		`{"type":"object","properties":{"profiles":{}}}`,
 	},

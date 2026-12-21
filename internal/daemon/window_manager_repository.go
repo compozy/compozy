@@ -47,6 +47,8 @@ type windowManagerRepository struct {
 	// emptyDesktopsSettled caches the workspaces whose durable empty-desktop marker this process
 	// has seen or written; see emptyDesktopsPending.
 	emptyDesktopsSettled sync.Map
+	// Each partition lock protects its unconfirmed direct Browser links across focus commits.
+	liveBrowserLayouts sync.Map
 
 	// writeMu guards the durable-write section, not just the flag: a commit holds
 	// it shared from before its seal check until after its store write returns, so
@@ -233,6 +235,7 @@ func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmana
 	if len(entries) != len(ops) || entries[0].Deleted {
 		return errors.New("daemon: window-manager snapshot commit returned an invalid result")
 	}
+	r.trackBrowserLinks(ctx, &current, &snapshot)
 	r.emptyDesktopsSettled.Store(commit.WorkspaceID, struct{}{})
 	return nil
 }
@@ -251,8 +254,12 @@ func (r *windowManagerRepository) DeleteWorkspace(
 		return nil
 	}
 
+	if err := r.purgePartition(ctx, workspaceID); err != nil {
+		return err
+	}
+	r.liveBrowserLayouts.Delete(workspaceID)
 	r.emptyDesktopsSettled.Delete(workspaceID)
-	return r.purgePartition(ctx, workspaceID)
+	return nil
 }
 
 func (r *windowManagerRepository) loadCurrent(
@@ -294,6 +301,7 @@ func (r *windowManagerRepository) lockFor(workspaceID windowmanager.WorkspaceID)
 
 func (r *windowManagerRepository) forgetWorkspace(workspaceID windowmanager.WorkspaceID) {
 	r.mu.Lock()
+	r.liveBrowserLayouts.Delete(workspaceID)
 	delete(r.locks, workspaceID)
 	r.mu.Unlock()
 }

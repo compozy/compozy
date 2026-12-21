@@ -69,7 +69,6 @@ type Authority struct {
 type Destination struct {
 	ComputerID     string
 	ProfileID      string
-	WorkspaceID    string
 	BrowserProfile string
 }
 
@@ -180,7 +179,6 @@ func (c *CookieImporter) validate(ctx context.Context, a Authority, selection Se
 		return ErrIncognito
 	}
 	if strings.TrimSpace(d.ComputerID) == "" || strings.TrimSpace(d.ProfileID) == "" ||
-		strings.TrimSpace(d.WorkspaceID) == "" ||
 		!sourceID.MatchString(d.BrowserProfile) {
 		return ErrInvalidDestination
 	}

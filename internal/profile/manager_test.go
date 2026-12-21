@@ -1236,6 +1236,61 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		}
 	})
 
+	t.Run("Should delete the browser catalog and preserve pending Chromium and Electron cleanup", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, database, _ := newTestManager(t)
+		p, err := m.Create(ctx, CreateInput{Name: "browser-owner"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db := database.DB()
+		if _, err := db.ExecContext(ctx, `INSERT INTO vault_secrets(ref,encrypted_value,created_at,updated_at)
+			VALUES ('vault:browser/shared','sealed','2026-11-01','2026-11-01')`); err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{
+			`INSERT INTO browser_profiles(profile_id,id,name,kind,partition_hash,created_at,updated_at) VALUES(?,'qa','QA','persistent','hash',1,1)`,
+			`INSERT INTO browser_profile_retirements VALUES(?,'retired',1,2)`,
+			`INSERT INTO browser_recent_urls VALUES(?,'https://example.test','Title','qa',1)`,
+			`INSERT INTO browser_profile_resets VALUES(?,'ws_a',1)`,
+			`INSERT INTO pending_headless_profile_purges VALUES(?,'retired')`,
+			`INSERT INTO pending_desktop_partition_purges
+				(purge_id,partition,profile_id,workspace_id,profile_gen,status,requested_at)
+				VALUES('retire','jar',?,'',1,'pending',1)`,
+			`INSERT INTO vault_browser_policies VALUES(?,'vault:browser/shared','[]',1,1)`,
+		} {
+			if _, err := db.ExecContext(ctx, q, p.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan, err := m.PrepareDelete(ctx, p.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Delete(ctx, p.Name, plan.Revision); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
+			SELECT profile_id FROM browser_profiles UNION ALL SELECT profile_id FROM browser_recent_urls
+			UNION ALL SELECT profile_id FROM browser_profile_retirements UNION ALL SELECT profile_id FROM browser_profile_resets
+			UNION ALL SELECT profile_id FROM vault_browser_policies
+		) WHERE profile_id=?`, p.ID).Scan(&n)
+		if err != nil || n != 0 {
+			t.Fatalf("orphaned browser records=%d, error=%v", n, err)
+		}
+		const pending = `SELECT COUNT(*) FROM pending_headless_profile_purges WHERE profile_id=? AND id='retired'`
+		if err := db.QueryRowContext(ctx, pending, p.ID).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("pending Chromium cleanup=%d, error=%v", n, err)
+		}
+		const desktop = `SELECT COUNT(*) FROM pending_desktop_partition_purges
+			WHERE profile_id=? AND purge_id='retire' AND status='pending'`
+		if err := db.QueryRowContext(ctx, desktop, p.ID).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("pending Electron cleanup=%d, error=%v", n, err)
+		}
+	})
+
 	t.Run("Should preview and sweep the complete delete catalog", func(t *testing.T) {
 		t.Parallel()
 

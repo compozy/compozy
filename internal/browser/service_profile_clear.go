@@ -67,13 +67,12 @@ func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview 
 	return result, &detail
 }
 
-// A preview must not create the default profile in a new workspace.
+// A preview must not create the default profile in a new CompozyOS profile.
 func (m *Manager) validateClearProfile(ctx context.Context, a Actor, id string) error {
 	if _, err := ValidateProfile("", id, false); err != nil {
 		return err
 	}
-	ws := WorkspaceStorageID(a.ProfileID, a.WorkspaceID)
-	rows, err := m.cfg.Runtime.state.store.Profiles(ctx, a.ProfileID, ws)
+	rows, err := m.cfg.Runtime.state.store.Profiles(ctx, a.ProfileID)
 	if err != nil {
 		return err
 	}
@@ -91,12 +90,12 @@ func (m *Manager) profileTabs(a Actor, id string) (map[string]bool, []string) {
 	tabs := make(map[string]bool)
 	blockers := []string{}
 	for tab, t := range m.tabs {
-		if !t.same(a) || t.profile.BrowserProfile != id {
+		if t.owner.ProfileID != a.ProfileID || t.profile.BrowserProfile != id {
 			continue
 		}
 		tabs[tab] = true
 		switch {
-		case !t.ready:
+		case !t.ready || m.removing[t.owner.WorkspaceID] != "":
 			blockers = append(blockers, "transition")
 		case t.loginPinned():
 			blockers = append(blockers, "login")
@@ -105,8 +104,11 @@ func (m *Manager) profileTabs(a Actor, id string) (map[string]bool, []string) {
 		}
 	}
 	for tab, d := range m.dormant {
-		if d.workspace == a.WorkspaceID && d.profile == a.ProfileID && d.request.BrowserProfile == id {
+		if d.profile == a.ProfileID && d.request.BrowserProfile == id {
 			tabs[tab] = true
+			if d.closing || m.removing[d.workspace] != "" {
+				blockers = append(blockers, "transition")
+			}
 		}
 	}
 	if m.cfg.Runtime.state.profiles.Purges == nil {

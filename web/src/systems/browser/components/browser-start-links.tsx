@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { Button, ListGroup, ListingRow } from "@compozy/ui";
+import { Button, ListGroup, ListingRow, Pill } from "@compozy/ui";
 import { browserLocation } from "../lib/browser-address";
 import type { StartLink } from "./browser-start-page";
 export function QuickLinks({
@@ -13,7 +13,7 @@ export function QuickLinks({
   title: string;
   icon: React.ComponentType<{ className?: string }>;
   links: StartLink[];
-  onOpen: (url: string) => void;
+  onOpen: (url: string, owner?: string) => void;
   onJournal?: () => void;
 }) {
   const locale = useLocale();
@@ -22,7 +22,7 @@ export function QuickLinks({
   return (
     <ListGroup label={title}>
       {links.map(link => (
-        <ListingRow key={link.url} className="relative">
+        <ListingRow key={JSON.stringify([link.owner, link.url])} className="relative">
           <ListingRow.Icon>
             <Icon className="size-4" />
           </ListingRow.Icon>
@@ -31,7 +31,7 @@ export function QuickLinks({
               <Button
                 className="h-auto max-w-full p-0 after:absolute after:inset-0 hover:bg-transparent"
                 variant="ghost"
-                onClick={() => onOpen(link.url)}
+                onClick={() => (link.owner ? onOpen(link.url, link.owner) : onOpen(link.url))}
               >
                 <span className="truncate">{link.title}</span>
               </Button>
@@ -39,6 +39,7 @@ export function QuickLinks({
             <ListingRow.Description>{browserLocation(link.url).path}</ListingRow.Description>
           </ListingRow.Main>
           <ListingRow.Trail className="max-w-40 truncate text-meta text-muted-foreground">
+            {link.project && <Pill size="xs">{link.project}</Pill>}
             {link.detail}
           </ListingRow.Trail>
         </ListingRow>

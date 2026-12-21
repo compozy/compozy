@@ -3,6 +3,7 @@ package httpapi
 import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/gin-gonic/gin"
 )
 
 func WithBrowser(service core.BrowserService) Option { return func(s *Server) { s.browser = service } }
@@ -43,23 +44,7 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 		"/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
 		handlers.BrowserOperation("cookie-batch"),
 	)
-	w.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
-		handlers.BrowserOperation("annotation-start"),
-	)
-	w.POST("/workspaces/:workspace_id/browsers/:tab_id/pick", handlers.BrowserOperation("pick"))
-	w.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
-		handlers.BrowserOperation("style-preview"),
-	)
-	w.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
-		handlers.BrowserOperation("annotation-commit"),
-	)
-	w.DELETE(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
-		handlers.BrowserOperation("annotation-cancel"),
-	)
+	registerBrowserAnnotationRoutes(w, handlers)
 	r.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id", handlers.BrowserMedia("download"))
@@ -85,5 +70,45 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	w.POST(
 		"/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",
 		handlers.BrowserOperation("download-dismiss"),
+	)
+
+	registerProfileBrowserRoutes(r, admin, handlers)
+}
+
+func registerProfileBrowserRoutes(r, admin gin.IRouter, handlers *Handlers) {
+	r.GET("/browsers", handlers.BrowserOperation("all-list"))
+	r.GET("/browser-profiles", handlers.BrowserOperation("profiles"))
+	admin.POST("/browser-profiles", handlers.BrowserOperation("profile-create"))
+	admin.GET("/browser-profiles/:id/clear-preview", handlers.BrowserOperation("profile-clear"))
+	admin.POST("/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
+	admin.DELETE("/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
+	admin.POST("/browser-profiles/:id/cookies/import", handlers.BrowserOperation("profile-import"))
+	admin.POST("/browser-profiles/:id/cookies/import-batch", handlers.BrowserOperation("cookie-batch"))
+	r.GET("/browser-servers", handlers.BrowserOperation("all-servers"))
+	admin.GET("/browser-vault-policies", handlers.BrowserOperation("vault-policies"))
+	admin.PUT("/browser-vault-policies", handlers.BrowserOperation("vault-put"))
+	admin.DELETE("/browser-vault-policies", handlers.BrowserOperation("vault-delete"))
+	r.GET("/browser-journal", handlers.BrowserOperation("all-journal-list"))
+	r.GET("/browser-journal/facets", handlers.BrowserOperation("all-journal-facets"))
+	r.GET("/browser-journal/recent-visits", handlers.BrowserOperation("recent-visits"))
+}
+
+func registerBrowserAnnotationRoutes(w gin.IRouter, handlers *Handlers) {
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
+		handlers.BrowserOperation("annotation-start"),
+	)
+	w.POST("/workspaces/:workspace_id/browsers/:tab_id/pick", handlers.BrowserOperation("pick"))
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
+		handlers.BrowserOperation("style-preview"),
+	)
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
+		handlers.BrowserOperation("annotation-commit"),
+	)
+	w.DELETE(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
+		handlers.BrowserOperation("annotation-cancel"),
 	)
 }

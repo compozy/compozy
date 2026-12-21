@@ -4,7 +4,12 @@ description: Choose browser defaults, limit resources and control remote access 
 ---
 
 Open **Settings → Browser** on the computer that runs your tabs. Only operators can change these settings.
-Select a workspace or **User** before you manage browser profiles and site access.
+Check the active CompozyOS profile, even under **All profiles**.
+It selects the accounts and Vault origin permissions for every project and User.
+Clearing or deleting a browser profile closes its tabs across these locations, including dormant tabs.
+
+After an upgrade from v0.8.12 or v0.8.13, sign in again and review the Vault origins.
+The upgrade keeps profile names, discards site data and recent addresses, and combines authorized origins across projects.
 
 ## Set defaults for new tabs
 
@@ -24,7 +29,7 @@ Programs that use this environment variable can open links in CompozyOS.
 ## Manage sign-ins and site access
 
 In **Profiles and sign-ins**, select **Create profile** to keep accounts separate.
-You can create up to 24 named browser profiles. Each persistent profile keeps its own cookies and site data.
+You can create up to 24 named browser profiles per CompozyOS profile. Each persistent profile keeps its own cookies and site data.
 
 - Select **Clear cookies and cache** to remove data for one profile. You must sign in again.
 - Select the trash icon beside a named profile. Confirm with **Delete profile** to remove the profile and its site data.

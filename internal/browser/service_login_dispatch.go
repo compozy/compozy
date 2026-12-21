@@ -84,7 +84,7 @@ func (m *Manager) ListVaultPolicies(ctx context.Context, a Actor) ([]VaultBrowse
 	if err := profileOperator(a); err != nil {
 		return nil, err
 	}
-	if err := m.authorize(ctx, a); err != nil {
+	if err := m.authorizeProfile(ctx, a); err != nil {
 		return nil, err
 	}
 	if m.cfg.Login.ListPolicies == nil {
@@ -95,7 +95,7 @@ func (m *Manager) ListVaultPolicies(ctx context.Context, a Actor) ([]VaultBrowse
 		return nil, err
 	}
 	for _, row := range rows {
-		if row.ProfileID != a.ProfileID || row.WorkspaceID != a.WorkspaceID {
+		if row.ProfileID != a.ProfileID {
 			return nil, denied()
 		}
 	}
@@ -103,7 +103,7 @@ func (m *Manager) ListVaultPolicies(ctx context.Context, a Actor) ([]VaultBrowse
 }
 
 func (m *Manager) SetVaultPolicy(ctx context.Context, a Actor, r SetVaultPolicyRequest) (VaultBrowserPolicy, error) {
-	if err := m.authorize(ctx, a); err != nil {
+	if err := m.authorizeProfile(ctx, a); err != nil {
 		return VaultBrowserPolicy{}, err
 	}
 	if m.cfg.Login.Policy.Store == nil {
@@ -113,7 +113,7 @@ func (m *Manager) SetVaultPolicy(ctx context.Context, a Actor, r SetVaultPolicyR
 }
 
 func (m *Manager) DeleteVaultPolicy(ctx context.Context, a Actor, ref string) error {
-	if err := m.authorize(ctx, a); err != nil {
+	if err := m.authorizeProfile(ctx, a); err != nil {
 		return err
 	}
 	if m.cfg.Login.Policy.Store == nil {

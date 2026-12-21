@@ -1,5 +1,77 @@
 package browser
 
+import "context"
+
+type tabSave uint8
+
+const (
+	saveNewTab tabSave = iota
+	saveNavigation
+	saveTitle
+	saveDisplay
+)
+
+// A same-document navigation can keep the navigation ID and even the URL.
+type pageVersion struct {
+	navigation, visit uint64
+}
+
+func (t *liveTab) pageVersionLocked() pageVersion {
+	return pageVersion{navigation: t.info.NavigationID, visit: t.nav.visitGeneration}
+}
+
+func (nav *tabNavigation) trackVisit(pending bool) {
+	nav.visitGeneration++
+	nav.pendingVisit = pending
+}
+
+func (m *Manager) persist(ctx context.Context, t *liveTab, reason tabSave) error {
+	return m.persistPage(ctx, t, reason, nil)
+}
+
+// Serialize snapshots and writes without blocking page events on the database.
+func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, expected *pageVersion) error {
+	if t.profile.Ephemeral {
+		return nil
+	}
+	if err := t.nav.save.LockContext(ctx); err != nil {
+		return err
+	}
+	defer t.nav.save.Unlock()
+
+	t.mu.Lock()
+	version := t.pageVersionLocked()
+	if expected != nil && *expected != version {
+		t.mu.Unlock()
+		return nil
+	}
+	info, failed := t.restoreStateLocked()
+	unchanged := t.nav.titleSynced && info.URL == t.nav.savedURL && info.Title == t.nav.savedTitle
+	if reason == saveTitle {
+		if t.nav.pendingVisit {
+			reason = saveNavigation
+		} else if unchanged {
+			t.mu.Unlock()
+			return nil
+		}
+	}
+	t.mu.Unlock()
+
+	if err := m.writeTab(ctx, t, &info, failed, reason); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pageVersionLocked() == version {
+		t.nav.savedURL, t.nav.savedTitle = info.URL, info.Title
+		t.nav.titleSynced = reason != saveDisplay || unchanged
+		if reason == saveNavigation || reason == saveNewTab {
+			t.nav.pendingVisit = false
+		}
+	}
+	return nil
+}
+
 type navigationState struct {
 	id                     uint64
 	url, title             string

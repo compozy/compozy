@@ -4,10 +4,15 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +20,8 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -140,8 +147,13 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 	requireOK(t, err)
 	desktop := &runtimeTestDesktop{}
 	purges := &profileFixture{}
-	m := NewService(ServiceConfig{
+	global, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), store.GlobalDatabaseName))
+	requireOK(t, err)
+	t.Cleanup(func() { requireOK(t, global.Close(context.WithoutCancel(ctx))) })
+	purges.queue = &globaldb.BrowserPurges{DB: global.DB()}
+	m := NewService(&ServiceConfig{
 		Runtime: RuntimeConfig{
+			Catalog:    &globaldb.BrowserCatalog{DB: global.DB()},
 			Purges:     purges,
 			Desktop:    desktop,
 			Cipher:     testCipher{seal},
@@ -160,8 +172,512 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 	return m, a, desktop, purges
 }
 
+const firstVisitURL = "https://example.test/first"
+
+func runtimeVisitPage(t *testing.T) (*Manager, Actor, *liveTab) {
+	t.Helper()
+	ctx := t.Context()
+	m, actor, _, _ := runtimeService(t)
+	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+		page := &runtimeTestPage{runtime: RuntimeHeadless}
+		return mockPage{
+			PageDriver: page,
+			call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+				if reply, ok := out.(*evaluateReply); ok && method == cdpEvaluate {
+					reply.Result.Value = []byte(`{"url":"` + firstVisitURL + `","title":"New title"}`)
+					return nil
+				}
+				return page.Call(ctx, sid, epoch, method, params, out)
+			},
+		}, nil
+	}
+	tab, err := m.Open(ctx, actor, OpenRequest{Runtime: RuntimeHeadless})
+	requireOK(t, err)
+	live, err := m.lookup(ctx, actor, tab.TabID)
+	requireOK(t, err)
+	live.mu.Lock()
+	live.info.URL = firstVisitURL
+	live.info.Title = "Original"
+	live.mu.Unlock()
+	requireOK(t, m.persist(ctx, live, saveTitle))
+	return m, actor, live
+}
+
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the tab after a failed visit write and omit display changes from history", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		live.info.URL = "https://example.org/catalog?secret=test#item"
+		live.mu.Unlock()
+		requireOK(t, m.persist(ctx, live, saveDisplay))
+		rows, err := m.recentVisits(ctx, a)
+		requireOK(t, err)
+		if len(rows.Visits) != 0 {
+			t.Fatal("a display change created a visit")
+		}
+		requireOK(t, m.persist(ctx, live, saveNavigation))
+		rows, err = m.recentVisits(ctx, a)
+		requireOK(t, err)
+		if len(rows.Visits) != 1 || rows.Visits[0].URL != "https://example.org/catalog" {
+			t.Fatal(rows)
+		}
+		_, err = m.cfg.Runtime.Catalog.(*globaldb.BrowserCatalog).DB.ExecContext(
+			ctx,
+			`CREATE TRIGGER reject_visit BEFORE INSERT ON browser_recent_urls BEGIN SELECT RAISE(ABORT,'visit rejected'); END`,
+		)
+		requireOK(t, err)
+		live.mu.Lock()
+		live.info.URL = "https://example.org/second"
+		live.mu.Unlock()
+		requireOK(t, m.persist(ctx, live, saveNavigation))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		saved, err := db.GetBrowserTab(ctx, a.ProfileID, tab.TabID)
+		requireOK(t, err)
+		if saved.LastURL != "https://example.org/second" {
+			t.Fatal("the recent URL failure rolled back the tab")
+		}
+	})
+	t.Run("Should update the title of a background page without changing its visit time", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, actor, live := runtimeVisitPage(t)
+		catalog := m.cfg.Runtime.Catalog
+		for i, url := range []string{firstVisitURL, "https://example.test/second"} {
+			visit := globaldb.BrowserVisit{URL: url, Title: "Original", VisitedAt: int64(i + 1)}
+			requireOK(t, catalog.RecordVisit(ctx, actor.ProfileID, profileDefault, live.profileGeneration, visit))
+		}
+		page, err := live.metadata(ctx)
+		requireOK(t, err)
+		if page.Title != "New title" {
+			t.Fatalf("live title = %q", page.Title)
+		}
+		live.refreshCommittedPage(ctx)
+		rows, err := catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 2 || rows[1].URL != firstVisitURL || rows[1].VisitedAt != 1 ||
+			rows[1].Title != "New title" {
+			t.Fatalf("title refresh reordered the recent addresses or lost the title: %+v", rows)
+		}
+		db, _, err := m.storage(ctx, actor)
+		requireOK(t, err)
+		saved, err := db.GetBrowserTab(ctx, actor.ProfileID, live.id)
+		requireOK(t, err)
+		if saved.Title != rows[1].Title {
+			t.Fatalf("saved title = %q", saved.Title)
+		}
+	})
+	t.Run("Should retry a navigation after a failed workspace save", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, actor, live := runtimeVisitPage(t)
+		live.mu.Lock()
+		live.nav.trackVisit(true)
+		live.mu.Unlock()
+		database := m.cfg.Database
+		m.cfg.Database = func(context.Context, string) (*workspacedb.DB, error) {
+			return nil, errors.New("workspace unavailable")
+		}
+		live.refreshCommittedPage(ctx)
+		m.cfg.Database = database
+		rows, err := m.cfg.Runtime.Catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 0 {
+			t.Fatal("The failed save recorded a visit.")
+		}
+		live.refreshCommittedPage(ctx)
+		rows, err = m.cfg.Runtime.Catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 1 || rows[0].URL != firstVisitURL {
+			t.Fatalf("visits after retry = %+v", rows)
+		}
+	})
+	t.Run("Should retain a newer same-document visit while the previous save completes", func(t *testing.T) {
+		t.Parallel()
+		m, _, live := runtimeVisitPage(t)
+		live.mu.Lock()
+		live.nav.trackVisit(true)
+		live.mu.Unlock()
+		database := m.cfg.Database
+		m.cfg.Database = func(ctx context.Context, ws string) (*workspacedb.DB, error) {
+			live.mu.Lock()
+			live.nav.trackVisit(true)
+			live.mu.Unlock()
+			return database(ctx, ws)
+		}
+		live.refreshCommittedPage(t.Context())
+		m.cfg.Database = database
+		live.mu.Lock()
+		pending := live.nav.pendingVisit && live.nav.visitGeneration == 2
+		live.mu.Unlock()
+		if !pending {
+			t.Fatal("The earlier save consumed the new navigation.")
+		}
+		live.refreshCommittedPage(t.Context())
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		if live.nav.pendingVisit {
+			t.Fatal("The new navigation stayed pending after its own save.")
+		}
+	})
+	t.Run("Should authorize the profile without granting workspace tab access", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		m.cfg.Authorize = func(context.Context, Actor) error { return denied() }
+		m.cfg.Runtime.AuthorizeProfile = func(_ context.Context, who Actor) error {
+			if who.ProfileID != a.ProfileID {
+				return denied()
+			}
+			return nil
+		}
+		a.WorkspaceID = ""
+		_, err := m.ListProfiles(t.Context(), a)
+		requireOK(t, err)
+		a.WorkspaceID = "ws_a"
+		_, err = m.Open(t.Context(), a, OpenRequest{})
+		requireCode(t, err, ErrorCodePermissionDenied)
+	})
+	t.Run("Should preserve a pending legacy tab and close it if the slug remains unknown", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		const id = "brw_unknown"
+		requireOK(t, db.SaveBrowserTab(ctx, workspacedb.BrowserTab{
+			ID: id, ProfileID: a.ProfileID, BrowserProfile: "missing", CreatorKind: "human", CreatorID: a.ID,
+			TaintedSecretRefsJSON: "[]", LastURL: blankURL, ViewportJSON: "{}",
+		}, true))
+		for _, pending := range []bool{true, false} {
+			m.cfg.Runtime.ResetPending = func(string, string) bool { return pending }
+			requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return nil, nil }, nil))
+			row, err := db.GetBrowserTab(ctx, a.ProfileID, id)
+			requireOK(t, err)
+			if row.Closed == pending {
+				t.Fatalf("pending=%t, closed=%t", pending, row.Closed)
+			}
+		}
+	})
+	t.Run("Should keep a new explicit runtime after the previous lease ends", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		_, err = m.SwitchRuntime(ctx, a, first.TabID, SwitchRuntimeRequest{Scope: "profile", Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, first.TabID))
+		next, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return nil, nil }, nil))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, next.TabID)
+		requireOK(t, err)
+		if row.Closed || row.RequestedRuntime != string(RuntimeHeadless) {
+			t.Fatalf("fresh tab after restart: closed=%t runtime=%q", row.Closed, row.RequestedRuntime)
+		}
+	})
+	t.Run("Should retire unclosed tabs even after the same slug is recreated", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		create := CreateProfileRequest{ID: "qa", Name: "QA"}
+		_, err := m.CreateProfile(ctx, a, create)
+		requireOK(t, err)
+		stale, err := m.Open(ctx, a, OpenRequest{BrowserProfile: create.ID, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		catalog := m.cfg.Runtime.Catalog
+		prior, err := catalog.GetBrowserProfile(ctx, a.ProfileID, create.ID)
+		requireOK(t, err)
+		// Interrupt deletion after the global commit, before the workspace closes the tab.
+		requireOK(t, catalog.ClearBrowserProfile(ctx, prior, true, nil))
+		requireOK(t, m.cfg.RecoverHeadlessPurges(ctx))
+		_, err = m.CreateProfile(ctx, a, create)
+		requireOK(t, err)
+		next, err := catalog.GetBrowserProfile(ctx, a.ProfileID, create.ID)
+		requireOK(t, err)
+		if next.ProfileGen != prior.ProfileGen+2 || next.ClearedAt == 0 {
+			t.Fatalf("recreated generation=%d, retirement=%d", next.ProfileGen, next.ClearedAt)
+		}
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return nil, nil }, nil))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, stale.TabID)
+		requireOK(t, err)
+		if !row.Closed {
+			t.Fatal("old tab reappeared under the recreated slug")
+		}
+	})
+	t.Run("Should repair interrupted clears and switches before restored tabs become available", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		catalog := m.cfg.Runtime.Catalog
+		requireOK(t, catalog.SaveBrowserCheckpoint(ctx, a.ProfileID, profileDefault, 1, 2, nil, string(RuntimeDesktop)))
+		reconcile := func() {
+			t.Helper()
+			requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return nil, nil }, nil))
+		}
+		reconcile()
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		saved, err := db.GetBrowserTab(ctx, a.ProfileID, tab.TabID)
+		requireOK(t, err)
+		if saved.RequestedRuntime != string(RuntimeDesktop) || saved.Closed {
+			t.Fatal("the interrupted switch did not converge")
+		}
+		p, err := catalog.GetBrowserProfile(ctx, a.ProfileID, profileDefault)
+		requireOK(t, err)
+		requireOK(t, catalog.ClearBrowserProfile(ctx, p, false, nil))
+		reconcile()
+		reconcile()
+		saved, err = db.GetBrowserTab(ctx, a.ProfileID, tab.TabID)
+		requireOK(t, err)
+		if !saved.Closed {
+			t.Fatal("the retired tab remained open")
+		}
+		page, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) > 0 {
+			t.Fatal("the retired tab remained in the index")
+		}
+	})
+	t.Run("Should finish an interrupted clear or delete before Chromium can reuse its data", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		m.cfg.Pool = headless.NewPool(headless.Config{ProfileRoot: t.TempDir()})
+		catalog := m.cfg.Runtime.Catalog
+		_, err := m.CreateProfile(ctx, a, CreateProfileRequest{ID: "retired", Name: "Retired"})
+		requireOK(t, err)
+		directory := func(profile, id string) string {
+			return m.cfg.Pool.ProfileDir(headless.Profile{ProfileID: profile, BrowserProfile: id})
+		}
+		other := directory("beta", profileDefault)
+		requireOK(t, os.MkdirAll(other, 0o700))
+		ids := []string{profileDefault, "retired"}
+		for _, id := range ids {
+			requireOK(t, os.MkdirAll(directory(a.ProfileID, id), 0o700))
+			p, err := catalog.GetBrowserProfile(ctx, a.ProfileID, id)
+			requireOK(t, err)
+			requireOK(t, catalog.ClearBrowserProfile(ctx, p, id != profileDefault, nil))
+		}
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		requireOK(t, m.cfg.RecoverHeadlessPurges(ctx))
+		for _, id := range ids {
+			if _, err := os.Stat(directory(a.ProfileID, id)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("retired directory %q still exists, stat error = %v", id, err)
+			}
+		}
+		_, err = os.Stat(other)
+		requireOK(t, err)
+		fresh := directory(a.ProfileID, profileDefault)
+		requireOK(t, os.MkdirAll(fresh, 0o700))
+		requireOK(t, m.cfg.RecoverHeadlessPurges(ctx))
+		_, err = os.Stat(fresh)
+		requireOK(t, err)
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+	})
+	t.Run("Should keep invalid sources intact and skip deleted slugs on retry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		_, err = db.DB().ExecContext(ctx, `INSERT INTO browser_profiles
+			(profile_id,id,name,kind,partition_hash,profile_gen,cookie_sync_blob,created_at,updated_at)
+			VALUES(?,'qa','Legacy','persistent','00000000000000000000',1,x'ff',1,2)`, a.ProfileID)
+		requireOK(t, err)
+		_, err = db.DB().ExecContext(ctx, `INSERT INTO browser_recent_urls (profile_id,url,title,visited_at)
+			VALUES(?,'https://example.test','Legacy',1)`, a.ProfileID)
+		requireOK(t, err)
+		retry := func() error { return m.cfg.ResetLegacyProfiles(ctx, a.ProfileID, a.WorkspaceID) }
+		requireCode(t, retry(), ErrorCodeInvalidRequest)
+		var retained int
+		requireOK(t, db.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM browser_profiles p
+			JOIN browser_recent_urls v USING (profile_id) WHERE p.profile_id=? AND p.cookie_sync_blob=x'ff'`, a.ProfileID).Scan(&retained))
+		if retained != 1 {
+			t.Fatal("failed validation retired source data")
+		}
+		_, err = m.CreateProfile(ctx, a, CreateProfileRequest{ID: "qa", Name: "QA"})
+		requireOK(t, err)
+		requireOK(t, m.DeleteProfile(ctx, a, "qa"))
+		hash := sha256.Sum256([]byte(a.ProfileID + "\x00" + a.WorkspaceID + "\x00qa"))
+		_, err = db.DB().
+			ExecContext(ctx, `UPDATE browser_profiles SET partition_hash=? WHERE profile_id=?`, fmt.Sprintf("%x", hash[:10]), a.ProfileID)
+		requireOK(t, err)
+		requireOK(t, retry())
+		requireOK(t, retry())
+		profiles, err := m.ListProfiles(ctx, a)
+		requireOK(t, err)
+		if slices.ContainsFunc(profiles, func(p ProfileSummary) bool { return p.ID == "qa" }) {
+			t.Fatal("pending reset recreated a deleted slug")
+		}
+	})
+	t.Run("Should retire legacy jars once and keep every distinct profile name", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, purges := runtimeService(t)
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		for i := range MaxNamedProfiles + 1 {
+			slug := fmt.Sprintf("qa-%d", i)
+			legacy := sha256.Sum256([]byte(a.ProfileID + "\x00" + a.WorkspaceID + "\x00" + slug))
+			_, err := db.DB().
+				ExecContext(ctx, `INSERT INTO browser_profiles(profile_id,id,name,kind,partition_hash,profile_gen,cookie_sync_blob,created_at,updated_at)
+				VALUES(?,?,?,'persistent',?,5,x'ff',1,2)`, a.ProfileID, slug, slug, fmt.Sprintf("%x", legacy[:10]))
+			requireOK(t, err)
+		}
+		for range 2 {
+			requireOK(t, m.cfg.ResetLegacyProfiles(ctx, a.ProfileID, a.WorkspaceID))
+		}
+		list, err := m.ListProfiles(ctx, a)
+		requireOK(t, err)
+		rows, err := purges.Pending(ctx)
+		requireOK(t, err)
+		if len(list) != MaxNamedProfiles+3 || len(rows) != MaxNamedProfiles+1 {
+			t.Fatalf("profiles %d, purges %d", len(list), len(rows))
+		}
+		p, err := m.cfg.Runtime.Catalog.GetBrowserProfile(ctx, a.ProfileID, "qa-0")
+		requireOK(t, err)
+		if p.ProfileGen != 1 || len(p.CookieSyncBlob) != 0 ||
+			p.PartitionHash != newProfile(a, "qa-0", "qa-0").PartitionHash {
+			t.Fatal("unexpected migrated browser profile")
+		}
+		var count int
+		requireOK(
+			t,
+			db.DB().
+				QueryRowContext(ctx, `SELECT count(*) FROM browser_profiles WHERE cookie_sync_blob IS NOT NULL`).
+				Scan(&count),
+		)
+		if count != 0 {
+			t.Fatalf("retained %d old checkpoints", count)
+		}
+		_, err = m.CreateProfile(ctx, a, CreateProfileRequest{ID: "new", Name: "New"})
+		requireCode(t, err, ErrorCodeProfileLimitReached)
+	})
+	t.Run("Should require an explicit owner for a non-operator runtime switch", func(t *testing.T) {
+		t.Parallel()
+		op := runtimeSwitch{actor: Actor{Kind: ActorAgent}}
+		if op.canSwitch("") || op.canSwitch(userWorkspace) {
+			t.Fatal("an unbound caller could switch a runtime")
+		}
+		op.actor.WorkspaceID = userWorkspace
+		if op.canSwitch("") || !op.canSwitch(userWorkspace) {
+			t.Fatal("User scope must match its explicit owner")
+		}
+	})
+	t.Run("Should share a lease across projects and User while retaining tab ownership", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		user := a
+		user.WorkspaceID = userWorkspace
+		userStorage := WorkspaceStorageID(a.ProfileID, user.WorkspaceID)
+		userDB, err := workspacedb.Open(
+			ctx,
+			workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: userStorage, WorkspaceRoot: t.TempDir()},
+		)
+		requireOK(t, err)
+		t.Cleanup(func() { requireOK(t, userDB.Close(context.WithoutCancel(ctx))) })
+		projectStore := m.cfg.Database
+		m.cfg.Database = func(ctx context.Context, storage string) (*workspacedb.DB, error) {
+			if storage == userStorage {
+				return userDB, nil
+			}
+			return projectStore(ctx, storage)
+		}
+		global := a
+		global.WorkspaceID = ""
+		m.cfg.Runtime.WorkspaceIDs = func(context.Context) ([]string, error) { return []string{a.WorkspaceID, user.WorkspaceID}, nil }
+		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		second, err := m.Open(ctx, user, OpenRequest{Runtime: RuntimeAuto})
+		requireOK(t, err)
+		if second.Runtime != RuntimeHeadless || second.RuntimeReason != runtimeLeased {
+			t.Fatal(second.Runtime)
+		}
+		_, err = m.Get(ctx, user, first.TabID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		_, err = m.Open(ctx, user, OpenRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		if strings.Contains(err.Error(), first.TabID) || !strings.Contains(err.Error(), string(RuntimeHeadless)) {
+			t.Fatalf("runtime conflict disclosed the project tab or omitted the runtime: %v", err)
+		}
+		res, err := m.Execute(ctx, global, "all-list", "", []byte(`{"limit":1}`))
+		requireOK(t, err)
+		page := res.(TabPage)
+		if page.Total != 2 || len(page.Tabs) != 1 || page.NextCursor == "" || page.Tabs[0].WorkspaceID == "" {
+			t.Fatal(page)
+		}
+		next, err := m.aggregateTabs(ctx, []Actor{a, user}, ListRequest{Limit: 1, Cursor: page.NextCursor})
+		requireOK(t, err)
+		if len(next.Tabs) != 1 || next.Tabs[0].WorkspaceID == page.Tabs[0].WorkspaceID || next.NextCursor != "" {
+			t.Fatal(next)
+		}
+		agent := Actor{
+			Kind:          ActorAgent,
+			ID:            "agent",
+			ProfileID:     a.ProfileID,
+			WorkspaceID:   a.WorkspaceID,
+			RunID:         "run",
+			RunGeneration: 1,
+		}
+		_, err = m.SwitchRuntime(
+			ctx,
+			agent,
+			first.TabID,
+			SwitchRuntimeRequest{Runtime: RuntimeDesktop, Scope: "profile"},
+		)
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		switched, err := m.SwitchRuntime(
+			ctx,
+			a,
+			first.TabID,
+			SwitchRuntimeRequest{Runtime: RuntimeDesktop, Scope: "profile"},
+		)
+		requireOK(t, err)
+		if len(switched.MigratedTabs) != 2 {
+			t.Fatalf("migrated tabs = %v", switched.MigratedTabs)
+		}
+		for _, entry := range []struct {
+			actor Actor
+			id    string
+		}{{a, first.TabID}, {user, second.TabID}} {
+			id := entry.id
+			db, _, err := m.storage(ctx, entry.actor)
+			requireOK(t, err)
+			row, err := db.GetBrowserTab(ctx, a.ProfileID, id)
+			requireOK(t, err)
+			if row.RequestedRuntime != string(RuntimeDesktop) {
+				t.Fatal("a workspace retained its original runtime")
+			}
+		}
+		preview, err := m.ProfileClear(ctx, global, profileDefault, true)
+		requireOK(t, err)
+		if preview.AffectedTabs != 2 {
+			t.Fatal(preview)
+		}
+		requireOK(t, m.ClearProfile(ctx, global, profileDefault))
+		_, err = m.Get(ctx, user, second.TabID)
+		requireCloseReason(t, err, CloseProfileCleared)
+	})
 	t.Run("Should preview the profile scope and report a partial purge", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -278,6 +794,53 @@ func TestServiceRuntime(t *testing.T) {
 				t.Fatalf("Navigation error for %d = %+v, want %q", tc.code, page.info.LoadError, tc.want)
 			}
 		}
+	})
+	t.Run("Should distinguish a closed direct link from an unresolved tab after restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, owner, _, _ := runtimeService(t)
+		tab, err := m.Open(ctx, owner, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, owner, tab.TabID))
+		// The workspace row outlives the manager's bounded close history.
+		restarted := NewService(&ServiceConfig{Database: m.cfg.Database})
+		t.Cleanup(func() { requireOK(t, restarted.Shutdown(context.WithoutCancel(ctx))) })
+		const unresolved = "brw_resolving"
+		ids, err := restarted.RestorableTabs(ctx, owner, nil, tab.TabID, unresolved)
+		requireOK(t, err)
+		if open, known := ids[tab.TabID]; !known || open {
+			t.Fatalf("closed link = %v", ids)
+		}
+		if _, known := ids[unresolved]; known {
+			t.Fatalf("unresolved link = %v", ids)
+		}
+	})
+	t.Run("Should recheck the project on each desktop request while User remains enabled", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, owner, desktop, _ := runtimeService(t)
+		var disabled atomic.Bool
+		m.cfg.Runtime.AuthorizeProfile = func(context.Context, Actor) error { return nil }
+		m.cfg.Authorize = func(_ context.Context, actor Actor) error {
+			if disabled.Load() && actor.WorkspaceID == owner.WorkspaceID {
+				return browserDisabled()
+			}
+			return nil
+		}
+		var guest DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { guest = tab }
+		_, err := m.Open(ctx, owner, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		request := func() error { return guest.Guard(ctx, "https://example.test/page", resourceDocument, true) }
+		requireOK(t, request())
+		disabled.Store(true)
+		requireCode(t, request(), ErrorCodeDisabled)
+		disabled.Store(false)
+		handle, err := m.PrepareWorkspaceRemoval(ctx, owner.WorkspaceID)
+		requireOK(t, err)
+		requireCode(t, request(), ErrorCodePermissionDenied)
+		requireOK(t, m.RollbackWorkspaceRemoval(ctx, handle))
+		requireOK(t, request())
 	})
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
 		t.Parallel()
@@ -589,7 +1152,7 @@ func TestServiceRuntime(t *testing.T) {
 		if joined.Runtime != RuntimeDesktop || joined.RuntimeReason != runtimeLeased {
 			t.Fatal("An automatic tab did not join the active desktop lease.")
 		}
-		key := ProcessKey{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, BrowserProfile: "default"}
+		key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: "default"}
 		row, err := m.cfg.Runtime.state.store.checkpoint(ctx, key)
 		requireOK(t, err)
 		if row.ProfileGen != 2 {
@@ -1183,8 +1746,42 @@ func TestServiceRuntime(t *testing.T) {
 			j.requireTabClose(t, tab, ActorSystem, CloseProfileCleared)
 		}
 	})
+	t.Run("Should save the final shared checkpoint before removing a workspace", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.CheckpointTab(ctx, a, tab.TabID))
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		page := live.driver.(*runtimeTestPage)
+		page.cookies = []Cookie{{Name: "latest", Session: true}}
+		h, err := m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		m.cfg.Database = func(context.Context, string) (*workspacedb.DB, error) {
+			return nil, errors.New("workspace already removed")
+		}
+		page.exportErr = errors.New("temporary export failure")
+		if err := m.CommitWorkspaceRemoval(ctx, h); !errors.Is(err, page.exportErr) || page.isClosed() {
+			t.Fatalf("failed export closed the driver or lost its error: %v", err)
+		}
+		page.exportErr = nil
+		requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
+		if !page.isClosed() {
+			t.Fatal("workspace driver remained open")
+		}
+		key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: profileDefault}
+		row, err := m.cfg.Runtime.state.store.checkpoint(ctx, key)
+		requireOK(t, err)
+		cookies, err := m.cfg.Runtime.state.cookies.Open(key, 1, row.CookieSyncBlob)
+		requireOK(t, err)
+		if len(cookies) != 1 || cookies[0].Name != "latest" {
+			t.Fatal("workspace removal kept a stale checkpoint")
+		}
+	})
 	t.Run(
-		"Should scope profile deletion and stage workspace purges without dispatch before commit",
+		"Should scope profile deletion and preserve shared profiles on workspace removal",
 		func(t *testing.T) {
 			t.Parallel()
 			m, a, _, purges := runtimeService(t)
@@ -1196,24 +1793,28 @@ func TestServiceRuntime(t *testing.T) {
 				requireOK(t, err)
 			}
 			requireOK(t, m.ClearProfile(ctx, a, "qa"))
-			first := purges.pending[0]
+			queue := globaldb.BrowserPurges{DB: m.cfg.Runtime.Catalog.(*globaldb.BrowserCatalog).DB}
+			read := func() []globaldb.DesktopPartitionPurge {
+				rows, err := queue.Pending(ctx)
+				requireOK(t, err)
+				return rows
+			}
+			first := read()[0]
 			requireOK(t, m.ClearProfile(ctx, a, "qa"))
 			_, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa", Runtime: RuntimeDesktop})
 			requireCode(t, err, ErrorCodeDesktopUnavailable)
 			requireOK(t, m.DeleteProfile(ctx, a, "qa"))
-			if len(purges.pending) != 1 || purges.pending[0] != first {
-				t.Fatal("Repeated cleanup replaced the unacknowledged desktop purge.")
-			}
 			list, err := m.ListProfiles(ctx, b)
 			requireOK(t, err)
-			if len(list) != 3 || len(purges.pending) != 1 || purges.pending[0].ProfileID != a.ProfileID {
-				t.Fatal("A deletion affected another operator profile.")
+			if len(list) != 3 || len(read()) != 1 || read()[0] != first || first.WorkspaceID != "" ||
+				first.ProfileID != a.ProfileID {
+				t.Fatal("Unexpected profile purge scope.")
 			}
-			requireOK(t, purges.Acknowledge(ctx, purges.pending[0].ID))
+			requireOK(t, purges.Acknowledge(ctx, first.ID))
 			h, err := m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
 			requireOK(t, err)
-			if len(purges.pending) != 0 || len(purges.staged[a.WorkspaceID]) != 3 {
-				t.Fatal("The preparation did not stage exactly the remaining profiles.")
+			if len(purges.pending) != 0 || len(purges.staged) != 0 {
+				t.Fatal("Workspace removal staged a shared partition.")
 			}
 			requireOK(t, m.RollbackWorkspaceRemoval(ctx, h))
 			if len(purges.pending) != 0 || len(purges.staged) != 0 {
@@ -1222,8 +1823,11 @@ func TestServiceRuntime(t *testing.T) {
 			h, err = m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
 			requireOK(t, err)
 			requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
-			if len(purges.pending) != 3 {
-				t.Fatal("The commit did not promote the staged rows.")
+			b.WorkspaceID = "@user"
+			list, err = m.ListProfiles(ctx, b)
+			requireOK(t, err)
+			if len(purges.pending) != 0 || len(list) != 3 {
+				t.Fatal("Workspace removal affected a shared profile.")
 			}
 		},
 	)
@@ -1231,7 +1835,7 @@ func TestServiceRuntime(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		desktop := &runtimeTestDesktop{}
-		m := NewService(ServiceConfig{Runtime: RuntimeConfig{Desktop: desktop, Purges: &profileFixture{}}})
+		m := NewService(&ServiceConfig{Runtime: RuntimeConfig{Desktop: desktop, Purges: &profileFixture{}}})
 		a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "alpha", IsOperator: true}
 		raw := []byte(`{"desktop_client_id":"client","product_wc_id":42}`)
 		v, err := m.executeRuntime(ctx, a, "relay-ticket", "", raw)

@@ -117,9 +117,6 @@ func deleteWorkspaceTx(ctx context.Context, queries *sqlcgen.Queries, workspaceI
 	if err := deleteWorkspaceExtensionEnv(ctx, queries, workspaceID); err != nil {
 		return err
 	}
-	if _, err := queries.DeleteWorkspaceVaultBrowserPolicies(ctx, workspaceID); err != nil {
-		return fmt.Errorf("store: delete browser Vault policies for workspace %q: %w", workspaceID, err)
-	}
 	if err := queries.ArchiveWorkspaceAgentInstances(ctx, sqlcgen.ArchiveWorkspaceAgentInstancesParams{
 		WorkspaceID: workspaceID, ArchivedAt: store.SQLNullString(archivedAt), UpdatedAt: archivedAt,
 	}); err != nil {

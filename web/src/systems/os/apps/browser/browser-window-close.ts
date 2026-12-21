@@ -35,13 +35,13 @@ function browserPage(window: OsWindow, context: CloseContext): Page | undefined 
   const workspaceId = focusedWorkspaceSelector(
     windowDataScope(context.workspaceId, window.route.search[WINDOW_BINDING_SEARCH_KEY])
   );
-  if (!workspaceId) return;
+  if (!workspaceId && context.workspaceId !== "global") return;
   const computerId = sessionWindowRouteComputer(window.route);
   return {
-    scope: { workspaceId, computerId, profile: context.profile },
+    scope: { workspaceId: workspaceId || "global", computerId, profile: context.profile },
     id,
     windowId: window.id,
-    key: JSON.stringify([workspaceId, computerId, id]),
+    key: JSON.stringify([context.profile, computerId, id]),
   };
 }
 
@@ -96,20 +96,42 @@ async function closePage(
 ): Promise<boolean> {
   const { browserApi, browserKeys, browserQueries, BrowserApiError } =
     await import("@/systems/browser");
-  const { scope, id } = page;
+  const { id } = page;
+  let scope = page.scope;
+  let listed: BrowserTab | undefined;
   const refresh = () => {
+    void context.client.invalidateQueries({
+      queryKey: browserKeys.tabs({ ...scope, workspaceId: "global" }),
+    });
     void context.client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
     void context.client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
   };
   if (!current()) return false;
   try {
+    if (scope.workspaceId === "global") {
+      const signal = AbortSignal.timeout(15000);
+      let cursor = "";
+      do {
+        const result = await browserApi.list(scope, { cursor, limit: 100 }, signal);
+        listed = result.tabs?.find(tab => tab.tab_id === id);
+        const owner = listed?.workspace_id;
+        if (owner) {
+          scope = { ...scope, workspaceId: owner };
+          break;
+        }
+        cursor = result.next_cursor ?? "";
+      } while (cursor && current());
+      if (scope.workspaceId === "global") return true;
+    }
+    if (!current()) return false;
     // A GET would reopen a dormant page just to close its window.
     const cached = context.client.getQueryState(browserQueries.tab(scope, id).queryKey);
     const list = context.client.getQueryState(browserQueries.tabs(scope).queryKey);
     const saved =
-      list && list.dataUpdatedAt > (cached?.dataUpdatedAt ?? 0)
+      listed ??
+      (list && list.dataUpdatedAt > (cached?.dataUpdatedAt ?? 0)
         ? list.data?.pages.flatMap(page => page.tabs ?? []).find(tab => tab.tab_id === id)
-        : cached?.data;
+        : cached?.data);
     const tab =
       saved?.state === "dormant"
         ? saved

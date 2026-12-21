@@ -104,6 +104,9 @@ func (m *Manager) importAuthority(ctx context.Context, a Actor) (importer.Author
 }
 
 func (m *Manager) importSources(ctx context.Context, a Actor) ([]importer.Source, error) {
+	if err := m.authorizeProfile(ctx, a); err != nil {
+		return nil, err
+	}
 	auth, err := m.importAuthority(ctx, a)
 	if err != nil {
 		return nil, err
@@ -164,7 +167,6 @@ func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r Run
 		Destination: importer.Destination{
 			ComputerID:     computer,
 			ProfileID:      a.ProfileID,
-			WorkspaceID:    WorkspaceStorageID(a.ProfileID, a.WorkspaceID),
 			BrowserProfile: id,
 		},
 	}

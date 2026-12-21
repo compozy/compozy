@@ -1,7 +1,10 @@
 # J-integrated-browser — Review a workspace page with an agent
 
 An operator reviews a test application with an agent. They share control, send visual feedback and keep evidence that works offline.
-Use a disposable workspace, a fixture account and synthetic data.
+Use two disposable projects, User, two CompozyOS profiles and synthetic accounts.
+Open Start from All Projects. Compare the badges, servers, pending requests and Journal with each project.
+Enter an address and verify User owns the tab. Open a project server and verify the project owns that tab.
+Repeat the login in the shared browser profile. Check isolation on another computer and in an Incognito tab.
 
 ```mermaid
 flowchart TD
@@ -34,7 +37,7 @@ flowchart TD
 journey:
   id: J-integrated-browser
   name: "Review a workspace page with an agent"
-  value_statement: "I can supervise a page, interrupt input and keep evidence without exposing another workspace's account."
+  value_statement: "I can supervise a page, interrupt input and keep evidence without exposing another CompozyOS profile’s account."
   personas: [Bruno, Ada, Marina, Iris, Dora, Vera, Ana]
   entry_points:
     - url: "Browser in the dock or session split"
@@ -59,7 +62,7 @@ journey:
   goal:
     observable: "The operator can verify the result after the original browser tab closes."
     side_effects: [browser-tab-opened, control-transferred, session-feedback, journal-export]
-  true_end_state: "The intended session retains its feedback. Other workspaces and unrelated tabs remain unchanged."
+  true_end_state: "The intended session retains its feedback. The tab owner retains the evidence. Other CompozyOS profiles remain separate."
   exit:
     natural: "Close the test tabs and inspect the exported evidence offline."
   abandonment:

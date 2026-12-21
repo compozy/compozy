@@ -44,49 +44,54 @@ function browserWindowMode(
   };
 }
 
-export function useBrowserWindowController(windowId: string) {
-  const { coordinator, manager } = useOsShell();
-  const client = useQueryClient();
+function useBrowserWindowScope(windowId: string) {
   const route = useDesktop(state => state.windows[windowId]?.route);
   const computerId = sessionWindowRouteComputer(route);
   const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const windowScope = useWindowDataWorkspace();
-  const { focus, pending } = useActiveWorkspace();
-  // A bare tab link has no owner yet. The remembered focus only selects a catalog.
-  const workspace =
-    windowScope?.kind === "all" ? (pending || view.mode === "tab" ? null : focus) : windowScope;
-  const workspaceId = focusedWorkspaceSelector(workspace);
+  const { dataScope, pending, workspaces } = useActiveWorkspace();
+  const global = dataScope?.kind === "all" || windowScope?.kind === "all";
+  const workspace = windowScope?.kind === "all" ? null : windowScope;
+  const workspaceId =
+    global && view.mode !== "tab" ? "global" : focusedWorkspaceSelector(workspace);
   const binding = useWindowBindingSearch();
   const search = {
-    ...(windowScope?.kind === "all" ? { workspace: workspaceId } : binding),
+    ...(global ? {} : binding),
     ...(isRemoteComputerId(computerId) ? { computer: computerId } : {}),
   };
   const { destination: profile, aggregate } = useProfileReadScope();
   const scope = { workspaceId, computerId, profile };
-  const { openForAgent } = useSessionCreateActions();
-  const { resolvedTheme } = useThemePreference();
-  const preferences = useBrowserWindowPreferences(computerId, Boolean(workspaceId) && !aggregate);
-  const focused = useDesktop(state => state.focusedId === windowId);
-  const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
-  const [annotationTab, setAnnotationTab] = useState<string>();
-  const serverSessions = useServerSessions(scope, view.mode === "start" && !aggregate);
-  // Even in All profiles, the tab GET uses the window's concrete destination profile.
-  const tabSessions = useTabSessions(
+  return {
     scope,
-    aggregate,
-    view.mode === "tab" ? view.tabId : undefined
-  );
-  const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
+    view,
+    global,
+    search,
+    pending,
     workspace,
-    profile,
-    computerId,
-    !aggregate && view.mode === "tab" && Boolean(annotationTab) && annotationTab === view.tabId
-  );
+    aggregate,
+    projectNames: global
+      ? Object.fromEntries((workspaces ?? []).map(project => [project.id, project.name]))
+      : undefined,
+  };
+}
+
+function useStaticBrowserWindows(
+  global: boolean,
+  computerId: ComputerId,
+  workspaceId: string,
+  search: ReturnType<typeof useBrowserWindowScope>["search"]
+) {
+  const { coordinator, manager } = useOsShell();
   const staticWindows = useDesktop(state => {
     const ids: Record<string, string> = {};
     for (const win of Object.values(state.windows)) {
       if (win.app !== "browser" || sessionWindowRouteComputer(win.route) !== computerId) continue;
-      if ((win.route.search.workspace ?? workspaceId) !== workspaceId) continue;
+      if (
+        global
+          ? win.route.search.workspace
+          : (win.route.search.workspace ?? workspaceId) !== workspaceId
+      )
+        continue;
       if (win.route.pathname === "/browser" || win.route.pathname === "/browser/journal")
         ids[win.route.pathname] = win.id;
     }
@@ -106,14 +111,78 @@ export function useBrowserWindowController(windowId: string) {
     void coordinator.userOpen({
       app: "browser",
       route: target,
-      instanceKey: [computerId, workspaceId, pathname === "/browser" ? "start" : "journal"].join(
-        ":"
-      ),
+      instanceKey: [
+        computerId,
+        global ? "global" : workspaceId,
+        pathname === "/browser" ? "start" : "journal",
+      ].join(":"),
     });
   }
+  return openStatic;
+}
+
+function useBrowserTabOpener({
+  scope,
+  global,
+  search,
+  aggregate,
+}: ReturnType<typeof useBrowserWindowScope>): BrowserWindowOptions["onOpenTab"] {
+  const { coordinator } = useOsShell();
+  const client = useQueryClient();
+  const { workspaceId } = scope;
+  return (tabId, owner) => {
+    const ownerId = owner ?? (workspaceId === "global" ? undefined : workspaceId);
+    const target = browserTabTarget(
+      tabId,
+      global && ownerId ? { ...search, workspace: ownerId } : search
+    );
+    if (!target) return;
+    const tabs = browserQueries.tabs(scope).queryKey;
+    const saved = client
+      .getQueryData(tabs)
+      ?.pages.some(page => page.tabs?.some(tab => tab.tab_id === tabId && tab.state === "dormant"));
+    if (saved && !aggregate && ownerId) {
+      // A selection in Start or Journal also resumes an already mounted window.
+      void client.prefetchQuery({
+        ...browserQueries.tab({ ...scope, workspaceId: ownerId }, tabId),
+        staleTime: 0,
+      });
+    }
+    void coordinator.userOpen(target);
+  };
+}
+
+export function useBrowserWindowController(windowId: string) {
+  const { coordinator } = useOsShell();
+  const windowScope = useBrowserWindowScope(windowId);
+  const { scope, view, global, search, pending, workspace, aggregate, projectNames } = windowScope;
+  const onOpenTab = useBrowserTabOpener(windowScope);
+  const { workspaceId, computerId, profile } = scope;
+  const openStatic = useStaticBrowserWindows(global, computerId, workspaceId, search);
+  const { openForAgent } = useSessionCreateActions();
+  const { resolvedTheme } = useThemePreference();
+  const preferences = useBrowserWindowPreferences(computerId, Boolean(workspaceId) && !aggregate);
+  const focused = useDesktop(state => state.focusedId === windowId);
+  const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
+  const [annotationTab, setAnnotationTab] = useState<string>();
+  const serverSessions = useServerSessions(scope, view.mode === "start" && !aggregate);
+  // Even in All profiles, the tab GET uses the window's concrete destination profile.
+  const tabSessions = useTabSessions(
+    scope,
+    aggregate,
+    view.mode === "tab" ? view.tabId : undefined
+  );
+  const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
+    workspace,
+    profile,
+    computerId,
+    !aggregate && view.mode === "tab" && Boolean(annotationTab) && annotationTab === view.tabId
+  );
   return {
     ...scope,
     ...view,
+    projectNames,
+    loadingScope: pending,
     ...preferences,
     resolvedTheme,
     focused,
@@ -130,21 +199,7 @@ export function useBrowserWindowController(windowId: string) {
     onReveal: async () => {
       await coordinator.userFocus(windowId);
     },
-    onOpenTab: tabId => {
-      const target = browserTabTarget(tabId, search);
-      if (!target) return;
-      const tabs = browserQueries.tabs(scope).queryKey;
-      const saved = client
-        .getQueryData(tabs)
-        ?.pages.some(page =>
-          page.tabs?.some(tab => tab.tab_id === tabId && tab.state === "dormant")
-        );
-      if (saved && !aggregate) {
-        // A selection in Start or Journal also resumes an already mounted window.
-        void client.prefetchQuery({ ...browserQueries.tab(scope, tabId), staleTime: 0 });
-      }
-      void coordinator.userOpen(target);
-    },
+    onOpenTab,
     onOpenSettings: () => {
       void coordinator.userOpen({
         app: "settings",
@@ -157,7 +212,12 @@ export function useBrowserWindowController(windowId: string) {
         route: { pathname: "/vault", search: { ...search, namespace: "browser" } },
       });
     },
-    onCreateSession: () => openForAgent("", { ...scope, fixedComputer: true }),
+    onCreateSession: () =>
+      openForAgent("", {
+        ...scope,
+        workspaceId: workspaceId === "global" ? USER_SCOPE_SELECTOR : workspaceId,
+        fixedComputer: true,
+      }),
   } satisfies BrowserWindowOptions;
 }
 
@@ -224,7 +284,9 @@ function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
     ),
   });
   return details.flatMap(({ data, isError }) =>
-    data && !isError && (data.workspace_id || USER_SCOPE_SELECTOR) === workspaceId
+    data &&
+    !isError &&
+    (workspaceId === "global" || (data.workspace_id || USER_SCOPE_SELECTOR) === workspaceId)
       ? [{ id: data.id, title: getSessionDisplayTitle(data, undefined, locale) }]
       : []
   );
@@ -268,10 +330,11 @@ function useBrowserSessions(
       : []
   );
   const targetSessionId = recent.find(id => sessions.some(session => session.id === id));
-  function onOpenSession(sessionId: string) {
+  function onOpenSession(sessionId: string, owner?: string) {
+    const workspace = owner ?? workspaceId;
     jump({
       sessionId,
-      workspaceId: workspaceId === USER_SCOPE_SELECTOR ? "" : workspaceId,
+      workspaceId: workspace === USER_SCOPE_SELECTOR ? "" : workspace,
       computerId,
       agentName: candidates.find(session => session.id === sessionId)?.agent_name,
     });

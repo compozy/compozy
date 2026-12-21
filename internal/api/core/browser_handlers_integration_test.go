@@ -363,7 +363,7 @@ func TestBrowserLocalTransports(t *testing.T) {
 	})
 	t.Run("Should return the same browser status on HTTP and UDS", func(t *testing.T) { // IT-008
 		t.Parallel()
-		service := browser.NewService(browser.ServiceConfig{})
+		service := browser.NewService(&browser.ServiceConfig{})
 		defer func() { browserCheck(t, service.Shutdown(t.Context())) }()
 		origin := browserHTTP(t, service)
 		read := func(client *http.Client, base string) browser.StatusResult {
@@ -398,7 +398,7 @@ func TestBrowserLocalTransports(t *testing.T) {
 			drained: make(chan struct{}),
 		}
 		m := browser.NewService(
-			browser.ServiceConfig{
+			&browser.ServiceConfig{
 				OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil },
 			},
 		)
@@ -540,7 +540,11 @@ func TestBrowserLoopbackIsolation(t *testing.T) {
 			},
 		)
 		m := browser.NewService(
-			browser.ServiceConfig{Installer: installer, Pool: pool, Guard: browser.NavGuard{Origins: []string{origin}}},
+			&browser.ServiceConfig{
+				Installer: installer,
+				Pool:      pool,
+				Guard:     browser.NavGuard{Origins: []string{origin}},
+			},
 		)
 		defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
 		a := browser.Actor{Kind: browser.ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile"}

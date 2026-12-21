@@ -29,6 +29,7 @@ type BrowserLogsResult = browser.LogsResult
 type BrowserEvaluateRequest = browser.EvaluateRequest
 type BrowserEvaluateResult = browser.EvaluateResult
 type BrowserError struct {
+	ActiveRuntime          browser.RuntimeKind    `json:"active_runtime,omitempty"`
 	ClearResult            *BrowserClearedProfile `json:"clear_result,omitempty"`
 	Reason                 browser.CloseReason    `json:"reason,omitempty"`
 	Retryable              *bool                  `json:"retryable,omitempty"`
@@ -95,7 +96,9 @@ type BrowserOK struct {
 type BrowserRelayTicketRequest = browser.RelayTicketRequest
 type BrowserRelayTicket = browser.RelayTicketResult
 type BrowserServersResult struct {
-	Servers []browser.DevServerInfo `json:"servers"`
+	NextCursor string                  `json:"next_cursor,omitempty"`
+	Total      int                     `json:"total,omitempty"`
+	Servers    []browser.DevServerInfo `json:"servers"`
 }
 type BrowserVaultPolicies struct {
 	Policies []browser.VaultBrowserPolicy `json:"policies"`

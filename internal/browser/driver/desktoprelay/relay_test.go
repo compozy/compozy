@@ -192,6 +192,52 @@ func TestRelay(t *testing.T) {
 		}
 		must(t, next.Close())
 	})
+	t.Run("Should retry a failed partition purge until the desktop confirms it", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			must(t, r.PendingPurges(t.Context(), []Purge{{"1", "jar", "pending"}}))
+			<-s.frames
+			ack := Envelope{Type: "purge_ack", PurgeID: "1", OK: new(false)}
+			must(t, send(t, r, ack))
+			if retry := <-s.frames; len(retry.Purges) != 1 || retry.Purges[0].ID != "1" {
+				t.Fatal(retry)
+			}
+			ack.OK = new(true)
+			must(t, send(t, r, ack))
+			must(t, r.Close())
+		})
+	})
+	t.Run("Should cancel retries after acknowledgment and join an active retry on close", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{PurgeRetryDelay: time.Millisecond, PurgeSendTimeout: time.Minute})
+			first := []Purge{{"1", "jar", "pending"}}
+			must(t, r.PendingPurges(t.Context(), first))
+			<-s.frames
+			ack := Envelope{Type: "purge_ack", PurgeID: "1", OK: new(false)}
+			must(t, send(t, r, ack))
+			ack.OK = new(true)
+			must(t, send(t, r, ack))
+			must(t, r.PendingPurges(t.Context(), first))
+			time.Sleep(2 * time.Millisecond)
+			synctest.Wait()
+			if len(s.frames) != 0 {
+				t.Fatal("resent a completed purge")
+			}
+			must(t, r.PendingPurges(t.Context(), []Purge{{"2", "jar", "pending"}}))
+			<-s.frames
+			s.frames = make(chan Envelope)
+			must(t, send(t, r, Envelope{Type: "purge_ack", PurgeID: "2", OK: new(false)}))
+			time.Sleep(2 * time.Millisecond)
+			synctest.Wait()
+			before := time.Now()
+			must(t, r.Close())
+			if time.Since(before) != 0 {
+				t.Fatal("close waited for the retry deadline")
+			}
+		})
+	})
 	t.Run("Should fence pending purges and bind a single nonce to each exact guest", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

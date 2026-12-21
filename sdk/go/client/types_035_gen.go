@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// ToolCallEventPayload is a daemon API value.
+type ToolCallEventPayload struct {
+	Kind                 ToolCallEventKind `json:"kind"`
+	ToolID               ToolID            `json:"tool_id"`
+	DisplayTitle         string            `json:"display_title,omitempty"`
+	SourceKind           SourceKind        `json:"source_kind,omitempty"`
+	SourceOwner          string            `json:"source_owner,omitempty"`
+	WorkspaceID          string            `json:"workspace_id,omitempty"`
+	SessionID            string            `json:"session_id,omitempty"`
+	AgentName            string            `json:"agent_name,omitempty"`
+	Risk                 RiskClass         `json:"risk,omitempty"`
+	ReadOnly             bool              `json:"read_only"`
+	Destructive          bool              `json:"destructive"`
+	OpenWorld            bool              `json:"open_world"`
+	ApprovalMode         string            `json:"approval_mode,omitempty"`
+	Decision             string            `json:"decision,omitempty"`
+	ReasonCodes          []ReasonCode      `json:"reason_codes,omitempty"`
+	DurationMS           int64             `json:"duration_ms,omitzero"`
+	ResultBytes          int64             `json:"result_bytes,omitzero"`
+	Truncated            bool              `json:"truncated"`
+	CorrelationID        string            `json:"correlation_id,omitempty"`
+	ErrorCode            ToolsErrorCode    `json:"error_code,omitempty"`
+	InputDigest          string            `json:"input_digest,omitempty"`
+	RedactedInputFields  []string          `json:"redacted_input_fields,omitempty"`
+	ResultDigest         string            `json:"result_digest,omitempty"`
+	ResultRedactionPaths []string          `json:"result_redaction_paths,omitempty"`
+}
+
 // ToolContent is a daemon API value.
 type ToolContent struct {
 	Type     string                     `json:"type"`
@@ -414,36 +442,4 @@ type UpdateSettingsAttentionPayload struct {
 type UpdateSettingsAttentionRequest struct {
 	Config           UpdateSettingsAttentionPayload `json:"config"`
 	ExpectedRevision string                         `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsAutomationRequest is a daemon API value.
-type UpdateSettingsAutomationRequest struct {
-	Config           SettingsAutomationConfigPayload `json:"config"`
-	ExpectedRevision string                          `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsCmdPaletteRequest is a daemon API value.
-type UpdateSettingsCmdPaletteRequest struct {
-	FallbackAgentEnabled *bool              `json:"fallback_agent_enabled,omitzero"`
-	Personalization      *bool              `json:"personalization,omitzero"`
-	Aliases              *map[string]string `json:"aliases,omitzero"`
-	ExpectedRevision     string             `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsGeneralRequest is a daemon API value.
-type UpdateSettingsGeneralRequest struct {
-	Config           SettingsGeneralConfigPayload `json:"config"`
-	ExpectedRevision string                       `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsHooksExtensionsRequest is a daemon API value.
-type UpdateSettingsHooksExtensionsRequest struct {
-	Config           SettingsExtensionsConfigPayload `json:"config"`
-	ExpectedRevision string                          `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsMarketplaceRequest is a daemon API value.
-type UpdateSettingsMarketplaceRequest struct {
-	Config           SettingsMarketplaceCatalogPayload `json:"config"`
-	ExpectedRevision string                            `json:"expected_revision,omitempty"`
 }

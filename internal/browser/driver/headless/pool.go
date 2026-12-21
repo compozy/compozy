@@ -71,6 +71,7 @@ func (p Profile) key() Profile {
 	if p.BrowserProfile == "" {
 		p.BrowserProfile = "default"
 	}
+	p.WorkspaceID = ""
 	return p
 }
 
@@ -83,12 +84,11 @@ func (p *Pool) ProfileDir(profile Profile) string {
 	return filepath.Join(
 		p.cfg.ProfileRoot,
 		part(profile.ProfileID),
-		part(profile.WorkspaceID),
 		part(profile.BrowserProfile),
 	)
 }
 
-// ReconcileSingletonLocks visits only the three levels that identify managed profiles.
+// ReconcileSingletonLocks visits only the two levels that identify managed profiles.
 // The daemon can call this at boot. Each launch repeats the check for its profile.
 func (p *Pool) ReconcileSingletonLocks(ctx context.Context) error {
 	root := p.cfg.ProfileRoot
@@ -115,7 +115,7 @@ func (p *Pool) ReconcileSingletonLocks(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if strings.Count(rel, string(filepath.Separator)) < 2 {
+		if strings.Count(rel, string(filepath.Separator)) < 1 {
 			return nil
 		}
 		if err := CleanSingletonLock(path); err != nil {
@@ -126,7 +126,7 @@ func (p *Pool) ReconcileSingletonLocks(ctx context.Context) error {
 }
 
 func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {
-	if profile.ProfileID == "" || profile.WorkspaceID == "" || !filepath.IsAbs(p.cfg.ProfileRoot) {
+	if profile.ProfileID == "" || !filepath.IsAbs(p.cfg.ProfileRoot) {
 		return nil, errors.New("missing Chromium profile scope or absolute profile root")
 	}
 	key := profile.key()

@@ -100,7 +100,6 @@ export interface ImportProps {
   api: BrowserSettingsApi;
   profiles: BrowserProfile[];
   scope: BrowserScope;
-  workspaceName: string;
   onClose: () => void;
 }
 

@@ -47,4 +47,13 @@ Integrated Browser · S2 · US-001 · E2E-001
 24. Confirm the first window shows the same message and button. Focus it and verify that the stream stays put.
 25. Select **Show here** in the first window. Confirm the same page returns without a reload.
 
+## Profile and All Projects coverage
+
+- Focus a project. Switch to All Projects and open Browser from the dock. Expect Start without a workspace parameter.
+- Restore a global layout with old workspace pins on Start and Journal. Confirm both pins disappear.
+- Verify project and User tab routes retain their owners. Close each window and check the correct tab.
+- Compare project badges, dev servers and Journal entries with both projects and User. Test a second page and an unavailable store.
+
+## Previous evidence
+
 2026-12-19 · Local scope. All projects and project windows survived restart. The sibling retained its defaults. The same tab recovered after a connection refusal and a blocked scheme. No linked session split.

@@ -219,14 +219,14 @@ func (t *liveTab) checkSecret(ctx context.Context, a Actor, r ActRequest) error 
 	if v == nil || v.Reader == nil || v.Policy.Store == nil || a.Kind == ActorApp || !browserSecretRef(r.SecretRef) {
 		return denied()
 	}
-	p, exists, err := v.Policy.Store.BrowserPolicy(ctx, a.ProfileID, a.WorkspaceID, r.SecretRef)
+	p, exists, err := v.Policy.Store.BrowserPolicy(ctx, a.ProfileID, r.SecretRef)
 	if err != nil {
 		return err
 	}
 	if !exists {
 		return failure(ErrorCodeVaultSecretNotFound, "The browser secret does not exist.")
 	}
-	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != r.SecretRef ||
+	if p.ProfileID != a.ProfileID || p.Ref != r.SecretRef ||
 		len(p.AllowedOrigins) == 0 {
 		return originMismatch()
 	}

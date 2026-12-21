@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import { getLocale, type Locale } from "@compozy/i18n";
 import {
   Button,
+  Pill,
   formatDuration,
   TimelineEvent,
   Tooltip,
@@ -17,7 +18,7 @@ import { BrowserSiteIcon } from "./browser-site-icon";
 
 export interface JournalActions {
   onOpenTab?: (id: string) => void;
-  onOpenSession?: (id: string) => void;
+  onOpenSession?: (id: string, owner?: string) => void;
   onSelectTab?: (id: string) => void;
   artifact?: (id: string, full: boolean) => React.ReactNode;
 }
@@ -131,6 +132,7 @@ export function JournalEvent({
         >
           {run && (expanded ? <ChevronDown /> : <ChevronRight />)}
           <span className="truncate">{name}</span>
+          {item.project && <Pill size="xs">{item.project}</Pill>}
         </Button>
       }
       description={[item.actor, item.session].filter(Boolean).join(" · ")}
@@ -194,7 +196,7 @@ export function JournalDetails({
                   size="sm"
                   variant="link"
                   className="max-w-full px-0"
-                  onClick={() => actions.onOpenSession?.(item.sessionId!)}
+                  onClick={() => actions.onOpenSession?.(item.sessionId!, item.entry.workspace_id)}
                 >
                   <span className="truncate">{item.session}</span>
                 </Button>

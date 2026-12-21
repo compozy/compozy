@@ -192,7 +192,7 @@ func (t *liveTab) fetchIcon(ctx context.Context, location string) string {
 		(strings.HasPrefix(view.URL, "https:") && u.Scheme != schemeHTTPS) {
 		return ""
 	}
-	cfg := t.manager.cfg
+	cfg := &t.manager.cfg
 	if err := t.checkNavigation(ctx, cfg, NavigationRequest{URL: location, ResourceType: "Image"}); err != nil {
 		return ""
 	}

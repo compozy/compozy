@@ -8,11 +8,14 @@ import (
 )
 
 type BrowserTabPage struct {
-	Tabs       []BrowserTabSnapshot `json:"tabs"`
-	NextCursor string               `json:"next_cursor"`
+	Total         int                  `json:"total,omitempty"`
+	PendingLogins int                  `json:"pending_logins,omitempty"`
+	Tabs          []BrowserTabSnapshot `json:"tabs"`
+	NextCursor    string               `json:"next_cursor"`
 }
 
 type BrowserTabSnapshot struct {
+	WorkspaceID         string        `json:"workspace_id,omitempty"`
 	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
 	OpenerTabID         string        `json:"opener_tab_id,omitempty"`

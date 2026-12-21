@@ -828,7 +828,7 @@ func TestBrowserService(t *testing.T) {
 		m, operator, _, _ := runtimeService(t)
 		preview, err := m.ProfileClear(ctx, operator, profileDefault, true)
 		requireOK(t, err)
-		rows, err := m.cfg.Runtime.state.store.Profiles(ctx, operator.ProfileID, operator.WorkspaceID)
+		rows, err := m.cfg.Runtime.state.store.Profiles(ctx, operator.ProfileID)
 		requireOK(t, err)
 		if len(rows) != 0 || preview.AffectedTabs != 0 || preview.Cleared {
 			t.Fatal("The preview changed an empty profile store.")
@@ -994,7 +994,7 @@ func TestBrowserService(t *testing.T) {
 		live.info.URL = "https://example.com/report?token=private#part"
 		live.info.Title = "Report"
 		live.mu.Unlock()
-		requireOK(t, m.persist(ctx, live, false))
+		requireOK(t, m.persist(ctx, live, saveNavigation))
 		j := new(serviceJournal)
 		m.cfg.Journal = j
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
@@ -1106,7 +1106,7 @@ func TestBrowserService(t *testing.T) {
 				manager: &Manager{cfg: ServiceConfig{Journal: j}}, ready: true, id: "tab",
 				owner: owner, driver: page, control: NewSessionControl(page),
 			}
-			tab.initMedia(ctx, tab.manager.cfg)
+			tab.initMedia(ctx, &tab.manager.cfg)
 			defer func() {
 				cancel()
 				tab.workers.Wait()
@@ -1473,7 +1473,7 @@ func TestBrowserService(t *testing.T) {
 		t.Parallel()
 		page := &servicePage{fail: "Network.enable"}
 		m := NewService(
-			ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
+			&ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
 		)
 		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
 		_, err := m.Open(t.Context(), actor, OpenRequest{URL: "https://example.com", Ephemeral: true})
@@ -1487,12 +1487,49 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal("a failed tab is visible")
 		}
 	})
+	t.Run("Should hide the profile tab count from apps without a workspace", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, _, _ := runtimeService(t)
+		_, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		app := Actor{Kind: ActorApp, ID: "app", ProfileID: operator.ProfileID, AppAllowed: true}
+		unbound, err := m.engineResult(ctx, app, opStatus)
+		requireOK(t, err)
+		app.WorkspaceID = operator.WorkspaceID
+		scoped, err := m.engineResult(ctx, app, opStatus)
+		requireOK(t, err)
+		operator.WorkspaceID = ""
+		profile, err := m.engineResult(ctx, operator, opStatus)
+		requireOK(t, err)
+		if unbound.ActiveTabs != 0 || scoped.ActiveTabs != 1 || profile.ActiveTabs != 1 {
+			t.Fatalf(
+				"active tabs: app=%d scoped=%d operator=%d",
+				unbound.ActiveTabs,
+				scoped.ActiveTabs,
+				profile.ActiveTabs,
+			)
+		}
+	})
+	t.Run("Should leave workspace removal available after a canceled request", func(t *testing.T) {
+		t.Parallel()
+		m := NewService(&ServiceConfig{})
+		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := m.PrepareWorkspaceRemoval(ctx, actor.WorkspaceID); !errors.Is(err, context.Canceled) {
+			t.Fatalf("removal error = %v, want context.Canceled", err)
+		}
+		handle, err := m.PrepareWorkspaceRemoval(t.Context(), actor.WorkspaceID)
+		requireOK(t, err)
+		requireOK(t, m.RollbackWorkspaceRemoval(t.Context(), handle))
+	})
 	t.Run("Should isolate private tabs and consume app tickets once", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		page := &servicePage{}
 		m := NewService(
-			ServiceConfig{
+			&ServiceConfig{
 				MaxTabs:  1,
 				OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
 			},
@@ -1546,7 +1583,7 @@ func TestBrowserService(t *testing.T) {
 		ctx := t.Context()
 		page := &servicePage{}
 		m := NewService(
-			ServiceConfig{
+			&ServiceConfig{
 				IdleTimeout: time.Second,
 				OpenPage:    func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
 			},
@@ -1582,7 +1619,7 @@ func TestBrowserService(t *testing.T) {
 			t,
 			live.handle(
 				ctx,
-				m.cfg,
+				&m.cfg,
 				CDPEvent{
 					Method: "Network.responseReceived",
 					Params: []byte(`{"requestId":"r","response":{"status":503,"url":"https://example.org/private"}}`),
@@ -1629,7 +1666,7 @@ func TestBrowserService(t *testing.T) {
 			`{"requestId":"2","resourceType":"Document","redirectedRequestId":"1",` +
 				`"request":{"url":"https://example.org/"}}`,
 		} {
-			requireOK(t, tab.handle(t.Context(), cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
+			requireOK(t, tab.handle(t.Context(), &cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
 		}
 		methods := page.recordedMethods()
 		if len(calls) != 1 || !slices.Equal(methods, []string{"Fetch.failRequest", "Fetch.failRequest"}) {

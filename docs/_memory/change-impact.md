@@ -1,3 +1,20 @@
+## Browser profiles and All Projects — 2026-12-20
+
+- **User state.** [ADR 0002](../adr/0002-browser-profile-scoped-cookies.md) records the reset and the wider Vault origin union.
+  Global migration `00263` retains names, merges policies and journals the transition. Tabs and journal entries retain their owners.
+- **Authorization.** All workspaces and User share persistent sign-ins within one CompozyOS profile on one computer.
+  Profile commands use the user browser configuration. Tab commands still apply the owner's workspace rules and limits.
+  Incognito storage stays private to each tab. Workspace removal preserves the shared catalog and grants.
+- **Tools and extensions.** `compozy__browser_profiles` lists the shared catalog. `browser/profiles/list` accepts an omitted `workspace_id`.
+  No new native tool or config key is required. The official Browser reference describes the new boundary.
+  Workspace-scoped `browser.pre_navigate` hooks do not match `@user` tabs opened directly from All Projects.
+  Monitors and attachments retain the tab owner.
+- **Contracts.** HTTP and UDS add profile routes and `all_workspaces=true` reads.
+  Deprecated workspace paths and CLI selectors apply to the profile until removal in v0.8.15.
+  The desktop closes all partition guests before purge. Remote streams use the canonical `@user` path.
+- **Web and docs.** All Projects opens unpinned Start and Journal. Item actions select the owner.
+  Settings, both message catalogs, both site languages and the integrated Browser QA journey describe the profile boundary.
+
 ## Integrated Browser UX overhaul (`.compozy/tasks/browser-ux-overhaul/plan.md`; S1–S6) — 2026-12-19
 
 - **Compatibility and storage (SD-013 Regime 1, lossless).** Workspace migrations `00007_schema.sql` and `00008_schema.sql` add seven nullable columns.

@@ -11,29 +11,16 @@ import (
 
 const deleteVaultBrowserPolicy = `-- name: DeleteVaultBrowserPolicy :execrows
 DELETE FROM vault_browser_policies
-WHERE profile_id = ?1 AND workspace_id = ?2 AND ref = ?3
+WHERE profile_id = ?1 AND ref = ?2
 `
 
 type DeleteVaultBrowserPolicyParams struct {
-	ProfileID   string `json:"profile_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Ref         string `json:"ref"`
+	ProfileID string `json:"profile_id"`
+	Ref       string `json:"ref"`
 }
 
 func (q *Queries) DeleteVaultBrowserPolicy(ctx context.Context, arg DeleteVaultBrowserPolicyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteVaultBrowserPolicy, arg.ProfileID, arg.WorkspaceID, arg.Ref)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const deleteWorkspaceVaultBrowserPolicies = `-- name: DeleteWorkspaceVaultBrowserPolicies :execrows
-DELETE FROM vault_browser_policies WHERE workspace_id = ?1
-`
-
-func (q *Queries) DeleteWorkspaceVaultBrowserPolicies(ctx context.Context, workspaceID string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteWorkspaceVaultBrowserPolicies, workspaceID)
+	result, err := q.db.ExecContext(ctx, deleteVaultBrowserPolicy, arg.ProfileID, arg.Ref)
 	if err != nil {
 		return 0, err
 	}
@@ -41,22 +28,20 @@ func (q *Queries) DeleteWorkspaceVaultBrowserPolicies(ctx context.Context, works
 }
 
 const getVaultBrowserPolicy = `-- name: GetVaultBrowserPolicy :one
-SELECT profile_id, workspace_id, ref, allowed_origins_json, created_at, updated_at FROM vault_browser_policies
-WHERE profile_id = ?1 AND workspace_id = ?2 AND ref = ?3
+SELECT profile_id, ref, allowed_origins_json, created_at, updated_at FROM vault_browser_policies
+WHERE profile_id = ?1 AND ref = ?2
 `
 
 type GetVaultBrowserPolicyParams struct {
-	ProfileID   string `json:"profile_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Ref         string `json:"ref"`
+	ProfileID string `json:"profile_id"`
+	Ref       string `json:"ref"`
 }
 
 func (q *Queries) GetVaultBrowserPolicy(ctx context.Context, arg GetVaultBrowserPolicyParams) (VaultBrowserPolicy, error) {
-	row := q.db.QueryRowContext(ctx, getVaultBrowserPolicy, arg.ProfileID, arg.WorkspaceID, arg.Ref)
+	row := q.db.QueryRowContext(ctx, getVaultBrowserPolicy, arg.ProfileID, arg.Ref)
 	var i VaultBrowserPolicy
 	err := row.Scan(
 		&i.ProfileID,
-		&i.WorkspaceID,
 		&i.Ref,
 		&i.AllowedOriginsJson,
 		&i.CreatedAt,
@@ -66,18 +51,13 @@ func (q *Queries) GetVaultBrowserPolicy(ctx context.Context, arg GetVaultBrowser
 }
 
 const listVaultBrowserPolicies = `-- name: ListVaultBrowserPolicies :many
-SELECT profile_id, workspace_id, ref, allowed_origins_json, created_at, updated_at FROM vault_browser_policies
-WHERE profile_id = ?1 AND workspace_id = ?2
+SELECT profile_id, ref, allowed_origins_json, created_at, updated_at FROM vault_browser_policies
+WHERE profile_id = ?1
 ORDER BY ref
 `
 
-type ListVaultBrowserPoliciesParams struct {
-	ProfileID   string `json:"profile_id"`
-	WorkspaceID string `json:"workspace_id"`
-}
-
-func (q *Queries) ListVaultBrowserPolicies(ctx context.Context, arg ListVaultBrowserPoliciesParams) ([]VaultBrowserPolicy, error) {
-	rows, err := q.db.QueryContext(ctx, listVaultBrowserPolicies, arg.ProfileID, arg.WorkspaceID)
+func (q *Queries) ListVaultBrowserPolicies(ctx context.Context, profileID string) ([]VaultBrowserPolicy, error) {
+	rows, err := q.db.QueryContext(ctx, listVaultBrowserPolicies, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +67,6 @@ func (q *Queries) ListVaultBrowserPolicies(ctx context.Context, arg ListVaultBro
 		var i VaultBrowserPolicy
 		if err := rows.Scan(
 			&i.ProfileID,
-			&i.WorkspaceID,
 			&i.Ref,
 			&i.AllowedOriginsJson,
 			&i.CreatedAt,
@@ -107,16 +86,15 @@ func (q *Queries) ListVaultBrowserPolicies(ctx context.Context, arg ListVaultBro
 }
 
 const upsertVaultBrowserPolicy = `-- name: UpsertVaultBrowserPolicy :exec
-INSERT INTO vault_browser_policies (profile_id, workspace_id, ref, allowed_origins_json, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4,
-        ?5, ?6)
-ON CONFLICT (profile_id, workspace_id, ref) DO UPDATE
+INSERT INTO vault_browser_policies (profile_id, ref, allowed_origins_json, created_at, updated_at)
+VALUES (?1, ?2, ?3,
+        ?4, ?5)
+ON CONFLICT (profile_id, ref) DO UPDATE
 SET allowed_origins_json = excluded.allowed_origins_json, updated_at = excluded.updated_at
 `
 
 type UpsertVaultBrowserPolicyParams struct {
 	ProfileID          string `json:"profile_id"`
-	WorkspaceID        string `json:"workspace_id"`
 	Ref                string `json:"ref"`
 	AllowedOriginsJson string `json:"allowed_origins_json"`
 	CreatedAt          int64  `json:"created_at"`
@@ -126,7 +104,6 @@ type UpsertVaultBrowserPolicyParams struct {
 func (q *Queries) UpsertVaultBrowserPolicy(ctx context.Context, arg UpsertVaultBrowserPolicyParams) error {
 	_, err := q.db.ExecContext(ctx, upsertVaultBrowserPolicy,
 		arg.ProfileID,
-		arg.WorkspaceID,
 		arg.Ref,
 		arg.AllowedOriginsJson,
 		arg.CreatedAt,

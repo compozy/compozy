@@ -196,7 +196,8 @@ func (s Store) List(ctx context.Context, req browser.JournalListRequest) (Page, 
 		return Page{}, err
 	}
 	hash := sha256.Sum256(identity)
-	var c cursor
+	before := Position{ID: req.BeforeID, CreatedAt: req.BeforeTime}
+	c := cursor{Position: before}
 	if req.Cursor != "" {
 		data, err := base64.RawURLEncoding.DecodeString(req.Cursor)
 		if err != nil || json.Unmarshal(data, &c) != nil || c.Hash != hash || c.ID == "" {

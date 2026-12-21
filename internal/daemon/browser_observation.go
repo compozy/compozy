@@ -16,7 +16,7 @@ import (
 
 type browserProcesses struct{ state *bootState }
 
-func (b browserProcesses) DevServers(ctx context.Context, a browser.Actor) ([]browser.DevServerInfo, error) {
+func (b browserProcesses) DevServers(ctx context.Context, profile string) ([]browser.DevServerInfo, error) {
 	if b.state.sessionProcesses == nil {
 		return nil, nil
 	}
@@ -27,24 +27,17 @@ func (b browserProcesses) DevServers(ctx context.Context, a browser.Actor) ([]br
 	var out []browser.DevServerInfo
 	for _, p := range snap.Processes {
 		o := p.Owner
-		if o.ProfileID != a.ProfileID ||
-			browser.WorkspaceStorageID(
-				o.ProfileID,
-				o.WorkspaceID,
-			) != browser.WorkspaceStorageID(
-				a.ProfileID,
-				a.WorkspaceID,
-			) ||
-			o.SessionID == "" {
+		if o.ProfileID != profile || o.SessionID == "" {
 			continue
 		}
 		for _, port := range p.Ports {
 			out = append(
 				out,
 				browser.DevServerInfo{
-					SessionID: o.SessionID,
-					URL:       "http://localhost:" + strconv.Itoa(port),
-					Label:     o.Name,
+					WorkspaceID: o.WorkspaceID,
+					SessionID:   o.SessionID,
+					URL:         "http://localhost:" + strconv.Itoa(port),
+					Label:       o.Name,
 				},
 			)
 		}
@@ -120,12 +113,13 @@ func (s *bootState) browserObservation(
 	return err
 }
 
-type browserRestorer func(context.Context, string, windowmanager.WorkspaceID) (map[string]bool, error)
+type browserRestorer func(context.Context, string, windowmanager.WorkspaceID, ...string) (map[string]bool, error)
 
 func (s *bootState) restorableBrowserTabs(
 	ctx context.Context,
 	profile string,
 	ws windowmanager.WorkspaceID,
+	pending ...string,
 ) (map[string]bool, error) {
 	if s.browser == nil {
 		return nil, nil
@@ -138,6 +132,7 @@ func (s *bootState) restorableBrowserTabs(
 		ctx,
 		browser.Actor{Kind: browser.ActorSystem, ID: browserSystemActorID, ProfileID: profile, WorkspaceID: id},
 		s.browserLoopRunLive(ctx, profile, id),
+		pending...,
 	)
 }
 

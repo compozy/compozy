@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
@@ -10,6 +11,36 @@ import (
 
 func TestBrowserCommands(t *testing.T) {
 	t.Parallel()
+	t.Run("Should list profiles without a workspace and warn about the old flag", func(t *testing.T) {
+		t.Parallel()
+		for _, legacy := range []bool{false, true} {
+			client, _ := newRenameDaemonClient(t, map[string]string{"GET /api/browser-profiles": `{"profiles":[]}`})
+			args := []string{"browser", "profiles", "list", "-o", "json"}
+			if legacy {
+				args = append(args, "--workspace", "unused")
+			}
+			stdout, stderr, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			if err != nil || strings.Contains(stderr, "--workspace") != legacy || !json.Valid([]byte(stdout)) {
+				t.Fatalf("legacy=%t stdout=%q stderr=%q err=%v", legacy, stdout, stderr, err)
+			}
+		}
+	})
+	t.Run("Should list profiles even when stderr rejects the workspace warning", func(t *testing.T) {
+		t.Parallel()
+		client, calls := newRenameDaemonClient(t, map[string]string{"GET /api/browser-profiles": `{"profiles":[]}`})
+		cmd := newRootCommand(newTestDeps(t, client))
+		var stdout strings.Builder
+		stderr := &extensionSecretTestWriter{err: io.ErrClosedPipe}
+		cmd.SetOut(&stdout)
+		cmd.SetErr(stderr)
+		cmd.SetArgs([]string{"browser", "profiles", "list", "--workspace", "unused", "-o", "json"})
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if stderr.writes == 0 || len(calls()) != 1 || !json.Valid([]byte(stdout.String())) {
+			t.Fatalf("warnings=%d calls=%v stdout=%q", stderr.writes, calls(), stdout.String())
+		}
+	})
 	t.Run("Should keep engine status as structured JSON", func(t *testing.T) {
 		t.Parallel()
 		client, _ := newRenameDaemonClient(

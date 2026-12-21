@@ -12,7 +12,7 @@ import {
 
 import { WindowLiveDataContext } from "../contexts/window-live-data-context";
 import { useOsWindowPane } from "../hooks/use-os-window-pane";
-import { osAppId } from "../lib/app-catalog";
+import { matchBrowserInstance, osAppId } from "../lib/app-catalog";
 import { getOsApp } from "../lib/app-registry";
 import { ensureWindowSlotStore } from "../lib/window-slot-registry";
 import { OsWindowErrorBoundary } from "./os-window-error-boundary";
@@ -54,7 +54,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
       onPointerDownCapture={member.handlePointerDownCapture}
       onPointerEnter={member.handlePointerEnter}
       title={title}
-      controlsInToolbar={appId === "browser" && win.instanceKey !== null}
+      controlsInToolbar={appId === "browser" && matchBrowserInstance(win.pathname) !== null}
       // Root heads show the app in the identity well until the surface
       // publishes its own glyph (or a drill-in trail replaces it).
       glyph={<AppIcon />}

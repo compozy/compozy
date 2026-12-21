@@ -78,7 +78,7 @@ func (r *Relay) send(ctx context.Context, e Envelope) error {
 		return lost()
 	}
 	if err = r.transport.Send(ctx, append(line, '\n')); err != nil {
-		return errors.Join(err, r.Close())
+		return errors.Join(err, r.disconnect())
 	}
 	return nil
 }

@@ -701,6 +701,15 @@ describe("useOsWindowMember", () => {
       shell.setRuntimeState({
         windows: {
           ...shell.state.windows,
+          [primary.id]: { ...primary, route: { ...primary.route, pathname: "/browser/journal" } },
+        },
+      })
+    );
+    expect(result.current.win?.pathname).toBe("/browser/journal");
+    act(() =>
+      shell.setRuntimeState({
+        windows: {
+          ...shell.state.windows,
           [primary.id]: {
             ...primary,
             app: "settings",

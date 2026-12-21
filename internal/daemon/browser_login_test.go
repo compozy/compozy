@@ -160,7 +160,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 				browser: &browserRuntime{}, sessions: sessions, logger: slog.New(slog.DiscardHandler),
 				signInDeferred: []func(context.Context) error{func(context.Context) error { return nil }},
 			}
-			m := browser.NewService(browser.ServiceConfig{
+			m := browser.NewService(&browser.ServiceConfig{
 				Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
 				Login: browser.LoginConfig{
 					Waker:     browserLoginBridge{state},
@@ -364,8 +364,20 @@ func TestBrowserLoginBridge(t *testing.T) {
 				t.Fatal("The Vault reader accepted a stale or foreign grant.")
 			}
 		}
+		for _, owner := range []string{"other", "@user"} {
+			t.Run("Should apply the shared origin grant to "+owner, func(t *testing.T) {
+				peer := a
+				peer.WorkspaceID = owner
+				value, err := cfg.Login.Reader.ReadBrowserSecret(ctx, peer, ref, origin)
+				equal := string(value) == "rotated"
+				clear(value)
+				if err != nil || !equal {
+					t.Fatal("The shared origin grant did not apply to the other owner.")
+				}
+			})
+		}
 		foreign := a
-		foreign.WorkspaceID = "other"
+		foreign.ProfileID = "other"
 		deny(foreign, origin)
 		deny(a, "https://other.test")
 		if err := secrets.DeleteSecret(ctx, ref); err != nil {

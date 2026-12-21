@@ -81,7 +81,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__browser_logs":            nativeEntry("Reading", " ", false, "🌐", "auto"),
 	"compozy__browser_navigate":        nativeEntry("Navigating", " ", false, "🌐", "auto"),
 	"compozy__browser_open":            nativeEntry("Opening", " ", false, "🌐", "auto"),
-	"compozy__browser_profiles":        nativeEntry("Listing", " ", false, "🌐", "auto"),
+	"compozy__browser_profiles":        nativeEntry("Listing browser profiles", " ", true, "🌐", "auto"),
 	"compozy__browser_request_login":   nativeEntry("Requesting", " ", false, "🌐", "auto"),
 	"compozy__browser_save_screenshot": nativeEntry("Saving", " ", false, "🌐", "auto"),
 	"compozy__browser_snapshot":        nativeEntry("Inspecting", " ", false, "🌐", "auto"),

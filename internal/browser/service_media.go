@@ -57,7 +57,7 @@ type mediaChooser struct {
 	node  NodeRef
 }
 
-func (t *liveTab) initMedia(life context.Context, cfg ServiceConfig) {
+func (t *liveTab) initMedia(life context.Context, cfg *ServiceConfig) {
 	t.media.cfg = cfg.Media
 	t.media.life = life
 	t.media.document = 1

@@ -51,7 +51,7 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 		headless.Config{Installer: installer, ProfileRoot: root, DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true"},
 	)
 	m := NewService(
-		ServiceConfig{
+		&ServiceConfig{
 			Installer: installer,
 			Pool:      pool,
 			Database:  func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
@@ -824,7 +824,7 @@ func TestBrowserDelayedFence(t *testing.T) {
 			ctx := t.Context()
 			p := &stalledServicePage{generation: 1, held: true}
 			m := NewService(
-				ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return p, nil }},
+				&ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return p, nil }},
 			)
 			defer func() { requireOK(t, m.Shutdown(ctx)) }()
 			a := Actor{

@@ -103,7 +103,9 @@ type BrowserProfilesResult struct {
 
 // BrowserServersResult is a daemon API value.
 type BrowserServersResult struct {
-	Servers []DevServerInfo `json:"servers"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+	Total      int             `json:"total,omitempty"`
+	Servers    []DevServerInfo `json:"servers"`
 }
 
 // BrowserSessionRequest is a daemon API value.

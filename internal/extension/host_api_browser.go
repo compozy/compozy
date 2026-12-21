@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"github.com/compozy/compozy/internal/browser"
 )
+
+const browserProfilesList = "profiles/list"
 
 type HostAPIBrowser interface {
 	Execute(context.Context, browser.Actor, string, string, []byte) (any, error)
@@ -19,7 +22,7 @@ func WithHostAPIBrowser(get func() HostAPIBrowser) HostAPIOption {
 func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethodFunc) {
 	for _, op := range []string{
 		"open", "list", "get", "close", "navigate", "snapshot", "save_screenshot", "act",
-		"wait", "logs", "profiles/list", "request_login", "journal/list", "journal/export",
+		"wait", "logs", browserProfilesList, "request_login", "journal/list", "journal/export",
 	} {
 		handlers["browser/"+op] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 			if h.browser == nil || h.browser() == nil {
@@ -29,7 +32,12 @@ func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethod
 			if err != nil {
 				return nil, invalidParamsRPCError(err)
 			}
-			if ws != "@user" {
+			if op == browserProfilesList {
+				if ws != "" {
+					slog.WarnContext(ctx, "Omit workspace_id from browser/profiles/list before v0.8.15.")
+				}
+				ws = ""
+			} else if ws != "@user" {
 				ws, err = h.resolveRequiredWorkspaceID(ctx, ws)
 				if err != nil {
 					return nil, err
@@ -43,7 +51,7 @@ func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethod
 			}
 			action := op
 			switch op {
-			case "profiles/list":
+			case browserProfilesList:
 				action = "profiles"
 			case "request_login":
 				action = "request-login"

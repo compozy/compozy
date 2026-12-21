@@ -545,13 +545,14 @@ One entry of a desktop's tab bar. A tab holds one window or a split tree of wind
 
 ### Browser tab
 
-One web page that CompozyOS manages in a workspace. Its `tab_id` starts with `brw_`.
+One web page that a project or User (`@user`) owns. User owns a new address opened directly from All Projects. Its `tab_id` starts with `brw_`.
 A Browser window can show it at `/browser/<tab-id>`, or it can run headless.
 Use **browser tab** when a desktop **Tab** also appears.
 
 ### Browser profile
 
-A browser profile groups cookies and web storage within one CompozyOS profile and workspace.
+A persistent browser profile shares cookies and web storage across projects and User within one CompozyOS profile on one computer.
+Each Incognito tab has independent temporary storage.
 Choose `default`, `incognito`, or a named browser profile with `--browser-profile` or `browser_profile`.
 The separate `--profile` flag selects the CompozyOS **Profile**.
 

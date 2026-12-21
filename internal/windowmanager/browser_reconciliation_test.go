@@ -8,6 +8,32 @@ import (
 func TestReconcileBrowserWindows(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should remove only static view pins on the global desktop", func(t *testing.T) {
+		t.Parallel()
+		s := validThreeWindowSnapshot()
+		s.WorkspaceID = GlobalDesktopWorkspaceID
+		bound := func(path string) RouteIntent {
+			return RouteIntent{
+				Pathname: path,
+				Search:   RouteSearch{"workspace": []byte("\"@user\""), "computer": []byte("\"local\"")},
+			}
+		}
+		w := s.Windows["w1"]
+		w.App, w.Route = BrowserAppID, bound("/browser")
+		w.NavStack = []RouteIntent{bound("/browser/journal"), bound("/browser/brw_a")}
+		s.Windows["w1"] = w
+		keep := func(RouteIntent, string) bool { return true }
+		got, changed := ReconcileBrowserWindows(s, keep)
+		view := got.Windows["w1"]
+		if !changed || view.Route.Search["workspace"] != nil || view.NavStack[0].Search["workspace"] != nil ||
+			view.Route.Search["computer"] == nil || view.NavStack[1].Search["workspace"] == nil || w.Route.Search["workspace"] == nil {
+			t.Fatalf("unexpected route bindings: %+v", view)
+		}
+		if _, changed := ReconcileBrowserWindows(got, keep); changed {
+			t.Fatal("second reconciliation changed the snapshot")
+		}
+	})
+
 	for _, path := range []string{"/browser", "/browser/journal"} {
 		t.Run("Should preserve "+path+" and its adjacent split after the last tab closes [UT-043]", func(t *testing.T) {
 			t.Parallel()

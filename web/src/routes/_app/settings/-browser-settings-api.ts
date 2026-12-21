@@ -5,12 +5,12 @@ import { computerApiPath, daemonFetch, defaultApiErrorMessage } from "@/lib/api-
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 import { computerQueryKey, isRemoteComputerId } from "@/lib/computer-scope";
 import { listVaultSecrets, VAULT_QUERY_INTERVALS } from "@/systems/vault";
+import { browserKeys } from "@/systems/browser";
 import { settingsKeys } from "@/systems/settings";
 
 export interface BrowserScope {
   computerId: string;
   profile: string;
-  workspaceId: string;
 }
 
 type EngineStatus = OperationResponse<"browserStatus", 200>;
@@ -49,6 +49,18 @@ async function request<T>(computer: string, path: string, init: RequestInit): Pr
       error && typeof error === "object" && "code" in error && typeof error.code === "string"
         ? error.code
         : undefined;
+    if (
+      isRemoteComputerId(computer) &&
+      (path.startsWith("/api/browser-profiles") ||
+        path.startsWith("/api/browser-vault-policies")) &&
+      (response.status === 501 || (!code && [404, 405].includes(response.status)))
+    ) {
+      throw new BrowserSettingsError(
+        m.web_routes_update_remote_browser({}, { locale: getLocale() }),
+        501,
+        "browser_scope_unavailable"
+      );
+    }
     throw new BrowserSettingsError(
       error && typeof error === "object" && "message" in error && typeof error.message === "string"
         ? error.message
@@ -85,21 +97,17 @@ export function saveBrowserConfig(computerId: string, body: UpdateGeneral) {
 }
 
 export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLocale()) {
-  const { computerId, profile, workspaceId } = scope;
-  const workspace = "/api/workspaces/" + encodeURIComponent(workspaceId) + "/browser-";
-  const profiles = workspace + "profiles";
-  const policies = workspace + "vault-policies";
-  // The Browser window reads these same response envelopes.
-  const key = computerQueryKey(computerId, "browser", workspaceId, profile);
+  const { computerId, profile } = scope;
+  const profiles = "/api/browser-profiles";
+  const policies = "/api/browser-vault-policies";
   const profilePath = (id: string) => profiles + "/" + encodeURIComponent(id);
   function call<T>(path: string, init: RequestInit, params: Record<string, string> = {}) {
     return request<T>(computerId, path + "?" + new URLSearchParams({ profile, ...params }), init);
   }
   return {
     engine: queryOptions({
-      queryKey: [...key, "engine"],
-      queryFn: ({ signal }) =>
-        call<EngineStatus>("/api/browser/engine", { signal }, { workspace_id: workspaceId }),
+      queryKey: browserKeys.engine(scope),
+      queryFn: ({ signal }) => call<EngineStatus>("/api/browser/engine", { signal }),
       retry: false,
     }),
     async install() {
@@ -107,7 +115,7 @@ export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLoca
       return "status" in data ? data.status : data;
     },
     profiles: queryOptions({
-      queryKey: [...key, "profiles"],
+      queryKey: browserKeys.profiles(scope),
       queryFn: ({ signal }) =>
         call<OperationResponse<"browserProfiles", 200>>(profiles, { signal }),
       retry: false,
@@ -145,7 +153,7 @@ export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLoca
       retry: false,
     }),
     policies: queryOptions({
-      queryKey: [...key, "policies"],
+      queryKey: browserKeys.policies(scope),
       queryFn: ({ signal }) =>
         call<OperationResponse<"browserVaultPolicies", 200>>(policies, { signal }),
       retry: false,
@@ -164,7 +172,7 @@ export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLoca
       );
     },
     sources: queryOptions({
-      queryKey: [...key, "import-sources"],
+      queryKey: browserKeys.importSources(scope),
       queryFn: ({ signal }) =>
         call<OperationResponse<"browserImportSources", 200>>("/api/browser/import-sources", {
           signal,
@@ -174,7 +182,7 @@ export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLoca
       refetchOnWindowFocus: false,
     }),
     async importCookies(id: string, selection: ImportSelection, signal: AbortSignal) {
-      const path = profilePath(id) + "/import";
+      const path = profilePath(id) + "/cookies/import";
       const consent: OperationRequestBody<"browserProfileImport"> = { ...selection, confirm: true };
       // Only this call holds the single-use grant. Never put it in Query state.
       const grant = await call<OperationResponse<"browserProfileImport", 200>>(path, {

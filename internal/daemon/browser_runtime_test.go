@@ -20,6 +20,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/vault"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type browserReleaseRecorder struct {
@@ -137,6 +138,17 @@ func TestBrowserControlLifecycle(t *testing.T) {
 
 func TestBrowserRuntimeStorage(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish inaccessible projects from transient resolution errors", func(t *testing.T) {
+		t.Parallel()
+		denied := &browser.Error{Code: browser.ErrorCodePermissionDenied}
+		if err := browserResolutionError(workspacepkg.ErrWorkspaceRootMissing, denied); !errors.Is(err, denied) {
+			t.Fatalf("missing workspace error = %v", err)
+		}
+		err := browserResolutionError(workspacepkg.ErrWorkspaceResolverUnavailable, denied)
+		if !errors.Is(err, workspacepkg.ErrWorkspaceResolverUnavailable) || errors.Is(err, denied) {
+			t.Fatalf("resolver failure = %v", err)
+		}
+	})
 	t.Run("Should publish new browser defaults and launch options together on settings apply", func(t *testing.T) {
 		t.Parallel()
 		previous := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})

@@ -95,7 +95,8 @@ type BrowserLogsParams struct {
 	Limit       int    `json:"limit,omitempty"`
 }
 type BrowserProfilesListParams struct {
-	WorkspaceID string `json:"workspace_id"`
+	// Deprecated: omit workspace_id. Remove in v0.8.15.
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 type BrowserRequestLoginParams struct {
 	WorkspaceID        string `json:"workspace_id"`

@@ -36,7 +36,7 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	"browser/act":             HostAPIWorkspaceBindingID,
 	"browser/wait":            HostAPIWorkspaceBindingID,
 	"browser/logs":            HostAPIWorkspaceBindingID,
-	"browser/profiles/list":   HostAPIWorkspaceBindingID,
+	"browser/profiles/list":   HostAPIWorkspaceBindingNone,
 	"browser/request_login":   HostAPIWorkspaceBindingID,
 	"browser/journal/list":    HostAPIWorkspaceBindingID,
 	"browser/journal/export":  HostAPIWorkspaceBindingID,
