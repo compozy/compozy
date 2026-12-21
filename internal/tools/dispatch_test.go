@@ -2685,9 +2685,7 @@ func TestRuntimeRegistryRouter(t *testing.T) {
 			t,
 			dispatchProviderWithSourceAndHandle(d.Source, d, handle),
 			WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
-			WithHookRunner(
-				pre,
-			),
+			WithHookRunner(pre),
 			WithApprovalBridge(bridge),
 			WithToolEventSink(sink),
 			WithCallAdmission(func(_ Scope, id ToolID) error {
@@ -2698,21 +2696,34 @@ func TestRuntimeRegistryRouter(t *testing.T) {
 				return nil
 			}),
 		)
-		for i, raw := range []string{`{"tool_id":"mcp__fixture__echo","arguments":{"message":"hi"}}`, `{"tool_id":"mcp__fixture__echo"}`} {
-			result, err := registry.Call(t.Context(), Scope{SessionID: "session"}, route(raw))
-			if err != nil || calls != i+1 || hooks != calls || admissions != calls || len(bridge.calls) != calls || bridge.calls[i].req.ToolID != echo ||
-				string(result.Structured) != []string{`{"message":"hi"}`, `{}`}[i] ||
-				result.EffectiveToolID != echo ||
-				!result.RequiresStructured {
+		for i, tc := range []struct{ raw, want string }{
+			{`{"tool_id":"mcp__fixture__echo","arguments":{"message":"hi"}}`, `{"message":"hi"}`},
+			{`{"tool_id":"mcp__fixture__echo"}`, `{}`},
+		} {
+			result, err := registry.Call(t.Context(), Scope{SessionID: "session"}, route(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if calls != i+1 || hooks != calls || admissions != calls || len(bridge.calls) != calls {
 				t.Fatalf(
-					"routed call %d = %s, %v, calls=%d hooks=%d approvals=%d",
+					"call %d: calls=%d hooks=%d admissions=%d approvals=%d",
 					i,
-					result.Structured,
-					err,
 					calls,
 					hooks,
+					admissions,
 					len(bridge.calls),
 				)
+			}
+			if bridge.calls[i].req.ToolID != echo || result.EffectiveToolID != echo {
+				t.Fatalf(
+					"approval tool = %s, result tool = %s, want %s",
+					bridge.calls[i].req.ToolID,
+					result.EffectiveToolID,
+					echo,
+				)
+			}
+			if !result.RequiresStructured || string(result.Structured) != tc.want {
+				t.Fatalf("structured = %t, output = %s, want %s", result.RequiresStructured, result.Structured, tc.want)
 			}
 		}
 		if len(sink.snapshot()) == 0 {
