@@ -45,6 +45,9 @@ func archiveCheckoutSubagent(t *testing.T, h *profileMoveHarness, child *Info) {
 func initIsolationCheckout(t *testing.T, root string) {
 	t.Helper()
 	checkpointGit(t, root, "init", "--quiet")
+	// Pin an empty excludes file so the operator's global Git config cannot change capture results.
+	checkpointWrite(t, root, ".git/test-excludes", "")
+	checkpointGit(t, root, "config", "core.excludesFile", filepath.Join(root, ".git", "test-excludes"))
 	checkpointWrite(t, root, "tracked.txt", "initial\n")
 	checkpointGit(t, root, "add", "tracked.txt")
 	checkpointGit(t, root, "-c", "user.name=Checkpoint", "-c", "user.email=test@example.com",
