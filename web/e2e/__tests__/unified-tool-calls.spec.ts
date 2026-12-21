@@ -280,7 +280,7 @@ test("E2E-002 keeps a failed multiline command collapsed and exposes both inspec
   await win.getByTestId("turn-fold-row").click();
   const row = win.locator(rowSlot);
   await expect(row).toHaveAttribute("data-expanded", "false");
-  await expect(row).toHaveAttribute("data-status", "failed");
+  await expect(row).toHaveAttribute("data-status", "absorbed");
   await expect(row.locator(verbSlot)).toHaveText("Ran");
   await expect(row.locator(previewSlot)).toHaveText('python3 -c "…"');
   await expect(row.locator(badgesSlot).locator('[data-tone="destructive"]')).toHaveText("exit 1");
@@ -295,10 +295,12 @@ test("E2E-002 keeps a failed multiline command collapsed and exposes both inspec
   const toggle = inspector.getByTestId("tool-call-raw-toggle");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(inspector.getByTestId("bash-command")).toHaveCount(0);
+  await expect(inspector.getByTestId("bash-command")).toBeVisible();
   await expect(inspector).toContainText(JSON.stringify(command));
   await expect(inspector).toContainText('"exit_code": 1');
   await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(inspector).not.toContainText('"exit_code": 1');
   await expect(inspector.getByTestId("bash-stderr")).toHaveText(stderr);
 });
 
