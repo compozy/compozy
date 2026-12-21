@@ -680,17 +680,20 @@ func testPanelLanguages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, view := range []struct {
+		locale string
 		tree   contracts.Panel
 		notice string
 	}{
-		{english.tree, agyPlanFeed},
-		{pt, "O Antigravity informou um erro ao iniciar o swarm. O Swarm agendou uma verificação de status."},
+		{"en", english.tree, agyPlanFeed},
+		{"pt-BR", pt, "O Antigravity informou um erro ao iniciar o swarm. O Swarm agendou uma verificação de status."},
 	} {
-		feed := messagesBlock(view.tree)
-		if feed == nil || len(feed.Items) != 3 || len(feed.Items[1].Spans) != 1 || len(feed.Items[2].Spans) != 1 ||
-			feed.Items[1].Spans[0].Text != view.notice || feed.Items[2].Spans[0].Text != agyPlanFeed {
-			t.Fatalf("expected a localized system notice and the original lead message, got %+v", feed)
-		}
+		t.Run("Should render only the system notice in "+view.locale, func(t *testing.T) {
+			feed := messagesBlock(view.tree)
+			if feed == nil || len(feed.Items) != 3 || len(feed.Items[1].Spans) != 1 || len(feed.Items[2].Spans) != 1 ||
+				feed.Items[1].Spans[0].Text != view.notice || feed.Items[2].Spans[0].Text != agyPlanFeed {
+				t.Fatalf("expected a localized system notice and the original lead message, got %+v", feed)
+			}
+		})
 	}
 	for _, search := range []struct {
 		locale panelLanguage
@@ -703,22 +706,18 @@ func testPanelLanguages(t *testing.T) {
 		{"pt-BR", "scheduled", []int64{3}},
 		{"en", "scheduled", []int64{2, 3}},
 	} {
-		q := panelMessageQuery{locale: search.locale, search: search.term}
-		page, err := readPanelMessages(t.Context(), c.db, id, q)
-		if err != nil || page.window.Total != int64(len(search.want)) || len(page.items) != len(search.want) {
-			t.Fatalf("%s search %q: %+v, %v", search.locale, search.term, page.window, err)
-		}
-		for i, seq := range search.want {
-			if *page.items[i].Number != seq {
-				t.Fatalf(
-					"%s search %q: got message %d, want %d",
-					search.locale,
-					search.term,
-					*page.items[i].Number,
-					seq,
-				)
+		t.Run("Should match visible "+string(search.locale)+" messages for "+search.term, func(t *testing.T) {
+			q := panelMessageQuery{locale: search.locale, search: search.term}
+			page, err := readPanelMessages(t.Context(), c.db, id, q)
+			if err != nil || page.window.Total != int64(len(search.want)) || len(page.items) != len(search.want) {
+				t.Fatalf("search window = %+v, %v", page.window, err)
 			}
-		}
+			for i, seq := range search.want {
+				if *page.items[i].Number != seq {
+					t.Fatalf("got message %d, want %d", *page.items[i].Number, seq)
+				}
+			}
+		})
 	}
 	if pt.Tabs[0].Title != "Visão geral" || english.tree.Tabs[0].Title != "Overview" {
 		t.Fatalf("tab titles = %q and %q", pt.Tabs[0].Title, english.tree.Tabs[0].Title)

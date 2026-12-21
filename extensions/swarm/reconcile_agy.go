@@ -118,9 +118,15 @@ func suppressStaleAgyNotice(ctx context.Context, tx *sql.Tx, id string) error {
 		return fmt.Errorf("swarm %s: discard stale Antigravity reminder: %w", id, err)
 	}
 	n, err := res.RowsAffected()
-	if err != nil || n == 0 {
-		return err
+	if err != nil {
+		return fmt.Errorf("swarm %s: count discarded Antigravity reminders: %w", id, err)
+	}
+	if n == 0 {
+		return nil
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE swarms SET last_stall_notice_at = NULL, stalled_since = NULL WHERE id = ?`, id)
-	return err
+	if err != nil {
+		return fmt.Errorf("swarm %s: restore the stall reminder after Antigravity recovery: %w", id, err)
+	}
+	return nil
 }
