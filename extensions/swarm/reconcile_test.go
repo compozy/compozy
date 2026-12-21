@@ -150,7 +150,7 @@ func testFinishedUsageRecovery(t *testing.T) {
 		t.Fatal("missing historical receipt prevented a later retry")
 	}
 	samples := 0
-	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+	h.onRequest = func(_ sdk.HostAPIMethod, _, _ any) (bool, error) {
 		samples++
 		return true, nil
 	}
