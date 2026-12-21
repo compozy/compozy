@@ -255,5 +255,19 @@
     "terminal_width": "width",
     "terminal_worktree_worktree": "Worktree {worktree}",
     "terminal_your_answer": "Your answer",
-    "terminal_your_view_fell_too_far_behind_and_was": "Your view fell too far behind and was disconnected."
+    "terminal_your_view_fell_too_far_behind_and_was": "Your view fell too far behind and was disconnected.",
+    "terminal_ask_about_error": "Ask agent about this error",
+    "terminal_review_error": "Review the command and output. You can edit the quote before you add it to a draft.",
+    "terminal_error_preview": "Error details",
+    "terminal_error_status": "Exit code {code}",
+    "terminal_error_loading": "Reading recent output…",
+    "terminal_error_no_output": "No recent output is available.",
+    "terminal_error_denied": "You do not have access to this command.",
+    "terminal_error_target": "Destination",
+    "terminal_error_current": "Current session",
+    "terminal_error_existing": "Choose an existing session",
+    "terminal_error_new": "New session",
+    "terminal_error_add_draft": "Add to draft",
+    "terminal_focus_request": "Go to the input request",
+    "terminal_zoom_reset": "Reset font size"
 }

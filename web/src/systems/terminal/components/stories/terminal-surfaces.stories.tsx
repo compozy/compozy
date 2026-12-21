@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn } from "storybook/test";
 
+import { TerminalWindowHostContext } from "../../hooks/use-terminal-window-host";
 import { buildTerminalQuote } from "../../lib/terminal-quote";
 import {
   ANSWERED_PASSWORD_REQUEST,
@@ -14,6 +15,7 @@ import {
   REJECTED_PASSWORD_REQUEST,
   SUPERSEDED_PASSWORD_REQUEST,
   TERMINAL_GRANT_FIXTURES,
+  TERMINAL_FIXTURE_PROFILE,
 } from "../../mocks/terminal-fixtures";
 import { TerminalApprovalDetail } from "../terminal-approval-detail";
 import { TerminalGrantRow } from "../terminal-grant-row";
@@ -245,6 +247,40 @@ export const Journal: Story = {
       />
     </TerminalVisualStage>
   ),
+};
+
+const ERROR_PREVIEW_HOST = {
+  workspaceId: "ws-atlas",
+  profile: TERMINAL_FIXTURE_PROFILE,
+  actions: {
+    hasActiveSession: true,
+    onSendSelection: fn(),
+    onChooseSession: fn(),
+    onStartSession: fn(),
+  },
+};
+
+export const ErrorPreview: Story = {
+  name: "Review a failed command before adding a session quote",
+  render: () => (
+    <TerminalVisualStage width="wide">
+      <TerminalWindowHostContext value={ERROR_PREVIEW_HOST}>
+        <TerminalJournalHead projectLabel="atlas-api" />
+        <TerminalJournalPanel
+          {...JOURNAL_ACTIONS}
+          chips={[]}
+          entries={JOURNAL_FIXTURES}
+          selectedCommandId="cmd-4aa01f"
+          hasMore={false}
+        />
+      </TerminalWindowHostContext>
+    </TerminalVisualStage>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Ask agent about this error" })
+    );
+  },
 };
 
 /** VC-14a — nothing has run, and the way out is a terminal. */

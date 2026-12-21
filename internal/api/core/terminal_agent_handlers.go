@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
 )
@@ -266,6 +267,40 @@ func (h *BaseHandlers) ControlTerminalRecording(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, contract.TerminalRecordingResponse{
 		Recording: contract.TerminalRecordingPayloadFromDomain(recording, state),
+	})
+}
+
+// GetTerminalJournalOutput reads one live tail only after the journal has
+// established the command owner in the selected workspace and profile.
+func (h *BaseHandlers) GetTerminalJournalOutput(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	service, profileID, ok := h.terminalService(c, false)
+	if !ok {
+		return
+	}
+	workspaceID := strings.TrimSpace(c.Param("workspace_id"))
+	if _, ok = h.terminalActor(c, workspaceID, profileID, "terminal.read"); !ok {
+		return
+	}
+	commandID := strings.TrimSpace(c.Param("command_id"))
+	if commandID == "" {
+		h.respondTerminalError(c, terminalRequestError(errors.New("command_id is required")))
+		return
+	}
+	page, err := service.Journal().Query(c.Request.Context(), workspaceID, store.ReadScope{ProfileID: profileID},
+		terminalpkg.Query{CommandID: commandID, Limit: 1})
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	if len(page.Entries) != 1 || page.Entries[0].ID != commandID || page.Entries[0].ProfileID != profileID {
+		h.respondTerminalError(c, &terminalpkg.Error{
+			Code: terminalpkg.ErrorCodeNotFound, Message: "terminal command not found", Err: terminalpkg.ErrNotFound,
+		})
+		return
+	}
+	c.JSON(http.StatusOK, contract.TerminalJournalOutputResponse{
+		CommandID: commandID, Content: terminalpkg.JournalOutputText(page.Entries[0].OutputTail), Untrusted: true,
 	})
 }
 

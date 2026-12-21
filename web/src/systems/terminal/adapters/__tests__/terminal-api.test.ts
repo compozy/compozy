@@ -17,6 +17,7 @@ import {
   fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminalJournal,
+  fetchTerminalJournalOutput,
   fetchTerminalRecording,
   fetchTerminals,
   mintTerminalAttachTicket,
@@ -290,6 +291,30 @@ describe("terminal REST requests", () => {
     expect(lastRequest().url).toContain(
       "/journal?all_profiles=true&actor=agent&since=2026-08-25&failed=true&terminal_id=term%2Fone&limit=25&cursor=cursor-1"
     );
+  });
+
+  it("Should read a bounded untrusted output tail in the requested command scope only", async () => {
+    const result = { command_id: "cmd/1", content: "bad target", untrusted: true };
+    respond(result);
+    await expect(fetchTerminalJournalOutput(WORKSPACE_ID, "cmd/1", PROFILE)).resolves.toBe(
+      "bad target"
+    );
+    expect(lastRequest()).toMatchObject({
+      url: expect.stringContaining(
+        "/workspaces/ws%2Fatlas/terminals/journal/cmd%2F1/output?profile=work+profile"
+      ),
+      init: expect.objectContaining({ method: "GET", cache: "no-store" }),
+    });
+    for (const invalid of [
+      { ...result, untrusted: false },
+      { ...result, command_id: "another" },
+      { ...result, content: "x".repeat(16 * 1024 + 1) },
+    ]) {
+      respond(invalid);
+      await expect(
+        fetchTerminalJournalOutput(WORKSPACE_ID, "cmd/1", PROFILE)
+      ).rejects.toBeInstanceOf(TerminalProtocolError);
+    }
   });
 
   it("Should return recording artifacts as text", async () => {

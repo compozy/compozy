@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty, toast } from "@compozy/ui";
 import { AlertCircle, FolderOpen, TerminalSquare } from "@compozy/ui/icons";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { remoteRejectionMessage } from "@/lib/remote-error-copy";
 import { ComputerChip, toComputerView } from "@/systems/computers";
@@ -39,10 +40,19 @@ function quoteSessionKey(window: OsWindow): string | null {
     : null;
 }
 
-function mostRecentSessionKey(state: OsDesktopRuntimeStore, currentWindowId: string) {
+function mostRecentSessionKey(
+  state: OsDesktopRuntimeStore,
+  currentWindowId: string,
+  computerId: ComputerId
+) {
   for (const id of state.client?.focusOrder ?? []) {
     const candidate = state.windows[id];
-    if (id === currentWindowId || !candidate) continue;
+    if (
+      id === currentWindowId ||
+      !candidate ||
+      sessionWindowRouteComputer(candidate.route) !== computerId
+    )
+      continue;
     const sessionKey = quoteSessionKey(candidate);
     if (sessionKey) return sessionKey;
   }
@@ -135,7 +145,6 @@ function TerminalWindowLoadBoundary({ windowId }: { windowId: string }) {
 /** Wires a resolved window to process controls while preserving its data binding on retarget and new tabs. */
 function TerminalWindowLoaded({ windowId }: { windowId: string }) {
   const locale = useLocale();
-  const activeSessionKey = useDesktop(state => mostRecentSessionKey(state, windowId));
   const {
     answer,
     catalog,
@@ -167,6 +176,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     retargetSearch,
     workspaceId,
   } = useTerminalWindowControllerContext();
+  const activeSessionKey = useDesktop(state => mostRecentSessionKey(state, windowId, computerId));
   const openTerminal = isRemote
     ? () => create.mutate(null)
     : viewer
@@ -181,7 +191,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
   };
   const actions = useTerminalWindowHostActions({
     coordinator,
-    getActiveSessionId: () => mostRecentSessionKey(manager.getState(), windowId),
+    getActiveSessionId: () => mostRecentSessionKey(manager.getState(), windowId, computerId),
     activateSession: sessionKey => {
       const target = sessionWindowId(manager.getState(), sessionKey);
       if (target) void coordinator.userActivateWindow(target);
@@ -251,6 +261,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     <TerminalWindowApp
       hostChrome
       actions={actions}
+      appearance={terminalSettings?.appearance}
       computerId={computerId}
       createIntent={createRequested}
       detachedTtl={terminalSettings?.detached_ttl}

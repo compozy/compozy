@@ -20,6 +20,7 @@ import {
   terminalInputAnswerResponseSchema,
   terminalInputRejectResponseSchema,
   terminalInputRequestsResponseSchema,
+  terminalJournalOutputSchema,
   terminalJournalResponseSchema,
   terminalListResponseSchema,
   terminalReadResponseSchema,
@@ -366,6 +367,26 @@ export async function controlTerminalRecording(
     { method: "POST", body: JSON.stringify({ action }), signal: abortSignal }
   );
   return payload.recording;
+}
+
+export async function fetchTerminalJournalOutput(
+  workspaceId: string,
+  commandId: string,
+  scope: TerminalProfileScopeParams,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<string> {
+  const root = terminalWorkspaceRoot(workspaceId, computerId);
+  const output = await parseTerminalResponse(
+    withTerminalQuery(
+      `${root}/journal/${encodeURIComponent(commandId)}/output`,
+      terminalScopeQuery(scope)
+    ),
+    terminalJournalOutputSchema,
+    { method: "GET", signal, cache: "no-store" }
+  );
+  if (output.command_id !== commandId) throw new TerminalProtocolError(200);
+  return output.content;
 }
 
 export async function fetchTerminalJournal(

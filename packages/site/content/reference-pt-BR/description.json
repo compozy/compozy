@@ -1299,6 +1299,8 @@
     "Terminal or retained artifact id": "ID do terminal ou do artefato retido",
     "Artifact bytes": "Bytes do artefato",
     "Terminal artifact not found": "Artefato de terminal não encontrado",
+    "Terminal command id": "ID do comando do terminal",
+    "Terminal command not found": "Comando do terminal não encontrado",
     "Terminal journal unavailable": "Histórico do terminal indisponível",
     "Command finished": "Comando concluído",
     "Command continues in a terminal": "O comando continua em um terminal",

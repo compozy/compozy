@@ -23,6 +23,7 @@ export interface TerminalHeaderProps {
   activity?: TerminalActivity;
   directory?: TerminalDirectoryActions;
   needsInput?: boolean;
+  onFocusRequest?: () => void;
   unreadBell?: boolean;
   recording?: TerminalRecordingState | null;
   /** How many terminals this project has, for the cap trail. */
@@ -173,6 +174,7 @@ export function TerminalHeader({
   activity,
   directory,
   needsInput = false,
+  onFocusRequest,
   unreadBell = false,
   recording,
   terminalCount,
@@ -234,7 +236,9 @@ export function TerminalHeader({
   );
   const status = anyStatus ? (
     <>
-      {liveIndicator ? <TerminalActivityStatus indicator={liveIndicator} /> : null}
+      {liveIndicator ? (
+        <TerminalActivityStatus indicator={liveIndicator} onFocusRequest={onFocusRequest} />
+      ) : null}
       {statusExtra}
       {hasStatus ? (
         <TerminalHeaderStatus

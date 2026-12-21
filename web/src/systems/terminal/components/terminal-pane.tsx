@@ -14,6 +14,7 @@ import { terminalLinks, type TerminalFileLinks } from "../lib/terminal-links";
 import { TerminalContextMenu, type TerminalMenuActions } from "./terminal-context-menu";
 import { TerminalPasteDialog } from "./terminal-paste-dialog";
 import type { TerminalAttachment } from "../hooks/use-terminal-attachment";
+import { useTerminalAppearance } from "../hooks/use-terminal-window-host";
 import { useTerminalPaneStatus } from "../hooks/use-terminal-pane-status";
 import { useTerminalSelection } from "../hooks/use-terminal-selection";
 import { terminalRetentionNote } from "../lib/terminal-exit";
@@ -121,6 +122,7 @@ export function TerminalPane({
   // from a count of newlines, so the numbers match what `--lines` would take.
   const { readSelection, selection } = useTerminalSelection(handleRef, onSelectionChange);
   const readOnly = presentationOnly || !(pane?.inputEnabled ?? false);
+  const appearance = useTerminalAppearance();
   const search = useTerminalSearch(handleRef);
   const clipboard = useTerminalClipboard(handleRef, readOnly, terminal.shell, getDroppedFilePath);
   const display = useTerminalPaneStatus(terminal, pane);
@@ -146,6 +148,7 @@ export function TerminalPane({
           onPaste={() => void clipboard.paste()}
         >
           <TerminalView
+            {...appearance}
             {...clipboard.handlers}
             linkProvider={line => terminalLinks(line, locale, files)}
             aria-label={terminalDisplayTitle(terminal, locale)}

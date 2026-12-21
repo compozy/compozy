@@ -1,3 +1,4 @@
+import { zoomTerminal } from "./terminal-appearance";
 import { isApplePlatform, terminalKeyAction, terminalReleasesKey } from "./terminal-key-policy";
 import { clearTerminalScrollback, type TerminalInstance } from "./terminal-registry";
 
@@ -27,10 +28,20 @@ export function bindTerminalKeyboard(instance: TerminalInstance) {
           Array.from(instance.listeners).some(listener => listener.isHostShortcut(candidate)),
       });
     }
+    if (
+      action.startsWith("zoom-") &&
+      Array.from(instance.listeners).some(listener => listener.isHostShortcut(event))
+    )
+      return false;
     if (event.type !== "keydown") return false;
     event.preventDefault();
     event.stopPropagation();
     switch (action) {
+      case "zoom-in":
+      case "zoom-out":
+      case "zoom-reset":
+        zoomTerminal(instance, action === "zoom-in" ? 1 : action === "zoom-out" ? -1 : 0);
+        break;
       case "page-up":
         terminal.scrollPages(-1);
         break;

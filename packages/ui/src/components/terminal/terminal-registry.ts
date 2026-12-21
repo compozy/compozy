@@ -54,6 +54,8 @@ export interface TerminalInstance {
    * newer change began compares against it and drops its write.
    */
   metricsEpoch: number;
+  zoomOffset: number;
+  minimumContrastRatio: number;
   /** The views listening right now. Mount-scoped, never instance-scoped. */
   readonly listeners: Set<TerminalInstanceListener>;
   /** Torn down with the instance: emulator subscriptions, theme observer. */

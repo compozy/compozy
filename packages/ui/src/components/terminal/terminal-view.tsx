@@ -9,6 +9,7 @@ import {
   type TerminalEngineLoader,
 } from "./terminal-engine";
 import type { TerminalLink, TerminalLinkProvider } from "./terminal-links";
+import { zoomTerminal, type TerminalCursorStyle } from "./terminal-appearance";
 import type { TerminalNavigationHandle } from "./terminal-navigation";
 import type { TerminalInstance } from "./terminal-registry";
 import type { TerminalRendererKind } from "./terminal-renderer";
@@ -52,6 +53,7 @@ export interface TerminalViewHandle extends TerminalNavigationHandle {
   /** Clears the screen and every mode, for a replay from a clean slate. */
   reset(): void;
   focus(): void;
+  resetZoom(): void;
   paste(text: string): void;
   getHoveredLink(): TerminalLink | null;
   getSelection(): string;
@@ -72,6 +74,10 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   /** The desktop can hide a tab while retaining its emulator. */
   visible?: boolean;
   scrollbackLines?: number;
+  cursorStyle?: TerminalCursorStyle;
+  cursorBlink?: boolean;
+  /** Zero uses the theme default. */
+  minimumContrastRatio?: number;
   /** Replaces the emulator, for tests and playback harnesses. */
   engineLoader?: TerminalEngineLoader;
   handleRef?: React.Ref<TerminalViewHandle>;
@@ -113,6 +119,9 @@ export function TerminalView({
   screenReaderMode = false,
   visible = true,
   scrollbackLines = DEFAULT_SCROLLBACK_LINES,
+  cursorStyle = "block",
+  cursorBlink = true,
+  minimumContrastRatio = 0,
   engineLoader = loadTerminalEngine,
   handleRef,
   linkProvider,
@@ -134,6 +143,9 @@ export function TerminalView({
     readOnly,
     screenReaderMode,
     scrollbackLines,
+    cursorStyle,
+    cursorBlink,
+    minimumContrastRatio,
     engineLoader,
     linkProvider,
     onData: data => onData?.(data),
@@ -283,6 +295,9 @@ function createHandle(
         return;
       }
       instance.terminal.reset();
+    },
+    resetZoom: () => {
+      if (instanceRef.current) zoomTerminal(instanceRef.current, 0);
     },
     focus: () => {
       const instance = instanceRef.current;

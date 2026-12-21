@@ -3003,6 +3003,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addUnifiedToolCallFields(t, baseline, newComponents)
 		addTerminalActivityClose(t, baseline, newComponents)
 		addTerminalScreenModes(t, baseline)
+		assertTerminalJournalOutputSchema(t, newComponents)
+		addTerminalAppearance(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(

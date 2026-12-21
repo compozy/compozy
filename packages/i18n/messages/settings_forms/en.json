@@ -352,5 +352,19 @@
     "settings_forms_source_off": "off",
     "settings_forms_inherited": "inherited",
     "settings_forms_invalid_terminal_shell": "Enter a command name or an absolute path.",
-    "settings_forms_marketplace_never_read": "never"
+    "settings_forms_marketplace_never_read": "never",
+    "settings_forms_terminal_appearance": "Terminal appearance",
+    "settings_forms_terminal_cursor": "Cursor shape",
+    "settings_forms_terminal_block": "Block",
+    "settings_forms_terminal_bar": "Bar",
+    "settings_forms_terminal_underline": "Underline",
+    "settings_forms_terminal_blink": "Blink cursor",
+    "settings_forms_terminal_scrollback_lines": "Scrollback lines",
+    "settings_forms_terminal_scrollback_help": "Each view keeps between 1,000 and 50,000 lines. Reducing this limit removes older lines from that view.",
+    "settings_forms_terminal_scrollback_invalid": "Enter a whole number from 1,000 to 50,000.",
+    "settings_forms_terminal_contrast": "Minimum contrast ratio",
+    "settings_forms_terminal_contrast_auto": "Automatic",
+    "settings_forms_terminal_contrast_help": "Automatic uses 4.5 in light themes and preserves the original colors in dark themes.",
+    "settings_forms_terminal_contrast_off": "Original colors",
+    "settings_forms_terminal_ratio": "{value} to 1"
 }

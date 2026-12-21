@@ -205,6 +205,32 @@ func (c *Client) GetTerminalActivity(ctx context.Context, params GetTerminalActi
 	return &out, nil
 }
 
+// GetTerminalJournalOutputParams carries the path, query, and header parameters.
+type GetTerminalJournalOutputParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	CommandID   string  `url:"command_id"`
+	Profile     *string `url:"profile"`
+}
+
+// GetTerminalJournalOutput Read the sanitized output tail for one terminal command
+func (c *Client) GetTerminalJournalOutput(ctx context.Context, params GetTerminalJournalOutputParams) (*TerminalJournalOutputResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{command_id}", url.PathEscape(params.CommandID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TerminalJournalOutputResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetToolParams carries the path, query, and header parameters.
 type GetToolParams struct {
 	ID          string  `url:"id"`
@@ -412,28 +438,4 @@ func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*
 // GetWorkspaceLayoutParams carries the path, query, and header parameters.
 type GetWorkspaceLayoutParams struct {
 	Profile *string `url:"profile"`
-}
-
-// GetWorkspaceLayout Read the profile's workspace folders and manual workspace order
-func (c *Client) GetWorkspaceLayout(ctx context.Context, params GetWorkspaceLayoutParams) (*WorkspaceLayoutResponse, error) {
-	path := "/api/workspace-folders"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorkspaceLayoutResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetWorktreeExitPlanParams carries the path, query, and header parameters.
-type GetWorktreeExitPlanParams struct {
-	WorkspaceID string    `url:"workspace_id"`
-	WorktreeID  string    `url:"worktree_id"`
-	Include     *[]string `url:"include"`
 }

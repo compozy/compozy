@@ -140,6 +140,13 @@ type TerminalInputRequestsResponse struct {
 // TerminalInputResolutionOutcome is a daemon API value.
 type TerminalInputResolutionOutcome string
 
+// TerminalJournalOutputResponse is a daemon API value.
+type TerminalJournalOutputResponse struct {
+	CommandID string `json:"command_id"`
+	Content   string `json:"content"`
+	Untrusted bool   `json:"untrusted"`
+}
+
 // TerminalJournalResponse is a daemon API value.
 type TerminalJournalResponse struct {
 	Entries []TerminalCommandRowPayload `json:"entries"`

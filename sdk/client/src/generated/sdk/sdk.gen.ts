@@ -1033,6 +1033,9 @@ import type {
   GetTerminalActivityResponses,
   GetTerminalData,
   GetTerminalErrors,
+  GetTerminalJournalOutputData,
+  GetTerminalJournalOutputErrors,
+  GetTerminalJournalOutputResponses,
   GetTerminalResponses,
   GetToolData,
   GetToolErrors,
@@ -6929,6 +6932,29 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/terminals/journal",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the sanitized output tail for one terminal command
+   */
+  public getTerminalJournalOutput<ThrowOnError extends boolean = true>(
+    options: Options<GetTerminalJournalOutputData, ThrowOnError>
+  ): RequestResult<
+    GetTerminalJournalOutputResponses,
+    GetTerminalJournalOutputErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetTerminalJournalOutputResponses,
+      GetTerminalJournalOutputErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output",
       ...options,
     });
   }

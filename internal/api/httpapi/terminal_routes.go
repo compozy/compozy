@@ -12,6 +12,7 @@ func registerTerminalRoutes(api gin.IRouter, handlers *Handlers) {
 	terminals.POST("/exec", handlers.ExecTerminal)
 	terminals.GET("/input-requests", handlers.ListTerminalInputRequests)
 	terminals.GET("/journal", handlers.QueryTerminalJournal)
+	terminals.GET("/journal/:command_id/output", handlers.GetTerminalJournalOutput)
 	terminals.GET("/recordings/:id", handlers.DownloadTerminalRecording)
 	terminals.GET("/artifacts/:id", handlers.DownloadTerminalArtifact)
 	terminals.GET("/:id", handlers.GetTerminal)

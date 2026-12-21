@@ -123,8 +123,9 @@ func (m *terminalAgentManagerStub) InputRequests(
 func (m *terminalAgentManagerStub) Journal() terminalpkg.Journal { return m.journal }
 
 type terminalAgentJournalStub struct {
-	scope store.ReadScope
-	query terminalpkg.Query
+	entries []terminalpkg.CommandRow
+	scope   store.ReadScope
+	query   terminalpkg.Query
 }
 
 func (*terminalAgentJournalStub) ReserveCommandID(context.Context, string) (string, error) {
@@ -198,7 +199,7 @@ func (j *terminalAgentJournalStub) Query(
 ) (*terminalpkg.Page, error) {
 	j.scope = scope
 	j.query = query
-	return &terminalpkg.Page{Entries: []terminalpkg.CommandRow{}}, nil
+	return &terminalpkg.Page{Entries: j.entries}, nil
 }
 
 func (*terminalAgentJournalStub) LinkRecording(

@@ -12871,7 +12871,15 @@ export type SettingsSourceRefPayload = {
   workspace_id?: string;
 };
 
+export type SettingsTerminalAppearancePayload = {
+  cursor_blink: boolean;
+  cursor_style: string;
+  minimum_contrast_ratio: number;
+  scrollback_lines: number;
+};
+
 export type SettingsTerminalPayload = {
+  appearance?: SettingsTerminalAppearancePayload | null;
   default_shell: string;
   detached_ttl: string;
   exit_retention: string;
@@ -14035,6 +14043,12 @@ export type TerminalInputRejectResponse = {
 export type TerminalInputRequestsResponse = {
   pending: Array<TerminalPendingInputRequest>;
   resolved: Array<TerminalResolvedInputRequest>;
+};
+
+export type TerminalJournalOutputResponse = {
+  command_id: string;
+  content: string;
+  untrusted: boolean;
 };
 
 export type TerminalJournalResponse = {
@@ -55555,6 +55569,71 @@ export type QueryTerminalJournalResponses = {
 
 export type QueryTerminalJournalResponse =
   QueryTerminalJournalResponses[keyof QueryTerminalJournalResponses];
+
+export type GetTerminalJournalOutputData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Terminal command id
+     */
+    command_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output";
+};
+
+export type GetTerminalJournalOutputErrors = {
+  /**
+   * Malformed terminal request
+   */
+  400: TerminalErrorResponse;
+  /**
+   * Terminal authentication required
+   */
+  401: TerminalErrorResponse;
+  /**
+   * Terminal operation forbidden
+   */
+  403: TerminalErrorResponse;
+  /**
+   * Terminal command not found
+   */
+  404: TerminalErrorResponse;
+  /**
+   * Terminal state or profile conflict
+   */
+  409: TerminalErrorResponse;
+  /**
+   * Terminal transport failed
+   */
+  500: TerminalErrorResponse;
+  /**
+   * Terminal journal unavailable
+   */
+  503: TerminalErrorResponse;
+};
+
+export type GetTerminalJournalOutputError =
+  GetTerminalJournalOutputErrors[keyof GetTerminalJournalOutputErrors];
+
+export type GetTerminalJournalOutputResponses = {
+  /**
+   * OK
+   */
+  200: TerminalJournalOutputResponse;
+};
+
+export type GetTerminalJournalOutputResponse =
+  GetTerminalJournalOutputResponses[keyof GetTerminalJournalOutputResponses];
 
 export type DownloadTerminalRecordingData = {
   body?: never;

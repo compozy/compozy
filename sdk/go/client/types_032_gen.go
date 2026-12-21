@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// SettingsWindowManagerGapsPayload is a daemon API value.
+type SettingsWindowManagerGapsPayload struct {
+	Inner  int `json:"inner"`
+	Top    int `json:"top"`
+	Right  int `json:"right"`
+	Bottom int `json:"bottom"`
+	Left   int `json:"left"`
+}
+
 // SettingsWindowManagerMutationResponse is a daemon API value.
 type SettingsWindowManagerMutationResponse struct {
 	Section            SettingsSectionName                      `json:"section"`
@@ -438,6 +447,3 @@ type StatusResult struct {
 	ActiveTabs    int             `json:"active_tabs"`
 	DevServers    []DevServerInfo `json:"dev_servers"`
 }
-
-// SteerCapability is a daemon API value.
-type SteerCapability string

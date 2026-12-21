@@ -33,6 +33,7 @@ func TestTerminalHandlersShouldKeepProfileScopesClosed(t *testing.T) {
 	router.GET("/api/workspaces/:workspace_id/terminals/:id", handlers.GetTerminal)
 	router.GET("/api/workspaces/:workspace_id/terminals/:id/read", handlers.ReadTerminal)
 	router.GET("/api/workspaces/:workspace_id/terminals/:id/activity", handlers.GetTerminalActivity)
+	router.GET("/api/workspaces/:workspace_id/terminals/journal/:command_id/output", handlers.GetTerminalJournalOutput)
 	router.POST("/api/workspaces/:workspace_id/terminals", handlers.CreateTerminal)
 
 	list := httptest.NewRecorder()
@@ -66,10 +67,10 @@ func TestTerminalHandlersShouldKeepProfileScopesClosed(t *testing.T) {
 	if missing.Code != http.StatusNotFound || !strings.Contains(missing.Body.String(), `"code":"terminal_not_found"`) {
 		t.Fatalf("aggregate missing get status/body = %d/%s, want typed 404", missing.Code, missing.Body.String())
 	}
-	for _, interaction := range []string{"read", "activity"} {
+	for _, interaction := range []string{"term-a/read", "term-a/activity", "journal/command-a/output"} {
 		read := httptest.NewRecorder()
 		router.ServeHTTP(read, httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
-			"/api/workspaces/workspace-a/terminals/term-a/"+interaction+"?all_profiles=true", http.NoBody))
+			"/api/workspaces/workspace-a/terminals/"+interaction+"?all_profiles=true", http.NoBody))
 		if read.Code != http.StatusBadRequest ||
 			!strings.Contains(read.Body.String(), `"code":"profile_selection_conflict"`) {
 			t.Fatalf("aggregate %s status/body = %d/%s, want typed 400", interaction, read.Code, read.Body.String())

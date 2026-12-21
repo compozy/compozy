@@ -289,12 +289,13 @@ type CommandRow struct {
 }
 
 type Query struct {
-	Actor    string
-	Since    string
-	Terminal string
-	Failed   bool
-	Limit    int
-	Cursor   string
+	CommandID string
+	Actor     string
+	Since     string
+	Terminal  string
+	Failed    bool
+	Limit     int
+	Cursor    string
 }
 
 type Page struct {

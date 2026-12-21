@@ -4170,6 +4170,28 @@ func TestCommandClassificationAndOutputShaping(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain only bounded plain text for a journal preview", func(t *testing.T) {
+		t.Parallel()
+		tail := []OutputSegment{
+			{Kind: OutputSegmentBytes, Text: "\x1b[31mfailed\x1b[0m\r\n\x1b]52;c;secret"},
+			{Kind: OutputSegmentBytes, Text: "\x07\x1bPprivate\x1b\\\u202e☃"},
+		}
+		if got := JournalOutputText(tail); got != "failed\n☃" {
+			t.Fatalf("plain output = %q", got)
+		}
+		if got := JournalOutputText(append(tail, RedactedInputMarker(3))); got != "" {
+			t.Fatalf("private output was available for preview: %q", got)
+		}
+		long := strings.Repeat("A", MaximumOutputTailBytes+100)
+		if got := JournalOutputText(
+			[]OutputSegment{{Kind: OutputSegmentBytes, Text: long}},
+		); len(
+			got,
+		) != MaximumOutputTailBytes {
+			t.Fatalf("preview bytes = %d, want %d", len(got), MaximumOutputTailBytes)
+		}
+	})
+
 	t.Run(
 		"Should retain valid UTF-8 around malformed output without discarding literal replacement runes",
 		func(t *testing.T) {

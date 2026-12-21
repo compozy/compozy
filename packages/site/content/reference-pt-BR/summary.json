@@ -641,6 +641,7 @@
     "Execute one supervised workspace command": "Executar um comando supervisionado no workspace",
     "List pending terminal input requests": "Listar solicitações de entrada pendentes do terminal",
     "Query terminal command history": "Consultar o histórico de comandos do terminal",
+    "Read the sanitized output tail for one terminal command": "Ler o trecho final filtrado da saída de um comando do terminal",
     "Download one terminal recording": "Baixar uma gravação de terminal",
     "Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.": "Encerrar um terminal. Use if_idle_revision com HUP para exigir que o mesmo prompt continue ocioso.",
     "Read terminal activity and the revision for an idle-only close": "Consultar a atividade e a revisão para encerrar o terminal somente se estiver ocioso",

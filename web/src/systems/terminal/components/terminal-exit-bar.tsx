@@ -4,6 +4,7 @@ import { Copy, FolderOpen, RotateCw, Scaling } from "@compozy/ui/icons";
 
 import { Button, MonoId, Pill, Time, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
+import { TerminalErrorHandoff } from "./terminal-error-handoff";
 import { terminalExitCopy } from "../lib/terminal-copy";
 import type { TerminalDirectoryActions } from "../lib/terminal-window-actions";
 import type { TerminalExitNotice, TerminalInfo } from "../types";
@@ -48,6 +49,12 @@ export function TerminalExitBar({
       {terminal.exit?.at ? (
         <Time className="ml-auto font-mono text-eyebrow text-faint" iso={terminal.exit.at} />
       ) : null}
+      <TerminalErrorHandoff
+        code={exit.code}
+        profile={terminal.profile_name}
+        terminalId={terminal.id}
+        command={terminal.shell}
+      />
       {directory ? <ExitActions directory={directory} /> : null}
     </div>
   );

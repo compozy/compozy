@@ -5,6 +5,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { Button, Empty, type TerminalEngineLoader } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -108,6 +109,11 @@ function TerminalInteractiveWindowBody({
   terminalCount,
   limit,
 }: TerminalWindowBodyProps) {
+  const requests = useRef<HTMLDivElement>(null);
+  function focusRequest() {
+    const field = requests.current?.querySelector<HTMLInputElement>("[data-terminal-answer]");
+    (field ?? requests.current)?.focus();
+  }
   const controller = useTerminalWindowBodyController({
     terminal,
     workspaceId,
@@ -169,6 +175,7 @@ function TerminalInteractiveWindowBody({
         activity={controller.activity}
         directory={controller.directory}
         needsInput={inputRequests.length > 0}
+        onFocusRequest={!readOnly && inputRequests.length > 0 ? focusRequest : undefined}
         unreadBell={controller.bell.unread}
         onStop={controller.stop}
         onStartRecording={controller.startRecording}
@@ -204,6 +211,8 @@ function TerminalInteractiveWindowBody({
         pane={pane}
         requestRegion={
           <div
+            ref={requests}
+            tabIndex={-1}
             aria-live="polite"
             className="relative z-10 max-h-1/2 flex-none overflow-y-auto"
             role="status"

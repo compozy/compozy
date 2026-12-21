@@ -62,6 +62,7 @@ export const InputRequested: Story = {
     directory,
     recording: { elapsed: "02:14" },
     needsInput: true,
+    onFocusRequest: fn(),
     unreadBell: true,
     onStopRecording: fn(),
     onNewTerminal: fn(),

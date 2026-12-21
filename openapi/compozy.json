@@ -46865,8 +46865,45 @@
         ],
         "type": "object"
       },
+      "SettingsTerminalAppearancePayload": {
+        "properties": {
+          "cursor_blink": {
+            "type": "boolean"
+          },
+          "cursor_style": {
+            "type": "string"
+          },
+          "minimum_contrast_ratio": {
+            "format": "double",
+            "type": "number"
+          },
+          "scrollback_lines": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cursor_blink",
+          "cursor_style",
+          "minimum_contrast_ratio",
+          "scrollback_lines"
+        ],
+        "type": "object"
+      },
       "SettingsTerminalPayload": {
         "properties": {
+          "appearance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsTerminalAppearancePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "default_shell": {
             "type": "string"
           },
@@ -51062,6 +51099,25 @@
         "required": [
           "pending",
           "resolved"
+        ],
+        "type": "object"
+      },
+      "TerminalJournalOutputResponse": {
+        "properties": {
+          "command_id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "untrusted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "command_id",
+          "content",
+          "untrusted"
         ],
         "type": "object"
       },
@@ -138047,6 +138103,130 @@
           }
         },
         "summary": "Query terminal command history",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output": {
+      "get": {
+        "operationId": "getTerminalJournalOutput",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal command id",
+            "in": "path",
+            "name": "command_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalJournalOutputResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal command not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal journal unavailable"
+          }
+        },
+        "summary": "Read the sanitized output tail for one terminal command",
         "tags": [
           "workspaces"
         ],

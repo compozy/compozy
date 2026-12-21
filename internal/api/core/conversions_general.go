@@ -21,6 +21,7 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 		Daemon: settingsDaemonPayload(value.Daemon),
 		Redact: contract.SettingsRedactPayload{Enabled: value.Redact.Enabled},
 		Terminal: contract.SettingsTerminalPayload{
+			Appearance:             terminalAppearancePayload(value),
 			DefaultShell:           value.Terminal.DefaultShell,
 			ShellIntegration:       value.Terminal.ShellIntegration,
 			ScrollbackBytes:        value.Terminal.ScrollbackBytes,
@@ -62,4 +63,15 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 		payload.BusyInput = &contract.SettingsBusyInputPayload{DefaultMode: *value.FollowUpMode}
 	}
 	return payload
+}
+
+func terminalAppearancePayload(value settingspkg.GeneralSettings) *contract.SettingsTerminalAppearancePayload {
+	if value.PreserveTerminalAppearance || value.Terminal.Appearance.CursorStyle == "" {
+		return nil
+	}
+	appearance := value.Terminal.Appearance
+	return &contract.SettingsTerminalAppearancePayload{
+		CursorStyle: appearance.CursorStyle, CursorBlink: appearance.CursorBlink,
+		ScrollbackLines: appearance.ScrollbackLines, MinimumContrastRatio: appearance.MinimumContrastRatio,
+	}
 }

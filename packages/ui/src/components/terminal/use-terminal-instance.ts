@@ -5,11 +5,12 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { TerminalDimensions, TerminalEngine, TerminalEngineLoader } from "./terminal-engine";
 import { createTerminalNavigation } from "./terminal-navigation";
 import { loadTerminalFonts } from "./terminal-fonts";
+import { readTerminalMetrics } from "./terminal-metrics";
 import {
-  readTerminalMetrics,
-  terminalMetricsEqual,
-  type TerminalTypeMetrics,
-} from "./terminal-metrics";
+  applyResolvedStyle,
+  applyTerminalContrast,
+  type TerminalCursorStyle,
+} from "./terminal-appearance";
 import { bindTerminalKeyboard } from "./terminal-input";
 import { bindTerminalLinks, type TerminalLinkProvider } from "./terminal-links";
 import {
@@ -23,14 +24,11 @@ import {
 } from "./terminal-registry";
 import { observeTerminalViewport } from "./terminal-viewport";
 import { createTerminalRenderer, type TerminalRendererKind } from "./terminal-renderer";
-import { observeTerminalTheme, readTerminalTheme, terminalThemesEqual } from "./terminal-theme";
+import { observeTerminalTheme, readTerminalTheme } from "./terminal-theme";
 
-export interface UseTerminalInstanceOptions {
+export interface UseTerminalInstanceOptions extends TerminalViewOptions {
   instanceKey: string;
   visible: boolean;
-  readOnly: boolean;
-  screenReaderMode: boolean;
-  scrollbackLines: number;
   engineLoader: TerminalEngineLoader;
   linkProvider?: TerminalLinkProvider;
   onData: (data: string) => void;
@@ -45,6 +43,9 @@ export interface UseTerminalInstanceOptions {
 
 /** The emulator settings one view wants written onto the buffer it adopts. */
 interface TerminalViewOptions {
+  cursorStyle: TerminalCursorStyle;
+  cursorBlink: boolean;
+  minimumContrastRatio: number;
   readOnly: boolean;
   screenReaderMode: boolean;
   scrollbackLines: number;
@@ -67,11 +68,20 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
 } {
   const viewportRef = useRef<ReturnType<typeof observeTerminalViewport> | null>(null);
   const isVisible = useEffectEvent(() => options.visible);
-  const cursorBlinks = useEffectEvent(() => !options.readOnly);
+  const cursorBlinks = useEffectEvent(() => !options.readOnly && options.cursorBlink);
   const [navigation] = useState(createTerminalNavigation);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<TerminalInstance | null>(null);
-  const { instanceKey, engineLoader, readOnly, screenReaderMode, scrollbackLines } = options;
+  const {
+    instanceKey,
+    engineLoader,
+    readOnly,
+    screenReaderMode,
+    scrollbackLines,
+    cursorBlink,
+    cursorStyle,
+    minimumContrastRatio,
+  } = options;
 
   const hasLinks = !!options.linkProvider;
   const provideLinks = useEffectEvent((line: string) => options.linkProvider?.(line) ?? []);
@@ -103,6 +113,9 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
     readOnly: options.readOnly,
     screenReaderMode: options.screenReaderMode,
     scrollbackLines: options.scrollbackLines,
+    cursorStyle: options.cursorStyle,
+    cursorBlink: options.cursorBlink,
+    minimumContrastRatio: options.minimumContrastRatio,
   }));
 
   useEffect(() => {
@@ -178,9 +191,24 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
   useEffect(() => {
     const instance = instanceRef.current;
     if (!instance) return;
-    applyViewOptions(instance, { readOnly, screenReaderMode, scrollbackLines });
+    applyViewOptions(instance, {
+      readOnly,
+      screenReaderMode,
+      scrollbackLines,
+      cursorBlink,
+      cursorStyle,
+      minimumContrastRatio,
+    });
     viewportRef.current?.refresh();
-  }, [readOnly, screenReaderMode, scrollbackLines, options.visible]);
+  }, [
+    readOnly,
+    screenReaderMode,
+    scrollbackLines,
+    cursorBlink,
+    cursorStyle,
+    minimumContrastRatio,
+    options.visible,
+  ]);
 
   return { containerRef, instanceRef, navigation: navigation.handle };
 }
@@ -193,10 +221,16 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
  * writable pane's settings just because the buffer survived.
  */
 function applyViewOptions(instance: TerminalInstance, view: TerminalViewOptions): void {
-  Object.assign(instance.terminal.options, readOnlyOptions(view.readOnly), {
-    screenReaderMode: view.screenReaderMode,
-    scrollback: view.scrollbackLines,
-  });
+  instance.minimumContrastRatio = view.minimumContrastRatio;
+  applyTerminalContrast(instance);
+  Object.assign(
+    instance.terminal.options,
+    readOnlyOptions(view.readOnly, view.cursorStyle, view.cursorBlink),
+    {
+      screenReaderMode: view.screenReaderMode,
+      scrollback: view.scrollbackLines,
+    }
+  );
   // The emulator has no hollow *active* cursor. A watcher stays unfocused so
   // the outline inactive style is the only cursor it can paint.
   if (view.readOnly) instance.terminal.blur();
@@ -247,6 +281,8 @@ function createInstance(
     renderer,
     mountCount: 0,
     metricsEpoch: 0,
+    zoomOffset: 0,
+    minimumContrastRatio: 0,
     listeners: new Set(),
     teardown: [],
   });
@@ -284,91 +320,25 @@ function bindInstanceEvents(instance: TerminalInstance): void {
 }
 
 /**
- * Re-resolves palette and metrics from live CSS, writing only on drift.
- *
- * The palette is written at once. A new face or size is loaded first and
- * written only once loading settled — with no first-paint budget, because the
- * terminal keeps painting with its current face meanwhile: the emulator
- * measures its cell and rasterizes the atlas at the moment of the write, and a
- * write ahead of the face would keep fallback metrics after the face lands.
- */
-function applyResolvedStyle(instance: TerminalInstance): void {
-  // A host out of the document resolves no styles at all; reading it would
-  // write fallback metrics and an empty palette. The next attach re-resolves.
-  if (!instance.host.isConnected) return;
-  const nextTheme = readTerminalTheme(instance.host);
-  const currentTheme = instance.terminal.options.theme ?? {};
-  if (!terminalThemesEqual(currentTheme, nextTheme)) {
-    instance.terminal.options.theme = nextTheme;
-  }
-  const nextMetrics = readTerminalMetrics(instance.host);
-  const currentMetrics = readAppliedMetrics(instance);
-  if (terminalMetricsEqual(currentMetrics, nextMetrics)) return;
-  instance.metricsEpoch += 1;
-  const epoch = instance.metricsEpoch;
-  if (sameFace(currentMetrics, nextMetrics)) {
-    writeMetrics(instance, nextMetrics);
-    return;
-  }
-  const fonts = loadTerminalFonts(instance.host);
-  void fonts.settled.then(() => {
-    if (!isCurrentMetricsChange(instance, epoch)) return;
-    const settledMetrics = readTerminalMetrics(instance.host);
-    // The face changed again while this one loaded; that stack is the one owed
-    // a load, so chase it rather than write a face nobody waited for.
-    if (!sameFace(settledMetrics, nextMetrics)) {
-      applyResolvedStyle(instance);
-      return;
-    }
-    writeMetrics(instance, settledMetrics);
-  });
-}
-
-function readAppliedMetrics(instance: TerminalInstance): TerminalTypeMetrics {
-  return {
-    fontFamily: instance.terminal.options.fontFamily ?? "",
-    fontSize: instance.terminal.options.fontSize ?? 0,
-    lineHeight: instance.terminal.options.lineHeight ?? 0,
-    letterSpacing: instance.terminal.options.letterSpacing ?? 0,
-  };
-}
-
-/** Same face and size: nothing new to load, only spacing may differ. */
-function sameFace(left: TerminalTypeMetrics, right: TerminalTypeMetrics): boolean {
-  return left.fontFamily === right.fontFamily && left.fontSize === right.fontSize;
-}
-
-/** False once a newer change began, or the instance was destroyed, replaced or detached. */
-function isCurrentMetricsChange(instance: TerminalInstance, epoch: number): boolean {
-  return (
-    instance.metricsEpoch === epoch &&
-    getTerminalInstance(instance.key) === instance &&
-    instance.host.isConnected
-  );
-}
-
-/** Writes metrics, which re-measures the cell, then asks every view for a new fit. */
-function writeMetrics(instance: TerminalInstance, metrics: TerminalTypeMetrics): void {
-  Object.assign(instance.terminal.options, metrics);
-  notifyTerminalInstance(instance, listener => listener.onMetricsChange());
-}
-
-/**
  * Watching reads as a hollow, still cursor. The emulator has no hollow *active*
  * cursor, so a read-only view also declines focus — the outline style is then
  * the only cursor it can paint. A writable pane that merely lost focus keeps the
  * solid block, so an idle shell still shows where input will land.
  */
-function readOnlyOptions(readOnly: boolean): {
+function readOnlyOptions(
+  readOnly: boolean,
+  style: TerminalCursorStyle = "block",
+  blink = true
+): {
   cursorBlink: boolean;
   cursorInactiveStyle: "outline" | "block";
-  cursorStyle: "block";
+  cursorStyle: TerminalCursorStyle;
   disableStdin: boolean;
 } {
   return {
-    cursorBlink: !readOnly,
+    cursorBlink: !readOnly && blink,
     cursorInactiveStyle: readOnly ? "outline" : "block",
-    cursorStyle: "block",
+    cursorStyle: readOnly ? "block" : style,
     disableStdin: readOnly,
   };
 }

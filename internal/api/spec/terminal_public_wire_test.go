@@ -117,3 +117,40 @@ func TestTerminalOpenAPIPublicWireContract(t *testing.T) {
 		}
 	})
 }
+
+func assertTerminalJournalOutputSchema(t *testing.T, components map[string]any) {
+	t.Helper()
+	// This read postdates the baseline. Pin its payload without changing any historical row.
+	output := nodeAt(t, components, "TerminalJournalOutputResponse")
+	required, _ := output["required"].([]any)
+	for field, kind := range map[string]string{"command_id": "string", "content": "string", "untrusted": "boolean"} {
+		if nodeAt(t, output, "properties", field)["type"] != kind || !slices.Contains(required, any(field)) {
+			t.Fatalf("terminal journal output %s must be a required %s", field, kind)
+		}
+	}
+}
+
+func addTerminalAppearance(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	// The historical document inlines both the GET and PATCH terminal schemas.
+	item := nodeAt(t, baseline, "paths", "/api/settings/general")
+	get := nodeAt(t, item, "get", "responses", "200", "content", "application/json", "schema")
+	patch := nodeAt(t, item, "patch", "requestBody", "content", "application/json", "schema")
+	appearance := map[string]any{
+		"type": "object", "nullable": true,
+		"properties": map[string]any{
+			"cursor_style":           map[string]any{"type": "string"},
+			"cursor_blink":           map[string]any{"type": "boolean"},
+			"scrollback_lines":       map[string]any{"type": "integer"},
+			"minimum_contrast_ratio": map[string]any{"type": "number", "format": "double"},
+		},
+		"required": []any{"cursor_blink", "cursor_style", "minimum_contrast_ratio", "scrollback_lines"},
+	}
+	for _, schema := range []map[string]any{get, patch} {
+		props := nodeAt(t, schema, "properties", "config", "properties", "terminal", "properties")
+		if _, present := props["appearance"]; present {
+			t.Fatal("terminal appearance already exists in the historical baseline")
+		}
+		props["appearance"] = appearance
+	}
+}

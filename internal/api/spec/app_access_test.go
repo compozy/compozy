@@ -562,6 +562,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getSupportBundle",
 			"getTerminal",
 			"getTerminalActivity",
+			"getTerminalJournalOutput",
 			"getTool",
 			"getToolset",
 			"getVaultSecretMetadata",

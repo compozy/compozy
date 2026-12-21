@@ -38,6 +38,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			http.MethodPost + " " + terminalPath + "/{id}/input-requests/{request_id}/reject": "rejectTerminalInputRequest",
 			http.MethodPost + " " + terminalPath + "/{id}/recording":                          "controlTerminalRecording",
 			http.MethodGet + " " + terminalPath + "/journal":                                  "queryTerminalJournal",
+			http.MethodGet + " " + terminalPath + "/journal/{command_id}/output":              "getTerminalJournalOutput",
 			http.MethodGet + " " + terminalPath + "/recordings/{id}":                          "downloadTerminalRecording",
 			http.MethodGet + " " + terminalPath + "/artifacts/{id}":                           "downloadTerminalArtifact",
 		}
@@ -82,6 +83,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			"rejectTerminalInputRequest": append([]int{200, 404}, common...),
 			"controlTerminalRecording":   append([]int{200, 404, 422}, common...),
 			"queryTerminalJournal":       append([]int{200, 422}, common...),
+			"getTerminalJournalOutput":   append([]int{200, 404}, common...),
 			"downloadTerminalRecording":  append([]int{200, 404}, common...),
 			"downloadTerminalArtifact":   append([]int{200, 404}, common...),
 		}

@@ -55,6 +55,12 @@ export function terminalKeyAction(event: KeyboardEvent, apple: boolean, shell: b
   if (event.isComposing || event.getModifierState("AltGraph")) return null;
   const { altKey: alt, metaKey: meta, ctrlKey: ctrl, shiftKey: shift } = event;
   const key = event.key.toLowerCase();
+  const primary = apple ? meta && !ctrl : ctrl && !meta;
+  if (primary && !alt) {
+    if (key === "+" || (!shift && key === "=")) return "zoom-in";
+    if (!shift && key === "-") return "zoom-out";
+    if (!shift && key === "0") return "zoom-reset";
+  }
   if (shift && !alt && !meta && !ctrl) {
     if (key === "pageup") return "page-up";
     if (key === "pagedown") return "page-down";

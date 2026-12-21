@@ -16,6 +16,8 @@ type TerminalInputAnswerResponse =
   operations["answerTerminalInputRequest"]["responses"][200]["content"]["application/json"];
 type TerminalInputRejectResponse =
   operations["rejectTerminalInputRequest"]["responses"][200]["content"]["application/json"];
+type TerminalJournalOutputResponse =
+  operations["getTerminalJournalOutput"]["responses"][200]["content"]["application/json"];
 type TerminalJournalResponse =
   operations["queryTerminalJournal"]["responses"][200]["content"]["application/json"];
 type TerminalRecordingResponse =
@@ -267,6 +269,13 @@ export const terminalInputRejectResponseSchema: z.ZodType<TerminalInputRejectRes
   z.strictObject({
     outcome: z.literal("rejected"),
   });
+export const terminalJournalOutputSchema: z.ZodType<TerminalJournalOutputResponse> = z.strictObject(
+  {
+    command_id: z.string().min(1),
+    content: z.string().max(16 * 1024),
+    untrusted: z.literal(true),
+  }
+);
 export const terminalJournalResponseSchema: z.ZodType<TerminalJournalResponse> = z.strictObject({
   entries: z.array(
     z.strictObject({

@@ -268,6 +268,22 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			matched.DetectedBy != "marker" || matched.ExitCode == nil || *matched.ExitCode != 0 {
 			t.Fatalf("journal entry = %#v, want human marker exit 0 on %s", matched, created.ID)
 		}
+		output := mustUnixRequest(
+			t,
+			runtime.client,
+			http.MethodGet,
+			"http://unix/api/workspaces/"+created.WorkspaceID+"/terminals/journal/"+matched.ID+"/output?profile=default",
+			nil,
+			nil,
+		)
+		if output.StatusCode != http.StatusOK || output.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("journal output = %d, %s", output.StatusCode, readAndCloseHTTPBody(t, output))
+		}
+		var preview contract.TerminalJournalOutputResponse
+		decodeHTTPJSON(t, output, &preview)
+		if preview.CommandID != matched.ID || !preview.Untrusted || strings.ContainsRune(preview.Content, '\x1b') {
+			t.Fatalf("unexpected journal output: %#v", preview)
+		}
 	})
 
 	t.Run(

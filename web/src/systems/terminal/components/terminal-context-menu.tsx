@@ -18,6 +18,7 @@ import {
   Eraser,
   Link2,
   MessageSquare,
+  RotateCcw,
   Search,
   TerminalSquare,
   TextCursorInput,
@@ -129,6 +130,10 @@ export function TerminalContextMenu({
         <ContextMenuItem onClick={() => leaveGrid(onFind)}>
           <Search aria-hidden="true" />
           {m.terminal_find_in_terminal({}, { locale })}
+        </ContextMenuItem>
+        <ContextMenuItem onClick={() => handleRef.current?.resetZoom()}>
+          <RotateCcw aria-hidden="true" />
+          {m.terminal_zoom_reset({}, { locale })}
         </ContextMenuItem>
         <ContextMenuItem onClick={() => handleRef.current?.clear()}>
           <Eraser aria-hidden="true" />

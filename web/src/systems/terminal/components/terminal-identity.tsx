@@ -18,7 +18,29 @@ import type { TerminalIndicator } from "../lib/terminal-badge";
 import type { TerminalDirectoryActions } from "../lib/terminal-window-actions";
 
 /** The tab gets the same label through the window's slot, including in a split. */
-export function TerminalActivityStatus({ indicator }: { indicator: TerminalIndicator }) {
+export function TerminalActivityStatus({
+  indicator,
+  onFocusRequest,
+}: {
+  indicator: TerminalIndicator;
+  onFocusRequest?: () => void;
+}) {
+  const locale = useLocale();
+  if (indicator.kind === "input" && onFocusRequest) {
+    return (
+      <Button
+        aria-label={m.terminal_focus_request({}, { locale })}
+        data-testid="terminal-activity"
+        onClick={onFocusRequest}
+        size="sm"
+        type="button"
+        variant="quiet"
+      >
+        <StateGlyph size="sm" state={indicator.state} />
+        {indicator.label}
+      </Button>
+    );
+  }
   if (indicator.kind === "exit") return null;
   return (
     <Pill

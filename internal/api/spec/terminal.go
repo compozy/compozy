@@ -36,6 +36,7 @@ func terminalOperations() []OperationSpec {
 		terminalRejectOperation(transports, workspace, id, requestID),
 		terminalRecordingOperation(transports, workspace, id),
 		terminalJournalOperation(transports, workspace),
+		terminalJournalOutputOperation(transports, workspace),
 		terminalDownloadOperation(transports, workspace, id, terminalDownloadRecording),
 		terminalDownloadOperation(transports, workspace, id, terminalDownloadArtifact),
 	}

@@ -14,6 +14,7 @@ import { destroyTerminalInstances, Topbar, TopbarSlotProvider } from "@compozy/u
 import {
   ANSWERED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
+  JOURNAL_FIXTURES,
   exitedTerminal,
   MAKE_GATE_TERMINAL,
   PASSWORD_REQUEST,
@@ -125,7 +126,7 @@ describe("TerminalWindowApp — S1 states", () => {
         <TerminalWindowApp
           actions={actions}
           engineLoader={stubEngineLoader}
-          inputRequests={[PASSWORD_REQUEST]}
+          inputRequests={[{ ...PASSWORD_REQUEST, requested_at: new Date().toISOString() }]}
           journal={null}
           profile={TERMINAL_FIXTURE_PROFILE}
           socketFactory={silentSocketFactory}
@@ -135,6 +136,11 @@ describe("TerminalWindowApp — S1 states", () => {
         />
       );
       expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Input needed");
+      await userEvent.click(screen.getByRole("button", { name: "Go to the input request" }));
+      const input = screen.getByTestId(`terminal-input-request-field-${PASSWORD_REQUEST.id}`);
+      expect(input).toHaveFocus();
+      expect(input).toHaveAttribute("type", "password");
+      expect(actions.onAnswerInputRequest).not.toHaveBeenCalled();
       act(() => setLocalePreference("pt-BR"));
       expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Entrada necessária");
       expect(screen.getByTestId("terminal-directory")).toHaveAccessibleName(
@@ -143,6 +149,62 @@ describe("TerminalWindowApp — S1 states", () => {
     } finally {
       act(() => setLocalePreference(previous));
     }
+  });
+
+  it("Should open an editable error preview on demand and stage only the reviewed draft", async () => {
+    const user = userEvent.setup();
+    const terminal = exitedTerminal({
+      cause: "exited",
+      code: 1,
+      signal: null,
+      at: "2026-08-25T12:52:00Z",
+    });
+    const failure = JOURNAL_FIXTURES.find(row => row.exit_code === 1);
+    if (!failure) throw new Error("Missing failed command fixture");
+    const journal = vi.spyOn(terminalAPI, "fetchTerminalJournal").mockResolvedValue({
+      entries: [{ ...failure, terminal_id: terminal.id }],
+      next: null,
+    });
+    const output = vi
+      .spyOn(terminalAPI, "fetchTerminalJournalOutput")
+      .mockResolvedValue("invalid path");
+    const { actions } = renderWindow({ terminals: [terminal] });
+    const button = await screen.findByRole("button", { name: "Ask agent about this error" });
+    expect(journal).not.toHaveBeenCalled();
+    expect(output).not.toHaveBeenCalled();
+    await user.click(button);
+    const preview = await screen.findByRole("textbox", { name: "Error details" });
+    expect(preview).toHaveValue(`${failure.command}\nExit code 1\ninvalid path`);
+    expect(output).toHaveBeenCalledWith(
+      "ws-atlas",
+      failure.command_id,
+      { profile: terminal.profile_name },
+      expect.anything(),
+      undefined
+    );
+    expect(actions.onSendSelection).not.toHaveBeenCalled();
+    await user.clear(preview);
+    await user.type(preview, "reviewed details");
+    await user.click(screen.getByRole("button", { name: "Add to draft" }));
+    expect(actions.onSendSelection).toHaveBeenCalledExactlyOnceWith(terminal.id, {
+      startLine: 1,
+      endLine: 1,
+      text: "reviewed details",
+    });
+    expect(actions.onCopySelection).not.toHaveBeenCalled();
+    expect(actions.onAnswerInputRequest).not.toHaveBeenCalled();
+  });
+
+  it("Should withhold the session handoff in a presentation view", async () => {
+    const terminal = exitedTerminal({
+      cause: "exited",
+      code: 1,
+      signal: null,
+      at: "2026-08-25T12:52:00Z",
+    });
+    renderWindow({ terminals: [terminal], readOnly: true });
+    const bar = within(await screen.findByTestId("terminal-exit-bar"));
+    expect(bar.queryByRole("button", { name: "Ask agent about this error" })).toBeNull();
   });
 
   it("Should acknowledge a background bell on focus and ignore replay bells", async () => {

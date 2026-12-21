@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// SteerCapability is a daemon API value.
+type SteerCapability string
+
 // SteerDeliveryMode is a daemon API value.
 type SteerDeliveryMode string
 

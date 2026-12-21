@@ -10,7 +10,10 @@ import { useState, type SetStateAction } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
-import { terminalSettingsFixture } from "@/systems/settings/mocks/fixtures";
+import {
+  terminalAppearanceFixture,
+  terminalSettingsFixture,
+} from "@/systems/settings/mocks/terminal-settings-fixtures";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 
 interface TerminalPageDraft {
@@ -26,7 +29,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const initialDraft: TerminalPageDraft = {
-  terminal: { ...terminalSettingsFixture },
+  terminal: { ...terminalSettingsFixture, appearance: terminalAppearanceFixture },
 };
 
 vi.mock("@/systems/settings/hooks/use-settings-general-page", () => ({
@@ -73,6 +76,24 @@ vi.mock("@/systems/settings/hooks/use-settings-general-page", () => ({
 import { TerminalSettingsPage } from "../-terminal-settings-page";
 
 describe("TerminalSettingsPage", () => {
+  it("Should block saving an invalid history limit without losing cursor changes", async () => {
+    const user = userEvent.setup();
+    renderWithTopbar(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <TerminalSettingsPage />
+      </UIProvider>
+    );
+    await user.selectOptions(screen.getByLabelText("Cursor shape"), "bar");
+    const lines = screen.getByLabelText("Scrollback lines");
+    await user.clear(lines);
+    await user.type(lines, "999");
+    expect(screen.getByTestId("settings-page-terminal-save")).toBeDisabled();
+    await user.type(lines, "9");
+    expect(lines).toHaveValue("9999");
+    expect(screen.getByLabelText("Cursor shape")).toHaveValue("bar");
+    expect(screen.getByTestId("settings-page-terminal-save")).toBeEnabled();
+  });
+
   it("Should expose daemon defaults, show an inline alert for an invalid workspace limit, and disable Save", async () => {
     const user = userEvent.setup();
     renderWithTopbar(

@@ -404,11 +404,96 @@ describe("TerminalView", () => {
     document.documentElement.dataset.theme = "light";
     try {
       await waitFor(() => expect(terminal.options.theme?.background).toBe("#ffffff"));
+      expect(terminal.options.minimumContrastRatio).toBe(4.5);
+      document.documentElement.dataset.theme = "dark";
+      await waitFor(() => expect(terminal.options.minimumContrastRatio).toBe(1));
     } finally {
       delete document.documentElement.dataset.theme;
       style.remove();
     }
   });
+
+  it("Should apply cursor and scrollback preferences to the same live buffer and preserve a static viewer", async () => {
+    const engine = createFakeEngine();
+    const instanceId = nextInstanceId();
+    const loader = loaderFor(engine);
+    const view = (readOnly: boolean) => (
+      <TerminalView
+        aria-label="Terminal output"
+        instanceId={instanceId}
+        engineLoader={loader}
+        cursorStyle="underline"
+        cursorBlink={false}
+        scrollbackLines={50000}
+        minimumContrastRatio={7}
+        readOnly={readOnly}
+      />
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    expect(terminal.options).toMatchObject({
+      cursorStyle: "underline",
+      cursorBlink: false,
+      scrollback: 50000,
+      minimumContrastRatio: 7,
+    });
+    rerender(view(true));
+    expect(terminal.options).toMatchObject({
+      cursorStyle: "block",
+      cursorInactiveStyle: "outline",
+      cursorBlink: false,
+      disableStdin: true,
+    });
+    rerender(view(false));
+    expect(terminal.options.cursorStyle).toBe("underline");
+    expect(engine.terminals).toHaveLength(1);
+  });
+
+  it.each(["MacIntel", "Linux x86_64"])(
+    "Should zoom only the focused buffer on %s and reset to the current theme",
+    async platform => {
+      const platformSpy = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      try {
+        const engine = createFakeEngine();
+        const loader = loaderFor(engine);
+        const handle = React.createRef<TerminalViewHandle>();
+        render(
+          <>
+            <TerminalView aria-label="First" instanceId={nextInstanceId()} engineLoader={loader} />
+            <TerminalView
+              aria-label="Second"
+              instanceId={nextInstanceId()}
+              engineLoader={loader}
+              handleRef={handle}
+            />
+          </>
+        );
+        await waitFor(() => expect(engine.terminals).toHaveLength(2));
+        const terminal = engine.lastTerminal();
+        const base = terminal.options.fontSize ?? 0;
+        const press = (key: string) =>
+          terminal.acceptKeyEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              ctrlKey: platform !== "MacIntel",
+              metaKey: platform === "MacIntel",
+            })
+          );
+        expect(press("=")).toBe(false);
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base + 1));
+        expect(engine.terminals[0]?.options.fontSize).toBe(base);
+        expect(press("0")).toBe(false);
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base));
+        expect(press("-")).toBe(false);
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base - 1));
+        handle.current?.resetZoom();
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base));
+      } finally {
+        platformSpy.mockRestore();
+      }
+    }
+  );
 
   it("Should resolve the write promise only after the emulator reports the parse", async () => {
     const engine = createFakeEngine();

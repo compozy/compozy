@@ -412,6 +412,12 @@ type TerminalRecordingResponse struct {
 	Recording TerminalRecordingPayload `json:"recording"`
 }
 
+type TerminalJournalOutputResponse struct {
+	CommandID string `json:"command_id"`
+	Content   string `json:"content"`
+	Untrusted bool   `json:"untrusted"`
+}
+
 type TerminalJournalResponse struct {
 	Entries []TerminalCommandRowPayload `json:"entries"`
 	Next    *string                     `json:"next"`

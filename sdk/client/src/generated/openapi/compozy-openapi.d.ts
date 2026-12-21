@@ -9559,6 +9559,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the sanitized output tail for one terminal command */
+    get: operations["getTerminalJournalOutput"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/terminals/recordings/{id}": {
     parameters: {
       query?: never;
@@ -23298,7 +23315,15 @@ export interface components {
       scope: "user" | "profile" | "workspace" | "agent";
       workspace_id?: string;
     };
+    SettingsTerminalAppearancePayload: {
+      cursor_blink: boolean;
+      cursor_style: string;
+      /** Format: double */
+      minimum_contrast_ratio: number;
+      scrollback_lines: number;
+    };
     SettingsTerminalPayload: {
+      appearance?: components["schemas"]["SettingsTerminalAppearancePayload"] | null;
       default_shell: string;
       detached_ttl: string;
       exit_retention: string;
@@ -24453,6 +24478,11 @@ export interface components {
     TerminalInputRequestsResponse: {
       pending: components["schemas"]["TerminalPendingInputRequest"][];
       resolved: components["schemas"]["TerminalResolvedInputRequest"][];
+    };
+    TerminalJournalOutputResponse: {
+      command_id: string;
+      content: string;
+      untrusted: boolean;
     };
     TerminalJournalResponse: {
       entries: components["schemas"]["TerminalCommandRowPayload"][];
@@ -80805,6 +80835,97 @@ export interface operations {
       };
       /** @description Invalid journal query */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal journal unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
+  getTerminalJournalOutput: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal command id */
+        command_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalJournalOutputResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal command not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
         headers: {
           [name: string]: unknown;
         };
