@@ -206,6 +206,7 @@ const terminalSequenceSchema = z
   .refine(value => value <= 0xffff_ffff_ffff_ffffn, "sequence exceeds u64");
 
 export const terminalReadResponseSchema = z.strictObject({
+  mode_preamble: z.string().max(256).optional(),
   busy: z.boolean(),
   content: z.string(),
   seq: terminalSequenceSchema,

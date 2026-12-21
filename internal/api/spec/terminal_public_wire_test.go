@@ -42,6 +42,24 @@ func addTerminalCatalogStreamCursor(t *testing.T, baseline map[string]any) {
 	operation["parameters"] = slices.Concat(parameters[:at+1], []any{cursor}, parameters[at+1:])
 }
 
+func addTerminalScreenModes(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	op := nodeAt(t, baseline, "paths", terminalPath+"/{id}/read", "get")
+	params := op["parameters"].([]any)
+	last := len(params) - 1
+	if params[last].(map[string]any)["name"] != "profile" {
+		t.Fatal("expected the terminal read profile selector last")
+	}
+	op["parameters"] = slices.Concat(params[:last], []any{map[string]any{
+		"in": "query", "name": "include_modes", "schema": map[string]any{"type": "boolean"},
+	}}, params[last:])
+	properties := nodeAt(t, op, "responses", "200", "content", "application/json", "schema", "properties")
+	if _, exists := properties["mode_preamble"]; exists {
+		t.Fatal("terminal read already has mode_preamble in historical baseline")
+	}
+	properties["mode_preamble"] = map[string]any{"type": "string"}
+}
+
 func TestTerminalOpenAPIPublicWireContract(t *testing.T) {
 	t.Parallel()
 

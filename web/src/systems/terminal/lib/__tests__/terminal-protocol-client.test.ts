@@ -179,6 +179,102 @@ describe("TerminalProtocolClient", () => {
     client.stop();
   });
 
+  it("Should paint the first echo immediately, combine adjacent bytes and drain them before exit", async () => {
+    const { client, sockets, sink, exits } = buildClient({ autoParse: false });
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    socket.deliver(attachedFrame());
+    socket.deliver(serverOutputFrame("0", "x"));
+    await sink.waitForWrite(1);
+    socket.deliver(serverOutputFrame("1", "hello"));
+    socket.deliver(serverOutputFrame("6", " world"));
+    socket.deliver(
+      serverControlFrame(TERMINAL_SERVER_OP.exit, {
+        cause: "exited",
+        exit_code: 0,
+        signal: null,
+        seq: "12",
+      })
+    );
+    socket.drop();
+    expect(exits).toHaveLength(0);
+    sink.completeWrite(0);
+    await sink.waitForWrite(2);
+    expect(sink.parsed).toEqual(["x"]);
+    sink.completeWrite(1);
+    await nextTurn();
+    expect(sink.parsed).toEqual(["x", "hello world"]);
+    expect(exits).toHaveLength(1);
+    expect(ackCredits(socket)).toEqual([]);
+  });
+
+  it("Should flush a partial batch at its deadline and resume only after its parse", async () => {
+    const { client, sockets, sink } = buildClient({ autoParse: false });
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    socket.deliver(attachedFrame());
+    vi.useFakeTimers();
+    socket.deliver(serverOutputFrame("0", "a".repeat(128)));
+    socket.deliver(serverOutputFrame("128", "b".repeat(64)));
+    await vi.advanceTimersByTimeAsync(7);
+    expect(sink.writeCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sink.writeCount()).toBe(1);
+    vi.useRealTimers();
+    socket.drop();
+    expect(sockets.sockets).toHaveLength(1);
+    sink.completeWrite(0);
+    await sockets.waitForSocket(2);
+    expect(sockets.last().path).toContain("after_seq=192");
+    expect(sink.parsed).toEqual(["a".repeat(128) + "b".repeat(64)]);
+  });
+
+  it("Should keep hidden output bounded, defer painting and recover the full screen on reveal", async () => {
+    const { client, sockets, sink, fetchStub, inputEnabledEvents } = buildClient({
+      deferScreen: true,
+    });
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    socket.deliver(attachedFrame());
+    client.setVisible(false);
+    for (let seq = 0; seq <= 1024; seq++) socket.deliver(serverOutputFrame(String(seq), "x"));
+    await fetchStub.waitForScreenRead(1);
+    fetchStub.resolveScreen({ content: "complete", seq: "1025" });
+    socket.deliver(serverOutputFrame("1025", " tail"));
+    await nextTurn();
+    expect(sink.parsed).toEqual([]);
+    client.setVisible(true);
+    await inputEnabledEvents.waitForCount(3);
+    expect(sink.parsed).toEqual(["complete", " tail"]);
+    expect(ackCredits(socket)).toEqual([]);
+  });
+
+  it("Should never combine a redacted marker with output on either side", async () => {
+    const { client, sockets, sink, redactedInputs } = buildClient();
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    socket.deliver(attachedFrame());
+    client.setVisible(false);
+    socket.deliver(serverOutputFrame("0", "a"));
+    socket.deliver(serverOutputFrame("1", "b"));
+    socket.deliver(
+      serverControlFrame(TERMINAL_SERVER_OP.redactedInput, { seq: "2", characters: 3 })
+    );
+    socket.deliver(serverOutputFrame("3", "c"));
+    client.setVisible(true);
+    await sink.waitForParse(3);
+    expect(redactedInputs).toEqual([{ seq: 2n, characters: 3 }]);
+    expect(sink.parsed).toEqual(["ab", expect.stringContaining("3"), "c"]);
+  });
+
   it("Should mint a fresh pass for every reconnect attempt", async () => {
     const { client, sockets, calls } = buildClient({});
     client.start();
@@ -1063,6 +1159,51 @@ describe("TerminalProtocolClient — teardown and races", () => {
     expect(ackCredits(socket)).toEqual([]);
     expect(streamErrors).toEqual([]);
   });
+
+  it.each([
+    {
+      preamble: "\x1bc\x1b[?1049h\x1b[?1h\x1b=",
+      modes: undefined,
+      expected: "\x1b[?1049h\x1b[?1h\x1b=",
+    },
+    {
+      preamble: "\x1b[?1049h",
+      modes: "\x1bc\x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?2004h",
+      expected: "\x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?2004h",
+    },
+    { preamble: "\x1b[?1049h", modes: "\x1bc", expected: "" },
+    { preamble: "\x1bc\x1b[6n\x1b]52;c;bad\x07", modes: undefined, expected: "" },
+  ])(
+    "Should restore only replayable modes before the snapshot and gate replies ($expected)",
+    async ({ preamble, modes, expected }) => {
+      const { client, sockets, sink, inputEnabledEvents, calls } = buildClient({
+        autoParse: false,
+        screen: () => ({
+          content: "one\ntwo",
+          seq: "32",
+          mode_preamble: modes,
+          busy: false,
+          truncated: false,
+          untrusted: true,
+        }),
+      });
+      client.start();
+      await sockets.waitForSocket(1);
+      const socket = sockets.last();
+      socket.open();
+      socket.deliver(attachedFrame({ truncated: true, preamble, seq: "32" }));
+      socket.deliver(serverOutputFrame("28", "\x1b[6n"));
+      await sink.waitForWrite(1);
+      client.sendInput("\x1b[1;1R");
+      expect(sentOpcodes(socket)).not.toContain(TERMINAL_CLIENT_OP.input);
+      expect(calls.some(url => url.includes("include_modes=true"))).toBe(true);
+      sink.completeWrite(0);
+      await inputEnabledEvents.waitForCount(1);
+      expect(sink.parsed).toEqual([expected + "one\r\ntwo"]);
+      client.sendInput("x");
+      expect(sentOpcodes(socket)).toContain(TERMINAL_CLIENT_OP.input);
+    }
+  );
 
   it("Should hold a truncated attach behind a snapshot before showing anything", async () => {
     const { client, sockets, sink, inputEnabled, inputEnabledEvents, calls } = buildClient({

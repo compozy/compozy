@@ -79,8 +79,14 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
+	includeModes, err := ParseOptionalBool(c.Query("include_modes"))
+	if err != nil {
+		h.respondTerminalError(c, terminalRequestError(err))
+		return
+	}
 	result, err := handle.Screen(c.Request.Context(), terminalpkg.ReadOptions{
-		View: c.Query("view"), MaxBytes: maxBytes, SinceSeq: sinceSeq,
+		IncludeModes: includeModes,
+		View:         c.Query("view"), MaxBytes: maxBytes, SinceSeq: sinceSeq,
 		FromLine: from, ToLine: to, Grep: c.Query("grep"),
 	})
 	if err != nil {

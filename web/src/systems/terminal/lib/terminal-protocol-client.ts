@@ -22,7 +22,7 @@ import type { TerminalSignal } from "../types";
 import { readTerminalFrame, terminalAttachTimeout } from "./terminal-frame-errors";
 import { TERMINAL_SERVER_OP } from "./terminal-wire";
 import { TerminalCommandSender } from "./terminal-command-sender";
-import { terminalStreamFatalCode } from "./terminal-stream-fatal";
+import { terminalSocketRefusal, terminalStreamFatalCode } from "./terminal-stream-fatal";
 import {
   defaultSchedule,
   TERMINAL_ATTACH_DEADLINE_MS,
@@ -101,7 +101,7 @@ export class TerminalProtocolClient {
           readTerminal(
             this.options.workspaceId,
             this.options.terminalId,
-            { view: "screen" },
+            { view: "screen", includeModes: true },
             this.options.scope,
             this.abort.signal,
             this.options.computerId
@@ -129,6 +129,10 @@ export class TerminalProtocolClient {
     );
   }
 
+  setVisible(visible: boolean): void {
+    this.consumers.emulator.setVisible(visible);
+  }
+
   start(): void {
     if (this.stopped) return;
     void this.connect();
@@ -138,6 +142,7 @@ export class TerminalProtocolClient {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.consumers.emulator.dispose();
     // Anything still in flight belongs to a connection nobody is watching.
     this.connectionEpoch += 1;
     this.cancelReconnect?.();
@@ -178,7 +183,7 @@ export class TerminalProtocolClient {
   }
 
   private setInputEnabled(enabled: boolean): void {
-    if (this.inputEnabled === enabled) return;
+    if (this.inputEnabled === enabled || (enabled && (this.ended || this.stopped))) return;
     this.inputEnabled = enabled;
     this.options.handlers?.onInputEnabledChange?.(enabled);
   }
@@ -267,39 +272,16 @@ export class TerminalProtocolClient {
       this.clearAttachDeadline();
       this.socket = null;
       this.socketOpen = false;
-      // Anything still in flight belongs to a connection that no longer exists.
-      this.connectionEpoch += 1;
+      // EXIT owns the final parse even when the socket closes in the same turn.
+      this.consumers.emulator.flush();
+      if (!this.ended) this.connectionEpoch += 1;
       this.setInputEnabled(false);
       // A detached client asked to be closed.
       if (this.sender.detachSent) return;
-      if (event.code === 4402) {
+      const refusal = terminalSocketRefusal(event);
+      if (refusal) {
         this.ended = true;
-        this.options.handlers?.onStreamError?.({
-          error: {
-            code: "remote_entitlement_unavailable",
-            message:
-              event.reason ||
-              m.terminal_remote_access_paused_your_pro_plan_is_inactive(
-                {},
-                { locale: getLocale() }
-              ),
-          },
-        });
-        this.setStatus("closed");
-        return;
-      }
-      if (event.code === 4403) {
-        this.ended = true;
-        this.options.handlers?.onStreamError?.({
-          error: {
-            code: "remote_scope_denied",
-            message:
-              event.reason ||
-              m.terminal_permission_denied_on_this_computer({}, { locale: getLocale() }),
-          },
-        });
-        this.setStatus("closed");
-        return;
+        this.options.handlers?.onStreamError?.({ error: refusal });
       }
       if (this.ended) {
         this.setStatus("closed");
@@ -357,7 +339,15 @@ export class TerminalProtocolClient {
         onExit: frame => {
           this.ended = true;
           this.setInputEnabled(false);
-          handlers?.onExit?.(frame);
+          const notify = () => {
+            if (!this.stopped) handlers?.onExit?.(frame);
+          };
+          if (this.consumers.emulator.busy || this.consumers.resync.isRunning) {
+            void this.consumers.emulator
+              .drain()
+              .then(() => this.consumers.resync.idle())
+              .then(notify);
+          } else notify();
         },
         onError: frame => handlers?.onStreamError?.(frame),
       });
@@ -381,7 +371,7 @@ export class TerminalProtocolClient {
     // top of the very bytes it repeats. The daemon prefixes its own reset only
     // on the truncated branch; the from-zero branch is this client's to clear.
     // Queued on the emulator so it lands ahead of the replay's writes.
-    if (replayPlan.resetRetainedScreen) {
+    if (replayPlan.resetRetainedScreen && !replayPlan.startResync) {
       const epoch = this.connectionEpoch;
       void this.consumers.emulator.run(async () => {
         if (epoch === this.connectionEpoch && !this.stopped) this.options.sink.reset();
@@ -402,7 +392,7 @@ export class TerminalProtocolClient {
       // screen with a synthetic prefix, and the snapshot replaces exactly what
       // it would have drawn. Marked as state, not inferred from arrival order —
       // it can land before or after the snapshot request resolves.
-      void this.startResync();
+      void this.startResync(frame.preamble);
       return;
     }
     // The keyboard waits for the replay. Typing into a screen the emulator has
@@ -421,9 +411,10 @@ export class TerminalProtocolClient {
     await this.startResync();
   }
 
-  private async startResync(): Promise<void> {
+  private async startResync(preamble?: string): Promise<void> {
+    this.consumers.emulator.flush();
     this.replay.beginResync(this.connectionEpoch);
-    await this.consumers.resync.run();
+    await this.consumers.resync.run(preamble);
   }
 
   private scheduleReconnect(): void {

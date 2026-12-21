@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// RejectAgentSkillReviewParams carries the path, query, and header parameters.
+type RejectAgentSkillReviewParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // RejectAgentSkillReview Decide a skill review as the operator (experimental)
 func (c *Client) RejectAgentSkillReview(ctx context.Context, params RejectAgentSkillReviewParams, body AgentSkillReviewDecisionRequest) (*AgentSkillReviewResponse, error) {
 	path := "/api/agent-skill-reviews/{id}/reject"

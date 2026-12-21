@@ -177,12 +177,13 @@ type TerminalPendingInputRequest struct {
 
 // TerminalReadResponse is a daemon API value.
 type TerminalReadResponse struct {
-	Content   string                `json:"content"`
-	Seq       TerminalSequence      `json:"seq"`
-	Truncated bool                  `json:"truncated"`
-	Busy      bool                  `json:"busy"`
-	Untrusted bool                  `json:"untrusted"`
-	Spill     *TerminalSpillPayload `json:"spill,omitzero"`
+	ModePreamble string                `json:"mode_preamble,omitempty"`
+	Content      string                `json:"content"`
+	Seq          TerminalSequence      `json:"seq"`
+	Truncated    bool                  `json:"truncated"`
+	Busy         bool                  `json:"busy"`
+	Untrusted    bool                  `json:"untrusted"`
+	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
 }
 
 // TerminalRecordingAction is a daemon API value.

@@ -544,6 +544,78 @@ describe("TerminalView", () => {
     expect(engine.lastTerminal().disposed).toBe(false);
   });
 
+  it("Should suspend only the hidden renderer and restore its existing buffer and fit", async () => {
+    const engine = createFakeEngine({ proposedDimensions: { cols: 90, rows: 31 } });
+    const propose = vi.fn();
+    const loader = loaderFor(engine);
+    const id = nextInstanceId();
+    const view = (visible: boolean) => (
+      <TerminalView
+        aria-label="Terminal"
+        instanceId={id}
+        engineLoader={loader}
+        visible={visible}
+        onProposeDimensions={propose}
+      />
+    );
+    const { rerender } = render(view(true));
+    await waitFor(() => expect(engine.rendererAddons).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    expect(terminal.options.scrollback).toBe(5000);
+    vi.useFakeTimers();
+    try {
+      rerender(view(false));
+      expect(terminal.options.cursorBlink).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(14_999);
+      });
+      expect(engine.rendererAddons[0].disposed).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(engine.rendererAddons[0].disposed).toBe(true);
+      expect(terminal.disposed).toBe(false);
+      rerender(view(true));
+      expect(terminal.options.cursorBlink).toBe(true);
+      expect(engine.rendererAddons).toHaveLength(2);
+      expect(engine.terminals).toHaveLength(1);
+      expect(propose).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should retry one context loss and keep DOM rendering after a second loss", async () => {
+    const engine = createFakeEngine();
+    const change = vi.fn();
+    render(
+      <TerminalView
+        aria-label="Terminal"
+        instanceId={nextInstanceId()}
+        engineLoader={loaderFor(engine)}
+        onRendererChange={change}
+      />
+    );
+    await waitFor(() => expect(engine.rendererAddons).toHaveLength(1));
+    vi.useFakeTimers();
+    try {
+      act(() => engine.rendererAddons[0].loseContext());
+      expect(change).toHaveBeenLastCalledWith("dom");
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(change).toHaveBeenLastCalledWith("webgl");
+      act(() => engine.rendererAddons[1].loseContext());
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(change).toHaveBeenLastCalledWith("dom");
+      expect(engine.rendererAddons).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Should report a proposed size without resizing, and resize only when told", async () => {
     const engine = createFakeEngine({ proposedDimensions: { cols: 132, rows: 44 } });
     const onProposeDimensions = vi.fn();
@@ -565,6 +637,64 @@ describe("TerminalView", () => {
     handleRef.current?.applyDimensions({ cols: 96, rows: 28 });
 
     expect(engine.lastTerminal().resizes).toEqual([{ cols: 96, rows: 28 }]);
+  });
+
+  it("Should measure once per frame and skip unchanged resize proposals", async () => {
+    let notify: () => void = vi.fn();
+    const dimensions = { cols: 96, rows: 32 };
+    const engine = createFakeEngine({ proposedDimensions: dimensions });
+    const proposal = vi.fn();
+    const disconnect = vi.fn();
+    const pending = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notify = callback;
+        }
+        observe = vi.fn();
+        disconnect = disconnect;
+      }
+    );
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      pending.set(++next, callback);
+      return next;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
+    function frame() {
+      const callbacks = Array.from(pending.values());
+      pending.clear();
+      for (const callback of callbacks) callback(0);
+    }
+    try {
+      const view = render(
+        <TerminalView
+          aria-label="Terminal"
+          instanceId={nextInstanceId()}
+          engineLoader={loaderFor(engine)}
+          onProposeDimensions={proposal}
+        />
+      );
+      await waitFor(() => expect(proposal).toHaveBeenCalledOnce());
+      notify();
+      notify();
+      expect(pending.size).toBe(1);
+      act(frame);
+      expect(proposal).toHaveBeenCalledOnce();
+      dimensions.cols = 112;
+      notify();
+      notify();
+      act(frame);
+      expect(proposal).toHaveBeenCalledTimes(2);
+      expect(proposal).toHaveBeenLastCalledWith({ cols: 112, rows: 32 });
+      notify();
+      view.unmount();
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(pending.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("Should not propose a size for a view whose layout produced no box", async () => {

@@ -74,6 +74,7 @@ export function useTerminalWindowBodyController({
     computerId,
     viewer,
     socketFactory,
+    visible: actions.visible,
     readOnly,
   });
   const { directory, root } = useTerminalDirectory({

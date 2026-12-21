@@ -46,7 +46,7 @@ export interface TerminalInstance {
   readonly fit: TerminalFitAddon;
   readonly host: HTMLElement;
   hoveredLink: TerminalLink | null;
-  renderer: TerminalRendererBinding;
+  readonly renderer: TerminalRendererBinding;
   /** How many mounted views currently show this instance. */
   mountCount: number;
   /**
@@ -117,11 +117,13 @@ export function attachTerminalInstance(instance: TerminalInstance, container: HT
 
 /**
  * Marks the instance as shown by one fewer view and detaches its host when the
- * last one goes. The buffer, the renderer and the emulator all survive.
+ * last one goes. The parser keeps the buffer. A long absence releases the GPU context.
  */
 export function detachTerminalInstance(instance: TerminalInstance): void {
   instance.mountCount = Math.max(0, instance.mountCount - 1);
   if (instance.mountCount === 0) {
+    instance.terminal.options.cursorBlink = false;
+    instance.renderer.setVisible(false);
     instance.host.remove();
   }
 }

@@ -11,10 +11,12 @@ const modeSequenceCarryLimit = 128
 var replayableDECModeOrder = []int{1, 7, 25, 47, 1047, 1049, 1004, 2004}
 
 type modePreambleTracker struct {
-	carry       []byte
-	decModes    map[int]bool
-	keypad      bool
-	keypadKnown bool
+	carry         []byte
+	decModes      map[int]bool
+	keypad        bool
+	keypadKnown   bool
+	mouseProtocol int
+	mouseEncoding int
 }
 
 func newModePreambleTracker() *modePreambleTracker {
@@ -25,20 +27,25 @@ func (t *modePreambleTracker) Observe(input []byte) []byte {
 	if t == nil || len(input) == 0 {
 		return t.preamble()
 	}
-	combined := make([]byte, 0, len(t.carry)+len(input))
-	combined = append(combined, t.carry...)
-	combined = append(combined, input...)
+	combined := input
+	if len(t.carry) != 0 {
+		combined = append(t.carry, input...)
+		t.carry = nil
+	}
+	incomplete := len(combined)
 	for index := 0; index < len(combined); index++ {
 		if combined[index] != 0x1b {
 			continue
 		}
 		if index+1 >= len(combined) {
+			incomplete = index
 			break
 		}
 		switch combined[index+1] {
 		case 'c':
 			clear(t.decModes)
 			t.keypadKnown = false
+			t.mouseProtocol, t.mouseEncoding = 0, 0
 			index++
 		case '=':
 			t.keypad, t.keypadKnown = true, true
@@ -47,16 +54,25 @@ func (t *modePreambleTracker) Observe(input []byte) []byte {
 			t.keypad, t.keypadKnown = false, true
 			index++
 		case '[':
-			index = t.observeCSI(combined, index+2)
+			end := t.observeCSI(combined, index+2)
+			if end == len(combined) {
+				incomplete = index
+				break
+			}
+			index = end
 		}
 	}
-	carryStart := max(0, len(combined)-modeSequenceCarryLimit)
-	t.carry = append(t.carry[:0], combined[carryStart:]...)
+	if incomplete < len(combined) && len(combined)-incomplete <= modeSequenceCarryLimit {
+		t.carry = bytes.Clone(combined[incomplete:])
+	}
 	return t.preamble()
 }
 
 func (t *modePreambleTracker) observeCSI(input []byte, start int) int {
-	if start >= len(input) || input[start] != '?' {
+	if start >= len(input) {
+		return len(input)
+	}
+	if input[start] != '?' {
 		return start - 1
 	}
 	paramsStart := start + 1
@@ -71,13 +87,41 @@ func (t *modePreambleTracker) observeCSI(input []byte, start int) int {
 		on := value == 'h'
 		for raw := range bytes.SplitSeq(input[paramsStart:index], []byte{';'}) {
 			mode, err := strconv.Atoi(string(raw))
-			if err == nil && replayableDECMode(mode) {
-				t.decModes[mode] = on
+			if err == nil {
+				t.observeMode(mode, on)
 			}
 		}
 		return index
 	}
-	return len(input) - 1
+	return len(input)
+}
+
+func (t *modePreambleTracker) observeMode(mode int, on bool) {
+	switch mode {
+	case 9, 1000, 1002, 1003:
+		t.mouseProtocol = activeMouseMode(t.mouseProtocol, mode, on)
+	case 1005, 1006, 1015, 1016:
+		t.mouseEncoding = activeMouseMode(t.mouseEncoding, mode, on)
+	default:
+		if replayableDECMode(mode) {
+			if mode == 47 || mode == 1047 || mode == 1049 {
+				delete(t.decModes, 47)
+				delete(t.decModes, 1047)
+				delete(t.decModes, 1049)
+			}
+			t.decModes[mode] = on
+		}
+	}
+}
+
+func activeMouseMode(current, mode int, on bool) int {
+	if on {
+		return mode
+	}
+	if mode == current {
+		return 0
+	}
+	return current
 }
 
 func replayableDECMode(mode int) bool {

@@ -1328,6 +1328,7 @@
     "Optional regular expression": "Expressão regular opcional",
     "Decimal uint64 after the last consumed sequence": "uint64 decimal após a última sequência consumida",
     "First scrollback line": "Primeira linha do histórico de rolagem",
+    "Include terminal modes for screen recovery": "Incluir os modos do terminal para recuperar a tela",
     "Last scrollback line": "Última linha do histórico de rolagem",
     "Unsupported terminal read": "Leitura de terminal sem suporte",
     "Recording state": "Estado da gravação",

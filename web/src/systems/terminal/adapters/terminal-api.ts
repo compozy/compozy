@@ -215,6 +215,7 @@ export async function mintTerminalAttachTicket(
 
 export interface TerminalReadParams {
   view: TerminalReadView;
+  includeModes?: boolean;
   maxBytes?: number;
   sinceSeq?: bigint;
   from?: number;
@@ -232,6 +233,7 @@ export async function readTerminal(
 ): Promise<TerminalReadResult> {
   const query = terminalScopeQuery({ profile: scope.profile });
   query.set("view", params.view);
+  if (params.includeModes) query.set("include_modes", "true");
   if (params.maxBytes !== undefined) query.set("max_bytes", String(params.maxBytes));
   if (params.sinceSeq !== undefined) query.set("since_seq", String(params.sinceSeq));
   if (params.from !== undefined) query.set("from", String(params.from));

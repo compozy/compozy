@@ -69,6 +69,8 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   /** Suppresses local input. The authority over writing lives elsewhere. */
   readOnly?: boolean;
   screenReaderMode?: boolean;
+  /** The desktop can hide a tab while retaining its emulator. */
+  visible?: boolean;
   scrollbackLines?: number;
   /** Replaces the emulator, for tests and playback harnesses. */
   engineLoader?: TerminalEngineLoader;
@@ -96,7 +98,7 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   onAttached?: () => void;
 }
 
-const DEFAULT_SCROLLBACK_LINES = 1000;
+const DEFAULT_SCROLLBACK_LINES = 5000;
 
 /**
  * A live byte-stream grid.
@@ -109,6 +111,7 @@ export function TerminalView({
   instanceId,
   readOnly = false,
   screenReaderMode = false,
+  visible = true,
   scrollbackLines = DEFAULT_SCROLLBACK_LINES,
   engineLoader = loadTerminalEngine,
   handleRef,
@@ -127,6 +130,7 @@ export function TerminalView({
   const pending = useTerminalPendingQueue(instanceId);
   const { containerRef, instanceRef, navigation } = useTerminalInstance({
     instanceKey: instanceId,
+    visible,
     readOnly,
     screenReaderMode,
     scrollbackLines,

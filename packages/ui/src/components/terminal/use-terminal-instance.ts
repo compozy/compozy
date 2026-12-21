@@ -21,11 +21,13 @@ import {
   registerTerminalInstance,
   type TerminalInstance,
 } from "./terminal-registry";
-import { attachTerminalRenderer, type TerminalRendererKind } from "./terminal-renderer";
+import { observeTerminalViewport } from "./terminal-viewport";
+import { createTerminalRenderer, type TerminalRendererKind } from "./terminal-renderer";
 import { observeTerminalTheme, readTerminalTheme, terminalThemesEqual } from "./terminal-theme";
 
 export interface UseTerminalInstanceOptions {
   instanceKey: string;
+  visible: boolean;
   readOnly: boolean;
   screenReaderMode: boolean;
   scrollbackLines: number;
@@ -63,6 +65,9 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
   containerRef: React.RefObject<HTMLDivElement | null>;
   instanceRef: React.RefObject<TerminalInstance | null>;
 } {
+  const viewportRef = useRef<ReturnType<typeof observeTerminalViewport> | null>(null);
+  const isVisible = useEffectEvent(() => options.visible);
+  const cursorBlinks = useEffectEvent(() => !options.readOnly);
   const [navigation] = useState(createTerminalNavigation);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<TerminalInstance | null>(null);
@@ -122,9 +127,16 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       await fonts.firstPaint;
       if (cancelled) return;
       const instance =
-        getTerminalInstance(instanceKey) ??
-        createInstance(engine, instanceKey, container, emitRendererChange);
+        getTerminalInstance(instanceKey) ?? createInstance(engine, instanceKey, container);
       attachTerminalInstance(instance, container);
+      const viewport = observeTerminalViewport({
+        container,
+        instance,
+        visible: isVisible,
+        blink: cursorBlinks,
+        propose: emitProposedDimensions,
+      });
+      viewportRef.current = viewport;
       const unsubscribe = addTerminalInstanceListener(instance, {
         onData: emitData,
         onBell: emitBell,
@@ -134,28 +146,25 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
         onRendererChange: emitRendererChange,
         // A new face changes the cell size under an unchanged container, so
         // the resize observer stays silent; the daemon still needs the new fit.
-        onMetricsChange: () =>
-          reportProposedDimensions(instance, container, emitProposedDimensions),
+        onMetricsChange: () => viewport.refresh(true),
       });
       const releaseLinks = hasLinks ? bindTerminalLinks(instance, provideLinks) : undefined;
       const releaseNavigation = navigation.attach(instance);
       release = () => {
         unsubscribe();
+        viewport.dispose();
+        viewportRef.current = null;
         releaseLinks?.();
         releaseNavigation();
         detachTerminalInstance(instance);
         if (instanceRef.current === instance) instanceRef.current = null;
       };
-      refreshTerminalPaint(instance);
       applyResolvedStyle(instance);
       applyViewOptions(instance, readViewOptions());
       instanceRef.current = instance;
+      viewport.refresh();
       emitAttached(instance);
       emitRendererChange(instance.renderer.kind);
-      // The first proposal has to come from the attach itself. A container that
-      // never resizes again would otherwise leave the daemon with no size at
-      // all, and the resize observer only speaks when geometry changes.
-      reportProposedDimensions(instance, container, emitProposedDimensions);
       scheduleGlyphRefresh(instance, fonts.settled);
     })();
 
@@ -170,19 +179,8 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
     const instance = instanceRef.current;
     if (!instance) return;
     applyViewOptions(instance, { readOnly, screenReaderMode, scrollbackLines });
-  }, [readOnly, screenReaderMode, scrollbackLines]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    const view = container?.ownerDocument?.defaultView;
-    if (!container || !view || typeof view.ResizeObserver !== "function") return undefined;
-    const observer = new view.ResizeObserver(() => {
-      const instance = instanceRef.current;
-      if (instance) reportProposedDimensions(instance, container, emitProposedDimensions);
-    });
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, []);
+    viewportRef.current?.refresh();
+  }, [readOnly, screenReaderMode, scrollbackLines, options.visible]);
 
   return { containerRef, instanceRef, navigation: navigation.handle };
 }
@@ -204,36 +202,10 @@ function applyViewOptions(instance: TerminalInstance, view: TerminalViewOptions)
   if (view.readOnly) instance.terminal.blur();
 }
 
-/**
- * Publishes a size the container could host. A degenerate fit says nothing,
- * and neither does a view without a rendered box: under a hidden ancestor the
- * fit addon reads the host's percentage sizes as pixel counts and proposes a
- * few cells, which the daemon would apply to every attachment of the PTY.
- * A hidden view keeps whatever it last proposed while it was shown.
- */
-function reportProposedDimensions(
-  instance: TerminalInstance,
-  container: HTMLElement,
-  report: (dimensions: TerminalDimensions) => void
-): void {
-  if (!hasRenderedBox(container)) return;
-  const proposed = instance.fit.proposeDimensions();
-  if (proposed && proposed.cols > 0 && proposed.rows > 0) {
-    report(proposed);
-  }
-}
-
-/** A box the layout actually produced, and not one a hidden ancestor collapsed. */
-function hasRenderedBox(element: HTMLElement): boolean {
-  if (element.getClientRects().length === 0) return false;
-  return typeof element.checkVisibility === "function" ? element.checkVisibility() : true;
-}
-
 function createInstance(
   engine: TerminalEngine,
   instanceKey: string,
-  container: HTMLElement,
-  onRendererFallback: (renderer: TerminalRendererKind) => void
+  container: HTMLElement
 ): TerminalInstance {
   const host = container.ownerDocument.createElement("div");
   host.dataset.slot = "terminal-view-host";
@@ -262,6 +234,9 @@ function createInstance(
   const search = engine.createSearchAddon();
   terminal.loadAddon(search);
 
+  const renderer = createTerminalRenderer(engine, terminal, kind => {
+    notifyTerminalInstance(instance, listener => listener.onRendererChange(kind));
+  });
   const instance = registerTerminalInstance({
     key: instanceKey,
     terminal,
@@ -269,22 +244,11 @@ function createInstance(
     search,
     host,
     hoveredLink: null,
-    renderer: { kind: "dom", dispose: () => undefined },
+    renderer,
     mountCount: 0,
     metricsEpoch: 0,
     listeners: new Set(),
     teardown: [],
-  });
-  instance.renderer = attachTerminalRenderer({
-    engine,
-    terminal,
-    onFallback: kind => {
-      instance.renderer = { kind, dispose: () => undefined };
-      notifyTerminalInstance(instance, listener => listener.onRendererChange(kind));
-      // The very first mount subscribes after the renderer is attached, so a
-      // failure during construction has no listener to reach yet.
-      if (instance.listeners.size === 0) onRendererFallback(kind);
-    },
   });
   bindInstanceEvents(instance);
   return instance;

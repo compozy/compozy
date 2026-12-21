@@ -180,6 +180,7 @@ function TerminalInteractiveWindowBody({
         terminalCount={terminalCount}
       />
       <TerminalPane
+        visible={actions.visible}
         key={terminalInstanceKey(workspaceId, profile, terminal.id, computerId)}
         files={controller.files}
         directory={controller.directory}

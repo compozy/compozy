@@ -45,6 +45,13 @@ func TestTerminalAgentHandlersShouldPreserveUntrustedAndRedactedContracts(t *tes
 			t.Fatalf("read status/body = %d/%s", read.Code, read.Body.String())
 		}
 
+		invalid := httptest.NewRecorder()
+		router.ServeHTTP(invalid, httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
+			"/api/workspaces/workspace-a/terminals/term-a/read?view=screen&include_modes=invalid", http.NoBody))
+		if invalid.Code != http.StatusBadRequest {
+			t.Fatalf("invalid mode selector returned %d: %s", invalid.Code, invalid.Body.String())
+		}
+
 		answer := httptest.NewRecorder()
 		request := httptest.NewRequestWithContext(testutil.Context(t),
 			http.MethodPost,

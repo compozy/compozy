@@ -274,17 +274,19 @@ type TerminalDeliveredResponse struct {
 }
 
 type TerminalReadResponse struct {
-	Content   string                `json:"content"`
-	Seq       TerminalSequence      `json:"seq"`
-	Truncated bool                  `json:"truncated"`
-	Busy      bool                  `json:"busy"`
-	Untrusted bool                  `json:"untrusted"`
-	Spill     *TerminalSpillPayload `json:"spill,omitzero"`
+	ModePreamble string                `json:"mode_preamble,omitempty"`
+	Content      string                `json:"content"`
+	Seq          TerminalSequence      `json:"seq"`
+	Truncated    bool                  `json:"truncated"`
+	Busy         bool                  `json:"busy"`
+	Untrusted    bool                  `json:"untrusted"`
+	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
 }
 
 func TerminalReadResponseFromDomain(result terminalpkg.ReadResult) TerminalReadResponse {
 	return TerminalReadResponse{
-		Content: result.Content, Seq: TerminalSequenceFromUint64(result.Seq), Truncated: result.Truncated,
+		ModePreamble: result.ModePreamble,
+		Content:      result.Content, Seq: TerminalSequenceFromUint64(result.Seq), Truncated: result.Truncated,
 		Busy: result.Busy, Untrusted: result.Untrusted, Spill: terminalSpillFromDomain(result.Spill),
 	}
 }

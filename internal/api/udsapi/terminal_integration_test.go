@@ -336,7 +336,7 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			screenResp := mustUnixRequest(
 				t, runtime.client, http.MethodGet,
 				"http://unix/api/workspaces/"+created.WorkspaceID+"/terminals/"+string(created.ID)+
-					"/read?view=screen&profile=default",
+					"/read?view=screen&include_modes=true&profile=default",
 				nil, nil,
 			)
 			if screenResp.StatusCode != http.StatusOK {
@@ -344,6 +344,9 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			}
 			var screen contract.TerminalReadResponse
 			decodeHTTPJSON(t, screenResp, &screen)
+			if !strings.HasPrefix(screen.ModePreamble, "\x1bc") || !screen.Untrusted {
+				t.Fatalf("opt-in screen did not separate replay modes from untrusted text: %#v", screen)
+			}
 			if !strings.Contains(screen.Content, "first-cli-writer") ||
 				!strings.Contains(screen.Content, "second-cli-writer") ||
 				!strings.Contains(screen.Content, "after-sigquit-sync") {

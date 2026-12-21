@@ -35,6 +35,7 @@ export interface TerminalPaneProps {
   terminal: TerminalInfo;
   /** Presentation attachments remain non-interactive. */
   readOnly?: boolean;
+  visible?: boolean;
   /** The connection's identity key, so a switch cannot share a buffer. */
   instanceId: string;
   /** What the stream has said about this terminal so far. */
@@ -93,6 +94,7 @@ export interface TerminalPaneSelectionActions {
 export function TerminalPane({
   terminal,
   readOnly: presentationOnly = false,
+  visible,
   instanceId,
   pane,
   attachment,
@@ -165,6 +167,7 @@ export function TerminalPane({
             }}
             onSelectionChange={readSelection}
             readOnly={readOnly}
+            visible={visible}
             screenReaderMode
           />
         </TerminalContextMenu>

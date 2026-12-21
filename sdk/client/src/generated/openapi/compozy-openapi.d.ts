@@ -24482,6 +24482,7 @@ export interface components {
     TerminalReadResponse: {
       busy: boolean;
       content: string;
+      mode_preamble?: string;
       seq: string;
       spill?: components["schemas"]["TerminalSpillPayload"] | null;
       truncated: boolean;
@@ -81655,6 +81656,8 @@ export interface operations {
         from?: number;
         /** @description Last scrollback line */
         to?: number;
+        /** @description Include terminal modes for screen recovery */
+        include_modes?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };

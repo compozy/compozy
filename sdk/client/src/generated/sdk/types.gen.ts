@@ -14068,6 +14068,7 @@ export type TerminalPendingInputRequest = {
 export type TerminalReadResponse = {
   busy: boolean;
   content: string;
+  mode_preamble?: string;
   seq: string;
   spill?: TerminalSpillPayload | null;
   truncated: boolean;
@@ -56096,6 +56097,10 @@ export type ReadTerminalData = {
      * Last scrollback line
      */
     to?: number;
+    /**
+     * Include terminal modes for screen recovery
+     */
+    include_modes?: boolean;
     /**
      * Act as this profile by name
      */

@@ -164,22 +164,24 @@ type AttachTicket struct {
 }
 
 type ReadOptions struct {
-	View     string
-	MaxBytes int
-	SinceSeq uint64
-	FromLine int
-	ToLine   int
-	Grep     string
+	IncludeModes bool
+	View         string
+	MaxBytes     int
+	SinceSeq     uint64
+	FromLine     int
+	ToLine       int
+	Grep         string
 }
 
 type ReadResult struct {
-	Content   string          `json:"content"`
-	Segments  []OutputSegment `json:"segments,omitempty"`
-	Seq       uint64          `json:"seq"`
-	Truncated bool            `json:"truncated"`
-	Busy      bool            `json:"busy"`
-	Untrusted bool            `json:"untrusted"`
-	Spill     *SpillRef       `json:"spill,omitzero"`
+	ModePreamble string          `json:"mode_preamble,omitempty"`
+	Content      string          `json:"content"`
+	Segments     []OutputSegment `json:"segments,omitempty"`
+	Seq          uint64          `json:"seq"`
+	Truncated    bool            `json:"truncated"`
+	Busy         bool            `json:"busy"`
+	Untrusted    bool            `json:"untrusted"`
+	Spill        *SpillRef       `json:"spill,omitzero"`
 }
 
 type WaitCondition struct {

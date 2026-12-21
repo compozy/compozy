@@ -47,9 +47,13 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 		if err != nil {
 			return nil, fmt.Errorf("terminal: read screen: %w", err)
 		}
+		var modes string
+		if options.IncludeModes && !snapshot.Busy {
+			modes = resetSequence + s.ring.screenModesAt(snapshot.Seq)
+		}
 		return &ReadResult{
-			Content: modelFacingText(snapshot.Content),
-			Seq:     snapshot.Seq, Busy: snapshot.Busy, Untrusted: true,
+			ModePreamble: modes, Content: modelFacingText(snapshot.Content),
+			Seq: snapshot.Seq, Busy: snapshot.Busy, Untrusted: true,
 		}, nil
 	case terminalViewTail:
 		return s.readTail(options)
