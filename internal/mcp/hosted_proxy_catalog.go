@@ -69,8 +69,9 @@ func (c *hostedProxyCatalog) apply(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	full := tools.NewAdvertisedCatalog(projection.Tools)
-	changed := false
-	if c.catalogMode {
+	var changed bool
+	switch {
+	case c.catalogMode:
 		listed, counts := catalogListing(projection.Tools)
 		listing := hostedListing{views: listed, catalog: true}
 		// MCP sends instructions only at initialization. A new tools/list can read the current directory.
@@ -80,12 +81,12 @@ func (c *hostedProxyCatalog) apply(
 		next := reconcileHostedListing(server, client, bindID, c.listed, listing)
 		changed = hostedToolFingerprintsChanged(c.listed, next)
 		c.listed = next
-	} else if !c.budgeted() {
-		changed = applyHostedTools(server, client, bindID, projection.Tools)
-	} else {
+	case c.budgeted():
 		before := c.delivery.revision
 		c.applyBudgetedListing(server, client, bindID, projection.Tools, full.Digest)
 		changed = c.delivery.revision != before
+	default:
+		changed = applyHostedTools(server, client, bindID, projection.Tools)
 	}
 	if changed || full.Digest != c.catalog.Digest || full.NativeDigest != c.catalog.NativeDigest {
 		c.freshness.advanceCatalog()

@@ -12,14 +12,15 @@ import (
 func UnwrapRouterCall(req CallRequest) (CallRequest, error) {
 	call, ok, err := toolmeta.ParseRouterCall(req.ToolID.String(), req.Input)
 	if err != nil {
+		message := err.Error() + "."
 		failure := NewToolError(
 			ErrorCodeInvalidInput,
 			req.ToolID,
-			err.Error(),
+			message,
 			ErrToolInvalidInput,
 			ReasonSchemaInvalid,
 		)
-		failure.PublicMessage = err.Error()
+		failure.PublicMessage = message
 		return CallRequest{}, failure
 	}
 	if ok {

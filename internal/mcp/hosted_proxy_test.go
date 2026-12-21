@@ -3236,7 +3236,6 @@ func TestHostedProxyBudgetedListDelivery(t *testing.T) {
 			t.Fatal("untracked stdout write waited for the catalog")
 		}
 	})
-
 }
 
 func hostedRouterView(t *testing.T) tools.ToolView {
@@ -3264,7 +3263,7 @@ func TestHostedCatalogListing(t *testing.T) {
 			views = append(views, hostedBudgetTestView("fixture", fmt.Sprintf("echo%d", i)))
 		}
 		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: views, Digest: "initial"})
-		stub.block = func(req HostedCallRequest) (HostedCallResponse, error) {
+		stub.block = func(HostedCallRequest) (HostedCallResponse, error) {
 			return HostedCallResponse{
 				DiscoveredToolIDs: []tools.ToolID{"mcp__fixture__echo1"},
 				Result:            tools.ToolResult{Structured: []byte(`{"tools":[{"id":"mcp__fixture__echo1"}]}`)},

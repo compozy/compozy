@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -130,7 +131,7 @@ func TestHostedToolResultContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			b, err := json.Marshal(routed)
-			if err != nil || string(a) != string(b) {
+			if err != nil || !bytes.Equal(a, b) {
 				t.Fatalf("direct %s routed %s err %v", a, b, err)
 			}
 		})

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -56,7 +57,17 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 			&toolmeta.ToolPresentationSnapshot{Source: toolmeta.PresentationSourceCurated, Preview: id.Target},
 		)
 	}
-	registryID, args := toolmeta.UnwrapToolArguments(id, facts.RawInput)
+	return m.enrichMCPToolIdentity(session, event, workspaceID, id, facts.RawInput)
+}
+
+func (m *Manager) enrichMCPToolIdentity(
+	session *Session,
+	event acp.AgentEvent,
+	workspaceID string,
+	id toolmeta.ToolIdentity,
+	input json.RawMessage,
+) acp.AgentEvent {
+	registryID, args := toolmeta.UnwrapToolArguments(id, input)
 	routed := toolmeta.ResolveRegistryToolID(id) == toolmeta.RouterToolID && registryID != toolmeta.RouterToolID
 	if routed {
 		inner := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: registryID})
@@ -90,7 +101,7 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 		snapshot = nil
 	}
 	event = event.WithToolIdentity(id, snapshot)
-	if routed && !facts.IsResult && event.ToolCallID != "" {
+	if routed && event.Type == acp.EventTypeToolCall && event.ToolCallID != "" {
 		session.recordRoutedIdentity(event)
 	}
 	return event

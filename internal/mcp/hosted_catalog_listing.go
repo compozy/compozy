@@ -13,7 +13,10 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const hostedToolLimit = 2048
+const (
+	hostedToolLimit     = 2048
+	hostedBuiltinSource = "compozy"
+)
 
 var hostedCoreBuiltinTools = map[tools.ToolID]struct{}{
 	tools.ToolIDToolSearch:           {},
@@ -101,7 +104,7 @@ func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int) {
 			listed = append(listed, views[i])
 			continue
 		}
-		source := "compozy"
+		source := hostedBuiltinSource
 		if d.Source.Kind == tools.SourceMCP {
 			source = cmp.Or(d.Source.RawServerName, d.Source.Owner)
 		}
@@ -146,7 +149,7 @@ func catalogSourceDirectory(counts map[string]int) string {
 	for _, name := range names[:min(len(names), hostedDirectoryMaxServers)] {
 		label := diagnostics.RedactAndBound(strings.Join(strings.Fields(name), " "), hostedDirectoryMaxNameBytes)
 		more := ""
-		if name == "compozy" {
+		if name == hostedBuiltinSource {
 			more = " more"
 		}
 		fmt.Fprintf(&directory, "\n- %s: %d%s tool%s", label, counts[name], more, pluralSuffix(counts[name]))
