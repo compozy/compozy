@@ -17,10 +17,7 @@ import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { createDeferred } from "@/test/event-recorder";
 import { fetchRequest } from "@/test/fetch-test-utils";
 
-import {
-  getProviderUsage,
-  refreshProviderUsage,
-} from "../../adapters/provider-usage-api";
+import { getProviderUsage, refreshProviderUsage } from "../../adapters/provider-usage-api";
 import { ProviderUsageApiError } from "../../adapters/provider-usage-error";
 import { providerUsageKeys } from "../../lib/query-keys";
 import {

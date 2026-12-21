@@ -3,10 +3,7 @@ import * as m from "@compozy/i18n/messages/agent_editors";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import {
-  pickAgentInstanceProposal,
-  type AgentInstanceRef,
-} from "../adapters/agent-instance-api";
+import { pickAgentInstanceProposal, type AgentInstanceRef } from "../adapters/agent-instance-api";
 import { AgentInstanceApiError } from "../adapters/agent-instance-error";
 import { invalidateAgentInstanceReads } from "./use-agent-instances";
 
