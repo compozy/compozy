@@ -2,7 +2,13 @@
 // a URL or a Files target. A file drop is one quoted input, never a command submission.
 import { describe, expect, it, vi } from "vitest";
 
-import { terminalFileRoot, terminalFileTarget, terminalLinks } from "../terminal-links";
+import {
+  terminalDirectoryLabel,
+  terminalDirectoryTarget,
+  terminalFileRoot,
+  terminalFileTarget,
+  terminalLinks,
+} from "../terminal-links";
 import {
   containsTerminalControl,
   pasteNeedsConfirmation,
@@ -14,6 +20,17 @@ import {
 const root = { root: "/work/atlas", worktreeId: null, windows: false };
 
 describe("terminal links", () => {
+  it("Should reveal the project root or an in-project directory without accepting sibling prefixes", () => {
+    const folder = terminalDirectoryTarget(root, "/work/atlas/src/app shell");
+    expect(folder).toEqual({ path: "src/app shell", worktreeId: null });
+    expect(terminalDirectoryLabel("/work/atlas/src/app shell", folder)).toBe("src/app shell");
+    expect(terminalDirectoryTarget(root, "/work/atlas/")).toEqual({ path: "", worktreeId: null });
+    expect(terminalDirectoryTarget(root, "/work/atlas-old")).toBeNull();
+    expect(terminalDirectoryTarget(root, "/work/atlas/../../etc")).toBeNull();
+    expect(terminalDirectoryTarget(root, "/work/atlas/unsafe\npath")).toBeNull();
+    expect(terminalDirectoryTarget(null, "/work/atlas")).toBeNull();
+  });
+
   it("Should keep punctuation outside links and open only explicit HTTP destinations", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     try {

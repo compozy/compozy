@@ -187,6 +187,15 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
       if (target) void coordinator.userActivateWindow(target);
     },
     hasActiveSession: activeSessionKey !== null,
+    restartTerminal:
+      openTerminal && !profile.aggregate && !create.isPending
+        ? source =>
+            create.restart(
+              viewer,
+              source,
+              () => manager.getState().windows[windowId]?.instanceKey === source.terminalId
+            )
+        : undefined,
     openTerminal,
     openTerminalRefusal: create.refusal,
     retargetTerminal,

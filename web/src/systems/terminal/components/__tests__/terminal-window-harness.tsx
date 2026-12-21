@@ -201,6 +201,7 @@ export const stubEngineLoader = (): Promise<TerminalEngine> =>
         getSelectionPosition: () => undefined,
         attachCustomKeyEventHandler: () => undefined,
         onData: () => ({ dispose: () => undefined }),
+        onBell: () => ({ dispose: () => undefined }),
         onSelectionChange: () => ({ dispose: () => undefined }),
       }) as unknown as ReturnType<TerminalEngine["createTerminal"]>,
     createSearchAddon: () => ({
@@ -252,6 +253,9 @@ export function stubTerminalTicketFetch(): () => void {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/activity")) {
+      return Response.json({ activity: { state: "idle", reasons: [], revision: "shell.1" } });
+    }
     if (url.includes("/read")) {
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
       return new Promise<Response>((_resolve, reject) => {

@@ -15,6 +15,8 @@ import {
 import { CaseSensitive, ChevronDown, ChevronUp, Regex, WholeWord, X } from "@compozy/ui/icons";
 import { useEffect, useState, type RefObject } from "react";
 
+import { useTerminalSearchResults } from "../hooks/use-terminal-search";
+
 type HandleRef = RefObject<TerminalViewHandle | null>;
 
 function validRegex(query: string) {
@@ -47,19 +49,8 @@ export function TerminalSearch({
   const locale = useLocale();
   const [query, setQuery] = useState(initialQuery);
   const [options, setOptions] = useState<TerminalSearchOptions>({});
-  const [result, setResult] = useState<TerminalSearchResult | null>(null);
+  const result = useTerminalSearchResults(handleRef, inputRef);
   const invalid = options.regex && !validRegex(query);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-    const handle = handleRef.current;
-    const unsubscribe = handle?.onSearchResults(setResult);
-    return () => {
-      unsubscribe?.();
-      handle?.clearSearch();
-    };
-  }, [handleRef, inputRef]);
 
   useEffect(() => {
     if (!query || invalid) handleRef.current?.clearSearch();

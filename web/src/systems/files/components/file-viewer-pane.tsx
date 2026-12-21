@@ -318,7 +318,7 @@ export function FileViewerPane({
   onRefreshTree,
   onOpenFile,
 }: FileViewerPaneProps) {
-  if (!target) return <FileViewerSelectState />;
+  if (!target || target.kind === "directory") return <FileViewerSelectState />;
   if (target.kind === "outside") {
     return (
       <FileViewerOutsideState

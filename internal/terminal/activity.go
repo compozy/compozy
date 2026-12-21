@@ -3,9 +3,13 @@ package terminal
 import (
 	"bytes"
 	"context"
+	"path"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/redact"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
 
@@ -30,18 +34,39 @@ type Activity struct {
 	Reasons  []ActivityReason
 	Revision string
 	Cwd      string
+	Command  string
 }
 
 // Protected by session.mu. Display traffic and cursor movement cannot prove
 // that a shell has returned to its prompt.
 type shellActivity struct {
-	integrated bool
-	command    bool
-	prompt     bool
-	cwd        string
-	revision   uint64
-	writing    bool
-	closing    bool
+	integrated  bool
+	command     bool
+	commandName string
+	prompt      bool
+	cwd         string
+	revision    uint64
+	writing     bool
+	closing     bool
+}
+
+var simpleCommandPath = regexp.MustCompile(`^[-a-zA-Z0-9_./+]+$`)
+
+// Activity is a display projection. Never copy arguments, assignments, shell
+// expressions or the underlying command string into a long-lived snapshot.
+func activityCommandName(command string) string {
+	word := strings.TrimLeft(command, " \t")
+	if i := strings.IndexAny(word, " \t"); i >= 0 {
+		word = word[:i]
+	}
+	if !simpleCommandPath.MatchString(word) || strings.HasSuffix(word, "/") {
+		return ""
+	}
+	name := path.Base(word)
+	if name == "." || name == ".." || len(name) > 48 || redact.String(name) != name {
+		return ""
+	}
+	return strings.Clone(name)
 }
 
 func (s *session) observeActivity(facts []MarkerFacts) []MarkerFacts {
@@ -58,6 +83,10 @@ func (s *session) observeActivity(facts []MarkerFacts) []MarkerFacts {
 		s.activity.revision++
 		s.activity.prompt = fact.Kind == "P"
 		s.activity.command = fact.Kind == "S"
+		s.activity.commandName = ""
+		if s.activity.command {
+			s.activity.commandName = activityCommandName(fact.Command)
+		}
 		if fact.Cwd != "" {
 			s.activity.cwd = fact.Cwd
 		}
@@ -152,11 +181,25 @@ func (s *session) inspectActivity(ctx context.Context, expected string) (Activit
 			break
 		}
 	}
+	result := s.activitySnapshotLocked(before, pending, processes)
+	if expected != "" && s.exit == nil {
+		if result.State != ActivityIdle || result.Revision != expected {
+			return Activity{}, ErrActivityChanged
+		}
+		s.activity.closing = true
+		s.activity.revision++
+	}
+	return result, nil
+}
+
+// The caller holds the session, input and recording locks for one consistent snapshot.
+func (s *session) activitySnapshotLocked(before uint64, pending bool, processes terminalpty.ProcessActivity) Activity {
 	activity := s.activity
 	result := Activity{
 		State: ActivityIdle, Reasons: []ActivityReason{},
 		Revision: strconv.FormatInt(s.info.CreatedAt.UnixNano(), 36) + "." + strconv.FormatUint(activity.revision, 36),
 		Cwd:      activity.cwd,
+		Command:  activity.commandName,
 	}
 	if pending {
 		result.Reasons = append(result.Reasons, ReasonPendingInput)
@@ -166,11 +209,17 @@ func (s *session) inspectActivity(ctx context.Context, expected string) (Activit
 	}
 	if processes.Foreground {
 		result.Reasons = append(result.Reasons, ReasonForeground)
+		if name := activityCommandName(processes.ForegroundName); name != "" {
+			result.Command = name
+		}
 	} else if processes.Subprocess {
 		result.Reasons = append(result.Reasons, ReasonSubprocess)
 	}
 	if activity.command || s.info.Mode == ModePipe {
 		result.Reasons = append(result.Reasons, ReasonCommand)
+	}
+	if s.exit != nil {
+		result.Command = ""
 	}
 	switch {
 	case len(result.Reasons) > 0:
@@ -180,14 +229,7 @@ func (s *session) inspectActivity(ctx context.Context, expected string) (Activit
 		result.State = ActivityUnknown
 		result.Reasons = append(result.Reasons, ReasonUnverified)
 	}
-	if expected != "" && s.exit == nil {
-		if result.State != ActivityIdle || result.Revision != expected {
-			return Activity{}, ErrActivityChanged
-		}
-		s.activity.closing = true
-		s.activity.revision++
-	}
-	return result, nil
+	return result
 }
 
 // CloseIfIdle binds the last activity read to the same session that receives the signal.

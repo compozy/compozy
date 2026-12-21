@@ -176,6 +176,7 @@ export const terminalActivityResponseSchema: z.ZodType<TerminalActivityResponse>
       reasons: z.array(terminalActivityReasonSchema),
       revision: z.string().regex(/\S/),
       cwd: z.string().optional(),
+      command: z.string().optional(),
     })
     .refine(({ state, reasons }) => {
       if (state === "idle") return reasons.length === 0;

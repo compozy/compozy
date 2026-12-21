@@ -85,12 +85,19 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		}
 		refuse(idle.Revision)
 		target.consumeMarkerFacts([]MarkerFacts{{Kind: "S", Command: "read answer", Cwd: prompt.Cwd}})
-		read(ActivityBusy, ReasonCommand)
+		if command := read(ActivityBusy, ReasonCommand).Command; command != "read" {
+			t.Fatalf("builtin label = %q, want read without arguments", command)
+		}
 		target.consumeMarkerFacts([]MarkerFacts{{Kind: "F", Exit: new(0)}, prompt})
 		refuse(idle.Revision)
 		idle = read(ActivityIdle)
-		setProcesses(terminalpty.ProcessActivity{Verified: true, Foreground: true})
-		read(ActivityBusy, ReasonForeground)
+		if idle.Command != "" {
+			t.Fatalf("idle prompt retained command %q", idle.Command)
+		}
+		setProcesses(terminalpty.ProcessActivity{Verified: true, Foreground: true, ForegroundName: "vim"})
+		if command := read(ActivityBusy, ReasonForeground).Command; command != "vim" {
+			t.Fatalf("foreground label = %q, want vim", command)
+		}
 		refuse(idle.Revision)
 		setProcesses(terminalpty.ProcessActivity{Verified: true, Subprocess: true})
 		read(ActivityBusy, ReasonSubprocess)
@@ -127,6 +134,23 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		exit, err := manager.CloseIfIdle(t.Context(), info.WS, info.ID, actor, SignalHUP, idle.Revision)
 		if err != nil || exit == nil {
 			t.Fatalf("CloseIfIdle() = %+v, %v", exit, err)
+		}
+	})
+
+	t.Run("Should keep arguments and shell expressions out of the activity label", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ command, name string }{
+			{"/usr/bin/git -c token=private", "git"},
+			{"\t./bin/node-22.1\tconfig.json", "node-22.1"},
+			{"TOKEN=/private/value script", ""},
+			{"$(command) --verbose", ""},
+			{"app\x1b[31m", ""},
+			{"cmd\u202e", ""},
+			{strings.Repeat("a", 49), ""},
+		} {
+			if got := activityCommandName(tc.command); got != tc.name {
+				t.Errorf("activityCommandName(%q) = %q, want %q", tc.command, got, tc.name)
+			}
 		}
 	})
 

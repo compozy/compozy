@@ -420,6 +420,27 @@ describe("terminal creation scope", () => {
         { profile: "work" },
         identity
       );
+      // An explicit restart keeps its own checkout even after a refused New request.
+      act(() =>
+        result.current.restart(
+          identity,
+          {
+            terminalId: DEV_SERVER_TERMINAL.id,
+            worktreeId: "wt-api",
+            cwd: "/checkout/api/src",
+          },
+          () => false
+        )
+      );
+      await waitFor(() =>
+        expect(createTerminal).toHaveBeenLastCalledWith(
+          "ws-atlas",
+          { worktree: "wt-api", cwd: "/checkout/api/src" },
+          { profile: "work" },
+          identity
+        )
+      );
+      await waitFor(() => expect(result.current.isPending).toBe(false));
     } finally {
       unmount();
       client.clear();

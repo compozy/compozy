@@ -12,7 +12,7 @@ import {
   filesAppPlaceStore,
   requestFilesAppPlace,
 } from "../../hooks/use-files-app-place";
-import { outsideViewerTarget } from "../../lib/file-viewer-target";
+import { directoryViewerTarget, outsideViewerTarget } from "../../lib/file-viewer-target";
 import { FilesExplorer } from "../files-explorer";
 import { filesAppProjectStatus, filesSwitcherProjects } from "../../lib/files-app-roots";
 import { FilesAppWindow } from "../files-app-window";
@@ -253,6 +253,24 @@ describe("FilesAppWindow", () => {
     );
     expect(await screen.findByTestId("file-viewer-outside")).toHaveTextContent("/etc/hosts");
     expect(filesAppPlace("ws_1").path).toBeNull();
+
+    // A terminal can reveal the project root without persisting a folder as an open file.
+    const priorReads = calls.filter(url => url.pathname.endsWith("/files/content")).length;
+    act(() =>
+      requestFilesAppPlace("ws_1", { worktreeId: null, path: null }, directoryViewerTarget(""))
+    );
+    await waitFor(() => expect(screen.queryByTestId("file-viewer-outside")).toBeNull());
+    expect(screen.queryByTestId("file-viewer-header")).toBeNull();
+    expect(filesAppPlace("ws_1")).toEqual({ worktreeId: null, path: null });
+    fireEvent.change(screen.getByTestId("files-filter"), { target: { value: "unrelated" } });
+    fireEvent.click(screen.getByTestId("files-pane-search"));
+    expect(screen.getByTestId("files-pane-search")).toHaveAttribute("aria-pressed", "true");
+    act(() =>
+      requestFilesAppPlace("ws_1", { worktreeId: null, path: null }, directoryViewerTarget(""))
+    );
+    expect(screen.getByTestId("files-pane-files")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("files-filter")).toHaveValue("");
+    expect(calls.filter(url => url.pathname.endsWith("/files/content"))).toHaveLength(priorReads);
   });
 
   // US-001: a folder whose listing fails says so with Retry, instead of looking empty, and

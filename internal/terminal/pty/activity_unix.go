@@ -52,6 +52,11 @@ func (p *unixProc) classifyProcesses(rows []procutil.ScannedProcess, foreground 
 		// rooted at the shell has a direct child, even with job control off.
 		if row.PPID == p.PID() {
 			result.Subprocess = true
+			// Use only the direct foreground group leader from this shell.
+			// A fallback scan may include unrelated processes.
+			if row.PID == foreground && row.PGID == foreground {
+				result.ForegroundName = row.KernelName
+			}
 		}
 	}
 	if !result.Verified {

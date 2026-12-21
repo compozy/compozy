@@ -32,6 +32,7 @@ export interface UseTerminalInstanceOptions {
   engineLoader: TerminalEngineLoader;
   linkProvider?: TerminalLinkProvider;
   onData: (data: string) => void;
+  onBell?: () => void;
   onSelectionChange: (selection: string) => void;
   isHostShortcut: (event: KeyboardEvent) => boolean;
   onProposeDimensions: (dimensions: TerminalDimensions) => void;
@@ -76,6 +77,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
     if (options.readOnly) return;
     options.onData(data);
   });
+  const emitBell = useEffectEvent(() => options.onBell?.());
   const emitSelectionChange = useEffectEvent((selection: string) => {
     options.onSelectionChange(selection);
   });
@@ -125,6 +127,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       attachTerminalInstance(instance, container);
       const unsubscribe = addTerminalInstanceListener(instance, {
         onData: emitData,
+        onBell: emitBell,
         onSelectionChange: emitSelectionChange,
         isHostShortcut: readHostShortcut,
         onRendererChange: emitRendererChange,
@@ -298,6 +301,9 @@ function bindInstanceEvents(instance: TerminalInstance): void {
   const data = instance.terminal.onData(payload => {
     notifyTerminalInstance(instance, listener => listener.onData(payload));
   });
+  const bell = instance.terminal.onBell(() => {
+    notifyTerminalInstance(instance, listener => listener.onBell());
+  });
   const selection = instance.terminal.onSelectionChange(() => {
     const selected = instance.terminal.getSelection();
     notifyTerminalInstance(instance, listener => listener.onSelectionChange(selected));
@@ -306,6 +312,7 @@ function bindInstanceEvents(instance: TerminalInstance): void {
   instance.teardown.push(
     () => hyperlinks.dispose(),
     () => data.dispose(),
+    () => bell.dispose(),
     () => selection.dispose(),
     theme
   );

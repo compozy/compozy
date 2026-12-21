@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { TerminalAttachmentSocketFactory } from "../hooks/use-terminal-attachment";
+import { useTerminalDirectory } from "../hooks/use-terminal-directory";
 import { useTerminalWindowBodyController } from "../hooks/use-terminal-window-body-controller";
 import { exitNoticeFromTerminal } from "../lib/terminal-exit";
 import {
@@ -28,7 +29,11 @@ import { TerminalInputRequestStack } from "./terminal-input-request-stack";
 import { TerminalPane, type TerminalPaneSelectionActions } from "./terminal-pane";
 import { TerminalPipeLogPane } from "./terminal-pipe-log-pane";
 import { TerminalPipeLogSkeleton } from "./terminal-skeletons";
-import { terminalWorktreeLabel, type TerminalWindowActions } from "../lib/terminal-window-actions";
+import {
+  terminalWorktreeLabel,
+  type TerminalDirectoryActions,
+  type TerminalWindowActions,
+} from "../lib/terminal-window-actions";
 
 const EMPTY_RESOLVED: readonly TerminalResolvedInputRequest[] = [];
 
@@ -161,7 +166,12 @@ function TerminalInteractiveWindowBody({
         limit={limit}
         {...newTerminal}
         worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
+        activity={controller.activity}
+        directory={controller.directory}
+        needsInput={inputRequests.length > 0}
+        unreadBell={controller.bell.unread}
         onStop={controller.stop}
+        onStartRecording={controller.startRecording}
         onStopRecording={controller.stopRecording}
         onViewJournal={onViewJournal}
         recording={recording}
@@ -172,6 +182,8 @@ function TerminalInteractiveWindowBody({
       <TerminalPane
         key={terminalInstanceKey(workspaceId, profile, terminal.id, computerId)}
         files={controller.files}
+        directory={controller.directory}
+        onBell={controller.bell.onBell}
         getDroppedFilePath={actions.getDroppedFilePath}
         menuActions={{
           newShell: newTerminal.onNewTerminal,
@@ -228,6 +240,7 @@ function TerminalPipeWindowBody({
   limit,
 }: TerminalWindowBodyProps) {
   const scope = terminalScope(workspaceId, profile, false, computerId);
+  const { directory } = useTerminalDirectory({ terminal, actions, profile, readOnly });
   const newTerminal = terminalNewTerminalProps(actions, readOnly);
   return (
     <>
@@ -236,6 +249,7 @@ function TerminalPipeWindowBody({
         limit={limit}
         {...newTerminal}
         worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
+        directory={directory}
         onSignal={
           readOnly || terminal.state !== "running" ? undefined : () => actions.onStop(terminal.id)
         }
@@ -248,13 +262,19 @@ function TerminalPipeWindowBody({
       {pipeOutput ? (
         <TerminalPipeLogPane
           exit={exitNoticeFromTerminal(terminal)}
+          directory={directory}
           firstLineNumber={pipeOutput.firstLineNumber}
           lines={pipeOutput.lines}
           selectionActions={terminalSelectionActions(actions, terminal.id)}
           terminal={terminal}
         />
       ) : (
-        <TerminalPipeFetchedOutput actions={actions} scope={scope} terminal={terminal} />
+        <TerminalPipeFetchedOutput
+          actions={actions}
+          directory={directory}
+          scope={scope}
+          terminal={terminal}
+        />
       )}
     </>
   );
@@ -262,10 +282,12 @@ function TerminalPipeWindowBody({
 
 function TerminalPipeFetchedOutput({
   actions,
+  directory,
   scope,
   terminal,
 }: {
   actions: TerminalWindowActions;
+  directory: TerminalDirectoryActions;
   scope: TerminalProfileQueryScope;
   terminal: TerminalInfo;
 }) {
@@ -303,6 +325,7 @@ function TerminalPipeFetchedOutput({
   return (
     <TerminalPipeLogPane
       exit={exitNoticeFromTerminal(terminal)}
+      directory={directory}
       firstLineNumber={1}
       lines={splitTerminalOutput(output.data.content)}
       selectionActions={terminalSelectionActions(actions, terminal.id)}

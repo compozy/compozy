@@ -24273,6 +24273,7 @@ export interface components {
       driving: boolean;
     };
     TerminalActivityPayload: {
+      command?: string;
       cwd?: string;
       reasons: (
         | "foreground_process"

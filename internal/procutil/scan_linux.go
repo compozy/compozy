@@ -206,7 +206,7 @@ func readLinuxProcessStatByName(proc fs.FS, pidName string, pid int, clock linux
 		}
 		return ScannedProcess{}, fmt.Errorf("read stat for PID %d: %w", pid, err)
 	}
-	_, rest, ok := strings.CutLast(string(data), ")")
+	prefix, rest, ok := strings.CutLast(string(data), ")")
 	if !ok {
 		return ScannedProcess{}, errors.New("invalid process stat")
 	}
@@ -230,8 +230,10 @@ func readLinuxProcessStatByName(proc fs.FS, pidName string, pid int, clock linux
 	if err != nil {
 		return ScannedProcess{}, fmt.Errorf("parse start ticks for PID %d: %w", pid, err)
 	}
+	_, comm, _ := strings.Cut(prefix, "(")
 	return ScannedProcess{
 		PID:          pid,
+		KernelName:   strings.Clone(comm),
 		KernelToken:  clock.bootID + ":" + startField,
 		PPID:         ppid,
 		PGID:         pgid,

@@ -207,6 +207,7 @@ function createFakeTerminal(
       dataListeners.push(listener);
       return { dispose: () => dataListeners.splice(dataListeners.indexOf(listener), 1) };
     },
+    onBell: () => ({ dispose: () => undefined }),
     onSelectionChange: (listener: () => void) => {
       selectionListeners.push(listener);
       return {

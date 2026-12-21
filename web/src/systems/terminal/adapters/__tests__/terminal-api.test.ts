@@ -88,6 +88,20 @@ describe("terminal REST requests", () => {
     expect(lastRequest().url).toContain("/term%2Fone?profile=work+profile");
   });
 
+  it("Should read the optional executable name and current directory on a busy PTY", async () => {
+    const activity = {
+      state: "busy",
+      revision: "shell.2",
+      reasons: ["foreground_process"],
+      command: "git",
+      cwd: "/project/src",
+    };
+    respond({ activity });
+    await expect(fetchTerminalActivity(WORKSPACE_ID, TERMINAL_ID, PROFILE)).resolves.toEqual(
+      activity
+    );
+  });
+
   it("Should send the observed idle revision once and preserve a conflict", async () => {
     const activity = { state: "idle", revision: "first.9", reasons: [], cwd: "/repo" };
     respond({ activity });

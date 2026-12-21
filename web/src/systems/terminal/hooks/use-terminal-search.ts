@@ -1,7 +1,26 @@
-import type { TerminalViewHandle } from "@compozy/ui";
-import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import type { TerminalSearchResult, TerminalViewHandle } from "@compozy/ui";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 type HandleRef = RefObject<TerminalViewHandle | null>;
+
+/** Keep the subscription and its highlights scoped to the open search field. */
+export function useTerminalSearchResults(
+  handleRef: HandleRef,
+  inputRef: RefObject<HTMLInputElement | null>
+) {
+  const [result, setResult] = useState<TerminalSearchResult | null>(null);
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+    const handle = handleRef.current;
+    const unsubscribe = handle?.onSearchResults(setResult);
+    return () => {
+      unsubscribe?.();
+      handle?.clearSearch();
+    };
+  }, [handleRef, inputRef]);
+  return result;
+}
 
 function isFindKey(event: KeyboardEvent) {
   return (

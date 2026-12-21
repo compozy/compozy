@@ -360,6 +360,7 @@ type TerminalActivityPayload struct {
 	Reasons  []TerminalActivityReason `json:"reasons"`
 	Revision string                   `json:"revision"`
 	Cwd      string                   `json:"cwd,omitempty"`
+	Command  string                   `json:"command,omitempty"`
 }
 
 // TerminalActivityReason is a daemon API value.

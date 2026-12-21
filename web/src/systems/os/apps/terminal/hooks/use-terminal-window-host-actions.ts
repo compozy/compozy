@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { fileViewerTarget, requestFilesAppPlace } from "@/systems/files";
+import { directoryViewerTarget, fileViewerTarget, requestFilesAppPlace } from "@/systems/files";
 import { useWorkspaces } from "@/systems/workspace";
 import { createTerminalQuoteHostActions, useSessionCreateActions } from "@/systems/session";
 import {
@@ -12,6 +12,7 @@ import {
   type TerminalWindowActions,
 } from "@/systems/terminal";
 
+import { useDesktop } from "../../../hooks/use-desktop";
 import { desktopShellBridge } from "../../../lib/desktop-shell-bridge";
 import { filesOpenTarget } from "../../../lib/files-open-target";
 import { raisePaletteView } from "../../../lib/raise-palette-view";
@@ -24,6 +25,7 @@ export interface TerminalWindowHostActionInput {
   activateSession: (sessionId: string) => void;
   hasActiveSession: boolean;
   openTerminal: (() => void) | undefined;
+  restartTerminal?: TerminalWindowActions["onRestartTerminal"];
   openTerminalRefusal: number | null;
   retargetTerminal: (terminalId: string) => void;
   /** New opens the next terminal as the tab right after this window. */
@@ -50,7 +52,9 @@ export function useTerminalWindowHostActions(
   input: TerminalWindowHostActionInput
 ): TerminalWindowActions {
   const locale = useLocale();
-  const { workspaceId } = input.newTab;
+  const { workspaceId, windowId } = input.newTab;
+  const focused = useDesktop(state => state.focusedId === windowId);
+  const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
   const { computerId } = input;
   const workspaces = useWorkspaces({ computerId, enabled: !!workspaceId });
   const project = workspaces.data?.find(workspace => workspace.id === workspaceId);
@@ -69,6 +73,9 @@ export function useTerminalWindowHostActions(
   });
   return {
     onOpenTerminal: input.openTerminal,
+    focused,
+    visible,
+    onRestartTerminal: input.restartTerminal,
     openTerminalRefusal: input.openTerminalRefusal,
     retargetTerminal: input.retargetTerminal,
     onOpenTerminalTab: () => newTab.openTab(null),
@@ -80,6 +87,17 @@ export function useTerminalWindowHostActions(
     onStop: input.stop,
     onWait: input.wait,
     workspaceRoot: project?.root_dir,
+    onOpenDirectory: project
+      ? ({ worktreeId, path }) => {
+          requestFilesAppPlace(
+            workspaceId,
+            { worktreeId, path: null },
+            directoryViewerTarget(path),
+            computerId
+          );
+          void input.coordinator.userOpen(filesOpenTarget(workspaceId, computerId));
+        }
+      : undefined,
     onOpenFile: project
       ? target => {
           const { worktreeId, path, line, column } = target;

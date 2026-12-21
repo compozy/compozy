@@ -16,6 +16,7 @@ import {
   terminalKeys,
   type TerminalProfileQueryScope,
   type TerminalQueryScope,
+  type TerminalRestart,
   type TerminalViewerIdentity,
 } from "@/systems/terminal";
 
@@ -39,6 +40,7 @@ interface TerminalWindowCreationScope {
 
 interface TerminalWindowCreation extends TerminalWindowCreationScope {
   identity: TerminalViewerIdentity | null;
+  restart?: TerminalRestart & { isCurrent: () => boolean };
   binding: ReturnType<typeof windowManagerStore.getSnapshot>["context"]["binding"];
 }
 
@@ -69,22 +71,24 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
   });
   const mutation = useMutation({
     mutationKey: terminalWindowCreateKey(scope.windowId),
-    mutationFn: (input: TerminalWindowCreation) =>
-      isRemoteComputerId(input.computerId)
+    mutationFn: (input: TerminalWindowCreation) => {
+      const remote = isRemoteComputerId(input.computerId);
+      const worktree = input.restart ? input.restart.worktreeId : input.worktree;
+      const body = {
+        ...(input.restart ? { cwd: input.restart.cwd } : {}),
+        ...(!remote && worktree ? { worktree } : {}),
+      };
+      return remote
         ? createTerminal(
             input.workspaceId,
-            {},
+            body,
             input.destinationScope.params,
             null,
             undefined,
             input.computerId
           )
-        : createTerminal(
-            input.workspaceId,
-            input.worktree ? { worktree: input.worktree } : {},
-            input.destinationScope.params,
-            input.identity
-          ),
+        : createTerminal(input.workspaceId, body, input.destinationScope.params, input.identity);
+    },
     onSuccess: async (terminal, input) => {
       const keys = terminalKeys.forComputer(input.computerId);
       await Promise.all([
@@ -104,7 +108,8 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
       // for a previous binding remains available in its owner's catalog instead.
       if (
         input.binding === null ||
-        windowManagerStore.getSnapshot().context.binding !== input.binding
+        windowManagerStore.getSnapshot().context.binding !== input.binding ||
+        (input.restart && !input.restart.isCurrent())
       ) {
         return;
       }
@@ -151,6 +156,11 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
         )
         .at(-1)?.terminal ?? null,
     mutate: (identity: TerminalViewerIdentity | null) => mutation.mutate(capture(identity)),
+    restart: (
+      identity: TerminalViewerIdentity | null,
+      source: TerminalRestart,
+      isCurrent: () => boolean
+    ) => mutation.mutate({ ...capture(identity), restart: { ...source, isCurrent } }),
     mutateAsync: (identity: TerminalViewerIdentity | null) =>
       mutation.mutateAsync(capture(identity)),
     isPending: mutation.isPending,

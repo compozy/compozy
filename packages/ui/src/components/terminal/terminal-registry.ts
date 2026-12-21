@@ -26,6 +26,7 @@ import type { TerminalRendererBinding, TerminalRendererKind } from "./terminal-r
 /** What one mounted view wants to hear from the emulator it is showing. */
 export interface TerminalInstanceListener {
   onData(data: string): void;
+  onBell(): void;
   onSelectionChange(selection: string): void;
   /** The host binds this keystroke, so the emulator releases it instead of sending it. */
   isHostShortcut(event: KeyboardEvent): boolean;

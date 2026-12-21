@@ -18,12 +18,46 @@ export interface TerminalFileRoot {
   windows: boolean;
 }
 
+export interface TerminalDirectoryTarget {
+  path: string;
+  worktreeId: string | null;
+}
+
 const WINDOWS_ROOT = /^[a-z]:[\\/]/i;
 const UNSAFE_TEXT = /[\p{Cc}\p{Cf}]/u;
 
 function normalized(path: string, windows: boolean) {
   const value = windows ? path.replaceAll("\\", "/").toLowerCase() : path;
   return value.replace(/\/+$/, "");
+}
+
+/** A live cwd can leave the launch checkout. Only the daemon may follow symlinks. */
+export function terminalDirectoryTarget(
+  root: TerminalFileRoot | null,
+  cwd: string
+): TerminalDirectoryTarget | null {
+  if (!root || !cwd || UNSAFE_TEXT.test(cwd) || cwd.startsWith("//")) return null;
+  if (root.windows ? !WINDOWS_ROOT.test(cwd) : !cwd.startsWith("/") || cwd.includes("\\"))
+    return null;
+  if (normalized(cwd, root.windows) === normalized(root.root, root.windows)) {
+    return { worktreeId: root.worktreeId, path: "" };
+  }
+  const resolved = resolveRootRelative(
+    { path: cwd, raw: cwd, relative: false },
+    { root: root.root },
+    root
+  );
+  return resolved.inside && !resolved.path.includes("\\")
+    ? { path: resolved.path, worktreeId: root.worktreeId }
+    : null;
+}
+
+export function terminalDirectoryLabel(cwd: string, target: TerminalDirectoryTarget | null) {
+  const parts = (target?.path || cwd).split(/[\\/]/).filter(Boolean);
+  if (!parts.length) return cwd;
+  if (target?.path === "") return parts.at(-1) ?? cwd;
+  if (target && parts.length <= 3) return target.path;
+  return (parts.length > 2 ? "…/" : "") + parts.slice(-2).join("/");
 }
 
 /** Choose the checkout from the launch path. A later cd cannot change the Files root. */

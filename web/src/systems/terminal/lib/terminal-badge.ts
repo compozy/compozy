@@ -7,7 +7,12 @@
  * profile's count on screen while the new scope loads.
  */
 
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import type { StateGlyphState } from "@compozy/ui";
 import type { TerminalInfo, TerminalInputRequest } from "../types";
+import type { TerminalActivity } from "./terminal-contract-schema";
+import { terminalDisplayTitle, terminalExitCopy } from "./terminal-copy";
 
 export interface TerminalBadgeInput {
   /** `(workspace, profile)` identity these rows were read under. */
@@ -42,4 +47,71 @@ export function projectTerminalBadge(input: TerminalBadgeInput): TerminalBadgePr
 /** Whether any terminal in scope is alive — the dock's running dot. */
 export function terminalsRunning(terminals: readonly Pick<TerminalInfo, "state">[]): boolean {
   return terminals.some(terminal => terminal.state === "running");
+}
+
+export interface TerminalIndicator {
+  kind: "input" | "bell" | "running" | "exit";
+  state: StateGlyphState;
+  label: string;
+  command?: string;
+}
+
+/** Display a single executable name, even if a remote daemon supplies a command line. */
+export function activeTerminalCommand(activity: TerminalActivity | undefined) {
+  const name = activity?.command;
+  return activity?.state === "busy" && name && /^[a-zA-Z0-9._+-]{1,48}$/.test(name)
+    ? name
+    : undefined;
+}
+
+export function terminalTabLabel(
+  terminal: TerminalInfo,
+  indicator: TerminalIndicator | undefined,
+  directory: string | undefined,
+  locale: Locale
+) {
+  const title = terminal.title.trim();
+  if (title) return title;
+  const label = indicator?.command ?? terminalDisplayTitle(terminal, locale);
+  return directory ? `${label} · ${directory}` : label;
+}
+
+/** Input outranks the bell. Recording alone does not mean a command is running. */
+export function terminalIndicator(
+  terminal: TerminalInfo,
+  activity: TerminalActivity | undefined,
+  needsInput: boolean,
+  bell: boolean,
+  locale: Locale
+): TerminalIndicator | undefined {
+  if (terminal.state === "exited") {
+    const exit = terminal.exit;
+    const state =
+      exit?.cause === "signaled"
+        ? "stopped"
+        : exit?.cause === "exited" && exit.code === 0
+          ? "done"
+          : "idle";
+    return {
+      kind: "exit",
+      state,
+      label: exit ? terminalExitCopy(exit, locale).label : m.terminal_unknown({}, { locale }),
+    };
+  }
+  if (needsInput || activity?.reasons.includes("pending_input")) {
+    return { kind: "input", state: "attention", label: m.terminal_activity_input({}, { locale }) };
+  }
+  if (bell)
+    return { kind: "bell", state: "attention", label: m.terminal_activity_bell({}, { locale }) };
+  const foreground = activity?.reasons.some(
+    reason => reason === "foreground_process" || reason === "shell_command"
+  );
+  if (!foreground && !activity?.reasons.includes("subprocess")) return undefined;
+  const command = activeTerminalCommand(activity);
+  const label = command
+    ? m.terminal_activity_command({ command }, { locale })
+    : foreground
+      ? m.terminal_activity_running({}, { locale })
+      : m.terminal_activity_background({}, { locale });
+  return { kind: "running", state: "running", command, label };
 }

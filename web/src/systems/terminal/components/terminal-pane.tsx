@@ -29,6 +29,7 @@ import { TerminalSelectionActions } from "./terminal-quote-block";
 import { TerminalExitBar, TerminalSizeVoteBar } from "./terminal-exit-bar";
 import { TerminalGapSeam, TerminalStreamNotice } from "./terminal-notices";
 import { terminalDisplayTitle } from "../lib/terminal-copy";
+import type { TerminalDirectoryActions } from "../lib/terminal-window-actions";
 
 export interface TerminalPaneProps {
   terminal: TerminalInfo;
@@ -51,6 +52,8 @@ export interface TerminalPaneProps {
   selectionActions?: TerminalPaneSelectionActions;
   menuActions?: TerminalMenuActions;
   files?: TerminalFileLinks;
+  directory?: TerminalDirectoryActions;
+  onBell?: () => void;
   getDroppedFilePath?: (file: File) => string;
   onSelectionChange?: (selection: TerminalSelectionRange | null) => void;
   onReconnect?: () => void;
@@ -100,6 +103,8 @@ export function TerminalPane({
   selectionActions,
   menuActions,
   files,
+  directory,
+  onBell,
   getDroppedFilePath,
   onSelectionChange,
   onReconnect,
@@ -152,6 +157,7 @@ export function TerminalPane({
             instanceId={instanceId}
             {...(isHostShortcut ? { isHostShortcut } : {})}
             onData={attachment.sendInput}
+            onBell={pane?.inputEnabled ? onBell : undefined}
             onProposeDimensions={dimensions => {
               const cols = compact ? TERMINAL_MIN_COLS : dimensions.cols;
               const rows = compact ? TERMINAL_MIN_ROWS : dimensions.rows;
@@ -202,6 +208,7 @@ export function TerminalPane({
       />
       {display.exit ? (
         <TerminalExitBar
+          directory={directory}
           exit={display.exit}
           retentionNote={terminalRetentionNote(
             terminal,

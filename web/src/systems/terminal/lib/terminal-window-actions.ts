@@ -1,12 +1,27 @@
 import type { TerminalSelectionRange } from "@compozy/ui";
 
-import type { TerminalFileTarget } from "./terminal-links";
+import type { TerminalDirectoryTarget, TerminalFileTarget } from "./terminal-links";
 import type { TerminalInfo, TerminalInputRequest } from "../types";
 
 /** A ready worktree of the window's project: New can start a terminal in it. */
 export interface TerminalNewWorktree {
   id: string;
   label: string;
+}
+
+/** Restart opens a fresh shell. A PTY's shell field can contain an agent's executable. */
+export interface TerminalRestart {
+  terminalId: string;
+  cwd: string;
+  worktreeId: string | null;
+}
+
+export interface TerminalDirectoryActions {
+  cwd: string;
+  label: string;
+  onCopy: () => void;
+  onOpen?: () => void;
+  onRestart?: () => void;
 }
 
 /** A ready worktree checkout of the window's project. The head names the one a terminal runs in. */
@@ -80,6 +95,10 @@ export interface TerminalWindowActions {
    */
   terminalWorktrees?: readonly TerminalWorktreeCheckout[];
   workspaceRoot?: string;
+  focused?: boolean;
+  visible?: boolean;
+  onRestartTerminal?: (source: TerminalRestart) => void;
+  onOpenDirectory?: (target: TerminalDirectoryTarget) => void;
   onOpenFile?: (target: TerminalFileTarget) => void;
   getDroppedFilePath?: (file: File) => string;
   /**

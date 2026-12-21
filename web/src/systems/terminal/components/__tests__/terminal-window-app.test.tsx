@@ -1,4 +1,5 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -104,6 +105,130 @@ function renderWindow(overrides: Partial<TerminalWindowAppProps> = {}) {
 }
 
 describe("TerminalWindowApp — S1 states", () => {
+  it("Should surface live work without replacing the title and translate an input cue", async () => {
+    const previous = getLocalePreference();
+    const terminal = { ...PSQL_TERMINAL, cwd: "/work/atlas", title: "Local DB" };
+    vi.spyOn(terminalAPI, "fetchTerminalActivity").mockResolvedValue({
+      state: "busy",
+      reasons: ["foreground_process"],
+      revision: "shell.2",
+      command: "psql",
+      cwd: "/work/atlas/db",
+    });
+    const actions = stubWindowActions({ workspaceRoot: "/work/atlas" });
+    const view = renderWindow({ actions, terminals: [terminal] });
+    try {
+      expect(await screen.findByTestId("terminal-activity")).toHaveTextContent("psql");
+      expect(screen.getByTestId("terminal-directory")).toHaveTextContent("db");
+      expect(screen.getByTestId("terminal-header")).toHaveTextContent("Local DB");
+      view.rerender(
+        <TerminalWindowApp
+          actions={actions}
+          engineLoader={stubEngineLoader}
+          inputRequests={[PASSWORD_REQUEST]}
+          journal={null}
+          profile={TERMINAL_FIXTURE_PROFILE}
+          socketFactory={silentSocketFactory}
+          terminals={[terminal]}
+          viewerId={TERMINAL_FIXTURE_VIEWER}
+          workspaceId="ws-atlas"
+        />
+      );
+      expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Input needed");
+      act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Entrada necessária");
+      expect(screen.getByTestId("terminal-directory")).toHaveAccessibleName(
+        "Pasta atual, /work/atlas/db"
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+
+  it("Should acknowledge a background bell on focus and ignore replay bells", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const bell = vi.spyOn(renderer, "onBell");
+    engine.createTerminal = () => renderer;
+    const socket = recordingSocketFactory();
+    const actions = stubWindowActions({ focused: false });
+    const props: TerminalWindowAppProps = {
+      actions,
+      engineLoader: async () => engine,
+      inputRequests: [],
+      journal: null,
+      profile: TERMINAL_FIXTURE_PROFILE,
+      socketFactory: socket.factory,
+      terminals: [DEV_SERVER_TERMINAL],
+      viewerId: TERMINAL_FIXTURE_VIEWER,
+      workspaceId: "ws-atlas",
+    };
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const view = renderWindow(props);
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const ring = () =>
+      act(() => {
+        bell.mock.calls[0]![0]();
+      });
+    ring();
+    expect(screen.queryByTestId("terminal-activity")).toBeNull();
+    await socket.ready();
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    await waitFor(() => expect(screen.getByRole("log")).toHaveAttribute("data-readonly", "false"));
+    ring();
+    expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Terminal bell");
+    view.rerender(<TerminalWindowApp {...props} actions={{ ...actions, focused: true }} />);
+    expect(screen.queryByTestId("terminal-activity")).toBeNull();
+    view.rerender(<TerminalWindowApp {...props} />);
+    expect(screen.queryByTestId("terminal-activity")).toBeNull();
+  });
+
+  it.each([
+    { cwd: "/work/feature/src", expected: "/work/feature/src", path: "src" },
+    { cwd: "/work/other", expected: "/work/feature", path: null },
+  ])(
+    "Should restart inside the original checkout after a cd to $cwd",
+    async ({ cwd, expected, path }) => {
+      const terminal = { ...SSH_STAGING_TERMINAL, cwd: "/work/feature", shell: "ssh" };
+      vi.spyOn(terminalAPI, "fetchTerminalActivity").mockResolvedValue({
+        state: "unknown",
+        reasons: ["unverified"],
+        revision: "shell.6",
+        cwd,
+      });
+      const actions = stubWindowActions({
+        workspaceRoot: "/work/atlas",
+        terminalWorktrees: [
+          { id: "wt-api", profile: terminal.profile_name, label: "feature", path: terminal.cwd },
+        ],
+        onOpenDirectory: vi.fn(),
+        onRestartTerminal: vi.fn(),
+      });
+      renderWindow({ actions, terminals: [terminal] });
+      await waitFor(() =>
+        expect(screen.getByTestId("terminal-directory")).toHaveAccessibleName(
+          `Current directory, ${cwd}`
+        )
+      );
+      const bar = within(screen.getByTestId("terminal-exit-bar"));
+      if (path) {
+        await userEvent.click(bar.getByRole("button", { name: "Open in Files" }));
+        expect(actions.onOpenDirectory).toHaveBeenCalledExactlyOnceWith({
+          worktreeId: "wt-api",
+          path,
+        });
+      } else {
+        expect(bar.queryByRole("button", { name: "Open in Files" })).toBeNull();
+      }
+      await userEvent.click(bar.getByRole("button", { name: "Restart shell" }));
+      expect(actions.onRestartTerminal).toHaveBeenCalledExactlyOnceWith({
+        terminalId: terminal.id,
+        worktreeId: "wt-api",
+        cwd: expected,
+      });
+    }
+  );
+
   it("Should hold multiline paste for consent, restore focus and never submit a dropped path", async () => {
     const engine = await stubEngineLoader();
     const renderer = engine.createTerminal({});
@@ -874,6 +999,7 @@ describe("TerminalWindowApp — S1 states", () => {
 
   it("Should show a recording as running, with the way to stop it", async () => {
     const view = renderWindow({
+      actions: stubWindowActions({ onStartRecording: vi.fn() }),
       recordings: { [DEV_SERVER_TERMINAL.id]: { elapsed: "02:14" } },
     });
 
@@ -881,6 +1007,8 @@ describe("TerminalWindowApp — S1 states", () => {
 
     expect(screen.getByTestId("terminal-recording-chip")).toHaveTextContent("Recording 02:14");
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    expect(view.actions.onStopRecording).toHaveBeenCalledExactlyOnceWith(DEV_SERVER_TERMINAL.id);
 
     view.rerender(
       <TerminalWindowApp
@@ -899,6 +1027,8 @@ describe("TerminalWindowApp — S1 states", () => {
     );
     expect(screen.queryByTestId("terminal-recording-chip")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop recording" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    expect(view.actions.onStartRecording).toHaveBeenCalledExactlyOnceWith(DEV_SERVER_TERMINAL.id);
 
     view.rerender(
       <TerminalWindowApp

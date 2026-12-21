@@ -50348,6 +50348,9 @@
       },
       "TerminalActivityPayload": {
         "properties": {
+          "command": {
+            "type": "string"
+          },
           "cwd": {
             "type": "string"
           },

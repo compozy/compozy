@@ -75,6 +75,7 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   handleRef?: React.Ref<TerminalViewHandle>;
   linkProvider?: TerminalLinkProvider;
   onData?: (data: string) => void;
+  onBell?: () => void;
   onSelectionChange?: (selection: string) => void;
   /**
    * The host binds this keystroke to one of its commands from the terminal.
@@ -113,6 +114,7 @@ export function TerminalView({
   handleRef,
   linkProvider,
   onData,
+  onBell,
   onSelectionChange,
   isHostShortcut,
   onProposeDimensions,
@@ -131,6 +133,7 @@ export function TerminalView({
     engineLoader,
     linkProvider,
     onData: data => onData?.(data),
+    onBell,
     onSelectionChange: selection => onSelectionChange?.(selection),
     isHostShortcut: event => isHostShortcut?.(event) ?? false,
     onProposeDimensions: dimensions => onProposeDimensions?.(dimensions),

@@ -108,8 +108,13 @@ func TestUnixPTYHardening(t *testing.T) {
 		if got := proc.classifyProcesses(rows, 20); got != (ProcessActivity{Verified: true}) {
 			t.Errorf("idle shell = %+v", got)
 		}
-		if got := proc.classifyProcesses(rows, 34); !got.Verified || !got.Foreground {
+		rows = append(rows, procutil.ScannedProcess{PID: 34, PGID: 34, PPID: 20, KernelName: "vim"})
+		if got := proc.classifyProcesses(rows, 34); !got.Verified || !got.Foreground || got.ForegroundName != "vim" {
 			t.Errorf("foreground process = %+v", got)
+		}
+		rows[3].PPID = 1
+		if got := proc.classifyProcesses(rows, 34); got.ForegroundName != "" {
+			t.Errorf("unrelated process supplied a terminal label: %+v", got)
 		}
 		rows[0].StartedAt = started.Add(time.Second)
 		if got := proc.classifyProcesses(rows, 20); got.Verified {

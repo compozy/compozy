@@ -3,19 +3,21 @@
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { TerminalActivity } from "../lib/terminal-contract-schema";
-import {
-  terminalFileRoot,
-  terminalFileTarget,
-  type TerminalFileLinks,
-} from "../lib/terminal-links";
-import { terminalActivityQuery, terminalScope } from "../lib/query-options";
+import { terminalFileTarget, type TerminalFileLinks } from "../lib/terminal-links";
+import { terminalScope } from "../lib/query-options";
 import type { TerminalInfo, TerminalViewerIdentity } from "../types";
-import type { TerminalWindowActions } from "../lib/terminal-window-actions";
+import type {
+  TerminalDirectoryActions,
+  TerminalWindowActions,
+} from "../lib/terminal-window-actions";
+import { useTerminalActivity } from "./use-terminal-activity";
+import { useTerminalBell } from "./use-terminal-bell";
+import { useTerminalDirectory } from "./use-terminal-directory";
 import type { TerminalAttachmentSocketFactory } from "./use-terminal-attachment";
 import {
   useTerminalWindowConnection,
@@ -40,6 +42,8 @@ export interface TerminalWindowBodyController {
   stopRecording?: () => void;
   files?: TerminalFileLinks;
   activity?: TerminalActivity;
+  directory: TerminalDirectoryActions;
+  bell: ReturnType<typeof useTerminalBell>;
 }
 
 /** Owns the live connection and terminal actions bound to its id. */
@@ -55,20 +59,37 @@ export function useTerminalWindowBodyController({
 }: UseTerminalWindowBodyControllerOptions): TerminalWindowBodyController {
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const scope = terminalScope(workspaceId, terminal.profile_name, false, computerId);
-  const activityOptions = terminalActivityQuery(scope, terminal.id);
+  const scope = terminalScope(workspaceId, terminal.profile_name || profile, false, computerId);
+  const {
+    activity,
+    observeInput,
+    options: activityOptions,
+  } = useTerminalActivity(scope, terminal, actions.visible ?? true);
+  const bell = useTerminalBell(actions.focused ?? true);
   const running = terminal.state === "running";
-  const { data: activity } = useQuery({
-    ...activityOptions,
-    enabled: running && Boolean(workspaceId && terminal.profile_name && terminal.id),
+  const connection = useTerminalWindowConnection({
+    terminal,
+    workspaceId,
+    profile,
+    computerId,
+    viewer,
+    socketFactory,
+    readOnly,
   });
-  const root = terminalFileRoot(terminal, actions);
+  const { directory, root } = useTerminalDirectory({
+    terminal,
+    actions,
+    profile,
+    readOnly,
+    current: activity?.cwd,
+    handleRef: connection.handleRef,
+  });
   const openFile = actions.onOpenFile;
   const files: TerminalFileLinks | undefined =
     root && openFile
       ? {
           root,
-          cwd: activity?.cwd || terminal.cwd,
+          cwd: directory.cwd,
           open(target, source) {
             if (!running) {
               openFile(target);
@@ -87,23 +108,29 @@ export function useTerminalWindowBodyController({
         }
       : undefined;
   const { onStartRecording: startRecording, onStopRecording: stopRecording } = actions;
-  const connection = useTerminalWindowConnection({
-    terminal,
-    workspaceId,
-    profile,
-    computerId,
-    viewer,
-    socketFactory,
-    readOnly,
-  });
+  function record(action: (id: string) => void) {
+    action(terminal.id);
+    connection.handleRef.current?.focus();
+  }
 
   return {
-    connection,
+    connection: {
+      ...connection,
+      attachment: {
+        ...connection.attachment,
+        sendInput(data) {
+          connection.attachment.sendInput(data);
+          observeInput(data);
+        },
+      },
+    },
+    bell,
     activity,
+    directory,
     files,
     startRecording:
-      !readOnly && running && startRecording ? () => startRecording(terminal.id) : undefined,
-    stop: readOnly ? undefined : () => actions.onStop(terminal.id),
-    stopRecording: !readOnly && stopRecording ? () => stopRecording(terminal.id) : undefined,
+      !readOnly && running && startRecording ? () => record(startRecording) : undefined,
+    stop: readOnly || !running ? undefined : () => actions.onStop(terminal.id),
+    stopRecording: !readOnly && stopRecording ? () => record(stopRecording) : undefined,
   };
 }

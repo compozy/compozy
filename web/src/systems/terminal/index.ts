@@ -208,6 +208,7 @@ export {
   type UseTerminalAggregateStreamOptions,
 } from "./hooks/use-terminal-aggregate-stream";
 export { useTerminalRecordings } from "./hooks/use-terminal-recordings";
+export type { TerminalRestart } from "./lib/terminal-window-actions";
 export {
   applyRecordingStopSuccess,
   type TerminalRecordingMap,

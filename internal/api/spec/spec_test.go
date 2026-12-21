@@ -3001,7 +3001,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionRewindFields(t, baseline)
 		addBrowserAnnotationFields(t, baseline, newComponents)
 		addUnifiedToolCallFields(t, baseline, newComponents)
-		addTerminalActivityClose(t, baseline)
+		addTerminalActivityClose(t, baseline, newComponents)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -4508,8 +4508,14 @@ func addTerminalErrorCode(value any, code string) int {
 	return count
 }
 
-func addTerminalActivityClose(t *testing.T, baseline map[string]any) {
+func addTerminalActivityClose(t *testing.T, baseline, currentComponents map[string]any) {
 	t.Helper()
+	// The activity read postdates the baseline. Pin its additive display field separately.
+	activity := nodeAt(t, currentComponents, "TerminalActivityPayload")
+	required, _ := activity["required"].([]any)
+	if nodeAt(t, activity, "properties", "command")["type"] != "string" || slices.Contains(required, any("command")) {
+		t.Fatal("terminal activity command must be an optional string")
+	}
 	if addTerminalErrorCode(baseline, string(terminalpkg.ErrorCodeActivityChanged)) == 0 {
 		t.Fatal("approved terminal activity conflict: no historical terminal error enums found")
 	}

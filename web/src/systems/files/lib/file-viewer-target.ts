@@ -9,6 +9,8 @@ export interface ViewerFindSeed {
 }
 
 export type FileViewerTarget =
+  /** An external request can reveal a folder without treating it as a text file. */
+  | { kind: "directory"; path: string; nonce: number }
   /** `find` opens the Find in file bar pre-filled (an open from Search, US-015.AC-4). */
   | {
       kind: "file";
@@ -46,4 +48,8 @@ export function fileViewerTarget(
 
 export function outsideViewerTarget(path: string): FileViewerTarget {
   return { kind: "outside", path, nonce: nextFileViewerNonce() };
+}
+
+export function directoryViewerTarget(path: string): FileViewerTarget {
+  return { kind: "directory", path, nonce: nextFileViewerNonce() };
 }

@@ -13858,6 +13858,7 @@ export type TabViewer = {
 };
 
 export type TerminalActivityPayload = {
+  command?: string;
   cwd?: string;
   reasons: Array<
     | "foreground_process"

@@ -39,6 +39,7 @@ type TerminalActivityPayload struct {
 	Reasons  []TerminalActivityReason `json:"reasons"`
 	Revision string                   `json:"revision"`
 	Cwd      string                   `json:"cwd,omitempty"`
+	Command  string                   `json:"command,omitempty"`
 }
 
 func TerminalActivityFromDomain(activity terminalpkg.Activity) TerminalActivityPayload {
@@ -47,7 +48,11 @@ func TerminalActivityFromDomain(activity terminalpkg.Activity) TerminalActivityP
 		reasons[i] = TerminalActivityReason(reason)
 	}
 	return TerminalActivityPayload{
-		State: TerminalActivityState(activity.State), Reasons: reasons, Revision: activity.Revision, Cwd: activity.Cwd,
+		State:    TerminalActivityState(activity.State),
+		Reasons:  reasons,
+		Revision: activity.Revision,
+		Cwd:      activity.Cwd,
+		Command:  activity.Command,
 	}
 }
 

@@ -22,6 +22,7 @@ export {
   openTargetsOptions,
 } from "./lib/query-options";
 export {
+  directoryViewerTarget,
   fileViewerTarget,
   outsideViewerTarget,
   type FileViewerTarget,
