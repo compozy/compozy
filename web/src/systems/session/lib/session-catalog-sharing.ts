@@ -93,7 +93,7 @@ function sharePage(
  *
  * The catalog is ordered by activity, so one session that moves up shifts every row above its old
  * place. TanStack's positional `replaceEqualDeep` compares each shifted row with its former
- * neighbour and copies it, so one moved session re-rendered all of them. Matching by id keeps an
+ * neighbour and copies it, so one moved session replaced all of them. Matching by id keeps an
  * unchanged row the same object wherever it moves.
  */
 export function shareCatalogData(previous: unknown, next: unknown): unknown {
