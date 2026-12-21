@@ -13,7 +13,13 @@ import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 import { WindowPlacement } from "./window-placement";
-import { nextZoomLevel, zoomDirectionForInput, type ZoomDirection } from "./zoom-policy";
+import { isProductMainFrame } from "../product/product-bridge-controller";
+import {
+  nextZoomLevel,
+  PRODUCT_ZOOM_CHANNEL,
+  zoomDirectionForInput,
+  type ZoomDirection,
+} from "./zoom-policy";
 
 import { productContextMenu, type SpellcheckSettings } from "./context-menu";
 import { askUpdateUnload, askUnload, resolveBlockedUnload } from "./unload-prompt";
@@ -332,7 +338,18 @@ export class ProductWindow {
       }
       this.#navigatePending();
     });
+    window.webContents.ipc.on(PRODUCT_ZOOM_CHANNEL, (event, direction: unknown) => {
+      if (!isProductMainFrame(event, this.current())) return;
+      if (direction === "in" || direction === "out" || direction === "reset")
+        this.adjustZoom(direction);
+    });
+    let zoomKey = false;
     window.webContents.on("before-input-event", (event, input) => {
+      // Keep the View menu accelerators from claiming a key before the
+      // preload can distinguish a terminal from the rest of the page.
+      const zoom = zoomDirectionForInput(input, process.platform) !== null;
+      if (zoomKey !== zoom) window.webContents.setIgnoreMenuShortcuts(zoom);
+      zoomKey = zoom;
       if (
         input.type === "keyDown" &&
         input.alt &&
@@ -341,12 +358,7 @@ export class ProductWindow {
       ) {
         event.preventDefault();
         this.toggleDevTools();
-        return;
       }
-      const direction = zoomDirectionForInput(input, process.platform);
-      if (!direction) return;
-      event.preventDefault();
-      this.adjustZoom(direction);
     });
     window.webContents.on("will-prevent-unload", event => {
       // A reconnect reload can ask while the window is hidden or minimized. The prompt blocks

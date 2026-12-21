@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { clampZoomLevel, nextZoomLevel, zoomDirectionForInput } from "../zoom-policy";
+import {
+  clampZoomLevel,
+  nextZoomLevel,
+  pageZoomForKey,
+  zoomDirectionForInput,
+} from "../zoom-policy";
 
 // Invariant: all zoom entry points share the same bounded integer ladder.
 describe("zoom policy", () => {
@@ -24,6 +29,25 @@ describe("zoom policy", () => {
   ] as const)("Should map %s %o to the zoom direction %s", (platform, keys, expected) => {
     expect(zoomDirectionForInput({ type: "keyDown", ...keys }, platform)).toBe(expected);
   });
+
+  it.each(["linux", "win32", "darwin"] as const)(
+    "Should route trusted page shortcuts separately from terminal zoom on %s",
+    platform => {
+      const event = {
+        isTrusted: true,
+        isComposing: false,
+        altKey: false,
+        key: "=",
+        metaKey: platform === "darwin",
+        ctrlKey: platform !== "darwin",
+      };
+      expect(pageZoomForKey(event, false, platform)).toBe("in");
+      expect(pageZoomForKey(event, true, platform)).toBeNull();
+      expect(pageZoomForKey({ ...event, isTrusted: false }, false, platform)).toBeNull();
+      expect(pageZoomForKey({ ...event, isComposing: true }, false, platform)).toBeNull();
+      expect(pageZoomForKey({ ...event, altKey: true }, false, platform)).toBeNull();
+    }
+  );
 
   it("Should ignore key releases so one press zooms once", () => {
     expect(

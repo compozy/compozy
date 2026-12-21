@@ -1862,6 +1862,25 @@ test("Terminal E2E-013: packaged shell preserves terminal input, accelerators, r
         return productWindow.webContents.getZoomFactor();
       });
     const initialZoomFactor = await productZoomFactor();
+    const input = terminalWindow.locator(".xterm-helper-textarea");
+    await input.focus();
+    const size = terminalWindow.getByTestId("terminal-size-vote");
+    const initialVote = `${initialGrid.cols}×${initialGrid.rows}`;
+    await pressProductAccelerator(desktop, "=");
+    await expect(size).not.toContainText(initialVote);
+    const enlarged = await expectDesktopTerminalGrid(product, terminalWindow);
+    expect(enlarged.cols).toBeLessThan(initialGrid.cols);
+    expect(await productZoomFactor()).toBe(initialZoomFactor);
+    await pressProductAccelerator(desktop, "0");
+    await expect(size).toContainText(initialVote);
+    expect(await expectDesktopTerminalGrid(product, terminalWindow)).toMatchObject({
+      cols: initialGrid.cols,
+      rows: initialGrid.rows,
+    });
+    expect(await productZoomFactor()).toBe(initialZoomFactor);
+
+    // The same shortcut outside the grid must still scale and refit the page.
+    await input.blur();
     await pressProductAccelerator(desktop, "=");
     await expect.poll(productZoomFactor).not.toBe(initialZoomFactor);
     await expect
@@ -1869,6 +1888,9 @@ test("Terminal E2E-013: packaged shell preserves terminal input, accelerators, r
       .not.toContain(`${initialGrid.cols}×${initialGrid.rows}`);
     await expectDesktopTerminalGrid(product, terminalWindow);
     await pressProductAccelerator(desktop, "-");
+    await expect.poll(productZoomFactor).toBe(initialZoomFactor);
+    await expect(size).toContainText(initialVote);
+    await input.focus();
   } finally {
     await closeDesktopTerminalWatcher(product);
   }
