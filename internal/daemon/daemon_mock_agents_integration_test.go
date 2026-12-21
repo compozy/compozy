@@ -1044,6 +1044,25 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		cfg.Providers["codex"] = acpmock.ProviderConfig(driver)
 		cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
 	}}
+	codexAgent := func(name string, turns ...acpmock.TurnFixture) acpmock.AgentFixture {
+		const model = "gpt-5.6-sol"
+		return acpmock.AgentFixture{
+			Name: name, Provider: "codex", Model: model, Permissions: "approve-all",
+			ConfigOptions: []acpmock.SessionConfigOptionFixture{
+				{
+					ID:      "mode",
+					Name:    "Mode",
+					Current: "agent-full-access",
+					Values: []acpmock.SessionConfigOptionValueFixture{
+						{Value: "agent-full-access", Label: "Full access"},
+					},
+				},
+				{ID: "model", Name: "Model", Category: "model", Current: model,
+					Values: []acpmock.SessionConfigOptionValueFixture{{Value: model, Label: "GPT-5.6 Sol"}}},
+			},
+			Turns: turns,
+		}
+	}
 	addServer := func(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, name, endpoint string) {
 		t.Helper()
 		definition := compozycontract.PutSettingsMCPServerRequest{
@@ -1093,14 +1112,17 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		)
 		t.Cleanup(upstream.Close)
 		const agent = "mock-catalog"
+		path := filepath.Join(t.TempDir(), "catalog.json")
+		writeSessionOriginFixture(t, path, acpmock.Fixture{
+			Version: acpmock.FixtureVersion,
+			Agents: []acpmock.AgentFixture{codexAgent(agent, acpmock.TurnFixture{
+				Name: "bootstrap", Match: acpmock.TurnMatch{UserText: "noop"},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "noop"}},
+			})},
+		})
 		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
 			MockAgents: []e2etest.MockAgentSpec{
-				{
-					FixturePath:  mockFixturePath(t, "hosted_protocol_fixture.json"),
-					FixtureAgent: "hosted-native",
-					AgentName:    agent,
-					ProviderName: "codex",
-				},
+				{FixturePath: path, FixtureAgent: agent, AgentName: agent, ProviderName: "codex"},
 			},
 			ConfigSeed: seed,
 		})
@@ -1179,35 +1201,42 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		const agent = "catalog-parent"
 		const worker = "catalog-worker"
 		path := filepath.Join(t.TempDir(), "catalog.json")
-		// Each runtime opens its own hosted transport, enumerates tools and calls them
-		// within its live turn. Delegation requires the parent's active run.
-		fixture := `{
-			"version":2,
-			"agents":[
-				{"name":"catalog-parent","provider":"codex","permissions":"approve-all","turns":[
-					{"name":"parent","match":{"user_text":"start both"},"steps":[
-						{"kind":"native_tool_call","tool_id":"compozy__tool_call","tool_call_id":"spawn",
-						 "raw_input":{"tool_id":"compozy__session_spawn","arguments":{
-							"agent_name":"catalog-worker","ttl_seconds":600,"auto_stop_on_parent":false,"inherit_permissions":true
-						 }}},
-						{"kind":"native_tool_call","tool_id":"compozy__subagent_capabilities","tool_call_id":"targets","raw_input":{}},
-						{"kind":"native_tool_call","tool_id":"compozy__subagent_delegate","tool_call_id":"delegate",
-						 "raw_input":{"task":"read skill","target":{"agent":"catalog-worker"}}},
-						{"kind":"assistant","text":"Started both sessions."}
-					]},
-					{"name":"wake","match":{"turn_source":"synthetic"},"steps":[{"kind":"assistant","text":"Received the result."}]}
-				]},
-				{"name":"catalog-worker","provider":"codex","permissions":"approve-all","turns":[
-					{"name":"skill","match":{"user_text":"read skill"},"steps":[
-						{"kind":"native_tool_call","tool_id":"compozy__skill_view","tool_call_id":"worker-skill","raw_input":{"name":"compozy"}},
-						{"kind":"assistant","text":"Read the skill."}
-					]}
-				]}
-			]
-		}`
-		if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
-			t.Fatal(err)
+		// The parent must delegate during its active turn. Each runtime lists its own hosted tools.
+		call := func(id, tool, input string) acpmock.Step {
+			return acpmock.Step{
+				Kind: acpmock.StepKindNativeToolCall, ToolCallID: id, ToolID: tool, RawInput: json.RawMessage(input),
+			}
 		}
+		writeSessionOriginFixture(t, path, acpmock.Fixture{
+			Version: acpmock.FixtureVersion,
+			Agents: []acpmock.AgentFixture{
+				codexAgent(agent, acpmock.TurnFixture{
+					Name: "parent", Match: acpmock.TurnMatch{UserText: "start both"},
+					Steps: []acpmock.Step{
+						call("spawn", "compozy__tool_call", `{"tool_id":"compozy__session_spawn","arguments":{
+							"agent_name":"catalog-worker","ttl_seconds":600,"auto_stop_on_parent":false,"inherit_permissions":true
+						}}`),
+						call("targets", "compozy__subagent_capabilities", "{}"),
+						call(
+							"delegate",
+							"compozy__subagent_delegate",
+							`{"task":"read skill","target":{"agent":"catalog-worker"}}`,
+						),
+						{Kind: acpmock.StepKindAssistant, Text: "Started both sessions."},
+					},
+				}, acpmock.TurnFixture{
+					Name: "wake", Match: acpmock.TurnMatch{TurnSource: "synthetic"},
+					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Received the result."}},
+				}),
+				codexAgent(worker, acpmock.TurnFixture{
+					Name: "skill", Match: acpmock.TurnMatch{UserText: "read skill"},
+					Steps: []acpmock.Step{
+						call("worker-skill", "compozy__skill_view", `{"name":"compozy"}`),
+						{Kind: acpmock.StepKindAssistant, Text: "Read the skill."},
+					},
+				}),
+			},
+		})
 		upstream := httptest.NewServer(mcpfixture.MustNew(mcpfixture.ProfileModern2026).StreamableHTTPHandler())
 		t.Cleanup(upstream.Close)
 		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
