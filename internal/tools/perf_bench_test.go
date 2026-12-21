@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/redact"
@@ -80,6 +81,33 @@ func BenchmarkCachedMCPExternalProjectionObservation(b *testing.B) {
 		}
 		if fingerprint != expected {
 			b.Fatal("idle fingerprint changed")
+		}
+	}
+}
+
+// Every projection observation fingerprints the extension listing of its scope.
+func BenchmarkExtensionProjectionObservation(b *testing.B) {
+	descriptors := make([]Descriptor, 60)
+	for i := range descriptors {
+		descriptors[i] = validDescriptor()
+		descriptors[i].ID = ToolID(fmt.Sprintf("compozy__observed_%03d", i))
+		descriptors[i].InputSchema = json.RawMessage(
+			`{"type":"object","description":"` + strings.Repeat("x", 1500) + `"}`,
+		)
+	}
+	registry, err := NewRegistry(WithProviders(providerWithDescriptors(descriptors[0].Source, descriptors...)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	expected, err := registry.ExternalProjectionFingerprint(b.Context(), Scope{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		fingerprint, err := registry.ExternalProjectionFingerprint(b.Context(), Scope{})
+		if err != nil || fingerprint != expected {
+			b.Fatalf("unchanged listing fingerprint = %q, want %q: %v", fingerprint, expected, err)
 		}
 	}
 }
