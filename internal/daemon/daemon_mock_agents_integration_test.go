@@ -1038,8 +1038,12 @@ func testMCPRenewalDuringShutdown(t *testing.T) {
 }
 
 func TestDaemonHostedCatalog(t *testing.T) {
-	acpmock.RequireDriver(t)
+	driver := acpmock.RequireDriver(t)
 	t.Parallel()
+	seed := e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+		cfg.Providers["codex"] = acpmock.ProviderConfig(driver)
+		cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
+	}}
 	addServer := func(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, name, endpoint string) {
 		t.Helper()
 		definition := compozycontract.PutSettingsMCPServerRequest{
@@ -1098,9 +1102,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 					ProviderName: "codex",
 				},
 			},
-			ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
-				cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
-			}},
+			ConfigSeed: seed,
 		})
 		addServer(t, ctx, h, "fixture", upstream.URL)
 		active := createBoundFixtureBackedSession(t, ctx, h, agent, "catalog")
@@ -1213,9 +1215,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 				{FixturePath: path, FixtureAgent: agent, AgentName: agent, ProviderName: "codex"},
 				{FixturePath: path, FixtureAgent: worker, AgentName: worker, ProviderName: "codex"},
 			},
-			ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
-				cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
-			}},
+			ConfigSeed: seed,
 		})
 		var servers []string
 		for i := range 13 {
