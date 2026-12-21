@@ -68,7 +68,7 @@ func (f *JournalOutputFilter) Filter(input []byte) []byte {
 	return plain
 }
 
-var outputCSI = regexp.MustCompile(`(?:\x1b\[|\x{009b})[0-?]*[ -/]*[@-~]`)
+var outputCSI = regexp.MustCompile(`(?:\x1b\[|\x{009b})[0-?]*[ !"#$%&'()*+,./-]*[@-~]`)
 
 // JournalOutputText returns plain, untrusted text for an explicit preview. Never
 // project a private marker, its length, or adjacent bytes into a session quote.

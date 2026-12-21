@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 
 	terminalvt "github.com/compozy/compozy/internal/terminal/vt"
@@ -48,8 +49,8 @@ func (r *Ring) rememberScreenModes(input []byte) {
 func (r *Ring) screenModesAt(seq uint64) string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for index := len(r.modeHistory) - 1; index >= 0; index-- {
-		if change := r.modeHistory[index]; change.through <= seq {
+	for _, change := range slices.Backward(r.modeHistory) {
+		if change.through <= seq {
 			return change.value
 		}
 	}

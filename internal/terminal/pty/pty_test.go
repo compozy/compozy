@@ -171,8 +171,11 @@ func TestUnixPTYHardening(t *testing.T) {
 		if _, err := readUntilContaining(reader, "second-command"); err != nil {
 			t.Fatal(err)
 		}
-		if shell.PromptInputDrained(t.Context()) || shell.PromptInputDrained(t.Context()) {
-			t.Fatal("inspection missed or consumed queued input")
+		if shell.PromptInputDrained(t.Context()) {
+			t.Fatal("inspection missed queued input")
+		}
+		if shell.PromptInputDrained(t.Context()) {
+			t.Fatal("inspection consumed queued input")
 		}
 	})
 

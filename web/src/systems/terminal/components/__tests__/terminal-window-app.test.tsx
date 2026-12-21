@@ -954,6 +954,7 @@ describe("TerminalWindowApp — S1 states", () => {
         cause: "exited",
         exit_code: 0,
         signal: null,
+        seq: "6",
       });
       await socket.drop();
       const terminals = [
@@ -1050,6 +1051,7 @@ describe("TerminalWindowApp — S1 states", () => {
         cause: "exited",
         exit_code: 0,
         signal: null,
+        seq: earlierOutput ? "24" : "13",
       });
       expect(read).not.toHaveBeenCalled();
       expect(reset).toHaveBeenCalledTimes(resets);

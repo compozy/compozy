@@ -65,8 +65,9 @@ export function terminalActivityQuery(
   retained = false
 ) {
   const key = terminalKeys.forComputer(scope.computerId).activity(scope.key, terminalId);
+  const queryKey: readonly string[] = retained ? [...key, "retained"] : key;
   return queryOptions({
-    queryKey: retained ? ([...key, "retained"] as const) : key,
+    queryKey,
     queryFn: ({ signal }) =>
       fetchTerminalActivity(
         scope.key.workspaceId,

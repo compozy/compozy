@@ -615,7 +615,12 @@ describe("terminal activity recovery", () => {
       terminalScope(WORKSPACE_ID, PROFILE.profile),
       TERMINAL_ID
     );
-    const query = client.getQueryCache().build(client, options);
+    const queryKey: readonly string[] = [...options.queryKey];
+    const query = client.getQueryCache().build(client, {
+      queryKey,
+      queryFn: options.queryFn,
+      retry: options.retry,
+    });
     const interval = options.refetchInterval;
     if (typeof interval !== "function") throw new Error("Expected activity polling");
 

@@ -29,7 +29,7 @@ func (t *modePreambleTracker) Observe(input []byte) []byte {
 	}
 	combined := input
 	if len(t.carry) != 0 {
-		combined = append(t.carry, input...)
+		combined = slices.Concat(t.carry, input)
 		t.carry = nil
 	}
 	incomplete := len(combined)
