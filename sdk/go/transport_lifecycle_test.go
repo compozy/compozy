@@ -182,8 +182,9 @@ func TestStdioTransportLifecycle(t *testing.T) {
 						t.Fatalf("result = %s, want %q or error %q", got, tc.want, tc.wantErr)
 					}
 				case err := <-call.err:
-					if tc.wantErr == "" || !strings.Contains(err.Error(), tc.wantErr) {
-						t.Fatalf("error = %v, want %q", err, tc.wantErr)
+					rpcErr, ok := errors.AsType[*RPCError](err)
+					if !ok || tc.wantErr == "" || !strings.Contains(rpcErr.Message+string(rpcErr.Data), tc.wantErr) {
+						t.Fatalf("error = %#v, want %q", err, tc.wantErr)
 					}
 				default:
 					t.Fatalf("response settled no call, transport error = %v", transport.err)
