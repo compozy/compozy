@@ -148,30 +148,6 @@ func BenchmarkResolverWorkspaceIdentity(b *testing.B) {
 	}
 }
 
-// BenchmarkResolverInvalidation compares a full rescan with the global invalidation that keeps discovery evidence.
-func BenchmarkResolverInvalidation(b *testing.B) {
-	for name, invalidate := range map[string]func(*Resolver, string){
-		"workspace": (*Resolver).Invalidate,
-		"all":       func(r *Resolver, _ string) { r.InvalidateAll() },
-	} {
-		b.Run(name, func(b *testing.B) {
-			fixture := newBenchmarkResolverFixture(b)
-			for index := range 200 {
-				writeSkill(b, filepath.Join(
-					fixture.workspace.RootDir, ".compozy", "skills", fmt.Sprintf("skill-%03d", index),
-				))
-			}
-			b.ReportAllocs()
-			for b.Loop() {
-				invalidate(fixture.resolver, fixture.workspace.ID)
-				if _, err := fixture.resolver.Resolve(fixture.ctx, fixture.workspace.ID); err != nil {
-					b.Fatalf("Resolve() error = %v", err)
-				}
-			}
-		})
-	}
-}
-
 func BenchmarkResolverList(b *testing.B) {
 	ctx := b.Context()
 	rootPrefix := filepath.Join(string(filepath.Separator), "tmp", "workspace")
