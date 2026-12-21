@@ -1085,8 +1085,6 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 	})
 }
 
-// racingReconcileRegistry runs a catalog write right after the reconcile's own write returns:
-// the window in which a proof must not be taken from the row another writer left.
 // gatedOwnerRegistry holds every catalog owner read until a full set of workers waits in one.
 type gatedOwnerRegistry struct {
 	*globaldb.GlobalDB
@@ -1173,6 +1171,8 @@ func TestReconciliationReadsSessionsInParallel(t *testing.T) {
 	})
 }
 
+// racingReconcileRegistry runs a catalog write right after the reconcile's own write returns:
+// the window in which a proof must not be taken from the row another writer left.
 type racingReconcileRegistry struct {
 	*globaldb.GlobalDB
 	afterReconcile func()
