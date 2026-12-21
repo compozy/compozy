@@ -3,7 +3,6 @@ package sessioncheckpoint
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,12 +131,14 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	if err != nil {
 		return result, err
 	}
-	status, err := (gitRepo{dir: c.top, excludes: c.source.excludes}).status(ctx, c.scope)
-	if err != nil {
-		return result, err
-	}
 	if err := c.initialize(ctx); err != nil {
 		return result, err
+	}
+	// The baseline must keep the excludes. Find an unsafe file before the costly import and status.
+	if c.source.excludes != os.DevNull {
+		if err := appendRule(new([]string), "", c.source.excludes, c.excludesConfigured); err != nil {
+			return result, err
+		}
 	}
 	scratch, err := os.MkdirTemp(c.shadow.dir, "capture-")
 	if err != nil {
@@ -146,7 +147,11 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	c.shadow.index = filepath.Join(scratch, "index")
 	c.shadow.workTree = scratch
-	if err := c.seed(ctx, scratch); err != nil {
+	if err := s.seed(ctx, &c); err != nil {
+		return result, err
+	}
+	status, err := (gitRepo{dir: c.top, excludes: c.source.excludes}).status(ctx, c.scope)
+	if err != nil {
 		return result, err
 	}
 	files, skipped, rules, err := c.inventory(ctx, status, opts)
@@ -213,44 +218,5 @@ func (c checkout) initialize(ctx context.Context) error {
 		"--object-format="+format,
 		".",
 	)
-	return err
-}
-
-// Import a tree without commit history or a permanent dependency on source objects.
-func (c *checkout) seed(ctx context.Context, scratch string) (err error) {
-	if c.tree == "" {
-		return nil
-	}
-	if _, err := c.shadow.run(ctx, "cat-file", "-e", c.tree+"^{tree}"); err == nil {
-		return nil
-	}
-	kind, err := c.source.value(ctx, "cat-file", "-t", c.tree)
-	if err != nil {
-		return err
-	}
-	if kind != "tree" {
-		c.tree = ""
-		return nil
-	}
-	pack, err := os.CreateTemp(scratch, "seed-")
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, pack.Close()) }()
-	if err := c.source.stream(
-		ctx,
-		strings.NewReader(c.tree+"\n"),
-		pack,
-		"pack-objects",
-		"--stdout",
-		"--revs",
-		"--quiet",
-	); err != nil {
-		return err
-	}
-	if _, err := pack.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	_, err = c.shadow.input(ctx, pack, "index-pack", "--stdin", "--fix-thin")
 	return err
 }
