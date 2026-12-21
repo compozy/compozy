@@ -25,6 +25,7 @@ type StartupPromptContext struct {
 	Model                  string
 	ProviderHomePolicy     compozyconfig.ProviderHomePolicy
 	NativeToolsUnavailable bool
+	HostedCatalog          bool
 	RouterListed           bool
 	WorkspaceID            string
 	Workspace              string

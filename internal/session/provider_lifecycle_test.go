@@ -498,7 +498,7 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			}
 			if _, _, err := opts.FinalizeStartup(
 				t.Context(),
-			); err == nil || len(launcher.waits) != 1 ||
+			); !errors.Is(err, launcher.bindErr) || len(launcher.waits) != 1 ||
 				len(launcher.cancels) != 1 {
 				t.Fatalf("waits=%v cancellations=%v err=%v", launcher.waits, launcher.cancels, err)
 			}

@@ -72,11 +72,13 @@ func (c *hostedProxyCatalog) apply(
 	var changed bool
 	switch {
 	case c.catalogMode:
-		listed, counts := catalogListing(projection.Tools)
+		listed, counts, capped := catalogListing(projection.Tools)
 		listing := hostedListing{views: listed, catalog: true}
 		// MCP sends instructions only at initialization. A new tools/list can read the current directory.
 		if len(counts) > 0 {
 			listing.directory = "\n\n" + catalogSourceDirectory(counts)
+		} else if capped {
+			listing.directory = "\n\n" + hostedDirectLimitNotice
 		}
 		next := reconcileHostedListing(server, client, bindID, c.listed, listing)
 		changed = hostedToolFingerprintsChanged(c.listed, next)

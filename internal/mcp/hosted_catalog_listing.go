@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	hostedToolLimit     = 2048
-	hostedBuiltinSource = "compozy"
+	hostedToolLimit         = 2048
+	hostedBuiltinSource     = "compozy"
+	hostedDirectLimitNotice = "The server reached its tool limit. Only tools in tools/list are available. Check the list before you start."
 )
 
 var hostedCoreBuiltinTools = map[tools.ToolID]struct{}{
@@ -91,7 +92,7 @@ func compareHostedNames(a, b string) int {
 }
 
 // catalogListing receives only callable session views. A hidden router requires direct registration.
-func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int) {
+func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int, bool) {
 	routed := CatalogRouterListed(views)
 	listed := make([]tools.ToolView, 0, min(len(views), hostedToolLimit))
 	counts := make(map[string]int)
@@ -110,13 +111,14 @@ func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int) {
 		}
 		counts[source]++
 	}
-	if len(listed) > hostedToolLimit {
+	capped := len(listed) > hostedToolLimit
+	if capped {
 		slices.SortFunc(listed, func(a, b tools.ToolView) int {
 			return compareHostedNames(a.Descriptor.ID.String(), b.Descriptor.ID.String())
 		})
 		listed = listed[:hostedToolLimit]
 	}
-	return listed, counts
+	return listed, counts, capped
 }
 
 func hostedServerOptions(catalog bool, views []tools.ToolView) *sdkmcp.ServerOptions {
@@ -125,8 +127,11 @@ func hostedServerOptions(catalog bool, views []tools.ToolView) *sdkmcp.ServerOpt
 	}
 	if catalog {
 		opts.PageSize = hostedToolLimit
-		_, counts := catalogListing(views)
+		_, counts, capped := catalogListing(views)
 		opts.Instructions = catalogInstructions(counts)
+		if capped {
+			opts.Instructions = hostedDirectLimitNotice
+		}
 	}
 	return opts
 }
@@ -144,6 +149,7 @@ func catalogSourceDirectory(counts map[string]int) string {
 	names := slices.SortedFunc(maps.Keys(counts), func(a, b string) int {
 		return cmp.Or(cmp.Compare(counts[b], counts[a]), strings.Compare(a, b))
 	})
+	// Writes to strings.Builder never fail.
 	var directory strings.Builder
 	directory.WriteString("CompozyOS lists core tools only. Other tools exist in these sources:")
 	for _, name := range names[:min(len(names), hostedDirectoryMaxServers)] {

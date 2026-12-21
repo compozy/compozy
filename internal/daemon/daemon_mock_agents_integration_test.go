@@ -1063,7 +1063,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 			Turns: turns,
 		}
 	}
-	addServer := func(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, name, endpoint string) {
+	addServer := func(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, name, endpoint string) {
 		t.Helper()
 		definition := compozycontract.PutSettingsMCPServerRequest{
 			Server: compozycontract.SettingsMCPServerPayload{Name: name, Transport: "http", URL: endpoint},
@@ -1098,7 +1098,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 				func(_ context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 					var input map[string]string
 					if err := json.Unmarshal(req.Params.Arguments, &input); err != nil {
-						return nil, err
+						return nil, fmt.Errorf("decode fixture tool input: %w", err)
 					}
 					return &sdkmcp.CallToolResult{
 						Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: input["message"]}},
@@ -1126,7 +1126,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 			},
 			ConfigSeed: seed,
 		})
-		addServer(t, ctx, h, "fixture", upstream.URL)
+		addServer(ctx, t, h, "fixture", upstream.URL)
 		active := createBoundFixtureBackedSession(t, ctx, h, agent, "catalog")
 		registration, ok := h.MockAgentRegistration(agent)
 		if !ok {
@@ -1249,7 +1249,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		var servers []string
 		for i := range 13 {
 			name := fmt.Sprintf("fixture%02d", i)
-			addServer(t, ctx, h, name, upstream.URL)
+			addServer(ctx, t, h, name, upstream.URL)
 			servers = append(servers, name)
 		}
 		parent := createFixtureBackedSession(t, ctx, h, agent, "catalog-parent")

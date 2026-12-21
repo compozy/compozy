@@ -3420,8 +3420,13 @@ func TestHostedCatalogListing(t *testing.T) {
 		}
 		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "direct", Tools: views, Digest: "direct"})
 		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
-		if strings.Contains(session.InitializeResult().Instructions, tools.ToolIDToolCall.String()) {
-			t.Fatal("hidden router advertised")
+		instructions := session.InitializeResult().Instructions
+		if strings.Contains(instructions, tools.ToolIDToolCall.String()) ||
+			!strings.Contains(instructions, "tools/list") {
+			t.Fatalf("direct listing instructions = %q", instructions)
+		}
+		if got := hostedServerOptions(true, views[1:]).Instructions; got != "" {
+			t.Fatalf("unexpected limit notice for a complete list: %q", got)
 		}
 		params := &sdkmcp.ListToolsParams{}
 		var names []string

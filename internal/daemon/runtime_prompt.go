@@ -52,8 +52,7 @@ func (o compozyRuntimePromptOverlay) Apply(
 	startup session.StartupPromptContext,
 	prompt string,
 ) (string, error) {
-	if o.state != nil && !startup.NativeToolsUnavailable &&
-		(startup.Provider == "codex" || startup.Provider == "agy" || startup.SessionType == session.SessionTypeTriage) {
+	if o.state != nil && startup.HostedCatalog && !startup.NativeToolsUnavailable {
 		if registry, ok := o.state.toolRegistry.(*tools.RuntimeRegistry); ok {
 			scope := tools.Scope{
 				ProfileID:   startup.ProfileID,

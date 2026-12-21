@@ -205,6 +205,15 @@ func (m *Manager) prepareAcceptedSessionDefinition(
 	return m.assembleAcceptedStartupDefinition(ctx, spec, runtime, updatedAt)
 }
 
+func (m *Manager) startupUsesHostedCatalog(spec *sessionStartSpec, runtime *sessionStartRuntime) bool {
+	triage := spec.sessionType == SessionTypeTriage
+	if m.hostedMCP == nil || !runtime.agent.SessionMCP || runtime.agent.Harness == compozyconfig.ProviderHarnessPiACP ||
+		strings.EqualFold(spec.runtimeMode, RuntimeModeVerdictOnly) || (triage && m.checkInToolsDisabled) {
+		return false
+	}
+	return usesHostedCatalog(runtime.agent.Provider, runtime.agent.Command, triage)
+}
+
 // assembleAcceptedStartupDefinition builds the provider-aware startup prompt for an
 // already-prepared soul; fallback attempts reuse it after re-resolving their route.
 func (m *Manager) assembleAcceptedStartupDefinition(
@@ -219,6 +228,7 @@ func (m *Manager) assembleAcceptedStartupDefinition(
 		return err
 	}
 	startupCtx.NativeToolsUnavailable = runtime.nativeToolsUnavailable
+	startupCtx.HostedCatalog = m.startupUsesHostedCatalog(spec, runtime)
 	if strings.TrimSpace(startupCtx.AgentName) == "" {
 		startupCtx.AgentName = strings.TrimSpace(agentDef.Name)
 	}
