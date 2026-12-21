@@ -57,11 +57,20 @@ func (m *Manager) loop() {
 // maintain runs the due work of one adapter and returns the time to its next check.
 func (m *Manager) maintain(u *unit) time.Duration {
 	m.clean(u, false)
+	wanted := m.wanted() == u.adapter.ID
 	u.mu.Lock()
 	active, last := u.rec.Active, u.rec.LastCheckAt
-	if active == "" || u.run != nil {
-		// Nobody uses this adapter yet, or another operation already owns it.
+	if u.run != nil || (active == "" && !wanted) {
+		// Another operation already owns this adapter, or nobody uses it yet.
 		u.mu.Unlock()
+		return checkInterval
+	}
+	if active == "" {
+		op := m.firstInstallLocked(u, backgroundNiceness)
+		u.mu.Unlock()
+		if op != nil {
+			<-op.done
+		}
 		return checkInterval
 	}
 	due := !m.now().Before(last.Add(checkInterval))
@@ -258,7 +267,7 @@ func (m *Manager) Update(id string) error {
 	}
 	if u.rec.Active == "" {
 		u.retryAt = time.Time{}
-		if m.firstInstallLocked(u) == nil {
+		if m.firstInstallLocked(u, 0) == nil {
 			return ErrUnavailable
 		}
 		return nil

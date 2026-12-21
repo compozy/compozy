@@ -49,7 +49,7 @@ func (m *Manager) Acquire(ctx context.Context, id string, req Request) (*Lease, 
 		}
 		op := u.run
 		if op == nil {
-			op = m.firstInstallLocked(u)
+			op = m.firstInstallLocked(u, 0)
 		}
 		u.mu.Unlock()
 		if op == nil {
@@ -116,7 +116,7 @@ func (m *Manager) leaseLocked(u *unit, r receipt) *Lease {
 	return &Lease{Version: r.Version, Entry: u.entryPath(r), manager: m, unit: u}
 }
 
-func (m *Manager) firstInstallLocked(u *unit) *operation {
+func (m *Manager) firstInstallLocked(u *unit, niceness int) *operation {
 	if m.now().Before(u.retryAt) {
 		return nil
 	}
@@ -126,7 +126,7 @@ func (m *Manager) firstInstallLocked(u *unit) *operation {
 	}
 	return m.beginLocked(u, true, func(ctx context.Context) error {
 		started := time.Now()
-		if _, err := m.install(ctx, u.store, version, 0); err != nil {
+		if _, err := m.install(ctx, u.store, version, niceness); err != nil {
 			u.mu.Lock()
 			u.retryAt = m.now().Add(firstInstallBackoff)
 			u.mu.Unlock()

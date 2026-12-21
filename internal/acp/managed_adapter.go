@@ -19,9 +19,10 @@ import (
 var processAdapters atomic.Pointer[acpadapter.Manager]
 
 // UseManagedAdapters gives every local launcher of this process the adapter store.
-// A nil manager returns them to npx.
-func UseManagedAdapters(manager *acpadapter.Manager) {
+// The returned function gives them back to npx, unless another store replaced it.
+func UseManagedAdapters(manager *acpadapter.Manager) func() {
 	processAdapters.Store(manager)
+	return func() { processAdapters.CompareAndSwap(manager, nil) }
 }
 
 type managedAdapter struct {

@@ -56,6 +56,9 @@ type Options struct {
 	Logger     *slog.Logger
 	// Environment returns the base environment of npm and of the handshake.
 	Environment func() []string
+	// Wanted returns the adapter that a session probably starts next. The background
+	// pass installs it, so that the session does not wait for a first install.
+	Wanted func() string
 }
 
 // Manager owns the installed adapters of one CompozyOS home.
@@ -63,6 +66,7 @@ type Manager struct {
 	npm         npmClient
 	handshake   Handshake
 	environment func() []string
+	wanted      func() string
 	logger      *slog.Logger
 	now         func() time.Time
 	autoUpdate  atomic.Bool
@@ -116,10 +120,14 @@ func New(options Options) (*Manager, error) {
 	if options.Environment == nil {
 		options.Environment = func() []string { return procutil.FilteredDaemonEnv(os.Environ()) }
 	}
+	if options.Wanted == nil {
+		options.Wanted = func() string { return "" }
+	}
 	lifetime, stop := context.WithCancel(context.Background())
 	m := &Manager{
 		npm:       npmCLI{environment: options.Environment, niceness: backgroundNiceness, logger: options.Logger},
-		handshake: options.Handshake, environment: options.Environment, logger: options.Logger, now: time.Now,
+		handshake: options.Handshake, environment: options.Environment, wanted: options.Wanted,
+		logger: options.Logger, now: time.Now,
 		units: make(map[string]*unit), wake: make(chan struct{}, 1), lifetime: lifetime, stop: stop,
 	}
 	m.autoUpdate.Store(options.AutoUpdate)

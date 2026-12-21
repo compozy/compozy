@@ -335,6 +335,21 @@ func TestAcquire(t *testing.T) {
 		f.start(t, f.baseline)
 	})
 
+	t.Run("Should install only the wanted adapter before a first start", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, t.TempDir(), &fakeNPM{})
+		f.maintain(f.unit)
+		if got := f.installs(t); got != 0 {
+			t.Fatalf("installs of an unused adapter = %d, want 0", got)
+		}
+		f.wanted = func() string { return testAdapter }
+		f.maintain(f.unit)
+		f.start(t, f.baseline)
+		if got := f.installs(t); got != 1 {
+			t.Fatalf("installs = %d, want 1", got)
+		}
+	})
+
 	t.Run("Should reject a package without its entry point", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, t.TempDir(), &fakeNPM{omitEntry: true})
