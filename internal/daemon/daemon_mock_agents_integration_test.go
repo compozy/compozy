@@ -1040,6 +1040,21 @@ func testMCPRenewalDuringShutdown(t *testing.T) {
 func TestDaemonHostedCatalog(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
+	addServer := func(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, name, endpoint string) {
+		t.Helper()
+		definition := compozycontract.PutSettingsMCPServerRequest{
+			Server: compozycontract.SettingsMCPServerPayload{Name: name, Transport: "http", URL: endpoint},
+		}
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPut,
+			"/api/settings/mcp-servers/"+name+"?scope=user",
+			definition,
+			nil,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Run("Should reach a large catalog through a single Codex proxy [IT-001]", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
@@ -1087,18 +1102,7 @@ func TestDaemonHostedCatalog(t *testing.T) {
 				cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
 			}},
 		})
-		definition := compozycontract.PutSettingsMCPServerRequest{
-			Server: compozycontract.SettingsMCPServerPayload{Name: "fixture", Transport: "http", URL: upstream.URL},
-		}
-		if err := h.HTTPJSON(
-			ctx,
-			http.MethodPut,
-			"/api/settings/mcp-servers/fixture?scope=user",
-			definition,
-			nil,
-		); err != nil {
-			t.Fatal(err)
-		}
+		addServer(t, ctx, h, "fixture", upstream.URL)
 		active := createBoundFixtureBackedSession(t, ctx, h, agent, "catalog")
 		registration, ok := h.MockAgentRegistration(agent)
 		if !ok {
@@ -1202,10 +1206,23 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
-			{FixturePath: path, FixtureAgent: agent, AgentName: agent, ProviderName: "codex"},
-			{FixturePath: path, FixtureAgent: worker, AgentName: worker, ProviderName: "codex"},
-		}})
+		upstream := httptest.NewServer(mcpfixture.MustNew(mcpfixture.ProfileModern2026).StreamableHTTPHandler())
+		t.Cleanup(upstream.Close)
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			MockAgents: []e2etest.MockAgentSpec{
+				{FixturePath: path, FixtureAgent: agent, AgentName: agent, ProviderName: "codex"},
+				{FixturePath: path, FixtureAgent: worker, AgentName: worker, ProviderName: "codex"},
+			},
+			ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+				cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
+			}},
+		})
+		var servers []string
+		for i := range 13 {
+			name := fmt.Sprintf("fixture%02d", i)
+			addServer(t, ctx, h, name, upstream.URL)
+			servers = append(servers, name)
+		}
 		parent := createFixtureBackedSession(t, ctx, h, agent, "catalog-parent")
 		if _, err := h.PromptSession(ctx, parent.ID, "start both"); err != nil {
 			t.Fatal(err)
@@ -1240,6 +1257,20 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		}
 		if childID == "" || subID == "" || subID == childID {
 			t.Fatal("expected distinct child and subagent sessions")
+		}
+		for _, id := range []string{parent.ID, childID, subID} {
+			info, err := h.GetSession(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Lineage == nil {
+				t.Fatalf("session %s has no lineage", id)
+			}
+			got := info.Lineage.PermissionPolicy.MCPServers
+			slices.Sort(got)
+			if !slices.Equal(got, servers) {
+				t.Fatalf("session %s MCP servers = %v, want %v", id, got, servers)
+			}
 		}
 		if _, err := h.PromptSession(ctx, childID, "read skill"); err != nil {
 			t.Fatal(err)

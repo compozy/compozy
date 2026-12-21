@@ -125,18 +125,7 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 				"Background work cannot resume this session without a confirmed daemon wake.\n\n",
 		)
 	} else {
-		builder.WriteString(
-			"Compozy native tool IDs such as `compozy__tool_search` are canonical registry IDs, not guaranteed " +
-				"direct harness invocation names. When you need a native tool, search or load it by " +
-				"capability and canonical ID, then call the tool reference surfaced by the active harness " +
-				"exactly as returned. Use bare `compozy__*` IDs inside Compozy descriptor fields, policy config, " +
-				"CLI/API commands, and `tool_id` inputs.\n\n",
-		)
-		if startup.RouterListed {
-			builder.WriteString(
-				"Tools that the runtime does not list run through compozy__tool_call with the canonical tool ID.\n\n",
-			)
-		}
+		writeCompozyToolDiscovery(&builder, startup.RouterListed)
 		builder.WriteString(
 			"When you delegate or parallelize work, choose the surface by what the work does. " +
 				"Delegate work that edits files, runs commands that change state, commits, pushes, or opens pull requests " +
@@ -183,6 +172,21 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 	writeCompozyRuntimeFact(&builder, "workspace", startup.Workspace)
 	builder.WriteString(compozyRuntimeEnvelopeEnd)
 	return strings.TrimSpace(builder.String())
+}
+
+func writeCompozyToolDiscovery(builder *strings.Builder, routerListed bool) {
+	builder.WriteString(
+		"Compozy native tool IDs such as `compozy__tool_search` are canonical registry IDs, not guaranteed " +
+			"direct harness invocation names. When you need a native tool, search or load it by " +
+			"capability and canonical ID, then call the tool reference surfaced by the active harness " +
+			"exactly as returned. Use bare `compozy__*` IDs inside Compozy descriptor fields, policy config, " +
+			"CLI/API commands, and `tool_id` inputs.\n\n",
+	)
+	if routerListed {
+		builder.WriteString(
+			"Tools that the runtime does not list run through compozy__tool_call with the canonical tool ID.\n\n",
+		)
+	}
 }
 
 func writeCompozyRuntimeFact(builder *strings.Builder, name string, value string) {
