@@ -10,6 +10,7 @@ import { readTerminalEnvelope } from "../../lib/session-terminal-tools";
 import type { UIMessage } from "../../types";
 import { getToolLabel } from "../../lib/tool-labels";
 import { toolVisualKind } from "../../lib/session-tool-visual-state";
+import { DetailPayload } from "./detail-payload";
 import { TranscriptToolIcon } from "./tool-icon";
 
 const codeBody =
@@ -224,7 +225,15 @@ function extractStructuredPayload(message: UIMessage) {
   };
 }
 
-function StructuredOutputPanel({ value, localize }: { value: unknown; localize: boolean }) {
+function StructuredOutputPanel({
+  value,
+  localize,
+  downloadName,
+}: {
+  value: unknown;
+  localize: boolean;
+  downloadName: string;
+}) {
   const locale = useLocale();
   return (
     <section className={cn(codePanel, "@container")} data-slot="tool-call-row-output">
@@ -239,7 +248,11 @@ function StructuredOutputPanel({ value, localize }: { value: unknown; localize: 
         {isObject(value) ? (
           <ParameterGrid fields={value} localize={localize} />
         ) : (
-          <pre className={codeBody}>{displayValue(value)}</pre>
+          <DetailPayload
+            text={displayValue(value)}
+            downloadName={downloadName}
+            className={codeBody}
+          />
         )}
       </div>
     </section>
@@ -265,7 +278,11 @@ export function StructuredToolContent({ message }: { message: UIMessage }) {
       {model.steps ? <ResultList items={model.steps} steps /> : null}
       {model.searchTools ? <ResultList items={model.searchTools} steps={false} /> : null}
       {model.showOutput ? (
-        <StructuredOutputPanel value={model.value} localize={model.localize} />
+        <StructuredOutputPanel
+          value={model.value}
+          localize={model.localize}
+          downloadName={`${message.toolName ?? "tool"}-output.txt`}
+        />
       ) : null}
     </>
   );

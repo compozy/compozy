@@ -19,7 +19,11 @@ func (b *uiMessageBuilder) applyToolCall(decoded *decodedStoredEvent) {
 				part.Input = input
 				b.rememberToolInput(decoded, input)
 			}
-		} else if merged, changed := mergeFinalEditInput(part.Input, decoded.parsed.ToolInput, decoded.parsed.ToolName); changed {
+		} else if merged, changed := mergeFinalEditInput(
+			part.Input,
+			decoded.parsed.ToolInput,
+			decoded.parsed.ToolName,
+		); changed {
 			part.Input = merged
 			b.rememberToolInput(decoded, merged)
 		}
