@@ -17,7 +17,8 @@ type Request struct {
 	Avoid string
 }
 
-// Lease protects the files of one version while a process can load them.
+// Lease protects the files of one version while a process can load them. A nil
+// Lease belongs to a process that no managed version started.
 type Lease struct {
 	Version string
 	Entry   string
@@ -141,6 +142,9 @@ func (m *Manager) firstInstallLocked(u *unit) *operation {
 
 // Bind records the process that uses the version, for a later daemon.
 func (l *Lease) Bind(pid int) error {
+	if l == nil {
+		return nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed || pid <= 0 {
@@ -152,6 +156,9 @@ func (l *Lease) Bind(pid int) error {
 
 // Release ends the protection after the process exits. It is safe to repeat.
 func (l *Lease) Release() {
+	if l == nil {
+		return
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {

@@ -38,10 +38,11 @@ var (
 
 // Launch describes one adapter process without a provider account.
 type Launch struct {
-	Node  string
-	Entry string
-	Args  []string
-	Env   []string
+	Package string
+	Node    string
+	Entry   string
+	Args    []string
+	Env     []string
 }
 
 // Handshake starts an adapter, completes ACP initialize, and stops it.
@@ -263,7 +264,7 @@ func (m *Manager) launchOf(u *unit, r receipt) (Launch, error) {
 	if err != nil {
 		return Launch{}, fmt.Errorf("acpadapter: resolve node: %w", err)
 	}
-	return Launch{Node: node, Entry: u.entryPath(r), Args: u.adapter.args, Env: env}, nil
+	return Launch{Package: u.adapter.Package, Node: node, Entry: u.entryPath(r), Args: u.adapter.args, Env: env}, nil
 }
 
 func (m *Manager) verifyHandshake(ctx context.Context, u *unit, version string) error {
