@@ -3328,6 +3328,45 @@ func TestHostedCatalogListing(t *testing.T) {
 			t.Fatal("missing projection change")
 		}
 	})
+	t.Run("Should refresh the search directory when the projection changes [UT-010]", func(t *testing.T) {
+		t.Parallel()
+		search := hostedBuiltinTestView(tools.ToolIDToolSearch)
+		router := hostedRouterView(t)
+		initial := []tools.ToolView{search, router, hostedBudgetTestView("alpha", "first")}
+		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: initial, Digest: "initial"})
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
+		description := func() string {
+			t.Helper()
+			list, err := session.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range list.Tools {
+				if tool.Name == tools.ToolIDToolSearch.String() {
+					return tool.Description
+				}
+			}
+			t.Fatal("missing search tool")
+			return ""
+		}
+		if got := description(); !strings.Contains(got, "- alpha: 1 tool") {
+			t.Fatal(got)
+		}
+		next := []tools.ToolView{
+			search,
+			router,
+			hostedBudgetTestView("beta", "one"),
+			hostedBudgetTestView("beta", "two"),
+		}
+		stub.emitProjection(t, HostedProjectionResponse{Digest: "replaced", Tools: next})
+		if got := description(); strings.Contains(got, "- alpha:") || !strings.Contains(got, "- beta: 2 tools") {
+			t.Fatal(got)
+		}
+		stub.emitProjection(t, HostedProjectionResponse{Digest: "direct", Tools: []tools.ToolView{search, next[2]}})
+		if got := description(); got != hostedToolDescription(search.Descriptor) {
+			t.Fatalf("direct listing retained the directory: %s", got)
+		}
+	})
 	t.Run("Should describe only unlisted sources by count [UT-010 UT-040]", func(t *testing.T) {
 		t.Parallel()
 		views := []tools.ToolView{hostedRouterView(t), hostedBuiltinTestView(tools.ToolIDToolList)}

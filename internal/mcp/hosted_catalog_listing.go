@@ -132,6 +132,12 @@ func catalogInstructions(counts map[string]int) string {
 	if len(counts) == 0 {
 		return ""
 	}
+	return catalogSourceDirectory(counts) +
+		"\nTo use one: call compozy__tool_search, read the input schema with compozy__tool_info, " +
+		"then call compozy__tool_call with tool_id and arguments."
+}
+
+func catalogSourceDirectory(counts map[string]int) string {
 	names := slices.SortedFunc(maps.Keys(counts), func(a, b string) int {
 		return cmp.Or(cmp.Compare(counts[b], counts[a]), strings.Compare(a, b))
 	})
@@ -148,10 +154,6 @@ func catalogInstructions(counts map[string]int) string {
 	if more := len(names) - hostedDirectoryMaxServers; more > 0 {
 		fmt.Fprintf(&directory, "\n... %d more source%s", more, pluralSuffix(more))
 	}
-	directory.WriteString(
-		"\nTo use one: call compozy__tool_search, read the input schema with compozy__tool_info, " +
-			"then call compozy__tool_call with tool_id and arguments.",
-	)
 	return directory.String()
 }
 

@@ -71,8 +71,13 @@ func (c *hostedProxyCatalog) apply(
 	full := tools.NewAdvertisedCatalog(projection.Tools)
 	changed := false
 	if c.catalogMode {
-		listed, _ := catalogListing(projection.Tools)
-		next := reconcileHostedListing(server, client, bindID, c.listed, hostedListing{views: listed, catalog: true})
+		listed, counts := catalogListing(projection.Tools)
+		listing := hostedListing{views: listed, catalog: true}
+		// MCP sends instructions only at initialization. A new tools/list can read the current directory.
+		if len(counts) > 0 {
+			listing.directory = "\n\n" + catalogSourceDirectory(counts)
+		}
+		next := reconcileHostedListing(server, client, bindID, c.listed, listing)
 		changed = hostedToolFingerprintsChanged(c.listed, next)
 		c.listed = next
 	} else if !c.budgeted() {
