@@ -18,7 +18,7 @@ var builtinProviders = map[string]ProviderConfig{
 		DisableACPClientFS: true,
 	},
 	providerClaudeKey: {
-		SessionMCPExposure: SessionMCPExposurePerSource,
+		perSourceByDefault: true,
 		ReviewerMode:       acpModeAuto,
 		Command:            claudeProviderCommand,
 		DisplayName:        "Claude Code",
@@ -28,7 +28,7 @@ var builtinProviders = map[string]ProviderConfig{
 		Models:             builtinClaudeModelsConfig(),
 	},
 	providerCodexKey: {
-		SessionMCPExposure: SessionMCPExposurePerSource,
+		perSourceByDefault: true,
 		ReviewerMode:       "agent",
 		Command:            "npx -y @agentclientprotocol/codex-acp@latest",
 		DisplayName:        "Codex",

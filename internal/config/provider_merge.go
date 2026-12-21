@@ -74,8 +74,6 @@ func mergeProvider(base ProviderConfig, override ProviderConfig) ProviderConfig 
 func mergeProviderSessionSettings(merged *ProviderConfig, override ProviderConfig) {
 	if override.SessionMCPExposure != "" {
 		merged.SessionMCPExposure = override.SessionMCPExposure
-	} else if merged.SessionMCPExposure == SessionMCPExposurePerSource && merged.sessionMCPBridge() == "" {
-		merged.SessionMCPExposure = SessionMCPExposureCatalog
 	}
 	if override.SessionMCPTransport != "" {
 		merged.SessionMCPTransport = override.SessionMCPTransport

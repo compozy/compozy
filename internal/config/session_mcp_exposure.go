@@ -38,7 +38,8 @@ func (p *ProviderConfig) EffectiveSessionMCPExposure(model string) SessionMCPExp
 
 // SessionMCPExposureForLaunch uses the resolved ENABLE_TOOL_SEARCH value, including vault bindings.
 func (p *ProviderConfig) SessionMCPExposureForLaunch(model, toolSearch string) SessionMCPExposure {
-	if p.SessionMCPExposure != SessionMCPExposurePerSource {
+	useDefault := p.SessionMCPExposure == "" && p.perSourceByDefault
+	if !useDefault && p.SessionMCPExposure != SessionMCPExposurePerSource {
 		return SessionMCPExposureCatalog
 	}
 	switch p.sessionMCPBridge() {

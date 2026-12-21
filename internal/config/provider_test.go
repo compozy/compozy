@@ -4483,6 +4483,35 @@ session_mcp_exposure = "per_source"
 		}
 	})
 
+	t.Run(
+		"Should distinguish a copied builtin default from an explicit override after replacing the command",
+		func(t *testing.T) {
+			t.Parallel()
+			cfg := Config{Providers: make(map[string]ProviderConfig)}
+			for _, name := range []string{"claude", "codex"} {
+				p, err := cfg.ResolveProvider(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.Command = "other-acp-driver"
+				cfg.Providers[name] = p
+				updated, err := cfg.ResolveProvider(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := updated.EffectiveSessionMCPExposure(""); got != SessionMCPExposureCatalog {
+					t.Errorf("%s replacement inherited %q, want catalog", name, got)
+				}
+				p.SessionMCPExposure = SessionMCPExposurePerSource
+				cfg.Providers[name] = p
+				_, err = cfg.ResolveProvider(name)
+				if err == nil || !strings.Contains(err.Error(), "per_source requires") {
+					t.Errorf("explicit per_source on %s replacement: %v", name, err)
+				}
+			}
+		},
+	)
+
 	t.Run("Should recompute Claude exposure for each model and resolved search setting", func(t *testing.T) {
 		t.Parallel()
 		cfg, _ := loadEnabledTestConfig(t, `

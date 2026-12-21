@@ -14,13 +14,21 @@ import (
 	"github.com/compozy/compozy/internal/providerexec"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/subprocess"
 )
 
 const codexMCPStartupAwaitTimeoutMs = 10_000
 
 func perSourceSession(opts StartOpts) bool {
-	return !opts.InputOnly && !opts.Inspection && opts.ExecutionPolicyValue() != ExecutionPolicyTriage &&
-		opts.ProviderConfig != nil && opts.ProviderConfig.SessionMCPExposure == compozyconfig.SessionMCPExposurePerSource
+	if opts.ProviderConfig == nil || opts.InputOnly || opts.Inspection ||
+		opts.ExecutionPolicyValue() == ExecutionPolicyTriage {
+		return false
+	}
+	provider := *opts.ProviderConfig
+	provider.Command = opts.Command
+	search, _ := subprocess.LookupEnv(opts.Env, "ENABLE_TOOL_SEARCH")
+	mode := provider.SessionMCPExposureForLaunch(opts.PreferredModel, search)
+	return mode == compozyconfig.SessionMCPExposurePerSource
 }
 
 func sessionStartupMeta(opts StartOpts) any {
