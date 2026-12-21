@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -15,8 +16,19 @@ import (
 	"github.com/compozy/compozy/internal/store/sessiondb"
 )
 
-// bootSessionWorkers bounds per-session boot work that has to open a session database.
-const bootSessionWorkers = 4
+const (
+	minBootSessionWorkers = 4
+	// maxBootSessionWorkers bounds memory: each worker can hold the largest transcript entry of a session.
+	maxBootSessionWorkers = 12
+)
+
+// bootSessionWorkers bounds per-session boot work that has to open a session database. The work is
+// CPU-bound and the daemon serves no reads yet, so it uses half of the available processors.
+var bootSessionWorkers = bootSessionWorkerCount(runtime.GOMAXPROCS(0))
+
+func bootSessionWorkerCount(processors int) int {
+	return min(max(processors/2, minBootSessionWorkers), maxBootSessionWorkers)
+}
 
 type sessionDatabaseUpgrader interface {
 	UpgradeSessionDatabase(context.Context, string) error

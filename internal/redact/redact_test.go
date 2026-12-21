@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"reflect"
@@ -164,6 +165,71 @@ func TestStringRedactsCanonicalSecretTaxonomy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: the candidate scan is only an optimization. For every input it must return what the
+// owning expression returns over the whole text, or a secret could reach a transcript.
+func TestAssignmentCandidateScanMatchesExpressions(t *testing.T) {
+	t.Parallel()
+
+	assertEqual := func(t *testing.T, input string) {
+		t.Helper()
+		want := assignmentPattern.ReplaceAllStringFunc(input, redactAssignment)
+		if got := replaceAssignments(input); got != want {
+			t.Fatalf("replaceAssignments(%q) = %q, want %q", input, got, want)
+		}
+		want = quotedAssignmentPattern.ReplaceAllStringFunc(input, redactQuotedAssignment)
+		if got := replaceQuotedAssignments(input); got != want {
+			t.Fatalf("replaceQuotedAssignments(%q) = %q, want %q", input, got, want)
+		}
+	}
+
+	for _, tt := range []struct {
+		name  string
+		input string
+	}{
+		{name: "Should match the expressions for empty text", input: ""},
+		{name: "Should match the expressions for a key without a separator", input: "token"},
+		{name: "Should match the expressions for a separator without a value", input: "token="},
+		{name: "Should match the expressions for a delimiter in place of the value", input: "token = ,value"},
+		{name: "Should match the expressions for line breaks and tabs around the separator", input: "token\n:\tvalue"},
+		{name: "Should match the expressions for a flag prefix", input: "--access-token=value"},
+		{name: "Should match the expressions for a key that starts with punctuation", input: "._token=value"},
+		{name: "Should match the expressions for a non-ASCII rune before the key", input: "\u00e9token=value"},
+		{name: "Should match the expressions for a safe key before a sensitive key", input: "monkey: banana, api_key: value"},
+		{name: "Should match the expressions for adjacent quoted values", input: "token=\"one two\"password='three four'"},
+		{name: "Should match the expressions for an unterminated quoted value", input: "token=\"unterminated secret=value"},
+		{name: "Should match the expressions for a separator inside the value", input: "token=a:password=b"},
+		{name: "Should match the expressions for repeated separators", input: "token::=value"},
+		{name: "Should match the expressions for a Kelvin sign in the key", input: "to\u212aen=value"},
+		{name: "Should match the expressions for a long s in the key", input: "pa\u017f\u017fword=value token=other"},
+		{name: "Should match the expressions for a JSON number before a JSON string", input: `{"token": 1, "password": "value"}`},
+		{name: "Should match the expressions for escaped quotes and mixed quote styles", input: `{"token" : "a\\"b", 'client_secret': 'value'}`},
+		{name: "Should match the expressions for an unterminated JSON string", input: `{"token": "unterminated, "secret": "value"}`},
+		{name: "Should match the expressions for an empty JSON string", input: `"token":"","password":"value"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertEqual(t, tt.input)
+		})
+	}
+
+	t.Run("Should match the expressions over generated assignments", func(t *testing.T) {
+		t.Parallel()
+		fragments := []string{
+			"token", "api_key", "apikey", "SECRET", "password", "code", "verifier", "code-verifier",
+			"key", "monkey", "secret_ref", "credential", "value", "x", "_", "-", ".", "--",
+			":", "=", " ", "\n", "\t", "\v", "\"", "'", "\\", ",", ";", "{", "}", "\u00e9", "\u212a", "\xff", Marker,
+		}
+		random := rand.New(rand.NewPCG(1, 2))
+		for range 20_000 {
+			var input strings.Builder
+			for range 1 + random.IntN(14) {
+				input.WriteString(fragments[random.IntN(len(fragments))])
+			}
+			assertEqual(t, input.String())
+		}
+	})
 }
 
 func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
@@ -1014,6 +1080,17 @@ func BenchmarkEngineRedactString(b *testing.B) {
 				engine.RedactString(tc.payload)
 			}
 		})
+	}
+}
+
+func BenchmarkStringLargeToolOutput(b *testing.B) {
+	// Source code names keys and tokens often, and it assigns them rarely.
+	line := "func (r *registry) tokenFor(key string) (value string, ok bool) { return r.lookup(key) }\n"
+	output := strings.Repeat(line, 2_000) + "client_secret=value\n"
+	b.SetBytes(int64(len(output)))
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = String(output)
 	}
 }
 

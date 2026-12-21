@@ -8433,6 +8433,17 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
+	// Invariant: boot work scales with the machine, but it never drops below the former fixed pool
+	// and never holds more than a bounded number of session histories in memory.
+	t.Run("Should size the worker pool from the available processors within its bounds", func(t *testing.T) {
+		t.Parallel()
+		for processors, want := range map[int]int{1: 4, 8: 4, 16: 8, 24: 12, 128: 12} {
+			if got := bootSessionWorkerCount(processors); got != want {
+				t.Errorf("bootSessionWorkerCount(%d) = %d, want %d", processors, got, want)
+			}
+		}
+	})
+
 	// Invariant: a proof belongs to one build. Executable size and modification time can collide
 	// across builds, so the identity always carries the commit stamp or a content digest.
 	t.Run("Should bind proofs to the build instead of executable size and timestamp", func(t *testing.T) {
