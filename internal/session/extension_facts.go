@@ -22,7 +22,7 @@ type ExtensionSessionTurn struct {
 const (
 	extensionTurnCompleted     = "completed"
 	extensionTurnFailed        = "failed"
-	extensionTurnCacheMaxEntry = 512
+	extensionTurnCacheMaxEntry = 4096
 )
 
 type cachedExtensionTurn struct {
