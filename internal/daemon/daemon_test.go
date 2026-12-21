@@ -65,6 +65,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/subprocess"
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
@@ -2290,6 +2291,33 @@ func TestDaemonShutdownOperation(t *testing.T) {
 		}
 	})
 
+	// Invariant: the terminals start their shutdown while a stdio MCP close still runs, so a child that
+	// spends the shared budget cannot take theirs. Owner: daemon shutdown; canonical shutdown suite.
+	t.Run("Should shut down terminals while the stdio MCP pool still closes", func(t *testing.T) {
+		t.Parallel()
+		d, err := New(WithHomePaths(testHomePaths(t)), WithLogger(discardLogger()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		journal := closeSignalJournal{closed: make(chan struct{})}
+		terminals, err := terminalpkg.NewManager(terminalpkg.WithJournal(journal))
+		if err != nil {
+			t.Fatal(err)
+		}
+		targets := &shutdownTargets{stdioMCP: stdioMCPCloserFunc(func(ctx context.Context) error {
+			select {
+			case <-journal.closed:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})}
+		targets.terminals = terminals
+		if err := d.shutdownDetached(testutil.Context(t), nil, targets); err != nil {
+			t.Fatalf("shutdownDetached() error = %v, want the terminals closed while the MCP close runs", err)
+		}
+	})
+
 	// Invariant: the persistence phase owns its budget, so the database close still runs with a live
 	// context after the teardown deadline expired. Owner: daemon shutdown; canonical shutdown suite.
 	t.Run("Should close the database with a live budget after the teardown deadline expired", func(t *testing.T) {
@@ -2573,6 +2601,17 @@ type beginRecordingSessionManager struct {
 
 func (m *beginRecordingSessionManager) BeginDaemonShutdown(restart bool) {
 	m.begins = append(m.begins, shutdownBegin{restart: restart, draining: m.draining()})
+}
+
+// closeSignalJournal reports when the terminal runtime reaches its journal shutdown.
+type closeSignalJournal struct {
+	nativeTerminalJournalStub
+	closed chan struct{}
+}
+
+func (j closeSignalJournal) Shutdown(ctx context.Context) error {
+	close(j.closed)
+	return ctx.Err()
 }
 
 type stdioMCPCloserFunc func(context.Context) error
