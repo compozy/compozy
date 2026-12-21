@@ -6,7 +6,7 @@ import * as m from "@compozy/i18n/messages/session_list";
  */
 import type { SessionPayload } from "../types";
 import { isSettledSubagentSession, isSubagentSession } from "./session-hierarchy";
-import { sessionIsInLater } from "./session-later";
+import { sessionIsInLater } from "./session-later-state";
 
 export type BatchVerb = "stop" | "archive" | "unarchive" | "later" | "back-from-later";
 

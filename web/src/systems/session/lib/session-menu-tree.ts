@@ -26,7 +26,7 @@ import {
   isSubagentSession,
   sessionTreeParentId,
 } from "./session-hierarchy";
-import { sessionIsInLater } from "./session-later";
+import { sessionIsInLater } from "./session-later-state";
 import {
   sessionBatchAction,
   sessionRowAction,

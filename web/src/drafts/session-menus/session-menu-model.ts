@@ -19,7 +19,7 @@ import {
 import { getSessionDisplayTitle } from "@/systems/session/lib/session-display-title";
 import { sessionCountLabel } from "@/systems/session/lib/session-folders";
 import { isSubagentSession, sessionTreeParentId } from "@/systems/session/lib/session-hierarchy";
-import { sessionIsInLater } from "@/systems/session/lib/session-later";
+import { sessionIsInLater } from "@/systems/session/lib/session-later-state";
 import { sessionAdoptRefusal, sessionCanTakeOver } from "@/systems/session/lib/session-reparent";
 import type { MenuTreeNode } from "@compozy/ui";
 

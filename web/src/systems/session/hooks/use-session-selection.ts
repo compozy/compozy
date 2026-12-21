@@ -5,7 +5,7 @@ import { useSelector } from "@xstate/store-react";
 import { useStoreBinding } from "@/hooks/use-store-binding";
 
 import { isSettledSubagentSession, isSubagentSession } from "../lib/session-hierarchy";
-import { sessionIsInLater } from "../lib/session-later";
+import { sessionIsInLater } from "../lib/session-later-state";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";

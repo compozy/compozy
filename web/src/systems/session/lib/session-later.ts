@@ -132,10 +132,6 @@ export function sessionLaterDetails(
   };
 }
 
-export function sessionIsInLater(session: Pick<SessionPayload, "later">): boolean {
-  return session.later != null;
-}
-
 /** "2 messages waiting". */
 export function laterPendingLabel(count: number, locale: Locale): string {
   return m.session_list_count_detail1_waiting(
