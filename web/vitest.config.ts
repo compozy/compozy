@@ -119,7 +119,7 @@ export default defineConfig({
       include: [
         /[/\\]account[/\\]components[/\\]sign-in-(?:screen|provider-buttons)\.tsx(?:$|\?)/,
         /[/\\]session-list[/\\]session-list(?:-sections|-thread-list)?\.tsx(?:$|\?)/,
-        /[/\\]session[/\\]hooks[/\\]use-session-(?:list-dnd|catalog-metadata)\.ts(?:$|\?)/,
+        /[/\\]session[/\\]hooks[/\\]use-session-list-dnd\.ts(?:$|\?)/,
       ],
       presets: [reactCompilerPreset().preset],
     }),

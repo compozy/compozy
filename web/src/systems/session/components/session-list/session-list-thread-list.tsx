@@ -57,6 +57,25 @@ export interface SessionListThreadListProps {
 /** The single-workspace breadth: provenance threads in served order, or the empty state. */
 export function SessionListThreadList({
   threads,
+  emptyMessage,
+  ...list
+}: SessionListThreadListProps) {
+  const excludedRowKeys = use(SessionListExcludedRowKeysContext);
+  return (
+    <VisibleThreads
+      {...list}
+      threads={sessionListThreadsWithoutExcluded(threads, excludedRowKeys)}
+      emptyMessage={threads.length === 0 ? emptyMessage : null}
+    />
+  );
+}
+
+/**
+ * The threads on screen. They arrive as a prop: React Compiler does not memoize the row layout in
+ * the component that filters them, because that value would live across its hooks.
+ */
+function VisibleThreads({
+  threads,
   collapsedThreads,
   subagentThreads,
   currentSessionId,
@@ -71,11 +90,9 @@ export function SessionListThreadList({
 }: SessionListThreadListProps) {
   const locale = useLocale();
 
-  const excludedRowKeys = use(SessionListExcludedRowKeysContext);
-  const visibleThreads = sessionListThreadsWithoutExcluded(threads, excludedRowKeys);
   const dnd = useSessionListDnd(undefined, { manual: false, reorderable: false });
   const roots = useSessionRootLookup(
-    new Map(visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session]))
+    new Map(threads.map(thread => [sessionRowKeyFor(thread.session), thread.session]))
   );
   const wiring = useSessionThreadWiring({
     onSelectSession,
@@ -90,7 +107,7 @@ export function SessionListThreadList({
     selection?.selectedIds,
     occurrenceKey === null
       ? []
-      : visibleThreads.flatMap(thread => [thread.session, ...thread.childSessions]),
+      : threads.flatMap(thread => [thread.session, ...thread.childSessions]),
     occurrenceKey
   );
   const rowLayout = (session: SessionPayload) => {
@@ -111,12 +128,12 @@ export function SessionListThreadList({
   };
   return (
     <SessionListThreadCatalog
-      threads={visibleThreads}
+      threads={threads}
       collapsedThreads={collapsedThreads}
       currentSessionId={currentSessionId}
       selectedIds={selectedIds}
     >
-      {visibleThreads.map(thread => {
+      {threads.map(thread => {
         const rowKey = sessionRowKeyFor(thread.session);
         return (
           <SessionListThread
@@ -142,7 +159,7 @@ export function SessionListThreadList({
           />
         );
       })}
-      {threads.length === 0 && emptyMessage !== null ? (
+      {emptyMessage !== null ? (
         <Empty
           className="px-3 py-8"
           fill={false}

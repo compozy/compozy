@@ -25,7 +25,7 @@ import {
   type SessionRootLookup,
   useSessionRootLookup,
   useSessionThreadWiring,
-  useStableIds,
+  useSharedValue,
 } from "../../hooks/use-session-list-row-wiring";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import {
@@ -329,14 +329,14 @@ function SectionThreads({
   );
   const containerOrderable = orderable && placedIds.length <= MAX_SESSION_LAYOUT_ORDER;
   // Only an order verb reads the served order, so a list sorted by activity keeps its wiring.
-  const ids = useStableIds(containerOrderable ? placedIds : NO_IDS);
+  const ids = useSharedValue(containerOrderable ? placedIds : NO_IDS);
   const container: SessionDropContainer = {
     folderId,
     orderable: containerOrderable,
     ids,
   };
   const rootIds = new Set(
-    useStableIds(threads.map(thread => sessionRowKeyFor(thread.session)).sort())
+    useSharedValue(threads.map(thread => sessionRowKeyFor(thread.session)).sort())
   );
   const wiring = useSessionThreadWiring({
     onSelectSession: session => {

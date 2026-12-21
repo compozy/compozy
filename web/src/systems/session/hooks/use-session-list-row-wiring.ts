@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { useLayoutEffect, useState } from "react";
 
 import type { SessionThreadBranchChange } from "../lib/session-thread-branch";
@@ -6,14 +7,15 @@ import type { SessionLifecycleActionHandlers } from "./use-session-lifecycle-act
 import type { SessionRowSelection } from "./use-session-selection";
 
 /**
- * Keeps the previous array while the next one holds the same ids in the same order. A catalog
- * refresh builds a new array each time, and row wiring that depends on it would wake every row.
+ * Keeps the previous object or array, and each part of it, while the next one holds equal data. A
+ * catalog refresh builds new ones each time, and row wiring that depends on them would wake every
+ * row. Only for plain data.
  */
-export function useStableIds(ids: readonly string[]): readonly string[] {
-  const [stable, setStable] = useState(ids);
-  if (sameValue(stable, ids)) return stable;
-  setStable(ids);
-  return ids;
+export function useSharedValue<T>(value: T): T {
+  const [shared, setShared] = useState(value);
+  const next = replaceEqualDeep(shared, value);
+  if (next !== shared) setShared(next);
+  return next;
 }
 
 function createHandlerRelay() {
