@@ -224,6 +224,13 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 				forbid:    "TEMP B-TREE FOR ORDER BY",
 			},
 			{
+				name:      "AdvanceEventSummaryTallies",
+				query:     eventSummaryTallyAdvance,
+				args:      []any{int64(40), nowStr},
+				wantIndex: "event_summaries USING INTEGER PRIMARY KEY (rowid>?)",
+				forbid:    "SCAN event_summaries",
+			},
+			{
 				name:      "CountLiveWorktreesByPath",
 				query:     `SELECT COUNT(*) FROM worktrees WHERE path = ? AND state NOT IN ('removed', 'dismissed')`,
 				args:      []any{"/work/trees/one"},
