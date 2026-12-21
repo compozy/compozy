@@ -1875,6 +1875,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				errorSchema := jsonResponseSchema(t, invoke, 202)
 				errorPayload := propertySchema(t, errorSchema, "error")
 				assertRequired(t, errorPayload, "code", "message")
+				propertySchema(t, errorPayload, "input_schema")
+				assertNotRequired(t, errorPayload, "input_schema")
 				assertEnumValues(
 					t,
 					propertySchema(t, errorPayload, "code"),
@@ -2755,8 +2757,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		if addSideChatLineageKind(baseline) == 0 {
 			t.Fatal("approved side lineage addition: no historical lineage schemas found")
 		}
-		if addMCPReloadErrorFields(baseline) == 0 {
-			t.Fatal("approved MCP reload error fields: no historical error schemas found")
+		if addMCPErrorFields(baseline) == 0 {
+			t.Fatal("approved MCP error fields: no historical error schemas found")
 		}
 		// #1845: extension operation errors name refused input ids and the invalid ones among them.
 		if addExtensionInputErrorFields(baseline) == 0 {
@@ -7717,22 +7719,26 @@ func addExtensionInputStateField(value any) int {
 	return count
 }
 
-// MCP reload failures return retry information before prompt acceptance.
-func addMCPReloadErrorFields(value any) int {
+// MCP reload failures include retry information. Tool errors can also include the target input schema.
+func addMCPErrorFields(value any) int {
 	count := 0
 	switch node := value.(type) {
 	case []any:
 		for _, child := range node {
-			count += addMCPReloadErrorFields(child)
+			count += addMCPErrorFields(child)
 		}
 	case map[string]any:
 		for _, child := range node {
-			count += addMCPReloadErrorFields(child)
+			count += addMCPErrorFields(child)
 		}
-		properties, ok := node["properties"].(map[string]any)
-		if ok &&
-			((properties["error"] != nil && properties["current_turn_id"] != nil && properties["unknown_keys"] != nil) ||
-				(properties["tool_id"] != nil && properties["reason_codes"] != nil && properties["partial_result"] != nil)) {
+		properties, _ := node["properties"].(map[string]any)
+		toolError := properties["tool_id"] != nil && properties["reason_codes"] != nil &&
+			properties["partial_result"] != nil
+		if toolError {
+			properties["input_schema"] = map[string]any{}
+		}
+		if toolError ||
+			(properties["error"] != nil && properties["current_turn_id"] != nil && properties["unknown_keys"] != nil) {
 			properties["retryable"] = map[string]any{"type": "boolean"}
 			properties["client_message_id"] = map[string]any{"type": "string"}
 			properties["provider_error"] = map[string]any{"type": "string"}

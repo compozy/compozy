@@ -36,7 +36,8 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 	t.Run("Should advertise a transport without a result schema [UT-053]", func(t *testing.T) {
 		t.Parallel()
 		d := descriptors[toolspkg.ToolIDToolCall]
-		if !d.OpenWorld || d.ReadOnly || d.Destructive || d.Risk != toolspkg.RiskOpenWorld || d.RequiresStructuredResult() ||
+		if !d.OpenWorld || d.ReadOnly || d.Destructive || d.Risk != toolspkg.RiskOpenWorld ||
+			d.RequiresStructuredResult() ||
 			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDBootstrap) ||
 			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDCatalog) {
 			t.Fatalf("router descriptor = %+v", d)
@@ -4460,6 +4461,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__terminal_write":                         false,
 			"compozy__tool_approvals_revoke":                  false,
 			"compozy__tool_approvals_set":                     false,
+			toolspkg.ToolIDToolCall:                           false, // The target determines whether a check-in can write.
 			"compozy__window_activate":                        false,
 			"compozy__window_close":                           false,
 			"compozy__window_float":                           false,
