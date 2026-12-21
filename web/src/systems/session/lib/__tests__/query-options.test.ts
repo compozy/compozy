@@ -56,6 +56,7 @@ import {
   REMOTE_SESSION_REFETCH_MS,
   sessionBoardPageOptions,
   sessionCatalogOptions,
+  sessionCatalogPageQueryOptions,
   sessionFacetsOptions,
   sessionFoldersOptions,
   workspaceLayoutOptions,
@@ -1114,6 +1115,63 @@ describe("session detail cache deduplication, delta coalescing, bounds, and memo
 
   // UT-003: Distinct base identities only for stable label query inputs; preserve label_sort_order
   // sequence without sorting; cursor stays outside the base key.
+  // Invariant: a catalog row keeps its object while its session is unchanged, wherever the order or
+  // a page boundary moves it, and a changed or removed session never keeps a stale row.
+  it("Should keep unchanged catalog rows referentially stable when the order moves them", () => {
+    const row = (id: string, name = id): SessionPayload => ({
+      ...structuredClone(primarySessionFixture),
+      id,
+      name,
+    });
+    const page = (sessions: SessionPayload[], ancestors: SessionPayload[] = []) => ({
+      sessions,
+      ancestors,
+      page: { has_more: false, limit: 50, total: sessions.length },
+    });
+    for (const options of [sessionCatalogOptions({}), sessionBoardPageOptions({})]) {
+      const client = new QueryClient();
+      const write = (pages: ReturnType<typeof page>[]) => {
+        client.setQueryDefaults(options.queryKey, { structuralSharing: options.structuralSharing });
+        return client.setQueryData(options.queryKey, {
+          pages,
+          pageParams: pages.map(() => undefined),
+        } as never)! as unknown as { pages: ReturnType<typeof page>[] };
+      };
+      const first = write([page([row("a"), row("b"), row("c")], [row("root")]), page([row("d")])]);
+      const [a, b, c] = first.pages[0]!.sessions;
+      const d = first.pages[1]!.sessions[0];
+
+      const same = write([page([row("a"), row("b"), row("c")], [row("root")]), page([row("d")])]);
+      expect(same).toBe(first);
+
+      const moved = write([
+        page([row("d"), row("a"), row("b", "Renamed")], [row("root")]),
+        page([row("c")]),
+      ]);
+      expect(moved.pages[0]!.sessions[0]).toBe(d);
+      expect(moved.pages[0]!.sessions[1]).toBe(a);
+      expect(moved.pages[0]!.sessions[2]).not.toBe(b);
+      expect(moved.pages[0]!.sessions[2]!.name).toBe("Renamed");
+      expect(moved.pages[1]!.sessions[0]).toBe(c);
+      expect(moved.pages[0]!.ancestors).toBe(first.pages[0]!.ancestors);
+
+      const removed = write([page([row("a")])]);
+      expect(removed.pages.map(item => item.sessions)).toEqual([[a]]);
+      expect(removed.pages[0]!.page.total).toBe(1);
+    }
+    const single = sessionCatalogPageQueryOptions({});
+    const share = single.structuralSharing as (
+      held: unknown,
+      next: unknown
+    ) => ReturnType<typeof page>;
+    const held = page([row("a"), row("b")]);
+    expect(share(held, page([row("b"), row("a")])).sessions).toEqual([
+      held.sessions[1],
+      held.sessions[0],
+    ]);
+    expect(share(held, page([row("b"), row("a")])).sessions[0]).toBe(held.sessions[1]);
+  });
+
   it("Should key label catalogs, root labels, and label list queries by owner, bucket, order, and revision without sorting label_sort_order (UT-003)", () => {
     const localDefault = sessionLabelCatalogOptions("default", "local").queryKey;
     const localWork = sessionLabelCatalogOptions("work", "local").queryKey;

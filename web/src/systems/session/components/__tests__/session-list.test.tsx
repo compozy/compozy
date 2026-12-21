@@ -96,6 +96,7 @@ import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-s
 import { formatLaterReturn } from "../../lib/session-later";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { ArchivedCleanup } from "../session-list/archived-cleanup";
 import { SessionSidebar } from "../session-sidebar";
 import { SessionViewOptionsMenu } from "../session-view-options-menu";
 import {
@@ -112,6 +113,7 @@ import { sessionMenuTree } from "../../lib/session-menu-tree";
 import { agentKeys } from "@/systems/agent";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
+const archivedCleanupDialog = vi.hoisted(() => ({ loads: 0 }));
 const mockListAgentInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
 const mockEnsureAgentInstanceMain = vi.hoisted(() =>
   vi.fn(async (ref: { id: string; profile_name: string }) =>
@@ -141,6 +143,12 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   unarchiveAgentInstance: (...args: [{ id: string; profile_name: string }]) =>
     mockUnarchiveAgentInstance(...args),
 }));
+
+// Counts the acquisition of the dialog's module and keeps the real dialog.
+vi.mock("../session-list/archived-cleanup-dialog", async importOriginal => {
+  archivedCleanupDialog.loads += 1;
+  return importOriginal<typeof import("../session-list/archived-cleanup-dialog")>();
+});
 
 // Dynamic JavaScript acquisition is an I/O boundary; these tests exercise the real query cache.
 vi.mock("@/systems/os/lib/app-registry", async importOriginal => ({
@@ -7599,5 +7607,39 @@ describe("Always-on unified session list (IT-006)", () => {
         expect.objectContaining({ id: "sess-created-main", agent_name: "inbox-watcher" })
       )
     );
+  });
+});
+
+// Invariant: the archive cleanup dialog, with its date picker and calendar locales, loads on the
+// first open and not with the session list.
+// Owning layer: the session list. Canonical suite: this file.
+describe("ArchivedCleanup", () => {
+  beforeEach(() => {
+    // The counts and the last run stay in flight: only the dialog's own load matters here.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {}))
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should load the cleanup dialog on the first open", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ArchivedCleanup
+          view={{ ...view, shelf: "archive", archivedCount: 3, allProjects: true }}
+          testIdPrefix="session-sidebar"
+        />
+      </QueryClientProvider>
+    );
+    const open = screen.getByTestId("session-sidebar-archived-cleanup-open");
+    expect(archivedCleanupDialog.loads).toBe(0);
+
+    fireEvent.click(open);
+    expect(await screen.findByTestId("archived-cleanup-confirm")).toBeInTheDocument();
+    expect(archivedCleanupDialog.loads).toBe(1);
   });
 });
