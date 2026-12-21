@@ -2273,50 +2273,76 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 	})
 
-	t.Run("Should accept routed swarm completion without repeated result input [UT-058]", func(t *testing.T) {
-		t.Parallel()
-		h, _, _, _, child := newEarlyStopHarness(t, "", true, nil)
-		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			out := make(chan acp.AgentEvent, 3)
-			const router = "compozy__tool_call"
-			out <- acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: req.TurnID, ToolCallID: "done"}.WithTool(router, []byte(`{"tool_id":"ext__swarm__done"}`), false)
-			out <- acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: req.TurnID, ToolCallID: "done"}.WithTool(router, nil, false).WithProviderToolMetadata("", router, "completed")
-			out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
-			close(out)
-			return out, nil
-		}
-		promptChild(t, h, child)
-		if child.Info().EndedEarlyTurnID != "" {
-			t.Fatal("completed assignment marked as early stop")
-		}
-	})
-	const doneTool = "MCP Tool ext__swarm__done"
+	// Invariant: only a session that owes its parent a delivery can stop before delivering.
 	for _, tc := range []struct {
-		name, title, provider string
-		failed, wantMark      bool
+		name       string
+		annotation string
+		lineage    store.LineageKind
+		wantMark   bool
 	}{
-		{"accept a successful completion", doneTool, doneTool, false, false},
-		{"reject a failed completion", doneTool, doneTool, true, true},
-		{"prefer the provider identity over the display title", "Report completion", "ext__swarm__done", false, false},
-		{"reject a misleading display title", doneTool, "ext__swarm__post", false, true},
-		{"use the title without a provider identity", doneTool, "", false, false},
+		{name: "Should leave an extension group member to its own group", annotation: "member"},
+		{name: "Should leave an extension group helper to its own group", annotation: "helper"},
+		{
+			name:       "Should keep supervising a child that leads an extension group",
+			annotation: store.SessionAnnotationKindLead, wantMark: true,
+		},
+		{name: "Should not flag a forked session", lineage: store.LineageKindFork},
+		{name: "Should not flag a continued session", lineage: store.LineageKindContinue},
+		{name: "Should not flag a side chat", lineage: store.LineageKindSide},
 	} {
-		t.Run("Should "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, _, _, _, child := newEarlyStopHarness(t, "", true, nil)
-			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-				out := make(chan acp.AgentEvent, 2)
-				out <- acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: req.TurnID, ToolCallID: "done"}.
-					WithTool(tc.title, nil, tc.failed).
-					WithProviderToolMetadata("", tc.provider, "completed")
-				out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
-				close(out)
-				return out, nil
-			}
+			h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
 			promptChild(t, h, child)
-			if marked := child.Info().EndedEarlyTurnID != ""; marked != tc.wantMark {
-				t.Fatalf("early stop = %v, want %v", marked, tc.wantMark)
+			if child.Info().EndedEarlyTurnID == "" {
+				t.Fatal("plain child was not flagged before the session changed owner")
 			}
+			if tc.annotation != "" {
+				if err := db.CompareAndSetSessionAnnotation(t.Context(), store.SessionAnnotationUpdate{
+					SessionID: child.ID, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID,
+					Namespace: "swarm",
+					Annotation: &store.SessionAnnotation{
+						Namespace: "swarm", Key: "sw_1", Kind: tc.annotation, Name: "executor",
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.lineage != "" {
+				child.mu.Lock()
+				child.Lineage.Kind, child.Lineage.OriginAgentName = tc.lineage, "coder"
+				child.mu.Unlock()
+			}
+			check := func(stage string, wantWakes int) {
+				t.Helper()
+				info := child.Info()
+				attention, err := db.GetSessionAttention(t.Context(), child.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if (info.EndedEarlyTurnID != "") != tc.wantMark ||
+					attention.EndedEarlyTurnID != info.EndedEarlyTurnID ||
+					(BadgeForInfo(info) == BadgeNeedsAttention) != tc.wantMark {
+					t.Fatalf("%s: badge = %s, live mark = %q, durable mark = %q, want mark %t", stage,
+						BadgeForInfo(info), info.EndedEarlyTurnID, attention.EndedEarlyTurnID, tc.wantMark)
+				}
+				if _, wakes := notifier.calls(); len(wakes) != wantWakes {
+					t.Fatalf("%s: parent wakes = %#v, want %d", stage, wakes, wantWakes)
+				}
+			}
+
+			// The mark an earlier daemon left on the settled session clears without a new turn.
+			if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+			check("after supervision", 1)
+
+			promptChild(t, h, child)
+			wantWakes := 1
+			if tc.wantMark {
+				wantWakes = 2
+			}
+			check("after the next turn", wantWakes)
 		})
 	}
 

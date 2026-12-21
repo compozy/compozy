@@ -9,7 +9,6 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -179,12 +178,26 @@ func (m *Manager) persistEarlyStopRetry(ctx context.Context, target *Session, tu
 func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
 	target.mu.RLock()
 	pending := target.earlyStopRetry
+	marked := target.EndedEarlyTurnID != ""
 	busy := target.currentTurnID != ""
 	target.mu.RUnlock()
-	if pending.TurnID == "" || busy {
+	if busy || (pending.TurnID == "" && !marked) {
 		return false
 	}
 	info, held := earlyStopSnapshot(target.Info())
+	exempt, err := m.earlyStopExempt(ctx, info)
+	if err != nil {
+		m.sessionLogger(target).WarnContext(ctx, "session: early-stop ownership lookup failed", "error", err)
+		return false
+	}
+	// A session can join a group, or keep a mark from an older daemon, after it settles.
+	if exempt {
+		m.clearEndedEarly(ctx, target)
+		return marked
+	}
+	if pending.TurnID == "" {
+		return false
+	}
 	if info.Supervision == nil || supervisionSourceUnknown(info.Supervision) {
 		return false
 	}
@@ -226,6 +239,15 @@ func (m *Manager) turnEndedEarly(
 	if !m.earlyStopEligible(ctx, info, turnState.turnID) {
 		return false
 	}
+	exempt, err := m.earlyStopExempt(ctx, info)
+	if err != nil {
+		m.sessionLogger(target).WarnContext(ctx, "session: early-stop ownership lookup failed",
+			"turn_id", turnState.turnID, "error", err)
+		return false
+	}
+	if exempt {
+		return false
+	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
 	// Before settlement only an active monitor can cover the upcoming completion.
 	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
@@ -261,10 +283,10 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyAnswerTimeout)
 	defer cancel()
 	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true, TopLevelOnly: true,
-		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage, acp.EventTypeToolResult}}
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage}}
 	target.mu.RLock()
 	inputs := make(map[string]int64, len(target.creatorSteerInputs))
-	var latestInput, latestAnswer, completedAssignment int64
+	var latestInput, latestAnswer int64
 	if target.creatorSteerTurnID == turnID {
 		for _, input := range target.creatorSteerInputs {
 			inputs[input.messageID] = input.afterSequence
@@ -286,12 +308,6 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			if decoded.ParentToolCallID() != "" {
 				continue
 			}
-			if event.Type == acp.EventTypeToolResult {
-				if completedSwarmAssignment(decoded) {
-					completedAssignment = event.Sequence
-				}
-				continue
-			}
 			if event.Type == acp.EventTypeUserMessage {
 				origin := decoded.PromptOrigin()
 				if origin != nil && origin.Kind == "session" && origin.SessionID == creatorID {
@@ -307,21 +323,10 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			}
 		}
 		if len(page) < query.Limit {
-			return completedAssignment > latestInput || consumed && latestAnswer > latestInput, nil
+			return consumed && latestAnswer > latestInput, nil
 		}
 		query.AfterSequence = page[len(page)-1].Sequence
 	}
-}
-
-func completedSwarmAssignment(event acp.AgentEvent) bool {
-	name := cmp.Or(strings.TrimSpace(event.ProviderToolName()), strings.TrimSpace(event.ToolName()))
-	name = strings.TrimPrefix(name, "MCP Tool ")
-	if name == "" || toolmeta.NormalizeHostedToolName(name) == toolmeta.RouterToolID ||
-		name == toolmeta.HostedServerName+": "+toolmeta.RouterToolID {
-		name = event.ToolIdentity().CanonicalToolID
-	}
-	return toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
-		!event.ToolError() && event.ToolStatus() == "completed"
 }
 
 type creatorSteerInput struct {
@@ -362,6 +367,25 @@ func (s *Session) forgetCreatorSteerInput(entryID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.creatorSteerInputs, entryID)
+}
+
+// earlyStopExempt reports sessions that owe their parent no delivery at the end of a turn.
+// A continued, forked, or side session answers the operator. An extension group reports
+// through its own channel, and its members stand by between messages from any member.
+func (m *Manager) earlyStopExempt(ctx context.Context, info *Info) (bool, error) {
+	if info == nil {
+		return false, nil
+	}
+	if info.Lineage != nil && info.Lineage.Kind.Derivation() {
+		return true, nil
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyAnswerTimeout)
+	defer cancel()
+	snapshot := *info
+	if err := m.overlaySessionAnnotations(readCtx, []*Info{&snapshot}); err != nil {
+		return false, err
+	}
+	return snapshot.Annotation.Subordinate(), nil
 }
 
 // endedEarlyCandidate limits the trigger to live sessions with a parent session.

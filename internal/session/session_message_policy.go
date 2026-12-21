@@ -217,7 +217,7 @@ func coordinatedSubordinate(namespace string, coordinator, member *Info) bool {
 	if member.Lineage != nil && member.Lineage.ParentSessionID == coordinator.ID {
 		return true
 	}
-	return coordinator.Annotation.Kind == "lead" && member.Annotation.Kind != "lead"
+	return !coordinator.Annotation.Subordinate() && member.Annotation.Subordinate()
 }
 
 // checkSessionMessageBudget refuses a send once the sender spent its budget for this target.

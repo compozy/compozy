@@ -13,6 +13,9 @@ var (
 	ErrSessionAnnotationConflict = errors.New("store: session annotation conflict")
 )
 
+// SessionAnnotationKindLead marks the session that coordinates an extension-owned group.
+const SessionAnnotationKindLead = "lead"
+
 // SessionAnnotation identifies one extension-owned session group and member.
 type SessionAnnotation struct {
 	Namespace string
@@ -20,6 +23,11 @@ type SessionAnnotation struct {
 	Kind      string
 	Name      string
 	Fold      bool
+}
+
+// Subordinate reports whether an extension group's lead coordinates this session.
+func (a *SessionAnnotation) Subordinate() bool {
+	return a != nil && a.Kind != SessionAnnotationKindLead
 }
 
 func (a *SessionAnnotation) Validate() error {
