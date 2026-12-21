@@ -212,23 +212,40 @@ func canonicalWorkspaceSkillRoot(path string) string {
 
 // ValidatePersonalProfileRoot prevents personal resource layers from aliasing workspace data.
 func ValidatePersonalProfileRoot(workspaceRoot, homeRoot, profilesRoot, profileName string) error {
+	return NewProfileRootValidator(homeRoot, profilesRoot).Validate(workspaceRoot, profileName)
+}
+
+// ProfileRootValidator checks many workspace and profile pairs while it resolves each root once.
+// Use one validator for one pass, because a later symlink change must be resolved again.
+type ProfileRootValidator struct {
+	homeRoot, profilesRoot string
+	canonical              map[string]string
+}
+
+// NewProfileRootValidator returns a validator for one pass over the given home.
+func NewProfileRootValidator(homeRoot, profilesRoot string) *ProfileRootValidator {
+	return &ProfileRootValidator{homeRoot: homeRoot, profilesRoot: profilesRoot, canonical: make(map[string]string)}
+}
+
+// Validate refuses a personal profile root that resolves inside the registered workspace.
+func (v *ProfileRootValidator) Validate(workspaceRoot, profileName string) error {
 	trimmedName := strings.TrimSpace(profileName)
 	if trimmedName == "" || strings.TrimSpace(workspaceRoot) == "" {
 		return nil
 	}
-	personalRoot := filepath.Join(profilesRoot, trimmedName)
-	canonicalWorkspaceRoot, err := fileutil.CanonicalPathWithExistingPrefix(workspaceRoot)
+	personalRoot := filepath.Join(v.profilesRoot, trimmedName)
+	canonicalWorkspaceRoot, err := v.canonicalize(workspaceRoot)
 	if err != nil {
 		return fmt.Errorf("workspace: canonicalize workspace root: %w", err)
 	}
-	canonicalHomeRoot, err := fileutil.CanonicalPathWithExistingPrefix(homeRoot)
+	canonicalHomeRoot, err := v.canonicalize(v.homeRoot)
 	if err != nil {
 		return fmt.Errorf("workspace: canonicalize home root: %w", err)
 	}
 	if canonicalWorkspaceRoot == canonicalHomeRoot {
 		return nil
 	}
-	canonicalPersonalRoot, err := fileutil.CanonicalPathWithExistingPrefix(personalRoot)
+	canonicalPersonalRoot, err := v.canonicalize(personalRoot)
 	if err != nil {
 		return fmt.Errorf("workspace: canonicalize personal profile root: %w", err)
 	}
@@ -244,6 +261,18 @@ func ValidatePersonalProfileRoot(workspaceRoot, homeRoot, profilesRoot, profileN
 		)
 	}
 	return nil
+}
+
+func (v *ProfileRootValidator) canonicalize(path string) (string, error) {
+	if canonical, ok := v.canonical[path]; ok {
+		return canonical, nil
+	}
+	canonical, err := fileutil.CanonicalPathWithExistingPrefix(path)
+	if err != nil {
+		return "", err
+	}
+	v.canonical[path] = canonical
+	return canonical, nil
 }
 
 func scanAgentSource(
