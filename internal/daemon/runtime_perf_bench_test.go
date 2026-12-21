@@ -149,6 +149,24 @@ func BenchmarkRuntimeSessionEventPage(b *testing.B) {
 	}
 }
 
+// The hook bridge reads the session for each agent event.
+func BenchmarkRuntimeAgentEventHookContext(b *testing.B) {
+	tools := make([]string, 64)
+	for i := range tools {
+		tools[i] = fmt.Sprintf("compozy__tool_%02d", i)
+	}
+	target := &session.Session{
+		ID: "sess-1", AgentName: "coder", Provider: "claude", State: session.StateActive,
+		Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{Tools: tools}},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if hookSessionContext(target).SessionID != target.ID {
+			b.Fatal("hook context lost the session")
+		}
+	}
+}
+
 func BenchmarkRuntimeWorkspaceHookRebuild(b *testing.B) {
 	registry, resolver, _, _ := runtimeRootFixture(b.Context(), b, 3)
 	state := &bootState{registry: registry, workspaceResolver: resolver, logger: discardLogger(),

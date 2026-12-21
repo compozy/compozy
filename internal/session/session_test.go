@@ -345,6 +345,21 @@ func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
 			ID: "child", ProfileID: "profile", Name: "Child", AgentName: "coder", WorkspaceID: "ws",
 			Workspace: "/workspace", WorktreeID: "wt", Type: SessionTypeSpawned, Lineage: lineage, State: StateActive,
 			ACPSessionID: "acp", SoulSnapshotID: "soul", SoulDigest: "digest", CreatedAt: now, UpdatedAt: now,
+			Provider: "cursor", Model: "model", ReasoningEffort: "high", Speed: speedpkg.SpeedFast,
+			ACPOptions: []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}}, RuntimeSelectionRevision: 3,
+		}},
+		{name: "Should report the degraded permissions and the observed runtime of a live process", session: &Session{
+			ID: "live", WorkspaceID: "ws", State: StateActive, Provider: "claude", Model: "model",
+			ReasoningEffort: "max", Speed: speedpkg.SpeedFast, EffectivePermissions: "auto",
+			process: NewAgentProcess(AgentProcessOptions{Caps: acp.Caps{
+				PermissionModeDegraded: true,
+				SpeedResolution: &speedpkg.Resolution{
+					Requested: speedpkg.SpeedFast, Status: speedpkg.ResolutionRejected,
+				},
+				ConfigOptions: []acp.SessionConfigOption{
+					{ID: "effort", Kind: acp.SessionConfigOptionKindSelect, CurrentValueID: "low"},
+				},
+			}}),
 		}},
 		{name: "Should keep the hook and catalog identity of a root session", session: &Session{
 			ID: "root", WorkspaceID: "ws", State: StateStopped,
@@ -352,7 +367,7 @@ func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			full, identity := tc.session.Info(), tc.session.identityInfo()
+			full, identity := tc.session.Info(), tc.session.IdentityInfo()
 			gotHook, wantHook := hookSessionContextFromInfo(identity), hookSessionContextFromInfo(full)
 			if !reflect.DeepEqual(gotHook, wantHook) {
 				t.Fatalf("identity hook context = %#v, want %#v", gotHook, wantHook)
@@ -360,6 +375,15 @@ func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
 			got := sessionCatalogEventFromInfo(CatalogEventUpserted, identity)
 			if want := sessionCatalogEventFromInfo(CatalogEventUpserted, full); !reflect.DeepEqual(got, want) {
 				t.Fatalf("identity catalog event = %#v, want %#v", got, want)
+			}
+			if identity.Provider != full.Provider || identity.Model != full.Model ||
+				identity.EffectivePermissions != full.EffectivePermissions ||
+				identity.RuntimeSelectionRevision != full.RuntimeSelectionRevision {
+				t.Fatalf("identity runtime = %#v, want the runtime of %#v", identity, full)
+			}
+			gotRuntime, wantRuntime := tc.session.promptRuntimeForEventTurn(""), full.EffectiveRuntime()
+			if !reflect.DeepEqual(gotRuntime, wantRuntime) {
+				t.Fatalf("event runtime = %#v, want %#v", gotRuntime, wantRuntime)
 			}
 		})
 	}

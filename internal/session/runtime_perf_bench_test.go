@@ -164,6 +164,15 @@ func BenchmarkRuntimePromptEventReads(b *testing.B) {
 			}
 		}
 	})
+	b.Run("PromptRuntime", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			event := promptRuntimeFallbackForEvent(target, acp.AgentEvent{Type: acp.EventTypeAgentMessage})
+			if event.PromptRuntimeSnapshot().Provider != target.Provider {
+				b.Fatal("event lost its runtime")
+			}
+		}
+	})
 	b.Run("StopCheck", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

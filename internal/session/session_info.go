@@ -138,35 +138,42 @@ func (s *Session) currentACPSessionID() string {
 	return s.ACPSessionID
 }
 
-// identityInfo returns only the identity, state, and lineage links of a session. The lineage has no
-// permission policy, and capabilities, commands, liveness, and attention stay zero.
-func (s *Session) identityInfo() *Info {
+// IdentityInfo returns only the identity, provider, permission mode, state, and lineage links of a
+// session. Event delivery reads it for each event. The lineage has no permission policy, and
+// capabilities, commands, liveness, attention, and the other runtime fields stay zero.
+func (s *Session) IdentityInfo() *Info {
 	if s == nil {
 		return nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	permissionModeDegraded := s.permissionModeDegradedLocked()
 	links := store.SessionLineage{}
 	if s.Lineage != nil {
 		links = *s.Lineage
 		links.PermissionPolicy = store.SessionPermissionPolicy{}
 	}
 	return &Info{
-		ID:             s.ID,
-		ProfileID:      s.ProfileID,
-		Name:           s.Name,
-		AgentName:      s.AgentName,
-		WorkspaceID:    s.WorkspaceID,
-		Workspace:      s.Workspace,
-		WorktreeID:     s.WorktreeID,
-		Type:           normalizeSessionType(s.Type),
-		Lineage:        store.NormalizeSessionLineage(s.ID, &links),
-		State:          s.State,
-		ACPSessionID:   s.ACPSessionID,
-		SoulSnapshotID: s.SoulSnapshotID,
-		SoulDigest:     s.SoulDigest,
-		CreatedAt:      s.CreatedAt,
-		UpdatedAt:      s.UpdatedAt,
+		ID:                       s.ID,
+		ProfileID:                s.ProfileID,
+		Name:                     s.Name,
+		AgentName:                s.AgentName,
+		Provider:                 s.Provider,
+		Model:                    s.Model,
+		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
+		EffectivePermissions:     reportedPermissionMode(s.EffectivePermissions, permissionModeDegraded),
+		PermissionModeDegraded:   permissionModeDegraded,
+		WorkspaceID:              s.WorkspaceID,
+		Workspace:                s.Workspace,
+		WorktreeID:               s.WorktreeID,
+		Type:                     normalizeSessionType(s.Type),
+		Lineage:                  store.NormalizeSessionLineage(s.ID, &links),
+		State:                    s.State,
+		ACPSessionID:             s.ACPSessionID,
+		SoulSnapshotID:           s.SoulSnapshotID,
+		SoulDigest:               s.SoulDigest,
+		CreatedAt:                s.CreatedAt,
+		UpdatedAt:                s.UpdatedAt,
 	}
 }
 
@@ -197,6 +204,16 @@ func (p *AgentProcess) capsPermissionModeDegraded() (bool, bool) {
 	return degraded, true
 }
 
+// permissionModeDegradedLocked prefers the bound process over the last known capabilities.
+func (s *Session) permissionModeDegradedLocked() bool {
+	if s.process != nil {
+		if degraded, ok := s.process.capsPermissionModeDegraded(); ok {
+			return degraded
+		}
+	}
+	return s.ACPCaps.PermissionModeDegraded
+}
+
 // steerCapability reads only the steer capability without cloning full ACPCaps.
 func (p *AgentProcess) steerCapability() compozyconfig.SteerCapability {
 	if p == nil {
@@ -214,12 +231,7 @@ func (p *AgentProcess) steerCapability() compozyconfig.SteerCapability {
 // infoSummaryLocked returns a session snapshot without cloning heavy ACPCaps or AdvertisedCommands.
 // Catalog scans, facets, and relation lookups use it and hydrate full caps only for returned rows.
 func (s *Session) infoSummaryLocked() *Info {
-	permissionModeDegraded := s.ACPCaps.PermissionModeDegraded
-	if s.process != nil {
-		if degraded, ok := s.process.capsPermissionModeDegraded(); ok {
-			permissionModeDegraded = degraded
-		}
-	}
+	permissionModeDegraded := s.permissionModeDegradedLocked()
 	leaderKernelToken, pendingPermission := s.runtimeSignalsLocked()
 
 	return &Info{
