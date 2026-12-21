@@ -45,29 +45,34 @@ type SessionReplySent struct {
 	Interim           bool   `json:"interim"`
 }
 
+// PendingReplyMarker survives delivery, rearming and sender removal until the ledger commits.
+type PendingReplyMarker struct {
+	WatchID, TurnID, TargetSessionID, Content string
+	FiredAt                                   time.Time
+}
+
 type ReplyWatch struct {
-	ID                 string
-	WorkspaceID        string
-	SenderSessionID    string
-	TargetWorkspaceID  string
-	TargetSessionID    string
-	MessageID          string
-	AdmissionID        string
-	TurnID             string
-	QueueEntryID       string
-	DeliveredInputID   string
-	AbandonReason      string
-	Hop                int
-	State              string
-	Outcome            string
-	ReplyText          string
-	ReplyTruncated     bool
-	CreatedAt          time.Time
-	FiredAt            *time.Time
-	DeliveredAt        *time.Time
-	FollowUpAfter      int64
-	InterimWait        string
-	PendingReplyMarker string `json:"-"`
+	ID                string
+	WorkspaceID       string
+	SenderSessionID   string
+	TargetWorkspaceID string
+	TargetSessionID   string
+	MessageID         string
+	AdmissionID       string
+	TurnID            string
+	QueueEntryID      string
+	DeliveredInputID  string
+	AbandonReason     string
+	Hop               int
+	State             string
+	Outcome           string
+	ReplyText         string
+	ReplyTruncated    bool
+	CreatedAt         time.Time
+	FiredAt           *time.Time
+	DeliveredAt       *time.Time
+	FollowUpAfter     int64
+	InterimWait       string
 }
 
 type ReplyWatchRegistration struct {
@@ -125,6 +130,7 @@ type ReplyWatchStore interface {
 	ListPendingReplyWatchesByTarget(context.Context, string) ([]ReplyWatch, error)
 	BindReplyWatch(context.Context, string, string, string) error
 	FireReplyWatch(context.Context, string, ReplyWatchFire) (bool, error)
+	ListPendingReplyMarkers(context.Context, string) ([]PendingReplyMarker, error)
 	ClearReplyMarker(context.Context, string, string) error
 	// SupersedeReplyWatchFollowUps applies the newer watch's completed admission. An empty ID
 	// reapplies all completed admissions during recovery.

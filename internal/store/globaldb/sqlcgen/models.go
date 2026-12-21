@@ -2792,33 +2792,40 @@ type SessionPromptAdmission struct {
 }
 
 type SessionPromptReplyWatch struct {
-	ID                 string         `json:"id"`
-	WorkspaceID        string         `json:"workspace_id"`
-	SenderSessionID    string         `json:"sender_session_id"`
-	TargetWorkspaceID  string         `json:"target_workspace_id"`
-	TargetSessionID    string         `json:"target_session_id"`
-	MessageID          string         `json:"message_id"`
-	AdmissionID        string         `json:"admission_id"`
-	TurnID             sql.NullString `json:"turn_id"`
-	QueueEntryID       sql.NullString `json:"queue_entry_id"`
-	DeliveredInputID   sql.NullString `json:"delivered_input_id"`
-	AbandonReason      sql.NullString `json:"abandon_reason"`
-	Hop                int64          `json:"hop"`
-	State              string         `json:"state"`
-	Outcome            sql.NullString `json:"outcome"`
-	ReplyText          sql.NullString `json:"reply_text"`
-	ReplyTruncated     int64          `json:"reply_truncated"`
-	CreatedAt          string         `json:"created_at"`
-	FiredAt            sql.NullString `json:"fired_at"`
-	DeliveredAt        sql.NullString `json:"delivered_at"`
-	FollowUpAfter      int64          `json:"follow_up_after"`
-	InterimWait        sql.NullString `json:"interim_wait"`
-	PendingReplyMarker sql.NullString `json:"pending_reply_marker"`
+	ID                string         `json:"id"`
+	WorkspaceID       string         `json:"workspace_id"`
+	SenderSessionID   string         `json:"sender_session_id"`
+	TargetWorkspaceID string         `json:"target_workspace_id"`
+	TargetSessionID   string         `json:"target_session_id"`
+	MessageID         string         `json:"message_id"`
+	AdmissionID       string         `json:"admission_id"`
+	TurnID            sql.NullString `json:"turn_id"`
+	QueueEntryID      sql.NullString `json:"queue_entry_id"`
+	DeliveredInputID  sql.NullString `json:"delivered_input_id"`
+	AbandonReason     sql.NullString `json:"abandon_reason"`
+	Hop               int64          `json:"hop"`
+	State             string         `json:"state"`
+	Outcome           sql.NullString `json:"outcome"`
+	ReplyText         sql.NullString `json:"reply_text"`
+	ReplyTruncated    int64          `json:"reply_truncated"`
+	CreatedAt         string         `json:"created_at"`
+	FiredAt           sql.NullString `json:"fired_at"`
+	DeliveredAt       sql.NullString `json:"delivered_at"`
+	FollowUpAfter     int64          `json:"follow_up_after"`
+	InterimWait       sql.NullString `json:"interim_wait"`
 }
 
 type SessionReplacement struct {
 	SourceSessionID string `json:"source_session_id"`
 	ChildSessionID  string `json:"child_session_id"`
+}
+
+type SessionReplyMarker struct {
+	WatchID         string `json:"watch_id"`
+	TurnID          string `json:"turn_id"`
+	TargetSessionID string `json:"target_session_id"`
+	FiredAt         string `json:"fired_at"`
+	Content         string `json:"content"`
 }
 
 type SessionSubagent struct {

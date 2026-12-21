@@ -20,7 +20,6 @@ CREATE TABLE session_prompt_reply_watches (
     delivered_at TEXT,
     follow_up_after INTEGER NOT NULL DEFAULT 0,
     interim_wait TEXT,
-    pending_reply_marker TEXT,
     UNIQUE (target_session_id, message_id)
 );
 CREATE INDEX idx_reply_watches_sender_state ON session_prompt_reply_watches(sender_session_id, state);
@@ -29,3 +28,12 @@ CREATE INDEX idx_reply_watches_target_queue ON session_prompt_reply_watches(targ
 CREATE INDEX idx_reply_watches_pending ON session_prompt_reply_watches(created_at, id) WHERE state IN ('armed', 'fired');
 CREATE INDEX idx_reply_watches_target_pending ON session_prompt_reply_watches(target_session_id, created_at, id) WHERE state IN ('armed', 'fired');
 CREATE INDEX idx_reply_watches_rearm ON session_prompt_reply_watches(admission_id) WHERE state = 'abandoned' AND abandon_reason = 'send_failed';
+
+CREATE TABLE session_reply_markers (
+    watch_id TEXT NOT NULL,
+    turn_id TEXT NOT NULL,
+    target_session_id TEXT NOT NULL,
+    fired_at TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (watch_id, turn_id)
+);

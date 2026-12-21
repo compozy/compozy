@@ -865,6 +865,9 @@ func TestGlobalDBReplyWatchMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		db := openGlobalDBForTest(t, path)
+		if pending, err := db.ListPendingReplyMarkers(ctx, ""); err != nil || len(pending) != 0 {
+			t.Fatalf("migration created reply markers: %+v, %v", pending, err)
+		}
 		for i, state := range states {
 			var rowID int
 			if err := db.DB().
@@ -879,7 +882,7 @@ func TestGlobalDBReplyWatchMigration(t *testing.T) {
 				wantDeliveredInputID = "legacy-handoff"
 			}
 			if err != nil || w.State != state || w.FollowUpAfter != 0 || w.InterimWait != "" ||
-				w.PendingReplyMarker != "" || w.DeliveredInputID != wantDeliveredInputID ||
+				w.DeliveredInputID != wantDeliveredInputID ||
 				w.ReplyText != "legacy text" || w.TurnID != "original-turn" || w.WakeMessageID() != "prompt-reply:"+state {
 				t.Fatalf("migrated %s = %+v, %v", state, w, err)
 			}

@@ -1,3 +1,3 @@
 -- +goose Up
--- add column "pending_reply_marker" to table: "session_prompt_reply_watches"
-ALTER TABLE `session_prompt_reply_watches` ADD COLUMN `pending_reply_marker` text NULL;
+-- create "session_reply_markers" table
+CREATE TABLE `session_reply_markers` (`watch_id` text NOT NULL, `turn_id` text NOT NULL, `target_session_id` text NOT NULL, `fired_at` text NOT NULL, `content` text NOT NULL, PRIMARY KEY (`watch_id`, `turn_id`));

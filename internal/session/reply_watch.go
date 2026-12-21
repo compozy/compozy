@@ -331,6 +331,9 @@ func (s *replyWatchService) fireResult(ctx context.Context, w store.ReplyWatch, 
 	s.settleGrace.Delete(w.ID)
 	s.manager.logger.InfoContext(ctx, "reply_watch.fired",
 		"id", w.ID, "outcome", result.Outcome, "truncated", result.Truncated)
+	if result.Marker != nil {
+		s.drainReplyMarkers(ctx, w.ID)
+	}
 	return s.Deliver(ctx, w.ID)
 }
 
@@ -409,6 +412,7 @@ func (s *replyWatchService) ListForSender(ctx context.Context, workspace, sender
 	return slices.DeleteFunc(rows, func(w store.ReplyWatch) bool { return w.WorkspaceID != "" }), nil
 }
 func (s *replyWatchService) Recover(ctx context.Context) error {
+	s.drainReplyMarkers(ctx, "")
 	if err := s.store.SupersedeReplyWatchFollowUps(ctx, ""); err != nil {
 		return err
 	}

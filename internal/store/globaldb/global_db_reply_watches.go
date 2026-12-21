@@ -221,33 +221,56 @@ func (g *SessionRepo) FireReplyWatch(ctx context.Context, id string, f store.Rep
 				f.FollowUpAfter, f.InterimWait = 0, ""
 			}
 		}
-		// The session ledger is a separate database. Keep the exact payload until its append succeeds.
-		var pending sql.NullString
-		if f.Marker != nil {
-			marker := *f.Marker
-			marker.Interim = f.InterimWait != ""
-			raw, err := json.Marshal(marker)
-			if err != nil {
-				return err
-			}
-			pending = replyNull(string(raw))
-		}
+		at := store.FormatTimestamp(g.now())
 		n, err := q.FireReplyWatch(ctx, sqlcgen.FireReplyWatchParams{
-			PendingReplyMarker: pending,
-			ID:                 id, Outcome: replyNull(f.Outcome), ReplyText: replyNull(f.Text),
-			ReplyTruncated: subagentBool(f.Truncated), FiredAt: replyNull(store.FormatTimestamp(g.now())),
+			ID: id, Outcome: replyNull(f.Outcome), ReplyText: replyNull(f.Text),
+			ReplyTruncated: subagentBool(f.Truncated), FiredAt: replyNull(at),
 			ResultTurnID: replyNull(f.TurnID), ExpectedAfter: f.ExpectedAfter,
 			NextAfter: max(f.ExpectedAfter, f.FollowUpAfter), InterimWait: replyNull(f.InterimWait),
 		})
 		fired = n == 1
-		return err
+		if err != nil || !fired || f.Marker == nil {
+			return err
+		}
+		// The ledger is a separate database. A new fire must not replace an uncommitted interim marker.
+		marker := *f.Marker
+		marker.Interim = f.InterimWait != ""
+		raw, err := json.Marshal(marker)
+		if err != nil {
+			return err
+		}
+		return q.QueueReplyMarker(ctx, sqlcgen.QueueReplyMarkerParams{
+			WatchID: id, TurnID: f.TurnID, FiredAt: at, Content: string(raw),
+		})
 	})
 	return fired && err == nil, err
 }
 
-func (g *SessionRepo) ClearReplyMarker(ctx context.Context, id, payload string) error {
+func (g *SessionRepo) ListPendingReplyMarkers(ctx context.Context, watch string) ([]store.PendingReplyMarker, error) {
+	if err := g.checkReady(ctx, "list pending reply markers"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListPendingReplyMarkers(ctx, watch)
+	if err != nil {
+		return nil, fmt.Errorf("store: list pending reply markers: %w", err)
+	}
+	markers := make([]store.PendingReplyMarker, 0, len(rows))
+	for _, row := range rows {
+		at, err := store.ParseTimestamp(row.FiredAt)
+		if err != nil {
+			return nil, err
+		}
+		markers = append(markers, store.PendingReplyMarker{
+			WatchID: row.WatchID, TargetSessionID: row.TargetSessionID,
+			TurnID: row.TurnID, FiredAt: at, Content: row.Content,
+		})
+	}
+	return markers, nil
+}
+
+func (g *SessionRepo) ClearReplyMarker(ctx context.Context, id, turn string) error {
 	return g.executeWriteQuery(ctx, "globaldb.ClearReplyMarker", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return q.ClearReplyMarker(ctx, sqlcgen.ClearReplyMarkerParams{ID: id, PendingReplyMarker: replyNull(payload)})
+		return q.ClearReplyMarker(ctx, sqlcgen.ClearReplyMarkerParams{WatchID: id, TurnID: turn})
 	})
 }
 
@@ -441,8 +464,7 @@ func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, e
 		QueueEntryID: row.QueueEntryID.String, DeliveredInputID: row.DeliveredInputID.String,
 		AbandonReason: row.AbandonReason.String, Hop: int(row.Hop), State: row.State,
 		Outcome: row.Outcome.String, ReplyText: row.ReplyText.String, ReplyTruncated: row.ReplyTruncated != 0,
-		PendingReplyMarker: row.PendingReplyMarker.String,
-		FollowUpAfter:      row.FollowUpAfter, InterimWait: row.InterimWait.String,
+		FollowUpAfter: row.FollowUpAfter, InterimWait: row.InterimWait.String,
 	}
 	var err error
 	w.CreatedAt, err = store.ParseTimestamp(row.CreatedAt)

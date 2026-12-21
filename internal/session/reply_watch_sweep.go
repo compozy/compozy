@@ -43,6 +43,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 	if !s.reconciliationReady() {
 		return
 	}
+	s.drainReplyMarkers(ctx, "")
 	rows, err := s.store.ListReplyWatches(ctx, store.ReplyWatchFilter{})
 	if err != nil {
 		s.logError(ctx, err)
@@ -62,7 +63,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 				waiting = s.replySenderWaitsForResume(ctx, w.SenderSessionID)
 				waitingForResume[w.SenderSessionID] = waiting
 			}
-			if !waiting || w.PendingReplyMarker != "" {
+			if !waiting {
 				s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
 			}
 			continue

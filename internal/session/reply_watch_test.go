@@ -287,6 +287,40 @@ func TestReplyWatchReconcile(t *testing.T) {
 }
 
 func TestReplyWatchRecovery(t *testing.T) {
+	t.Run("Should deliver both wakes while the receiver ledger cannot accept markers", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w := replyWatchFixture(t)
+		var fail atomic.Bool
+		fail.Store(true)
+		target.mu.Lock()
+		original := target.recorder
+		target.recorder = &terminalWriteFailingRecorder{
+			EventRecorder: original,
+			fail:          &fail,
+			eventType:     store.SessionReplySentEvent,
+			writeErr:      errors.New("ledger unavailable"),
+		}
+		target.mu.Unlock()
+		defer func() { target.mu.Lock(); target.recorder = original; target.mu.Unlock() }()
+		open := settleReplyTestInterim(t, h, service, target, w)
+		interim := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchArmed)
+		open.Store(false)
+		recordReplyCompletion(t, h, target, "wake", "completed work", acp.EventTypeDone)
+		service.OnTurnSettled(t.Context(), target.ID, "wake")
+		final := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		if final.ID == interim.ID || !strings.Contains(final.Text, "completed work") {
+			t.Fatalf("missing final answer: %+v", final)
+		}
+		requireReplyMarkers(t, h, target.ID, 0)
+		fail.Store(false)
+		service.(*replyWatchService).sweep(t.Context())
+		markers := requireReplyMarkers(t, h, target.ID, 2)
+		if markers[0].TurnID != "watched" || !markers[0].Interim || markers[1].TurnID != "wake" || markers[1].Interim {
+			t.Fatalf("recovered markers = %+v", markers)
+		}
+		assertReplyTestWakeCounts(t, h, sender.ID, interim.MessageID, final.MessageID)
+	})
+
 	t.Run("Should replay a pending fire once across both ledger commit boundaries", func(t *testing.T) {
 		t.Parallel()
 		h, db, _, sender, target, w := replyWatchFixture(t)
@@ -314,7 +348,25 @@ func TestReplyWatchRecovery(t *testing.T) {
 		if err != nil || !changed {
 			t.Fatalf("fire = %t, %v", changed, err)
 		}
-		pending := requireReplyWatchState(t, db, w.ID, store.ReplyWatchFired)
+		pending, err := db.ListPendingReplyMarkers(ctx, w.ID)
+		if err != nil || len(pending) != 1 {
+			t.Fatalf("pending markers = %+v, %v", pending, err)
+		}
+		if err := h.manager.Stop(ctx, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		var fail atomic.Bool
+		fail.Store(true)
+		opener := h.manager.openStore
+		h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			recorder, err := opener(ctx, owner, path)
+			if err != nil {
+				return nil, err
+			}
+			return &terminalCloseFailingRecorder{
+				EventRecorder: recorder, fail: &fail, closeErr: store.ErrClosed, eventType: store.SessionReplySentEvent,
+			}, nil
+		}
 		stream, cancel, err := h.manager.SubscribeSessionEvents(ctx, target.ID, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -324,8 +376,20 @@ func TestReplyWatchRecovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := recovered.OnSenderGone(ctx, sender.ID); err != nil {
+			t.Fatal(err)
+		}
 		if err := recovered.Recover(ctx); err != nil {
 			t.Fatal(err)
+		}
+		if watch := requireReplyWatchState(
+			t,
+			db,
+			w.ID,
+			store.ReplyWatchAbandoned,
+		); watch.DeliveredInputID != "" ||
+			fail.Load() {
+			t.Fatalf("unexpected wake or missing close failure: %+v", watch)
 		}
 		select {
 		case event := <-stream:
@@ -335,8 +399,14 @@ func TestReplyWatchRecovery(t *testing.T) {
 		default:
 			t.Fatal("missing durable marker broadcast")
 		}
+		if err := recovered.Recover(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := db.ListPendingReplyMarkers(ctx, ""); err != nil || len(rows) != 0 {
+			t.Fatalf("markers left after recovery: %+v, %v", rows, err)
+		}
 		// Replay the snapshot a concurrent worker read before the marker acknowledgement.
-		if err := recovered.(*replyWatchService).appendReplyMarker(ctx, pending); err != nil {
+		if err := recovered.(*replyWatchService).appendReplyMarker(ctx, pending[0]); err != nil {
 			t.Fatal(err)
 		}
 		if got := requireReplyMarkers(t, h, target.ID, 1)[0]; got != marker {
@@ -1372,11 +1442,12 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 		waitForCondition(t, "every batched watch fired", func() bool {
 			for _, watchID := range watches {
 				w, err := db.GetReplyWatch(t.Context(), watchID)
-				if err != nil || w.Outcome == "" || w.PendingReplyMarker != "" {
+				if err != nil || w.Outcome == "" {
 					return false
 				}
 			}
-			return true
+			pending, err := db.ListPendingReplyMarkers(t.Context(), "")
+			return err == nil && len(pending) == 0
 		})
 		for _, marker := range requireReplyMarkers(t, h, target.ID, 3) {
 			if marker.SenderSessionID != senders[marker.MessageID] || marker.WatchID != watches[marker.MessageID] {
@@ -3037,31 +3108,44 @@ func TestReplyWatchAdmittedWake(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should keep the reply interim after a monitor wake has already settled", func(t *testing.T) {
+	t.Run("Should keep both replies interim after a monitor wake has already settled", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w := replyWatchFixture(t)
+		other := createSession(t, h)
+		second := registerReplyTestWatch(t, h, db, other, target, "other")
 		recordReplyEvent(t, h, target,
 			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched"}.WithMessageID(w.MessageID))
+		recordRawReplyEvent(t, h, target, "watched", "other-input", acp.EventTypeUserMessage,
+			`{"type":"user_message","text":"other question","message_id":"other-message"}`)
 		recordReplyCompletion(t, h, target, "watched", "initial answer", acp.EventTypeDone)
 		recordReplyEvent(t, h, target, acp.AgentEvent{
 			Type: acp.EventTypeSyntheticReentry, TurnID: "wake",
 			Synthetic: &acp.PromptSyntheticMeta{Kind: acp.PromptSyntheticKindMonitor, WakeEventID: "monitor-wake"},
 		})
 		recordReplyCompletion(t, h, target, "wake", "answer from the settled wake", acp.EventTypeDone)
-		if err := service.Reconcile(t.Context(), w.ID); err != nil {
-			t.Fatal(err)
-		}
-		interim := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchArmed)
-		if !strings.Contains(interim.Text, "initial answer") || !strings.Contains(interim.Text, "monitor wakes") {
-			t.Fatalf("interim reply = %q", interim.Text)
+		recipients := []struct {
+			sender *Session
+			watch  string
+		}{{sender, w.ID}, {other, second.ID}}
+		for _, r := range recipients {
+			if err := service.Reconcile(t.Context(), r.watch); err != nil {
+				t.Fatal(err)
+			}
+			interim := requireReplyWake(t, h, db, r.sender, r.watch, store.ReplyWatchArmed)
+			if !strings.Contains(interim.Text, "initial answer") || !strings.Contains(interim.Text, "monitor wakes") {
+				t.Fatalf("interim reply = %q", interim.Text)
+			}
 		}
 
 		service.(*replyWatchService).sweep(t.Context())
-		final := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
-		if final.MessageID != interim.MessageID+":follow-up" ||
-			!strings.Contains(final.Text, "answer from the settled wake") {
-			t.Fatalf("follow-up = %q", final.Text)
+		for _, r := range recipients {
+			final := requireReplyWake(t, h, db, r.sender, r.watch, store.ReplyWatchDelivered)
+			if final.MessageID != "prompt-reply:"+r.watch+":follow-up" ||
+				!strings.Contains(final.Text, "answer from the settled wake") {
+				t.Fatalf("follow-up = %q", final.Text)
+			}
 		}
+		requireReplyMarkers(t, h, target.ID, 4)
 	})
 }
 

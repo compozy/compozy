@@ -1554,7 +1554,7 @@ func TestSessionMessageUIProjection(t *testing.T) {
 					TurnID:   "turn",
 					Sequence: 7,
 					Type:     store.SessionReplySentEvent,
-					Content:  `{"turn_id":"turn","answer_id":"answer","sender_session_id":"A","watch_id":"w1"}`,
+					Content:  `{"turn_id":"turn","answer_id":"answer","sender_session_id":"A","watch_id":"w1","sender_title":"sk-ant-api03-abcdefghijklmnopqrstuv"}`,
 				},
 				{
 					ID:       "two",
@@ -1575,6 +1575,9 @@ func TestSessionMessageUIProjection(t *testing.T) {
 				}
 			}
 			replies := messages[2].SentReplies
+			if len(replies) > 0 && !strings.Contains(replies[0].SenderTitle, "[REDACTED]") {
+				t.Fatal("sender title did not use display redaction")
+			}
 			if UIMessageText(messages[2]) != "the answer" || len(replies) != 2 || replies[0].SenderSessionID != "A" ||
 				replies[1].SenderSessionID != "B" || !replies[1].Interim || UIMessageText(messages[5]) != "live text" {
 				t.Fatalf("wrong answer or active message: %+v", messages)

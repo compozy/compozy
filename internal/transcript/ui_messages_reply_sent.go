@@ -15,6 +15,7 @@ func decodeSentReply(stored store.SessionEvent) *decodedStoredEvent {
 	var reply store.SessionReplySent
 	if json.Unmarshal([]byte(stored.Content), &reply) == nil && reply.TurnID == stored.TurnID &&
 		reply.AnswerID != "" && reply.SenderSessionID != "" && reply.WatchID != "" {
+		reply.SenderTitle = redactDisplayString(reply.SenderTitle)
 		decoded.sentReply = &reply
 	}
 	return decoded

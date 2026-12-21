@@ -40,12 +40,21 @@ SET state = 'fired', outcome = sqlc.narg(outcome), reply_text = sqlc.narg(reply_
  reply_truncated = sqlc.arg(reply_truncated), fired_at = sqlc.narg(fired_at),
  turn_id = COALESCE(sqlc.narg(result_turn_id), turn_id),
  follow_up_after = sqlc.arg(next_after),
- interim_wait = sqlc.narg(interim_wait), pending_reply_marker = sqlc.narg(pending_reply_marker)
+ interim_wait = sqlc.narg(interim_wait)
 WHERE id = sqlc.arg(id) AND state = 'armed' AND follow_up_after = sqlc.arg(expected_after);
 
+-- name: QueueReplyMarker :exec
+INSERT INTO session_reply_markers (watch_id, turn_id, target_session_id, fired_at, content)
+SELECT id, sqlc.arg(turn_id), target_session_id, sqlc.arg(fired_at), sqlc.arg(content)
+FROM session_prompt_reply_watches WHERE id = sqlc.arg(watch_id);
+
+-- name: ListPendingReplyMarkers :many
+SELECT * FROM session_reply_markers
+WHERE sqlc.arg(watch_filter) = '' OR watch_id = sqlc.arg(watch_filter)
+ORDER BY fired_at, watch_id, turn_id;
+
 -- name: ClearReplyMarker :exec
-UPDATE session_prompt_reply_watches SET pending_reply_marker = NULL
-WHERE id = ? AND pending_reply_marker = ?;
+DELETE FROM session_reply_markers WHERE watch_id = ? AND turn_id = ?;
 
 -- name: DeliverReplyWatch :execrows
 UPDATE session_prompt_reply_watches SET state = 'delivered', delivered_input_id = ?, delivered_at = ?

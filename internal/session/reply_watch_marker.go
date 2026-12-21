@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -23,7 +24,7 @@ func (s *replyWatchService) fireTurnReply(
 		}
 		f.Marker = &store.SessionReplySent{
 			WatchID: w.ID, MessageID: w.MessageID, SenderSessionID: w.SenderSessionID,
-			SenderWorkspaceID: w.WorkspaceID, SenderTitle: sender.Name,
+			SenderWorkspaceID: w.WorkspaceID, SenderTitle: diagnostics.Redact(sender.Name),
 			TurnID: turn, AnswerID: result.answerID, Outcome: result.Outcome,
 		}
 	}
@@ -33,26 +34,34 @@ func (s *replyWatchService) fireTurnReply(
 	return s.fireResult(ctx, w, f)
 }
 
-// The fired watch retains the marker across a crash until the target ledger commits it.
-// A retry after commit uses the original timestamp and payload, even after a sender rename.
-func (s *replyWatchService) appendReplyMarker(ctx context.Context, w store.ReplyWatch) error {
-	if w.PendingReplyMarker == "" {
-		return nil
+// A marker write failure must not prevent the sender wake. Recovery and sweeps
+// retry every pending turn, including watches already delivered or abandoned.
+func (s *replyWatchService) drainReplyMarkers(ctx context.Context, watch string) {
+	markers, err := s.store.ListPendingReplyMarkers(ctx, watch)
+	if err != nil {
+		s.logError(ctx, err)
+		return
 	}
-	if w.FiredAt == nil {
-		return errors.New("session: missing fire time for pending reply marker")
+	for _, marker := range markers {
+		if ctx.Err() != nil {
+			return
+		}
+		s.logError(ctx, s.appendReplyMarker(ctx, marker))
 	}
+}
+
+func (s *replyWatchService) appendReplyMarker(ctx context.Context, marker store.PendingReplyMarker) error {
 	event := store.SessionEvent{
-		ID:        store.SessionReplySentEvent + ":" + w.ID + ":" + w.TurnID,
-		SessionID: w.TargetSessionID, TurnID: w.TurnID, Type: store.SessionReplySentEvent,
-		AgentName: sessionDaemonActorID, Timestamp: *w.FiredAt, Content: w.PendingReplyMarker,
+		ID:        store.SessionReplySentEvent + ":" + marker.WatchID + ":" + marker.TurnID,
+		SessionID: marker.TargetSessionID, TurnID: marker.TurnID, Type: store.SessionReplySentEvent,
+		AgentName: sessionDaemonActorID, Timestamp: marker.FiredAt, Content: marker.Content,
 	}
-	persisted, inserted, err := s.manager.appendDurableSessionEvent(ctx, w.TargetSessionID, event)
+	persisted, inserted, err := s.manager.appendDurableSessionEvent(ctx, marker.TargetSessionID, event)
+	if inserted {
+		s.manager.publishSessionEventByID(ctx, marker.TargetSessionID, persisted)
+	}
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {
 		return err
 	}
-	if inserted {
-		s.manager.publishSessionEventByID(ctx, w.TargetSessionID, persisted)
-	}
-	return s.store.ClearReplyMarker(ctx, w.ID, w.PendingReplyMarker)
+	return s.store.ClearReplyMarker(ctx, marker.WatchID, marker.TurnID)
 }

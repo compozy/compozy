@@ -16,9 +16,6 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	if err != nil || w.State != store.ReplyWatchFired {
 		return err
 	}
-	if err := s.appendReplyMarker(ctx, w); err != nil {
-		return err
-	}
 	group, err := s.replyDeliveryGroup(ctx, w)
 	if err != nil || len(group) == 0 {
 		return err
@@ -146,10 +143,6 @@ func (s *replyWatchService) replyDeliveryGroup(ctx context.Context, w store.Repl
 		}
 		if peer.TurnID != w.TurnID || peer.Outcome != w.Outcome {
 			continue
-		}
-		// A group can consume a peer before its own delivery attempt runs.
-		if err := s.appendReplyMarker(ctx, peer); err != nil {
-			return nil, err
 		}
 		if peer.InterimWait != "" {
 			// Only the latest accepted watch retains the follow-up.
