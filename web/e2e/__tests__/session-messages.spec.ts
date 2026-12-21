@@ -35,6 +35,8 @@ writeFileSync(fixturePath, fixtureTemplate, "utf8");
 
 const senderAgent = "session-message-sender";
 const receiverAgent = "session-message-receiver";
+// The receiver that waits on a monitor needs hosted native tools, so it stays a separate agent.
+const reporterAgent = "session-message-reporter";
 const senderTitle = "Refactor billing";
 const receiverTitle = "Billing reviewer";
 
@@ -44,6 +46,7 @@ test.use({
       mockAgents: [
         { fixturePath, fixtureAgent: senderAgent },
         { fixturePath, fixtureAgent: receiverAgent },
+        { fixturePath, fixtureAgent: reporterAgent },
       ],
     },
   },
@@ -305,8 +308,8 @@ test("a receiver links the interim and final answers to the sender live and afte
   runtime,
 }) => {
   const scene = await prepare(appPage, runtime);
-  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
-  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const receiverId = await createSession(scene, reporterAgent, receiverTitle);
+  const receiver = await openSession(scene, reporterAgent, receiverId);
   const senderId = await createSender(scene, receiverId);
   await promptSession(scene, senderId, "ask for the retry results");
 

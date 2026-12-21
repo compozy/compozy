@@ -185,36 +185,6 @@
                     ]
                 },
                 {
-                    "name": "wait-for-results",
-                    "match": { "user_text_contains": "confirm the retry test results" },
-                    "steps": [
-                        {
-                            "kind": "native_tool_call",
-                            "tool_id": "compozy__monitor_create",
-                            "tool_call_id": "wait-for-tests",
-                            "raw_input": {
-                                "kind": "timer",
-                                "description": "Check the retry test results",
-                                "delay_seconds": 5
-                            }
-                        },
-                        {
-                            "kind": "assistant",
-                            "text": "The retry tests are still running."
-                        }
-                    ]
-                },
-                {
-                    "name": "report-results",
-                    "match": { "turn_source": "synthetic" },
-                    "steps": [
-                        {
-                            "kind": "assistant",
-                            "text": "All 12 retry tests passed."
-                        }
-                    ]
-                },
-                {
                     "name": "answer-retry-budget",
                     "match": {
                         "user_text_contains": "retry budget"
@@ -284,6 +254,43 @@
                         {
                             "kind": "assistant",
                             "text": "Noted."
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "session-message-reporter",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "turns": [
+                {
+                    "name": "wait-for-results",
+                    "match": { "user_text_contains": "confirm the retry test results" },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__monitor_create",
+                            "tool_call_id": "wait-for-tests",
+                            "raw_input": {
+                                "kind": "timer",
+                                "description": "Check the retry test results",
+                                "delay_seconds": 5
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "The retry tests are still running."
+                        }
+                    ]
+                },
+                {
+                    "name": "report-results",
+                    "match": { "turn_source": "synthetic" },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "All 12 retry tests passed."
                         }
                     ]
                 }
