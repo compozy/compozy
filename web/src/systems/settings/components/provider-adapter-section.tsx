@@ -30,7 +30,7 @@ const STATE_VIEW: Record<
   current: { label: m.settings_providers_adapter_state_current, tone: "success" },
   update_available: { label: m.settings_providers_adapter_state_update_available, tone: "info" },
   installing: { label: m.settings_providers_adapter_state_installing, tone: "info" },
-  failed: { label: m.settings_providers_adapter_state_failed, tone: "danger" },
+  failed: { label: m.settings_providers_adapter_state_failed, tone: "destructive" },
   blocked: { label: m.settings_providers_adapter_state_blocked, tone: "warning" },
 };
 
