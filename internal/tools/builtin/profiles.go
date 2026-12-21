@@ -1,48 +1,54 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
 
-var profileTools = []toolspkg.Descriptor{
-	func() toolspkg.Descriptor {
-		descriptor := nativeDescriptor(
-			toolspkg.ToolIDProfileList,
-			"profile_list",
-			"Profile List",
-			"List profiles and mark the profile bound to the current session, or the permanent default outside a bound session.",
-			emptyInputSchema,
-			toolspkg.RiskRead,
-			true,
-			false,
-			false,
-			[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
-			[]string{"profiles", descriptorKeywordCatalog, descriptorKeywordStatus},
-			[]string{"profile list", "available profiles", "current profile"},
-		)
-		descriptor.OutputSchema = []byte(profileListOutputSchema)
-		return descriptor
-	}(),
-	func() toolspkg.Descriptor {
-		descriptor := nativeDescriptor(
-			toolspkg.ToolIDProfileCurrent,
-			"profile_current",
-			"Profile Current",
-			"Read the immutable profile and workspace bound to the current session, "+
-				"or the permanent default outside a bound session.",
-			emptyInputSchema,
-			toolspkg.RiskRead,
-			true,
-			false,
-			false,
-			[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
-			[]string{"profiles", descriptorKeywordStatus, descriptorKeywordSession},
-			[]string{"current profile", "session profile", "active profile"},
-		)
-		descriptor.OutputSchema = []byte(profileCurrentOutputSchema)
-		return descriptor
-	}(),
-}
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
-func profileDescriptors() []toolspkg.Descriptor { return profileTools }
+var profileTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		func() toolspkg.Descriptor {
+			descriptor := nativeDescriptor(
+				toolspkg.ToolIDProfileList,
+				"profile_list",
+				"Profile List",
+				"List profiles and mark the profile bound to the current session, or the permanent default outside a bound session.",
+				emptyInputSchema,
+				toolspkg.RiskRead,
+				true,
+				false,
+				false,
+				[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
+				[]string{"profiles", descriptorKeywordCatalog, descriptorKeywordStatus},
+				[]string{"profile list", "available profiles", "current profile"},
+			)
+			descriptor.OutputSchema = []byte(profileListOutputSchema)
+			return descriptor
+		}(),
+		func() toolspkg.Descriptor {
+			descriptor := nativeDescriptor(
+				toolspkg.ToolIDProfileCurrent,
+				"profile_current",
+				"Profile Current",
+				"Read the immutable profile and workspace bound to the current session, "+
+					"or the permanent default outside a bound session.",
+				emptyInputSchema,
+				toolspkg.RiskRead,
+				true,
+				false,
+				false,
+				[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
+				[]string{"profiles", descriptorKeywordStatus, descriptorKeywordSession},
+				[]string{"current profile", "session profile", "active profile"},
+			)
+			descriptor.OutputSchema = []byte(profileCurrentOutputSchema)
+			return descriptor
+		}(),
+	}
+})
+
+func profileDescriptors() []toolspkg.Descriptor { return profileTools() }
 
 const profileListOutputSchema = `{
 	"type":"object",
