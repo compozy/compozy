@@ -2346,6 +2346,53 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		})
 	}
 
+	// Invariant: a failed ownership read defers the decision instead of dropping the settled turn.
+	for _, member := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should decide after a failed ownership read with member %t", member), func(t *testing.T) {
+			t.Parallel()
+			h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
+			catalog := &flakyAnnotationCatalog{GlobalDB: db}
+			catalog.unavailable.Store(true)
+			h.manager.sessionCatalog = catalog
+			if member {
+				if err := db.CompareAndSetSessionAnnotation(t.Context(), store.SessionAnnotationUpdate{
+					SessionID: child.ID, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID,
+					Namespace: "swarm",
+					Annotation: &store.SessionAnnotation{
+						Namespace: "swarm", Key: "sw_1", Kind: "member", Name: "executor",
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			supervise := func() {
+				t.Helper()
+				if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			promptChild(t, h, child)
+			supervise()
+			if _, wakes := notifier.calls(); child.Info().EndedEarlyTurnID != "" || len(wakes) != 0 {
+				t.Fatalf("decided with unknown ownership: mark = %q, wakes = %#v",
+					child.Info().EndedEarlyTurnID, wakes)
+			}
+
+			catalog.unavailable.Store(false)
+			supervise()
+			supervise()
+			want := 1
+			if member {
+				want = 0
+			}
+			_, wakes := notifier.calls()
+			if marked := child.Info().EndedEarlyTurnID != ""; marked == member || len(wakes) != want {
+				t.Fatalf("after recovery: mark = %t, wakes = %#v, want %d", marked, wakes, want)
+			}
+		})
+	}
+
 	// Invariant: answering the creator's current input delivers a review turn without requiring a PR.
 	name := "Should deliver a watched brief and an unwatched creator follow-up but flag an unanswered turn"
 	t.Run(name, func(t *testing.T) {
@@ -2990,6 +3037,21 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			}
 		})
 	}
+}
+
+// flakyAnnotationCatalog fails annotation reads while it is unavailable.
+type flakyAnnotationCatalog struct {
+	*globaldb.GlobalDB
+	unavailable atomic.Bool
+}
+
+func (c *flakyAnnotationCatalog) SessionAnnotationsByIDs(
+	ctx context.Context, ids []string,
+) (map[string]store.SessionAnnotationEntry, error) {
+	if c.unavailable.Load() {
+		return nil, errors.New("temporary annotation read failure")
+	}
+	return c.GlobalDB.SessionAnnotationsByIDs(ctx, ids)
 }
 
 // flakySpawnWakeCatalog fails only the first child read at the durable I/O boundary.

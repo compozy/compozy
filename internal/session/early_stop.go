@@ -46,10 +46,19 @@ func (m *Manager) recordTurnEndedEarly(ctx context.Context, target *Session, tur
 	turnID := strings.TrimSpace(turnState.turnID)
 	m.clearEndedEarly(ctx, target)
 	info, held := earlyStopSnapshot(target.Info())
-	if turnID == "" || !m.turnEndedEarly(ctx, target, info, turnState) {
+	if turnID == "" || !endedEarlyCandidate(info) {
 		return
 	}
-	if held {
+	exempt, err := m.earlyStopExempt(ctx, info)
+	if exempt || !m.turnEndedEarly(ctx, target, info, turnState) {
+		return
+	}
+	// Unknown ownership defers the decision. Supervision checks it again for this turn.
+	if err != nil {
+		m.sessionLogger(target).WarnContext(ctx, "session: early-stop ownership lookup failed",
+			"turn_id", turnID, "error", err)
+	}
+	if held || err != nil {
 		m.updateEarlyStopRetry(ctx, target, turnID)
 		return
 	}
@@ -237,15 +246,6 @@ func (m *Manager) turnEndedEarly(
 		return false
 	}
 	if !m.earlyStopEligible(ctx, info, turnState.turnID) {
-		return false
-	}
-	exempt, err := m.earlyStopExempt(ctx, info)
-	if err != nil {
-		m.sessionLogger(target).WarnContext(ctx, "session: early-stop ownership lookup failed",
-			"turn_id", turnState.turnID, "error", err)
-		return false
-	}
-	if exempt {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID

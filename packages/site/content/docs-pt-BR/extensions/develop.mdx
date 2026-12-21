@@ -327,6 +327,8 @@ Para fazer reparos sem uma chamada ativa, uma instância vinculada da extensão 
 
 Defina `require_child_eligible: true` para verificar se a sessão pode ser filha antes de alterar a anotação.
 
+O `kind` da anotação também define quem supervisiona a sessão. Com o kind `lead`, o CompozyOS mantém o alerta de parada antecipada para uma sessão filha que encerra um turno sem entrega. Com qualquer outro kind, a sua extensão supervisiona a sessão: o CompozyOS não envia esse alerta, então avise a sessão líder sobre membros parados ou sem resposta. Sessões bloqueadas ou com falha continuam pedindo atenção.
+
 Chame `sessions/list` com `annotation: { namespace, key? }` para percorrer as páginas de anotações da extensão em um workspace e perfil. Passe `workspace`, exceto se o host já tiver vinculado a instância a um workspace. Use `archive: "include"` para incluir sessões arquivadas. Continue com `next_cursor` e os mesmos filtros até a resposta indicar `complete: true`. Chamadas sem `annotation` retornam o array de sessões.
 
 O SDK de Go expõe `CreateChildSession`, `AnnotateSession` e `ListAnnotatedSessions` em `HostAPI`. Os equivalentes em TypeScript são `host.sessions.createChild`, `host.sessions.annotate` e `host.sessions.listAnnotated`.
