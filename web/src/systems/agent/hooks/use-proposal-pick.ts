@@ -4,10 +4,10 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
-  AgentInstanceApiError,
   pickAgentInstanceProposal,
   type AgentInstanceRef,
 } from "../adapters/agent-instance-api";
+import { AgentInstanceApiError } from "../adapters/agent-instance-error";
 import { invalidateAgentInstanceReads } from "./use-agent-instances";
 
 export interface ProposalPickVariables {

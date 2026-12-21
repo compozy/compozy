@@ -8,7 +8,6 @@ import { notifyUser } from "@/lib/user-feedback";
 import { useProfilePerProfileScope, useProfileReadScope, useProfiles } from "@/systems/profiles";
 
 import {
-  AgentInstanceApiError,
   archiveAgentInstance,
   createAgentInstance,
   ensureAgentInstanceMain,
@@ -20,6 +19,7 @@ import {
   type AgentInstanceRef,
   type AgentInstancesRead,
 } from "../adapters/agent-instance-api";
+import { AgentInstanceApiError } from "../adapters/agent-instance-error";
 import {
   agentInstancesOptions,
   alwaysOnAgentsOptions,
