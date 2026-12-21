@@ -5,6 +5,7 @@ import {
   SessionDecisionMessagesContext,
   SessionTranscriptErrorContext,
   SessionTranscriptFetchingOlderContext,
+  SessionTranscriptHasMessagesContext,
   SessionTranscriptHasOlderContext,
   SessionTranscriptLoadOlderContext,
   SessionTranscriptMessagesContext,
@@ -49,21 +50,23 @@ export function SessionTranscriptThreadProvider({
   return (
     <SessionTransportContext.Provider value={transport}>
       <SessionDecisionMessagesContext.Provider value={decisionMessages}>
-        <SessionTranscriptMessagesContext.Provider value={messages}>
-          <SessionTranscriptStatusContext.Provider value={status}>
-            <SessionTranscriptErrorContext.Provider value={error}>
-              <SessionTranscriptRetryContext.Provider value={retry}>
-                <SessionTranscriptHasOlderContext.Provider value={hasOlder}>
-                  <SessionTranscriptFetchingOlderContext.Provider value={isFetchingOlder}>
-                    <SessionTranscriptLoadOlderContext.Provider value={loadOlder}>
-                      {children}
-                    </SessionTranscriptLoadOlderContext.Provider>
-                  </SessionTranscriptFetchingOlderContext.Provider>
-                </SessionTranscriptHasOlderContext.Provider>
-              </SessionTranscriptRetryContext.Provider>
-            </SessionTranscriptErrorContext.Provider>
-          </SessionTranscriptStatusContext.Provider>
-        </SessionTranscriptMessagesContext.Provider>
+        <SessionTranscriptHasMessagesContext.Provider value={messages.length > 0}>
+          <SessionTranscriptMessagesContext.Provider value={messages}>
+            <SessionTranscriptStatusContext.Provider value={status}>
+              <SessionTranscriptErrorContext.Provider value={error}>
+                <SessionTranscriptRetryContext.Provider value={retry}>
+                  <SessionTranscriptHasOlderContext.Provider value={hasOlder}>
+                    <SessionTranscriptFetchingOlderContext.Provider value={isFetchingOlder}>
+                      <SessionTranscriptLoadOlderContext.Provider value={loadOlder}>
+                        {children}
+                      </SessionTranscriptLoadOlderContext.Provider>
+                    </SessionTranscriptFetchingOlderContext.Provider>
+                  </SessionTranscriptHasOlderContext.Provider>
+                </SessionTranscriptRetryContext.Provider>
+              </SessionTranscriptErrorContext.Provider>
+            </SessionTranscriptStatusContext.Provider>
+          </SessionTranscriptMessagesContext.Provider>
+        </SessionTranscriptHasMessagesContext.Provider>
       </SessionDecisionMessagesContext.Provider>
     </SessionTransportContext.Provider>
   );
