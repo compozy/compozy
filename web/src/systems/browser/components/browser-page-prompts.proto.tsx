@@ -1,3 +1,4 @@
+import { Surface } from "@compozy/ui";
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 import { fixtureAction, promptFixtures as fixtures } from "../mocks/browser-window-fixtures";
 import {
@@ -89,14 +90,14 @@ export default function Prototype({ state }: PrototypeProps) {
     return <ProfilePreview state={state} />;
   if (state === "options")
     return (
-      <div className="relative h-80 w-full bg-sunken">
+      <Surface variant="sunken" size="flush" className="relative h-80 w-full">
         <BrowserPageOptions
           menu={fixtures.menu}
           viewport={fixtures.viewport}
           onSelect={fixtureAction}
           onDismiss={fixtureAction}
         />
-      </div>
+      </Surface>
     );
   if (["chooser", "uploading", "failure"].includes(state))
     return (
