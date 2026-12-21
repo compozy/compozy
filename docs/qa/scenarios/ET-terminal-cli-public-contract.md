@@ -6,7 +6,7 @@ persona: Ada
 journey: J-operate-terminal-by-cli
 expected: Non-interactive terminal verbs expose structured success and error output; attached open and attach accept shared input immediately with no control flags; CLI projections agree with HTTP and UDS; selectors obey profile rules.
 entry_points: compozy terminal; HTTP and UDS /api/workspaces/{workspace_id}/terminals list, create, exec, input-requests, journal, recordings, artifacts, get, delete, attach-ticket, terminal stream, read, signal, wait, answer, reject, recording; catalog stream
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260906-terminal-detach-close-race; BUG-20260826-terminal-journal-workspace-id; BUG-20260826-terminal-attach-profile-scope; BUG-20260826-terminal-cli-raw-mode; BUG-20260826-terminal-config-set-unsupported
 fix_status: fixed
 retest_status:
@@ -15,6 +15,16 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-terminal-shared-control-20260904
 last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps: ET-profile-selection-precedence
 ---
+
+## Compare the additive HTTP and UDS contracts (PR #2394)
+
+1. Read `GET /api/workspaces/{workspace_id}/terminals/{id}/activity`. Confirm a live idle shell still reports `running` in the catalog.
+2. Use the Go client to send the returned revision as the JSON string `if_idle_revision` with `signal: "HUP"`.
+3. Try null, empty, and whitespace revisions. Each request must fail before any signal.
+4. Change the revision and retry the old condition. Check HTTP 409 and `terminal_activity_changed` on both transports.
+5. On another disposable terminal, omit the condition. Check the original explicit close behavior and repeated close after exit.
+6. Compare screen reads with and without `include_modes=true`. Default reads and CLI output retain their established shape.
+7. Read one journal command's output by ID. Verify `untrusted: true`, the size bound, and `Cache-Control: no-store`.
 
 QA impact 2026-09-04: interactive attach removed watch/control/takeover flags and now joins shared input
 immediately. Reset for the v3 wire contract and the reduced nine-tool native catalog.

@@ -41,6 +41,42 @@ While a terminal runs in a worktree, removing that worktree is refused with
 `worktree_operation_in_progress`. Close the terminal first; once it exits the worktree can be
 removed.
 
+## Navigate a terminal
+
+The header shows the worktree, current directory, and active command when available. A custom window title stays in place.
+A bell marks a background terminal until you focus it. Select the directory to copy its path or open it in Files.
+
+| Action                             | macOS                         | Linux and Windows          |
+| ---------------------------------- | ----------------------------- | -------------------------- |
+| Find in terminal                   | Command+F                     | Ctrl+Shift+F               |
+| Select all                         | Command+A                     | Ctrl+Shift+A               |
+| Clear the local buffer             | Command+Shift+K               | Ctrl+Shift+K               |
+| Scroll one page                    | Shift+Page Up or Page Down    | Shift+Page Up or Page Down |
+| Go to the start or end             | Command+Shift+Home or End     | Ctrl+Shift+Home or End     |
+| Enlarge, reduce, or reset the font | Command with `=`, `-`, or `0` | Ctrl with `=`, `-`, or `0` |
+
+Select one line before you search to use that text. Filter by case, whole words, or a regular expression.
+Press Enter for the next match, Shift+Enter for the previous match, or Escape to return to the shell.
+When you scroll back, **Show new output** indicates that more text arrived. Select it to return to the bottom.
+
+Command+K opens the command palette on macOS. Ctrl+C, Ctrl+D, Ctrl+L, Ctrl+R, and Ctrl+W remain shell controls.
+Right-click to copy, paste, search, or quote a selection in a session.
+If a program handles the mouse, use Shift+right-click for the terminal menu.
+
+## Open links and insert paths
+
+Use Command-click or Ctrl-click on an HTTP or HTTPS address. The same gesture opens `src/main.ts:12:4` in Files.
+The path must stay inside the project or its worktree. Relative paths require a directory reported by the shell.
+A wrapped link still works. Terminal escape sequences cannot create clickable targets or write to the clipboard.
+
+Drop files into an editable terminal to insert quoted paths. A browser can supply only a file name.
+Review the paths and press Enter yourself. The drop does not transfer files to a remote computer.
+Review the preview before pasting multiple lines, a tab, or a large block. Cancel leaves the prompt unchanged.
+
+After a process exits, **Restart shell** opens a fresh shell in the same profile and workspace.
+It uses the last known directory inside the project or worktree. Otherwise, it uses the launch directory.
+It does not rerun the command.
+
 ## Choose a path
 
 | Goal                                                | Start here                                                      |

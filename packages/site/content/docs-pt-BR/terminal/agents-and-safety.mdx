@@ -11,7 +11,9 @@ Os comandos que o agente executa no próprio runtime aparecem na sessão como sa
 
 ## Janelas do terminal
 
-Cada terminal interativo aberto por um agente com `compozy__terminal_open` ou `compozy__terminal_exec` com `visible: true` aparece em uma janela do Terminal no desktop, sem mudar o foco. O operador pode acompanhar o trabalho e interagir de imediato enquanto o agente continua conectado.
+O agente pode usar `compozy__terminal_open` ou `compozy__terminal_exec` com `visible: true`.
+O terminal aparece no catálogo. Abra-o no Terminal ou na sessão para compartilhar o controle.
+O desktop remove a janela do terminal do agente quando o processo termina.
 
 **Fechar** encerra o shell sem aviso quando o CompozyOS confirma que o prompt está ocioso.
 Um comando, um processo filho, uma solicitação de entrada pendente ou uma gravação exigem confirmação.
@@ -34,6 +36,9 @@ Para clientes HTTP e UDS, `GET /api/workspaces/{workspace_id}/terminals/{id}/act
 A resposta inclui estado de atividade, motivos, revisão e o último diretório de trabalho informado, quando disponível.
 Para encerrar apenas o mesmo shell ocioso, envie `signal: "HUP"` e `if_idle_revision` no corpo do DELETE do terminal.
 Uma resposta `409 terminal_activity_changed` exige uma nova decisão. Nunca repita o pedido sem a condição.
+Uma entrada, um redimensionamento ou um processo iniciado durante o fechamento podem causar esse conflito.
+No Unix, o encerramento condicional não força o fim do processo.
+Se um daemon antigo recusar a condição, mantenha a janela aberta.
 As solicitações explícitas de encerramento continuam funcionando sem revisão.
 
 ## Ferramentas do terminal

@@ -16,6 +16,24 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-terminal-browser-lifecycle
 ---
 
+## Work in the grid and return to the prompt (PR #2394)
+
+1. Open a worktree. Change to a subdirectory with spaces. Check the shortened path, full tooltip, and worktree.
+2. Rename the tab. Run a long command. Check the command label, then the unchanged custom title.
+3. Trigger a bell in the background. Check for a silent indicator and clear it by focusing the terminal.
+4. Select one line of repeated output. Open Find with Command+F or Ctrl+Shift+F.
+5. Check case, whole words, and regex. Try an invalid expression, then correct it.
+6. Inspect the counter. Use Enter and Shift+Enter to cycle. Escape returns focus to the terminal.
+7. Scroll back with Shift+Page Up while output continues. Select **Show new output** and type at the prompt.
+8. Test the menu and selection with mouse reporting disabled. With mouse reporting enabled, use Shift+right-click.
+9. Clear the local buffer with Command+Shift+K or Ctrl+Shift+K. Check that matches disappear and the journal remains.
+10. Open a wrapped HTTPS link and a file with line and column using Command-click or Ctrl-click.
+11. Change directories. Relative links must use the new directory. Without a verified directory, only absolute in-root paths and URLs work.
+12. Reject paths outside the root. Check **Open in Files** and **Copy directory path** against the current directory.
+13. Exit and select **Restart shell**. Check the new ID, original profile and worktree, and last valid directory.
+14. Repeat in English and Brazilian Portuguese at narrow and wide widths in both themes.
+15. Check that the search field, counter, selection actions, and confirmation controls remain reachable by keyboard.
+
 Reset by ADR-019 (agent-opened interactive terminals auto-materialize managed Terminal windows) and re-walked on 2026-09-01 — see `last_report`.
 
 Added 2026-08-31 by the window-native UX rework (stabilization prompt
@@ -55,7 +73,7 @@ report's session matrix in a future QA cycle.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Floating windows and per-pane tab decks are retired; the dock menu no longer has Open in new window. Expected, entry points and steps 3–4 rewritten: New terminal opens a new tab on the desktop tab bar, and the dock menu's Open in split places another terminal in a split beside focus. Walk steps 1–5 again; in step 4 also use the split window's Move to new tab and confirm the terminal keeps its stream. Reset for the current build.
 
-In a narrow tile, expand the launcher, search for a worktree and inspect the expanded state with the keyboard. Open the close confirmation for one running terminal, then cancel. Repeat with enough long names to scroll. Verify that the plural heading shows the total number of running terminals, including those below the fold. Confirm that Cancel receives focus and that the full list scrolls independently of the termination warning and both actions. Cancel and check that all terminals remain live.
+In a narrow tile, expand the launcher, search for a worktree and inspect the expanded state with the keyboard. Run `cat`, open the close confirmation, then cancel. Repeat with enough long names to scroll. Verify the group count and each busy or unverified row, including those below the fold. Confirm that Cancel receives focus and that the full list scrolls independently of the termination warning and both actions. Cancel and check that all terminals remain live.
 
 In a narrow right-to-left window, inspect a terminal disconnect alert with an English explanation. The title and wrapped description align with the leading icon on the right. Sentence punctuation follows the last word. The recovery action stays reachable.
 

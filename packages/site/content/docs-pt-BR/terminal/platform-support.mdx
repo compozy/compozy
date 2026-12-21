@@ -18,3 +18,32 @@ O macOS, o Linux e o Windows oferecem todos os recursos do terminal local. O Win
 Quando você abre um terminal sem especificar um shell, ele executa `[terminal].default_shell`, se configurado. Caso contrário, o macOS e o Linux usam o shell de login registrado para a conta, escolhido com `chsh`. O macOS consulta os serviços de diretório e o Linux consulta a base passwd. Isso vale mesmo quando o app desktop ou um gerenciador de serviços inicia o daemon com outro valor de `SHELL`. Se o shell estiver ausente ou não for executável, o CompozyOS tenta `$SHELL` e depois `zsh`, `bash` e `sh`. O Windows usa `COMSPEC`, seguido por PowerShell 7, Windows PowerShell e `cmd.exe`.
 
 Os limites também são explícitos. A configuração do daemon define o número de terminais e visualizadores, as dimensões, o tamanho dos quadros, o histórico de rolagem e a retenção de gravações. Ao atingir um limite, o CompozyOS retorna um erro tipado como `terminal_limit_reached` ou `subscriber_limit_reached`. Ele não coloca terminais interativos em fila sem aviso.
+
+## Cursor, contraste e histórico de rolagem
+
+Abra **Configurações → Terminal** para alterar as preferências. Salve para aplicá-las às janelas abertas.
+O arquivo `config.toml` usa estes valores padrão.
+
+```toml
+[terminal.appearance]
+cursor_style = "block"
+cursor_blink = true
+scrollback_lines = 5000
+minimum_contrast_ratio = 0.0
+```
+
+Escolha `block`, `bar` ou `underline` para o cursor. Na visualização somente leitura, o cursor tem contorno fixo.
+O emulador mantém de 1.000 a 50.000 linhas. O limite `terminal.scrollback_bytes` do daemon é independente.
+O contraste automático (`0`) usa o mínimo de 4,5 em temas claros e preserva as cores originais em temas escuros.
+Defina uma razão de 1 a 21 para substituir o valor automático. O valor 1 preserva as cores originais.
+
+## Reconecte-se a um programa em tela cheia
+
+Uma janela oculta pode liberar recursos gráficos. O terminal continua em execução.
+Ao exibir a janela, o CompozyOS reajusta a grade. Se houve perda de saída, ele solicita a tela atual.
+Aguarde a recuperação antes de digitar. A atualização da tela não recupera o histórico de rolagem perdido.
+
+Clientes HTTP e UDS podem solicitar `GET /api/workspaces/{workspace_id}/terminals/{id}/read?view=screen&include_modes=true`.
+Aplique o campo opcional `mode_preamble` antes do conteúdo da tela na mesma sequência. Depois, aplique apenas a saída mais recente.
+O procedimento restaura a tela alternativa, as teclas de cursor do aplicativo, o controle do mouse e a colagem delimitada.
+Não encaminhe respostas a consultas do terminal durante a reprodução.

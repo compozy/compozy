@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-operate-integrated-terminal
 expected: A deliberate terminal tool call renders as one compact transcript tool row with a single exit outcome, opens on demand to a content-sized or live screen, jumps to the owning terminal window, hands a still-running command over instead of pretending it finished, and marks the output it feeds back to the model as untrusted data.
 entry_points: Session transcript terminal block; Open terminal affordance; Web dock Terminal app; compozy__terminal_exec with visible true; compozy__terminal_read; compozy__terminal_wait
-qa_status: blocked-verify
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status: pass
@@ -15,6 +15,15 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-terminal-shared-control-20260904
 last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps: ET-terminal-browser-lifecycle; ET-agent-terminal-window-materialization
 ---
+
+## Stage a reviewed error as context (PR #2394)
+
+1. In an operator terminal, open a failure from its exit bar. Repeat from its journal entry.
+2. Change the preview. Select the current session on the same computer. Review the draft without sending.
+3. Repeat for a chosen existing session and a new session. Check that each receives the edited quote exactly once.
+4. Include literal markup in the output. Verify that it remains inside the escaped `<terminal_context>` block.
+5. Cancel a preview or abandon the session picker. A later conversation must not inherit the quote.
+6. Repeat from a read-only surface. No draft action, clipboard write, or provider message may result.
 
 QA impact 2026-09-04: supervised terminal blocks no longer carry controller or watch state. Reset to
 verify live output, window focus, presence, and untrusted-data marking under shared control.

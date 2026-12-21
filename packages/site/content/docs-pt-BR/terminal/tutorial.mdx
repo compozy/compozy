@@ -67,7 +67,10 @@ Em uma sessão de agente autorizada no perfil do terminal, chame `compozy__termi
 compozy terminal input-requests --workspace my-project -o json
 ```
 
-Depois, envie uma linha pelo pipe ao terminal que aguarda a resposta.
+Na janela, selecione **Entrada necessária** para ir ao campo de resposta.
+Para uma solicitação privada, use apenas o campo protegido. Nunca cole a resposta em uma sessão.
+
+Neste exemplo sem dados privados, você também pode enviar uma linha pela CLI.
 
 ```bash
 printf 'y\n' | compozy terminal respond term-4aa01f22e6c3 \

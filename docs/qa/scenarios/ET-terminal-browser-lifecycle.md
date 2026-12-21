@@ -16,6 +16,21 @@ last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps:
 ---
 
+## Close only the observed idle prompt (PR #2394)
+
+1. Keep a second viewer attached. Leave Bash, Zsh, or Fish idle after navigation, a focus change, or Ctrl+L.
+2. Close the window. Expect no prompt and the same exit in both viewers.
+3. Submit two commands together. Make the second one wait for input.
+4. Try Close between commands. The first prompt must not authorize closing the second command.
+5. In a mixed tab, start a command or resize an idle member before confirmation.
+6. Check for a conflict. No client may retry without the idle revision.
+7. Interrupt the activity read with a timeout or 503. Expect a warning for unverified work.
+8. Restore the connection. Confirm that live activity updates resume without reloading the window.
+9. Refuse the read with 401 or 403. Expect no termination request.
+10. Check the header after switching tabs. The current command can appear while busy. The idle shell has no busy mark.
+
+The live command indicator supersedes the October 30 expectation about a running command. Preserve the exit-state checks below.
+
 QA impact 2026-12-01: re-walk same-origin terminal attachment and cross-origin rejection after
 native TCP admission changed. Integration also needs an authenticated native write attachment without
 browser metadata, including the Android emulator alias when an emulator is available. The alias must
