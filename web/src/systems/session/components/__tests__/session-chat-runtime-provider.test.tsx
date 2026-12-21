@@ -838,6 +838,13 @@ describe("SessionChatRuntimeProvider", () => {
       });
       return null;
     }
+    // Stands in for a settled row: one element, so only the facts that it reads can wake it.
+    const SettledRowProbe = vi.fn(function SettledRowProbe() {
+      use(SessionTurnOutcomesContext);
+      useSteerProvenance();
+      return null;
+    });
+    const settledRow = <SettledRowProbe />;
     const tree = (messages: TranscriptMessage[]) => (
       <SessionTranscriptThreadProvider
         messages={toReadonlyThreadMessages(messages)}
@@ -848,6 +855,7 @@ describe("SessionChatRuntimeProvider", () => {
         <SessionTurnOutcomesProvider>
           <SteerProvenanceProvider>
             <FactsProbe />
+            {settledRow}
           </SteerProvenanceProvider>
         </SessionTurnOutcomesProvider>
       </SessionTranscriptThreadProvider>
@@ -864,6 +872,7 @@ describe("SessionChatRuntimeProvider", () => {
     expect(placed(after!)).toBe(placed(before!));
     expect(placed(after!)).toMatchObject({ joinsNext: true, isTail: false, renders: true });
     expect(transcriptMessageIDs(after!.messages)).toBe(transcriptMessageIDs(before!.messages));
+    expect(SettledRowProbe).toHaveBeenCalledTimes(1);
 
     view.rerender(
       tree([
@@ -881,6 +890,7 @@ describe("SessionChatRuntimeProvider", () => {
         }),
       ])
     );
+    expect(SettledRowProbe).toHaveBeenCalledTimes(2);
     const changed = facts.at(-1)!;
     expect(changed.outcomes).not.toBe(before!.outcomes);
     expect(changed.steer).not.toBe(before!.steer);
@@ -890,7 +900,7 @@ describe("SessionChatRuntimeProvider", () => {
   });
 
   // Invariant: the right panel totals cover the settled and the live messages after each delta, and
-  // the warning is the latest one in transcript order.
+  // the warning is the latest one in transcript order. A delta reads only the message it changes.
   // Owning layer: provider/thread integration. Canonical suite: this file.
   it("Should total the session activity over settled and streamed messages", () => {
     const warning = (text: string) => ({
@@ -915,7 +925,7 @@ describe("SessionChatRuntimeProvider", () => {
       ({ id, role: "assistant", parts }) as TranscriptMessage;
     const session = { ...primarySessionFixture, workspace_id: "" };
     function ActivityProbe() {
-      const view = useSessionContextActivity(session, false, false, undefined, null);
+      const view = useSessionContextActivity(session, true, false, undefined, null);
       return (
         <output data-testid="activity-probe">
           {[view.tools, view.thoughts, view.warning].join(" / ")}
@@ -923,17 +933,21 @@ describe("SessionChatRuntimeProvider", () => {
       );
     }
     const queryClient = createQueryClient();
+    const [settledMessage] = toReadonlyThreadMessages([
+      message("settled", [
+        { type: "reasoning", text: "First thought", state: "done" },
+        tool("t1"),
+        warning("Early warning"),
+      ]),
+    ]);
+    const settledContent = vi.fn(() => settledMessage!.content);
+    const settled = Object.defineProperty({ ...settledMessage! }, "content", {
+      get: settledContent,
+    }) as ThreadMessage;
     const tree = (live: unknown[]) => (
       <QueryClientProvider client={queryClient}>
         <SessionTranscriptThreadProvider
-          messages={toReadonlyThreadMessages([
-            message("settled", [
-              { type: "reasoning", text: "First thought", state: "done" },
-              tool("t1"),
-              warning("Early warning"),
-            ]),
-            message("live", live),
-          ])}
+          messages={[settled, ...toReadonlyThreadMessages([message("live", live)])]}
           status="success"
           error={null}
           retry={() => {}}
@@ -947,10 +961,13 @@ describe("SessionChatRuntimeProvider", () => {
     expect(screen.getByTestId("activity-probe")).toHaveTextContent(
       "2 tools / 1 thought / Early warning"
     );
+    expect(settledContent).toHaveBeenCalled();
+    settledContent.mockClear();
     view.rerender(tree([tool("t2"), tool("t3"), warning("Late warning")]));
     expect(screen.getByTestId("activity-probe")).toHaveTextContent(
       "3 tools / 1 thought / Late warning"
     );
+    expect(settledContent).not.toHaveBeenCalled();
   });
 
   let transcriptMessages = sessionTranscriptFixture.slice(0, 2);

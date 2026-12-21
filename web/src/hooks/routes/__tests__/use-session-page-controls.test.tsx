@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeHookMocks = vi.hoisted(() => ({
   auiState: { thread: { isRunning: false, messages: [] as Array<{ id: string }> } },
+  auiListeners: new Set<() => void>(),
   transcriptMessages: [] as Array<{ id: string }>,
   resetThread: vi.fn(),
   toastError: vi.fn(),
@@ -32,11 +33,18 @@ const routeHookMocks = vi.hoisted(() => ({
   clearInputsMutation: { isPending: false, mutateAsync: vi.fn() },
 }));
 
-vi.mock("@assistant-ui/react", () => ({
-  useAui: () => ({ thread: { reset: routeHookMocks.resetThread } }),
-  useAuiState: (selector: (state: typeof routeHookMocks.auiState) => unknown) =>
-    selector(routeHookMocks.auiState),
-}));
+vi.mock("@assistant-ui/react", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    routeHookMocks.auiListeners.add(listener);
+    return () => routeHookMocks.auiListeners.delete(listener);
+  };
+  return {
+    useAui: () => ({ thread: { reset: routeHookMocks.resetThread } }),
+    useAuiState: (selector: (state: typeof routeHookMocks.auiState) => unknown) =>
+      useSyncExternalStore(subscribe, () => selector(routeHookMocks.auiState)),
+  };
+});
 
 vi.mock("sonner", () => ({
   toast: { error: routeHookMocks.toastError, success: routeHookMocks.toastSuccess },
@@ -206,6 +214,32 @@ describe("useSessionPageControls", () => {
     routeHookMocks.stopMutation.isPending = false;
     routeHookMocks.stopMutation.mutate.mockReset();
     routeHookMocks.stopMutation.mutateAsync.mockReset();
+  });
+
+  it("Should render again for the first live message but not for a streamed delta", () => {
+    const rendered = vi.fn();
+    const session = makeSession("active");
+    renderHook(
+      () => {
+        rendered();
+        return useSessionPageControls("sess-1", session, { workspaceId: WORKSPACE_ID });
+      },
+      { wrapper: createWrapper() }
+    );
+    const publish = (messages: Array<{ id: string }>) =>
+      act(() => {
+        routeHookMocks.auiState.thread.messages = messages;
+        for (const listener of routeHookMocks.auiListeners) listener();
+      });
+
+    rendered.mockClear();
+    publish([{ id: "live" }]);
+    expect(rendered).toHaveBeenCalled();
+
+    rendered.mockClear();
+    publish([{ id: "live" }]);
+    publish([{ id: "live" }, { id: "next" }]);
+    expect(rendered).not.toHaveBeenCalled();
   });
 
   it("Should serialize managed prompt cancellation and block destructive controls", async () => {
