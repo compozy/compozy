@@ -35,3 +35,14 @@
 - Drive the language perf census through the rail combobox
 - Isolate checkpoint tests from global git excludes and macOS temp symlinks
 - Stabilize desktop zoom refit and dismiss close-conflict toast in terminal e2e
+
+### Release Notes
+
+#### Fixes
+
+##### Built CompozyOS with the Go 1.27.5 security release
+
+Release binaries and the container image now build with Go 1.27.5. This picks up the upstream
+security fixes in `encoding/json`, `mime/multipart`, `net/http`, `crypto/x509`, cgo, the `go`
+command, the compiler and the linker from Go 1.27.4 and Go 1.27.5. Source builds require Go 1.27.5.
+No operator action is required.
