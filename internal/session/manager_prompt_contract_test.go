@@ -5376,6 +5376,12 @@ func (r *promptDeliveryQueryRecorder) Query(ctx context.Context, query store.Eve
 	return events, err
 }
 
+func (r *promptDeliveryQueryRecorder) AppendEventIfAbsent(
+	ctx context.Context, event store.SessionEvent,
+) (store.SessionEvent, bool, error) {
+	return r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
+}
+
 func (r *promptDeliveryQueryRecorder) RecordPersisted(
 	ctx context.Context, event store.SessionEvent,
 ) (store.SessionEvent, error) {

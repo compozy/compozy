@@ -1,6 +1,7 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   swarmAndOperatorTranscript,
+  sentRepliesTranscript,
   interleavedExchangesTranscript,
 } from "@/systems/session/mocks/session-message-transcripts";
 import { SessionPromptRuntimeContext } from "@/systems/session/contexts/session-prompt-runtime-context-value";
@@ -11629,6 +11630,88 @@ describe("SessionThread session messages", () => {
     expect(
       screen.getByRole("article", { name: "Reply from Billing reviewer, completed" })
     ).toHaveTextContent("retry_budget");
+  });
+
+  it("Should link each recipient on its own answer and keep the interim state across a locale change", async () => {
+    const openSession = vi.fn();
+    const messages = await normalizeTranscriptMessages(sentRepliesTranscript);
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(messages),
+        subagentNavigation: { openSession },
+      },
+      clientWithPeers()
+    );
+    const [interim, final] = await screen.findAllByTestId("session-sent-replies");
+    expect(interim).toHaveTextContent("Interim reply");
+    expect(final).not.toHaveTextContent("Interim reply");
+    expect(interim!.closest('[data-testid="assistant-message"]')).toHaveTextContent(
+      "waiting for the retry tests"
+    );
+    expect(final!.closest('[data-testid="assistant-message"]')).toHaveTextContent(
+      "All 12 tests passed"
+    );
+    fireEvent.click(within(final!).getByRole("button", { name: "Billing reviewer" }), {
+      ctrlKey: true,
+    });
+    expect(openSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: targetId, workspaceId: fixtureWorkspaceId() }),
+      { newWindow: true }
+    );
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(interim).toHaveTextContent("Resposta parcial");
+      expect(final).toHaveTextContent("Enviada para");
+      expect(within(final!).getByRole("button", { name: "Billing reviewer" })).toBeVisible();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
+  it("Should group watches by sender and leave unmarked assistant text alone", async () => {
+    const recipient = {
+      sender_session_id: senderId,
+      sender_workspace_id: fixtureWorkspaceId(),
+      sender_title: "Old title",
+      interim: false,
+    };
+    const messages = await normalizeTranscriptMessages([
+      {
+        id: "legacy",
+        role: "assistant",
+        parts: [{ type: "text", text: "Sent to Billing reviewer" }],
+      },
+      {
+        id: "batch",
+        role: "assistant",
+        parts: [{ type: "text", text: "Shared answer" }],
+        sent_replies: [
+          { ...recipient, watch_id: "one" },
+          { ...recipient, watch_id: "two", interim: true },
+          { ...recipient, watch_id: "three", sender_session_id: targetId },
+        ],
+      },
+    ]);
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(messages),
+        subagentNavigation: { openSession: vi.fn() },
+      },
+      clientWithPeers()
+    );
+    const markers = await screen.findByTestId("session-sent-replies");
+    expect(markers.closest('[data-testid="assistant-message"]')).toHaveTextContent("Shared answer");
+    expect(within(markers).getAllByRole("button")).toHaveLength(2);
+    expect(within(markers).getByRole("button", { name: "Refactor billing" })).toBeVisible();
+    expect(within(markers).getByRole("button", { name: "Billing reviewer" })).toBeVisible();
+    expect(markers).toHaveTextContent("Interim reply");
   });
 
   it("UT-060: Should render an agent-sent user turn as the session message card", async () => {

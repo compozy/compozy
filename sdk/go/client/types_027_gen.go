@@ -384,6 +384,19 @@ type SessionRepairResponse struct {
 	Repair SessionRepairPayload `json:"repair"`
 }
 
+// SessionReplySent is a daemon API value.
+type SessionReplySent struct {
+	WatchID           string `json:"watch_id"`
+	MessageID         string `json:"message_id"`
+	SenderSessionID   string `json:"sender_session_id"`
+	SenderWorkspaceID string `json:"sender_workspace_id"`
+	SenderTitle       string `json:"sender_title"`
+	TurnID            string `json:"turn_id"`
+	AnswerID          string `json:"answer_id"`
+	Outcome           string `json:"outcome"`
+	Interim           bool   `json:"interim"`
+}
+
 // SessionResponse is a daemon API value.
 type SessionResponse struct {
 	Session    SessionPayload `json:"session"`
@@ -406,40 +419,4 @@ type SessionRewindPreviewRequest struct {
 	MessageID   string `json:"message_id"`
 	FilesLimit  int    `json:"files_limit,omitempty"`
 	FilesCursor string `json:"files_cursor,omitempty"`
-}
-
-// SessionRewindPreviewResponse is a daemon API value.
-type SessionRewindPreviewResponse struct {
-	RecoveryToken               string                      `json:"recovery_token,omitempty"`
-	RecoveryCheckoutRoot        string                      `json:"recovery_checkout_root,omitempty"`
-	TargetMessageID             string                      `json:"target_message_id"`
-	TargetPromptPreview         string                      `json:"target_prompt_preview"`
-	TargetAttachmentCount       int64                       `json:"target_attachment_count"`
-	TranscriptEpoch             int64                       `json:"transcript_epoch"`
-	Generation                  int64                       `json:"generation"`
-	MaxSequence                 int64                       `json:"max_sequence"`
-	DiscardedTurns              int64                       `json:"discarded_turns"`
-	DiscardedMessages           int64                       `json:"discarded_messages"`
-	ActiveTurnRunning           bool                        `json:"active_turn_running"`
-	ActiveTurnID                string                      `json:"active_turn_id"`
-	HasOpenDecision             bool                        `json:"has_open_decision"`
-	PendingInputs               int64                       `json:"pending_inputs"`
-	FileRestoreEligible         bool                        `json:"file_restore_eligible"`
-	FileRestoreIneligibleReason string                      `json:"file_restore_ineligible_reason"`
-	HasHiddenConflicts          bool                        `json:"has_hidden_conflicts"`
-	ConflictingSessions         []SessionCheckpointConflict `json:"conflicting_sessions"`
-	HeadMoved                   bool                        `json:"head_moved"`
-	CheckpointHeadSHA           string                      `json:"checkpoint_head_sha,omitempty"`
-	CurrentHeadSHA              string                      `json:"current_head_sha,omitempty"`
-	RestorePlanDigest           string                      `json:"restore_plan_digest,omitempty"`
-	FilesToRestore              []SessionRewindFileChange   `json:"files_to_restore,omitempty"`
-	FilesNextCursor             string                      `json:"files_next_cursor"`
-	FilesTruncated              bool                        `json:"files_truncated"`
-	TotalFilesToRestore         int64                       `json:"total_files_to_restore"`
-}
-
-// SessionRewindRestoredFile is a daemon API value.
-type SessionRewindRestoredFile struct {
-	Path   string `json:"path"`
-	Action string `json:"action"`
 }

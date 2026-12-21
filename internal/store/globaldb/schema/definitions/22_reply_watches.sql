@@ -20,6 +20,7 @@ CREATE TABLE session_prompt_reply_watches (
     delivered_at TEXT,
     follow_up_after INTEGER NOT NULL DEFAULT 0,
     interim_wait TEXT,
+    pending_reply_marker TEXT,
     UNIQUE (target_session_id, message_id)
 );
 CREATE INDEX idx_reply_watches_sender_state ON session_prompt_reply_watches(sender_session_id, state);

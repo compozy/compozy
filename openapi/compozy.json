@@ -41143,6 +41143,49 @@
         ],
         "type": "object"
       },
+      "SessionReplySent": {
+        "properties": {
+          "answer_id": {
+            "type": "string"
+          },
+          "interim": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "sender_session_id": {
+            "type": "string"
+          },
+          "sender_title": {
+            "type": "string"
+          },
+          "sender_workspace_id": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer_id",
+          "interim",
+          "message_id",
+          "outcome",
+          "sender_session_id",
+          "sender_title",
+          "sender_workspace_id",
+          "turn_id",
+          "watch_id"
+        ],
+        "type": "object"
+      },
       "SessionResponse": {
         "properties": {
           "computer_id": {
@@ -53602,6 +53645,12 @@
           },
           "role": {
             "type": "string"
+          },
+          "sent_replies": {
+            "items": {
+              "$ref": "#/components/schemas/SessionReplySent"
+            },
+            "type": "array"
           }
         },
         "required": [

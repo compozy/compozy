@@ -879,7 +879,7 @@ func TestGlobalDBReplyWatchMigration(t *testing.T) {
 				wantDeliveredInputID = "legacy-handoff"
 			}
 			if err != nil || w.State != state || w.FollowUpAfter != 0 || w.InterimWait != "" ||
-				w.DeliveredInputID != wantDeliveredInputID ||
+				w.PendingReplyMarker != "" || w.DeliveredInputID != wantDeliveredInputID ||
 				w.ReplyText != "legacy text" || w.TurnID != "original-turn" || w.WakeMessageID() != "prompt-reply:"+state {
 				t.Fatalf("migrated %s = %+v, %v", state, w, err)
 			}

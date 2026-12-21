@@ -134,6 +134,9 @@ func processTranscriptEvent(
 	toolStates map[string]*toolLifecycle,
 	parsed event,
 ) {
+	if parsed.Type == store.SessionReplySentEvent {
+		return
+	}
 	flushAssistantOnTurnChange(messages, assistant, parsed)
 
 	switch parsed.Type {

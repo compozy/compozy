@@ -222,6 +222,12 @@ watched message from the same sender to the same target, it supersedes the pendi
 When one turn answers several messages from one sender, that sender receives one wake.
 The wake lists the message IDs and reply watch IDs and includes the answer once.
 
+In the receiver's transcript, **Sent to** links the answer to each sender session.
+An **Interim reply** keeps its marker when a later answer arrives. The later answer has its own marker.
+CompozyOS records one `session_reply_sent` event per watch and reply turn that uses assistant text.
+The event identifies the watched input (`message_id`) and the selected assistant message (`answer_id`).
+Failure summaries and replies without assistant text leave the transcript unchanged.
+
 Intermediate turns do not wake the sender. A long-lived wait, such as a `pull_request` monitor
 that stays armed until the PR merges or the monitor times out, keeps the follow-up pending
 until the wait ends or the reply watch expires. If the interim text answers your request,

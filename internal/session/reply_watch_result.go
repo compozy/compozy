@@ -18,6 +18,7 @@ type TurnResult struct {
 	Text       string
 	Error      string
 	Sequence   int64
+	answerID   string
 	terminalID string
 }
 
@@ -70,7 +71,7 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 	}
 	for _, message := range slices.Backward(messages) {
 		if message.Role == transcript.RoleAssistant && strings.TrimSpace(message.Content) != "" {
-			result.Text = message.Content
+			result.Text, result.answerID = message.Content, message.ID
 			break
 		}
 	}

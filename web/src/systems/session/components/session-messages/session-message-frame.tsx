@@ -112,11 +112,13 @@ export function SessionMessageChip({
   icon,
   children,
   subtle = false,
+  className,
 }: {
   icon: ReactNode;
   children: ReactNode;
   /** Superseded reads one ink step down. */
   subtle?: boolean;
+  className?: string;
 }) {
   return (
     <Pill
@@ -125,7 +127,8 @@ export function SessionMessageChip({
       data-testid="session-message-chip"
       className={cn(
         "[&>svg]:size-2.75 [&>svg]:text-subtle",
-        subtle ? "text-subtle" : "text-muted-foreground"
+        subtle ? "text-subtle" : "text-muted-foreground",
+        className
       )}
     >
       {icon}

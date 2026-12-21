@@ -4271,6 +4271,7 @@ export type {
   SessionRepairIssuePayload,
   SessionRepairPayload,
   SessionRepairResponse,
+  SessionReplySent,
   SessionResponse,
   SessionRewindFileChange,
   SessionRewindPreviewRequest,

@@ -51,6 +51,9 @@ func decodeStoredCanonicalPayload(raw []byte) (canonicalEventPayload, bool, erro
 }
 
 func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
+	if storedEvent.Type == store.SessionReplySentEvent {
+		return decodeSentReply(storedEvent)
+	}
 	if storedEvent.Type == store.ComponentBlockEvent {
 		return decodeComponentEvent(storedEvent)
 	}

@@ -221,8 +221,20 @@ func (g *SessionRepo) FireReplyWatch(ctx context.Context, id string, f store.Rep
 				f.FollowUpAfter, f.InterimWait = 0, ""
 			}
 		}
+		// The session ledger is a separate database. Keep the exact payload until its append succeeds.
+		var pending sql.NullString
+		if f.Marker != nil {
+			marker := *f.Marker
+			marker.Interim = f.InterimWait != ""
+			raw, err := json.Marshal(marker)
+			if err != nil {
+				return err
+			}
+			pending = replyNull(string(raw))
+		}
 		n, err := q.FireReplyWatch(ctx, sqlcgen.FireReplyWatchParams{
-			ID: id, Outcome: replyNull(f.Outcome), ReplyText: replyNull(f.Text),
+			PendingReplyMarker: pending,
+			ID:                 id, Outcome: replyNull(f.Outcome), ReplyText: replyNull(f.Text),
 			ReplyTruncated: subagentBool(f.Truncated), FiredAt: replyNull(store.FormatTimestamp(g.now())),
 			ResultTurnID: replyNull(f.TurnID), ExpectedAfter: f.ExpectedAfter,
 			NextAfter: max(f.ExpectedAfter, f.FollowUpAfter), InterimWait: replyNull(f.InterimWait),
@@ -231,6 +243,12 @@ func (g *SessionRepo) FireReplyWatch(ctx context.Context, id string, f store.Rep
 		return err
 	})
 	return fired && err == nil, err
+}
+
+func (g *SessionRepo) ClearReplyMarker(ctx context.Context, id, payload string) error {
+	return g.executeWriteQuery(ctx, "globaldb.ClearReplyMarker", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.ClearReplyMarker(ctx, sqlcgen.ClearReplyMarkerParams{ID: id, PendingReplyMarker: replyNull(payload)})
+	})
 }
 
 func (g *SessionRepo) AbandonReplyWatch(ctx context.Context, id, reason string) (bool, error) {
@@ -423,7 +441,8 @@ func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, e
 		QueueEntryID: row.QueueEntryID.String, DeliveredInputID: row.DeliveredInputID.String,
 		AbandonReason: row.AbandonReason.String, Hop: int(row.Hop), State: row.State,
 		Outcome: row.Outcome.String, ReplyText: row.ReplyText.String, ReplyTruncated: row.ReplyTruncated != 0,
-		FollowUpAfter: row.FollowUpAfter, InterimWait: row.InterimWait.String,
+		PendingReplyMarker: row.PendingReplyMarker.String,
+		FollowUpAfter:      row.FollowUpAfter, InterimWait: row.InterimWait.String,
 	}
 	var err error
 	w.CreatedAt, err = store.ParseTimestamp(row.CreatedAt)

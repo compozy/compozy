@@ -138,6 +138,7 @@ test("E2E-001: a session message renders as a left-aligned card from its sender,
   await expect(
     receiver.window.getByText("Per job. The retry budget caps attempts across a job's requests.")
   ).toBeVisible();
+  await expect(receiver.window.getByTestId("session-sent-replies")).toHaveCount(0);
   // Only the operator's own prompt is a right-aligned bubble.
   const bubbles = receiver.window.getByTestId("user-message-bubble");
   await expect(bubbles).toHaveCount(1);
@@ -296,6 +297,46 @@ test("E2E-003: the sender sees Sent to, Waiting for reply, then the Reply from c
   await expect(sent).toContainText("Replied");
   // The reply wake started a turn on the sender with the answer.
   await expect(sender.window.getByText("The reviewer answered: per job.")).toBeVisible();
+});
+
+test("a receiver links the interim and final answers to the sender live and after reload", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const scene = await prepare(appPage, runtime);
+  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
+  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const senderId = await createSender(scene, receiverId);
+  await promptSession(scene, senderId, "ask for the retry results");
+
+  const answers = receiver.window.getByTestId("assistant-message");
+  const interim = answers.filter({ hasText: "The retry tests are still running." });
+  const final = answers.filter({ hasText: "All 12 retry tests passed." });
+  const marker = (answer: Locator) => answer.getByTestId("session-sent-replies");
+  await expect(marker(interim)).toContainText("Interim reply");
+  await expect(marker(interim).getByRole("button", { name: senderTitle })).toBeVisible();
+  await expect(marker(final)).toContainText("Sent to", { timeout: 30_000 });
+  await expect(marker(final)).not.toContainText("Interim reply");
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  await browserArtifacts.captureScreenshot("receiver-replies", appPage);
+  await appPage.setViewportSize({ width: 320, height: 840 });
+  await expect(marker(interim).getByRole("button", { name: senderTitle })).toBeVisible();
+  const markerFits = (element: Element) => element.scrollWidth <= element.clientWidth;
+  expect(await marker(interim).evaluate(markerFits)).toBe(true);
+  await browserArtifacts.captureScreenshot("receiver-replies-narrow", appPage);
+  await appPage.evaluate(() => window.localStorage.setItem("compozy.theme", "light"));
+
+  await appPage.reload();
+  await expect(marker(interim)).toContainText("Interim reply");
+  await expect(receiver.window.getByTestId("session-sent-replies")).toHaveCount(2);
+  expect(await marker(interim).evaluate(markerFits)).toBe(true);
+  await browserArtifacts.captureScreenshot("receiver-replies-narrow-light", appPage);
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  await expect(marker(final).getByRole("button", { name: senderTitle })).toBeVisible();
+  await browserArtifacts.captureScreenshot("receiver-replies-light", appPage);
+  await marker(final).getByRole("button", { name: senderTitle }).press("Enter");
+  await expect(sessionWindow(appPage, senderId)).toBeVisible();
 });
 
 interface HeaderGeometry {

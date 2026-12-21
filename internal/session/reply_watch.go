@@ -265,20 +265,6 @@ func (s *replyWatchService) reconcileConsumedTurn(
 	return s.fireTurnReply(ctx, w, turn, result, waiting)
 }
 
-func (s *replyWatchService) fireTurnReply(
-	ctx context.Context, w store.ReplyWatch, turn string, result TurnResult, waiting string,
-) error {
-	answer := result.Text
-	if result.Outcome == store.ReplyOutcomeFailed && (answer == "" || w.FollowUpAfter == 0) {
-		answer = result.Error
-	}
-	f := store.ReplyWatchFire{Outcome: result.Outcome, Text: answer, TurnID: turn}
-	if waiting != "" && result.Sequence > 0 {
-		f.FollowUpAfter, f.InterimWait = result.Sequence, waiting
-	}
-	return s.fireResult(ctx, w, f)
-}
-
 func replyQueuedForConsumption(inputs []store.SessionInputQueueEntry) bool {
 	for i := range inputs {
 		input := &inputs[i]

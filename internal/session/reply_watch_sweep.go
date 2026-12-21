@@ -62,7 +62,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 				waiting = s.replySenderWaitsForResume(ctx, w.SenderSessionID)
 				waitingForResume[w.SenderSessionID] = waiting
 			}
-			if !waiting {
+			if !waiting || w.PendingReplyMarker != "" {
 				s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
 			}
 			continue

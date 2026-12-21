@@ -40,8 +40,12 @@ SET state = 'fired', outcome = sqlc.narg(outcome), reply_text = sqlc.narg(reply_
  reply_truncated = sqlc.arg(reply_truncated), fired_at = sqlc.narg(fired_at),
  turn_id = COALESCE(sqlc.narg(result_turn_id), turn_id),
  follow_up_after = sqlc.arg(next_after),
- interim_wait = sqlc.narg(interim_wait)
+ interim_wait = sqlc.narg(interim_wait), pending_reply_marker = sqlc.narg(pending_reply_marker)
 WHERE id = sqlc.arg(id) AND state = 'armed' AND follow_up_after = sqlc.arg(expected_after);
+
+-- name: ClearReplyMarker :exec
+UPDATE session_prompt_reply_watches SET pending_reply_marker = NULL
+WHERE id = ? AND pending_reply_marker = ?;
 
 -- name: DeliverReplyWatch :execrows
 UPDATE session_prompt_reply_watches SET state = 'delivered', delivered_input_id = ?, delivered_at = ?

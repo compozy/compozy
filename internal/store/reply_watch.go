@@ -30,28 +30,44 @@ type DBTX interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+const SessionReplySentEvent = "session_reply_sent"
+
+// SessionReplySent identifies the watched input and the assistant message selected for its reply.
+type SessionReplySent struct {
+	WatchID           string `json:"watch_id"`
+	MessageID         string `json:"message_id"`
+	SenderSessionID   string `json:"sender_session_id"`
+	SenderWorkspaceID string `json:"sender_workspace_id"`
+	SenderTitle       string `json:"sender_title"`
+	TurnID            string `json:"turn_id"`
+	AnswerID          string `json:"answer_id"`
+	Outcome           string `json:"outcome"`
+	Interim           bool   `json:"interim"`
+}
+
 type ReplyWatch struct {
-	ID                string
-	WorkspaceID       string
-	SenderSessionID   string
-	TargetWorkspaceID string
-	TargetSessionID   string
-	MessageID         string
-	AdmissionID       string
-	TurnID            string
-	QueueEntryID      string
-	DeliveredInputID  string
-	AbandonReason     string
-	Hop               int
-	State             string
-	Outcome           string
-	ReplyText         string
-	ReplyTruncated    bool
-	CreatedAt         time.Time
-	FiredAt           *time.Time
-	DeliveredAt       *time.Time
-	FollowUpAfter     int64
-	InterimWait       string
+	ID                 string
+	WorkspaceID        string
+	SenderSessionID    string
+	TargetWorkspaceID  string
+	TargetSessionID    string
+	MessageID          string
+	AdmissionID        string
+	TurnID             string
+	QueueEntryID       string
+	DeliveredInputID   string
+	AbandonReason      string
+	Hop                int
+	State              string
+	Outcome            string
+	ReplyText          string
+	ReplyTruncated     bool
+	CreatedAt          time.Time
+	FiredAt            *time.Time
+	DeliveredAt        *time.Time
+	FollowUpAfter      int64
+	InterimWait        string
+	PendingReplyMarker string `json:"-"`
 }
 
 type ReplyWatchRegistration struct {
@@ -68,6 +84,7 @@ type ReplyWatchRegistration struct {
 }
 
 type ReplyWatchFire struct {
+	Marker        *SessionReplySent
 	Outcome       string
 	Text          string
 	Truncated     bool
@@ -108,6 +125,7 @@ type ReplyWatchStore interface {
 	ListPendingReplyWatchesByTarget(context.Context, string) ([]ReplyWatch, error)
 	BindReplyWatch(context.Context, string, string, string) error
 	FireReplyWatch(context.Context, string, ReplyWatchFire) (bool, error)
+	ClearReplyMarker(context.Context, string, string) error
 	// SupersedeReplyWatchFollowUps applies the newer watch's completed admission. An empty ID
 	// reapplies all completed admissions during recovery.
 	SupersedeReplyWatchFollowUps(context.Context, string) error

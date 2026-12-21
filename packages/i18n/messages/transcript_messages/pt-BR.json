@@ -42,6 +42,7 @@
     "transcript_messages_open_title": "Abrir {title}",
     "transcript_messages_message_from": "Mensagem de",
     "transcript_messages_sending_to": "Enviando para",
+    "transcript_messages_interim_reply": "Resposta parcial",
     "transcript_messages_sent_to": "Enviada para",
     "transcript_messages_could_not_send_to": "Não foi possível enviar para"
 }

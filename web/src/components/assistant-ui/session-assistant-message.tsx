@@ -7,6 +7,7 @@ import { use } from "react";
 import { cn } from "@/lib/utils";
 import { Marker } from "@compozy/ui";
 import { GOAL_FAILURE_MARKER } from "@/systems/session/lib/session-goal-chat-transport";
+import { SessionSentReplies } from "@/systems/session/components/session-messages/session-sent-replies";
 import { assistantMessageHasContent } from "@/systems/session/lib/session-thinking-state";
 import {
   SessionActiveTurnContext,
@@ -110,6 +111,7 @@ export function AssistantMessage() {
             <AssistantMessageTimeline queueTraceCount={traceCount} />
           </SessionThreadErrorBoundary>
         ) : null}
+        <SessionSentReplies />
         <SessionMessageErrorNotice />
         {hasContent ? (
           <MessageActions

@@ -19,6 +19,7 @@ type Projector struct {
 	toolRoutes      map[string]string
 	latest          map[string]string
 	componentClaims map[string]string
+	replySources    map[string]string
 }
 
 // NewProjector starts an incremental projection from durable routing state.
@@ -41,6 +42,7 @@ func NewProjector(state ProjectionState, resolver ProjectionResolver) (*Projecto
 		toolRoutes:      make(map[string]string),
 		latest:          make(map[string]string),
 		componentClaims: make(map[string]string),
+		replySources:    make(map[string]string),
 	}, nil
 }
 
@@ -99,7 +101,10 @@ func (p *Projector) Assign(ctx context.Context, stored store.SessionEvent) (Assi
 		p.componentClaims[component.BlockID] = identity.Key
 	}
 
-	if kind == EntryKindAssistant && !routed {
+	if stored.Type == acp.EventTypeAgentMessage || stored.Type == acp.EventTypeThought {
+		p.replySources[stored.ID] = identity.Key
+	}
+	if kind == EntryKindAssistant && !routed && stored.Type != store.SessionReplySentEvent {
 		p.state.ActiveEntryKey = identity.Key
 	}
 	toolKey := strings.TrimSpace(toolLifecycleKey(decoded.parsed))
@@ -145,6 +150,9 @@ func (p *Projector) routeExisting(
 	decoded *decodedStoredEvent,
 	kind EntryKind,
 ) (EntryIdentity, bool, error) {
+	if decoded.stored.Type == store.SessionReplySentEvent {
+		return p.routeSentReply(ctx, decoded)
+	}
 	if kind == EntryKindCompaction {
 		return p.resolveIdentity(ctx, p.compactionEntryKey(decoded))
 	}
