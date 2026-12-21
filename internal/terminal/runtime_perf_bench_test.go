@@ -124,3 +124,15 @@ func BenchmarkRuntimeTerminalScreenModes(b *testing.B) {
 		})
 	}
 }
+
+// Exercise a command that prints far more than the capture limit.
+func BenchmarkRuntimeTerminalExecCapture(b *testing.B) {
+	item := &session{captureOutput: true}
+	item.appendCaptureLocked(make([]byte, execCaptureLimit+1))
+	chunk := bytes.Repeat([]byte("x"), outputCoalesceBytes)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(chunk)))
+	for b.Loop() {
+		item.appendCaptureLocked(chunk)
+	}
+}

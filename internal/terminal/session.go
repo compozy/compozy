@@ -62,6 +62,7 @@ type session struct {
 	captureMu           sync.Mutex
 	capture             []byte
 	captureBytes        int64
+	captureTailStart    int
 	captureTruncated    bool
 	captureOutput       bool
 	beforeExitPublish   func(context.Context, Info) error
