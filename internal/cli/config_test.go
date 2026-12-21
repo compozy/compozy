@@ -3619,7 +3619,8 @@ func TestConfigSessionMCPExposure(t *testing.T) {
 			t.Fatal(err)
 		}
 		policy, err := compozyconfig.ClassifyToolConfigPath(path)
-		if err != nil || policy.Denial != compozyconfig.ConfigPathAllowed || policy.Kind != compozyconfig.ConfigValueString {
+		if err != nil || policy.Denial != compozyconfig.ConfigPathAllowed ||
+			policy.Kind != compozyconfig.ConfigValueString {
 			t.Fatalf("config_set policy = %+v, err = %v", policy, err)
 		}
 		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})

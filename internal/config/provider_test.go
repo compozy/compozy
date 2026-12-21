@@ -4526,7 +4526,8 @@ ENABLE_TOOL_SEARCH = "vault:providers/claude/search"
 			}
 			key := "providers." + tc.provider + ".session_mcp_exposure"
 			writeFile(t, home.ConfigFile, fmt.Sprintf("%s = %q\n", key, tc.value))
-			if _, err := LoadForHome(home, withoutDotEnv()); err == nil || !strings.Contains(err.Error(), key+": "+tc.want) {
+			_, err = LoadForHome(home, withoutDotEnv())
+			if err == nil || !strings.Contains(err.Error(), key+": "+tc.want) {
 				t.Fatalf("load %s: %v, want %s", key, err, tc.want)
 			}
 		})

@@ -4521,9 +4521,12 @@ func TestCodexPerSourceStartup(t *testing.T) {
 		driver := New()
 		capture := filepath.Join(t.TempDir(), "request.jsonl")
 		proc := startHelperProcess(t, driver, scenario, "", StartOpts{
-			Command: helperCommand(t) + " @agentclientprotocol/codex-acp@latest",
-			Env:     helperEnvWithCapture(scenario, "", capture), ResumeSessionID: resume,
-			ProviderConfig: &compozyconfig.ProviderConfig{SessionMCPExposure: compozyconfig.SessionMCPExposurePerSource},
+			Command:         helperCommand(t) + " @agentclientprotocol/codex-acp@latest",
+			Env:             helperEnvWithCapture(scenario, "", capture),
+			ResumeSessionID: resume,
+			ProviderConfig: &compozyconfig.ProviderConfig{
+				SessionMCPExposure: compozyconfig.SessionMCPExposurePerSource,
+			},
 		})
 		t.Cleanup(func() { stopProcess(t, driver, proc) })
 		params := captureRequestParams(t, capture, method)
