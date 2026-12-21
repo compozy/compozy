@@ -16,6 +16,21 @@ last_report:
 overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-web-extensions-manage
 ---
 
+## Interrupted Antigravity setup
+
+1. Use an isolated workspace and an Antigravity lead. Start a new swarm with two groups.
+2. Check that the start result directs the lead to wait for the plan before it adds members.
+3. Interrupt generation after start and before the first member. Send the following ACP text chunk, then return `end_turn`.
+
+   ```json
+   {"type":"text","text":"\n⚠ Request contains an invalid argument.\n"}
+   ```
+
+4. Confirm one automated notice before the normal stall timeout. Check the current roster and plan through `ext__swarm__status`.
+5. Save the missing plan. Add one member to a saved group. Verify one brief and the original swarm ID.
+6. Repeat step 3 during recovery instead of adding a member. Restart the extension. Verify no second recovery notice.
+7. Repeat with a quoted warning, a different provider, or an existing member. Verify the normal stall timer.
+
 ## Lead notice and operator copy
 
 While the lead is busy, trigger a failed member wake and let Swarm batch the notice.

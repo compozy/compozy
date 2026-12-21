@@ -12,6 +12,10 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const planStep = "Call ext__swarm__plan alone with title, objective_line and groups. " +
+	"Each group must be an object with name and title. " +
+	"Wait for the plan result before you call ext__swarm__add."
+
 type startInput struct {
 	Objective string `json:"objective"`
 	Title     string `json:"title,omitempty"`
@@ -30,6 +34,7 @@ type startResult struct {
 	Lead     string `json:"lead"`
 	Limits   limits `json:"limits"`
 	Existing bool   `json:"existing,omitempty"`
+	NextStep string `json:"next_step,omitempty"`
 }
 
 type startIntent struct {
@@ -71,6 +76,8 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 		return startResult{}, err
 	}
 	intent.State = stateOpen
+	// A group must exist before add can reference it. A replay can already have a plan.
+	intent.NextStep = planStep
 	return intent.startResult, nil
 }
 

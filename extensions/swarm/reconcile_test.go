@@ -470,6 +470,77 @@ func assertReconcileState(t *testing.T, db *swarmStore, id, want string) {
 func TestReconcileStall(t *testing.T) {
 	t.Parallel()
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
+	t.Run("Should recover an interrupted Antigravity plan once before the first member", testAgyPlanRecovery)
+}
+
+func testAgyPlanRecovery(t *testing.T) {
+	t.Parallel()
+	const warning = "\n⚠ Request contains an invalid argument.\n"
+	for _, tc := range []struct {
+		name, provider, text string
+		member, recoverPlan  bool
+	}{
+		{"Should replace the first stall reminder with a scoped recovery", "agy", warning, false, true},
+		{"Should ignore quoted warnings", "agy", "Example: " + warning, false, false},
+		{"Should ignore other providers", "codex", warning, false, false},
+		{"Should preserve an existing roster", "agy", warning, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+			lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: tc.provider}
+			lead.Turn = &contracts.ExtensionSessionTurn{ID: "plan-turn", State: "completed"}
+			rows := []contracts.AnnotatedSessionSummary{lead}
+			if tc.member {
+				addLiveReconcileMember(t, c, id)
+				rows = append(rows, snapshot(id, "sess-api", roleMember, "api", "idle"))
+			}
+			setReconcileCatalog(t, host, rows...)
+			reads := 0
+			host.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+				if method != sdk.HostAPIMethodSessionsEvents {
+					return false, nil
+				}
+				q := args.(contracts.SessionEventsParams)
+				if q.Type == "agent_message" {
+					reads++
+					if q.WorkspaceID != c.workspace || q.SessionID != lead.ID || q.TurnID != "plan-turn" ||
+						!q.TopLevelOnly || q.Limit != 1 || q.Forward {
+						t.Errorf("unscoped warning lookup: %+v", q)
+					}
+					*out.(*[]contracts.SessionEvent) = []contracts.SessionEvent{{
+						Type: q.Type, TurnID: q.TurnID, Data: map[string]any{"text": tc.text},
+					}}
+				}
+				return true, nil
+			}
+			at := time.Now()
+			requireReconciliation(t, p, c, at)
+			restarted := &provider{stores: p.stores}
+			requireReconciliation(t, restarted, c, at.Add(time.Second))
+			if !tc.recoverPlan {
+				if len(host.prompts) != 0 || reads > 1 {
+					t.Fatalf("unexpected recovery: %v, reads %d", host.prompts, reads)
+				}
+				return
+			}
+			if len(host.prompts) != 1 || reads != 1 {
+				t.Fatalf("recovery: %v, reads %d", host.prompts, reads)
+			}
+			prompt := host.prompts[0]
+			if prompt.SessionID != lead.ID || !strings.Contains(prompt.Message, "ext__swarm__status") ||
+				!strings.Contains(prompt.Message, "ext__swarm__plan") || strings.Contains(prompt.Message, "⚠") {
+				t.Fatalf("unsafe recovery prompt: %+v", prompt)
+			}
+			lead.Turn.ID = "recovery-turn"
+			requireReconciliation(t, restarted, c, at.Add(6*time.Minute))
+			got, err := readStatus(t.Context(), c.db, id)
+			if err != nil || !got.Stalled || len(host.prompts) != 1 || len(host.creates) != 0 {
+				t.Fatalf("repeated recovery: %+v, %v, prompts %v", got, err, host.prompts)
+			}
+		})
+	}
 }
 
 func testReconcileStall(t *testing.T) {

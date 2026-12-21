@@ -365,12 +365,15 @@ func TestStart(t *testing.T) {
 		p, c, _ := newTestSwarm(t)
 		started := startTestSwarm(t, p, c)
 		replay := startTestSwarm(t, p, c)
+		if started.NextStep == "" || replay.NextStep != "" {
+			t.Fatalf("plan guidance on first start and replay = %q, %q", started.NextStep, replay.NextStep)
+		}
 		if started.SwarmID != replay.SwarmID || number(t, c.db, "SELECT COUNT(*) FROM members") != 1 {
 			t.Fatalf("start = %#v, replay = %#v", started, replay)
 		}
 		next := startInput{RequestID: "second", Objective: "New objective"}
 		existing, err := p.start(t.Context(), c, next)
-		if err != nil || !existing.Existing || existing.SwarmID != started.SwarmID {
+		if err != nil || !existing.Existing || existing.SwarmID != started.SwarmID || existing.NextStep != "" {
 			t.Fatalf("existing = %#v, %v", existing, err)
 		}
 		applySQL(t, c.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", started.SwarmID)

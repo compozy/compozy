@@ -17,9 +17,11 @@ import (
 
 	"github.com/compozy/compozy/extensions/swarm"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -42,10 +44,65 @@ type swarmRecoveryStatus struct {
 
 func TestDaemonSwarmReconciliation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resume Swarm setup after Antigravity ends a turn with a gateway warning", testSwarmAgyRecovery)
 	t.Run("Should recover wake reservations and admission receipts after restart [IT-012]", testSwarmRestartRecovery)
 	t.Run("Should fence lead stops, pause on archive and repair a start [IT-013]", testSwarmLeadRecovery)
 	t.Run("Should recover an open swarm after disable and enable [IT-021]", testSwarmDisableRecovery)
 	t.Run("Should reconcile a stored non-default profile before making any profile request", testSwarmProfileRecovery)
+}
+
+func testSwarmAgyRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture := filepath.Join(t.TempDir(), "agy-swarm.json")
+	writeSessionOriginFixture(t, fixture, acpmock.Fixture{
+		Version: acpmock.FixtureVersion,
+		Agents: []acpmock.AgentFixture{
+			{Name: journeyLead, Provider: "agy", Turns: []acpmock.TurnFixture{
+				{Name: "interrupted", Match: acpmock.TurnMatch{RawUserTextContains: journeyObjective},
+					Steps: []acpmock.Step{
+						billingTool("start", "start", `{"objective":"`+journeyObjective+`","request_id":"billing"}`),
+						{Kind: acpmock.StepKindAssistant, Text: "\n⚠ Request contains an invalid argument.\n"},
+					}},
+				{Name: "resume", Match: acpmock.TurnMatch{RawUserTextContains: "Updates for the lead"},
+					Steps: []acpmock.Step{
+						billingTool("status", "status", "{}"),
+						billingTool("plan", "plan", `{"groups":[{"name":"checks","title":"Checks"}]}`),
+						billingTool("add", "api", `{"name":"api","group":"checks","assignment":"Check invoices",
+							"brief":"`+swarmIntegrationBrief+`","workspace":"shared","agent":"billing-member",
+							"runtime":{"provider":"acpmock"},"request_id":"api"}`),
+						{Kind: acpmock.StepKindAssistant, Text: "Member admitted."},
+					}},
+			}},
+			{Name: journeyMember, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
+				{Name: "member", Match: acpmock.TurnMatch{RawUserTextContains: swarmIntegrationBrief},
+					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Brief received."}}},
+			}},
+		},
+	})
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+		ConfigSeed: e2etest.ConfigSeedOptions{PermissionMode: config.PermissionModeApproveAll,
+			Providers: map[string]config.ProviderConfig{"agy": acpmock.ProviderConfig(acpmock.RequireDriver(t))}},
+		MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: fixture, FixtureAgent: journeyLead, AgentName: journeyLead, ProviderName: "agy"},
+			{FixturePath: fixture, FixtureAgent: journeyMember, AgentName: journeyMember},
+		},
+	})
+	lead, err := h.CreateSession(
+		ctx,
+		contract.CreateSessionRequest{AgentName: journeyLead, WorkspacePath: h.WorkspaceRoot},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PromptSession(ctx, lead.ID, "/swarm "+journeyObjective); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Eventually(t, "lead resumes planning before the ordinary stall timeout", swarmJourneyTimeout, func() bool {
+		page, err := h.SessionTranscript(ctx, lead.ID)
+		return err == nil && transcriptHasText(page.Entries, "assistant", "Member admitted.")
+	})
+	assertSwarmFeed(t, ctx, h, lead.ID)
 }
 
 func testSwarmProfileRecovery(t *testing.T) {
