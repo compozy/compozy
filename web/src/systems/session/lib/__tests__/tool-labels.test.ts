@@ -6,6 +6,7 @@ import {
   humanizeToolId,
   resolveRegisteredToolName,
 } from "../tool-labels";
+import { mcpServerName, toolIdentity } from "../tool-identity";
 import { resolveToolDisplay } from "../tool-display";
 import { inferShellIntent } from "../tool-shell-intent";
 import {
@@ -320,6 +321,31 @@ describe("session message tool labels (agent collaboration S3)", () => {
 });
 
 describe("canonical tool presentation", () => {
+  it.each([
+    { toolName: "mcp__compozy-hosted-tools__compozy__skill_view" },
+    {
+      toolName: "MCP Tool",
+      canonicalToolId: "compozy__skill_view",
+      mcpServer: "compozy-hosted-tools",
+      mcpTool: "compozy__skill_view",
+    },
+  ])("IT-007: renders stored native calls without a server label ($toolName)", call => {
+    expect(toolIdentity(call)).toBe("compozy__skill_view");
+    expect(mcpServerName(call)).toBeUndefined();
+    expect(resolveToolDisplay(call, "past", "en").verb).toBe("Read skill");
+  });
+
+  it("IT-007: retains the operator server label in per_source mode", () => {
+    const call = {
+      toolName: "MCP Tool",
+      canonicalToolId: "mcp__github__create_issue",
+      mcpServer: "github",
+      mcpTool: "create_issue",
+    };
+    expect(mcpServerName(call)).toBe("github");
+    expect(resolveToolDisplay(call, "past", "en").verb).toBe("Used create issue");
+  });
+
   it("uses product verbs in each locale and preserves authored copy", () => {
     expect(getToolLabel("compozy__worktree_create", "past", "en")).toBe("Created worktree");
     expect(getToolLabel("compozy__worktree_create", "past", "pt-BR")).toBe("Criou a worktree");

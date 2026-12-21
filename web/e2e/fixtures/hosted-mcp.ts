@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import process from "node:process";
 
+import type { Page } from "@playwright/test";
+import type { SessionMCPResponse } from "@/systems/session/adapters/session-mcp-api";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-/** The single stdio MCP server the daemon injects into every ACP session. */
+/** The builtin hosted server retains its name in both exposure modes. */
 export const HOSTED_MCP_SERVER_NAME = "compozy-hosted-tools";
 
 export interface HostedMcpStdioDescriptor {
@@ -232,4 +234,74 @@ async function ensureChildExited(pid: number | null): Promise<void> {
 
 function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** Keep the real session and its stream. Supply the hosted status at the HTTP boundary. */
+export async function mockHostedMCPTimeout(page: Page, workspaceId: string, sessionId: string) {
+  const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}`;
+  const summary = { usable: 1, attention: 1, pending_reload: false };
+  const data: SessionMCPResponse = {
+    session_id: sessionId,
+    runtime: "codex",
+    runtime_display_name: "Codex",
+    ...summary,
+    compozy_servers: [
+      {
+        name: "worqio-staging",
+        owner: "manual",
+        state: "ready",
+        tool_count: 138,
+        callable_count: 138,
+        reason: "",
+        source: { kind: "global-config" },
+      },
+    ],
+    runtime_servers: { runtime_mcp: "load", servers: [] },
+    hosted: {
+      exposure: "per_source",
+      catalog_tools: 0,
+      servers: [
+        {
+          name: HOSTED_MCP_SERVER_NAME,
+          source: "compozy",
+          owner: "",
+          listed_tools: 368,
+          overflow_tools: 0,
+          state: "connected",
+          reason_code: "",
+          reason: "",
+        },
+        {
+          name: "worqio_staging",
+          source: "worqio-staging",
+          owner: "manual",
+          listed_tools: 138,
+          overflow_tools: 0,
+          state: "not_connected",
+          reason_code: "not_read",
+          reason: "",
+        },
+      ],
+    },
+  };
+
+  await page.route(
+    url => url.pathname === path,
+    async route => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          session: { ...body.session, mcp_summary: { ...summary, hosted_revision: 4 } },
+        },
+      });
+    }
+  );
+  await page.route(
+    url => url.pathname === `${path}/mcp`,
+    route => route.fulfill({ json: data })
+  );
 }

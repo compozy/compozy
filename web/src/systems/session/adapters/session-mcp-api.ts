@@ -4,10 +4,39 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 
+import type { SessionPayload } from "../types";
 import { throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
-export type SessionMCPResponse = OperationResponse<"getSessionMCP", 200>;
+export type SessionMCPSummary = Omit<
+  NonNullable<SessionPayload["mcp_summary"]>,
+  "hosted_revision"
+> & {
+  hosted_revision?: number;
+};
+
+type SessionMCPRead = OperationResponse<"getSessionMCP", 200>;
+
+// Older clients omit hosted. Prefer the generated contract as soon as it includes the block.
+type HostedMCP = SessionMCPRead extends { hosted?: infer Hosted }
+  ? NonNullable<Hosted>
+  : {
+      exposure: "per_source" | "catalog";
+      catalog_tools: number;
+      servers: {
+        name: string;
+        source: string;
+        owner: string;
+        state: "waiting" | "connected" | "not_connected" | "rejected" | "failed";
+        reason_code: "" | "not_read" | "runtime_rejected" | "runtime_skipped" | "daemon_failed";
+        reason: string;
+        listed_tools: number;
+        overflow_tools: number;
+      }[];
+    };
+
+export type SessionMCPHostedServer = HostedMCP["servers"][number];
+export type SessionMCPResponse = Omit<SessionMCPRead, "hosted"> & { hosted?: HostedMCP | null };
 export type SessionMCPServerRow = SessionMCPResponse["compozy_servers"][number];
 export type SessionRuntimeMCPRow = SessionMCPResponse["runtime_servers"]["servers"][number];
 export type SessionMCPReloadRecord = NonNullable<SessionMCPResponse["last_reload"]>;
@@ -48,7 +77,7 @@ export async function fetchSessionMCP(
   );
 }
 
-/** The definition a session row names: its owner (`""` for manual) picks it among same-named ones. */
+/** The definition a session row names: its owner picks it among same-named ones. */
 export interface SessionMCPServerTarget {
   name: string;
   owner: string;

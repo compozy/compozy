@@ -18,6 +18,7 @@ import {
 } from "../fixtures/os-navigation";
 import {
   connectHostedMcpClient,
+  mockHostedMCPTimeout,
   readHostedMcpDescriptor,
   teardownHostedMcp,
   type HostedMcpConnection,
@@ -239,6 +240,30 @@ test("E2E-009: cold canonical session navigation loads the transcript and oversi
     await expect(sessionWin.getByText("140,084 of 140,084 bytes")).toBeVisible();
     expect(artifactOffsets).toEqual(["0", "65536", "131072"]);
   });
+});
+
+test("E2E-002: the composer explains a hosted MCP timeout without a daemon check", async ({
+  appPage,
+  runtime,
+  browserArtifacts,
+}) => {
+  const workspace = await prepareSessionRuntime(runtime, appPage);
+  const session = await createSession(runtime, permissionAgent, workspace.id);
+  await mockHostedMCPTimeout(appPage, workspace.id, session.id);
+  await appPage.goto(runtime.url(sessionPath(permissionAgent, session.id)), {
+    waitUntil: "domcontentloaded",
+  });
+
+  await sessionWindow(appPage, session.id).getByTestId("composer-mcp-button").click();
+  const row = appPage.getByTestId("composer-mcp-worqio-staging");
+  await expect(row).toContainText("Not connected");
+  await browserArtifacts.captureScreenshot("hosted-mcp-timeout", appPage);
+  await row.getByRole("button", { name: "worqio-staging: Not connected" }).click();
+  const panel = appPage.getByTestId("mcp-issue-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("The runtime did not read this server's tools.");
+  await expect(panel.getByRole("button", { name: "Check again" })).toHaveCount(0);
+  await browserArtifacts.captureScreenshot("hosted-mcp-issue", appPage);
 });
 
 test("operator rejects a permission request, records tool output, and keeps session artifacts private", async ({

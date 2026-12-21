@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@compozy/i18n/react";
 import { UIProvider } from "@compozy/ui";
 
 import { mcpPanelAnchor } from "@/systems/settings";
@@ -20,6 +21,11 @@ import {
   sessionMCPSummaryFixture,
   sessionMCPWaitingFixture,
 } from "../../mocks/session-mcp-fixtures";
+import {
+  fetchSessionMCP,
+  type SessionMCPHostedServer,
+  type SessionMCPResponse,
+} from "../../adapters/session-mcp-api";
 import type { SessionMCPActions } from "../../hooks/use-session-mcp-actions";
 import type { SessionPayload } from "../../types";
 import { MCPComposerControl } from "../mcp-composer-control";
@@ -483,5 +489,273 @@ describe("SessionComposerMCP", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("composer-mcp-popover")).not.toBeInTheDocument()
     );
+  });
+});
+
+// The daemon orders receipts and reports. The composer must preserve each authoritative
+// snapshot, including changes that affect neither the usable count nor the attention count.
+function hostedServer(
+  source: string,
+  fields: Partial<SessionMCPHostedServer> = {}
+): SessionMCPHostedServer {
+  return {
+    source,
+    name: source === "compozy" ? "compozy-hosted-tools" : source.replaceAll("-", "_"),
+    owner: source === "compozy" ? "" : "manual",
+    state: "connected",
+    listed_tools: 8,
+    overflow_tools: 0,
+    reason_code: "",
+    reason: "",
+    ...fields,
+  };
+}
+
+function hostedRead(
+  servers: SessionMCPHostedServer[],
+  catalogTools = 0,
+  exposure: "catalog" | "per_source" = "per_source"
+): SessionMCPResponse {
+  const compozy = servers
+    .filter(row => row.owner)
+    .map(row => sessionMCPRowFixture({ name: row.source, owner: row.owner }));
+  return {
+    ...sessionMCPFixture({ compozy, runtimeServers: [] }),
+    attention: servers.filter(row => ["failed", "rejected", "not_connected"].includes(row.state))
+      .length,
+    hosted: { exposure, catalog_tools: catalogTools, servers },
+  };
+}
+
+function hostedControl(data: SessionMCPResponse, locale: "en" | "pt-BR" = "en") {
+  return (
+    <LocaleProvider locale={locale}>
+      <UIProvider>
+        <MCPComposerControl summary={sessionMCPSummaryFixture(data)} data={data} defaultOpen />
+      </UIProvider>
+    </LocaleProvider>
+  );
+}
+
+function renderHostedSession(data: SessionMCPResponse) {
+  const client = new QueryClient();
+  const read = vi.mocked(fetchSessionMCP).mockResolvedValueOnce(data);
+  function composer(snapshot: SessionMCPResponse, revision: number) {
+    const session = {
+      id: data.session_id,
+      agent_name: "coder",
+      workspace_id: "ws_alpha",
+      state: "active",
+      mcp_summary: { ...sessionMCPSummaryFixture(snapshot), hosted_revision: revision },
+    } as SessionPayload;
+    return (
+      <QueryClientProvider client={client}>
+        <UIProvider>
+          <SessionComposerMCP session={session} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+  }
+  const { rerender } = render(composer(data, 1));
+  return (snapshot: SessionMCPResponse, revision: number) => {
+    read.mockResolvedValueOnce(snapshot);
+    rerender(composer(snapshot, revision));
+  };
+}
+
+describe("Hosted MCP delivery in the composer", () => {
+  it("UT-045, UT-077: joins by source and owner and translates an open issue in place", async () => {
+    const user = userEvent.setup();
+    const data = hostedRead(
+      [
+        hostedServer("github"),
+        hostedServer("github", { name: "github_2", owner: "extension:acme", state: "waiting" }),
+        hostedServer("worqio-staging", { state: "not_connected", reason_code: "not_read" }),
+        hostedServer("heygen", {
+          state: "rejected",
+          reason_code: "runtime_rejected",
+          reason: "request timed out after 30s",
+        }),
+        hostedServer("magnific", {
+          state: "failed",
+          reason_code: "daemon_failed",
+          listed_tools: 0,
+        }),
+        hostedServer("bigcatalog", { listed_tools: 2048, overflow_tools: 52 }),
+      ],
+      543
+    );
+    const { rerender } = render(hostedControl(data));
+    const github = screen.getAllByTestId("composer-mcp-github");
+    expect(github[0]).toHaveTextContent("8 tools");
+    expect(github[1]).toHaveTextContent("Connecting");
+    expect(screen.getByTestId("composer-mcp-worqio-staging")).toHaveTextContent("Not connected");
+    expect(screen.getByTestId("composer-mcp-magnific")).toHaveTextContent("Failed");
+    expect(screen.getByTestId("composer-mcp-bigcatalog")).toHaveTextContent(
+      "Lists 2,048 tools. 52 more work through compozy__tool_call."
+    );
+    const button = screen.getByRole("button", { name: "heygen: Refused by the runtime" });
+    await user.click(button);
+    const panel = await screen.findByTestId("mcp-issue-panel");
+    expect(panel).toHaveTextContent("Refused by the runtime");
+    expect(panel).toHaveTextContent("request timed out after 30s");
+    expect(within(panel).queryByRole("button", { name: "Check again" })).toBeNull();
+    rerender(hostedControl(data, "pt-BR"));
+    expect(screen.getByTestId("mcp-issue-panel")).toBe(panel);
+    expect(panel).toHaveTextContent("Recusado pelo runtime");
+    expect(panel).toHaveTextContent("request timed out after 30s");
+    expect(button).toHaveAccessibleName("heygen: Recusado pelo runtime");
+    expect(github[1]).toHaveTextContent("Conectando");
+    expect(screen.getByTestId("composer-mcp-worqio-staging")).toHaveTextContent("Não conectado");
+    expect(screen.getByTestId("composer-mcp-magnific")).toHaveTextContent("Falhou");
+    expect(screen.getByTestId("composer-mcp-bigcatalog")).toHaveTextContent(
+      "Lista 2.048 ferramentas. Mais 52 funcionam via compozy__tool_call."
+    );
+  });
+
+  it("UT-045: omits pending builtin tools and keeps catalog operators on daemon status", () => {
+    const data = hostedRead([hostedServer("compozy", { state: "waiting" })], 2039, "catalog");
+    render(
+      hostedControl({
+        ...data,
+        compozy_servers: [sessionMCPRowFixture({ name: "compozy", owner: "manual" })],
+      })
+    );
+    expect(screen.queryByText("CompozyOS tools")).toBeNull();
+    expect(screen.getByTestId("composer-mcp-compozy")).toHaveTextContent("8 tools");
+    expect(screen.queryByText("Connecting")).toBeNull();
+  });
+
+  it("UT-075: preserves daemon rows with a null hosted block", () => {
+    render(hostedControl({ ...sessionMCPFailedFixture, hosted: null }));
+    expect(screen.getByTestId("composer-mcp-pagerduty")).toHaveTextContent("Not working");
+    expect(screen.getByTestId("composer-mcp-linear")).toHaveTextContent("23 tools");
+    expect(screen.queryByText("CompozyOS tools")).toBeNull();
+  });
+
+  it("UT-075, UT-076: rereads an equal-count revision after delivery", async () => {
+    const user = userEvent.setup();
+    const advance = renderHostedSession(hostedRead([hostedServer("github", { state: "waiting" })]));
+    await user.click(screen.getByTestId("composer-mcp-button"));
+    expect(await screen.findByText("Connecting")).toBeInTheDocument();
+    expect(screen.queryByText("8 tools")).toBeNull();
+    advance(hostedRead([hostedServer("github")]), 2);
+    expect(await screen.findByText("8 tools")).toBeInTheDocument();
+    expect(screen.queryByText("Connecting")).toBeNull();
+  });
+
+  it("UT-045, UT-076: removes a lazy catalog issue on late delivery", async () => {
+    const user = userEvent.setup();
+    const advance = renderHostedSession(
+      hostedRead(
+        [hostedServer("compozy", { state: "not_connected", reason_code: "not_read" })],
+        0,
+        "catalog"
+      )
+    );
+    await user.click(screen.getByTestId("composer-mcp-button"));
+    await user.click(await screen.findByRole("button", { name: "CompozyOS tools: Not connected" }));
+    expect(
+      await screen.findByText("The runtime did not read this server's tools.")
+    ).toBeInTheDocument();
+    advance(hostedRead([hostedServer("compozy")], 0, "catalog"), 2);
+    await waitFor(() => expect(screen.queryByText("CompozyOS tools")).toBeNull());
+    expect(screen.queryByTestId("mcp-issue-panel")).toBeNull();
+    expect(screen.getByTestId("composer-mcp-popover")).toBeInTheDocument();
+  });
+
+  it("UT-076, UT-077: shows a hosted-only skip and preserves the runtime report", async () => {
+    const user = userEvent.setup();
+    const data = hostedRead([
+      hostedServer("compozy", {
+        state: "rejected",
+        reason_code: "runtime_skipped",
+        reason: "Codex already defines this server.",
+      }),
+    ]);
+    const { rerender } = render(hostedControl(data));
+    expect(screen.getByTestId("composer-mcp-attention")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "CompozyOS tools: Refused by the runtime" })
+    );
+    expect(
+      await screen.findByText("The runtime has its own server with this name.")
+    ).toBeInTheDocument();
+    rerender(hostedControl(data, "pt-BR"));
+    expect(screen.getByText("Ferramentas do CompozyOS")).toBeInTheDocument();
+    expect(screen.getByText("O runtime já tem um servidor com esse nome.")).toBeInTheDocument();
+    expect(screen.getByText("Codex already defines this server.")).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      0,
+      52,
+      "52 more are not available in this session.",
+      "Mais 52 estão indisponíveis nesta sessão.",
+    ],
+    [0, 1, "1 more is not available in this session.", "Mais 1 está indisponível nesta sessão."],
+    [
+      52,
+      52,
+      "52 more work through compozy__tool_call.",
+      "Mais 52 funcionam via compozy__tool_call.",
+    ],
+    [1, 1, "1 more works through compozy__tool_call.", "Mais 1 funciona via compozy__tool_call."],
+  ] as const)(
+    "UT-076, UT-077: shows builtin overflow with catalog %i and overflow %i",
+    (catalog, overflow, en, pt) => {
+      const data = hostedRead(
+        [hostedServer("compozy", { listed_tools: 2048, overflow_tools: overflow })],
+        catalog
+      );
+      const { rerender } = render(hostedControl(data));
+      expect(screen.getByTestId("composer-mcp-button")).toBeInTheDocument();
+      expect(screen.queryByTestId("composer-mcp-attention")).toBeNull();
+      expect(screen.getByText("CompozyOS tools")).toBeInTheDocument();
+      expect(screen.getByText(`Lists 2,048 tools. ${en}`)).toBeInTheDocument();
+      rerender(hostedControl(data, "pt-BR"));
+      expect(screen.getByText(`Lista 2.048 ferramentas. ${pt}`)).toBeInTheDocument();
+    }
+  );
+
+  it("UT-074, UT-080: retains the reported failures until reload and then clears the issue", async () => {
+    const user = userEvent.setup();
+    const failure = { state: "failed", reason_code: "daemon_failed", listed_tools: 0 } as const;
+    const failed = hostedRead([
+      hostedServer("registration", failure),
+      hostedServer("projection", failure),
+      hostedServer("refused", {
+        state: "rejected",
+        reason_code: "runtime_rejected",
+        reason: "Access denied",
+      }),
+    ]);
+    const advance = renderHostedSession(failed);
+    await user.click(screen.getByRole("button", { name: "MCP servers: 3 ready, 3 need you" }));
+    await user.click(await screen.findByRole("button", { name: "registration: Failed" }));
+    expect(
+      await screen.findByText(
+        "CompozyOS could not serve this server's tools. It tries again at the next reload."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("mcp-issue-panel-check")).toBeNull();
+    expect(screen.getByTestId("composer-mcp-projection")).toHaveTextContent("Failed");
+    expect(screen.getByTestId("composer-mcp-refused")).toHaveTextContent("Refused by the runtime");
+    // A later startup report and timeout do not replace the higher-priority states.
+    advance({ ...failed, pending_reload: true }, 2);
+    expect(await screen.findByText("Updates on your next message")).toBeInTheDocument();
+    expect(screen.getByTestId("mcp-issue-panel")).toHaveTextContent("registration: Failed");
+    expect(screen.getByTestId("composer-mcp-refused")).toHaveTextContent("Refused by the runtime");
+    advance(
+      hostedRead(
+        ["registration", "projection", "refused"].map(name =>
+          hostedServer(name, { state: "waiting" })
+        )
+      ),
+      3
+    );
+    await waitFor(() => expect(screen.getAllByText("Connecting")).toHaveLength(3));
+    expect(screen.queryByTestId("mcp-issue-panel")).toBeNull();
   });
 });

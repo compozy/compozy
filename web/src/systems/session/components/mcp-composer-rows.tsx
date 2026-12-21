@@ -25,11 +25,12 @@ import {
   sameSessionMCPServer,
   sessionMCPRuntimeProvider,
   sessionMCPRuntimeStateView,
-  sessionMCPStateView,
   sessionMCPToolCount,
+  type SessionMCPRowView,
   type SessionMCPControlView,
   type SessionMCPRowAction,
 } from "../lib/session-mcp-view";
+import { SessionMCPHostedIssueAction } from "./session-composer-mcp-panels";
 
 // One row geometry for CompozyOS rows, runtime rows and their placeholders. Rows line up with the
 // disclosure arrows, so nothing indents deeper than the section toggles.
@@ -111,43 +112,51 @@ function CompozyRow({
   acting,
   active,
 }: {
-  row: SessionMCPServerRow;
+  row: SessionMCPRowView;
   onAction?: MCPComposerRowActionHandler;
   acting: boolean;
   active: boolean;
 }) {
   const locale = useLocale();
-
-  const view = sessionMCPStateView(row.state, locale);
-  let side: ReactNode = <span className={SIDE_TEXT}>{view.label}</span>;
-  if (row.state === "ready") {
-    side = <span className={SIDE_TEXT}>{sessionMCPToolCount(row.tool_count, locale)}</span>;
-  } else if (row.state === "applies_next_message") {
+  const { server, status, issue } = row;
+  let side: ReactNode = status.label ? <span className={SIDE_TEXT}>{status.label}</span> : null;
+  if (issue) {
+    side = <SessionMCPHostedIssueAction issue={issue} />;
+  } else if (row.state === "ready" && server) {
+    side = <span className={SIDE_TEXT}>{sessionMCPToolCount(server.tool_count, locale)}</span>;
+  } else if (row.state === "applies_next_message" || row.state === "waiting") {
     side = (
       <span className="flex shrink-0 items-center gap-1.5 text-meta text-muted-foreground">
         <StatusDot tone="info" size="sm" />
-        {view.label}
+        {status.label}
       </span>
     );
-  } else if (view.action) {
-    side = onAction ? (
-      <RowAction row={row} action={view.action} disabled={acting} onAction={onAction} />
-    ) : (
-      <span className={SIDE_TEXT}>{view.label}</span>
-    );
+  } else if (status.action && server && onAction) {
+    side = <RowAction row={server} action={status.action} disabled={acting} onAction={onAction} />;
   }
   return (
     <li
-      className={cn(ROW, active && "bg-surface-2", view.quiet && "opacity-60")}
-      data-testid={`composer-mcp-${row.name}`}
+      className={cn(
+        ROW,
+        (issue || row.overflow) && "flex-wrap gap-y-0",
+        issue && "has-aria-expanded:bg-surface-2",
+        active && "bg-surface-2",
+        status.quiet && "opacity-60"
+      )}
+      data-testid={`composer-mcp-${row.target.name}`}
       data-state={row.state}
     >
-      {view.attention ? <StatusDot tone={view.attention} size="sm" /> : null}
-      <span className={NAME}>{row.name}</span>
-      {row.state === "off" && row.reason ? (
-        <span className="min-w-0 text-meta text-muted-foreground">{row.reason}</span>
+      {status.attention ? <StatusDot tone={status.attention} size="sm" /> : null}
+      <span className={cn(NAME, issue && "flex-auto")}>{row.name}</span>
+      {row.state === "off" && server?.reason ? (
+        <span className="min-w-0 text-meta text-muted-foreground">{server.reason}</span>
       ) : null}
       {side}
+      {row.overflow ? (
+        <span className="basis-full text-meta text-muted-foreground wrap-anywhere">
+          {row.overflow}
+        </span>
+      ) : null}
     </li>
   );
 }
@@ -259,14 +268,14 @@ export function MCPComposerRows({
         <ul className="flex max-h-80 flex-col overflow-y-auto">
           {view.compozy.map(row => (
             <CompozyRow
-              key={`${row.owner}:${row.name}`}
+              key={JSON.stringify([row.target.owner, row.target.name])}
               row={row}
               onAction={onAction}
               acting={
                 actionsDisabled ||
-                (actingServer !== null && sameSessionMCPServer(actingServer, row))
+                (actingServer !== null && sameSessionMCPServer(actingServer, row.target))
               }
-              active={activeServer !== null && sameSessionMCPServer(activeServer, row)}
+              active={activeServer !== null && sameSessionMCPServer(activeServer, row.target)}
             />
           ))}
         </ul>
@@ -286,7 +295,7 @@ export function MCPComposerRows({
           <ul className="-mx-2 flex flex-col">
             {view.unavailable.map(row => (
               <CompozyRow
-                key={`${row.owner}:${row.name}`}
+                key={JSON.stringify([row.target.owner, row.target.name])}
                 row={row}
                 acting={false}
                 active={false}
