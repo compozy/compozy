@@ -801,9 +801,10 @@ func TestSessionLabelWorkspaceAuthority(t *testing.T) {
 		if err := call(
 			toolspkg.ToolIDSessionLabelManage,
 			`{"expected_revision":"c1","op":"create_label","name":"Rejected"}`,
-		); err == nil ||
-			!strings.Contains(err.Error(), "session_label_forbidden") {
-			t.Fatalf("management %v", err)
+		); err != nil {
+			requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+		} else {
+			t.Fatal("management: expected workspace access denial, got nil")
 		}
 		for _, workspace := range []string{workspaceAccessIntegrationTarget, "@user", owner.WorkspaceID} {
 			err := call(
