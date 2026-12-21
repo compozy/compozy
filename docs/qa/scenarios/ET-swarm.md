@@ -33,6 +33,7 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 8. Delay the first delivery or fail admission. Start a new lead turn or admit a member. Verify that Swarm discards the setup reminder.
    If all sessions stay idle, verify that the ordinary reminder still arrives.
 9. Open the feed in English and Brazilian Portuguese. Verify the translated system entry and the original lead messages.
+   Search for `verificação` in Portuguese. Verify that the result includes the system entry.
 
 ## Lead notice and operator copy
 

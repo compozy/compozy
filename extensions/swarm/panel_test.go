@@ -692,6 +692,34 @@ func testPanelLanguages(t *testing.T) {
 			t.Fatalf("expected a localized system notice and the original lead message, got %+v", feed)
 		}
 	}
+	for _, search := range []struct {
+		locale panelLanguage
+		term   string
+		want   []int64
+	}{
+		{"pt-BR", "VERIFICAÇÃO", []int64{2}},
+		{"pt-BR", "ão", []int64{2}},
+		{"en", "ão", nil},
+		{"pt-BR", "scheduled", []int64{3}},
+		{"en", "scheduled", []int64{2, 3}},
+	} {
+		q := panelMessageQuery{locale: search.locale, search: search.term}
+		page, err := readPanelMessages(t.Context(), c.db, id, q)
+		if err != nil || page.window.Total != int64(len(search.want)) || len(page.items) != len(search.want) {
+			t.Fatalf("%s search %q: %+v, %v", search.locale, search.term, page.window, err)
+		}
+		for i, seq := range search.want {
+			if *page.items[i].Number != seq {
+				t.Fatalf(
+					"%s search %q: got message %d, want %d",
+					search.locale,
+					search.term,
+					*page.items[i].Number,
+					seq,
+				)
+			}
+		}
+	}
 	if pt.Tabs[0].Title != "Visão geral" || english.tree.Tabs[0].Title != "Overview" {
 		t.Fatalf("tab titles = %q and %q", pt.Tabs[0].Title, english.tree.Tabs[0].Title)
 	}
