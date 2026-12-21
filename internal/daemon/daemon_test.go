@@ -7061,6 +7061,17 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should list watched profiles without counting their owned work", func(t *testing.T) {
+		t.Parallel()
+		names, err := activeResourceProfileNames(t.Context(), identityProfileCatalogStub{identities: []profilepkg.Profile{
+			{ID: store.DefaultProfileID, Name: "default", State: profilepkg.StateActive},
+			{ID: "pf-archived", Name: "archived", State: profilepkg.StateArchived},
+		}})
+		if err != nil || !slices.Equal(names, []string{"default"}) {
+			t.Fatalf("watched profiles = %v, %v; want the active identity only", names, err)
+		}
+	})
+
 	t.Run("Should watch a custom skill source on the first poll after its config edit", func(t *testing.T) {
 		t.Parallel()
 		home := testHomePaths(t)
@@ -11463,6 +11474,18 @@ type extensionHookProfileCatalogStub struct {
 
 func (s extensionHookProfileCatalogStub) List(context.Context) ([]profilepkg.WithCounts, error) {
 	return append([]profilepkg.WithCounts(nil), s.profiles...), nil
+}
+
+type identityProfileCatalogStub struct {
+	identities []profilepkg.Profile
+}
+
+func (identityProfileCatalogStub) List(context.Context) ([]profilepkg.WithCounts, error) {
+	return nil, errors.New("owned work was counted")
+}
+
+func (s identityProfileCatalogStub) ListIdentities(context.Context) ([]profilepkg.Profile, error) {
+	return s.identities, nil
 }
 
 func defaultExtensionHookProfiles() []profilepkg.WithCounts {
