@@ -101,13 +101,8 @@ func (p *Projector) Assign(ctx context.Context, stored store.SessionEvent) (Assi
 		identity.Complete = true
 	}
 	p.remember(identity)
-	if component := decoded.component; component != nil && component.Status == store.ComponentPending {
-		p.componentClaims[component.BlockID] = identity.Key
-	}
+	p.rememberSourceRoutes(decoded, identity.Key)
 
-	if stored.Type == acp.EventTypeAgentMessage || stored.Type == acp.EventTypeThought {
-		p.replySources[stored.ID] = identity.Key
-	}
 	if kind == EntryKindAssistant && !routed && stored.Type != store.SessionReplySentEvent {
 		p.state.ActiveEntryKey = identity.Key
 	}
@@ -131,6 +126,15 @@ func (p *Projector) Assign(ctx context.Context, stored store.SessionEvent) (Assi
 		ToolKey:          toolKey,
 		Decoded:          &DecodedEvent{decoded: decoded},
 	}, nil
+}
+
+func (p *Projector) rememberSourceRoutes(decoded *decodedStoredEvent, key string) {
+	if component := decoded.component; component != nil && component.Status == store.ComponentPending {
+		p.componentClaims[component.BlockID] = key
+	}
+	if stored := decoded.stored; stored.Type == acp.EventTypeAgentMessage || stored.Type == acp.EventTypeThought {
+		p.replySources[stored.ID] = key
+	}
 }
 
 func (p *Projector) completeActiveBoundary(
