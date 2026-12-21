@@ -38,7 +38,8 @@ type hostedPolicyPlan struct {
 	candidates       []sessionProjectionEntry
 	usedMCPSources   []hostedMCPGroup
 	usedNativeGroups []hostedNativeGroup
-	hasOtherExternal bool
+	// others keeps, in candidate order, entries whose provider reports availability per tool.
+	others []sessionProjectionEntry
 
 	mu       sync.RWMutex
 	variants []hostedAvailVariant
@@ -106,19 +107,20 @@ func (p *hostedPolicyPlan) storeVariant(availHash [sha256.Size]byte, entry *host
 	p.variants = append(p.variants, hostedAvailVariant{availHash: availHash, entry: entry})
 }
 
+// hostedPlanAvailability holds one read's availability, aligned with the plan's provider lists.
+type hostedPlanAvailability struct {
+	native []Availability
+	mcp    []Availability
+	others []Availability
+}
+
 func (p *hostedPolicyPlan) resolveAvailabilities(
 	ctx context.Context,
 	r *RuntimeRegistry,
 	scope Scope,
-) ([sha256.Size]byte, []Availability, []Availability) {
-	cache, cached := ctx.Value(policyResolutionKey{}).(*policyResolutionCache)
-	var cachedAvail map[ToolID]Availability
-	if cached {
-		key := policyResolutionScope{registry: r, scope: scope}
-		cache.availabilityMu.Lock()
-		cachedAvail = cache.availabilities[key]
-		cache.availabilityMu.Unlock()
-	}
+) ([sha256.Size]byte, hostedPlanAvailability) {
+	others := p.resolveOtherAvailabilities(ctx, r, scope)
+	cachedAvailability := readAvailabilityLookup(ctx, r, scope)
 	build, recordBuild := ctx.Value(nativeProjectionBuildKey{}).(*nativeProjectionBuild)
 	var nativeValues []Availability
 	if len(p.usedNativeGroups) > 0 {
@@ -131,16 +133,8 @@ func (p *hostedPolicyPlan) resolveAvailabilities(
 	h := newStreamHasher()
 	for i, item := range p.usedNativeGroups {
 		var avail Availability
-		if cachedAvail != nil {
-			if foundAvail, ok := cachedAvail[item.sampleID]; ok {
-				avail = foundAvail
-			} else {
-				raw := item.group.Check(ctx, scope)
-				if recordBuild {
-					build.record(item.group, scope, raw)
-				}
-				avail = validateProjectionAvailability(raw)
-			}
+		if foundAvail, ok := cachedAvailability(item.sampleID); ok {
+			avail = foundAvail
 		} else {
 			raw := item.group.Check(ctx, scope)
 			if recordBuild {
@@ -154,13 +148,11 @@ func (p *hostedPolicyPlan) resolveAvailabilities(
 	for i := range p.usedMCPSources {
 		src := &p.usedMCPSources[i]
 		var avail Availability
-		if cachedAvail != nil {
-			if foundAvail, ok := cachedAvail[src.sample.ID]; ok {
-				avail = foundAvail
-				mcpValues[i] = avail
-				h.writeAvailability(avail)
-				continue
-			}
+		if foundAvail, ok := cachedAvailability(src.sample.ID); ok {
+			avail = foundAvail
+			mcpValues[i] = avail
+			h.writeAvailability(avail)
+			continue
 		}
 		if pinned, found := src.provider.pinnedProjectionInputs(ctx, scope); found {
 			var known bool
@@ -183,30 +175,71 @@ func (p *hostedPolicyPlan) resolveAvailabilities(
 		mcpValues[i] = avail
 		h.writeAvailability(avail)
 	}
-	return h.sum(), nativeValues, mcpValues
+	for i := range others {
+		h.writeAvailability(others[i])
+	}
+	return h.sum(), hostedPlanAvailability{native: nativeValues, mcp: mcpValues, others: others}
+}
+
+// readAvailabilityLookup reads the request memo under its lock because sibling projections extend it.
+func readAvailabilityLookup(
+	ctx context.Context, r *RuntimeRegistry, scope Scope,
+) func(ToolID) (Availability, bool) {
+	cache, cached := ctx.Value(policyResolutionKey{}).(*policyResolutionCache)
+	if !cached {
+		return func(ToolID) (Availability, bool) { return Availability{}, false }
+	}
+	key := policyResolutionScope{registry: r, scope: scope}
+	return func(id ToolID) (Availability, bool) {
+		cache.availabilityMu.Lock()
+		defer cache.availabilityMu.Unlock()
+		availability, found := cache.availabilities[key][id]
+		return availability, found
+	}
+}
+
+func (p *hostedPolicyPlan) resolveOtherAvailabilities(
+	ctx context.Context,
+	r *RuntimeRegistry,
+	scope Scope,
+) []Availability {
+	if len(p.others) == 0 {
+		return nil
+	}
+	batched := r.projectionAvailabilities(ctx, scope, p.others)
+	values := make([]Availability, len(p.others))
+	for i := range p.others {
+		entry := p.others[i].entry
+		availability, found := batched[entry.descriptor.ID]
+		if !found {
+			availability = r.availabilityFor(ctx, scope, entry)
+		}
+		values[i] = availability
+	}
+	return values
 }
 
 func (p *hostedPolicyPlan) buildViews(
 	ctx context.Context,
-	nativeValues []Availability,
-	mcpValues []Availability,
+	values hostedPlanAvailability,
 ) []ToolView {
 	var nativeByGroup map[*NativeAvailabilityGroup]Availability
 	if len(p.usedNativeGroups) > 0 {
 		nativeByGroup = make(map[*NativeAvailabilityGroup]Availability, len(p.usedNativeGroups))
 		for i, item := range p.usedNativeGroups {
-			nativeByGroup[item.group] = nativeValues[i]
+			nativeByGroup[item.group] = values.native[i]
 		}
 	}
 	var mcpBySource map[string]Availability
 	if len(p.usedMCPSources) > 0 {
 		mcpBySource = make(map[string]Availability, len(p.usedMCPSources))
 		for i := range p.usedMCPSources {
-			mcpBySource[sourceKey(p.usedMCPSources[i].source)] = mcpValues[i]
+			mcpBySource[sourceKey(p.usedMCPSources[i].source)] = values.mcp[i]
 		}
 	}
 	staticAvailable := validateProjectionAvailability(Available())
 	views := make([]ToolView, 0, len(p.candidates))
+	nextOther := 0
 	for i := range p.candidates {
 		candidate := &p.candidates[i]
 		entry := candidate.entry
@@ -223,6 +256,21 @@ func (p *hostedPolicyPlan) buildViews(
 			availability, ok := mcpBySource[sourceKey(source)]
 			if !ok {
 				availability = validateProjectionAvailability(Unavailable(ReasonBackendNotExecutable))
+			}
+			if !advertisedEntitlement(availability) {
+				continue
+			}
+			views = append(views, ToolView{
+				Descriptor:   projectionDescriptor(ctx, entry.descriptor),
+				Availability: availability,
+				Decision:     candidate.decision,
+			})
+		default:
+			availability := values.others[nextOther]
+			nextOther++
+			if !isExternalDescriptor(&entry.descriptor) {
+				views = appendCallableProjectionView(ctx, views, entry, candidate.decision, availability)
+				continue
 			}
 			if !advertisedEntitlement(availability) {
 				continue
@@ -356,7 +404,7 @@ func buildHostedPolicyPlan(candidates []sessionProjectionEntry) *hostedPolicyPla
 				})
 			}
 		default:
-			plan.hasOtherExternal = true
+			plan.others = append(plan.others, candidates[i])
 		}
 	}
 	slices.SortFunc(plan.usedMCPSources, func(a, b hostedMCPGroup) int {
