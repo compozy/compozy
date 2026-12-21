@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"unicode/utf8"
+
+	terminalvt "github.com/compozy/compozy/internal/terminal/vt"
 )
 
 func TestRingReplayContract(t *testing.T) {
@@ -244,6 +246,43 @@ func TestRingReplayContract(t *testing.T) {
 		}
 		if got := ring.screenModesAt(appendFrame("\x1bc")); got != "" {
 			t.Fatalf("reset retained modes: %q", got)
+		}
+	})
+
+	t.Run("Should retain the applied screen mode behind a full VT write queue", func(t *testing.T) {
+		t.Parallel()
+		ring := NewRing(8192)
+		frame := []byte("\x1b[?1006h")
+		ring.SetModePreamble(frame)
+		_, applied := ring.Append(frame)
+		for i := range terminalvt.WriteQueueCapacity {
+			next := []byte("\x1b[?1016h")
+			if i%2 != 0 {
+				next = frame
+			}
+			ring.SetModePreamble(next)
+			ring.Append(next)
+		}
+		if got := ring.screenModesAt(applied); got != string(frame) {
+			t.Fatalf("applied mode after queued transitions = %q, want %q", got, frame)
+		}
+	})
+
+	t.Run("Should restore only xterm mouse modes and reset each family independently", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ input, want string }{
+			{"\x1b[?1006h\x1b[?1005h", "\x1b[?1006h"},
+			{"\x1b[?1006h\x1b[?1015h\x1b[?1005l", "\x1b[?1006h"},
+			{"\x1b[?1003;1006h\x1b[?1000l", "\x1b[?1006h"},
+			{"\x1b[?1000;1016h\x1b[?1006l", "\x1b[?1000h"},
+			{"\x1b[?1002;1006h\x1b[?1003;1016l", ""},
+		} {
+			ring := NewRing(64)
+			ring.SetModePreamble([]byte(tc.input))
+			_, seq := ring.Append([]byte(tc.input))
+			if got := ring.screenModesAt(seq); got != tc.want {
+				t.Errorf("modes after %q = %q, want %q", tc.input, got, tc.want)
+			}
 		}
 	})
 

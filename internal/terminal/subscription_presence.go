@@ -81,7 +81,7 @@ func (s *session) resizeVoteLocked() (uint16, uint16) {
 
 func (s *session) applyResize(cols, rows, previousCols, previousRows uint16) error {
 	s.mu.Lock()
-	if s.activity.closing || s.exit != nil {
+	if s.activity.closingRevision != "" || s.exit != nil {
 		s.mu.Unlock()
 		return ErrActivityChanged
 	}

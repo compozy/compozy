@@ -33,6 +33,169 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+// An authenticated prompt and a verified process snapshot are both required for admission.
+func openIdlePrompt(t *testing.T, options ...Option) (*session, *fakeProc, Actor, string) {
+	t.Helper()
+	manager, starter, _ := newTestManager(t, DefaultSettings(), options...)
+	target := openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
+	proc := starter.latest()
+	proc.mu.Lock()
+	proc.processActivity = terminalpty.ProcessActivity{Verified: true}
+	proc.mu.Unlock()
+	target.consumeMarkerFacts([]MarkerFacts{{Kind: "P", Cwd: "/tmp"}})
+	info := target.Info()
+	actor := Actor{Kind: ActorKindHuman, ID: "closing-operator", ProfileID: info.ProfileID}
+	idle, err := manager.Activity(t.Context(), info.WS, info.ProfileID, info.ID)
+	if err != nil || idle.State != ActivityIdle {
+		t.Fatalf("initial prompt = %+v, %v", idle, err)
+	}
+	return target, proc, actor, idle.Revision
+}
+
+// TestPromptReconciliation covers the input that one primary prompt acknowledges.
+func TestPromptReconciliation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		command string
+		input   []string
+	}{
+		{"interactive input", "cat\r", []string{"first\n", "second\n", "\x04"}},
+		{"a compound command", "if true; then\n:\nfi\n", nil},
+		{"a shell builtin", "read answer\r", []string{"yes\n"}},
+		{"a bracketed paste", "\x1b[200~echo a\necho b\x1b[201~\r", nil},
+	} {
+		t.Run("Should return to idle after "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			target, _, actor, _ := openIdlePrompt(t)
+			if err := target.Write(t.Context(), actor, []byte(tc.command)); err != nil {
+				t.Fatal(err)
+			}
+			target.consumeMarkerFacts([]MarkerFacts{{Kind: "S", Command: tc.command}})
+			for _, line := range tc.input {
+				if err := target.Write(t.Context(), actor, []byte(line)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if active, err := target.inspectActivity(t.Context(), ""); err != nil || active.State != ActivityBusy {
+				t.Fatalf("running command = %+v, %v", active, err)
+			}
+			target.consumeMarkerFacts([]MarkerFacts{{Kind: "F", Exit: new(0)}, {Kind: "P", Cwd: "/tmp"}})
+			if idle, err := target.inspectActivity(t.Context(), ""); err != nil || idle.State != ActivityIdle {
+				t.Fatalf("completed command = %+v, %v", idle, err)
+			}
+		})
+	}
+
+	t.Run("Should account only for the delivered prefix of a partial write", func(t *testing.T) {
+		t.Parallel()
+		target, proc, actor, _ := openIdlePrompt(t)
+		const prefix = "echo ready"
+		proc.failNextWriteAfter(len(prefix), io.ErrUnexpectedEOF)
+		err := target.Write(t.Context(), actor, []byte(prefix+"\nread answer\n"))
+		if !errors.Is(err, io.ErrUnexpectedEOF) || proc.inputString() != prefix {
+			t.Fatalf("partial write = %q, %v", proc.inputString(), err)
+		}
+		if idle, err := target.inspectActivity(t.Context(), ""); err != nil || idle.State != ActivityIdle {
+			t.Fatalf("undelivered newlines changed activity = %+v, %v", idle, err)
+		}
+	})
+}
+
+// TestConditionalHangup covers provisional admission and attribution after signal delivery.
+func TestConditionalHangup(t *testing.T) {
+	t.Parallel()
+	for _, operation := range []string{"write", "recording"} {
+		t.Run("Should cancel a provisional close for a concurrent "+operation, func(t *testing.T) {
+			t.Parallel()
+			target, proc, actor, revision := openIdlePrompt(t)
+			info := target.Info()
+			entered, release := make(chan struct{}), make(chan struct{})
+			proc.beforeHangup = func() { close(entered); <-release }
+			done := make(chan error, 1)
+			go func() {
+				_, err := target.manager.CloseIfIdle(t.Context(), info.WS, info.ID, actor, SignalHUP, revision)
+				done <- err
+			}()
+			select {
+			case <-entered:
+			case err := <-done:
+				t.Fatalf("premature close = %v", err)
+			case <-time.After(5 * time.Second):
+				close(release)
+				t.Fatal("close did not reach the final probe")
+			}
+			var err error
+			if operation == "write" {
+				err = target.Write(t.Context(), actor, []byte("read answer\r"))
+			} else {
+				_, err = target.StartRecording(t.Context(), actor)
+			}
+			close(release)
+			if closeErr := <-done; err != nil || !errors.Is(closeErr, ErrActivityChanged) || target.Info().Exit != nil {
+				t.Fatalf("activity = %v, close = %v, exit = %+v", err, closeErr, target.Info().Exit)
+			}
+			if operation == "write" && proc.inputString() != "read answer\r" {
+				t.Fatalf("delivered input = %q", proc.inputString())
+			}
+			if operation == "recording" {
+				if _, err := target.StopRecording(t.Context(), actor); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+	for _, outcome := range []string{"caller cancellation", "grace expiry", "failed signal"} {
+		t.Run("Should report the actual close actor after "+outcome, func(t *testing.T) {
+			t.Parallel()
+			assertConditionalCloseActor(t, outcome)
+		})
+	}
+}
+
+func assertConditionalCloseActor(t *testing.T, outcome string) {
+	t.Helper()
+	bus := NewNotifier(nil)
+	closed := make(chan Event, 1)
+	bus.Observe(func(_ context.Context, event Event) {
+		if event.Kind == EventKindClosed {
+			closed <- event
+		}
+	})
+	target, proc, actor, revision := openIdlePrompt(t, WithNotifier(bus), WithCloseProbeTimeout(time.Hour))
+	info := target.Info()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	wantErr, wantActor, wantReason := ErrActivityChanged, actor, "operator_close"
+	if outcome == "failed signal" {
+		wantErr, wantActor, wantReason = io.ErrClosedPipe, target.origin, "exited"
+		proc.failKill(wantErr)
+	} else {
+		if outcome == "caller cancellation" {
+			wantErr = context.Canceled
+		}
+		proc.afterHangup = func(probe context.Context) {
+			want, _ := ctx.Deadline()
+			if got, ok := probe.Deadline(); !ok || !got.Equal(want) {
+				t.Errorf("probe deadline = %v, want shorter caller deadline %v", got, want)
+			}
+			if outcome == "caller cancellation" {
+				cancel()
+			}
+		}
+	}
+	_, err := target.manager.CloseIfIdle(ctx, info.WS, info.ID, actor, SignalHUP, revision)
+	proc.failKill(nil)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("close = %v, want %v", err, wantErr)
+	}
+	proc.complete(terminalpty.Exit{Cause: "exited", Code: new(0)})
+	event := receiveTerminalEvent(t, closed)
+	if !sameActor(event.Actor, wantActor) || event.Reason != wantReason {
+		t.Fatalf("close event = %+v, want actor %+v and reason %q", event, wantActor, wantReason)
+	}
+}
+
 // TestManagerAdmissionAndScope verifies terminal admission, actor identity, and workspace isolation across launch paths.
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
@@ -137,7 +300,7 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep typed ahead submissions unverified until each prompt returns", func(t *testing.T) {
+	t.Run("Should keep typed ahead submissions unverified while the next command is queued", func(t *testing.T) {
 		t.Parallel()
 		manager, starter, _ := newTestManager(t, DefaultSettings())
 		handle := openTestTerminal(t, manager, "workspace-a", "profile-a")
@@ -152,6 +315,7 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		if err := handle.Write(t.Context(), actor, []byte("echo ready\r\nread answer\n")); err != nil {
 			t.Fatal(err)
 		}
+		proc.inputQueued.Store(true)
 		target.consumeMarkerFacts(
 			[]MarkerFacts{prompt, {Kind: "S", Command: "echo ready"}, {Kind: "F", Exit: new(0)}, prompt},
 		)
@@ -163,14 +327,19 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		if !errors.Is(err, ErrActivityChanged) {
 			t.Fatalf("close between submissions = %v", err)
 		}
-		target.consumeMarkerFacts([]MarkerFacts{{Kind: "S", Command: "read answer"}, {Kind: "F", Exit: new(0)}, prompt})
+		target.consumeMarkerFacts([]MarkerFacts{{Kind: "S", Command: "read answer"}})
+		proc.inputQueued.Store(false)
+		if busy, err := target.inspectActivity(t.Context(), ""); err != nil || busy.State != ActivityBusy {
+			t.Fatalf("second command = %+v, %v", busy, err)
+		}
+		target.consumeMarkerFacts([]MarkerFacts{{Kind: "F", Exit: new(0)}, prompt})
 		activity, err = manager.Activity(t.Context(), info.WS, info.ProfileID, info.ID)
 		if err != nil || activity.State != ActivityIdle {
 			t.Fatalf("final prompt = %+v, %v", activity, err)
 		}
 	})
 
-	t.Run("Should fence resize and input until the final process check rejects a new child", func(t *testing.T) {
+	t.Run("Should fence resize and preserve input when the final process check detects a child", func(t *testing.T) {
 		t.Parallel()
 		manager, starter, _ := newTestManager(t, DefaultSettings())
 		handle := openTestTerminal(t, manager, "workspace-a", "profile-a")
@@ -229,7 +398,7 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		proc.mu.Unlock()
 		close(release)
 		if closeErr := <-done; !errors.Is(closeErr, ErrActivityChanged) ||
-			!errors.Is(resizeErr, ErrActivityChanged) || !errors.Is(writeErr, ErrExited) {
+			!errors.Is(resizeErr, ErrActivityChanged) || writeErr != nil || proc.inputString() != "read answer\r" {
 			t.Fatalf("close = %v, resize = %v, input = %v", closeErr, resizeErr, writeErr)
 		}
 		if handle.Info().Exit != nil {
@@ -1685,6 +1854,43 @@ func TestManagerCwdAndShell(t *testing.T) {
 
 func TestSessionTailReadContract(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should match screen modes to the applied VT sequence through a burst", func(t *testing.T) {
+		t.Parallel()
+		target, _, _, _ := openIdlePrompt(t)
+		frames := [...]string{"\x1b[?1006h", "\x1b[?1016h"}
+		width := uint64(len(frames[0]))
+		check := func() uint64 {
+			t.Helper()
+			screen, err := target.Screen(t.Context(), ReadOptions{View: terminalViewScreen, IncludeModes: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if screen.Busy || screen.Seq == 0 {
+				return 0
+			}
+			want := resetSequence + frames[(screen.Seq/width-1)%2]
+			if screen.ModePreamble != want {
+				t.Fatalf("screen at %d has preamble %q, want %q", screen.Seq, screen.ModePreamble, want)
+			}
+			return screen.Seq
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for i := range 2 * screenModeHistoryLimit {
+				target.acceptOutput([]byte(frames[i%2]))
+			}
+		}()
+		defer func() { <-done }()
+		for range 24 {
+			check()
+		}
+		<-done
+		waitForTerminalTail(t, target, "VT did not apply the last mode", func(tail *ReadResult) bool {
+			return check() == tail.Seq
+		})
+	})
 
 	t.Run("Should filter retained text before grep and byte limits on snapshots and cursor reads", func(t *testing.T) {
 		t.Parallel()
@@ -4183,6 +4389,15 @@ func TestCommandClassificationAndOutputShaping(t *testing.T) {
 			t.Fatalf("private output was available for preview: %q", got)
 		}
 		long := strings.Repeat("A", MaximumOutputTailBytes+100)
+		control := "\x1b]1337;" + long + "\afailed"
+		for _, segments := range [][]OutputSegment{
+			{{Kind: OutputSegmentBytes, Text: control}},
+			OutputTailFromBytes([]byte(control)),
+		} {
+			if got := JournalOutputText(segments); got != "failed" {
+				t.Fatalf("preview retained %d bytes after oversized OSC, want only the failure text", len(got))
+			}
+		}
 		if got := JournalOutputText(
 			[]OutputSegment{{Kind: OutputSegmentBytes, Text: long}},
 		); len(

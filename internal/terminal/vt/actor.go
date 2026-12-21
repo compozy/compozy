@@ -13,7 +13,10 @@ import (
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
 )
 
-const DefaultMailboxBytes = 256 * 1024
+const (
+	DefaultMailboxBytes = 256 * 1024
+	WriteQueueCapacity  = 256
+)
 
 var ErrClosed = errors.New("terminal vt actor closed")
 
@@ -67,7 +70,7 @@ type Actor struct {
 func New(cols, rows int, ring RingSnapshot) *Actor {
 	actor := &Actor{
 		commands: make(chan command, 64),
-		writes:   make(chan writeMessage, 256),
+		writes:   make(chan writeMessage, WriteQueueCapacity),
 		wake:     make(chan struct{}, 1),
 		done:     make(chan struct{}),
 		capacity: DefaultMailboxBytes,

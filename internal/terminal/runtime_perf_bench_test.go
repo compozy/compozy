@@ -119,8 +119,7 @@ func BenchmarkRuntimeTerminalScreenModes(b *testing.B) {
 			b.SetBytes(int64(len(input)))
 			for b.Loop() {
 				ring.SetModePreamble(input)
-				_, through := ring.Append(input)
-				ring.screenModesAt(through)
+				ring.Append(input)
 			}
 		})
 	}

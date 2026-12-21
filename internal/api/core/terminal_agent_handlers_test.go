@@ -1,11 +1,14 @@
 package core
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/gin-gonic/gin"
@@ -48,9 +51,7 @@ func TestTerminalAgentHandlersShouldPreserveUntrustedAndRedactedContracts(t *tes
 		invalid := httptest.NewRecorder()
 		router.ServeHTTP(invalid, httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
 			"/api/workspaces/workspace-a/terminals/term-a/read?view=screen&include_modes=invalid", http.NoBody))
-		if invalid.Code != http.StatusBadRequest {
-			t.Fatalf("invalid mode selector returned %d: %s", invalid.Code, invalid.Body.String())
-		}
+		assertTerminalResponseCode(t, invalid, http.StatusBadRequest, terminalTransportInvalidRequest)
 
 		answer := httptest.NewRecorder()
 		request := httptest.NewRequestWithContext(testutil.Context(t),
@@ -67,45 +68,69 @@ func TestTerminalAgentHandlersShouldPreserveUntrustedAndRedactedContracts(t *tes
 	})
 }
 
+func assertTerminalResponseCode(t *testing.T, response *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	var payload contract.TerminalErrorResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode terminal error: %v", err)
+	}
+	if response.Code != status || payload.Error.Code != code {
+		t.Fatalf("status/code = %d/%q, want %d/%q", response.Code, payload.Error.Code, status, code)
+	}
+}
+
 func TestTerminalJournalOutput(t *testing.T) {
 	t.Parallel()
-	journal := &terminalAgentJournalStub{}
-	provider := &terminalProviderStub{Manager: &terminalAgentManagerStub{journal: journal}}
-	handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
-	router := gin.New()
-	router.GET("/api/workspaces/:workspace_id/terminals/journal/:command_id/output", handlers.GetTerminalJournalOutput)
-	read := func(id string) *httptest.ResponseRecorder {
-		response := httptest.NewRecorder()
-		request := httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
-			"/api/workspaces/workspace-a/terminals/journal/"+id+"/output", nil)
-		router.ServeHTTP(response, request)
-		return response
-	}
-	if got := read("missing"); got.Code != http.StatusNotFound {
-		t.Fatalf("missing status = %d, %s", got.Code, got.Body)
-	}
-	if journal.query.CommandID != "missing" || journal.query.Limit != 1 || journal.scope.AllProfiles ||
-		journal.scope.ProfileID == "" {
-		t.Fatalf("unscoped output query: %#v, %#v", journal.query, journal.scope)
-	}
-	journal.entries = []terminalpkg.CommandRow{{
-		ID: "cmd-a", ProfileID: journal.scope.ProfileID,
-		OutputTail: []terminalpkg.OutputSegment{{Kind: terminalpkg.OutputSegmentBytes, Text: "\x1b[31mbad\x1b[0m"}},
-	}}
-	got := read("cmd-a")
-	if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" ||
-		!strings.Contains(
-			got.Body.String(),
-			`"content":"bad"`,
-		) || !strings.Contains(got.Body.String(), `"untrusted":true`) {
-		t.Fatalf("output = %d, %s", got.Code, got.Body)
-	}
-	if got := read("cmd-b"); got.Code != http.StatusNotFound {
-		t.Fatalf("different command = %d, %s", got.Code, got.Body)
-	}
-	journal.entries[0].ProfileID = "other"
-	if got := read("cmd-a"); got.Code != http.StatusNotFound {
-		t.Fatalf("foreign owner = %d, %s", got.Code, got.Body)
+	for _, tc := range []struct {
+		name, command, owner string
+	}{
+		{"Should reject a missing command", "missing", ""},
+		{"Should return sanitized output for the selected profile", "cmd-a", store.DefaultProfileID},
+		{"Should reject a different command in the same profile", "cmd-b", store.DefaultProfileID},
+		{"Should reject output from another profile", "cmd-a", "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			journal := &terminalAgentJournalStub{}
+			if tc.owner != "" {
+				journal.entries = []terminalpkg.CommandRow{
+					{
+						ID:        "cmd-a",
+						ProfileID: tc.owner,
+						OutputTail: []terminalpkg.OutputSegment{
+							{Kind: terminalpkg.OutputSegmentBytes, Text: "\x1b[31mbad\x1b[0m"},
+						},
+					},
+				}
+			}
+			provider := &terminalProviderStub{Manager: &terminalAgentManagerStub{journal: journal}}
+			handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
+			router := gin.New()
+			router.GET(
+				"/api/workspaces/:workspace_id/terminals/journal/:command_id/output",
+				handlers.GetTerminalJournalOutput,
+			)
+			got := httptest.NewRecorder()
+			request := httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
+				"/api/workspaces/workspace-a/terminals/journal/"+tc.command+"/output", http.NoBody)
+			router.ServeHTTP(got, request)
+			if journal.query.CommandID != tc.command || journal.query.Limit != 1 || journal.scope.AllProfiles ||
+				journal.scope.ProfileID != store.DefaultProfileID {
+				t.Fatalf("unscoped output query: %#v, %#v", journal.query, journal.scope)
+			}
+			if tc.owner != store.DefaultProfileID || tc.command != "cmd-a" {
+				assertTerminalResponseCode(t, got, http.StatusNotFound, string(terminalpkg.ErrorCodeNotFound))
+				return
+			}
+			var output contract.TerminalJournalOutputResponse
+			if err := json.Unmarshal(got.Body.Bytes(), &output); err != nil {
+				t.Fatalf("decode journal output: %v", err)
+			}
+			if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" ||
+				output.CommandID != tc.command || output.Content != "bad" || !output.Untrusted {
+				t.Fatalf("output = %d, %s", got.Code, got.Body)
+			}
+		})
 	}
 }
 

@@ -56,6 +56,18 @@ func blockedModelOSC(content []byte) bool {
 	return bytes.Equal(command, []byte("7")) || bytes.Equal(command, []byte("8"))
 }
 
+// JournalOutputFilter strips OSC and DCS before the journal trims the retained
+// suffix. An unfinished control keeps only its parser state across writes.
+type JournalOutputFilter struct {
+	parser oscParser
+}
+
+func (f *JournalOutputFilter) Filter(input []byte) []byte {
+	f.parser.stripAll = true
+	plain, _ := f.parser.filter(input, "", nil, false, false)
+	return plain
+}
+
 var outputCSI = regexp.MustCompile(`(?:\x1b\[|\x{009b})[0-?]*[ -/]*[@-~]`)
 
 // JournalOutputText returns plain, untrusted text for an explicit preview. Never
@@ -66,7 +78,7 @@ func JournalOutputText(segments []OutputSegment) string {
 			return ""
 		}
 	}
-	raw := RenderOutputSegments(BoundedOutputTail(segments))
+	raw := RenderOutputSegments(segments)
 	plain := outputCSI.ReplaceAllString(string(filterOutputControls([]byte(raw), true)), "")
 	plain = strings.ReplaceAll(plain, "\r\n", "\n")
 	plain = strings.Map(func(r rune) rune {

@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/redact"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
@@ -40,17 +39,18 @@ type Activity struct {
 // Protected by session.mu. Display traffic and cursor movement cannot prove
 // that a shell has returned to its prompt.
 type shellActivity struct {
-	integrated  bool
-	command     bool
-	commandName string
-	prompt      bool
-	seenPrompt  bool
-	submitted   uint64
-	resizing    int
-	cwd         string
-	revision    uint64
-	writing     bool
-	closing     bool
+	integrated      bool
+	command         bool
+	commandName     string
+	prompt          bool
+	prompts         uint64
+	awaitingPrompt  bool
+	verifyInput     bool
+	resizing        int
+	cwd             string
+	revision        uint64
+	writing         bool
+	closingRevision string
 }
 
 var simpleCommandPath = regexp.MustCompile(`^[-a-zA-Z0-9_./+]+$`)
@@ -86,12 +86,13 @@ func (s *session) observeActivity(facts []MarkerFacts) []MarkerFacts {
 		s.activity.revision++
 		s.activity.prompt = false
 		if fact.Kind == "P" {
-			// The startup prompt does not consume a line typed before the shell was ready.
-			if s.activity.seenPrompt && s.activity.submitted > 0 {
-				s.activity.submitted--
+			// A primary prompt reconciles a whole command, including continuation
+			// lines and interactive input. Startup cannot acknowledge pretyped data.
+			s.activity.prompts++
+			if s.activity.prompts > 1 {
+				s.activity.awaitingPrompt = false
 			}
-			s.activity.seenPrompt = true
-			s.activity.prompt = s.activity.submitted == 0
+			s.activity.prompt = !s.activity.awaitingPrompt
 		}
 		s.activity.command = fact.Kind == "S"
 		s.activity.commandName = ""
@@ -105,24 +106,21 @@ func (s *session) observeActivity(facts []MarkerFacts) []MarkerFacts {
 	return journal
 }
 
-func (s *session) beginActivityWrite(input []byte, private bool) error {
+func (s *session) beginActivityWrite() (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.activity.closing || s.exit != nil {
-		return newTerminalError(ErrorCodeExited, errorMessageExited, ErrExited)
+	if s.exit != nil {
+		return 0, newTerminalError(ErrorCodeExited, errorMessageExited, ErrExited)
 	}
+	s.activity.closingRevision = ""
 	s.activity.writing = true
 	s.activity.revision++
-	if lines := submittedLines(input); lines > 0 && !private {
-		s.activity.prompt = false
-		s.activity.submitted += lines
-	}
-	return nil
+	return s.activity.prompts, nil
 }
 
-// Count command submissions, not wrapped paste contents or cursor and focus reports.
-func submittedLines(input []byte) uint64 {
-	var lines uint64
+// A second line might be another command, a continuation, or input to a
+// foreground program. Never infer a number of future prompts from the bytes.
+func submissionShape(input []byte) (submitted, multiple bool) {
 	for len(input) > 0 {
 		n := bytes.IndexAny(input, "\x1b\r\n")
 		if n < 0 {
@@ -138,27 +136,44 @@ func submittedLines(input []byte) uint64 {
 			}
 			continue
 		}
-		lines++
+		if submitted {
+			return true, true
+		}
+		submitted = true
 		if c == '\r' && len(input) > 0 && input[0] == '\n' {
 			input = input[1:]
 		}
 	}
-	return lines
+	return submitted, false
 }
 
-func (s *session) endActivityWrite() {
+func (s *session) endActivityWrite(before uint64, delivered []byte) {
+	submitted, multiple := submissionShape(delivered)
 	s.mu.Lock()
-	s.activity.writing = false
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	a := &s.activity
+	a.writing = false
+	a.revision++
+	if !submitted {
+		return
+	}
+	// The reader can publish a prompt before Write returns. Such a prompt
+	// needs the same non-consuming input check as a multiline submission.
+	a.verifyInput = a.verifyInput || multiple || !a.prompt || a.prompts != before
+	if a.prompts <= max(before, 1) {
+		a.awaitingPrompt = true
+		a.prompt = false
+	}
 }
 
 // The caller owns the registry or recording lock until it publishes the mutation.
 func (s *session) admitActivityStart() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.activity.closing || s.exit != nil {
+	if s.exit != nil {
 		return newTerminalError(ErrorCodeExited, errorMessageExited, ErrExited)
 	}
+	s.activity.closingRevision = ""
 	s.activity.revision++
 	return nil
 }
@@ -178,14 +193,22 @@ type processInspector interface {
 	ProcessActivity(context.Context) terminalpty.ProcessActivity
 }
 
-func (s *session) probeProcesses(ctx context.Context) terminalpty.ProcessActivity {
+type promptInputInspector interface {
+	PromptInputDrained(context.Context) bool
+}
+
+func (s *session) probeProcesses(ctx context.Context, verifyInput bool) terminalpty.ProcessActivity {
 	probe, ok := s.proc.(processInspector)
 	if !ok {
 		return terminalpty.ProcessActivity{}
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, s.manager.activityProbeTimeout)
 	defer cancel()
 	result := probe.ProcessActivity(probeCtx)
+	if verifyInput && result.Verified && !result.Foreground && !result.Subprocess {
+		input, ok := s.proc.(promptInputInspector)
+		result.Verified = ok && input.PromptInputDrained(probeCtx)
+	}
 	if probeCtx.Err() != nil {
 		return terminalpty.ProcessActivity{}
 	}
@@ -197,8 +220,9 @@ func (s *session) probeProcesses(ctx context.Context) terminalpty.ProcessActivit
 func (s *session) inspectActivity(ctx context.Context, expected string) (Activity, error) {
 	s.mu.RLock()
 	before := s.activity.revision
+	verifyInput := s.activity.prompt && s.activity.verifyInput
 	s.mu.RUnlock()
-	processes := s.probeProcesses(ctx)
+	processes := s.probeProcesses(ctx, verifyInput)
 
 	inputs := s.manager.inputs
 	inputs.mu.Lock()
@@ -218,11 +242,14 @@ func (s *session) inspectActivity(ctx context.Context, expected string) (Activit
 		}
 	}
 	result := s.activitySnapshotLocked(before, pending, processes)
+	if verifyInput && result.State == ActivityIdle {
+		s.activity.verifyInput = false
+	}
 	if expected != "" && s.exit == nil {
 		if result.State != ActivityIdle || result.Revision != expected {
 			return Activity{}, ErrActivityChanged
 		}
-		s.activity.closing = true
+		s.activity.closingRevision = expected
 	}
 	return result, nil
 }
@@ -259,7 +286,8 @@ func (s *session) activitySnapshotLocked(before uint64, pending bool, processes 
 	switch {
 	case len(result.Reasons) > 0:
 		result.State = ActivityBusy
-	case !activity.prompt || !processes.Verified || activity.writing || activity.closing || activity.resizing > 0 ||
+	case !activity.prompt || !processes.Verified || activity.writing || activity.closingRevision != "" ||
+		activity.resizing > 0 || s.closeReason != "" ||
 		before != activity.revision || s.reaping || s.exit != nil:
 		result.State = ActivityUnknown
 		result.Reasons = append(result.Reasons, ReasonUnverified)
@@ -272,22 +300,36 @@ func (s *session) activityRevisionLocked() string {
 }
 
 type idleCloser interface {
-	HangupIfIdle(context.Context, func() bool) (bool, error)
+	HangupIfIdle(context.Context, terminalpty.HangupAdmission) (bool, error)
 }
 
-// Keep the admission fence across the final PTY probe and hangup without holding global locks.
+// The PTY owns signalMu before entering this callback. Explicit close releases
+// session.mu before taking signalMu. No process scan or exit wait holds session.mu.
+func (s *session) sendIdleHangup(ctx context.Context, actor Actor, revision string, send func() error) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exit != nil || s.reaping || s.closeReason != "" || s.activity.writing || s.activity.resizing > 0 ||
+		s.activity.closingRevision != revision || s.activityRevisionLocked() != revision || ctx.Err() != nil {
+		return false, nil
+	}
+	if err := send(); err != nil {
+		return false, err
+	}
+	// The signal belongs to this operator even if the request expires before exit.
+	s.closeReason, s.closeActor = "operator_close", actor
+	return true, nil
+}
+
 func (s *session) closeAdmittedPrompt(ctx context.Context, actor Actor, revision string) (*Exit, error) {
 	if exit := s.Info().Exit; exit != nil {
 		return exit, s.awaitRemoval(ctx)
 	}
-	var admitted bool
 	defer func() {
 		s.mu.Lock()
-		s.activity.closing = false
-		s.activity.revision++
-		if s.exit == nil && admitted {
-			s.closeActor = Actor{}
-			s.closeReason = ""
+		// A writer can supersede this probe and another caller can acquire a new one.
+		if s.activity.closingRevision == revision {
+			s.activity.closingRevision = ""
+			s.activity.revision++
 		}
 		s.mu.Unlock()
 	}()
@@ -295,18 +337,10 @@ func (s *session) closeAdmittedPrompt(ctx context.Context, actor Actor, revision
 	if !ok {
 		return nil, ErrActivityChanged
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, s.manager.closeProbeTimeout)
 	defer cancel()
-	closed, err := proc.HangupIfIdle(probeCtx, func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.exit != nil || s.reaping || s.closeReason != "" || !s.activity.closing ||
-			s.activityRevisionLocked() != revision || probeCtx.Err() != nil {
-			return false
-		}
-		s.closeReason, s.closeActor = "operator_close", actor
-		admitted = true
-		return true
+	closed, err := proc.HangupIfIdle(probeCtx, func(send func() error) (bool, error) {
+		return s.sendIdleHangup(probeCtx, actor, revision, send)
 	})
 	if ctx.Err() != nil {
 		return nil, context.Cause(ctx)

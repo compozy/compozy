@@ -4,16 +4,36 @@ package pty
 
 import (
 	"context"
+	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
 )
 
-func (p *windowsProc) HangupIfIdle(ctx context.Context, admit func() bool) (bool, error) {
+func (p *windowsProc) HangupIfIdle(ctx context.Context, admit HangupAdmission) (bool, error) {
 	activity := p.ProcessActivity(ctx)
-	if !activity.Verified || activity.Subprocess || ctx.Err() != nil || !admit() {
+	if !activity.Verified || activity.Subprocess || ctx.Err() != nil {
 		return false, nil
 	}
-	return true, p.Kill(SignalHUP)
+	return admit(func() error { return p.Kill(SignalHUP) })
+}
+
+func (p *windowsProc) PromptInputDrained(ctx context.Context) bool {
+	if ctx.Err() != nil || p.io.begin() != nil {
+		return false
+	}
+	defer p.io.end()
+	timeout := windowsConsoleModeWaitMS
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline).Milliseconds()
+		if remaining <= 0 {
+			return false
+		}
+		if remaining < int64(timeout) {
+			timeout = uint32(remaining)
+		}
+	}
+	status, err := p.runConsoleModeHelperWithTimeout("drained", timeout)
+	return err == nil && status == 0 && ctx.Err() == nil
 }
 
 func (p *windowsProc) ProcessActivity(ctx context.Context) ProcessActivity {

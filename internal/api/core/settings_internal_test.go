@@ -442,15 +442,18 @@ func TestGeneralSettingsPayloadRoundTripPreservesRedactionGate(t *testing.T) {
 
 func TestTerminalAppearancePayload(t *testing.T) {
 	t.Parallel()
-	terminal := compozyconfig.DefaultTerminalConfig()
-	terminal.Appearance = compozyconfig.TerminalAppearanceConfig{
-		CursorStyle: "underline", CursorBlink: false, ScrollbackLines: 50000, MinimumContrastRatio: 4.5,
-	}
-	payload := settingsGeneralConfigPayload(settingspkg.GeneralSettings{Terminal: terminal})
-	got, err := terminalSettingsFromPayload(payload.Terminal)
-	if err != nil || got != terminal {
-		t.Fatalf("terminal appearance round trip = %#v, %v, want %#v", got, err, terminal)
-	}
+	t.Run("Should round-trip terminal appearance", func(t *testing.T) {
+		t.Parallel()
+		terminal := compozyconfig.DefaultTerminalConfig()
+		terminal.Appearance = compozyconfig.TerminalAppearanceConfig{
+			CursorStyle: "underline", CursorBlink: false, ScrollbackLines: 50000, MinimumContrastRatio: 4.5,
+		}
+		payload := settingsGeneralConfigPayload(settingspkg.GeneralSettings{Terminal: terminal})
+		got, err := terminalSettingsFromPayload(payload.Terminal)
+		if err != nil || got != terminal {
+			t.Fatalf("terminal appearance round trip = %#v, %v, want %#v", got, err, terminal)
+		}
+	})
 }
 
 func TestBrowserSettingsPayload(t *testing.T) {

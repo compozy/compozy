@@ -99,9 +99,9 @@ func (t *modePreambleTracker) observeCSI(input []byte, start int) int {
 func (t *modePreambleTracker) observeMode(mode int, on bool) {
 	switch mode {
 	case 9, 1000, 1002, 1003:
-		t.mouseProtocol = activeMouseMode(t.mouseProtocol, mode, on)
-	case 1005, 1006, 1015, 1016:
-		t.mouseEncoding = activeMouseMode(t.mouseEncoding, mode, on)
+		t.mouseProtocol = activeMouseMode(mode, on)
+	case 1006, 1016:
+		t.mouseEncoding = activeMouseMode(mode, on)
 	default:
 		if replayableDECMode(mode) {
 			if mode == 47 || mode == 1047 || mode == 1049 {
@@ -114,14 +114,12 @@ func (t *modePreambleTracker) observeMode(mode int, on bool) {
 	}
 }
 
-func activeMouseMode(current, mode int, on bool) int {
+// xterm resets the whole protocol or encoding family on a supported reset.
+func activeMouseMode(mode int, on bool) int {
 	if on {
 		return mode
 	}
-	if mode == current {
-		return 0
-	}
-	return current
+	return 0
 }
 
 func replayableDECMode(mode int) bool {

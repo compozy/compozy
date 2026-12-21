@@ -33,6 +33,29 @@ import (
 )
 
 func TestService(t *testing.T) {
+	t.Run("Should exclude an oversized OSC payload before trimming the live journal tail", func(t *testing.T) {
+		t.Parallel()
+		payload := strings.Repeat("x", terminalpkg.MaximumOutputTailBytes+64)
+		for _, chunks := range [][]string{
+			{"\x1b]1337;" + payload + "\afailed"},
+			{"\x1b", "]1337;", payload, "\afailed"},
+			{"\x1b]1337;" + payload, "\x1b", "\\failed"},
+			{"\u009d1337;", payload, "\u009cfailed"},
+		} {
+			var lane terminalLane
+			for _, chunk := range chunks {
+				lane.appendOutputTailLocked([]byte(chunk))
+			}
+			tail := lane.takeOutputTail()
+			if got := terminalpkg.RenderOutputSegments(tail); got != "failed" {
+				t.Fatalf("retained %d bytes, want only the failure text", len(got))
+			}
+			if got := terminalpkg.JournalOutputText(tail); got != "failed" {
+				t.Fatalf("preview = %q", got)
+			}
+		}
+	})
+
 	t.Run("Should isolate User journals and artifacts by profile", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

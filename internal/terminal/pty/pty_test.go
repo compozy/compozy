@@ -146,6 +146,36 @@ func TestUnixPTYHardening(t *testing.T) {
 		}
 	})
 
+	t.Run("Should inspect queued input on the slave without consuming it", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/sh", "-c", "stty -icanon echo min 1 time 0 && echo editor-ready && exec sleep 30"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		shell := proc.(*unixProc)
+		if err := shell.reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(proc.Reader())
+		if _, err := readUntilContaining(reader, "editor-ready"); err != nil {
+			t.Fatal(err)
+		}
+		if !shell.PromptInputDrained(t.Context()) {
+			t.Fatal("empty line editor reported queued input")
+		}
+		if _, err := proc.Write([]byte("second-command\n")); err != nil {
+			t.Fatal(err)
+		}
+		// The echo establishes that the line discipline received the write.
+		if _, err := readUntilContaining(reader, "second-command"); err != nil {
+			t.Fatal(err)
+		}
+		if shell.PromptInputDrained(t.Context()) || shell.PromptInputDrained(t.Context()) {
+			t.Fatal("inspection missed or consumed queued input")
+		}
+	})
+
 	t.Run("Should leave a shell alive if its hangup handler starts new work", func(t *testing.T) {
 		t.Parallel()
 		proc := startTestProc(t, ProcSpec{
@@ -161,9 +191,9 @@ func TestUnixPTYHardening(t *testing.T) {
 			t.Fatal(err)
 		}
 		admitted := false
-		closed, err := shell.HangupIfIdle(t.Context(), func() bool {
+		closed, err := shell.HangupIfIdle(t.Context(), func(send func() error) (bool, error) {
 			admitted = true
-			return true
+			return true, send()
 		})
 		if err != nil || !admitted || closed {
 			t.Fatalf("idle hangup = %v, admitted = %v, error = %v", closed, admitted, err)

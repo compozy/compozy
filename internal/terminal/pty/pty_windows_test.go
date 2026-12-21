@@ -153,6 +153,24 @@ func TestWindowsPTYGrandchildHelper(t *testing.T) {
 }
 
 func TestWindowsPTYHardening(t *testing.T) { // IT-038
+	t.Run("Should reject an empty-input claim for queued ConPTY input or a canceled probe", func(t *testing.T) {
+		proc := startWindowsSleepTestProc(t, ModePTY)
+		shell := proc.(*windowsProc)
+		readWindowsUntil(t, proc, bufio.NewReader(proc.Reader()), windowsSleepReadyMarker)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if shell.PromptInputDrained(ctx) {
+			t.Fatal("a canceled probe verified the prompt")
+		}
+		if _, err := proc.Write([]byte("second-command\r")); err != nil {
+			t.Fatal(err)
+		}
+		status, err := shell.runConsoleModeHelper("drained")
+		if err != nil || status != 1 || shell.PromptInputDrained(t.Context()) {
+			t.Fatalf("queued console input = %d, %v", status, err)
+		}
+	})
+
 	t.Run("Should isolate a mode-helper failure from the terminal job", func(t *testing.T) {
 		proc := startWindowsSleepTestProc(t, ModePTY)
 		windowsTerminal, ok := proc.(*windowsProc)

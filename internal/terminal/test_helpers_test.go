@@ -50,6 +50,8 @@ func (p *fakePTY) latest() *fakeProc {
 
 type fakeProc struct {
 	beforeHangup    func()
+	afterHangup     func(context.Context)
+	inputQueued     atomic.Bool
 	processActivity terminalpty.ProcessActivity
 	reader          *io.PipeReader
 	output          *io.PipeWriter
@@ -94,15 +96,29 @@ func (p *fakeProc) ProcessActivity(context.Context) terminalpty.ProcessActivity 
 	return p.processActivity
 }
 
-func (p *fakeProc) HangupIfIdle(ctx context.Context, admit func() bool) (bool, error) {
+func (p *fakeProc) HangupIfIdle(ctx context.Context, admit terminalpty.HangupAdmission) (bool, error) {
 	if p.beforeHangup != nil {
 		p.beforeHangup()
 	}
 	activity := p.ProcessActivity(ctx)
-	if !activity.Verified || activity.Subprocess || activity.Foreground || !admit() {
+	if !activity.Verified || activity.Subprocess || activity.Foreground || ctx.Err() != nil {
 		return false, nil
 	}
-	return true, p.Kill(terminalpty.SignalHUP)
+	sent, err := admit(func() error {
+		if p.afterHangup != nil {
+			return nil
+		}
+		return p.Kill(terminalpty.SignalHUP)
+	})
+	if sent && p.afterHangup != nil {
+		p.afterHangup(ctx)
+		return false, nil
+	}
+	return sent, err
+}
+
+func (p *fakeProc) PromptInputDrained(context.Context) bool {
+	return !p.inputQueued.Load()
 }
 
 func (p *fakeProc) Reader() io.Reader { return countingReader{Reader: p.reader, count: &p.reads} }

@@ -37,6 +37,7 @@ type terminalLane struct {
 	idleTimer           *time.Timer
 	input               []byte
 	outputTail          []terminalpkg.OutputSegment
+	outputFilter        terminalpkg.JournalOutputFilter
 	reservations        int64
 	inputReservations   int64
 	reservationsChanged chan struct{}
@@ -342,7 +343,7 @@ func (l *terminalLane) setAssembly(assembly commandAssembly) bool {
 	previous := l.assembly
 	copyOfAssembly := assembly
 	l.assembly = &copyOfAssembly
-	l.outputTail = nil
+	l.resetOutputTailLocked()
 	l.mu.Unlock()
 	if previous != nil {
 		l.service.ReleaseCommandID(terminalpkg.JournalWorkspaceID(l.info.WS, l.info.ProfileID), previous.id)

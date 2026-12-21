@@ -3,11 +3,12 @@ package terminal
 import (
 	"bytes"
 	"strconv"
+
+	terminalvt "github.com/compozy/compozy/internal/terminal/vt"
 )
 
-// One change per output frame covers the VT mailbox, even if every frame
-// changes modes. A slow screen read must never borrow modes from a later frame.
-const screenModeHistoryLimit = 256
+// Retain the last applied state as well as every write waiting in the VT mailbox.
+const screenModeHistoryLimit = terminalvt.WriteQueueCapacity + 1
 
 type screenModes struct {
 	through uint64

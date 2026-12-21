@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -15,15 +17,22 @@ import (
 )
 
 // Only the verified shell receives HUP. An unconfirmed close never escalates or signals a new child.
-func (p *unixProc) HangupIfIdle(ctx context.Context, admit func() bool) (bool, error) {
+func (p *unixProc) HangupIfIdle(ctx context.Context, admit HangupAdmission) (bool, error) {
 	p.signalMu.Lock()
 	defer p.signalMu.Unlock()
 	activity := p.ProcessActivity(ctx)
-	if !activity.Verified || activity.Foreground || activity.Subprocess || ctx.Err() != nil || !admit() {
+	if !activity.Verified || activity.Foreground || activity.Subprocess || ctx.Err() != nil {
 		return false, nil
 	}
-	if err := p.command.Process.Signal(syscall.SIGHUP); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	sent, err := admit(func() error { return p.command.Process.Signal(syscall.SIGHUP) })
+	if errors.Is(err, os.ErrProcessDone) {
+		return true, nil
+	}
+	if err != nil {
 		return false, fmt.Errorf("terminal pty: hang up idle shell: %w", err)
+	}
+	if !sent {
+		return false, nil
 	}
 	grace := time.NewTimer(processGroupGrace)
 	defer grace.Stop()
@@ -44,6 +53,45 @@ func (p *unixProc) HangupIfIdle(ctx context.Context, admit func() bool) (bool, e
 			}
 		}
 	}
+}
+
+// PromptInputDrained inspects the slave without consuming keystrokes. Polling
+// the master instead would report terminal output. Linux closes the parent's
+// slave after launch, so open a short-lived, non-controlling descriptor.
+func (p *unixProc) PromptInputDrained(ctx context.Context) bool {
+	if ctx.Err() != nil || p.io.begin() != nil {
+		return false
+	}
+	defer p.io.end()
+	if runtime.GOOS == "darwin" {
+		conn, err := p.device.Slave().SyscallConn()
+		if err != nil {
+			return false
+		}
+		var drained bool
+		err = conn.Control(func(fd uintptr) { drained = terminalInputDrained(int(fd)) })
+		return err == nil && drained && ctx.Err() == nil
+	}
+	fd, err := unix.Open(p.device.SlaveName(), unix.O_RDONLY|unix.O_NOCTTY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	drained := terminalInputDrained(fd)
+	return unix.Close(fd) == nil && drained && ctx.Err() == nil
+}
+
+func terminalInputDrained(fd int) bool {
+	if fd < 0 || fd > math.MaxInt32 {
+		return false
+	}
+	// An integrated shell returns to its line editor after the prompt hook.
+	// A canonical read can still be a builtin waiting for input.
+	state, err := getTermios(fd)
+	if err != nil || state.Lflag&unix.ICANON != 0 {
+		return false
+	}
+	ready, err := unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 0)
+	return err == nil && ready == 0
 }
 
 func (p *unixProc) ProcessActivity(ctx context.Context) ProcessActivity {

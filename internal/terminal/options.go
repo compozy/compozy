@@ -222,7 +222,31 @@ func WithEntropy(entropy io.Reader) Option {
 	}
 }
 
+// WithActivityProbeTimeout bounds a live process and input inspection.
+func WithActivityProbeTimeout(timeout time.Duration) Option {
+	return func(service *Service) error {
+		if timeout <= 0 {
+			return errors.New("terminal: activity probe timeout must be positive")
+		}
+		service.activityProbeTimeout = timeout
+		return nil
+	}
+}
+
+// WithCloseProbeTimeout bounds the final process check and graceful hangup.
+func WithCloseProbeTimeout(timeout time.Duration) Option {
+	return func(service *Service) error {
+		if timeout <= 0 {
+			return errors.New("terminal: close probe timeout must be positive")
+		}
+		service.closeProbeTimeout = timeout
+		return nil
+	}
+}
+
 func defaultServiceOptions(service *Service) {
+	service.activityProbeTimeout = time.Second
+	service.closeProbeTimeout = 2 * time.Second
 	service.pty = pty.New()
 	service.settings = func(context.Context, string, string) (Settings, error) {
 		return DefaultSettings(), nil

@@ -43,13 +43,9 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 	s.touch()
 	switch view {
 	case terminalViewScreen:
-		snapshot, err := s.vt.Screen(ctx)
+		snapshot, modes, err := s.readScreen(ctx, options.IncludeModes)
 		if err != nil {
 			return nil, fmt.Errorf("terminal: read screen: %w", err)
-		}
-		var modes string
-		if options.IncludeModes && !snapshot.Busy {
-			modes = resetSequence + s.ring.screenModesAt(snapshot.Seq)
 		}
 		return &ReadResult{
 			ModePreamble: modes, Content: modelFacingText(snapshot.Content),
@@ -62,6 +58,20 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 	default:
 		return nil, fmt.Errorf("terminal read view must be screen, tail, or lines: %w", ErrUnsupported)
 	}
+}
+
+func (s *session) readScreen(ctx context.Context, includeModes bool) (terminalvt.Snapshot, string, error) {
+	// Only a mode-aware read needs to exclude producers. They use streamMu
+	// across both the ring change and the corresponding VT mailbox write.
+	if includeModes {
+		s.streamMu.Lock()
+		defer s.streamMu.Unlock()
+	}
+	snapshot, err := s.vt.Screen(ctx)
+	if err != nil || !includeModes || snapshot.Busy {
+		return snapshot, "", err
+	}
+	return snapshot, resetSequence + s.ring.screenModesAt(snapshot.Seq), nil
 }
 
 func (s *session) readTail(options ReadOptions) (*ReadResult, error) {
