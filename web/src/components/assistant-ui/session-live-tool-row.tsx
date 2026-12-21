@@ -1,29 +1,18 @@
 import { useLocale } from "@compozy/i18n/react";
 import { Layers } from "@compozy/ui/icons";
-import { createElement } from "react";
+import { TranscriptToolIcon } from "@/systems/session/components/tool-renderers/tool-icon";
+import { resolveToolDisplay, toolDisplaySentence } from "@/systems/session/lib/tool-display";
+import { mcpServerName } from "@/systems/session/lib/tool-identity";
 
-import {
-  SessionToolCallRow,
-  liveToolLabel,
-  parallelToolLabel,
-  getToolIcon,
-  resolveRegisteredToolName,
-} from "@/systems/session";
+import { SessionToolCallRow, parallelToolLabel } from "@/systems/session";
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
 import { toolMessageFromPart } from "./session-timeline-tool-message";
 
 import { cn } from "@/lib/utils";
 import { useSessionThreadLiveData } from "./hooks/use-session-thread-live-data";
-import { TranscriptDisclosure } from "@compozy/ui";
+import { Pill, TranscriptDisclosure } from "@compozy/ui";
 
 import type { SessionLiveToolRow, SessionTimelineToolPart } from "./session-timeline.logic";
-
-function LiveToolGlyph({ part }: { part: SessionTimelineToolPart }) {
-  return createElement(getToolIcon(resolveRegisteredToolName(part.toolName), part.args), {
-    "aria-hidden": true,
-    className: "size-3.5 shrink-0 text-subtle",
-  });
-}
 
 const LIVE_TOOL_LINE =
   "flex min-h-transcript-line min-w-0 items-center gap-1.5 px-1 text-small-body";
@@ -49,11 +38,13 @@ export function SessionLiveToolSpace() {
 function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: boolean }) {
   const locale = useLocale();
 
-  const label = liveToolLabel(part.toolName, part.args, part.toolTitle, locale);
+  const display = resolveToolDisplay(part, "active", locale);
+  const server = mcpServerName(part);
+  const label = { verb: display.verb, preview: display.target, text: toolDisplaySentence(display) };
   return (
     <div className={LIVE_TOOL_LINE} data-testid="live-tool-row" data-live-kind={part.toolName}>
       <span className="flex size-5 shrink-0 items-center justify-center rounded-xs">
-        <LiveToolGlyph part={part} />
+        <TranscriptToolIcon tool={part} kind={display.kind} listing={display.listing} />
       </span>
       <span
         className="flex min-w-0 items-center gap-1.5"
@@ -71,6 +62,11 @@ function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: b
         </span>
         {label.preview ? <span className={LIVE_TOOL_PREVIEW}>{label.preview}</span> : null}
       </span>
+      {server ? (
+        <Pill mono size="sm" tone="neutral" className="shrink-0">
+          {server}
+        </Pill>
+      ) : null}
     </div>
   );
 }

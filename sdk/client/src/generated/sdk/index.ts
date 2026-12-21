@@ -4769,6 +4769,7 @@ export type {
   ToolInvokeResponse,
   ToolPayload,
   ToolPolicyDecisionPayload,
+  ToolPresentationPart,
   ToolResponse,
   ToolResult,
   ToolSearchRequest,

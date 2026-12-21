@@ -1,3 +1,6 @@
+import { InspectorFrame, type InspectorPermissions } from "./tool-call-inspector";
+import { TranscriptToolIcon } from "./tool-renderers/tool-icon";
+import { toolIdentity } from "../lib/tool-identity";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
@@ -21,7 +24,7 @@ import {
   sessionTerminalOutcome,
   type SessionTerminalFacts,
 } from "../lib/session-terminal-tools";
-import { getToolIcon, getToolLabel, resolveRegisteredToolName } from "../lib/tool-labels";
+import { getToolLabel } from "../lib/tool-labels";
 import type { UIMessage } from "../types";
 import { DetailPre } from "./tool-renderers/detail-pre";
 
@@ -41,6 +44,7 @@ type TerminalScope = { workspaceId: string; profile: string; computerId?: Comput
 
 export interface SessionTerminalToolRowProps {
   message: UIMessage;
+  permissions?: InspectorPermissions;
   defaultExpanded?: boolean;
   /** The projected part this row renders (`data-part-index`), so find can land on it. */
   partIndex?: number;
@@ -119,7 +123,7 @@ function terminalRowPresentation(
   const run = resolveSessionTerminalRun(facts, catalog);
   const outcome = sessionTerminalOutcome(run, message.toolError === true, locale);
   const title = readNonEmptyString(catalog?.title) ?? facts.title;
-  const registryTool = resolveRegisteredToolName(message.toolName ?? "compozy__terminal_exec");
+  const registryTool = toolIdentity(message);
   // An exec still running reads "Running in terminal"; an open terminal was
   // opened — that it is still alive is the spinner's to say, not the verb's.
   const tense =
@@ -146,7 +150,7 @@ function TerminalToolRowView({
   partIndex,
   revealOpen = false,
   onRevealRelease,
-  onRail = false,
+  permissions,
 }: TerminalToolRowViewProps) {
   const locale = useLocale();
 
@@ -158,7 +162,7 @@ function TerminalToolRowView({
   const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
   const canOperateTerminal =
     !isRemote || Boolean(remoteComputer?.scopes.includes("terminal:operate"));
-  const { run, outcome, title, registryTool, verb, statText, live } = terminalRowPresentation(
+  const { run, outcome, title, verb, statText, live } = terminalRowPresentation(
     message,
     facts,
     catalog,
@@ -181,7 +185,7 @@ function TerminalToolRowView({
     >
       <ToolCallRow
         toolName={verb}
-        icon={onRail ? null : getToolIcon(registryTool)}
+        icon={<TranscriptToolIcon tool={message} kind="command" />}
         preview={title ? <span title={title}>{title}</span> : undefined}
         previewVariant="chip"
         status={outcome.status}
@@ -204,34 +208,43 @@ function TerminalToolRowView({
           ) : null
         }
       >
-        {hasScreen ? (
-          <Suspense
-            fallback={
-              <DetailPre data-testid="terminal-content-fallback">{facts.preview}</DetailPre>
-            }
-          >
-            <SessionTerminalBlock
-              blockId={message.id}
-              exit={run.exit}
-              isHostShortcut={isHostShortcut}
-              preview={facts.preview}
-              terminalId={facts.terminalId}
-              title={title ?? m.transcript_cards_terminal({}, { locale })}
-              // Kept while a streamed screen stays open: the scope is part of
-              // the emulator's identity, and dropping it would remount it blank.
-              {...((live || streamedOpen) && scope ? { scope } : {})}
-            />
-          </Suspense>
-        ) : (
-          <p
-            className="font-mono text-transcript-caption text-subtle"
-            data-testid="terminal-content-empty"
-          >
-            {run.exit
-              ? m.transcript_cards_no_output_recorded({}, { locale })
-              : m.transcript_cards_no_output_yet({}, { locale })}
-          </p>
-        )}
+        <InspectorFrame
+          permissions={permissions}
+          payload={JSON.stringify(
+            { input: message.toolInput, output: message.toolResult },
+            null,
+            2
+          )}
+        >
+          {hasScreen ? (
+            <Suspense
+              fallback={
+                <DetailPre data-testid="terminal-content-fallback">{facts.preview}</DetailPre>
+              }
+            >
+              <SessionTerminalBlock
+                blockId={message.id}
+                exit={run.exit}
+                isHostShortcut={isHostShortcut}
+                preview={facts.preview}
+                terminalId={facts.terminalId}
+                title={title ?? m.transcript_cards_terminal({}, { locale })}
+                // Kept while a streamed screen stays open: the scope is part of
+                // the emulator's identity, and dropping it would remount it blank.
+                {...((live || streamedOpen) && scope ? { scope } : {})}
+              />
+            </Suspense>
+          ) : (
+            <p
+              className="font-mono text-transcript-caption text-subtle"
+              data-testid="terminal-content-empty"
+            >
+              {run.exit
+                ? m.transcript_cards_no_output_recorded({}, { locale })
+                : m.transcript_cards_no_output_yet({}, { locale })}
+            </p>
+          )}
+        </InspectorFrame>
       </ToolCallRow>
     </div>
   );

@@ -1,3 +1,4 @@
+import type { ToolMetadata } from "../types";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 // Tool visual hierarchy (ADR-009): a tool row communicates exactly two axes —
@@ -13,6 +14,8 @@ import { resolveToolDisplay, toolDisplaySentence } from "./tool-display";
 import { resolveRegisteredToolName } from "./tool-labels";
 
 export type SessionToolVisualStatus =
+  | "declined"
+  | "timed_out"
   | "live"
   | "settled"
   | "absorbed"
@@ -29,7 +32,7 @@ export interface SessionToolVisualState {
   statusLabel: string;
 }
 
-export interface SessionToolVisualInput {
+export interface SessionToolVisualInput extends ToolMetadata {
   /** The transcript lifecycle of the call. */
   status: "running" | "settled" | "interrupted";
   /** The runtime reported the call itself as an error. */
@@ -43,6 +46,8 @@ export interface SessionToolVisualInput {
 }
 
 const STATUS_LABEL = (locale: Locale): Record<SessionToolVisualStatus, string> => ({
+  declined: m.transcript_tools_declined({}, { locale }),
+  timed_out: m.transcript_tools_timed_out({}, { locale }),
   get live() {
     return m.transcript_tools_running({}, { locale });
   },
@@ -82,6 +87,13 @@ export function toolVisualKind(toolName: string): SessionToolKind {
 }
 
 export function toolVisualStatus(input: SessionToolVisualInput): SessionToolVisualStatus {
+  if (input.toolOutcome === "declined" || input.toolOutcome === "timed_out")
+    return input.toolOutcome;
+  if (input.toolOutcome === "canceled") return "stopped";
+  if (input.toolOutcome === "failed") return input.turnFailed ? "failed" : "absorbed";
+  if (input.toolOutcome === "completed" || input.toolOutcome === "success") {
+    return input.resultEmpty ? "empty" : "settled";
+  }
   if (input.status === "running") return "live";
   if (input.status === "interrupted") return "stopped";
   if (input.isError || input.resultFailed) {
@@ -96,7 +108,11 @@ export function toolVisualState(
   locale: Locale = getLocale()
 ): SessionToolVisualState {
   const status = toolVisualStatus(input);
-  return { status, kind: toolVisualKind(toolName), statusLabel: STATUS_LABEL(locale)[status] };
+  return {
+    status,
+    kind: resolveToolDisplay({ ...input, toolName }, "past", locale).kind,
+    statusLabel: STATUS_LABEL(locale)[status],
+  };
 }
 
 /** The live row sentence: verb from the kind, preview from the production summary extractor. */
@@ -112,10 +128,11 @@ export function liveToolLabel(
   toolName: string,
   args: Record<string, unknown> = {},
   title?: string,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  metadata: ToolMetadata = {}
 ): SessionLiveToolLabel {
   const display = resolveToolDisplay(
-    { toolName, args, ...(title ? { toolTitle: title } : {}) },
+    { ...metadata, toolName, args, ...(title ? { toolTitle: title } : {}) },
     "active",
     locale
   );

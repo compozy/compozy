@@ -3168,6 +3168,21 @@ func (d *integrationDriver) Prompt(
 	req acp.PromptRequest,
 ) (<-chan acp.AgentEvent, error) {
 	ch := make(chan acp.AgentEvent, 4)
+	tool := acp.AgentEvent{
+		Type:       acp.EventTypeToolCall,
+		SessionID:  proc.SessionID,
+		TurnID:     req.TurnID,
+		Timestamp:  time.Now().UTC(),
+		ToolCallID: "cross-turn",
+	}
+	switch {
+	case strings.Contains(req.Message, "__tool_result__"):
+		ch <- tool
+		tool.Type = acp.EventTypeToolResult
+		ch <- tool
+	case strings.Contains(req.Message, "__tool_call__"):
+		ch <- tool.WithTool("Read", json.RawMessage(`{"path":"docs/guide.md"}`), false)
+	}
 	if strings.Contains(req.Message, "__advertise_compact__") {
 		ch <- acp.AgentEvent{Type: acp.EventTypeAvailableCommands, SessionID: proc.SessionID,
 			TurnID: req.TurnID, Timestamp: time.Now().UTC()}.WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compact"}})
@@ -3688,4 +3703,30 @@ func (r cliIntegrationMCPAuthority) EffectiveMCPAuthority(
 	policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
 	policy.MCPServers = store.BoundMCPServers(policy, nil)
 	return policy, nil
+}
+
+func TestSessionToolPageIntegration(t *testing.T) {
+	// Run sequentially so this harness does not stack another concurrent daemon onto -race peak memory.
+	h := newIntegrationHarness(t)
+	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
+	mustExecuteRoot(t, h.deps, "workspace", "add", h.workspace, "--name", "alpha", "-o", "json")
+	created := createIntegrationSession(t, h, "tool-page", "alpha")
+	for _, msg := range []string{"__tool_call__", "__tool_result__"} {
+		mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, msg, "-o", "json")
+	}
+	for _, args := range [][]string{
+		{"session", "events", created.ID, "--type", "tool_result", "--last", "1", "-o", "json"},
+		{"session", "history", created.ID, "--last", "1", "-o", "json"},
+	} {
+		output := mustExecuteRoot(t, h.deps, args...)
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, []byte(output)); err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range []string{`"canonical_tool_id":"Read"`, `"tool_target":"docs/guide.md"`, `"tool_outcome":"completed"`} {
+			if !strings.Contains(compact.String(), field) {
+				t.Fatalf("%v missing %s in %s", args, field, output)
+			}
+		}
+	}
 }

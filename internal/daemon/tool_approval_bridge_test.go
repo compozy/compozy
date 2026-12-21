@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,8 +19,11 @@ import (
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	sessionpkg "github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	"github.com/compozy/compozy/internal/toolmeta"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/jonboulle/clockwork"
 )
@@ -2003,4 +2007,154 @@ func (resultViewApprovalInputBinder) BindCallInput(
 	input json.RawMessage,
 ) (json.RawMessage, error) {
 	return input, nil
+}
+
+// The permission receipt is the durable link. A result with stripped metadata
+// can only report the transport failure after the bridge has gone away.
+func TestHostedPermissionReceiptReopen(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, provider, correlation, decision, actor, prior string
+		want, fallback                                      toolmeta.ToolOutcome
+	}{
+		{"operator denial", "tc-1", "", "reject-once", "operator", "", "declined", "failed"},
+		{"deadline cancellation", "tc-2", "", "canceled", "timeout", "", "timed_out", "timed_out"},
+		{"repeated expiry", "tc-3", "", "reject-once", "repeat_denied", "timeout", "timed_out", "timed_out"},
+		{"interruption", "tc-4", "", "canceled", "system", "", "canceled", "canceled"},
+		{"unlinked denial", "", "", "reject-once", "operator", "", "declined", "failed"},
+		{"correlation only", "", "trace-1", "reject-once", "operator", "", "declined", "failed"},
+		{"channel failure", "tc-5", "", "", "", "", "", "failed"},
+	} {
+		t.Run("Should preserve "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			owner := store.SessionDBOwner{SessionID: "sess-1", WorkspaceID: "ws-1"}
+			path := filepath.Join(t.TempDir(), "events.db")
+			open := func() *sessiondb.SessionDB {
+				t.Helper()
+				db, err := sessiondb.OpenSessionDB(ctx, owner, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return db
+			}
+			db := open()
+			defer func() {
+				if err := db.Close(ctx); err != nil {
+					t.Error(err)
+				}
+			}()
+			view := toolApprovalTestView()
+			call := toolApprovalTestCall(view.Descriptor.ID, owner.WorkspaceID)
+			call.ToolCallID, call.CorrelationID = tc.provider, tc.correlation
+			requester := permissionRequesterFunc(
+				func(_ context.Context, _ string, request acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+					providerID, linked := request.Meta[acp.PermissionProviderToolCallIDMetaKey].(string)
+					if linked != (tc.provider != "") || providerID != tc.provider || request.ToolCall.ToolCallId == "" {
+						t.Fatalf("request attribution = %+v", request.Meta)
+					}
+					if tc.decision == "" {
+						return acp.RequestPermissionResponse{}, errors.New("channel closed")
+					}
+					// The ACP handler suite covers emission. Model its response at the session boundary here.
+					receipt := acp.AgentEvent{
+						Type:       acp.EventTypePermission,
+						TurnID:     "turn-1",
+						Timestamp:  time.Now().UTC(),
+						ToolCallID: string(request.ToolCall.ToolCallId),
+						Action:     "session/request_permission",
+						Resource:   *request.ToolCall.Title,
+						Decision:   tc.decision,
+					}.
+						WithRequestID(string(request.ToolCall.ToolCallId)).
+						WithResolvedBy(tc.actor).
+						WithPermissionAttribution(providerID, tc.prior)
+					content, err := transcript.MarshalAgentEvent(receipt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := db.Record(
+						ctx,
+						store.SessionEvent{
+							Type:      receipt.Type,
+							TurnID:    receipt.TurnID,
+							AgentName: "codex",
+							Content:   content,
+							Timestamp: receipt.Timestamp,
+						},
+					); err != nil {
+						t.Fatal(err)
+					}
+					if tc.actor == "timeout" || tc.prior == "timeout" {
+						return acp.RequestPermissionResponse{}, acp.ErrPermissionExpired
+					}
+					if tc.decision == "canceled" {
+						return acp.RequestPermissionResponse{
+							Outcome: acpsdk.NewRequestPermissionOutcomeCancelled(),
+						}, nil
+					}
+					return acp.RequestPermissionResponse{
+						Outcome: acpsdk.NewRequestPermissionOutcomeSelected(toolApprovalRejectOnceID),
+					}, nil
+				},
+			)
+			bridge := newToolApprovalBridge(
+				func() sessionPermissionRequester { return requester },
+				time.Second,
+				nil,
+				nil,
+				nil,
+			)
+			err := bridge.RequestToolApproval(ctx, toolspkg.Scope{SessionID: owner.SessionID}, &call, &view)
+			failure, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok {
+				t.Fatalf("expected a structured tool error, got %v", err)
+			}
+			raw, err := json.Marshal(map[string]any{"structuredContent": map[string]any{"error": failure}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := toolmeta.ExtractHostedResultOutcome(raw, true); got != tc.fallback {
+				t.Fatalf("fallback = %s, want %s", got, tc.fallback)
+			}
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = open()
+			rows, err := db.Query(ctx, store.EventQuery{Type: acp.EventTypePermission})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if len(rows) != 0 {
+					t.Fatalf("fabricated a decision for an unreachable channel: %+v", rows)
+				}
+				return
+			}
+			var wire struct {
+				Schema              string               `json:"schema"`
+				ProviderToolCallID  string               `json:"provider_tool_call_id"`
+				OriginalDenialActor string               `json:"original_denial_actor"`
+				Outcome             toolmeta.ToolOutcome `json:"tool_outcome"`
+			}
+			if len(rows) != 1 || json.Unmarshal([]byte(rows[0].Content), &wire) != nil ||
+				wire.Schema != "compozy.session.event.v1" ||
+				wire.ProviderToolCallID != tc.provider ||
+				wire.OriginalDenialActor != tc.prior ||
+				wire.Outcome != tc.want {
+				t.Fatalf("unexpected receipt: %+v", rows)
+			}
+			restored, err := transcript.UnmarshalAgentEvent(rows[0].Content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if restored.ProviderToolCallID() != tc.provider || restored.OriginalDenialActor() != tc.prior ||
+				restored.ToolIdentity().Outcome != tc.want ||
+				restored.ToolCallID != call.ToolCallID ||
+				restored.Resource != "Approval Probe" ||
+				restored.ResolvedByValue() != tc.actor {
+				t.Fatalf("unexpected stored attribution: %s", rows[0].Content)
+			}
+		})
+	}
 }

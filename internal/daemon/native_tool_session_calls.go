@@ -286,10 +286,7 @@ func (n *daemonNativeTools) sessionEvents(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := make([]any, 0, len(events))
-	for _, event := range events {
-		payload = append(payload, core.SessionEventPayloadFromEvent(event, info))
-	}
+	payload := n.sessionEventsPayload(ctx, info, events)
 	return structuredResult(
 		map[string]any{nativeToolsEventsKey: payload, nativeToolsPageKey: page},
 		fmt.Sprintf("%d events", len(payload)),
@@ -326,7 +323,7 @@ func (n *daemonNativeTools) sessionHistory(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := sessionHistoryPayload(history, info)
+	payload := n.sessionHistoryPayload(ctx, history, info)
 	return structuredResult(
 		map[string]any{nativeToolsHistoryKey: payload, nativeToolsPageKey: page},
 		fmt.Sprintf("%d turns", len(payload)),
@@ -382,10 +379,7 @@ func (n *daemonNativeTools) sessionDescribe(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	eventPayload := make([]any, 0, len(events))
-	for _, event := range events {
-		eventPayload = append(eventPayload, core.SessionEventPayloadFromEvent(event, info))
-	}
+	eventPayload := n.sessionEventsPayload(ctx, info, events)
 	payload, err := core.SessionPayloadWithQueue(ctx, n.deps.Sessions, info)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -400,6 +394,6 @@ func (n *daemonNativeTools) sessionDescribe(
 	return sessionDescribeViews.result(req.View, sessionDescribeResult{
 		ToolGrants: grants,
 		Session:    payload, Events: eventPayload, EventsPage: eventsPage,
-		History: sessionHistoryPayload(history, info), HistoryPage: historyPage,
+		History: n.sessionHistoryPayload(ctx, history, info), HistoryPage: historyPage,
 	})
 }

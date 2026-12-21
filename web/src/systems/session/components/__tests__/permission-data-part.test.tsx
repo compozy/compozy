@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { SessionToolGroupRow } from "@/components/assistant-ui/session-tool-group-row";
@@ -364,7 +364,7 @@ describe("allowed receipt inside a work group", () => {
     expect(screen.queryByTestId("permission-allowed-receipt")).toBeNull();
   });
 
-  it("Should disclose the policy receipt as its own step between tools with unrelated ids", () => {
+  it("Should disclose an independent policy receipt in the turn audit", () => {
     const receipt = {
       ...allowed,
       data: {
@@ -388,12 +388,74 @@ describe("allowed receipt inside a work group", () => {
         onToggle={() => undefined}
       />
     );
+    expect(screen.queryByTestId("permission-allowed-receipt")).toBeNull();
+    fireEvent.click(within(screen.getByTestId("turn-permissions-audit")).getByRole("button"));
     const line = screen.getByTestId("permission-allowed-receipt");
     expect(line).toHaveTextContent("Allowed by the permission level");
     expect(line.closest("[data-part-index]")).toHaveAttribute("data-part-index", "7");
     const steps = document.querySelectorAll(".session-rail-step");
-    expect(steps).toHaveLength(3);
-    expect(steps[1]).toContainElement(line);
+    expect(steps).toHaveLength(4);
+    expect(steps[3]).toContainElement(line);
+  });
+
+  it("shows a matched automatic grant only inside its tool inspector", () => {
+    const grant = {
+      ...allowed,
+      data: {
+        ...basePermissionData,
+        decision: "allow-once",
+        provider_tool_call_id: "call-1",
+        resolved_by: "rule",
+      },
+    };
+    const [row] = deriveSessionRows([grant, tool(1), tool(2)]);
+    if (row?.kind !== "work") throw new Error("expected work");
+    render(
+      <SessionToolGroupRow
+        row={{ ...row, expanded: true }}
+        turnFailed={false}
+        onToggle={() => undefined}
+      />
+    );
+    expect(screen.queryByTestId("permission-allowed-receipt")).toBeNull();
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]')!);
+    expect(screen.getByTestId("tool-call-permission")).toContainElement(
+      screen.getByTestId("permission-allowed-receipt")
+    );
+    expect(screen.getByTestId("permission-allowed-receipt")).not.toHaveTextContent(
+      basePermissionData.resource!
+    );
+  });
+
+  it("keeps failed internal reads on the group rail and discloses successful setup reads", () => {
+    const read = tool(1);
+    if (read.kind !== "tool") throw new Error("expected tool");
+    const [row] = deriveSessionRows([
+      { ...read, toolCategory: "read", toolVisibility: "internal", toolOutcome: "completed" },
+      {
+        ...read,
+        id: "failed-read",
+        toolCallId: "failed",
+        toolCategory: "read",
+        toolVisibility: "internal",
+        toolOutcome: "failed",
+      },
+      tool(2),
+    ]);
+    if (row?.kind !== "work") throw new Error("expected group");
+    render(
+      <SessionToolGroupRow
+        row={{ ...row, expanded: true }}
+        turnFailed={false}
+        onToggle={() => undefined}
+      />
+    );
+    expect(screen.getAllByTestId("tool-call-row")).toHaveLength(2);
+    expect(
+      document.querySelector('[data-slot="tool-call-row"][data-status="absorbed"]')
+    ).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId("internal-reads-disclosure")).getByRole("button"));
+    expect(screen.getAllByTestId("tool-call-row")).toHaveLength(3);
   });
 
   it("Should render under its tool once the group opens", () => {

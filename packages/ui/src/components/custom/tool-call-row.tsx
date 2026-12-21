@@ -6,6 +6,7 @@ import * as React from "react";
 
 import { cn } from "../../lib/utils";
 import {
+  ToolCallRowBadge,
   ToolCallRowBody,
   ToolCallRowHeader,
   ToolCallRowLine,
@@ -17,7 +18,9 @@ import { ToolCallRowSection, type ToolCallRowSectionProps } from "./tool-call-ro
  * `absorbed` is a failure the turn kept going past (subtle ×, the word carries
  * it); `stopped` is the call that was running when the operator stopped the turn
  * (no glyph — the word carries it). Both stay in the settled ink; only `failed`
- * earns the danger hue.
+ * earns the danger hue. `declined` is a call that a person, a policy or a rule
+ * denied (neutral badge), and `timed_out` is a call whose approval expired
+ * (warning badge). Neither is a failure.
  */
 export type ToolCallStatus =
   | "pending"
@@ -25,6 +28,8 @@ export type ToolCallStatus =
   | "failed"
   | "absorbed"
   | "stopped"
+  | "declined"
+  | "timed_out"
   | "success"
   | "empty";
 
@@ -54,6 +59,12 @@ export interface ToolCallRowProps extends Omit<React.ComponentProps<"div">, "tit
   stat?: React.ReactNode;
   /** Accessible description for `stat`, for example "28 additions, 104 deletions". */
   statLabel?: string;
+  /**
+   * Meta badges between the text and the status, such as an exit code or a
+   * server name. Compose `ToolCallRow.Badge` to keep one 18px height. The
+   * badges describe the row trigger.
+   */
+  badges?: React.ReactNode;
   /** Trailing affordances rendered beside chevron/status (e.g. copy). */
   actions?: React.ReactNode;
   expanded?: boolean;
@@ -76,12 +87,13 @@ function ToolCallRowOutput(props: ToolCallRowSectionProps) {
 
 /**
  * `ToolCallRow` renders one tool call as a single ~24px line —
- * `[icon well] [verb] [object] [diff stat] [chevron] [status glyph]` — that
- * expands an inline body card (input/output) on click or Enter/Space.
+ * `[icon well] [verb] [object] [diff stat] [badges] [status] [chevron]` — that
+ * expands an inline body card (input/output) on click or Enter/Space. A row
+ * with no body and no error is static: no trigger and no chevron.
  * Calm-transcript grammar: the verb rests in the subtle ink with its object as
- * a mono chip, copy and chevron surface on hover, success carries no glyph,
- * and row text never changes color on failure — status lives in the trailing
- * glyph alone (red ×, grey ×, grey spinner).
+ * a mono chip, copy surfaces on hover, success carries no glyph, and row text
+ * never changes color on failure — status lives in the trailing cluster alone
+ * (red ×, grey ×, grey spinner, or the declined and timed-out badges).
  */
 function ToolCallRowInner({
   toolName,
@@ -93,6 +105,7 @@ function ToolCallRowInner({
   errorMessage,
   stat,
   statLabel,
+  badges,
   actions,
   expanded,
   defaultExpanded = false,
@@ -114,9 +127,17 @@ function ToolCallRowInner({
     onExpandedChange?.(!isExpanded);
   };
 
+  const describedBy = [
+    preview ? `${toolNameId}-preview` : undefined,
+    badges ? `${toolNameId}-badges` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   const line = (
     <ToolCallRowLine
       actions={actions}
+      badges={badges}
       expandable={expandable}
       icon={icon}
       isExpanded={isExpanded}
@@ -142,7 +163,7 @@ function ToolCallRowInner({
           isExpanded={isExpanded}
           onToggle={toggle}
           plainName={typeof toolName === "string" ? toolName : undefined}
-          previewId={preview ? `${toolNameId}-preview` : undefined}
+          describedBy={describedBy || undefined}
           statLabel={stat ? statLabel : undefined}
           status={status}
           toolNameId={toolNameId}
@@ -169,6 +190,7 @@ function ToolCallRowInner({
 const ToolCallRow = Object.assign(ToolCallRowInner, {
   Input: ToolCallRowInput,
   Output: ToolCallRowOutput,
+  Badge: ToolCallRowBadge,
 });
 
 export { ToolCallRow };

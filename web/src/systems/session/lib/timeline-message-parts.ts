@@ -1,3 +1,4 @@
+import { toolMetadata } from "./message-part-metadata";
 // Shared converter from an assistant-ui message to the pure `SessionTimelinePart[]`
 // the derive layer consumes. Extracted so both the render hook
 // (`use-assistant-message-timeline.ts`) and the virtualizer's per-row-kind size
@@ -125,11 +126,13 @@ export function toTimelineParts(message: {
       ];
     }
     if (type === "tool-call") {
+      const metadata = toolMetadata(part);
       const result = part.result;
       const isError = part.isError === true || state === "output-error";
       return [
         {
           kind: "tool",
+          ...metadata,
           id,
           toolCallId: stringField(part, "toolCallId") ?? id,
           toolName: stringField(part, "toolName") ?? "tool",
@@ -137,14 +140,16 @@ export function toTimelineParts(message: {
           args: recordField(part, "args"),
           result,
           isError,
-          status: isInterruptedState(state)
-            ? "interrupted"
-            : result === undefined &&
-                !isError &&
-                state !== "output-available" &&
-                state !== "output-error"
-              ? "running"
-              : "settled",
+          status: metadata.toolOutcome
+            ? "settled"
+            : isInterruptedState(state)
+              ? "interrupted"
+              : result === undefined &&
+                  !isError &&
+                  state !== "output-available" &&
+                  state !== "output-error"
+                ? "running"
+                : "settled",
           turnId,
           timestamp,
           state,

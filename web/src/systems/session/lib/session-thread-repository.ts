@@ -1,3 +1,4 @@
+import { toolMetadata } from "./message-part-metadata";
 import { type Locale, getLocale } from "@compozy/i18n";
 import {
   ExportedMessageRepository,
@@ -122,7 +123,10 @@ function toToolPart(
   partIndex?: number,
   locale: Locale = getLocale()
 ): ThreadContentPart {
-  const toolName = type.slice("tool-".length).trim() || stringField(record, "toolName") || "tool";
+  const toolName =
+    (type === "dynamic-tool" ? "" : type.slice("tool-".length).trim()) ||
+    stringField(record, "toolName") ||
+    "tool";
   const toolCallId =
     stringField(record, "toolCallId") || stringField(record, "tool_call_id") || `${toolName}-call`;
   const input = record.input;
@@ -131,6 +135,7 @@ function toToolPart(
 
   return {
     type: "tool-call" as const,
+    ...toolMetadata(record),
     toolCallId,
     toolName,
     toolTitle: stringField(record, "title"),
@@ -210,7 +215,7 @@ function withBoundaryFacts(
   if (facts.turnId && !stringField(part, "turn_id") && !stringField(part, "turnId")) {
     next = { ...next, turnId: facts.turnId };
   }
-  if (type.startsWith("tool-") && !stringField(part, "timestamp")) {
+  if ((type.startsWith("tool-") || type === "dynamic-tool") && !stringField(part, "timestamp")) {
     const timestamp = facts.toolCallTimes.get(stringField(part, "toolCallId") ?? "");
     if (timestamp) next = { ...next, timestamp };
   }
@@ -270,7 +275,7 @@ function toThreadPart(
     } as ThreadContentPart;
   }
 
-  if (type.startsWith("tool-")) {
+  if (type.startsWith("tool-") || type === "dynamic-tool") {
     return toToolPart(part, type, partIndex, locale);
   }
 

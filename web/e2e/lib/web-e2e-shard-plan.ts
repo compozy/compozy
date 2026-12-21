@@ -63,6 +63,7 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   // Use the default weight until CI records the language journeys.
   "language.spec.ts": DEFAULT_UNRECORDED_SPEC_SECONDS,
   "language-perf.spec.ts": DEFAULT_UNRECORDED_SPEC_SECONDS,
+  "unified-tool-calls.spec.ts": DEFAULT_UNRECORDED_SPEC_SECONDS,
   "builtin-extension-removal.spec.ts": 29,
   "session-changes.spec.ts": 29,
   "workspace-setup.spec.ts": 29,

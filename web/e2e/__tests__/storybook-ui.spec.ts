@@ -145,11 +145,11 @@ test.describe("@compozy/ui Storybook", () => {
       // fix this was ~50px because the hidden copy + chevron preceded the glyph.
       expect(rest.wordToGlyphGap).toBeLessThanOrEqual(12);
       expect(rest.wordToGlyphGap).toBeGreaterThanOrEqual(0);
-      // Reveal controls start hidden (opacity 0), but remain rendered.
+      // The copy control starts hidden (opacity 0) while the expand chevron stays visible at rest.
       expect(rest.actionsOpacity).toBe("0");
-      expect(rest.chevronOpacity).toBe("0");
+      expect(rest.chevronOpacity).toBe("1");
 
-      // Hover the row to reveal copy + chevron; the glyph must not move.
+      // Hover the row to reveal copy; the status glyph must not move.
       await page.locator('[data-slot="tool-call-row"]').hover();
       await expect
         .poll(async () => (await measureGlyph(page)).actionsOpacity, { timeout: 5_000 })

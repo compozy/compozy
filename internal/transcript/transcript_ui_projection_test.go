@@ -2107,3 +2107,61 @@ func TestSyntheticUIMetadataBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestPermissionProjectionAcrossEntries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ decision, actor, original, want string }{
+		{"reject-once", "operator", "", "declined"},
+		{"canceled", "timeout", "", "timed_out"},
+		{"reject-always", "repeat_denied", "timeout", "timed_out"},
+		{"canceled", "user", "", "canceled"},
+	} {
+		t.Run("Should settle only the latest call for "+tc.actor, func(t *testing.T) {
+			t.Parallel()
+			at := time.Now().UTC()
+			call := acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "old", ToolCallID: "call", Title: "Read"}
+			next := call
+			next.TurnID = "owner"
+			user := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "queued", Text: "Next"}
+			permission := acp.AgentEvent{
+				Type:       acp.EventTypePermission,
+				TurnID:     "owner",
+				ToolCallID: "approval",
+				Decision:   tc.decision,
+				Action:     "session/request_permission",
+				Resource:   "Read",
+			}
+			permission = permission.WithPermissionAttribution("call", tc.original).WithResolvedBy(tc.actor)
+			projection, err := BuildProjection([]store.SessionEvent{
+				mustUIAgentSessionEvent(t, "old", 1, at, call),
+				mustUIAgentSessionEvent(t, "current", 2, at, next),
+				mustUIAgentSessionEvent(t, "queued", 3, at, user),
+				mustUIAgentSessionEvent(t, "decision", 4, at, permission),
+			}, 1)
+			if err != nil || len(projection.Segments) != 4 {
+				t.Fatalf("projection = %#v, %v", projection, err)
+			}
+			old, owner, receipt := projection.Segments[0], projection.Segments[1], projection.Segments[3]
+			if old.Entry.Message.Parts[0].ToolOutcome != "" || owner.Entry.Sequence != 4 || len(owner.Events) != 1 ||
+				len(owner.Entry.Message.Parts) != 2 ||
+				owner.Entry.Message.Parts[1].Type != uiPartDataEvent ||
+				owner.Entry.Message.Parts[0].ToolOutcome != tc.want ||
+				owner.Entry.Message.Parts[0].ToolVisibility != "visible" {
+				t.Fatalf("tool ownership = %#v", projection)
+			}
+			if receipt.Entry.Sequence != 4 || len(receipt.Entry.Message.Parts) != 1 ||
+				receipt.Entry.Message.Parts[0].Type != uiPartDataPermission ||
+				projection.EventEntryKeys["decision"] != receipt.Identity.Key {
+				t.Fatalf("receipt = %#v", receipt)
+			}
+			var data UIAgentEventPayload
+			if err := json.Unmarshal(
+				receipt.Entry.Message.Parts[0].Data,
+				&data,
+			); err != nil || data.ProviderToolCallID != "call" || data.ResolvedBy != tc.actor || data.OriginalDenialActor != tc.original || data.Resource != permission.Resource ||
+				data.Action != permission.Action {
+				t.Fatalf("permission = %#v, %v", data, err)
+			}
+		})
+	}
+}

@@ -26,6 +26,9 @@ export function aggregateChangedFiles(
   const byPath = new Map<string, ChangedFileEntry>();
   for (const tool of tools) {
     if (tool.isError || tool.status !== "settled") continue;
+    if (tool.toolOutcome && tool.toolOutcome !== "completed" && tool.toolOutcome !== "success") {
+      continue;
+    }
     const stat = fileDiffStatForTool(tool.toolName, tool.args);
     if (!stat) continue;
     const existing = byPath.get(stat.path);

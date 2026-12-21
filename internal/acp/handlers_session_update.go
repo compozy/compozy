@@ -155,6 +155,7 @@ func liftClaudeCodeMetadata(event *AgentEvent) {
 	var envelope struct {
 		Meta struct {
 			ClaudeCode struct {
+				MCPServer       json.RawMessage `json:"mcpServer"`
 				ParentToolUseID string          `json:"parentToolUseId"`
 				ToolName        string          `json:"toolName"`
 				ToolResponse    json.RawMessage `json:"toolResponse"`
@@ -169,6 +170,19 @@ func liftClaudeCodeMetadata(event *AgentEvent) {
 		envelope.Meta.ClaudeCode.ToolName,
 		event.ToolStatus(),
 	)
+	if raw := envelope.Meta.ClaudeCode.MCPServer; len(raw) > 0 {
+		var server struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &server) != nil && json.Unmarshal(raw, &server.Name) != nil {
+			server.Name = ""
+		}
+		if server.Name != "" {
+			payload := event.clonePayload()
+			payload.providerMCPServer = server.Name
+			event.payload = payload
+		}
+	}
 	if claudeToolResponseAsync(envelope.Meta.ClaudeCode.ToolResponse) {
 		*event = event.WithProviderToolAsync()
 	}

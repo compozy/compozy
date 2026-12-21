@@ -11,7 +11,7 @@ import (
 const (
 	// ProjectionVersion identifies the deterministic transcript projection contract.
 	// Changing existing part values requires a versioned repair because appends only write changed fields.
-	ProjectionVersion = 5
+	ProjectionVersion = 6
 	defaultPageLimit  = 200
 	maxPageLimit      = 1000
 )
@@ -25,6 +25,8 @@ var (
 
 // PageQuery selects one bounded chronological window ending before a stable start cursor.
 type PageQuery struct {
+	// AssignedSequence selects the one entry that owns an event, including late results.
+	AssignedSequence int64
 	BeforeSequence   int64
 	Limit            int
 	MetadataOnly     bool
@@ -43,6 +45,17 @@ func (q PageQuery) Normalize() (PageQuery, error) {
 	}
 	if q.ThroughSequence != nil && *q.ThroughSequence < 0 {
 		return PageQuery{}, errors.New("transcript: through sequence cannot be negative")
+	}
+	if q.AssignedSequence != 0 {
+		if q.AssignedSequence < 0 || q.BeforeSequence != 0 || q.ThroughSequence != nil || q.ConversationTail ||
+			q.MetadataOnly {
+			return PageQuery{}, errors.New(
+				"transcript: an event assignment requires a positive sequence and no other cursors",
+			)
+		}
+		// The store reserves negative bounds for exact event assignments. Public cursors are positive.
+		q.BeforeSequence = -q.AssignedSequence
+		q.Limit = 1
 	}
 	if q.Limit < 0 || q.Limit > maxPageLimit {
 		return PageQuery{}, fmt.Errorf("transcript: page limit must be between 0 and %d", maxPageLimit)
@@ -153,10 +166,11 @@ type DecodedEvent struct {
 
 // Assignment binds one canonical event to its stable logical entry.
 type Assignment struct {
-	Entry         EntryIdentity
-	CompletedKeys []string
-	ToolKey       string
-	Decoded       *DecodedEvent
+	DecisionEntryKey string
+	Entry            EntryIdentity
+	CompletedKeys    []string
+	ToolKey          string
+	Decoded          *DecodedEvent
 }
 
 // ProjectionSegment is one complete rebuildable materialized entry.

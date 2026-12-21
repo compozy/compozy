@@ -267,6 +267,8 @@
     "ui_controls_output": "Output",
     "ui_controls_error": "Error",
     "ui_controls_empty": "Empty",
+    "ui_controls_declined": "Declined",
+    "ui_controls_timed_out": "Timed out",
     "ui_controls_show_hidden_path_levels": "Show hidden path levels",
     "ui_controls_window_path": "Window path",
     "ui_controls_back_one_level": "Back one level",

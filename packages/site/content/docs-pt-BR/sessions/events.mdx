@@ -209,6 +209,50 @@ Todos os eventos persistentes do turno incluem `prompt_runtime`, inclusive o `us
 
 O próprio CompozyOS registra a entrada local do usuário após a admissão. Ele descarta os ecos de `user_message_chunk` do provider ACP antes de chegarem ao fluxo persistente de eventos ou à transcrição. Assim, o eco do provider não gera uma segunda mensagem de usuário. A orientação é um prompt de substituição controlado pelo daemon e restrito ao turno ativo esperado. Ela não é inserida na entrega do resultado de uma ferramenta ao provider.
 
+### Metadados das ferramentas nas consultas à sessão
+
+Use `GET …/events` para consultar eventos individuais ou `GET …/history` para consultar eventos por turno.
+Após a paginação, o CompozyOS acrescenta os metadados disponíveis ao conteúdo de `tool_call` e `tool_result`.
+O resultado pode identificar a ferramenta mesmo que a chamada esteja em uma página anterior.
+A chamada não incorpora o desfecho de um resultado posterior.
+
+`GET …/transcript` retorna as partes referentes às ferramentas em `message.parts` de cada entrada.
+O fluxo SSE padrão (`GET …/stream?frames=transcript`) usa as mesmas partes em
+`transcript_snapshot` e `transcript_delta`. O fluxo do prompt (`POST …/prompt`)
+envia os mesmos metadados em `providerMetadata.compozy` nos quadros de entrada e saída da ferramenta.
+
+| `content` do evento      | Parte da ferramenta na transcrição | Significado                                                                                          |
+| ------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `canonical_tool_id`      | `canonicalToolId`                  | Nome da ferramenta integrada ou ID da ferramenta registrada                                          |
+| `tool_category`          | `toolCategory`                     | Ação comum aos providers, como `read`, `edit`, `execute` ou `mcp`                                    |
+| `tool_kind`              | `toolKind`                         | Tipo de ferramenta ACP                                                                               |
+| `mcp_server`, `mcp_tool` | `mcpServer`, `mcpTool`             | Nomes do servidor e da ferramenta MCP                                                                |
+| `tool_target`            | `toolTarget`                       | Prévia do comando, caminho ou outro alvo em uma linha                                                |
+| `tool_visibility`        | `toolVisibility`                   | `visible` ou `internal` para leituras de esquemas do ambiente do agente fora do workspace            |
+| `tool_outcome`           | `toolOutcome`                      | `completed`, `failed`, `declined`, `timed_out` ou `canceled`                                         |
+| `tool_identity_strength` | `toolIdentityStrength`             | Grau de certeza da identificação, de 0 a 4. A evidência mais forte tem prioridade.                   |
+| `tool_presentation`      | `toolPresentation`                 | Dados de exibição com `source` (`curated` ou `descriptor`) e os campos opcionais `label` e `preview` |
+
+Quando `source` é `curated`, o CompozyOS usa `canonicalToolId` para escolher o verbo no idioma da interface.
+Quando `source` é `descriptor`, exiba o texto de `label` como o autor escreveu.
+
+Esses campos são opcionais. O CompozyOS preserva os campos existentes, os tipos das partes, os eventos armazenados e os cursores de paginação.
+Para auditoria, use `GET …/stream?frames=raw&limit=200`. Esse fluxo inclui os metadados disponíveis no momento do registro.
+Ele não acrescenta informações posteriores sobre a ferramenta e continua a omitir dados privados de recuperação em `origin`.
+
+### Decisões de permissão
+
+Consulte `decision` para saber a resposta e `resolved_by` para identificar a origem da decisão.
+Essas chaves mantêm a mesma grafia nos dados de permissão da transcrição e nos quadros `data-compozy-permission` do prompt.
+
+- `user` ou `operator` indica uma decisão manual.
+- `policy` ou `rule` indica uma decisão automática. Em uma aprovação automática, `decision` tem o valor `allow-once` ou `allow-always`.
+- `timeout` indica que o prazo expirou. Para `repeat_denied`, consulte `original_denial_actor` para identificar a origem da recusa inicial.
+
+Compare `tool_call_id` ou `provider_tool_call_id` com `toolCallId` da parte correspondente na transcrição. Os IDs devem ser idênticos.
+O CompozyOS inclui `provider_tool_call_id` quando consegue confirmar o vínculo com uma chamada hospedada.
+Mantenha a decisão separada se nenhum ID corresponder. Duas chamadas podem ter o mesmo nome e alvo.
+
 ## Custo e origem dos dados de uso
 
 A resposta de uso inclui totais de cache que aceitam nulo e um objeto `context`. O campo `context.state` tem o valor `reported` quando o agente informa o uso, `estimated_size` quando só há o tamanho da janela obtido no catálogo de modelos, `unknown` antes do primeiro relatório de contexto e `unavailable` quando não é possível ler o registro. A indisponibilidade do contexto preserva os totais agregados de tokens e custos. O contexto usa a observação mais recente do registro e nunca soma o uso da janela. A marca `stale` indica uma observação de outro turno anterior ao último turno encerrado. Quando uma compactação do agente chega a um estado terminal, `context` indica `state: "unknown"` e omite `used` e `size` (sem enviar `null`) até que o agente informe um novo valor de `used` do contexto. Um relatório só com contadores de tokens não restaura o uso. Os totais de tokens da resposta de um prompt também não o restauram, nem mesmo no turno da compactação. Esses totais mantêm contadores e custos, mas perdem os dados de ocupação anteriores à compactação. O CompozyOS não define um limite próprio de uso, por isso o objeto de contexto também não inclui esse limite.
@@ -457,7 +501,7 @@ As consultas retornam os resultados em ordem crescente de sequência. Se você s
 
 O fluxo de [conexão para retomada e reprodução](/docs/sessions/resume) depende desse registro persistente de eventos.
 
-- `compozy session history` agrupa as linhas armazenadas por `turn_id`. Como o comando retorna as linhas brutas do registro, cada compactação aparece nas linhas de estado `compaction` e na linha `session.compaction_fired`.
+- `compozy session history` agrupa os eventos por `turn_id`. Cada compactação mantém seus registros de estado `compaction` e o evento `session.compaction_fired`.
 - `GET /api/workspaces/:workspace_id/sessions/:session_id/transcript` monta entradas canônicas de reprodução a partir dessas linhas e reúne os registros de estado de um ID de compactação em um único item Compactação.
 - `GET /api/workspaces/:workspace_id/sessions/:session_id/stream` emite por padrão quadros de estado da transcrição e suas alterações incrementais.
 - `GET /api/workspaces/:workspace_id/sessions/:session_id/recap` retorna um resumo de retomada limitado e sem dados sensíveis.

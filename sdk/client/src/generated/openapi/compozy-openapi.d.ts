@@ -25340,6 +25340,11 @@ export interface components {
       visible_to_operator: boolean;
       visible_to_session: boolean;
     };
+    ToolPresentationPart: {
+      label?: string;
+      preview?: string;
+      source: string;
+    };
     ToolResponse: {
       tool: components["schemas"]["ToolPayload"];
     };
@@ -25593,11 +25598,14 @@ export interface components {
       role: string;
     };
     UIMessagePart: {
+      canonicalToolId?: string;
       data?: unknown;
       errorText?: string;
       filename?: string;
       id?: string;
       input?: unknown;
+      mcpServer?: string;
+      mcpTool?: string;
       mediaType?: string;
       output?: unknown;
       parentToolCallId?: string;
@@ -25607,7 +25615,14 @@ export interface components {
       text?: string;
       title?: string;
       toolCallId?: string;
+      toolCategory?: string;
+      toolIdentityStrength?: number;
+      toolKind?: string;
       toolName?: string;
+      toolOutcome?: string;
+      toolPresentation?: components["schemas"]["ToolPresentationPart"] | null;
+      toolTarget?: string;
+      toolVisibility?: string;
       type: string;
       url?: string;
     };

@@ -190,10 +190,16 @@ ORDER BY e.start_sequence ASC
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListTranscriptEntriesBefore :many
-SELECT entry_key, part_count, complete, message_json, start_sequence, updated_sequence, event_type, marker_json
-FROM transcript_entries
-WHERE message_json IS NOT NULL AND start_sequence < sqlc.arg(before_sequence)
-ORDER BY start_sequence DESC
+SELECT t.entry_key, t.part_count, t.complete, t.message_json, t.start_sequence, t.updated_sequence, t.event_type, t.marker_json
+FROM transcript_entries AS t
+WHERE t.message_json IS NOT NULL AND t.start_sequence < sqlc.arg(before_sequence)
+UNION ALL
+-- Negative bounds select the event assignment by its unique sequence, independent of turn boundaries.
+SELECT e.entry_key, e.part_count, e.complete, e.message_json, e.start_sequence, e.updated_sequence, e.event_type, e.marker_json
+FROM events AS v JOIN transcript_entries AS e ON e.entry_key = v.transcript_entry_key
+WHERE sqlc.arg(before_sequence) < 0 AND v.sequence = -sqlc.arg(before_sequence)
+  AND v.archived = 0 AND e.message_json IS NOT NULL
+ORDER BY 5 DESC
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListTranscriptEntriesThrough :many
@@ -252,3 +258,25 @@ WHERE archived = 0 AND transcript_entry_key != '' AND json_valid(content)
 -- name: ListTranscriptMCPChangedEntryKeysForUpgrade :many
 SELECT DISTINCT transcript_entry_key FROM events
 WHERE archived = 0 AND transcript_entry_key <> '' AND type = 'session.mcp_changed';
+
+-- name: ListTranscriptToolAndPermissionEntryKeysForUpgrade :many
+SELECT sequence, transcript_entry_key, type, content
+FROM events
+WHERE sequence > sqlc.arg(after_sequence)
+  AND archived = 0 AND transcript_entry_key <> ''
+  AND type IN ('tool_call', 'tool_result', 'permission')
+ORDER BY sequence ASC
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListTranscriptTerminalTools :many
+SELECT CAST(json_extract(h.content, '$.toolCallId') AS TEXT) AS call_id,
+       CAST(json_extract(h.content, '$.toolOutcome') AS TEXT) AS outcome
+FROM transcript_entry_parts AS h
+WHERE h.entry_key = sqlc.arg(entry_key) AND h.field = sqlc.arg(header_field)
+  AND json_extract(h.content, '$.toolOutcome') IS NOT NULL
+UNION ALL
+SELECT CAST(json_extract(part.value, '$.toolCallId') AS TEXT) AS call_id,
+       CAST(json_extract(part.value, '$.toolOutcome') AS TEXT) AS outcome
+FROM transcript_entries AS e, json_each(e.message_json, '$.parts') AS part
+WHERE e.entry_key = sqlc.arg(entry_key) AND e.part_count = 0
+  AND json_extract(part.value, '$.toolOutcome') IS NOT NULL;

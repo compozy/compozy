@@ -14,6 +14,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 const (
@@ -465,4 +466,13 @@ func (m *Manager) removeActive(id string) {
 	delete(m.soulLocks, target)
 	m.soulLocksMu.Unlock()
 	m.forgetSpawnWakeEvents(target)
+}
+
+// The daemon binds the session MCP reader after it creates the runtime registry.
+func (m *Manager) lookupToolMetadata(workspaceID, toolID string) (toolmeta.DescriptorMetadata, bool) {
+	lookup, ok := m.mcpReader.(toolmeta.DescriptorLookup)
+	if !ok {
+		return toolmeta.DescriptorMetadata{}, false
+	}
+	return lookup.LookupToolMetadata(workspaceID, toolID)
 }

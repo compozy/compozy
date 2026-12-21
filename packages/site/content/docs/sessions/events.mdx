@@ -251,6 +251,50 @@ echoes before they reach the persisted event stream or transcript, so a provider
 a second user message. Steering is a daemon-owned replacement prompt fenced to the expected active
 turn; it is not injected into a provider tool-result boundary.
 
+### Tool metadata across session reads
+
+Use `GET …/events` for individual events or `GET …/history` for events by turn.
+CompozyOS adds available metadata to `tool_call` and `tool_result` content after pagination.
+A result can identify its tool even when the call appears on an earlier page.
+The call itself does not inherit a later result's outcome.
+
+`GET …/transcript` returns tool parts in each entry's `message.parts`.
+The default SSE stream (`GET …/stream?frames=transcript`) uses the same parts in
+`transcript_snapshot` and `transcript_delta`. The prompt stream (`POST …/prompt`)
+carries the same metadata in `providerMetadata.compozy` on tool input and output frames.
+
+| Event `content`          | Transcript tool part   | Meaning                                                                                          |
+| ------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `canonical_tool_id`      | `canonicalToolId`      | Built-in name or registered tool ID                                                              |
+| `tool_category`          | `toolCategory`         | Action across providers, such as `read`, `edit`, `execute`, or `mcp`                             |
+| `tool_kind`              | `toolKind`             | ACP tool kind                                                                                    |
+| `mcp_server`, `mcp_tool` | `mcpServer`, `mcpTool` | MCP server and tool names                                                                        |
+| `tool_target`            | `toolTarget`           | Single-line preview of the command, path, or other target                                        |
+| `tool_visibility`        | `toolVisibility`       | `visible` or `internal` for a harness schema read outside the workspace                          |
+| `tool_outcome`           | `toolOutcome`          | `completed`, `failed`, `declined`, `timed_out`, or `canceled`                                    |
+| `tool_identity_strength` | `toolIdentityStrength` | Identity rank from 0 to 4. Stronger evidence takes precedence.                                   |
+| `tool_presentation`      | `toolPresentation`     | Display data with `source` (`curated` or `descriptor`), optional `label`, and optional `preview` |
+
+For `curated` tools, CompozyOS uses `canonicalToolId` to select a localized verb.
+For `descriptor` tools, display the author's `label` unchanged.
+
+These fields are optional. CompozyOS preserves existing fields, part types, stored events, and pagination cursors.
+For an audit, use `GET …/stream?frames=raw&limit=200`. This stream includes metadata present at recording time.
+It adds no later tool information and still omits private recovery data from `origin`.
+
+### Permission decisions
+
+Read `decision` for the answer and `resolved_by` for its source.
+These keys retain their spelling in transcript permission data and `data-compozy-permission` prompt frames.
+
+- `user` or `operator` identifies a manual decision.
+- `policy` or `rule` identifies an automatic decision. An automatic grant has `decision` set to `allow-once` or `allow-always`.
+- `timeout` indicates that the deadline expired. For `repeat_denied`, check `original_denial_actor` for the original source.
+
+Match `tool_call_id` or `provider_tool_call_id` exactly to the tool part's `toolCallId`.
+CompozyOS includes `provider_tool_call_id` when it can verify the link to a hosted call.
+Keep an unmatched decision separate. Two calls can have the same name and target.
+
 ## Usage cost and provenance
 
 The usage response includes nullable cache totals and a `context` object. `context.state` is
@@ -611,7 +655,7 @@ matching rows first and then re-sorts them ascending before returning them.
 
 The [resume attach and replay](/docs/sessions/resume) path depends on this stored event log:
 
-- `compozy session history` groups the stored rows by `turn_id`; it returns raw ledger rows, so a compaction appears there as its `compaction` snapshot rows and its `session.compaction_fired` row
+- `compozy session history` groups events by `turn_id`. Each compaction retains its `compaction` snapshots and its `session.compaction_fired` event.
 - `GET /api/workspaces/:workspace_id/sessions/:session_id/transcript` assembles canonical replay entries from these rows, folding the snapshot rows of one compaction id into a single Compaction item
 - `GET /api/workspaces/:workspace_id/sessions/:session_id/stream` emits transcript snapshots and deltas by default
 - `GET /api/workspaces/:workspace_id/sessions/:session_id/recap` returns a bounded, redacted reorientation snapshot

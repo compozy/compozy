@@ -1,3 +1,4 @@
+import * as tools from "@compozy/i18n/messages/transcript_tools";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { searchToolView, shortenSearchPath } from "../../lib/tool-search-view";
@@ -45,6 +46,20 @@ export function SearchContent({ message }: { message: UIMessage }) {
             </span>
           ) : null}
         </div>
+      ) : null}
+      {hasResult ? (
+        <span className="text-transcript-meta text-subtle">
+          {(message.toolName === "Glob"
+            ? lines.length === 1
+              ? tools.transcript_tools_file_count_one
+              : tools.transcript_tools_file_count_many
+            : lines.length === 1
+              ? tools.transcript_tools_match_count_one
+              : tools.transcript_tools_match_count_many)(
+            { count: lines.length.toLocaleString(locale) },
+            { locale }
+          )}
+        </span>
       ) : null}
       {lines.length > 0 ? (
         <SearchMatchLines lines={lines} />

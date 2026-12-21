@@ -52936,6 +52936,23 @@
         ],
         "type": "object"
       },
+      "ToolPresentationPart": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
       "ToolResponse": {
         "properties": {
           "tool": {
@@ -53640,6 +53657,9 @@
       },
       "UIMessagePart": {
         "properties": {
+          "canonicalToolId": {
+            "type": "string"
+          },
           "data": {},
           "errorText": {
             "type": "string"
@@ -53651,6 +53671,12 @@
             "type": "string"
           },
           "input": {},
+          "mcpServer": {
+            "type": "string"
+          },
+          "mcpTool": {
+            "type": "string"
+          },
           "mediaType": {
             "type": "string"
           },
@@ -53674,7 +53700,40 @@
           "toolCallId": {
             "type": "string"
           },
+          "toolCategory": {
+            "type": "string"
+          },
+          "toolIdentityStrength": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "toolKind": {
+            "type": "string"
+          },
           "toolName": {
+            "type": "string"
+          },
+          "toolOutcome": {
+            "type": "string"
+          },
+          "toolPresentation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ToolPresentationPart"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "toolTarget": {
+            "type": "string"
+          },
+          "toolVisibility": {
             "type": "string"
           },
           "type": {

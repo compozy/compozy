@@ -8,17 +8,29 @@ import (
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 type canonicalEventPayload struct {
-	ParentToolCallID string `json:"parent_tool_call_id,omitempty"`
-	ProviderToolName string `json:"provider_tool_name,omitempty"`
-	Schema           string `json:"schema,omitempty"`
-	Type             string `json:"type,omitempty"`
-	SessionID        string `json:"session_id,omitempty"`
-	TurnID           string `json:"turn_id,omitempty"`
-	MessageID        string `json:"message_id,omitempty"`
-	RequestID        string `json:"request_id,omitempty"`
+	CanonicalToolID      string                             `json:"canonical_tool_id,omitempty"`
+	ToolCategory         string                             `json:"tool_category,omitempty"`
+	MCPServer            string                             `json:"mcp_server,omitempty"`
+	MCPTool              string                             `json:"mcp_tool,omitempty"`
+	ToolTarget           string                             `json:"tool_target,omitempty"`
+	ToolVisibility       string                             `json:"tool_visibility,omitempty"`
+	ToolOutcome          string                             `json:"tool_outcome,omitempty"`
+	ToolIdentityStrength uint8                              `json:"tool_identity_strength,omitempty"`
+	ToolPresentation     *toolmeta.ToolPresentationSnapshot `json:"tool_presentation,omitempty"`
+	ProviderToolCallID   string                             `json:"provider_tool_call_id,omitempty"`
+	OriginalDenialActor  string                             `json:"original_denial_actor,omitempty"`
+	ParentToolCallID     string                             `json:"parent_tool_call_id,omitempty"`
+	ProviderToolName     string                             `json:"provider_tool_name,omitempty"`
+	Schema               string                             `json:"schema,omitempty"`
+	Type                 string                             `json:"type,omitempty"`
+	SessionID            string                             `json:"session_id,omitempty"`
+	TurnID               string                             `json:"turn_id,omitempty"`
+	MessageID            string                             `json:"message_id,omitempty"`
+	RequestID            string                             `json:"request_id,omitempty"`
 	store.EventCorrelation
 	CompactionTerminal       bool                             `json:"terminal,omitzero"`
 	CompactionID             string                           `json:"compaction_id,omitempty"`

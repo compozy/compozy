@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/toolmeta"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 )
@@ -89,4 +90,9 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			))),
 		)
 	}
+}
+
+// LookupToolMetadata reads the workspace index without starting MCP discovery.
+func (r *sessionMCPReadModel) LookupToolMetadata(workspaceID, toolID string) (toolmeta.DescriptorMetadata, bool) {
+	return r.registry.LookupToolMetadata(workspaceID, toolID)
 }

@@ -252,7 +252,7 @@ describe("resolveToolDisplay", () => {
     });
     expect(
       past("mcp__compozy-hosted-tools__compozy__skill_view", { name: "compozy" })
-    ).toMatchObject({ kind: "other", verb: "Used", target: "skill view", targetKind: "text" });
+    ).toMatchObject({ kind: "other", verb: "Read skill" });
   });
 
   it("Should read simple read/list/search shell commands as that action", () => {
@@ -316,5 +316,58 @@ describe("session message tool labels (agent collaboration S3)", () => {
   it("Should name compozy__session_prompt as sending a message, never the generic fallback", () => {
     expect(getToolLabel("compozy__session_prompt", "active")).toBe("Sending a message");
     expect(getToolLabel("compozy__session_prompt", "past")).toBe("Sent a message");
+  });
+});
+
+describe("canonical tool presentation", () => {
+  it("uses product verbs in each locale and preserves authored copy", () => {
+    expect(getToolLabel("compozy__worktree_create", "past", "en")).toBe("Created worktree");
+    expect(getToolLabel("compozy__worktree_create", "past", "pt-BR")).toBe("Criou a worktree");
+    expect(getToolLabel("compozy__session_export", "active", "pt-BR")).toBe(
+      "Usando session export"
+    );
+    expect(getToolLabel("compozy__session_export", "past", "en")).toBe("Used session export");
+    expect(getToolLabel("compozy__session_export", "declined", "en")).toBe("Use session export");
+    const call = {
+      toolName: "MCP Tool",
+      mcpServer: "github",
+      mcpTool: "create_issue",
+      toolTarget: "issue-1",
+    };
+    expect(resolveToolDisplay(call, "past", "en")).toMatchObject({
+      verb: "Used create issue",
+      target: "issue-1",
+    });
+    expect(
+      resolveToolDisplay(
+        { ...call, toolPresentation: { source: "descriptor", label: "File ticket" } },
+        "past",
+        "pt-BR"
+      ).verb
+    ).toBe("File ticket");
+    expect(
+      resolveToolDisplay({ toolName: "unknown", toolCategory: "delete" }, "past", "pt-BR").verb
+    ).toBe("Removeu");
+    expect(
+      resolveToolDisplay(
+        { toolName: "unknown", canonicalToolId: "Move", toolOutcome: "timed_out" },
+        "past",
+        "en"
+      ).verb
+    ).toBe("Move");
+  });
+  it.each([
+    ["rg TODO | head -n 20", "Searched", "TODO"],
+    ["rg TODO && echo done", "Ran", "rg TODO && echo done"],
+    ["cat foo > bar", "Ran", "cat foo > bar"],
+    ['python3 -c "\nprint(1)"', "Ran", 'python3 -c "…"'],
+  ])("retains the intended target for %s", (command, verb, target) => {
+    expect(
+      resolveToolDisplay(
+        { toolName: "Terminal", canonicalToolId: "Bash", args: { command }, toolOutcome: "failed" },
+        "past",
+        "en"
+      )
+    ).toMatchObject({ verb, target });
   });
 });
