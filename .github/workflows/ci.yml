@@ -30,7 +30,7 @@ concurrency:
 
 env:
   CGO_ENABLED: 0
-  GO_VERSION: "1.27.3"
+  GO_VERSION: "1.27.5"
   COMPOZY_GO_TEST_JSONFILE_DIR: /tmp/gotest-json
   # Turborepo remote cache (Vercel): jobs exchange the GitHub OIDC token for a
   # short-lived Turborepo token (revoked at job end). Pull requests read the
