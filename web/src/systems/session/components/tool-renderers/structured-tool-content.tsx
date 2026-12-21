@@ -9,6 +9,7 @@ import { mcpServerName, toolIdentity } from "../../lib/tool-identity";
 import { readTerminalEnvelope } from "../../lib/session-terminal-tools";
 import type { UIMessage } from "../../types";
 import { getToolLabel } from "../../lib/tool-labels";
+import { toolVisualKind } from "../../lib/session-tool-visual-state";
 import { TranscriptToolIcon } from "./tool-icon";
 
 const codeBody =
@@ -160,6 +161,7 @@ export function ResultList({ items, steps }: { items: unknown[]; steps: boolean 
                     toolName: name,
                     ...(category ? { toolCategory: category } : {}),
                   }}
+                  kind={toolVisualKind(name)}
                 />
               ) : null}
               <div className="min-w-0 flex-1">
@@ -205,14 +207,19 @@ function extractStructuredPayload(message: UIMessage) {
   const steps = record.steps ?? message.toolInput?.steps;
   const isSearch = identity === "ToolSearch" || identity === "compozy__tool_search";
   const hasInput = Boolean(message.toolInput && Object.keys(message.toolInput).length > 0);
+  let outputValue: unknown = value;
+  if (isObject(value) && Array.isArray(record.steps)) {
+    const rest = Object.fromEntries(Object.entries(record).filter(([key]) => key !== "steps"));
+    outputValue = Object.keys(rest).length > 0 ? rest : undefined;
+  }
   return {
     server,
     localize,
-    value,
+    value: outputValue,
     hasSteps: Array.isArray(steps),
     steps: Array.isArray(steps) ? steps : null,
     searchTools: isSearch && Array.isArray(tools) ? tools : null,
-    showOutput: value !== undefined && !record.steps && !(isSearch && Array.isArray(tools)),
+    showOutput: outputValue !== undefined && !(isSearch && Array.isArray(tools)),
     hasInput,
   };
 }

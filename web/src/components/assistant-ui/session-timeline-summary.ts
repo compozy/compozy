@@ -113,6 +113,13 @@ export function classifyToolSummaryCategory(
   if (isSubagentToolName(name) || part.toolCategory === "subagent" || part.toolCategory === "agent")
     return "subagent";
   if (name === "TodoWrite" || name === "compozy__plan_update") return "task";
+  if (
+    part.toolCategory === "search" ||
+    part.toolCategory === "read" ||
+    part.toolCategory === "execute"
+  ) {
+    if (resolveToolDisplay(part, "past", locale).listing) return "list";
+  }
   switch (part.toolCategory) {
     case "read":
     case "write":
@@ -389,7 +396,12 @@ function subagentSummaryParts(
     if (!isSubagentToolName(name)) continue;
     const entry = byTool.get(name) ?? { count: 0, succeeded: 0 };
     entry.count += 1;
-    if (!isAbsorbedToolFailure(part)) entry.succeeded += 1;
+    const failedOrBlocked =
+      isAbsorbedToolFailure(part) ||
+      part.toolOutcome === "declined" ||
+      part.toolOutcome === "timed_out" ||
+      part.toolOutcome === "canceled";
+    if (!failedOrBlocked) entry.succeeded += 1;
     byTool.set(name, entry);
   }
   return [...byTool].map(([name, { count, succeeded }]) => ({

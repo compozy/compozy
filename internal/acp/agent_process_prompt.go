@@ -378,11 +378,16 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 		projection := a.seenToolCalls[strings.TrimSpace(event.ToolCallID)]
 		if projection.syntheticResult && projection.hasResult {
 			merged, changed := projection.merge(newToolCallProjection(event))
-			if !toolResultHasOutput(event) && !changed {
-				return true
+			if !toolResultHasOutput(event) {
+				if !changed {
+					return true
+				}
+				a.seenToolCalls[strings.TrimSpace(event.ToolCallID)] = merged
+				event.Type = EventTypeToolCall
+			} else {
+				a.seenToolCalls[strings.TrimSpace(event.ToolCallID)] = merged
+				event = event.WithToolResultUpdate()
 			}
-			a.seenToolCalls[strings.TrimSpace(event.ToolCallID)] = merged
-			event = event.WithToolResultUpdate()
 		}
 	}
 	var err error

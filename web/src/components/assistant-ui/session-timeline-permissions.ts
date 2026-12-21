@@ -60,17 +60,13 @@ function findMatchingTool(
   data: CompozyPermissionData,
   turn: string | undefined
 ): SessionTimelineToolPart | undefined {
-  const ids = [data.tool_call_id?.trim(), data.provider_tool_call_id?.trim()].filter(
-    (value): value is string => Boolean(value)
+  const id = data.provider_tool_call_id?.trim() || data.tool_call_id?.trim();
+  if (!id) return undefined;
+  const candidates = tools.get(id) ?? [];
+  return (
+    candidates.find(call => turn && call.turnId === turn) ??
+    (candidates.length === 1 && (!turn || !candidates[0]?.turnId) ? candidates[0] : undefined)
   );
-  for (const id of ids) {
-    const candidates = tools.get(id) ?? [];
-    const match =
-      candidates.find(call => turn && call.turnId === turn) ??
-      (candidates.length === 1 && (!turn || !candidates[0]?.turnId) ? candidates[0] : undefined);
-    if (match) return match;
-  }
-  return undefined;
 }
 
 /**
@@ -145,11 +141,12 @@ export function attachApprovals(rows: SessionRow[], partition: PermissionPartiti
       const data = row.part.data;
       const call =
         previous?.kind === "work" && !previous.summary ? previous.entries.at(-1) : undefined;
+      const id = data.provider_tool_call_id?.trim() || data.tool_call_id?.trim();
       const matchesCall =
         call?.kind === "tool" &&
         call.turnId === row.turnId &&
-        (call.toolCallId === data.tool_call_id?.trim() ||
-          call.toolCallId === data.provider_tool_call_id?.trim());
+        Boolean(id) &&
+        call.toolCallId === id;
       if (matchesCall) return { ...row, pairedPermission: true };
     }
     if (row.kind !== "work") return row;

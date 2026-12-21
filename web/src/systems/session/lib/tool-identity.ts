@@ -29,9 +29,7 @@ export function toolIdentity(input: ToolMetadata & { toolName?: string }) {
   return categoryNames.get(category) ?? name;
 }
 
-const WRAPPER_KEYS = new Set([
-  "Arguments",
-  "arguments",
+const WRAPPER_IDENTITY_KEYS = new Set([
   "ServerName",
   "serverName",
   "server_name",
@@ -40,13 +38,18 @@ const WRAPPER_KEYS = new Set([
   "tool_name",
 ]);
 
+const WRAPPER_KEYS = new Set(["Arguments", "arguments", ...WRAPPER_IDENTITY_KEYS]);
+
 export function toolArguments(args: Record<string, unknown> = {}): Record<string, unknown> {
   const nested = args.Arguments ?? args.arguments;
   if (typeof nested !== "object" || nested === null || Array.isArray(nested)) {
     return args;
   }
   const keys = Object.keys(args);
-  if (keys.every(key => WRAPPER_KEYS.has(key))) {
+  if (
+    keys.some(key => WRAPPER_IDENTITY_KEYS.has(key)) &&
+    keys.every(key => WRAPPER_KEYS.has(key))
+  ) {
     return nested as Record<string, unknown>;
   }
   return args;
@@ -54,7 +57,8 @@ export function toolArguments(args: Record<string, unknown> = {}): Record<string
 
 export function mcpServerName(input: ToolMetadata & { toolName?: string }) {
   const name = toolIdentity(input);
-  return name.startsWith("compozy__")
+  if (name.startsWith("compozy__") || name.startsWith("ext__")) return undefined;
+  return input.mcpServer === "compozy-hosted-tools"
     ? undefined
     : (input.mcpServer ?? /^mcp__([^_].*?)__/u.exec(name)?.[1]);
 }

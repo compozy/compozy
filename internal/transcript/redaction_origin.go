@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -53,6 +54,11 @@ func DisplayEventContent(event store.SessionEvent) string {
 		return "null"
 	}
 	return string(content)
+}
+
+// ToolCallID returns the decoded tool call identifier for a stored tool event, if any.
+func ToolCallID(event store.SessionEvent) string {
+	return strings.TrimSpace(decodeStoredEvent(event).parsed.ToolCallID)
 }
 
 // DisplayToolContent adds display facts to a copy of the envelope. Raw streams never call it.

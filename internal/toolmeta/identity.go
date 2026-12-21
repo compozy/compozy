@@ -132,18 +132,14 @@ func ResolveRegistryToolID(id ToolIdentity) string {
 func registryIdentity(name string) (ToolIdentity, bool) {
 	id := ToolIdentity{Category: CategoryMCP, Strength: 4}
 	normalized := NormalizeHostedToolName(name)
-	if normalized != name && validRegistryID(normalized) {
-		id.MCPServer, id.MCPTool, id.CanonicalToolID = HostedServerName, normalized, normalized
-		return id, true
-	}
-	if !validRegistryID(name) {
+	if !validRegistryID(normalized) {
 		return ToolIdentity{}, false
 	}
-	id.CanonicalToolID = name
-	if strings.HasPrefix(name, "compozy__") {
-		id.MCPServer, id.MCPTool = HostedServerName, name
+	id.CanonicalToolID = normalized
+	if strings.HasPrefix(normalized, "compozy__") || strings.HasPrefix(normalized, "ext__") {
+		id.MCPServer, id.MCPTool = HostedServerName, normalized
 	} else {
-		parts := strings.SplitN(name, "__", 3)
+		parts := strings.SplitN(normalized, "__", 3)
 		id.MCPServer, id.MCPTool = parts[1], parts[2]
 	}
 	return id, true

@@ -14,6 +14,12 @@ func (b *uiMessageBuilder) applyToolCall(decoded *decodedStoredEvent) {
 	part, _ := b.ensureToolPart(decoded)
 	part.mergeStoredTool(decoded)
 	if part.State == uiToolStateOutput || part.State == uiToolStateError {
+		if len(part.Input) == 0 || rawMessageIsEmptyObject(part.Input) {
+			if input, ready := toolInputFromDecoded(decoded); ready {
+				part.Input = input
+				b.rememberToolInput(decoded, input)
+			}
+		}
 		return
 	}
 	if input, ready := toolInputFromDecoded(decoded); ready {
@@ -25,6 +31,34 @@ func (b *uiMessageBuilder) applyToolCall(decoded *decodedStoredEvent) {
 	if part.State == "" {
 		part.State = uiToolStateStreaming
 	}
+}
+
+func (d *decodedStoredEvent) hasToolResultOutput() bool {
+	if d == nil {
+		return false
+	}
+	if d.parsed.ToolError || strings.TrimSpace(d.parsed.Text) != "" || strings.TrimSpace(d.agent.Error) != "" {
+		return true
+	}
+	if r := d.parsed.ToolResult; r != nil {
+		if r.Stdout != "" || r.Stderr != "" || r.FilePath != "" || r.Content != "" || r.Error != "" ||
+			(len(r.StructuredPatch) > 0 && string(r.StructuredPatch) != "null") ||
+			(len(r.RawOutput) > 0 && string(r.RawOutput) != "null") {
+			return true
+		}
+	}
+	var raw struct {
+		Output  json.RawMessage `json:"rawOutput"`
+		Content json.RawMessage `json:"content"`
+	}
+	if len(d.agent.Raw) > 0 && json.Unmarshal(d.agent.Raw, &raw) == nil {
+		output := strings.TrimSpace(string(raw.Output))
+		content := strings.TrimSpace(string(raw.Content))
+		if (output != "" && output != "null") || (content != "" && content != "null" && content != "[]") {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *uiMessageBuilder) applyToolResult(decoded *decodedStoredEvent) {
@@ -47,6 +81,11 @@ func (b *uiMessageBuilder) applyToolResult(decoded *decodedStoredEvent) {
 		input = merged
 		b.rememberToolInput(decoded, input)
 	}
+	part.Input = input
+
+	if (part.State == uiToolStateOutput || part.State == uiToolStateError) && !decoded.hasToolResultOutput() {
+		return
+	}
 
 	if decoded.parsed.ToolError {
 		part.State = uiToolStateError
@@ -60,7 +99,6 @@ func (b *uiMessageBuilder) applyToolResult(decoded *decodedStoredEvent) {
 		part.State = uiToolStateOutput
 		part.ErrorText = ""
 	}
-	part.Input = input
 	part.Output = decoded.toolResultDataPayload()
 
 	if !existed {

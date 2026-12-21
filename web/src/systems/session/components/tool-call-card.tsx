@@ -246,6 +246,8 @@ function toolCallPresentation({
   const browserTabId = browserToolTab(message);
   const readOnlyPath =
     registryTool === "Read" &&
+    status !== "running" &&
+    status !== "pending" &&
     !hasOutput &&
     !failed &&
     !hasExtraReadInput(args) &&

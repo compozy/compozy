@@ -35,6 +35,7 @@ export function betweenGroupedCalls(rows: readonly SessionRow[]): boolean {
     group.active &&
     group.summary !== null &&
     group.summary.parts.length > 0 &&
+    !group.entries.some(entry => entry.kind === "reasoning") &&
     rows.at(-3)?.kind !== "live-tool"
   );
 }

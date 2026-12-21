@@ -76,6 +76,9 @@ def verify_protos():
             flows.add(Path(rel).name.removesuffix('.flow.ts'))
 
     code, report = parse_proto_json(['bun', 'run', 'proto', 'check', '--json'])
+    if report.get('error'):
+        print(json.dumps({'error': report.get('error')}, indent=2), file=sys.stderr)
+        raise SystemExit(1)
     problems = report.get('problems', [])
     if changed is not None:
         problems = [

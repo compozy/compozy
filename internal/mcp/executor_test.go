@@ -3985,7 +3985,7 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 	})
 	t.Run("Should enforce the descriptor presentation contract at registration", func(t *testing.T) {
 		t.Parallel()
-		check := func(verb, hint string, valid bool) {
+		check := func(verb, hint, wantErr string) {
 			t.Helper()
 
 			d, err := (&CallExecutor{}).descriptorFromTool(
@@ -3997,22 +3997,31 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 				},
 				redact.RegisteredSecretSnapshot(),
 			)
-			if valid && (err != nil || d.FriendlyVerb != verb || d.Preview != hint) {
-				t.Fatalf("metadata %q/%q: %+v %v", verb, hint, d, err)
+			if wantErr == "" {
+				if err != nil || d.FriendlyVerb != verb || d.Preview != hint {
+					t.Fatalf("metadata %q/%q: %+v %v", verb, hint, d, err)
+				}
+				return
 			}
-
-			if !valid && err == nil {
-				t.Errorf("accepted metadata %q/%q", verb, hint)
+			if err == nil || !strings.Contains(err.Error(), wantErr) {
+				t.Errorf("metadata %q/%q error = %v, want substring %q", verb, hint, err, wantErr)
 			}
 		}
 		for _, hint := range []string{"auto", "none", "command", "path", "delegate", "query", "arg:status"} {
-			check("List items", hint, true)
+			check("List items", hint, "")
 		}
 		for _, hint := range []string{"input.status", "url", "arg:password", "arg:multi\nline", "arg:" + strings.Repeat("x", 65)} {
-			check("List items", hint, false)
+			check("List items", hint, "preview must be a supported declarative hint")
 		}
-		for _, verb := range []string{"List\nitems", strings.Repeat("x", 81), "api_key=raw-friendly-secret"} {
-			check(verb, "none", false)
+		for _, tc := range []struct {
+			verb    string
+			wantErr string
+		}{
+			{"List\nitems", "friendly_verb must be one line"},
+			{strings.Repeat("x", 81), "friendly_verb exceeds 80 runes"},
+			{"api_key=raw-friendly-secret", "friendly_verb contains secret-shaped material"},
+		} {
+			check(tc.verb, "none", tc.wantErr)
 		}
 	})
 

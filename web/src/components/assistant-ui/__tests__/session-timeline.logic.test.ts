@@ -2648,11 +2648,54 @@ it("excludes declined and timed-out writes from the turn changed-files summary",
       toolOutcome: "timed_out",
     }),
   ];
-  const rows = deriveSessionRows(parts);
+  const rows = deriveSessionRows(parts, { foldSettledTurns: true });
   const changed = rows.find(row => row.kind === "changed-files");
   expect(changed).toBeDefined();
   if (changed?.kind !== "changed-files") return;
-  expect(changed.files.map(file => file.filePath)).toEqual(["/tmp/written.ts"]);
+  expect(changed.files.map(file => file.path)).toEqual(["/tmp/written.ts"]);
+});
+
+it("summarizes directory listing tools as listings and keeps declined subagent calls as tried", () => {
+  const listed = deriveSessionRows([
+    tool(1, {
+      toolName: "list_directory",
+      providerToolName: "list_directory",
+      canonicalToolId: "Glob",
+      toolCategory: "search",
+      toolTarget: "web/src",
+      args: { path: "web/src" },
+    }),
+    tool(2, {
+      toolName: "Glob",
+      canonicalToolId: "Glob",
+      toolCategory: "search",
+      toolTarget: "**/*.ts",
+      args: { pattern: "**/*.ts" },
+    }),
+  ]);
+  expect(listed[0]).toMatchObject({
+    kind: "work",
+    summary: { label: "Listed src · Searched once" },
+  });
+
+  const declinedSubagent = deriveSessionRows([
+    tool(1, {
+      toolName: "compozy__subagent_capabilities",
+      toolCategory: "subagent",
+      toolOutcome: "declined",
+      isError: true,
+    }),
+    tool(2, {
+      toolName: "compozy__subagent_capabilities",
+      toolCategory: "subagent",
+      toolOutcome: "declined",
+      isError: true,
+    }),
+  ]);
+  expect(declinedSubagent[0]).toMatchObject({
+    kind: "work",
+    summary: { label: "Tried to check subagent capabilities", declinedCount: 2 },
+  });
 });
 it("compares the presentation by value and refreshes a metadata-only live change", () => {
   const row = (label: string) =>
