@@ -340,3 +340,33 @@ func BenchmarkRuntimeMCPSourceGrants(b *testing.B) {
 		}
 	}
 }
+
+// The declaration watcher reads this snapshot for every bound session of a workspace that has skills.
+func BenchmarkRuntimeSessionMCPSnapshot(b *testing.B) {
+	const sessions, workspaceSkills = 4, 64
+	fixture := newInstanceMCPProjectionFixture(b, sessions, 0, 8, false)
+	ws, err := fixture.model.state.workspaceResolver.Get(b.Context(), "ws-instance-perf")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i := range workspaceSkills {
+		name := fmt.Sprintf("skill-%03d", i)
+		dir := filepath.Join(ws.RootDir, config.DirName, config.SkillsDirName, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		body := fmt.Sprintf("---\nname: %s\ndescription: Benchmark skill.\n---\nBody.\n", name)
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, id := range fixture.ids {
+			snapshot, err := fixture.sessions.Manager.MCPReadSnapshot(b.Context(), id, toolspkg.AdvertisedCatalog{})
+			if err != nil || snapshot.Inventory.Runtime != "acpmock" {
+				b.Fatalf("session MCP snapshot = %+v, %v", snapshot.Inventory, err)
+			}
+		}
+	}
+}
