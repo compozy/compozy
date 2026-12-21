@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -22,11 +23,20 @@ const (
 	defaultMaxOpenConns               = 8
 	defaultMaxIdleConns               = 8
 	defaultSQLiteCacheKB              = -16384
-	maxSQLiteReadMapBytes32           = 64 << 20
-	maxSQLiteReadMapBytes64           = 256 << 20
+	// defaultSQLiteReadCacheKB is small because a WAL reader drops its page cache after each
+	// foreign commit, and the file mapping serves every checkpointed page.
+	defaultSQLiteReadCacheKB = -2048
+	// defaultConnMaxIdleTime closes the connections that a burst opened. Each one keeps
+	// its page cache and statement cache while it waits.
+	defaultConnMaxIdleTime = time.Minute
+	maxSQLiteReadMapBytes32 = 64 << 20
+	// maxSQLiteReadMapBytes64 is the largest mapping that SQLite accepts. A page outside the
+	// mapping costs about twice its size in private memory, a mapped page costs none.
+	maxSQLiteReadMapBytes64 = 0x7fff0000
 )
 
-func maxSQLiteReadMapBytes() int64 {
+// MaxSQLiteReadMapBytes returns the mmap_size limit for a SQLite connection.
+func MaxSQLiteReadMapBytes() int64 {
 	if strconv.IntSize >= 64 {
 		return maxSQLiteReadMapBytes64
 	}
@@ -101,11 +111,11 @@ func sqliteReadPoolDSN(path string, queryOnly bool) string {
 	query.Set("mode", "ro")
 	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeoutMS))
 	query.Add("_pragma", "temp_store(MEMORY)")
-	query.Add("_pragma", fmt.Sprintf("cache_size(%d)", defaultSQLiteCacheKB))
+	query.Add("_pragma", fmt.Sprintf("cache_size(%d)", defaultSQLiteReadCacheKB))
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		// SQLite can fetch mapped database pages without taking its global page-cache
 		// mutex. WAL frames and pages beyond this per-file limit still use the pager.
-		query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes()))
+		query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", MaxSQLiteReadMapBytes()))
 	}
 	if queryOnly {
 		query.Add("_pragma", "query_only(ON)")
@@ -142,7 +152,7 @@ func sqliteDSNWithPragmas(path string, runtimePragmas bool, extraPragmas ...stri
 		query.Add("_pragma", "temp_store(MEMORY)")
 		query.Add("_pragma", fmt.Sprintf("cache_size(%d)", defaultSQLiteCacheKB))
 		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-			query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes()))
+			query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", MaxSQLiteReadMapBytes()))
 		}
 	}
 	for _, pragma := range extraPragmas {
