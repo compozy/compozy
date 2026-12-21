@@ -9,8 +9,12 @@ export function toolExitCode(message: UIMessage): number | undefined {
     const code = record.exit_code ?? record.exitCode;
     if (typeof code === "number" && Number.isInteger(code)) return code;
   }
-  const code = /(?:exited with (?:exit )?code|exit code|exit status)\s*:?\s*(-?\d+)\b/iu.exec(
-    result?.error ?? result?.stderr ?? ""
-  )?.[1];
-  return code === undefined ? undefined : Number(code);
+  for (const text of [result?.error, result?.stderr]) {
+    if (!text) continue;
+    const code = /(?:exited with (?:exit )?code|exit code|exit status)\s*:?\s*(-?\d+)\b/iu.exec(
+      text
+    )?.[1];
+    if (code !== undefined) return Number(code);
+  }
+  return undefined;
 }

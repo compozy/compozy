@@ -24,13 +24,17 @@ function numberField(record: Record<string, unknown>, key: string): number | und
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-const toolFields = [
+const identityFields = [
   "canonicalToolId",
   "toolCategory",
   "toolKind",
   "mcpServer",
   "mcpTool",
   "toolTarget",
+] as const;
+
+const toolFields = [
+  ...identityFields,
   "toolVisibility",
   "toolOutcome",
   "parentToolCallId",
@@ -48,24 +52,39 @@ export function toolMetadata(value: unknown): ToolMetadata {
   );
   for (const source of [...sources, value]) {
     const strength = numberField(source, "toolIdentityStrength");
-    const weaker = source !== value && (strength ?? 0) < (metadata.toolIdentityStrength ?? 0);
+    const currentStrength = metadata.toolIdentityStrength ?? 0;
+    const nextStrength = strength ?? 0;
+    const promoted = nextStrength > currentStrength;
+    const weaker = source !== value && nextStrength < currentStrength;
+    if (promoted) {
+      for (const key of identityFields) delete metadata[key];
+      delete metadata.toolPresentation;
+    }
     for (const key of toolFields) {
       const field = stringField(source, key);
-      if (field && (!weaker || !metadata[key] || key === "toolOutcome" || key === "toolVisibility"))
+      if (!field) continue;
+      if (promoted || !metadata[key] || key === "toolOutcome" || key === "toolVisibility") {
         metadata[key] = field;
+      } else if (!weaker && source === value) {
+        metadata[key] = field;
+      }
     }
     if (strength !== undefined && !weaker) metadata.toolIdentityStrength = strength;
     const presentation = source.toolPresentation;
-    if (
-      isRecord(presentation) &&
-      typeof presentation.source === "string" &&
-      (!weaker || !metadata.toolPresentation)
-    ) {
-      metadata.toolPresentation = {
-        source: presentation.source,
-        label: stringField(presentation, "label"),
-        preview: stringField(presentation, "preview"),
-      };
+    if (isRecord(presentation) && typeof presentation.source === "string") {
+      if (promoted || !metadata.toolPresentation) {
+        metadata.toolPresentation = {
+          source: presentation.source,
+          label: stringField(presentation, "label"),
+          preview: stringField(presentation, "preview"),
+        };
+      } else if (!weaker) {
+        metadata.toolPresentation = {
+          source: metadata.toolPresentation.source || presentation.source,
+          label: metadata.toolPresentation.label ?? stringField(presentation, "label"),
+          preview: metadata.toolPresentation.preview ?? stringField(presentation, "preview"),
+        };
+      }
     }
   }
   return metadata;

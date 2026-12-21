@@ -2606,7 +2606,7 @@ describe("transcript component cards", () => {
 
 it("counts distinct visible files and separates nonexecution outcomes in mixed work", () => {
   const parts: SessionTimelinePart[] = [
-    tool(1, { toolVisibility: "internal", toolCategory: "read" }),
+    tool(1, { toolVisibility: "internal", toolCategory: "read", toolOutcome: "completed" }),
     tool(2, { toolVisibility: "internal", toolCategory: "read", toolOutcome: "failed" }),
     tool(3, { args: { file_path: "/tmp/file-2.ts" } }),
     tool(4, { toolOutcome: "declined", isError: true }),
@@ -2628,6 +2628,31 @@ it("counts distinct visible files and separates nonexecution outcomes in mixed w
       },
     });
   }
+});
+
+it("excludes declined and timed-out writes from the turn changed-files summary", () => {
+  const parts: SessionTimelinePart[] = [
+    tool(1, {
+      toolName: "Write",
+      args: { file_path: "/tmp/written.ts", content: "export const a = 1;\n" },
+      toolOutcome: "completed",
+    }),
+    tool(2, {
+      toolName: "Write",
+      args: { file_path: "/tmp/declined.ts", content: "export const b = 2;\n" },
+      toolOutcome: "declined",
+    }),
+    tool(3, {
+      toolName: "Write",
+      args: { file_path: "/tmp/timed-out.ts", content: "export const c = 3;\n" },
+      toolOutcome: "timed_out",
+    }),
+  ];
+  const rows = deriveSessionRows(parts);
+  const changed = rows.find(row => row.kind === "changed-files");
+  expect(changed).toBeDefined();
+  if (changed?.kind !== "changed-files") return;
+  expect(changed.files.map(file => file.filePath)).toEqual(["/tmp/written.ts"]);
 });
 it("compares the presentation by value and refreshes a metadata-only live change", () => {
   const row = (label: string) =>

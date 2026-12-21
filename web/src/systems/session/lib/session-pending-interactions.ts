@@ -226,12 +226,15 @@ export type PermissionDecisionActor =
  */
 export function permissionDecisionActor(
   row: SessionInteractionRecord | undefined,
-  eventResolvedBy?: string
+  eventResolvedBy?: string,
+  originalDenialActor?: string
 ): PermissionDecisionActor {
   const fromEvent = eventResolvedBy?.trim() ?? "";
   const resolvedBy =
     fromEvent || (row?.status === "resolved" ? (row.resolved_by?.trim() ?? "") : "");
-  if (resolvedBy === "repeat_denied") return "repeat";
+  if (resolvedBy === "repeat_denied") {
+    return originalDenialActor?.trim() === "timeout" ? "timeout" : "repeat";
+  }
   if (resolvedBy === "rule") return "rule";
   if (resolvedBy === "policy") return "policy";
   if (resolvedBy === "operator" || resolvedBy.startsWith("operator:")) return "you";

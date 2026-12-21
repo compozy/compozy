@@ -2,6 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Layers } from "@compozy/ui/icons";
 import { TranscriptToolIcon } from "@/systems/session/components/tool-renderers/tool-icon";
 import { resolveToolDisplay, toolDisplaySentence } from "@/systems/session/lib/tool-display";
+import { mcpServerName } from "@/systems/session/lib/tool-identity";
 
 import { SessionToolCallRow, parallelToolLabel } from "@/systems/session";
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
@@ -9,7 +10,7 @@ import { toolMessageFromPart } from "./session-timeline-tool-message";
 
 import { cn } from "@/lib/utils";
 import { useSessionThreadLiveData } from "./hooks/use-session-thread-live-data";
-import { TranscriptDisclosure } from "@compozy/ui";
+import { Pill, TranscriptDisclosure } from "@compozy/ui";
 
 import type { SessionLiveToolRow, SessionTimelineToolPart } from "./session-timeline.logic";
 
@@ -38,6 +39,7 @@ function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: b
   const locale = useLocale();
 
   const display = resolveToolDisplay(part, "active", locale);
+  const server = mcpServerName(part);
   const label = { verb: display.verb, preview: display.target, text: toolDisplaySentence(display) };
   return (
     <div className={LIVE_TOOL_LINE} data-testid="live-tool-row" data-live-kind={part.toolName}>
@@ -60,6 +62,11 @@ function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: b
         </span>
         {label.preview ? <span className={LIVE_TOOL_PREVIEW}>{label.preview}</span> : null}
       </span>
+      {server ? (
+        <Pill mono size="sm" tone="neutral" className="shrink-0">
+          {server}
+        </Pill>
+      ) : null}
     </div>
   );
 }

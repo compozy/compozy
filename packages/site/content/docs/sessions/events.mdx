@@ -263,17 +263,17 @@ The default SSE stream (`GET …/stream?frames=transcript`) uses the same parts 
 `transcript_snapshot` and `transcript_delta`. The prompt stream (`POST …/prompt`)
 carries the same metadata in `providerMetadata.compozy` on tool input and output frames.
 
-| Event `content` | Transcript tool part | Meaning |
-| --- | --- | --- |
-| `canonical_tool_id` | `canonicalToolId` | Built-in name or registered tool ID |
-| `tool_category` | `toolCategory` | Action across providers, such as `read`, `edit`, `execute`, or `mcp` |
-| `tool_kind` | `toolKind` | ACP tool kind |
-| `mcp_server`, `mcp_tool` | `mcpServer`, `mcpTool` | MCP server and tool names |
-| `tool_target` | `toolTarget` | Single-line preview of the command, path, or other target |
-| `tool_visibility` | `toolVisibility` | `visible` or `internal` for a harness schema read outside the workspace |
-| `tool_outcome` | `toolOutcome` | `completed`, `failed`, `declined`, `timed_out`, or `canceled` |
-| `tool_identity_strength` | `toolIdentityStrength` | Identity rank from 0 to 4. Stronger evidence takes precedence. |
-| `tool_presentation` | `toolPresentation` | Display data with `source` (`curated` or `descriptor`), optional `label`, and optional `preview` |
+| Event `content`          | Transcript tool part   | Meaning                                                                                          |
+| ------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `canonical_tool_id`      | `canonicalToolId`      | Built-in name or registered tool ID                                                              |
+| `tool_category`          | `toolCategory`         | Action across providers, such as `read`, `edit`, `execute`, or `mcp`                             |
+| `tool_kind`              | `toolKind`             | ACP tool kind                                                                                    |
+| `mcp_server`, `mcp_tool` | `mcpServer`, `mcpTool` | MCP server and tool names                                                                        |
+| `tool_target`            | `toolTarget`           | Single-line preview of the command, path, or other target                                        |
+| `tool_visibility`        | `toolVisibility`       | `visible` or `internal` for a harness schema read outside the workspace                          |
+| `tool_outcome`           | `toolOutcome`          | `completed`, `failed`, `declined`, `timed_out`, or `canceled`                                    |
+| `tool_identity_strength` | `toolIdentityStrength` | Identity rank from 0 to 4. Stronger evidence takes precedence.                                   |
+| `tool_presentation`      | `toolPresentation`     | Display data with `source` (`curated` or `descriptor`), optional `label`, and optional `preview` |
 
 For `curated` tools, CompozyOS uses `canonicalToolId` to select a localized verb.
 For `descriptor` tools, display the author's `label` unchanged.

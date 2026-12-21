@@ -5,10 +5,11 @@ import { CopyIconButton, Eyebrow, cn } from "@compozy/ui";
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript_tools";
-import { mcpServerName } from "../../lib/tool-identity";
+import { mcpServerName, toolIdentity } from "../../lib/tool-identity";
 import { readTerminalEnvelope } from "../../lib/session-terminal-tools";
 import type { UIMessage } from "../../types";
 import { getToolLabel } from "../../lib/tool-labels";
+import { TranscriptToolIcon } from "./tool-icon";
 
 const codeBody =
   "min-w-0 font-mono text-transcript-meta leading-5 wrap-anywhere whitespace-pre-wrap text-fg";
@@ -66,14 +67,28 @@ function displayValue(value: unknown) {
   return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
 }
 
-function displayFields(fields: Record<string, unknown>, locale: Locale, localize: boolean) {
-  return Object.entries(fields).flatMap(([key, value]) => {
+interface DisplayField {
+  key: string;
+  label: string;
+  value: string;
+}
+
+function displayFields(
+  fields: Record<string, unknown>,
+  locale: Locale,
+  localize: boolean
+): DisplayField[] {
+  return Object.entries(fields).flatMap(([key, value]): DisplayField[] => {
     if (isObject(value) && Object.keys(value).length) {
-      return Object.entries(value).map(([name, item]) => [`${key}.${name}`, displayValue(item)]);
+      return Object.entries(value).map(([name, item]) => ({
+        key: `${key}.${name}`,
+        label: `${key}.${name}`,
+        value: displayValue(item),
+      }));
     }
     const normalized = key.toLowerCase();
     const label = localize ? (fieldLabels.get(normalized)?.({}, { locale }) ?? key) : key;
-    return [[label, displayValue(value)]];
+    return [{ key, label, value: displayValue(value) }];
   });
 }
 
@@ -87,12 +102,12 @@ function ParameterGrid({
   const locale = useLocale();
   return (
     <dl className="grid min-w-0 grid-cols-[minmax(0,34%)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-transcript-meta @sm:grid-cols-[minmax(0,132px)_1fr]">
-      {displayFields(fields, locale, localize).map(([name, value]) => (
-        <Fragment key={name}>
+      {displayFields(fields, locale, localize).map(field => (
+        <Fragment key={field.key}>
           <dt className={cn("min-w-0 wrap-anywhere text-subtle", !localize && "font-mono")}>
-            {name}
+            {field.label}
           </dt>
-          <dd className={cn(codeBody, "tabular-nums")}>{value}</dd>
+          <dd className={cn(codeBody, "tabular-nums")}>{field.value}</dd>
         </Fragment>
       ))}
     </dl>
@@ -126,27 +141,47 @@ export function ResultList({ items, steps }: { items: unknown[]; steps: boolean 
           );
           const occurrence = (seen.get(name) ?? 0) + 1;
           seen.set(name, occurrence);
+          const category = typeof data.toolCategory === "string" ? data.toolCategory : undefined;
+          const target = String(
+            data.toolTarget ?? data.target ?? data.description ?? data.title ?? ""
+          );
           return (
             <li
               key={name + ":" + occurrence}
               className={
-                steps ? "session-rail-step min-w-0 before:left-[13px]! after:left-[13px]!" : "py-1"
+                steps
+                  ? "session-rail-step flex min-w-0 items-start gap-2 py-0.5 before:left-[13px]! after:left-[13px]!"
+                  : "py-1"
               }
             >
-              <span className="font-medium wrap-anywhere text-fg">
-                {steps && name.startsWith("compozy__") ? getToolLabel(name, "past", locale) : name}
-              </span>
-              <span className="ml-2 text-transcript-meta wrap-anywhere text-subtle">
-                {String(data.toolTarget ?? data.target ?? data.description ?? data.title ?? "")}
-              </span>
-              {steps && data.status ? (
-                <span className="ml-2 text-transcript-caption">{String(data.status)}</span>
+              {steps ? (
+                <TranscriptToolIcon
+                  tool={{
+                    toolName: name,
+                    ...(category ? { toolCategory: category } : {}),
+                  }}
+                />
               ) : null}
-              {data.error ? (
-                <pre className="wrap-anywhere whitespace-pre-wrap text-destructive">
-                  {displayValue(data.error)}
-                </pre>
-              ) : null}
+              <div className="min-w-0 flex-1">
+                <span className="font-medium wrap-anywhere text-fg">
+                  {steps && name.startsWith("compozy__")
+                    ? getToolLabel(name, "past", locale)
+                    : name}
+                </span>
+                {target ? (
+                  <span className="ml-2 text-transcript-meta wrap-anywhere text-subtle">
+                    {target}
+                  </span>
+                ) : null}
+                {steps && data.status ? (
+                  <span className="ml-2 text-transcript-caption">{String(data.status)}</span>
+                ) : null}
+                {data.error ? (
+                  <pre className="wrap-anywhere whitespace-pre-wrap text-destructive">
+                    {displayValue(data.error)}
+                  </pre>
+                ) : null}
+              </div>
             </li>
           );
         })}
@@ -155,50 +190,75 @@ export function ResultList({ items, steps }: { items: unknown[]; steps: boolean 
   );
 }
 
-export function StructuredToolContent({ message }: { message: UIMessage }) {
-  const locale = useLocale();
+function extractStructuredPayload(message: UIMessage) {
   const server = mcpServerName(message);
-  const localize = !server && !message.toolName?.startsWith("ext__");
+  const identity = toolIdentity(message);
+  const localize = !server && !identity.startsWith("ext__");
   const result = message.toolResult;
   const raw = readTerminalEnvelope(result?.rawOutput);
   const text = result?.stdout ?? result?.content;
   const value =
-    raw.structuredContent ?? (text ? parseResult(text) : Object.keys(raw).length ? raw : undefined);
+    raw.structuredContent ??
+    (text ? parseResult(text) : Object.keys(raw).length > 0 ? raw : undefined);
   const record = isObject(value) ? value : {};
   const tools = record.tools ?? record.results ?? value;
   const steps = record.steps ?? message.toolInput?.steps;
-  const search = message.toolName === "ToolSearch" || message.toolName === "compozy__tool_search";
+  const isSearch = identity === "ToolSearch" || identity === "compozy__tool_search";
+  const hasInput = Boolean(message.toolInput && Object.keys(message.toolInput).length > 0);
+  return {
+    server,
+    localize,
+    value,
+    hasSteps: Array.isArray(steps),
+    steps: Array.isArray(steps) ? steps : null,
+    searchTools: isSearch && Array.isArray(tools) ? tools : null,
+    showOutput: value !== undefined && !record.steps && !(isSearch && Array.isArray(tools)),
+    hasInput,
+  };
+}
+
+function StructuredOutputPanel({ value, localize }: { value: unknown; localize: boolean }) {
+  const locale = useLocale();
+  return (
+    <section className={cn(codePanel, "@container")} data-slot="tool-call-row-output">
+      <div className={cn(panelHeader, "justify-between")}>
+        <Eyebrow>{m.transcript_tools_result({}, { locale })}</Eyebrow>
+        <CopyIconButton
+          value={displayValue(value)}
+          copyLabel={m.transcript_tools_copy_output({}, { locale })}
+        />
+      </div>
+      <div className="max-h-56 min-w-0 overflow-auto px-2.5 py-2">
+        {isObject(value) ? (
+          <ParameterGrid fields={value} localize={localize} />
+        ) : (
+          <pre className={codeBody}>{displayValue(value)}</pre>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function StructuredToolContent({ message }: { message: UIMessage }) {
+  const locale = useLocale();
+  const model = extractStructuredPayload(message);
   return (
     <>
-      {server ? <Eyebrow>{m.transcript_tools_mcp_server({ server }, { locale })}</Eyebrow> : null}
-      {message.toolInput && Object.keys(message.toolInput).length ? (
+      {model.server ? (
+        <Eyebrow>{m.transcript_tools_mcp_server({ server: model.server }, { locale })}</Eyebrow>
+      ) : null}
+      {model.hasInput && message.toolInput ? (
         <section className="@container min-w-0" data-slot="tool-call-row-input">
           <Eyebrow className="mb-1.5 block text-muted-foreground">
             {m.transcript_tools_parameters({}, { locale })}
           </Eyebrow>
-          <ParameterGrid fields={message.toolInput} localize={localize} />
+          <ParameterGrid fields={message.toolInput} localize={model.localize} />
         </section>
       ) : null}
-      {Array.isArray(steps) ? <ResultList items={steps} steps /> : null}
-      {search && Array.isArray(tools) ? (
-        <ResultList items={tools} steps={false} />
-      ) : value !== undefined && !record.steps ? (
-        <section className={cn(codePanel, "@container")} data-slot="tool-call-row-output">
-          <div className={cn(panelHeader, "justify-between")}>
-            <Eyebrow>{m.transcript_tools_result({}, { locale })}</Eyebrow>
-            <CopyIconButton
-              value={displayValue(value)}
-              copyLabel={m.transcript_tools_copy_output({}, { locale })}
-            />
-          </div>
-          <div className="max-h-56 min-w-0 overflow-auto px-2.5 py-2">
-            {isObject(value) ? (
-              <ParameterGrid fields={value} localize={localize} />
-            ) : (
-              <pre className={codeBody}>{displayValue(value)}</pre>
-            )}
-          </div>
-        </section>
+      {model.steps ? <ResultList items={model.steps} steps /> : null}
+      {model.searchTools ? <ResultList items={model.searchTools} steps={false} /> : null}
+      {model.showOutput ? (
+        <StructuredOutputPanel value={model.value} localize={model.localize} />
       ) : null}
     </>
   );

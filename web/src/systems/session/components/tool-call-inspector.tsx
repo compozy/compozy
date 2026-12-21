@@ -1,6 +1,6 @@
 import { readTerminalEnvelope } from "../lib/session-terminal-tools";
 import { ResultList } from "./tool-renderers/structured-tool-content";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
@@ -33,20 +33,18 @@ export function InspectorFrame({
 }) {
   const locale = useLocale();
   const [raw, setRaw] = useState(false);
+  const permissionHeadingId = useId();
+  const rawPanelId = useId();
   const permission = tools.transcript_tools_permission({}, { locale });
   return (
     <div
       data-testid="tool-call-inspector"
       className="flex min-w-0 flex-col gap-2 text-small-body text-muted-foreground select-text"
     >
-      {raw ? (
-        <DetailPayload text={payload} downloadName="tool-call.json" defaultExpanded />
-      ) : (
-        children
-      )}
+      {children}
       {permissions?.length ? (
-        <section aria-label={permission} data-testid="tool-call-permission">
-          <Eyebrow>{permission}</Eyebrow>
+        <section aria-labelledby={permissionHeadingId} data-testid="tool-call-permission">
+          <Eyebrow id={permissionHeadingId}>{permission}</Eyebrow>
           {permissions.map(({ id, data, partIndex }) =>
             isAgentEventPayload(data) && typeof data.request_id === "string" ? (
               <div key={id} data-part-index={partIndex}>
@@ -66,18 +64,22 @@ export function InspectorFrame({
           )}
         </section>
       ) : null}
-      <TranscriptDisclosure
-        data-testid="tool-call-raw-toggle"
-        expanded={raw}
-        onToggle={() => setRaw(!raw)}
-        label={
-          raw
-            ? tools.transcript_tools_formatted_view({}, { locale })
-            : tools.transcript_tools_raw_payload({}, { locale })
-        }
-        icon={<Braces aria-hidden="true" className="size-3.5" />}
-        className="border-t border-line-soft pt-1 text-transcript-meta text-subtle"
-      />
+      <div className="border-t border-line-soft pt-1">
+        <TranscriptDisclosure
+          aria-controls={rawPanelId}
+          data-testid="tool-call-raw-toggle"
+          expanded={raw}
+          onToggle={() => setRaw(!raw)}
+          label={tools.transcript_tools_raw_payload({}, { locale })}
+          icon={<Braces aria-hidden="true" className="size-3.5" />}
+          className="text-transcript-meta text-subtle"
+        />
+        {raw ? (
+          <div id={rawPanelId} className="mt-1.5">
+            <DetailPayload text={payload} downloadName="tool-call.json" defaultExpanded />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

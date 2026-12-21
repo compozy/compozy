@@ -90,8 +90,10 @@ export function toolVisualStatus(input: SessionToolVisualInput): SessionToolVisu
   if (input.toolOutcome === "declined" || input.toolOutcome === "timed_out")
     return input.toolOutcome;
   if (input.toolOutcome === "canceled") return "stopped";
-  if (input.toolOutcome === "failed") return "failed";
-  if (input.toolOutcome === "success") return "settled";
+  if (input.toolOutcome === "failed") return input.turnFailed ? "failed" : "absorbed";
+  if (input.toolOutcome === "completed" || input.toolOutcome === "success") {
+    return input.resultEmpty ? "empty" : "settled";
+  }
   if (input.status === "running") return "live";
   if (input.status === "interrupted") return "stopped";
   if (input.isError || input.resultFailed) {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { SessionToolGroupRow } from "@/components/assistant-ui/session-tool-group-row";
@@ -389,7 +389,7 @@ describe("allowed receipt inside a work group", () => {
       />
     );
     expect(screen.queryByTestId("permission-allowed-receipt")).toBeNull();
-    fireEvent.click(screen.getByTestId("turn-permissions-audit"));
+    fireEvent.click(within(screen.getByTestId("turn-permissions-audit")).getByRole("button"));
     const line = screen.getByTestId("permission-allowed-receipt");
     expect(line).toHaveTextContent("Allowed by the permission level");
     expect(line.closest("[data-part-index]")).toHaveAttribute("data-part-index", "7");
@@ -431,7 +431,7 @@ describe("allowed receipt inside a work group", () => {
     const read = tool(1);
     if (read.kind !== "tool") throw new Error("expected tool");
     const [row] = deriveSessionRows([
-      { ...read, toolCategory: "read", toolVisibility: "internal", toolOutcome: "success" },
+      { ...read, toolCategory: "read", toolVisibility: "internal", toolOutcome: "completed" },
       {
         ...read,
         id: "failed-read",
@@ -452,9 +452,9 @@ describe("allowed receipt inside a work group", () => {
     );
     expect(screen.getAllByTestId("tool-call-row")).toHaveLength(2);
     expect(
-      document.querySelector('[data-slot="tool-call-row"][data-status="failed"]')
+      document.querySelector('[data-slot="tool-call-row"][data-status="absorbed"]')
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("internal-reads-disclosure"));
+    fireEvent.click(within(screen.getByTestId("internal-reads-disclosure")).getByRole("button"));
     expect(screen.getAllByTestId("tool-call-row")).toHaveLength(3);
   });
 

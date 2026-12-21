@@ -59,7 +59,6 @@ export function PermissionReceipt({
       }
       data-decision={decision}
       data-actor={actor}
-      paired={paired}
     >
       {copy.prefix}
       {copy.subject ? (
@@ -150,7 +149,8 @@ export function PermissionDataPart({
   if (decision !== null) {
     const actor = permissionDecisionActor(
       renderContext?.resolvedInteractions.get(data.request_id),
-      data.resolved_by
+      data.resolved_by,
+      data.original_denial_actor
     );
     return (
       <PermissionReceipt

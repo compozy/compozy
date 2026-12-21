@@ -1154,6 +1154,7 @@ it("keeps the failed command on the rail and displays the full script in the ins
     />
   );
   expect(queryPreview()).toHaveTextContent('python3 -c "…"');
+  expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
   expect(queryRoot()?.querySelector('[data-slot="pill"]')).toHaveTextContent("exit 1");
   expect(queryRoot()?.querySelector('[data-family="execute"]')).toBeInTheDocument();
   expect(screen.queryByText("bad script")).toBeNull();
@@ -1162,6 +1163,22 @@ it("keeps the failed command on the rail and displays the full script in the ins
   expect(screen.getByTestId("bash-stderr")).toHaveTextContent("bad script");
   fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
   expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent("exit_code");
+});
+
+it("keeps an explicitly completed call green even when stderr mentions an error phrase", () => {
+  render(
+    <SessionToolCallRow
+      turnSettled
+      message={makeToolMessage({
+        toolName: "Bash",
+        toolOutcome: "completed",
+        toolInput: { command: "git status" },
+        toolResult: { stdout: "ok", stderr: "warning: no such file or directory" },
+      })}
+    />
+  );
+  expect(queryRoot()).toHaveAttribute("data-status", "success");
+  expect(queryStatusIndicator()).toBeNull();
 });
 it.each(["declined", "timed_out"])("renders just one %s badge", toolOutcome => {
   render(

@@ -151,7 +151,38 @@ function foldTurnGroup(
     group,
     endedAtMs == null ? recordedTimes : [...recordedTimes, endedAtMs]
   );
-  const counts = summarizeToolGroup(collectTurnToolParts(rowsInsideFold), locale)?.label ?? null;
+  const summary = summarizeToolGroup(collectTurnToolParts(rowsInsideFold), locale);
+  const outcomeSuffixes = summary
+    ? [
+        ...(summary.declinedCount
+          ? [
+              m.web_chat_declined_count(
+                { count: summary.declinedCount.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
+          : []),
+        ...(summary.timedOutCount
+          ? [
+              m.web_chat_timed_out_count(
+                { count: summary.timedOutCount.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
+          : []),
+        ...(summary.canceledCount
+          ? [
+              m.web_chat_canceled_count(
+                { count: summary.canceledCount.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
+          : []),
+      ]
+    : [];
+  const counts = summary
+    ? [summary.label, ...outcomeSuffixes].filter(Boolean).join(" · ") || null
+    : null;
   const foldRow: SessionTurnFoldRow = {
     kind: "turn-fold",
     id: `turn-fold:${turnId}`,

@@ -221,17 +221,17 @@ O fluxo SSE padrão (`GET …/stream?frames=transcript`) usa as mesmas partes em
 `transcript_snapshot` e `transcript_delta`. O fluxo do prompt (`POST …/prompt`)
 envia os mesmos metadados em `providerMetadata.compozy` nos quadros de entrada e saída da ferramenta.
 
-| `content` do evento | Parte da ferramenta na transcrição | Significado |
-| --- | --- | --- |
-| `canonical_tool_id` | `canonicalToolId` | Nome da ferramenta integrada ou ID da ferramenta registrada |
-| `tool_category` | `toolCategory` | Ação comum aos providers, como `read`, `edit`, `execute` ou `mcp` |
-| `tool_kind` | `toolKind` | Tipo de ferramenta ACP |
-| `mcp_server`, `mcp_tool` | `mcpServer`, `mcpTool` | Nomes do servidor e da ferramenta MCP |
-| `tool_target` | `toolTarget` | Prévia do comando, caminho ou outro alvo em uma linha |
-| `tool_visibility` | `toolVisibility` | `visible` ou `internal` para leituras de esquemas do ambiente do agente fora do workspace |
-| `tool_outcome` | `toolOutcome` | `completed`, `failed`, `declined`, `timed_out` ou `canceled` |
-| `tool_identity_strength` | `toolIdentityStrength` | Grau de certeza da identificação, de 0 a 4. A evidência mais forte tem prioridade. |
-| `tool_presentation` | `toolPresentation` | Dados de exibição com `source` (`curated` ou `descriptor`) e os campos opcionais `label` e `preview` |
+| `content` do evento      | Parte da ferramenta na transcrição | Significado                                                                                          |
+| ------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `canonical_tool_id`      | `canonicalToolId`                  | Nome da ferramenta integrada ou ID da ferramenta registrada                                          |
+| `tool_category`          | `toolCategory`                     | Ação comum aos providers, como `read`, `edit`, `execute` ou `mcp`                                    |
+| `tool_kind`              | `toolKind`                         | Tipo de ferramenta ACP                                                                               |
+| `mcp_server`, `mcp_tool` | `mcpServer`, `mcpTool`             | Nomes do servidor e da ferramenta MCP                                                                |
+| `tool_target`            | `toolTarget`                       | Prévia do comando, caminho ou outro alvo em uma linha                                                |
+| `tool_visibility`        | `toolVisibility`                   | `visible` ou `internal` para leituras de esquemas do ambiente do agente fora do workspace            |
+| `tool_outcome`           | `toolOutcome`                      | `completed`, `failed`, `declined`, `timed_out` ou `canceled`                                         |
+| `tool_identity_strength` | `toolIdentityStrength`             | Grau de certeza da identificação, de 0 a 4. A evidência mais forte tem prioridade.                   |
+| `tool_presentation`      | `toolPresentation`                 | Dados de exibição com `source` (`curated` ou `descriptor`) e os campos opcionais `label` e `preview` |
 
 Quando `source` é `curated`, o CompozyOS usa `canonicalToolId` para escolher o verbo no idioma da interface.
 Quando `source` é `descriptor`, exiba o texto de `label` como o autor escreveu.

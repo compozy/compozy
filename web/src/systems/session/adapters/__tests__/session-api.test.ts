@@ -2428,7 +2428,7 @@ describe("fetchSessionTranscript", () => {
         parentToolCallId: "parent",
         toolPresentation: { source: "curated", preview: "path" },
       };
-      const lifecycle = { toolOutcome: "success", toolVisibility: "internal" };
+      const lifecycle = { toolOutcome: "completed", toolVisibility: "internal" };
       const part = {
         type,
         toolName: "Read",

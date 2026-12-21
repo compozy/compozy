@@ -85,7 +85,7 @@ export function isInternalRead(part: SessionTimelineToolPart) {
     part.toolVisibility === "internal" &&
     part.toolCategory === "read" &&
     !part.isError &&
-    (!part.toolOutcome || part.toolOutcome === "success")
+    (!part.toolOutcome || part.toolOutcome === "completed" || part.toolOutcome === "success")
   );
 }
 

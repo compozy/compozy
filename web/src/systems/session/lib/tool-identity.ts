@@ -29,11 +29,27 @@ export function toolIdentity(input: ToolMetadata & { toolName?: string }) {
   return categoryNames.get(category) ?? name;
 }
 
+const WRAPPER_KEYS = new Set([
+  "Arguments",
+  "arguments",
+  "ServerName",
+  "serverName",
+  "server_name",
+  "ToolName",
+  "toolName",
+  "tool_name",
+]);
+
 export function toolArguments(args: Record<string, unknown> = {}): Record<string, unknown> {
   const nested = args.Arguments ?? args.arguments;
-  return typeof nested === "object" && nested !== null && !Array.isArray(nested)
-    ? (nested as Record<string, unknown>)
-    : args;
+  if (typeof nested !== "object" || nested === null || Array.isArray(nested)) {
+    return args;
+  }
+  const keys = Object.keys(args);
+  if (keys.every(key => WRAPPER_KEYS.has(key))) {
+    return nested as Record<string, unknown>;
+  }
+  return args;
 }
 
 export function mcpServerName(input: ToolMetadata & { toolName?: string }) {

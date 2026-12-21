@@ -214,13 +214,25 @@ function openReceipt(
   };
 }
 
+function normalizePermissionLabel(value: string): string {
+  return value
+    .trim()
+    .replace(/^MCP Tool\s+/i, "")
+    .toLowerCase();
+}
+
+function dedupPermissionSubject(toolName: string, subject: string | null): string | null {
+  if (!subject) return null;
+  return normalizePermissionLabel(subject) === normalizePermissionLabel(toolName) ? null : subject;
+}
+
 function genericReceipt(
   permission: PermissionRequest,
   decision: PermissionDecision,
   lead: string,
   locale: Locale
 ): ReceiptSentence {
-  const subject = primaryPermissionSubject(permission);
+  const subject = dedupPermissionSubject(permission.toolName, primaryPermissionSubject(permission));
   const join = subject ? " — " : "";
   const scope = isAlwaysDecision(decision) ? getAlwaysScope({}, { locale }) : "";
   if (isAllowDecision(decision)) {
@@ -303,7 +315,7 @@ export function permissionExpiredReceiptCopy(
         : m.transcript_status_the_terminal_did_not_open({}, { locale }),
     };
   }
-  const subject = primaryPermissionSubject(permission);
+  const subject = dedupPermissionSubject(permission.toolName, primaryPermissionSubject(permission));
   return {
     prefix: `${lead} · ${permission.toolName}${subject ? " — " : ""}`,
     subject,
