@@ -32,11 +32,11 @@ func (r *RuntimeRegistry) dispatch(
 		ctx = WithCachedMCPProjection(ctx)
 	}
 	inputs, err := r.policyInputsReadOnly(ctx, scope)
-	if req.RoutedBy == ToolIDToolCall && err == nil {
-		// Recheck explicit denies even if a client retained an older listing.
-		if matchesToolPattern(inputs.DenyTools, req.RoutedBy) || matchesToolPattern(inputs.Agent.DenyTools, req.RoutedBy) {
-			return ToolResult{}, NewToolError(ErrorCodeDenied, req.RoutedBy, "Tool policy denies this call.", ErrToolDenied, ReasonPolicyDenied)
-		}
+	// Recheck explicit denies even if a client retained an older listing.
+	if err == nil && req.RoutedBy == ToolIDToolCall &&
+		(matchesToolPattern(inputs.DenyTools, req.RoutedBy) || matchesToolPattern(inputs.Agent.DenyTools, req.RoutedBy)) {
+		return ToolResult{}, NewToolError(ErrorCodeDenied, req.RoutedBy,
+			"Tool policy denies this call.", ErrToolDenied, ReasonPolicyDenied)
 	}
 	audit := &checkInDispatch{
 		recorder:   r.checkInRecorder,
@@ -75,6 +75,16 @@ func (r *RuntimeRegistry) dispatch(
 	if err != nil {
 		return ToolResult{}, err
 	}
+	return r.dispatchAdmitted(ctx, handlerCtx, scope, req, audit, started)
+}
+
+func (r *RuntimeRegistry) dispatchAdmitted(
+	ctx, handlerCtx context.Context,
+	scope Scope,
+	req CallRequest,
+	audit *checkInDispatch,
+	started time.Time,
+) (result ToolResult, callErr error) {
 	target, err := r.resolveDispatchTarget(ctx, scope, req)
 	target.audit = audit
 	if req.RoutedBy == ToolIDToolCall {

@@ -1031,11 +1031,50 @@ func (r *hostedRouterRenderer) RenderForTool(_ context.Context, req ToolComponen
 
 func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should carry the executed result contract without a target in the proxy listing [UT-084]",
+		func(t *testing.T) {
+			t.Parallel()
+			executable := hostedTestExecutable(t, "compozy")
+			peer := hostedTestPeer(executable)
+			target := hostedRuntimeNativeTool("compozy__hosted_views", tools.RiskRead, true)
+			target.Descriptor = hostedResultViewDescriptor(t)
+			target.Call = func(context.Context, tools.Scope, tools.CallRequest) (tools.ToolResult, error) {
+				return tools.ToolResult{Structured: json.RawMessage(`{"record":{"id":"target"}}`)}, nil
+			}
+			registry := hostedRuntimeRegistry(t, tools.DefaultPolicyInputs(), nil, target)
+			service := newHostedTestService(t, executable, registry, time.Now)
+			bind := hostedTestBind(t, service, "session", peer)
+			bind.Tools = []tools.ToolView{hostedRouterView(t), hostedBuiltinTestView(tools.ToolIDToolList)}
+			proxy := newHostedProxyClientStub(bind)
+			proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
+				result, err := service.Call(t.Context(), req, peer)
+				if err == nil && (result.EffectiveToolID != target.Descriptor.ID || !result.RequiresStructured) {
+					t.Error("missing execution metadata for the compact result")
+				}
+				return result, err
+			}
+			session := startHostedBudgetProxy(t, proxy, HostedProxyOptions{Catalog: true}, nil)
+			result, err := session.CallTool(t.Context(), &mcpsdk.CallToolParams{
+				Name:      tools.ToolIDToolCall.String(),
+				Arguments: map[string]string{"tool_id": target.Descriptor.ID.String()},
+			})
+			if err != nil || result.IsError || !strings.Contains(fmt.Sprint(result.StructuredContent), "target") {
+				t.Fatalf("compact result = %v, %v", result, err)
+			}
+		},
+	)
 	t.Run("Should resolve routed terminals and extension turns before dispatch [UT-054]", func(t *testing.T) {
 		t.Parallel()
 		executable := hostedTestExecutable(t, "compozy")
 		peer := hostedTestPeer(executable)
-		registry := &hostedRegistryStub{views: []tools.ToolView{hostedRouterView(t), hostedToolView(tools.ToolIDTerminalExec), hostedToolView("ext__fixture__open")}}
+		registry := &hostedRegistryStub{
+			views: []tools.ToolView{
+				hostedRouterView(t),
+				hostedToolView(tools.ToolIDTerminalExec),
+				hostedToolView("ext__fixture__open"),
+			},
+		}
 		service := newHostedTestService(t, executable, registry, time.Now)
 		renderer := &hostedRouterRenderer{}
 		service.componentRenderer = renderer
@@ -1044,7 +1083,11 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 		if err := service.BindRun(t.Context(), "session", "run", 1); err != nil {
 			t.Fatal(err)
 		}
-		request := HostedCallRequest{BindID: bind.BindID, ToolName: tools.ToolIDToolCall.String(), Input: []byte(`{"tool_id":"compozy__terminal_exec"}`)}
+		request := HostedCallRequest{
+			BindID:   bind.BindID,
+			ToolName: tools.ToolIDToolCall.String(),
+			Input:    []byte(`{"tool_id":"compozy__terminal_exec"}`),
+		}
 		proxy := newHostedProxyClientStub(bind)
 		proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
 			return service.Call(t.Context(), req, peer)
@@ -1059,7 +1102,10 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 			t.Fatal("wrong terminal target")
 		}
 		registry.mu.Lock()
-		registry.result = tools.ToolResult{Structured: []byte(`{}`), Component: &tools.ToolComponentBinding{Extension: "fixture", Component: "panel"}}
+		registry.result = tools.ToolResult{
+			Structured: []byte(`{}`),
+			Component:  &tools.ToolComponentBinding{Extension: "fixture", Component: "panel"},
+		}
 		registry.mu.Unlock()
 		extension := request
 		extension.Input = []byte(`{"tool_id":"ext__fixture__open"}`)

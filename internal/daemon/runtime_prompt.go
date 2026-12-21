@@ -52,10 +52,18 @@ func (o compozyRuntimePromptOverlay) Apply(
 	startup session.StartupPromptContext,
 	prompt string,
 ) (string, error) {
-	if o.state != nil && !startup.NativeToolsUnavailable && (startup.Provider == "codex" || startup.Provider == "agy" || startup.SessionType == session.SessionTypeTriage) {
+	if o.state != nil && !startup.NativeToolsUnavailable &&
+		(startup.Provider == "codex" || startup.Provider == "agy" || startup.SessionType == session.SessionTypeTriage) {
 		if registry, ok := o.state.toolRegistry.(*tools.RuntimeRegistry); ok {
-			scope := tools.Scope{ProfileID: startup.ProfileID, SessionID: startup.SessionID, WorkspaceID: startup.WorkspaceID, AgentName: startup.AgentName}
-			views, err := registry.BootstrapSessionProjection(tools.WithCachedMCPProjection(ctx), scope)
+			scope := tools.Scope{
+				ProfileID:   startup.ProfileID,
+				SessionID:   startup.SessionID,
+				WorkspaceID: startup.WorkspaceID,
+				AgentName:   startup.AgentName,
+			}
+			// Read the same policy projection as the bind without starting external discovery.
+			readCtx := tools.WithImmutableProjection(tools.WithCachedMCPProjection(ctx))
+			views, err := registry.HostedSessionProjection(readCtx, scope)
 			if err == nil {
 				startup.RouterListed = mcp.CatalogRouterListed(views)
 			}
@@ -125,7 +133,9 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 				"CLI/API commands, and `tool_id` inputs.\n\n",
 		)
 		if startup.RouterListed {
-			builder.WriteString("Tools that the runtime does not list run through compozy__tool_call with the canonical tool ID.\n\n")
+			builder.WriteString(
+				"Tools that the runtime does not list run through compozy__tool_call with the canonical tool ID.\n\n",
+			)
 		}
 		builder.WriteString(
 			"When you delegate or parallelize work, choose the surface by what the work does. " +

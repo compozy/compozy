@@ -61,12 +61,11 @@ func (c *hostedProxyCatalog) applyBudgetedListing(
 		_, requested := c.pending[d.ID]
 		promoted := requested && hostedToolActivatable(view)
 		delete(c.pending, d.ID)
-		if c.search != nil && !listed && !promoted {
-			if c.threshold > 0 && d.Source.Kind == tools.SourceMCP && count > c.threshold {
-				deferred[d.ID] = view
-				servers[name] = count
-				continue
-			}
+		if c.search != nil && !listed && !promoted &&
+			d.Source.Kind == tools.SourceMCP && count > c.threshold {
+			deferred[d.ID] = view
+			servers[name] = count
+			continue
 		}
 		listing.views = append(listing.views, *view)
 	}

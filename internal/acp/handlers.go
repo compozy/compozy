@@ -361,8 +361,11 @@ func (p *AgentProcess) awaitPendingPermission(
 	}
 }
 
-func (p *AgentProcess) interceptPermissionResponse(ctx context.Context, request, display acpsdk.RequestPermissionRequest,
-	turnID, requestID, providerID string) (*acpsdk.RequestPermissionResponse, error) {
+func (p *AgentProcess) interceptPermissionResponse(
+	ctx context.Context,
+	request, display acpsdk.RequestPermissionRequest,
+	turnID, requestID, providerID string,
+) (*acpsdk.RequestPermissionResponse, error) {
 	handled, err := p.interceptProviderNativePermissionRequest(ctx, request)
 	if !handled || err == nil {
 		return nil, nil

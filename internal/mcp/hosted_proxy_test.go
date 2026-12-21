@@ -3265,7 +3265,10 @@ func TestHostedCatalogListing(t *testing.T) {
 		}
 		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: views, Digest: "initial"})
 		stub.block = func(req HostedCallRequest) (HostedCallResponse, error) {
-			return HostedCallResponse{DiscoveredToolIDs: []tools.ToolID{"mcp__fixture__echo1"}, Result: tools.ToolResult{Structured: []byte(`{"tools":[{"id":"mcp__fixture__echo1"}]}`)}}, nil
+			return HostedCallResponse{
+				DiscoveredToolIDs: []tools.ToolID{"mcp__fixture__echo1"},
+				Result:            tools.ToolResult{Structured: []byte(`{"tools":[{"id":"mcp__fixture__echo1"}]}`)},
+			}, nil
 		}
 		updates, opts := hostedListUpdates()
 		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true, ToolListThreshold: 1}, opts)
@@ -3273,17 +3276,31 @@ func TestHostedCatalogListing(t *testing.T) {
 		if err != nil || len(list.Tools) != 25 || list.NextCursor != "" {
 			t.Fatalf("catalog list = %v %v", list, err)
 		}
-		eager := []tools.ToolID{tools.ToolIDToolSearch, tools.ToolIDToolInfo, tools.ToolIDToolCall, tools.ToolIDTerminalExec, tools.ToolIDMonitorCreate}
+		eager := []tools.ToolID{
+			tools.ToolIDToolSearch,
+			tools.ToolIDToolInfo,
+			tools.ToolIDToolCall,
+			tools.ToolIDTerminalExec,
+			tools.ToolIDMonitorCreate,
+		}
 		for _, tool := range list.Tools {
 			id := tools.ToolID(tool.Name)
-			if !isHostedCoreBuiltinTool(id) && id != tools.ToolIDToolCall || (tool.Meta["anthropic/alwaysLoad"] == true) != slices.Contains(eager, id) {
+			if !isHostedCoreBuiltinTool(id) && id != tools.ToolIDToolCall ||
+				(tool.Meta["anthropic/alwaysLoad"] == true) != slices.Contains(eager, id) {
 				t.Fatalf("unexpected catalog entry %s", id)
 			}
-			if id == tools.ToolIDToolCall && (tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint != nil) {
+			if id == tools.ToolIDToolCall &&
+				(tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint != nil) {
 				t.Fatalf("unsafe hints: %+v", tool.Annotations)
 			}
 		}
-		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: tools.ToolIDToolSearch.String(), Arguments: map[string]string{"message": "echo"}})
+		result, err := session.CallTool(
+			t.Context(),
+			&sdkmcp.CallToolParams{
+				Name:      tools.ToolIDToolSearch.String(),
+				Arguments: map[string]string{"message": "echo"},
+			},
+		)
 		if err != nil || result.IsError || stub.lastCall(t).DiscoverTools {
 			t.Fatalf("search = %+v %v", result, err)
 		}
@@ -3296,11 +3313,15 @@ func TestHostedCatalogListing(t *testing.T) {
 			t.Fatal("unexpected discovery notification")
 		default:
 		}
-		reduced := slices.DeleteFunc(slices.Clone(views), func(v tools.ToolView) bool { return v.Descriptor.ID == tools.ToolIDTerminalExec })
+		reduced := slices.DeleteFunc(
+			slices.Clone(views),
+			func(v tools.ToolView) bool { return v.Descriptor.ID == tools.ToolIDTerminalExec },
+		)
 		stub.emitProjection(t, HostedProjectionResponse{Digest: "restricted", Tools: reduced})
 		select {
 		case update := <-updates:
-			if update.err != nil || len(update.result.Tools) != 24 || slices.Contains(sdkToolNames(update.result.Tools), tools.ToolIDTerminalExec.String()) {
+			if update.err != nil || len(update.result.Tools) != 24 ||
+				slices.Contains(sdkToolNames(update.result.Tools), tools.ToolIDTerminalExec.String()) {
 				t.Fatalf("restricted list = %+v", update)
 			}
 		case <-time.After(10 * time.Second):
@@ -3311,7 +3332,9 @@ func TestHostedCatalogListing(t *testing.T) {
 		t.Parallel()
 		views := []tools.ToolView{hostedRouterView(t), hostedBuiltinTestView(tools.ToolIDToolList)}
 		instructions := hostedServerOptions(true, views).Instructions
-		if !strings.Contains(instructions, "- compozy: 1 more tool") || !strings.Contains(instructions, "compozy__tool_call") || strings.Count(instructions, "\n- ") != 1 {
+		if !strings.Contains(instructions, "- compozy: 1 more tool") ||
+			!strings.Contains(instructions, "compozy__tool_call") ||
+			strings.Count(instructions, "\n- ") != 1 {
 			t.Fatal(instructions)
 		}
 		for n, suffix := range map[int]string{17: "... 1 more source", 18: "... 2 more sources"} {
@@ -3320,7 +3343,8 @@ func TestHostedCatalogListing(t *testing.T) {
 				counts[fmt.Sprintf("server%d", i)] = i + 1
 			}
 			got := catalogInstructions(counts)
-			if !strings.Contains(got, suffix+"\n") || strings.Count(got, "\n- ") != 16 || strings.Contains(got, "- server0:") {
+			if !strings.Contains(got, suffix+"\n") || strings.Count(got, "\n- ") != 16 ||
+				strings.Contains(got, "- server0:") {
 				t.Fatal(got)
 			}
 		}
@@ -3334,7 +3358,13 @@ func TestHostedCatalogListing(t *testing.T) {
 		for i := range 2044 {
 			views = append(views, hostedBudgetTestView("fixture", fmt.Sprintf("echo%04d", i)))
 		}
-		pinned := []tools.ToolID{tools.ToolIDToolList, tools.ToolIDToolSearch, tools.ToolIDToolInfo, tools.ToolIDTerminalExec, tools.ToolIDMonitorCreate}
+		pinned := []tools.ToolID{
+			tools.ToolIDToolList,
+			tools.ToolIDToolSearch,
+			tools.ToolIDToolInfo,
+			tools.ToolIDTerminalExec,
+			tools.ToolIDMonitorCreate,
+		}
 		for _, id := range pinned {
 			views = append(views, hostedBuiltinTestView(id))
 		}

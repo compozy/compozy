@@ -206,7 +206,9 @@ func (s *HostedService) Call(
 ) (response HostedCallResponse, err error) {
 	record, recordErr := s.recordForBind(ctx, req.BindID, peer)
 	if recordErr == nil {
-		call, unwrapErr := tools.UnwrapRouterCall(tools.CallRequest{ToolID: tools.ToolID(strings.TrimSpace(req.ToolName)), Input: req.Input})
+		call, unwrapErr := tools.UnwrapRouterCall(
+			tools.CallRequest{ToolID: tools.ToolID(strings.TrimSpace(req.ToolName)), Input: req.Input},
+		)
 		if unwrapErr != nil {
 			return HostedCallResponse{}, unwrapErr
 		}

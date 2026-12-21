@@ -69,13 +69,29 @@ func TestPromptToolIdentitySnapshot(t *testing.T) {
 		manager := &Manager{}
 		s := &Session{}
 		for _, name := range []string{"compozy__skill_view", "ext__swarm__done"} {
-			call := acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: name, TurnID: "a"}.WithTool(toolmeta.RouterToolID, []byte(`{"tool_id":"`+name+`"}`), false)
+			call := acp.AgentEvent{
+				Type:       acp.EventTypeToolCall,
+				ToolCallID: name,
+				TurnID:     "a",
+			}.WithTool(
+				toolmeta.RouterToolID,
+				[]byte(`{"tool_id":"`+name+`"}`),
+				false,
+			)
 			if got := manager.enrichToolIdentity(s, call).ToolIdentity().CanonicalToolID; got != name {
 				t.Fatalf("call identity %q", got)
 			}
 		}
 		for _, name := range []string{"ext__swarm__done", "compozy__skill_view"} {
-			result := acp.AgentEvent{Type: acp.EventTypeToolResult, ToolCallID: name, TurnID: "a"}.WithTool(toolmeta.RouterToolID, nil, false)
+			result := acp.AgentEvent{
+				Type:       acp.EventTypeToolResult,
+				ToolCallID: name,
+				TurnID:     "a",
+			}.WithTool(
+				toolmeta.RouterToolID,
+				nil,
+				false,
+			)
 			if got := manager.enrichToolIdentity(s, result).ToolIdentity().CanonicalToolID; got != name {
 				t.Fatalf("result identity %q", got)
 			}

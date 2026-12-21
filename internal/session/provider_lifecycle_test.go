@@ -479,8 +479,14 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			h := newHarness(t)
 			launcher := &recordingHostedMCPLauncher{bindErr: errors.New("bind failure")}
 			h.manager.hostedMCP = launcher
-			servers := []compozyconfig.MCPServer{{Name: toolmeta.HostedServerName, Args: []string{toolmeta.HostedBindNonceFlag, "fixture"}}}
-			opts := h.manager.prepareHostedMCPStartup(&Session{ID: "catalog"}, &sessionStartRuntime{mcpServers: servers}, acp.StartOpts{Command: tc.command, MCPServers: servers})
+			servers := []compozyconfig.MCPServer{
+				{Name: toolmeta.HostedServerName, Args: []string{toolmeta.HostedBindNonceFlag, "fixture"}},
+			}
+			opts := h.manager.prepareHostedMCPStartup(
+				&Session{ID: "catalog"},
+				&sessionStartRuntime{mcpServers: servers},
+				acp.StartOpts{Command: tc.command, MCPServers: servers},
+			)
 			if !tc.eager {
 				if opts.FinalizeStartup != nil || len(launcher.waits) != 0 {
 					t.Fatal("lazy launch waited for bind")
@@ -490,7 +496,10 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			if opts.FinalizeStartup == nil {
 				t.Fatal("missing bind gate")
 			}
-			if _, _, err := opts.FinalizeStartup(t.Context()); err == nil || len(launcher.waits) != 1 || len(launcher.cancels) != 1 {
+			if _, _, err := opts.FinalizeStartup(
+				t.Context(),
+			); err == nil || len(launcher.waits) != 1 ||
+				len(launcher.cancels) != 1 {
 				t.Fatalf("waits=%v cancellations=%v err=%v", launcher.waits, launcher.cancels, err)
 			}
 		})

@@ -19,7 +19,8 @@ func ParseRouterCall(toolID string, rawInput json.RawMessage) (RouterCall, bool,
 	}
 	var fields map[string]json.RawMessage
 	var call RouterCall
-	if json.Unmarshal(rawInput, &fields) != nil || json.Unmarshal(fields["tool_id"], &call.InnerToolID) != nil || !validRegistryID(call.InnerToolID) {
+	if json.Unmarshal(rawInput, &fields) != nil || json.Unmarshal(fields["tool_id"], &call.InnerToolID) != nil ||
+		!validRegistryID(call.InnerToolID) {
 		return RouterCall{}, true, errors.New("Specify a canonical tool ID in tool_id.")
 	}
 	if call.InnerToolID == RouterToolID {

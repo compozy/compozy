@@ -1350,12 +1350,23 @@ func TestDaemonNativeTools(t *testing.T) {
 	t.Parallel()
 	t.Run("Should guard the native router binding [UT-053]", func(t *testing.T) {
 		t.Parallel()
-		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})}, toolspkg.DefaultPolicyInputs())
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})},
+			toolspkg.DefaultPolicyInputs(),
+		)
 		if _, err := registry.Get(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.ToolIDToolCall); err != nil {
 			t.Fatal(err)
 		}
 		binding := (&daemonNativeTools{}).registryToolBindings(nil)[toolspkg.ToolIDToolCall]
-		if _, err := binding.call(t.Context(), toolspkg.Scope{}, toolspkg.CallRequest{}); !errors.Is(err, toolspkg.ErrToolBackendFailed) {
+		if _, err := binding.call(
+			t.Context(),
+			toolspkg.Scope{},
+			toolspkg.CallRequest{},
+		); !errors.Is(
+			err,
+			toolspkg.ErrToolBackendFailed,
+		) {
 			t.Fatalf("guard = %v", err)
 		}
 	})

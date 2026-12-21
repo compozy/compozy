@@ -18,13 +18,26 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		t.Parallel()
 		policy := toolspkg.DefaultPolicyInputs()
 		universe := []toolspkg.ToolID{toolspkg.ToolIDToolInfo, toolspkg.ToolIDToolCall, toolspkg.ToolIDToolList}
-		spec := sessionStartSpec{sessionID: "child", startAction: sessionStartActionResume, sessionType: SessionTypeUser,
+		spec := sessionStartSpec{
+			sessionID:   "child",
+			startAction: sessionStartActionResume,
+			sessionType: SessionTypeUser,
 			lineage: &store.SessionLineage{
-				ParentSessionID: "parent", RootSessionID: "parent", SpawnDepth: 1,
-				PermissionPolicy: store.SessionPermissionPolicy{MaterializedTools: true, Tools: []string{toolspkg.ToolIDToolInfo.String()}},
+				ParentSessionID: "parent",
+				RootSessionID:   "parent",
+				SpawnDepth:      1,
+				PermissionPolicy: store.SessionPermissionPolicy{
+					MaterializedTools: true,
+					Tools:             []string{toolspkg.ToolIDToolInfo.String()},
+				},
 			},
 		}
-		if err := spec.materializeRootDelegationPolicy(compozyconfig.AgentDef{}, compozyconfig.ResolvedAgent{SessionMCP: true}, toolspkg.ToolsetCatalog{}, universe); err != nil {
+		if err := spec.materializeRootDelegationPolicy(
+			compozyconfig.AgentDef{},
+			compozyconfig.ResolvedAgent{SessionMCP: true},
+			toolspkg.ToolsetCatalog{},
+			universe,
+		); err != nil {
 			t.Fatal(err)
 		}
 		policy.Session.Enforced = true

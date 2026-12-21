@@ -260,7 +260,10 @@ func TestRouterIdentity(t *testing.T) {
 			t.Fatalf("parse = %+v, %v", call, err)
 		}
 		for _, input := range []string{string(raw), `{"server":"compozy-hosted-tools","tool":"compozy__tool_call","arguments":` + string(raw) + "}", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__tool_call","Arguments":` + string(raw) + "}"} {
-			id, args := toolmeta.UnwrapToolArguments(toolmeta.ToolIdentity{CanonicalToolID: toolmeta.RouterToolID}, []byte(input))
+			id, args := toolmeta.UnwrapToolArguments(
+				toolmeta.ToolIdentity{CanonicalToolID: toolmeta.RouterToolID},
+				[]byte(input),
+			)
 			if id != call.InnerToolID || string(args) != string(call.Arguments) {
 				t.Fatalf("unwrap = %s %s", id, args)
 			}

@@ -161,8 +161,18 @@ func (c *hostedProxyCatalog) callMiddleware(
 			if method == mcpToolsCallMethod && ok && call.Params != nil && !c.serves(server, call.Params.Name) {
 				c.refresh(ctx, server, client, bindID)
 				if c.catalogMode && !c.serves(server, call.Params.Name) {
-					failure := tools.NewToolError(tools.ErrorCodeNotFound, "", "Tool not found.", tools.ErrToolNotFound, tools.ReasonToolUnknown)
-					return &sdkmcp.CallToolResult{IsError: true, Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: hostedToolErrorMessage(failure)}}, StructuredContent: hostedToolErrorStructuredContent(failure)}, nil
+					failure := tools.NewToolError(
+						tools.ErrorCodeNotFound,
+						"",
+						"Tool not found.",
+						tools.ErrToolNotFound,
+						tools.ReasonToolUnknown,
+					)
+					return &sdkmcp.CallToolResult{
+						IsError:           true,
+						Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: hostedToolErrorMessage(failure)}},
+						StructuredContent: hostedToolErrorStructuredContent(failure),
+					}, nil
 				}
 			}
 			return next(ctx, method, req)
@@ -202,7 +212,10 @@ func (c *hostedProxyCatalog) listSnapshot(
 	sdkRequest := req
 	if c.catalogMode {
 		// The wire cursor addresses the pinned order, not the SDK's alphabetical order.
-		original := req.(*sdkmcp.ListToolsRequest)
+		original, ok := req.(*sdkmcp.ListToolsRequest)
+		if !ok || original == nil {
+			return nil, c.catalog.Digest, hostedListVersion{}, fmt.Errorf("mcp: invalid list request %T", req)
+		}
 		copied := *original
 		if original.Params != nil {
 			params := *original.Params

@@ -346,10 +346,19 @@ func TestHarnessContextIntegrationScopesToolGuidanceForInternalCallers(t *testin
 				}
 				policy.DenyTools = []toolspkg.ToolPattern{deny}
 			}
-			registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})}, policy)
+			registry := newDaemonNativeRegistry(
+				t,
+				&daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})},
+				policy,
+			)
 			overlay := compozyRuntimePromptOverlay{state: &bootState{toolRegistry: registry}}
-			prompt, err := overlay.Apply(t.Context(), session.StartupPromptContext{Provider: "codex", SessionID: "catalog"}, "")
-			if err != nil || strings.Contains(prompt, "run through compozy__tool_call") == hidden || strings.Contains(prompt, "Subagents can run without") {
+			prompt, err := overlay.Apply(
+				t.Context(),
+				session.StartupPromptContext{Provider: "codex", SessionID: "catalog"},
+				"",
+			)
+			if err != nil || strings.Contains(prompt, "run through compozy__tool_call") == hidden ||
+				strings.Contains(prompt, "Subagents can run without") {
 				t.Fatalf("hidden=%t, error=%v", hidden, err)
 			}
 		}

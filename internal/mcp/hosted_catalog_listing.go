@@ -117,7 +117,9 @@ func catalogListing(views []tools.ToolView) ([]tools.ToolView, map[string]int) {
 }
 
 func hostedServerOptions(catalog bool, views []tools.ToolView) *sdkmcp.ServerOptions {
-	opts := &sdkmcp.ServerOptions{Capabilities: &sdkmcp.ServerCapabilities{Tools: &sdkmcp.ToolCapabilities{ListChanged: true}}}
+	opts := &sdkmcp.ServerOptions{
+		Capabilities: &sdkmcp.ServerCapabilities{Tools: &sdkmcp.ToolCapabilities{ListChanged: true}},
+	}
 	if catalog {
 		opts.PageSize = hostedToolLimit
 		_, counts := catalogListing(views)
@@ -146,7 +148,10 @@ func catalogInstructions(counts map[string]int) string {
 	if more := len(names) - hostedDirectoryMaxServers; more > 0 {
 		fmt.Fprintf(&directory, "\n... %d more source%s", more, pluralSuffix(more))
 	}
-	directory.WriteString("\nTo use one: call compozy__tool_search, read the input schema with compozy__tool_info, then call compozy__tool_call with tool_id and arguments.")
+	directory.WriteString(
+		"\nTo use one: call compozy__tool_search, read the input schema with compozy__tool_info, " +
+			"then call compozy__tool_call with tool_id and arguments.",
+	)
 	return directory.String()
 }
 
@@ -160,8 +165,14 @@ func pluralSuffix(n int) string {
 // The SDK sorts by name before pagination. Read the bounded registration in one page,
 // then apply the hosted order before cutting the wire pages.
 func pageCatalog(req sdkmcp.Request, result sdkmcp.Result, catalog tools.AdvertisedCatalog) error {
-	list := result.(*sdkmcp.ListToolsResult)
-	request := req.(*sdkmcp.ListToolsRequest)
+	list, ok := result.(*sdkmcp.ListToolsResult)
+	if !ok || list == nil {
+		return fmt.Errorf("mcp: invalid list result %T", result)
+	}
+	request, ok := req.(*sdkmcp.ListToolsRequest)
+	if !ok || request == nil {
+		return fmt.Errorf("mcp: invalid list request %T", req)
+	}
 	start := 0
 	if request.Params != nil && request.Params.Cursor != "" {
 		for offset := sdkmcp.DefaultPageSize; offset < hostedToolLimit; offset += sdkmcp.DefaultPageSize {

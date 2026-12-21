@@ -333,7 +333,10 @@ func (a *hostedApprovals) pruneLocked(now time.Time) {
 
 // attributedPermission changes only the display and receipt copy. Keep the original
 // provider request for policy and the permission interceptor.
-func (p *AgentProcess) attributedPermission(request acpsdk.RequestPermissionRequest, actor string) (acpsdk.RequestPermissionRequest, hostedToolCall) {
+func (p *AgentProcess) attributedPermission(
+	request acpsdk.RequestPermissionRequest,
+	actor string,
+) (acpsdk.RequestPermissionRequest, hostedToolCall) {
 	if actor != permissionActorProvider {
 		return request, hostedToolCall{}
 	}

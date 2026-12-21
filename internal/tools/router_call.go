@@ -12,7 +12,13 @@ import (
 func UnwrapRouterCall(req CallRequest) (CallRequest, error) {
 	call, ok, err := toolmeta.ParseRouterCall(req.ToolID.String(), req.Input)
 	if err != nil {
-		failure := NewToolError(ErrorCodeInvalidInput, req.ToolID, err.Error(), ErrToolInvalidInput, ReasonSchemaInvalid)
+		failure := NewToolError(
+			ErrorCodeInvalidInput,
+			req.ToolID,
+			err.Error(),
+			ErrToolInvalidInput,
+			ReasonSchemaInvalid,
+		)
 		failure.PublicMessage = err.Error()
 		return CallRequest{}, failure
 	}
@@ -32,7 +38,10 @@ func routedFailure(err error, d Descriptor) error {
 	copyErr := *failure
 	switch {
 	case failure.Code == ErrorCodeNotFound && slices.Contains(failure.ReasonCodes, ReasonToolUnknown):
-		copyErr.Message = fmt.Sprintf("Tool %q not found. Call compozy__tool_search to find the tool ID.", failure.ToolID)
+		copyErr.Message = fmt.Sprintf(
+			"tool %q not found. Call compozy__tool_search to find the tool ID.",
+			failure.ToolID,
+		)
 		copyErr.PublicMessage = copyErr.Message
 	case slices.Contains(failure.ReasonCodes, ReasonSchemaInvalid) && len(d.InputSchema) <= 32<<10:
 		copyErr.InputSchema = slices.Clone(d.InputSchema)

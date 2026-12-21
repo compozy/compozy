@@ -1309,7 +1309,12 @@ func TestCheckInHostedLaunch(t *testing.T) {
 		t.Run("Should launch the catalog for "+provider+" [UT-048 UT-085]", func(t *testing.T) {
 			t.Parallel()
 			manager := Manager{hostedMCP: &recordingHostedMCPLauncher{}}
-			opts := acp.StartOpts{ProviderName: provider, MCPServers: []compozyconfig.MCPServer{{Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "fixture"}}}}
+			opts := acp.StartOpts{
+				ProviderName: provider,
+				MCPServers: []compozyconfig.MCPServer{
+					{Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "fixture"}},
+				},
+			}
 			if provider == "claude" {
 				opts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
 			}

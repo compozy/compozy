@@ -197,7 +197,8 @@ func (m *Manager) hostedMCPBudgetedServers(
 	isClaude := providerexec.IsClaudeAgentBridge(opts.Command)
 	isAgy := compozyconfig.CanonicalProviderName(opts.ProviderName) == "agy" ||
 		compozyconfig.IsNativeAgyACPCommand(opts.Command)
-	isCodex := compozyconfig.CanonicalProviderName(opts.ProviderName) == "codex" || providerexec.IsCodexAgentBridge(opts.Command)
+	isCodex := compozyconfig.CanonicalProviderName(opts.ProviderName) == "codex" ||
+		providerexec.IsCodexAgentBridge(opts.Command)
 	catalog := isAgy || isCodex || opts.ExecutionPolicyValue() == acp.ExecutionPolicyTriage
 	if !catalog && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
 		return opts.MCPServers

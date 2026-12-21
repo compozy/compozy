@@ -23,15 +23,35 @@ func TestHostedToolResultContract(t *testing.T) {
 	t.Run("Should encode routed schema errors and operator details over stdio [UT-055]", func(t *testing.T) {
 		t.Parallel()
 		router := hostedRouterView(t)
-		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "bind", Tools: []tools.ToolView{router, hostedBuiltinTestView(tools.ToolIDToolList)}})
+		stub := newHostedProxyClientStub(
+			HostedBindResponse{
+				BindID: "bind",
+				Tools:  []tools.ToolView{router, hostedBuiltinTestView(tools.ToolIDToolList)},
+			},
+		)
 		stub.block = func(HostedCallRequest) (HostedCallResponse, error) {
-			failure := tools.NewOperatorToolError(tools.ErrorCodeInvalidInput, "mcp__fixture__echo", "Invalid input.", tools.ErrToolInvalidInput, "Invalid limit.", "Specify an integer.", tools.ReasonSchemaInvalid)
+			failure := tools.NewOperatorToolError(
+				tools.ErrorCodeInvalidInput,
+				"mcp__fixture__echo",
+				"Invalid input.",
+				tools.ErrToolInvalidInput,
+				"Invalid limit.",
+				"Specify an integer.",
+				tools.ReasonSchemaInvalid,
+			)
 			failure.InputSchema = []byte(`{"type":"object"}`)
 			return HostedCallResponse{}, failure
 		}
 		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
-		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "compozy__tool_call", Arguments: map[string]string{"tool_id": "mcp__fixture__echo"}})
-		if err != nil || !result.IsError || !strings.HasPrefix(result.Content[0].(*sdkmcp.TextContent).Text, "schema_invalid: ") {
+		result, err := session.CallTool(
+			t.Context(),
+			&sdkmcp.CallToolParams{
+				Name:      "compozy__tool_call",
+				Arguments: map[string]string{"tool_id": "mcp__fixture__echo"},
+			},
+		)
+		if err != nil || !result.IsError ||
+			!strings.HasPrefix(result.Content[0].(*sdkmcp.TextContent).Text, "schema_invalid: ") {
 			t.Fatalf("result = %+v, %v", result, err)
 		}
 		data, err := json.Marshal(result.StructuredContent)
@@ -39,7 +59,11 @@ func TestHostedToolResultContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		var envelope contract.ToolErrorResponse
-		if err := json.Unmarshal(data, &envelope); err != nil || envelope.Error.Code != tools.ErrorCodeInvalidInput || !slices.Contains(envelope.Error.ReasonCodes, tools.ReasonSchemaInvalid) || len(envelope.Error.InputSchema) == 0 || len(envelope.Error.Details) != 2 {
+		if err := json.Unmarshal(
+			data,
+			&envelope,
+		); err != nil || envelope.Error.Code != tools.ErrorCodeInvalidInput || !slices.Contains(envelope.Error.ReasonCodes, tools.ReasonSchemaInvalid) || len(envelope.Error.InputSchema) == 0 ||
+			len(envelope.Error.Details) != 2 {
 			t.Fatalf("envelope = %s, %v", data, err)
 		}
 	})
@@ -50,7 +74,8 @@ func TestHostedToolResultContract(t *testing.T) {
 		result     tools.ToolResult
 	}{
 		{"declared", true, tools.ToolResult{Structured: []byte(`{"ok":true}`)}},
-		{"compact", true, tools.ToolResult{Structured: []byte(`{"compact":true}`)}},
+		{"compact", true, tools.ToolResult{Structured: []byte(`{"record":{"id":"target"}}`)}},
+		{"declared array", true, tools.ToolResult{Structured: []byte(`[1,2]`)}},
 		{"array", false, tools.ToolResult{Structured: []byte(`[1,2]`)}},
 		{"text", false, tools.ToolResult{Content: []tools.ToolContent{{Type: "text", Text: "plain"}}}},
 	} {
@@ -64,11 +89,19 @@ func TestHostedToolResultContract(t *testing.T) {
 				target.Descriptor = hostedResultViewDescriptor(t)
 			}
 			router := hostedRouterView(t)
-			proxy := newHostedProxyClientStub(HostedBindResponse{BindID: "router", Tools: []tools.ToolView{router, target}, Digest: "initial"})
+			proxy := newHostedProxyClientStub(
+				HostedBindResponse{BindID: "router", Tools: []tools.ToolView{router, target}, Digest: "initial"},
+			)
 			proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
 				response := HostedCallResponse{Result: tc.result}
 				if req.ToolName == router.Descriptor.ID.String() {
-					proxy.emitProjection(t, HostedProjectionResponse{Digest: "changed", Tools: []tools.ToolView{router, hostedBuiltinTestView(tools.ToolIDToolList)}})
+					proxy.emitProjection(
+						t,
+						HostedProjectionResponse{
+							Digest: "changed",
+							Tools:  []tools.ToolView{router, hostedBuiltinTestView(tools.ToolIDToolList)},
+						},
+					)
 					response.EffectiveToolID = target.Descriptor.ID
 					response.RequiresStructured = target.Descriptor.RequiresStructuredResult()
 				}
@@ -79,9 +112,18 @@ func TestHostedToolResultContract(t *testing.T) {
 			if err != nil || direct.IsError {
 				t.Fatalf("direct = %+v %v", direct, err)
 			}
-			routed, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: router.Descriptor.ID.String(), Arguments: map[string]string{"tool_id": target.Descriptor.ID.String()}})
+			routed, err := session.CallTool(
+				t.Context(),
+				&sdkmcp.CallToolParams{
+					Name:      router.Descriptor.ID.String(),
+					Arguments: map[string]string{"tool_id": target.Descriptor.ID.String()},
+				},
+			)
 			if err != nil || routed.IsError || tc.structured != target.Descriptor.RequiresStructuredResult() {
 				t.Fatalf("routed = %+v %v", routed, err)
+			}
+			if (routed.StructuredContent != nil) != tc.structured {
+				t.Fatalf("unexpected structured content for %s", tc.name)
 			}
 			a, err := json.Marshal(direct)
 			if err != nil {

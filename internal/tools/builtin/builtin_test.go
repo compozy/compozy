@@ -37,7 +37,8 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		t.Parallel()
 		d := descriptors[toolspkg.ToolIDToolCall]
 		if !d.OpenWorld || d.ReadOnly || d.Destructive || d.Risk != toolspkg.RiskOpenWorld || d.RequiresStructuredResult() ||
-			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDBootstrap) || !slices.Contains(d.Toolsets, toolspkg.ToolsetIDCatalog) {
+			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDBootstrap) ||
+			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDCatalog) {
 			t.Fatalf("router descriptor = %+v", d)
 		}
 	})

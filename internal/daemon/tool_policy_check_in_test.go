@@ -20,7 +20,11 @@ func TestCheckInSessionPolicy(t *testing.T) {
 		t.Parallel()
 		policy := tools.DefaultPolicyInputs()
 		policy.CheckIn = &tools.CheckInPolicy{ReadOnly: true, OccurrenceID: "triage"}
-		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})}, policy)
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})},
+			policy,
+		)
 		views, err := registry.List(t.Context(), tools.Scope{SessionID: "triage"})
 		if err != nil {
 			t.Fatal(err)
