@@ -28,11 +28,7 @@ func hookSessionContext(session *Session) hookspkg.SessionContext {
 		return hookspkg.SessionContext{}
 	}
 
-	info := session.Info()
-	if info == nil {
-		return hookspkg.SessionContext{}
-	}
-	return hookSessionContextFromInfo(info)
+	return hookSessionContextFromInfo(session.identityInfo())
 }
 
 func hookSessionContextFromInfo(info *Info) hookspkg.SessionContext {

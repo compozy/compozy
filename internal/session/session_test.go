@@ -329,6 +329,44 @@ func TestSessionActivateCanPreserveRecoveredStopClassification(t *testing.T) {
 	}
 }
 
+func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	lineage := &store.SessionLineage{
+		ParentSessionID: " parent ", RootSessionID: "root", SpawnRole: "worker", Kind: store.LineageKindSide,
+		PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__session_list"}},
+	}
+	for _, tc := range []struct {
+		name    string
+		session *Session
+	}{
+		{name: "Should keep the hook and catalog identity of a child session", session: &Session{
+			ID: "child", ProfileID: "profile", Name: "Child", AgentName: "coder", WorkspaceID: "ws",
+			Workspace: "/workspace", WorktreeID: "wt", Type: SessionTypeSpawned, Lineage: lineage, State: StateActive,
+			ACPSessionID: "acp", SoulSnapshotID: "soul", SoulDigest: "digest", CreatedAt: now, UpdatedAt: now,
+		}},
+		{name: "Should keep the hook and catalog identity of a root session", session: &Session{
+			ID: "root", WorkspaceID: "ws", State: StateStopped,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			full, identity := tc.session.Info(), tc.session.identityInfo()
+			if got, want := hookSessionContextFromInfo(identity), hookSessionContextFromInfo(full); !reflect.DeepEqual(got, want) {
+				t.Fatalf("identity hook context = %#v, want %#v", got, want)
+			}
+			got := sessionCatalogEventFromInfo(CatalogEventUpserted, identity)
+			if want := sessionCatalogEventFromInfo(CatalogEventUpserted, full); !reflect.DeepEqual(got, want) {
+				t.Fatalf("identity catalog event = %#v, want %#v", got, want)
+			}
+		})
+	}
+	if len(lineage.PermissionPolicy.Tools) != 1 {
+		t.Fatal("identity read changed the lineage of the session")
+	}
+}
+
 func TestSessionInfoAndMetaIncludeStopFields(t *testing.T) {
 	t.Run("Should include stop fields in info and metadata", func(t *testing.T) {
 		t.Parallel()

@@ -484,6 +484,53 @@ func BenchmarkSessionInfoLiveCapabilities(b *testing.B) {
 	}
 }
 
+// BenchmarkSessionPromptEventReads covers the session reads that prompt delivery repeats for each event.
+func BenchmarkSessionPromptEventReads(b *testing.B) {
+	caps := benchmarkSessionCapabilities()
+	commands := make([]store.SessionAdvertisedCommand, 96)
+	for i := range commands {
+		commands[i] = store.SessionAdvertisedCommand{
+			Name: fmt.Sprintf("command-%02d", i), Description: "Run one project command",
+			Input: &store.SessionAdvertisedCommandInput{Hint: "arguments"},
+		}
+	}
+	tools := make([]string, 64)
+	for i := range tools {
+		tools[i] = fmt.Sprintf("compozy__tool_%02d", i)
+	}
+	target := &Session{
+		ID: "session-prompt-reads", AgentName: "coder", Provider: "codex", State: StateActive,
+		ACPSessionID: "acp-prompt-reads", AdvertisedCommands: commands,
+		Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{Tools: tools}},
+		ACPCaps: caps, process: NewAgentProcess(AgentProcessOptions{Caps: caps}),
+	}
+	manager := &Manager{now: func() time.Time { return benchmarkSessionTime }}
+	b.Run("info", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if len(target.Info().AdvertisedCommands) != len(commands) {
+				b.Fatal("snapshot lost commands")
+			}
+		}
+	})
+	b.Run("hook_context", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if hookSessionContext(target).SessionID != target.ID {
+				b.Fatal("hook context lost the session")
+			}
+		}
+	})
+	b.Run("stop_check", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if manager.discardStoppedPromptEvent(b.Context(), target, "turn", acp.EventTypeAgentMessage) {
+				b.Fatal("active session discarded an event")
+			}
+		}
+	})
+}
+
 func BenchmarkManagerActiveCatalogScope(b *testing.B) {
 	caps := benchmarkSessionCapabilities()
 	manager := &Manager{sessions: make(map[string]*Session), now: func() time.Time { return benchmarkSessionTime }}

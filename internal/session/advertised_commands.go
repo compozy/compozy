@@ -25,6 +25,29 @@ func (s *Session) replaceAdvertisedCommands(commands []store.SessionAdvertisedCo
 	s.mu.Unlock()
 }
 
+// advertisedCommandsView is the read-only copy that every Info of one command set shares.
+type advertisedCommandsView struct {
+	source   []store.SessionAdvertisedCommand
+	commands []store.SessionAdvertisedCommand
+}
+
+// advertisedCommandsViewLocked returns a copy of the current commands that callers must not change.
+// Updates replace the whole set, so the copy stays valid while the session holds the same set.
+// The view keeps its source reachable, which makes the address comparison exact.
+func (s *Session) advertisedCommandsViewLocked() []store.SessionAdvertisedCommand {
+	source := s.AdvertisedCommands
+	if len(source) == 0 {
+		return []store.SessionAdvertisedCommand{}
+	}
+	if view := s.commandsView.Load(); view != nil && len(view.source) == len(source) && &view.source[0] == &source[0] {
+		return view.commands
+	}
+	commands := store.CloneSessionAdvertisedCommands(source)
+	commands = commands[:len(commands):len(commands)]
+	s.commandsView.Store(&advertisedCommandsView{source: source, commands: commands})
+	return commands
+}
+
 func (m *Manager) persistAdvertisedCommandsFromEvent(
 	_ context.Context,
 	session *Session,
