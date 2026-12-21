@@ -15,6 +15,20 @@ import {
 import type { TerminalActivity } from "@/systems/terminal";
 import type { TerminalWindowClose } from "../lib/terminal-window-close";
 
+const formatters = new Map<string, { count: Intl.NumberFormat; labels: Intl.ListFormat }>();
+
+function closeFormatters(locale: string) {
+  let cached = formatters.get(locale);
+  if (!cached) {
+    cached = {
+      count: new Intl.NumberFormat(locale),
+      labels: new Intl.ListFormat(locale, { type: "unit", style: "short" }),
+    };
+    formatters.set(locale, cached);
+  }
+  return cached;
+}
+
 function activityLabel(
   reason: TerminalActivity["reasons"][number],
   locale: ReturnType<typeof useLocale>
@@ -42,8 +56,8 @@ export function TerminalCloseDialog({ controller }: { controller: TerminalWindow
   const confirmation = useAtom(controller.confirmation);
   const total = confirmation?.total ?? 0;
   const mixed = total > (confirmation?.items.length ?? 0);
-  const terminalCount = new Intl.NumberFormat(locale).format(total);
-  const labels = new Intl.ListFormat(locale, { type: "unit", style: "short" });
+  const { count, labels } = closeFormatters(locale);
+  const terminalCount = count.format(total);
   return (
     <Dialog
       open={confirmation !== null}

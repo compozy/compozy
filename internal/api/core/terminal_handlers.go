@@ -138,7 +138,14 @@ func (h *BaseHandlers) DeleteTerminal(c *gin.Context) {
 			h.respondTerminalError(c, terminalRequestError(errors.New("if_idle_revision requires HUP")))
 			return
 		}
-		exit, err = service.CloseIfIdle(c.Request.Context(), workspaceID, id, actor, signal, string(request.IfIdleRevision))
+		exit, err = service.CloseIfIdle(
+			c.Request.Context(),
+			workspaceID,
+			id,
+			actor,
+			signal,
+			string(request.IfIdleRevision),
+		)
 	} else {
 		exit, err = service.Close(c.Request.Context(), workspaceID, id, actor, signal)
 	}

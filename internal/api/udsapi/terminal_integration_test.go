@@ -493,7 +493,14 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			}
 			closeHTTPBody(t, recStart.Body)
 
-			activityResp := mustUnixRequest(t, runtime.client, http.MethodGet, termBase+"/activity?profile=default", nil, nil)
+			activityResp := mustUnixRequest(
+				t,
+				runtime.client,
+				http.MethodGet,
+				termBase+"/activity?profile=default",
+				nil,
+				nil,
+			)
 			var snapshot contract.TerminalActivityResponse
 			decodeHTTPJSON(t, activityResp, &snapshot)
 			if activityResp.StatusCode != http.StatusOK || activityResp.Header.Get("Cache-Control") != "no-store" ||
@@ -506,7 +513,14 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			refused := mustUnixRequest(t, runtime.client, http.MethodDelete, termBase+"?profile=default", conditional, nil)
+			refused := mustUnixRequest(
+				t,
+				runtime.client,
+				http.MethodDelete,
+				termBase+"?profile=default",
+				conditional,
+				nil,
+			)
 			var refusal contract.TerminalErrorResponse
 			decodeHTTPJSON(t, refused, &refusal)
 			if refused.StatusCode != http.StatusConflict || refusal.Error.Code != "terminal_activity_changed" {

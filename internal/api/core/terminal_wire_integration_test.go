@@ -491,7 +491,12 @@ func terminalCheckGuardedClose(t *testing.T, client *http.Client, terminalURL st
 		{`{"signal":"HUP","if_idle_revison":"guard"}`, http.StatusBadRequest, "invalid_request"},
 		{`{} {"if_idle_revision":"guard"}`, http.StatusBadRequest, "invalid_request"},
 	} {
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, terminalURL, strings.NewReader(tc.body))
+		request, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodDelete,
+			terminalURL,
+			strings.NewReader(tc.body),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -504,7 +509,14 @@ func terminalCheckGuardedClose(t *testing.T, client *http.Client, terminalURL st
 		decodeErr := json.NewDecoder(response.Body).Decode(&result)
 		closeErr := response.Body.Close()
 		if decodeErr != nil || closeErr != nil || response.StatusCode != tc.status || result.Error.Code != tc.code {
-			t.Fatalf("DELETE %s = %d, %+v, decode %v, close %v", tc.body, response.StatusCode, result, decodeErr, closeErr)
+			t.Fatalf(
+				"DELETE %s = %d, %+v, decode %v, close %v",
+				tc.body,
+				response.StatusCode,
+				result,
+				decodeErr,
+				closeErr,
+			)
 		}
 	}
 }

@@ -867,7 +867,13 @@ func (*terminalNativeManagerStub) ActiveRecordings(
 ) ([]terminalpkg.RecordingRef, error) {
 	return nil, nil
 }
-func (*terminalNativeManagerStub) Activity(context.Context, string, string, terminalpkg.ID) (terminalpkg.Activity, error) {
+
+func (*terminalNativeManagerStub) Activity(
+	context.Context,
+	string,
+	string,
+	terminalpkg.ID,
+) (terminalpkg.Activity, error) {
 	return terminalpkg.Activity{}, terminalpkg.ErrUnsupported
 }
 func (*terminalNativeManagerStub) CloseIfIdle(

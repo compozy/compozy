@@ -3001,6 +3001,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionRewindFields(t, baseline)
 		addBrowserAnnotationFields(t, baseline, newComponents)
 		addUnifiedToolCallFields(t, baseline, newComponents)
+		addTerminalActivityClose(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -4505,6 +4506,21 @@ func addTerminalErrorCode(value any, code string) int {
 		}
 	}
 	return count
+}
+
+func addTerminalActivityClose(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	if addTerminalErrorCode(baseline, string(terminalpkg.ErrorCodeActivityChanged)) == 0 {
+		t.Fatal("approved terminal activity conflict: no historical terminal error enums found")
+	}
+	closeOp := nodeAt(t, baseline, "paths", terminalPath+"/{id}", "delete")
+	// The existing 409 response covers activity conflicts. Only the optional body field is new.
+	nodeAt(t, closeOp, "responses", "409")
+	properties := nodeAt(t, closeOp, "requestBody", "content", "application/json", "schema", "properties")
+	if _, exists := properties["if_idle_revision"]; exists {
+		t.Fatal("terminal close already has if_idle_revision in historical baseline")
+	}
+	properties["if_idle_revision"] = map[string]any{"type": "string"}
 }
 
 func addTerminalExecWorktree(t *testing.T, baseline map[string]any) {

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
+import type { TerminalActivity } from "@/systems/terminal";
 import { TERMINAL_FIXTURES } from "@/systems/terminal/mocks/terminal-fixtures";
 
 import {
@@ -161,7 +162,9 @@ export const CloseRunningTerminals: Story = {
             title: `workspace/build-and-release/worker-${index + 1}`,
             profile_name: index % 2 ? "staging" : "work",
           },
-          reasons: index % 2 ? ["recording"] : ["foreground_process"],
+          reasons: (index % 2
+            ? ["recording"]
+            : ["foreground_process"]) satisfies TerminalActivity["reasons"],
         })),
         answer: () => close.confirmation.set(null),
       });

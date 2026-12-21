@@ -19,8 +19,14 @@ func TerminalActivityStateValues() []string {
 
 func TerminalActivityReasonValues() []string {
 	return []string{
-		string(terminalpkg.ReasonForeground), string(terminalpkg.ReasonSubprocess), string(terminalpkg.ReasonCommand),
-		string(terminalpkg.ReasonPendingInput), string(terminalpkg.ReasonRecording), string(terminalpkg.ReasonUnverified),
+		string(terminalpkg.ReasonForeground),
+		string(terminalpkg.ReasonSubprocess),
+		string(terminalpkg.ReasonCommand),
+		string(
+			terminalpkg.ReasonPendingInput,
+		),
+		string(terminalpkg.ReasonRecording),
+		string(terminalpkg.ReasonUnverified),
 	}
 }
 

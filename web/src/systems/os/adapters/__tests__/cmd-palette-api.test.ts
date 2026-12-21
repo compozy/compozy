@@ -6,6 +6,8 @@
 // Boundary IN: open/get/list/invoke adapters.
 // Boundary OUT: SSE and the program-view hook.
 
+import type { paths } from "@compozy/client";
+import type { Client } from "openapi-fetch";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -19,24 +21,32 @@ import {
   openCmdPaletteViewSession,
 } from "../cmd-palette-api";
 
+// Keep the generated request types. The adapter must also accept malformed wire payloads.
+type PalettePaths = Extract<
+  keyof paths,
+  `/api/cmd-palette/${string}` | `/api/tools/approvals/${string}`
+>;
+type PaletteTransport<Method extends "GET" | "POST"> = (
+  ...args: Parameters<Client<Pick<paths, PalettePaths>>[Method]>
+) => Promise<{ response: Response; data?: unknown; error?: unknown }>;
+
+const apiClient = vi.hoisted(() => ({
+  GET: vi.fn<PaletteTransport<"GET">>(),
+  POST: vi.fn<PaletteTransport<"POST">>(),
+}));
+
 vi.mock("@/lib/api-client", () => ({
-  apiClient: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PUT: vi.fn(),
-    DELETE: vi.fn(),
-  },
+  apiClient,
   apiRequestFailed: (response: Response, error: unknown) => !response.ok || error !== undefined,
   apiErrorMessage: () => undefined,
 }));
 
-import { apiClient } from "@/lib/api-client";
 import { CMD_PALETTE_AGGREGATE_LENS_KEY } from "../../lib/cmd-palette-query-keys";
 
 describe("command palette API adapter", () => {
   beforeEach(() => {
-    vi.mocked(apiClient.GET).mockReset();
-    vi.mocked(apiClient.POST).mockReset();
+    apiClient.GET.mockReset();
+    apiClient.POST.mockReset();
   });
 
   it("Should scope approval reads and decisions to the recorded profile", async () => {
@@ -44,14 +54,14 @@ describe("command palette API adapter", () => {
       approval_status: "pending",
       expires_at: "2026-10-04T15:00:00Z",
     };
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data,
       response: new Response(null, { status: 200 }),
-    } as never);
-    vi.mocked(apiClient.POST).mockResolvedValue({
+    });
+    apiClient.POST.mockResolvedValue({
       data,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
     const signal = new AbortController().signal;
 
     await getPendingToolApproval("editorial", "apr_owner", signal);
@@ -68,11 +78,11 @@ describe("command palette API adapter", () => {
   });
 
   it("Should reject an incomplete view-session open envelope [RD0068]", async () => {
-    vi.mocked(apiClient.POST).mockResolvedValue({
+    apiClient.POST.mockResolvedValue({
       data: {},
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await expect(
       openCmdPaletteViewSession("ws", "marketing", "ext.notes.browser", "token")
@@ -83,11 +93,11 @@ describe("command palette API adapter", () => {
   });
 
   it("Should reject a view GET that omits the revision fence [RA0252]", async () => {
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data: { view_id: "ext.notes.browser", title: "Notes", kind: "list", payload: { view: "v1" } },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await expect(getCmdPaletteView("ws", "default", "ext.notes.browser")).rejects.toMatchObject({
       kind: "malformed_response",
@@ -95,11 +105,11 @@ describe("command palette API adapter", () => {
   });
 
   it("Should reject a catalog that omits catalog_revision [RA0252]", async () => {
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data: { commands: [], sources: [] },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await expect(listCmdPaletteCommands("ws", "default", "client-1")).rejects.toMatchObject({
       kind: "malformed_response",
@@ -115,11 +125,11 @@ describe("command palette API adapter", () => {
   });
 
   it("Should encode the aggregate profile lens in the catalog request", async () => {
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data: { commands: [], sources: [], catalog_revision: "rev_1" },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await listCmdPaletteCommands("ws", CMD_PALETTE_AGGREGATE_LENS_KEY, null);
 
@@ -132,7 +142,7 @@ describe("command palette API adapter", () => {
   });
 
   it("Should keep daemon error code, reason, and fields [RA0252]", async () => {
-    vi.mocked(apiClient.POST).mockResolvedValue({
+    apiClient.POST.mockResolvedValue({
       data: undefined,
       error: {
         error: "no_attached_shell",
@@ -141,7 +151,7 @@ describe("command palette API adapter", () => {
         fields: { client: "required" },
       },
       response: new Response(null, { status: 409 }),
-    } as never);
+    });
 
     await expect(
       invokeCmdPaletteCommand({ workspaceId: "ws", profile: "marketing", commandId: "notes.open" })
@@ -166,11 +176,11 @@ describe("command palette API adapter", () => {
   });
 
   it("Should publish client id and attachment token together on invoke [RD0082]", async () => {
-    vi.mocked(apiClient.POST).mockResolvedValue({
+    apiClient.POST.mockResolvedValue({
       data: { status: "ok" },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await invokeCmdPaletteCommand({
       workspaceId: "ws",
@@ -193,11 +203,11 @@ describe("command palette API adapter", () => {
   });
 
   it("Should send an empty invoke token header when no attachment exists [RD0082]", async () => {
-    vi.mocked(apiClient.POST).mockResolvedValue({
+    apiClient.POST.mockResolvedValue({
       data: { status: "ok" },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await invokeCmdPaletteCommand({
       workspaceId: "ws",
@@ -218,7 +228,7 @@ describe("command palette API adapter", () => {
   });
 
   it("Should encode the open workspace and attachment token [RA0252]", async () => {
-    vi.mocked(apiClient.POST).mockResolvedValue({
+    apiClient.POST.mockResolvedValue({
       data: {
         stream_token: "st",
         view_session: "vs",
@@ -231,7 +241,7 @@ describe("command palette API adapter", () => {
       },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await openCmdPaletteViewSession("ws", "marketing", "ext.notes.browser", "tok");
     expect(apiClient.POST).toHaveBeenCalledWith(

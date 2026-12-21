@@ -1313,6 +1313,8 @@
     "Terminated": "Encerrado",
     "Terminal not found": "Terminal não encontrado",
     "Terminal state conflict": "Conflito de estado do terminal",
+    "Terminal state or activity changed": "O estado ou a atividade do terminal mudou",
+    "Current terminal activity": "Atividade atual do terminal",
     "Terminal expired": "Terminal expirado",
     "Subscriber limit reached": "Limite de assinantes atingido",
     "Invalid attach mode": "Modo de conexão inválido",
