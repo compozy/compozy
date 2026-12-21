@@ -20,11 +20,14 @@ import (
 
 	"golang.org/x/sys/execabs"
 
+	"github.com/compozy/compozy/extensions/swarm"
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
@@ -508,10 +511,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		h := StartRuntimeHarness(t, &RuntimeHarnessOptions{
 			MockAgents: []MockAgentSpec{
 				{
-					FixturePath: filepath.Join(
-						mustRepoRoot(t),
-						"internal/testutil/acpmock/testdata/hosted_native_tools_fixture.json",
-					),
+					FixturePath:  writeWorkspaceProfileFixture(t, agent),
 					FixtureAgent: agent,
 					AgentName:    agent,
 				},
@@ -587,7 +587,196 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			t.Fatal(err)
 		}
 		measureWorkspaceProfileDetail(t, h, output)
+		measureWorkspaceProfileActivity(t, h, agent, callers, output, capture)
 	})
+}
+
+const (
+	workspaceProfileLead    = "Measure the workspace activity"
+	workspaceProfileStream  = "Stream the workspace activity"
+	workspaceProfileEnd     = "workspace activity completed"
+	workspaceProfileMembers = 4
+	// The daemon keeps an idle read handle for 30 seconds. Five reads each second leave about 150 open.
+	workspaceProfileTranscripts = 200
+	workspaceProfileReadPace    = 200 * time.Millisecond
+)
+
+// The hosted fixture keeps its turns. The new turns run only in the activity phase.
+func writeWorkspaceProfileFixture(t *testing.T, agent string) string {
+	t.Helper()
+	fixture, err := acpmock.LoadFixture(filepath.Join(
+		mustRepoRoot(t), "internal/testutil/acpmock/testdata/hosted_native_tools_fixture.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.IndexFunc(fixture.Agents, func(item acpmock.AgentFixture) bool { return item.Name == agent })
+	if index < 0 {
+		t.Fatalf("hosted fixture has no agent %q", agent)
+	}
+	call := func(tool, id string, input map[string]any) acpmock.Step {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return acpmock.Step{Kind: acpmock.StepKindNativeToolCall, ToolID: tool, ToolCallID: id, RawInput: raw}
+	}
+	lead := []acpmock.Step{call("ext__swarm__start", "start", map[string]any{
+		"objective": workspaceProfileLead, "request_id": "start",
+	})}
+	for i := range workspaceProfileMembers {
+		name := fmt.Sprintf("member-%d", i)
+		lead = append(lead, call("ext__swarm__add", name, map[string]any{
+			"name": name, "assignment": "Workspace activity", "brief": workspaceProfileStream,
+			"workspace": "shared", "agent": agent, "request_id": name,
+		}))
+	}
+	lead = append(lead, acpmock.Step{Kind: acpmock.StepKindAssistant, Text: workspaceProfileEnd})
+	var stream []acpmock.Step
+	for i := range 60 {
+		stream = append(stream,
+			acpmock.Step{
+				Kind: acpmock.StepKindToolCall, ToolCallID: fmt.Sprintf("activity-%d", i), Title: "Read a file",
+				ToolKind: "read", Status: "completed", ContentText: strings.Repeat("workspace activity line\n", 80),
+			},
+			acpmock.Step{Kind: acpmock.StepKindAssistant, Text: "workspace activity chunk "},
+			acpmock.Step{
+				Kind:          acpmock.StepKindDriverControl,
+				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlDelay, DelayMS: 500},
+			},
+		)
+	}
+	stream = append(stream, acpmock.Step{Kind: acpmock.StepKindAssistant, Text: workspaceProfileEnd})
+	noted := []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Noted."}}
+	// The first match wins. A swarm notice can quote the prompts below, so its turns come first.
+	fixture.Agents[index].Turns = append(fixture.Agents[index].Turns,
+		acpmock.TurnFixture{Match: acpmock.TurnMatch{RawUserTextContains: "] Updates for the lead:"}, Steps: noted},
+		acpmock.TurnFixture{Match: acpmock.TurnMatch{RawUserTextContains: "] New messages from #"}, Steps: noted},
+		acpmock.TurnFixture{Match: acpmock.TurnMatch{RawUserTextContains: workspaceProfileLead}, Steps: lead},
+		acpmock.TurnFixture{Match: acpmock.TurnMatch{RawUserTextContains: workspaceProfileStream}, Steps: stream},
+	)
+	path := filepath.Join(t.TempDir(), "workspace-profile-fixture.json")
+	writeContentionJSON(t, path, fixture)
+	return path
+}
+
+// The earlier phases read the catalog while the sessions are quiet. This phase makes the live sessions stream
+// tool events, lets the bundled swarm extension follow its members, and reads old transcripts at the same time.
+func measureWorkspaceProfileActivity(t *testing.T, h *RuntimeHarness, agent string, callers []string, output string,
+	capture func(context.Context, string, string, ...string) error,
+) {
+	t.Helper()
+	ctx := t.Context()
+	testutil.Eventually(t, "active swarm extension", 60*time.Second, func() bool {
+		extension, err := h.GetExtension(ctx, swarm.Name)
+		return err == nil && extension.State == "active"
+	})
+	history := seedWorkspaceProfileTranscripts(t, h, agent)
+	promptWorkspaceProfileActivity(t, h, callers[0], "/swarm "+workspaceProfileLead)
+	requireWorkspaceProfileMembers(t, h)
+	var work sync.WaitGroup
+	defer work.Wait()
+	work.Go(func() {
+		if err := capture(ctx, "cpu", "activity", "--seconds", "45"); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, id := range callers[1:] {
+		work.Go(func() { promptWorkspaceProfileActivity(t, h, id, workspaceProfileStream) })
+	}
+	ticker := time.NewTicker(workspaceProfileReadPace)
+	defer ticker.Stop()
+	latency := make([]float64, 0, len(history))
+	for _, id := range history {
+		<-ticker.C
+		start := time.Now()
+		page, err := h.SessionTranscript(ctx, id)
+		if err != nil {
+			t.Errorf("read old transcript %s: %v", id, err)
+			return
+		}
+		latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
+		if len(page.Entries) == 0 {
+			t.Errorf("old transcript %s is empty", id)
+			return
+		}
+	}
+	recordWorkspaceProfileMemory(t, h, output, "activity")
+	writeContentionJSON(t, filepath.Join(output, "activity-transcript-ms.json"), latency)
+	work.Wait()
+	if err := capture(ctx, "allocs", "activity-allocs"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func promptWorkspaceProfileActivity(t *testing.T, h *RuntimeHarness, id, text string) {
+	t.Helper()
+	events, err := h.PromptSession(t.Context(), id, text)
+	if err != nil {
+		t.Errorf("prompt session %s: %v", id, err)
+		return
+	}
+	if !slices.ContainsFunc(events, func(event SSEEvent) bool {
+		return strings.Contains(string(event.Data), workspaceProfileEnd)
+	}) {
+		t.Errorf("session %s did not complete the prompt %q", id, text)
+	}
+}
+
+func requireWorkspaceProfileMembers(t *testing.T, h *RuntimeHarness) {
+	t.Helper()
+	var page contract.SessionsResponse
+	route := "/api/workspaces/" + h.WorkspaceID + "/sessions?limit=" + strconv.Itoa(workspaceProfilePageSize)
+	if err := h.HTTPJSON(t.Context(), http.MethodGet, route, nil, &page); err != nil {
+		t.Fatal(err)
+	}
+	members := 0
+	for i := range page.Sessions {
+		if annotation := page.Sessions[i].Annotation; annotation != nil && annotation.Namespace == swarm.Name &&
+			annotation.Kind == "member" {
+			members++
+		}
+	}
+	if members != workspaceProfileMembers {
+		t.Fatalf("swarm has %d member sessions, want %d", members, workspaceProfileMembers)
+	}
+}
+
+// Old sessions get their event stores here, so the earlier phases keep their input.
+func seedWorkspaceProfileTranscripts(t *testing.T, h *RuntimeHarness, agent string) []string {
+	t.Helper()
+	ctx := t.Context()
+	at := time.Now().UTC().Add(-24 * time.Hour)
+	events := make([]store.SessionEvent, 40)
+	for i := range events {
+		event := acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: "turn-history", Timestamp: at.Add(time.Duration(i) * time.Second),
+			Text: strings.Repeat("old transcript line ", 50),
+		}
+		content, err := transcript.MarshalAgentEvent(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events[i] = store.SessionEvent{
+			TurnID: event.TurnID, Type: event.Type, AgentName: agent, Content: content, Timestamp: event.Timestamp,
+		}
+	}
+	ids := make([]string, 0, workspaceProfileTranscripts)
+	for i := range workspaceProfileTranscripts {
+		// Sessions 4 to 7 of each eight are not archived.
+		id := fmt.Sprintf("sess-history-%04d", i/4*8+4+i%4)
+		db, err := sessiondb.OpenSessionDB(ctx, store.SessionDBOwner{SessionID: id, WorkspaceID: h.WorkspaceID},
+			store.SessionDBFile(filepath.Join(h.HomePaths.SessionsDir, id)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.RecordPersistedBatch(ctx, events)
+		if err = errors.Join(err, db.Close(ctx)); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 type workspaceProfileMemory struct {
