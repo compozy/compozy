@@ -290,11 +290,12 @@ func (p *HostedProvenance) Attribute(call ProviderToolCall, permission *Permissi
 		return Attribution{}
 	}
 	stamp, seen := p.calls[call.ToolCallID]
-	if !seen {
+	switch {
+	case !seen:
 		stamp = p.resolveCall(call)
-	} else if stamp.provider != call.Provider {
+	case stamp.provider != call.Provider:
 		return Attribution{}
-	} else if permission != nil && (call.RawInput != nil || call.Provider != hostedCodexProvider) {
+	case permission != nil && (call.RawInput != nil || call.Provider != hostedCodexProvider):
 		next := p.resolveCall(call)
 		stamp.Hosted = stamp.Hosted && next.Hosted && stamp.server == next.server &&
 			stamp.ToolID == next.ToolID && bytes.Equal(stamp.Arguments, next.Arguments)
