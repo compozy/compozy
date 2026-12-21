@@ -8,6 +8,7 @@ import {
   type TerminalDimensions,
   type TerminalEngineLoader,
 } from "./terminal-engine";
+import type { TerminalLink, TerminalLinkProvider } from "./terminal-links";
 import type { TerminalNavigationHandle } from "./terminal-navigation";
 import type { TerminalInstance } from "./terminal-registry";
 import type { TerminalRendererKind } from "./terminal-renderer";
@@ -51,6 +52,8 @@ export interface TerminalViewHandle extends TerminalNavigationHandle {
   /** Clears the screen and every mode, for a replay from a clean slate. */
   reset(): void;
   focus(): void;
+  paste(text: string): void;
+  getHoveredLink(): TerminalLink | null;
   getSelection(): string;
   getSelectionRange(): TerminalSelectionRange | null;
 }
@@ -70,6 +73,7 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   /** Replaces the emulator, for tests and playback harnesses. */
   engineLoader?: TerminalEngineLoader;
   handleRef?: React.Ref<TerminalViewHandle>;
+  linkProvider?: TerminalLinkProvider;
   onData?: (data: string) => void;
   onSelectionChange?: (selection: string) => void;
   /**
@@ -107,6 +111,7 @@ export function TerminalView({
   scrollbackLines = DEFAULT_SCROLLBACK_LINES,
   engineLoader = loadTerminalEngine,
   handleRef,
+  linkProvider,
   onData,
   onSelectionChange,
   isHostShortcut,
@@ -124,6 +129,7 @@ export function TerminalView({
     screenReaderMode,
     scrollbackLines,
     engineLoader,
+    linkProvider,
     onData: data => onData?.(data),
     onSelectionChange: selection => onSelectionChange?.(selection),
     isHostShortcut: event => isHostShortcut?.(event) ?? false,
@@ -276,6 +282,11 @@ function createHandle(
       if (!instance || instance.terminal.options.disableStdin) return;
       instance.terminal.focus();
     },
+    paste: text => {
+      const terminal = instanceRef.current?.terminal;
+      if (terminal && !terminal.options.disableStdin && text) terminal.paste(text);
+    },
+    getHoveredLink: () => instanceRef.current?.hoveredLink ?? null,
     getSelection: () => instanceRef.current?.terminal.getSelection() ?? "",
     getSelectionRange: () => {
       const instance = instanceRef.current;

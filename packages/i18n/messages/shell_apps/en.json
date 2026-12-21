@@ -212,6 +212,7 @@
     "shell_apps_failed_to_answer": "Failed to answer",
     "shell_apps_failed_to_decline": "Failed to decline",
     "shell_apps_failed_to_wait_for_the_command": "Failed to wait for the command",
+    "shell_apps_failed_to_start_recording": "Failed to start recording",
     "shell_apps_failed_to_stop_recording": "Failed to stop recording",
     "shell_apps_failed_to_open_terminal": "Failed to open terminal",
     "shell_apps_copy_failed": "Copy failed",

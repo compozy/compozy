@@ -19,6 +19,7 @@
 
 import type { Terminal } from "@xterm/xterm";
 
+import type { TerminalLink } from "./terminal-links";
 import type { TerminalEngine, TerminalFitAddon } from "./terminal-engine";
 import type { TerminalRendererBinding, TerminalRendererKind } from "./terminal-renderer";
 
@@ -42,6 +43,7 @@ export interface TerminalInstance {
   readonly search: ReturnType<TerminalEngine["createSearchAddon"]>;
   readonly fit: TerminalFitAddon;
   readonly host: HTMLElement;
+  hoveredLink: TerminalLink | null;
   renderer: TerminalRendererBinding;
   /** How many mounted views currently show this instance. */
   mountCount: number;

@@ -13,62 +13,9 @@ import {
   type TerminalViewHandle,
 } from "@compozy/ui";
 import { CaseSensitive, ChevronDown, ChevronUp, Regex, WholeWord, X } from "@compozy/ui/icons";
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 type HandleRef = RefObject<TerminalViewHandle | null>;
-
-function isFindKey(event: KeyboardEvent) {
-  return (
-    !event.altKey &&
-    event.key.toLowerCase() === "f" &&
-    ((event.metaKey && !event.ctrlKey && !event.shiftKey) ||
-      (event.ctrlKey && event.shiftKey && !event.metaKey))
-  );
-}
-
-export function useTerminalSearch(handleRef: HandleRef) {
-  const [initialQuery, setInitialQuery] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  function open() {
-    if (inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-      return;
-    }
-    const selected = handleRef.current?.getSelection() ?? "";
-    setInitialQuery(/[\r\n]/.test(selected) ? "" : selected);
-  }
-  function close() {
-    setInitialQuery(null);
-    handleRef.current?.focus();
-  }
-  function onKeyDownCapture(event: KeyboardEvent) {
-    if (event.nativeEvent.isComposing) return;
-    if (isFindKey(event)) {
-      event.preventDefault();
-      event.stopPropagation();
-      open();
-    } else if (event.key === "Escape" && initialQuery !== null) {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    }
-  }
-  return {
-    open,
-    onKeyDownCapture,
-    active: initialQuery !== null,
-    bar:
-      initialQuery === null ? null : (
-        <TerminalSearch
-          handleRef={handleRef}
-          inputRef={inputRef}
-          initialQuery={initialQuery}
-          onClose={close}
-        />
-      ),
-  };
-}
 
 function validRegex(query: string) {
   try {
@@ -132,9 +79,9 @@ export function TerminalSearch({
     ["regex", Regex, m.terminal_find_regex({}, { locale })],
   ] as const;
   const actions = [
-    [ChevronUp, m.terminal_find_previous({}, { locale }), () => step(true), !query || invalid],
-    [ChevronDown, m.terminal_find_next({}, { locale }), () => step(false), !query || invalid],
-    [X, m.terminal_close_search({}, { locale }), onClose, false],
+    [ChevronUp, m.terminal_find_previous({}, { locale }), "previous", !query || invalid],
+    [ChevronDown, m.terminal_find_next({}, { locale }), "next", !query || invalid],
+    [X, m.terminal_close_search({}, { locale }), "close", false],
   ] as const;
 
   return (
@@ -186,7 +133,7 @@ export function TerminalSearch({
         ))}
       </div>
       <div className="flex items-center">
-        {actions.map(([Icon, title, click, disabled]) => (
+        {actions.map(([Icon, title, action, disabled]) => (
           <Tooltip key={title}>
             <TooltipTrigger
               render={
@@ -195,7 +142,7 @@ export function TerminalSearch({
                   variant="quiet"
                   size="icon-sm"
                   aria-label={title}
-                  onClick={click}
+                  onClick={() => (action === "close" ? onClose() : step(action === "previous"))}
                   disabled={disabled}
                 />
               }

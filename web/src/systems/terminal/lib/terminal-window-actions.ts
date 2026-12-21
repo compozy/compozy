@@ -1,5 +1,6 @@
 import type { TerminalSelectionRange } from "@compozy/ui";
 
+import type { TerminalFileTarget } from "./terminal-links";
 import type { TerminalInfo, TerminalInputRequest } from "../types";
 
 /** A ready worktree of the window's project: New can start a terminal in it. */
@@ -10,6 +11,7 @@ export interface TerminalNewWorktree {
 
 /** A ready worktree checkout of the window's project. The head names the one a terminal runs in. */
 export interface TerminalWorktreeCheckout {
+  id?: string;
   label: string;
   path: string;
   /** The profile that owns the worktree. */
@@ -77,6 +79,9 @@ export interface TerminalWindowActions {
    * names the one a terminal runs in, also when New offers no worktree.
    */
   terminalWorktrees?: readonly TerminalWorktreeCheckout[];
+  workspaceRoot?: string;
+  onOpenFile?: (target: TerminalFileTarget) => void;
+  getDroppedFilePath?: (file: File) => string;
   /**
    * Closes a terminal from the limit dialog. Resolves `true` once the daemon
    * closed it and `false` when it refused, so a window waiting on that slot
@@ -87,6 +92,7 @@ export interface TerminalWindowActions {
   closePending?: boolean;
   onStop: (terminalId: string) => void;
   onWait: (terminalId: string) => void;
+  onStartRecording?: (terminalId: string) => void;
   onStopRecording?: (terminalId: string) => void;
   onAnswerInputRequest: (request: TerminalInputRequest, input: string) => void;
   onRejectInputRequest: (request: TerminalInputRequest) => void;

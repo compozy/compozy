@@ -1,0 +1,96 @@
+// Suite: terminal text boundaries. Only explicit local actions can turn printed text into
+// a URL or a Files target. A file drop is one quoted input, never a command submission.
+import { describe, expect, it, vi } from "vitest";
+
+import { terminalFileRoot, terminalFileTarget, terminalLinks } from "../terminal-links";
+import {
+  containsTerminalControl,
+  pasteNeedsConfirmation,
+  pastePreview,
+  quoteTerminalPath,
+  terminalDropText,
+} from "../terminal-paste";
+
+const root = { root: "/work/atlas", worktreeId: null, windows: false };
+
+describe("terminal links", () => {
+  it("Should keep punctuation outside links and open only explicit HTTP destinations", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      const line =
+        "See (https://example.org/a(b)). http://localhost:3000/ javascript:bad() file:///tmp/test.ts";
+      const links = terminalLinks(line, "en");
+      expect(links.map(link => line.slice(link.start, link.end))).toEqual([
+        "https://example.org/a(b)",
+        "http://localhost:3000/",
+      ]);
+      expect(open).not.toHaveBeenCalled();
+      links[0]!.open();
+      expect(open).toHaveBeenCalledWith(
+        "https://example.org/a(b)",
+        "_blank",
+        "noopener,noreferrer"
+      );
+      expect(
+        terminalLinks("https://user:pwd@host/ ftp://host/path https://bad\\host", "en")
+      ).toHaveLength(0);
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("Should resolve locations from the current directory and stay in the launch checkout", () => {
+    const open = vi.fn();
+    const files = { root, cwd: "/work/atlas/src", open };
+    const links = terminalLinks(
+      "at (./main.ts:12:4) ../README.md:3 ../../secret.ts:2 /work/atlas-old/src.ts:7",
+      "en",
+      files
+    );
+    expect(links).toHaveLength(2);
+    links[0]!.open();
+    expect(open).toHaveBeenCalledWith(
+      { path: "src/main.ts", line: 12, column: 4, worktreeId: null },
+      "./main.ts:12:4"
+    );
+    expect(terminalFileTarget("../oops.ts:2", root, root.root)).toBeNull();
+    expect(terminalFileTarget("//other/src.ts:3", root, root.root)).toBeNull();
+    expect(terminalFileTarget("x.ts:0:3", root, root.root)).toBeNull();
+  });
+
+  it("Should keep the worktree and profile and recognize a Windows drive", () => {
+    const checkout = { id: "wt-a", label: "API", profile: "work", path: "C:\\work\\feature" };
+    const project = { workspaceRoot: "C:\\work\\project", terminalWorktrees: [checkout] };
+    const terminal = { cwd: "C:\\work\\feature\\src", profile_name: "work" };
+    const scope = terminalFileRoot(terminal, project);
+    expect(scope).toEqual({ root: checkout.path, windows: true, worktreeId: "wt-a" });
+    expect(
+      terminalFileTarget("c:\\work\\feature\\entry.ts:8:1", scope!, terminal.cwd)
+    ).toMatchObject({ path: "entry.ts", line: 8, column: 1 });
+    expect(terminalFileRoot({ ...terminal, profile_name: "other" }, project)).toBeNull();
+  });
+});
+
+describe("terminal input boundaries", () => {
+  it("Should quote a drop for the destination shell without appending a newline", () => {
+    expect(quoteTerminalPath("a b'c", "/bin/zsh")).toBe("'a b'\\''c'");
+    expect(quoteTerminalPath("a'b", "pwsh.exe")).toBe("'a''b'");
+    expect(quoteTerminalPath("a'b", "fish")).toBe("'a\\'b'");
+    expect(quoteTerminalPath("a & b", "C:\\Windows\\cmd.exe")).toBe('"a & b"');
+    expect(quoteTerminalPath("%TEMP%", "cmd.exe")).toBeNull();
+    expect(quoteTerminalPath("a\rb", "bash")).toBeNull();
+    const drop = { files: [], getData: () => "file:///work/file%201.txt\r\nfile:///work/test.txt" };
+    expect(terminalDropText(drop, "bash")).toBe("'/work/file 1.txt' '/work/test.txt'");
+    expect(terminalDropText({ ...drop, getData: () => "file://server/share" }, "bash")).toBeNull();
+  });
+
+  it("Should require confirmation for line breaks and large pastes and bound the preview", () => {
+    expect(pasteNeedsConfirmation("git status")).toBe(false);
+    expect(pasteNeedsConfirmation("git status\r")).toBe(true);
+    expect(pasteNeedsConfirmation("a".repeat(1024))).toBe(true);
+    expect(containsTerminalControl("text\x1b[201~")).toBe(true);
+    const value = pastePreview("a\r\nb\rc\n" + "x".repeat(2048));
+    expect(value).toMatchObject({ lines: 4, truncated: true });
+    expect(value.preview.length).toBeLessThanOrEqual(600);
+  });
+});

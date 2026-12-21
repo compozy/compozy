@@ -892,6 +892,115 @@ describe("TerminalView", () => {
     await waitFor(() => expect(engine.lastTerminal().options.screenReaderMode).toBe(true));
   });
 
+  it("Should handle editing and scrollback without turning shell Ctrl keys into commands", async () => {
+    const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+    try {
+      const engine = createFakeEngine();
+      render(
+        <TerminalView
+          aria-label="Terminal"
+          engineLoader={loaderFor(engine)}
+          instanceId={nextInstanceId()}
+        />
+      );
+      await waitFor(() => expect(engine.terminals).toHaveLength(1));
+      const terminal = engine.lastTerminal();
+      const input = vi.spyOn(terminal, "input");
+      const paste = vi.spyOn(terminal, "paste");
+      const clear = vi.spyOn(terminal, "clear");
+      const scroll = vi.spyOn(terminal, "scrollPages");
+      const press = (key: string, mods: KeyboardEventInit) =>
+        terminal.acceptKeyEvent(new KeyboardEvent("keydown", { key, ...mods }));
+      expect(press("k", { metaKey: true })).toBe(false);
+      expect(clear).not.toHaveBeenCalled();
+      press("K", { metaKey: true, shiftKey: true });
+      expect(clear).toHaveBeenCalledOnce();
+      press("PageUp", { shiftKey: true });
+      expect(scroll).toHaveBeenCalledWith(-1);
+      press("ArrowLeft", { metaKey: true });
+      press("ArrowRight", { metaKey: true });
+      press("ArrowLeft", { altKey: true });
+      press("ArrowRight", { altKey: true });
+      press("Backspace", { altKey: true });
+      press("Backspace", { metaKey: true });
+      expect(input.mock.calls.map(([bytes]) => bytes)).toEqual([
+        "\x01",
+        "\x05",
+        "\x1bb",
+        "\x1bf",
+        "\x17",
+        "\x15",
+      ]);
+      for (const key of ["c", "d", "l", "r", "w"]) expect(press(key, { ctrlKey: true })).toBe(true);
+      Object.assign(terminal.modes, { bracketedPasteMode: true });
+      press("Enter", { shiftKey: true });
+      expect(paste).toHaveBeenCalledWith("\n");
+      Object.assign(terminal.buffer.active, { type: "alternate" });
+      expect(press("Enter", { shiftKey: true })).toBe(true);
+      expect(press("ArrowLeft", { altKey: true })).toBe(true);
+      expect(paste).toHaveBeenCalledOnce();
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it("Should map a wrapped URL after wide cells and require an explicit modifier", async () => {
+    const engine = createFakeEngine();
+    const create = engine.createTerminal;
+    const activate = vi.fn();
+    const release = vi.fn();
+    const register = vi.fn<ReturnType<typeof create>["registerLinkProvider"]>(() => ({
+      dispose: release,
+    }));
+    engine.createTerminal = options => {
+      const term = create(options);
+      const rows = [["界", "", " ", "h", "t", "t", "p", "s"], [..."://a.co "]];
+      Object.assign(term.buffer.active, {
+        getNullCell: () => ({}),
+        getLine: (y: number) =>
+          rows[y] && {
+            isWrapped: y > 0,
+            getCell: (x: number) => ({
+              getWidth: () => (y === 0 && x < 2 ? (x === 0 ? 2 : 0) : 1),
+              getChars: () => rows[y]?.[x] ?? "",
+            }),
+          },
+      });
+      term.resize(8, 2);
+      term.registerLinkProvider = register;
+      return term;
+    };
+    const view = render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+        linkProvider={text => [
+          {
+            start: text.indexOf("https"),
+            end: text.indexOf(".co") + 3,
+            hint: "Open",
+            actionLabel: "Open",
+            open: activate,
+          },
+        ]}
+      />
+    );
+    await waitFor(() => expect(register).toHaveBeenCalledOnce());
+    const provider = register.mock.calls[0]![0];
+    provider.provideLinks(2, links => {
+      const link = links![0]!;
+      expect(link.text).toBe("https://a.co");
+      expect(link.range).toEqual({ start: { x: 4, y: 1 }, end: { x: 7, y: 2 } });
+      link.activate(new MouseEvent("click"), link.text);
+      expect(activate).not.toHaveBeenCalled();
+      link.activate(new MouseEvent("click", { ctrlKey: true }), link.text);
+      expect(activate).toHaveBeenCalledOnce();
+    });
+    view.unmount();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it("Should keep the primary clipboard, zoom and palette keys off the shell on Linux and Windows", async () => {
     const engine = createFakeEngine();
     render(
@@ -914,7 +1023,12 @@ describe("TerminalView", () => {
     expect(terminal.acceptKeyEvent(key("w", "KeyW"))).toBe(true);
 
     terminal.emitSelectionChange("selected output");
-    expect(terminal.acceptKeyEvent(key("c", "KeyC"))).toBe(false);
+    expect(terminal.acceptKeyEvent(key("c", "KeyC"))).toBe(true);
+    expect(
+      terminal.acceptKeyEvent(
+        new KeyboardEvent("keydown", { key: "C", code: "KeyC", ctrlKey: true, shiftKey: true })
+      )
+    ).toBe(false);
   });
 
   it("Should hand only host-bound chords to the host and send Ctrl chords to the shell on macOS", async () => {

@@ -1,5 +1,5 @@
 import type { Locale, LocalePreference } from "@compozy/i18n";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import { createBrowserBridge } from "../browser/renderer-bridge";
 
@@ -93,6 +93,10 @@ contextBridge.exposeInMainWorld("compozyShell", {
     },
   },
   files: {
+    // Electron keeps native paths out of the renderer's File objects.
+    getDroppedFilePath(file: File): string {
+      return webUtils.getPathForFile(file);
+    },
     async listOpenTargets() {
       return await invoke("files.list_open_targets", {});
     },

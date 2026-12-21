@@ -23,6 +23,7 @@ import { TerminalJournalHead, TerminalJournalPanel } from "../terminal-journal-p
 import { TerminalGapSeam, TerminalStreamNotice } from "../terminal-notices";
 import { TerminalQuoteBlock, TerminalSelectionActions } from "../terminal-quote-block";
 import { TerminalRecordingPlayer } from "../terminal-recording-player";
+import { TerminalPasteDialog } from "../terminal-paste-dialog";
 import { TerminalVisualStage } from "./terminal-visual-stage";
 
 /**
@@ -37,6 +38,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const NOOP = fn();
+
+export const ConfirmPaste: Story = {
+  name: "Review multiline paste",
+  render: () => (
+    <TerminalPasteDialog
+      text={"cd packages/ui\nbun run dev"}
+      onCancel={NOOP}
+      onConfirm={NOOP}
+      restoreFocus={NOOP}
+    />
+  ),
+};
 
 /**
  * One minute into the request's frozen fifteen-minute lifetime, so the capture

@@ -94,6 +94,7 @@ const ACTIONS: TerminalWindowAppProps["actions"] = {
   onCloseTerminal: fn(async () => true),
   onStop: fn(),
   onWait: fn(),
+  onStartRecording: fn(),
   onStopRecording: fn(),
   onAnswerInputRequest: fn(),
   onRejectInputRequest: fn(),
@@ -141,6 +142,20 @@ const HISTORY_SOCKET = scriptedSocketFactory({
   ...PTY_SCREEN,
   output: DEV_SERVER_SCREEN.repeat(12),
 });
+
+export const TerminalActions: Story = {
+  name: "Terminal context menu",
+  render: () => stagedWindow({ socketFactory: SHARED_SOCKET }),
+  play: async ({ canvas }) => {
+    const grid = await canvas.findByRole("log");
+    const rect = grid.getBoundingClientRect();
+    await fireEvent.contextMenu(grid, {
+      button: 2,
+      clientX: rect.left + 80,
+      clientY: rect.top + 70,
+    });
+  },
+};
 
 export const SearchScrollback: Story = {
   name: "Find in scrollback",

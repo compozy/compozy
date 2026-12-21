@@ -170,6 +170,14 @@ function TerminalInteractiveWindowBody({
         terminalCount={terminalCount}
       />
       <TerminalPane
+        key={terminalInstanceKey(workspaceId, profile, terminal.id, computerId)}
+        files={controller.files}
+        getDroppedFilePath={actions.getDroppedFilePath}
+        menuActions={{
+          newShell: newTerminal.onNewTerminal,
+          startRecording: recording ? undefined : controller.startRecording,
+          stopRecording: recording ? controller.stopRecording : undefined,
+        }}
         attachment={attachment}
         compact={compact}
         engineLoader={engineLoader}

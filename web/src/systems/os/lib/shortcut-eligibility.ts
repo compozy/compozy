@@ -127,7 +127,7 @@ function isShellControlChord(event: ShortcutKeyEvent): boolean {
  * One policy for the document listener and the terminal, so both decide alike:
  * composition, AltGr and Mac layout characters typed with Option are typing; unmodified and shift-only chords never leave a
  * text field or the terminal (WCAG 2.1.4); every other bound chord fires, except the
- * native editing chords a text control owns and, off Apple, Ctrl-only chords in the terminal.
+ * native editing chords and reserved terminal control keys.
  */
 export function isShortcutEligible(
   event: ShortcutKeyEvent,
@@ -140,6 +140,8 @@ export function isShortcutEligible(
   if (!apple && event.getModifierState("AltGraph")) return false;
   if (apple && surface !== "none" && isOptionTyping(event)) return false;
   if (surface === "text") return !isNativeTextChord(event, apple);
-  if (surface === "terminal") return apple || !isShellControlChord(event);
+  if (surface === "terminal" && isShellControlChord(event)) {
+    return apple && !["KeyC", "KeyD", "KeyL", "KeyR", "KeyW"].includes(event.code);
+  }
   return true;
 }

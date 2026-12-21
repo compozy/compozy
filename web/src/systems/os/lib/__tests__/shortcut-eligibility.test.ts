@@ -150,9 +150,12 @@ describe("shortcut eligibility", () => {
     expect(eligible("text", false, { code: "KeyZ", meta: true })).toBe(true);
   });
 
-  it("Should give the shell its Ctrl chords off Apple and every unbound chord on Apple", () => {
-    // Apple: any bound chord with ⌘, ⌃ or ⌥ runs; the caller only asks about bound chords.
-    expect(eligible("terminal", true, { code: "KeyW", ctrl: true })).toBe(true);
+  it("Should protect shell editing and interrupt keys on every platform", () => {
+    for (const code of ["KeyC", "KeyD", "KeyL", "KeyR", "KeyW"]) {
+      expect(eligible("terminal", true, { code, ctrl: true })).toBe(false);
+      expect(eligible("terminal", false, { code, ctrl: true })).toBe(false);
+    }
+    expect(eligible("terminal", true, { code: "KeyH", ctrl: true })).toBe(true);
     expect(eligible("terminal", true, { code: "KeyH", alt: true })).toBe(true);
     expect(eligible("terminal", true, { code: "KeyW", meta: true })).toBe(true);
 

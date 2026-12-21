@@ -104,6 +104,89 @@ function renderWindow(overrides: Partial<TerminalWindowAppProps> = {}) {
 }
 
 describe("TerminalWindowApp — S1 states", () => {
+  it("Should hold multiline paste for consent, restore focus and never submit a dropped path", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const paste = vi.spyOn(renderer, "paste");
+    const focus = vi.spyOn(renderer, "focus");
+    engine.createTerminal = () => renderer;
+    const socket = recordingSocketFactory();
+    renderWindow({
+      socketFactory: socket.factory,
+      terminals: [DEV_SERVER_TERMINAL],
+      engineLoader: async () => engine,
+    });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    await socket.ready();
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    await waitFor(() => expect(grid).toHaveAttribute("data-readonly", "false"));
+    const text = "pwd\r\necho ok";
+    const offer = () => fireEvent.paste(grid, { clipboardData: { getData: () => text } });
+    offer();
+    const prompt = await screen.findByRole("dialog");
+    expect(prompt).toHaveTextContent("2 lines");
+    const cancel = within(prompt).getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    await userEvent.click(cancel);
+    expect(paste).not.toHaveBeenCalled();
+    await waitFor(() => expect(focus).toHaveBeenCalled());
+    offer();
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Paste" })
+    );
+    expect(paste).toHaveBeenCalledExactlyOnceWith(text);
+    fireEvent.drop(grid, { dataTransfer: { files: [new File([""], "my notes.txt")] } });
+    expect(paste).toHaveBeenLastCalledWith("'my notes.txt'");
+    fireEvent.paste(grid, { clipboardData: { getData: () => "hello" } });
+    expect(paste).toHaveBeenLastCalledWith("hello");
+  });
+
+  it("Should block viewer paste, file drops and recording changes", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const paste = vi.spyOn(renderer, "paste");
+    engine.createTerminal = () => renderer;
+    renderWindow({
+      readOnly: true,
+      actions: stubWindowActions({ onStartRecording: vi.fn() }),
+      engineLoader: async () => engine,
+    });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    fireEvent.paste(grid, { clipboardData: { getData: () => "echo ok" } });
+    fireEvent.drop(grid, { dataTransfer: { files: [new File([""], "notes")] } });
+    expect(paste).not.toHaveBeenCalled();
+    fireEvent.contextMenu(grid);
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: "Start recording" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "New shell" })).toBeNull();
+  });
+
+  it("Should preserve TUI mouse reporting and offer Shift+right click for terminal actions", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    Object.assign(renderer.modes, { mouseTrackingMode: "vt200" });
+    renderer.getSelection = () => "test failed";
+    renderer.getSelectionPosition = () => ({ start: { x: 0, y: 3 }, end: { x: 11, y: 3 } });
+    engine.createTerminal = () => renderer;
+    const actions = stubWindowActions({ onStartRecording: vi.fn() });
+    renderWindow({ actions, engineLoader: async () => engine });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    fireEvent.contextMenu(grid, { button: 2 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.contextMenu(grid, { button: 2, shiftKey: true });
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getByRole("menuitem", { name: "Start recording" })).toBeInTheDocument();
+    await userEvent.click(menu.getByRole("menuitem", { name: "Quote selection in session" }));
+    expect(actions.onSendSelection).toHaveBeenCalledWith(DEV_SERVER_TERMINAL.id, {
+      startLine: 4,
+      endLine: 4,
+      text: "test failed",
+    });
+  });
+
   it("Should search selected text incrementally, report invalid expressions and navigate both ways", async () => {
     const engine = await stubEngineLoader();
     const renderer = engine.createTerminal({});

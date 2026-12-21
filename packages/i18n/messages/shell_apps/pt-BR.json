@@ -212,6 +212,7 @@
     "shell_apps_failed_to_answer": "Não foi possível responder",
     "shell_apps_failed_to_decline": "Não foi possível recusar",
     "shell_apps_failed_to_wait_for_the_command": "Não foi possível aguardar o comando",
+    "shell_apps_failed_to_start_recording": "Não foi possível iniciar a gravação",
     "shell_apps_failed_to_stop_recording": "Não foi possível parar a gravação",
     "shell_apps_failed_to_open_terminal": "Não foi possível abrir o terminal",
     "shell_apps_copy_failed": "Falha ao copiar",

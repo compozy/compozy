@@ -9,6 +9,10 @@ import {
 } from "@compozy/ui";
 import type { ReactNode } from "react";
 
+import { useTerminalClipboard } from "../hooks/use-terminal-clipboard";
+import { terminalLinks, type TerminalFileLinks } from "../lib/terminal-links";
+import { TerminalContextMenu, type TerminalMenuActions } from "./terminal-context-menu";
+import { TerminalPasteDialog } from "./terminal-paste-dialog";
 import type { TerminalAttachment } from "../hooks/use-terminal-attachment";
 import { useTerminalPaneStatus } from "../hooks/use-terminal-pane-status";
 import { useTerminalSelection } from "../hooks/use-terminal-selection";
@@ -17,7 +21,8 @@ import { terminalQuoteFromSelection } from "../lib/terminal-quote";
 import { TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS } from "../lib/terminal-wire";
 import type { TerminalPaneState } from "../stores/terminal-store";
 import type { TerminalInfo } from "../types";
-import { useTerminalSearch } from "./terminal-search";
+import { useTerminalSearch } from "../hooks/use-terminal-search";
+import { TerminalSearch } from "./terminal-search";
 import { TerminalScrollToBottom } from "./terminal-scroll-to-bottom";
 import { TerminalConnectingLine } from "./terminal-connecting-line";
 import { TerminalSelectionActions } from "./terminal-quote-block";
@@ -44,6 +49,9 @@ export interface TerminalPaneProps {
   isHostShortcut?: (event: KeyboardEvent) => boolean;
   /** The gesture a non-empty selection offers. Omit to render no actions. */
   selectionActions?: TerminalPaneSelectionActions;
+  menuActions?: TerminalMenuActions;
+  files?: TerminalFileLinks;
+  getDroppedFilePath?: (file: File) => string;
   onSelectionChange?: (selection: TerminalSelectionRange | null) => void;
   onReconnect?: () => void;
   /** Opens the journal when the terminal itself is gone. */
@@ -90,6 +98,9 @@ export function TerminalPane({
   engineLoader,
   isHostShortcut,
   selectionActions,
+  menuActions,
+  files,
+  getDroppedFilePath,
   onSelectionChange,
   onReconnect,
   onViewJournal,
@@ -104,6 +115,7 @@ export function TerminalPane({
   const { readSelection, selection } = useTerminalSelection(handleRef, onSelectionChange);
   const readOnly = presentationOnly || !(pane?.inputEnabled ?? false);
   const search = useTerminalSearch(handleRef);
+  const clipboard = useTerminalClipboard(handleRef, readOnly, terminal.shell, getDroppedFilePath);
   const display = useTerminalPaneStatus(terminal, pane);
 
   return (
@@ -117,29 +129,60 @@ export function TerminalPane({
         onKeyDownCapture={search.onKeyDownCapture}
       >
         {pane?.gap ? <TerminalGapSeam gap={pane.gap} /> : null}
-        <TerminalView
-          aria-label={terminalDisplayTitle(terminal, locale)}
-          className={
-            display.awaitingFirstFrame
-              ? "invisible px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
-              : "px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
-          }
-          {...(engineLoader ? { engineLoader } : {})}
+        <TerminalContextMenu
           handleRef={handleRef}
-          instanceId={instanceId}
-          {...(isHostShortcut ? { isHostShortcut } : {})}
-          onData={attachment.sendInput}
-          onProposeDimensions={dimensions => {
-            const cols = compact ? TERMINAL_MIN_COLS : dimensions.cols;
-            const rows = compact ? TERMINAL_MIN_ROWS : dimensions.rows;
-            attachment.proposeDimensions(cols, rows);
-          }}
-          onSelectionChange={readSelection}
           readOnly={readOnly}
-          screenReaderMode
+          selectionActions={selectionActions}
+          actions={menuActions}
+          onFind={search.open}
+          onCopy={clipboard.copy}
+          onPaste={() => void clipboard.paste()}
+        >
+          <TerminalView
+            {...clipboard.handlers}
+            linkProvider={line => terminalLinks(line, locale, files)}
+            aria-label={terminalDisplayTitle(terminal, locale)}
+            className={
+              display.awaitingFirstFrame
+                ? "invisible px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
+                : "px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
+            }
+            {...(engineLoader ? { engineLoader } : {})}
+            handleRef={handleRef}
+            instanceId={instanceId}
+            {...(isHostShortcut ? { isHostShortcut } : {})}
+            onData={attachment.sendInput}
+            onProposeDimensions={dimensions => {
+              const cols = compact ? TERMINAL_MIN_COLS : dimensions.cols;
+              const rows = compact ? TERMINAL_MIN_ROWS : dimensions.rows;
+              attachment.proposeDimensions(cols, rows);
+            }}
+            onSelectionChange={readSelection}
+            readOnly={readOnly}
+            screenReaderMode
+          />
+        </TerminalContextMenu>
+        {clipboard.pending ? (
+          <TerminalPasteDialog
+            text={clipboard.pending.text}
+            onCancel={clipboard.cancel}
+            onConfirm={clipboard.confirm}
+            restoreFocus={() => handleRef.current?.focus()}
+          />
+        ) : null}
+        {search.initialQuery !== null ? (
+          <TerminalSearch
+            handleRef={handleRef}
+            inputRef={search.inputRef}
+            initialQuery={search.initialQuery}
+            onClose={search.close}
+          />
+        ) : null}
+        <TerminalScrollToBottom
+          key={instanceId}
+          handleRef={handleRef}
+          raised={!!selection && !!selectionActions && search.initialQuery === null}
         />
-        {search.bar}
-        <TerminalScrollToBottom key={instanceId} handleRef={handleRef} />
         <TerminalPaneConnectionOverlay
           awaitingFirstFrame={display.awaitingFirstFrame}
           show={display.showConnecting}
@@ -147,7 +190,7 @@ export function TerminalPane({
         />
         <TerminalPaneSelectionBar
           actions={selectionActions}
-          selection={search.active ? null : selection}
+          selection={search.initialQuery !== null ? null : selection}
           terminalId={terminal.id}
         />
       </div>

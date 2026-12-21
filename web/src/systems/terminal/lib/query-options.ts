@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import {
+  fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminalJournal,
   fetchTerminalRecording,
@@ -23,6 +24,30 @@ export {
  * Loaders, hooks, mutations and the live stream reuse these factories, so
  * scope lives in exactly one place and no surface can quietly read unscoped.
  */
+
+/** Display only. Closing always obtains a fresh revision outside the query cache. */
+export function terminalActivityQuery(scope: TerminalProfileQueryScope, terminalId: string) {
+  return queryOptions({
+    queryKey: terminalKeys.forComputer(scope.computerId).activity(scope.key, terminalId),
+    queryFn: ({ signal }) =>
+      fetchTerminalActivity(
+        scope.key.workspaceId,
+        terminalId,
+        scope.params,
+        signal,
+        scope.computerId
+      ),
+    retry: false,
+    staleTime: 0,
+    refetchInterval: query => {
+      if (query.state.status === "error") return false;
+      const reasons = query.state.data?.reasons;
+      return reasons?.some(reason => reason === "foreground_process" || reason === "shell_command")
+        ? 1500
+        : 5000;
+    },
+  });
+}
 
 /** Retained output for pipe terminals and exited interactive terminals. */
 export function terminalRetainedOutputQuery(scope: TerminalProfileQueryScope, terminalId: string) {

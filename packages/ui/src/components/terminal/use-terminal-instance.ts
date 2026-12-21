@@ -10,7 +10,8 @@ import {
   terminalMetricsEqual,
   type TerminalTypeMetrics,
 } from "./terminal-metrics";
-import { isApplePlatform, terminalReleasesKey } from "./terminal-key-policy";
+import { bindTerminalKeyboard } from "./terminal-input";
+import { bindTerminalLinks, type TerminalLinkProvider } from "./terminal-links";
 import {
   addTerminalInstanceListener,
   attachTerminalInstance,
@@ -29,6 +30,7 @@ export interface UseTerminalInstanceOptions {
   screenReaderMode: boolean;
   scrollbackLines: number;
   engineLoader: TerminalEngineLoader;
+  linkProvider?: TerminalLinkProvider;
   onData: (data: string) => void;
   onSelectionChange: (selection: string) => void;
   isHostShortcut: (event: KeyboardEvent) => boolean;
@@ -65,6 +67,8 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
   const instanceRef = useRef<TerminalInstance | null>(null);
   const { instanceKey, engineLoader, readOnly, screenReaderMode, scrollbackLines } = options;
 
+  const hasLinks = !!options.linkProvider;
+  const provideLinks = useEffectEvent((line: string) => options.linkProvider?.(line) ?? []);
   const emitData = useEffectEvent((data: string) => {
     // Read-only is a client courtesy, and this is where it is paid: the
     // daemon's lease is the authority, but a watcher's keystrokes never even
@@ -129,9 +133,11 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
         onMetricsChange: () =>
           reportProposedDimensions(instance, container, emitProposedDimensions),
       });
+      const releaseLinks = hasLinks ? bindTerminalLinks(instance, provideLinks) : undefined;
       const releaseNavigation = navigation.attach(instance);
       release = () => {
         unsubscribe();
+        releaseLinks?.();
         releaseNavigation();
         detachTerminalInstance(instance);
         if (instanceRef.current === instance) instanceRef.current = null;
@@ -154,7 +160,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       release?.();
       release = null;
     };
-  }, [engineLoader, instanceKey, navigation]);
+  }, [engineLoader, instanceKey, navigation, hasLinks]);
 
   useEffect(() => {
     const instance = instanceRef.current;
@@ -258,6 +264,7 @@ function createInstance(
     fit,
     search,
     host,
+    hoveredLink: null,
     renderer: { kind: "dom", dispose: () => undefined },
     mountCount: 0,
     metricsEpoch: 0,
@@ -285,18 +292,9 @@ function createInstance(
  * reattached buffer wired to the pane on screen.
  */
 function bindInstanceEvents(instance: TerminalInstance): void {
-  const apple = isApplePlatform(typeof navigator === "undefined" ? "" : navigator.platform);
-  // Returning false makes the emulator skip the key; it then bubbles to the
-  // host's document listener, which runs the bound command.
-  instance.terminal.attachCustomKeyEventHandler(
-    event =>
-      !terminalReleasesKey(event, {
-        hasSelection: instance.terminal.getSelection() !== "",
-        apple,
-        isHostShortcut: candidate =>
-          Array.from(instance.listeners).some(listener => listener.isHostShortcut(candidate)),
-      })
-  );
+  bindTerminalKeyboard(instance);
+  // Only lexical links may be activated. Also block OSC 8 in retained or imported output.
+  const hyperlinks = instance.terminal.parser.registerOscHandler(8, () => true);
   const data = instance.terminal.onData(payload => {
     notifyTerminalInstance(instance, listener => listener.onData(payload));
   });
@@ -306,6 +304,7 @@ function bindInstanceEvents(instance: TerminalInstance): void {
   });
   const theme = observeTerminalTheme(instance.host, () => applyResolvedStyle(instance));
   instance.teardown.push(
+    () => hyperlinks.dispose(),
     () => data.dispose(),
     () => selection.dispose(),
     theme
