@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
@@ -75,6 +76,18 @@ func runtimeRootFixture(
 		}
 	}
 	return registry, resolver, home, rows
+}
+
+// Streamed text reaches the notifier for each chunk and has no hook family.
+func BenchmarkRuntimeStreamedTextNotification(b *testing.B) {
+	notifier := newHooksNotifier(discardLogger(), nil)
+	notifier.setRuntime(&fakeHookRuntime{}, nil)
+	sess := unitIntegrationSession()
+	event := acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: "acp-1", TurnID: "turn-1", Text: "chunk"}
+	b.ReportAllocs()
+	for b.Loop() {
+		notifier.OnAgentEventForSession(b.Context(), sess, event)
+	}
 }
 
 func BenchmarkRuntimeWorkspaceHookRebuild(b *testing.B) {
