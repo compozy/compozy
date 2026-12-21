@@ -615,6 +615,51 @@ func TestExtensionToolProviderProjectionGeneration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep one resolved catalog per scope within the bound", func(t *testing.T) {
+		t.Parallel()
+
+		env, _, _ := createExtensionToolProviderFixture(t, "ext-catalog-scope", true)
+		provider, err := NewExtensionToolProvider(env.registry, func() ExtensionToolRuntime { return nil })
+		if err != nil {
+			t.Fatalf("NewExtensionToolProvider() error = %v", err)
+		}
+		catalogFor := func(workspaceID string) []extensionManifestTool {
+			t.Helper()
+			tools, err := provider.manifestTools(t.Context(), toolspkg.Scope{WorkspaceID: workspaceID})
+			if err != nil || len(tools) != 1 {
+				t.Fatalf("manifestTools(%q) = %d tools, %v, want one", workspaceID, len(tools), err)
+			}
+			return tools
+		}
+		first := catalogFor("")
+		catalogFor("workspace-other")
+		if again := catalogFor(""); &again[0] != &first[0] {
+			t.Fatal("a second scope evicted the first scope's catalog")
+		}
+
+		// A caller owns the descriptors it lists, so its changes stay out of the shared catalog.
+		listed, err := provider.List(t.Context(), toolspkg.Scope{})
+		if err != nil || len(listed) != 1 || len(listed[0].InputSchema) == 0 {
+			t.Fatalf("List() = %#v, %v, want one descriptor with an input schema", listed, err)
+		}
+		want := string(listed[0].InputSchema)
+		listed[0].InputSchema[0] = 'x'
+		relisted, err := provider.List(t.Context(), toolspkg.Scope{})
+		if err != nil || string(relisted[0].InputSchema) != want {
+			t.Fatalf("List() after a caller change = %s, %v, want %s", relisted[0].InputSchema, err, want)
+		}
+
+		for i := range extensionManifestToolScopes {
+			provider.storeManifestTools(fmt.Sprintf("scope-%d", i), "fingerprint", nil)
+		}
+		if got := len(provider.cache.catalogs); got != extensionManifestToolScopes {
+			t.Fatalf("cached catalogs = %d, want the bound %d", got, extensionManifestToolScopes)
+		}
+		if _, ok := provider.cachedManifestTools("scope-0", "fingerprint"); !ok {
+			t.Fatal("eviction dropped a newer scope before the oldest one")
+		}
+	})
+
 	t.Run("Should serialize manifest refreshes before publishing cached content", func(t *testing.T) {
 		t.Parallel()
 
