@@ -550,6 +550,35 @@ func BenchmarkManagerProcessDemand(b *testing.B) {
 	}
 }
 
+// BenchmarkManagerProcessOwners guards the read that the process scanner repeats every 250 ms.
+func BenchmarkManagerProcessOwners(b *testing.B) {
+	caps := benchmarkSessionCapabilities()
+	manager := &Manager{sessions: make(map[string]*Session)}
+	for index := range 32 {
+		target := &Session{
+			ID: fmt.Sprintf("owner-%04d", index), State: StateActive, ACPCaps: caps,
+			process: NewAgentProcess(AgentProcessOptions{Caps: caps}),
+		}
+		manager.sessions[target.ID] = target
+	}
+	b.Run("light", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if owners, err := manager.ProcessOwners(b.Context()); err != nil || len(owners) != 32 {
+				b.Fatalf("process owners = %d, error = %v", len(owners), err)
+			}
+		}
+	})
+	b.Run("list", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if infos := manager.List(); len(infos) != 32 {
+				b.Fatalf("sessions = %d", len(infos))
+			}
+		}
+	})
+}
+
 // BenchmarkManagerStoredStatusSettledChild measures the per-child read one supervision
 // pass repeats for a stopped child whose metadata carries a realistic command catalog.
 func BenchmarkManagerStoredStatusSettledChild(b *testing.B) {
