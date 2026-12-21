@@ -3040,6 +3040,24 @@ func TestBootExtensionsPreservesBundledDisableEnableState(t *testing.T) {
 	}
 }
 
+type fakeTurnReaderSessionManager struct {
+	*fakeSessionManager
+	eventReads int
+}
+
+func (m *fakeTurnReaderSessionManager) Events(
+	context.Context, string, store.EventQuery,
+) ([]store.SessionEvent, error) {
+	m.eventReads++
+	return nil, nil
+}
+
+func (m *fakeTurnReaderSessionManager) ExtensionSessionTurn(
+	context.Context, *session.Info,
+) (*session.ExtensionSessionTurn, error) {
+	return &session.ExtensionSessionTurn{ID: "turn-cached", State: "completed"}, nil
+}
+
 func TestNewHostAPISessionManagerAdapter(t *testing.T) {
 	t.Parallel()
 
@@ -3089,6 +3107,23 @@ func TestNewHostAPISessionManagerAdapter(t *testing.T) {
 			sessionID:   "sess-unarchive",
 		}); got != want {
 			t.Fatalf("Unarchive() call = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should read the latest turn through the manager's cached reader", func(t *testing.T) {
+		t.Parallel()
+
+		source := &fakeTurnReaderSessionManager{fakeSessionManager: &fakeSessionManager{}}
+		adapter := newHostAPISessionManagerAdapter(source)
+		turn, err := session.ReadExtensionSessionTurn(testutil.Context(t), adapter, &session.Info{ID: "sess-turn"})
+		if err != nil {
+			t.Fatalf("ReadExtensionSessionTurn() error = %v", err)
+		}
+		if turn == nil || turn.ID != "turn-cached" {
+			t.Fatalf("ReadExtensionSessionTurn() = %+v, want the manager's cached turn", turn)
+		}
+		if got := source.eventReads; got != 0 {
+			t.Fatalf("ReadExtensionSessionTurn() event reads = %d, want 0", got)
 		}
 	})
 
@@ -8430,6 +8465,17 @@ func TestBootSessionRepair(t *testing.T) {
 		if peak != bootSessionWorkers || !slices.Equal(repaired, wantRepaired) {
 			t.Fatalf("peak inspections=%d repaired=%v, want peak=%d repaired=%v",
 				peak, repaired, bootSessionWorkers, wantRepaired)
+		}
+	})
+
+	// Invariant: boot work scales with the machine, but it never drops below the former fixed pool
+	// and never holds more than a bounded number of session histories in memory.
+	t.Run("Should size the worker pool from the available processors within its bounds", func(t *testing.T) {
+		t.Parallel()
+		for processors, want := range map[int]int{1: 4, 8: 4, 16: 8, 24: 12, 128: 12} {
+			if got := bootSessionWorkerCount(processors); got != want {
+				t.Errorf("bootSessionWorkerCount(%d) = %d, want %d", processors, got, want)
+			}
 		}
 	})
 

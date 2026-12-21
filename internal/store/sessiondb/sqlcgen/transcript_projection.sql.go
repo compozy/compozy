@@ -965,7 +965,7 @@ SELECT sequence, transcript_entry_key, content
 FROM events
 WHERE sequence > ?1
   AND archived = 0 AND transcript_entry_key <> ''
-  AND type = 'tool_call'
+  AND +type = 'tool_call'
   AND instr(content, 'compozy__session_prompt') > 0
 ORDER BY sequence ASC
 LIMIT ?2
@@ -1057,7 +1057,7 @@ SELECT sequence, transcript_entry_key, content
 FROM events
 WHERE sequence > ?1
   AND archived = 0 AND transcript_entry_key <> ''
-  AND type IN ('agent_message', 'thought')
+  AND +type IN ('agent_message', 'thought')
 ORDER BY sequence ASC
 LIMIT ?2
 `
@@ -1101,7 +1101,7 @@ SELECT sequence, transcript_entry_key, type, content
 FROM events
 WHERE sequence > ?1
   AND archived = 0 AND transcript_entry_key <> ''
-  AND type IN ('tool_call', 'tool_result', 'permission')
+  AND +type IN ('tool_call', 'tool_result', 'permission')
 ORDER BY sequence ASC
 LIMIT ?2
 `
