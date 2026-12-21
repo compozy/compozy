@@ -50,9 +50,9 @@ func (c *outputCoalescer) Flush() {
 	if len(c.buffer) == 0 {
 		return
 	}
-	output := append([]byte(nil), c.buffer...)
+	// The consumer borrows the buffer for the duration of the call.
+	c.flush(c.buffer)
 	c.buffer = c.buffer[:0]
-	c.flush(output)
 }
 
 func (c *outputCoalescer) arm() {
