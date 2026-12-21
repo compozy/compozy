@@ -239,9 +239,26 @@ async function expectDesktopTerminalGrid(
             | undefined
       );
       if (!grid) return false;
+      // Wait for the size-vote bar reflow or zoom refit to settle before
+      // reading the grid; a pre-reflow screen overflows its host container.
+      const matched = await terminalWindow.evaluate((root, expected) => {
+        const vote = root.querySelector('[data-testid="terminal-size-vote"]')?.textContent ?? "";
+        if (!vote.includes(expected)) return false;
+        const host = root.querySelector('[data-slot="terminal-view-host"]');
+        const screen = root.querySelector(".xterm-screen");
+        if (!host || !screen) return false;
+        const hostRect = host.getBoundingClientRect();
+        const screenRect = screen.getBoundingClientRect();
+        return (
+          hostRect.height > 0 &&
+          screenRect.height > 0 &&
+          screenRect.height <= hostRect.height + 1 &&
+          screenRect.width <= hostRect.width + 1
+        );
+      }, `${grid.cols}×${grid.rows}`);
+      if (!matched) return false;
       settledGrid = grid;
-      const vote = await terminalWindow.getByTestId("terminal-size-vote").textContent();
-      return vote?.includes(`${grid.cols}×${grid.rows}`) ?? false;
+      return true;
     })
     .toBe(true);
   if (!settledGrid) throw new Error("Terminal watcher has no settled grid.");

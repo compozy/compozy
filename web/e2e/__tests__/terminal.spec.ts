@@ -394,7 +394,12 @@ test("E2E-020: an idle prompt closes without a dialog and a changed group stays 
     });
   await recording("start");
   await dialog.getByRole("button", { name: "Terminate and close" }).click();
-  await expect(appPage.getByText("The terminal changed while closing. Try again.")).toBeVisible();
+  const conflictToast = appPage
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "The terminal changed while closing. Try again." });
+  await expect(conflictToast).toBeVisible();
+  await conflictToast.getByRole("button", { name: "Close toast" }).click();
+  await expect(conflictToast).toBeHidden();
   await expect(firstTab).toBeVisible();
   await expect(secondTab).toBeVisible();
   expect((await terminalActivity(runtime, workspace.id, idleID)).reasons).toContain("recording");
