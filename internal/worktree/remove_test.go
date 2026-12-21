@@ -1863,11 +1863,11 @@ func (r refuseCheckout) EnterShared(_ context.Context, path string) (func(), err
 	return nil, context.Canceled
 }
 
-// Measures collector CPU for a nested dependency tree, where per-entry cost must not grow with depth.
+// Measures collector work for a nested dependency tree, where per-entry cost must not grow with depth.
 func BenchmarkCollectNestedTrash(b *testing.B) {
+	b.ReportAllocs()
 	service := NewService(newMemoryWorktreeStore(), nil)
 	const files = 512
-	var consumed int64
 	for b.Loop() {
 		b.StopTimer()
 		trash := filepath.Join(b.TempDir(), trashDirectory)
@@ -1883,21 +1883,9 @@ func BenchmarkCollectNestedTrash(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-		before := benchmarkProcessCPU(b)
 		b.StartTimer()
 		if err := service.collectTrashRoot(b.Context(), trash, nil); err != nil {
 			b.Fatal(err)
 		}
-		consumed += benchmarkProcessCPU(b) - before
 	}
-	b.ReportMetric(float64(consumed)/float64(b.N)/files, "cpu-ns/file")
-}
-
-func benchmarkProcessCPU(b *testing.B) int64 {
-	b.Helper()
-	var usage syscall.Rusage
-	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
-		b.Fatal(err)
-	}
-	return usage.Utime.Nano() + usage.Stime.Nano()
 }
