@@ -366,9 +366,10 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	if err == nil && a.WorkspaceID != "" {
 		out.DevServers, err = m.ListDevServers(ctx, a)
 	}
+	profileWide := a.WorkspaceID == "" && a.Kind != ActorApp
 	m.mu.Lock()
 	for _, t := range m.tabs {
-		if t.ready && t.owner.ProfileID == a.ProfileID && (a.WorkspaceID == "" || t.same(a)) {
+		if t.ready && t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
 			out.ActiveTabs++
 		}
 	}

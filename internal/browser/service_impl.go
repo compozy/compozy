@@ -384,10 +384,16 @@ func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, 
 	return m.retireMatching(ctx, match, reason)
 }
 
-func (m *Manager) PrepareWorkspaceRemoval(_ context.Context, ws string) (RemovalHandle, error) {
+func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (RemovalHandle, error) {
+	if err := ctx.Err(); err != nil {
+		return RemovalHandle{}, err
+	}
 	gate := &m.cfg.Runtime.state.gate
 	gate.Lock()
 	defer gate.Unlock()
+	if err := ctx.Err(); err != nil {
+		return RemovalHandle{}, err
+	}
 	return m.reserveRemoval(ws)
 }
 

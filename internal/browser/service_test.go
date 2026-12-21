@@ -1487,6 +1487,43 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal("a failed tab is visible")
 		}
 	})
+	t.Run("Should hide the profile tab count from apps without a workspace", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, _, _ := runtimeService(t)
+		_, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		app := Actor{Kind: ActorApp, ID: "app", ProfileID: operator.ProfileID, AppAllowed: true}
+		unbound, err := m.engineResult(ctx, app, opStatus)
+		requireOK(t, err)
+		app.WorkspaceID = operator.WorkspaceID
+		scoped, err := m.engineResult(ctx, app, opStatus)
+		requireOK(t, err)
+		operator.WorkspaceID = ""
+		profile, err := m.engineResult(ctx, operator, opStatus)
+		requireOK(t, err)
+		if unbound.ActiveTabs != 0 || scoped.ActiveTabs != 1 || profile.ActiveTabs != 1 {
+			t.Fatalf(
+				"active tabs: app=%d scoped=%d operator=%d",
+				unbound.ActiveTabs,
+				scoped.ActiveTabs,
+				profile.ActiveTabs,
+			)
+		}
+	})
+	t.Run("Should leave workspace removal available after a canceled request", func(t *testing.T) {
+		t.Parallel()
+		m := NewService(&ServiceConfig{})
+		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := m.PrepareWorkspaceRemoval(ctx, actor.WorkspaceID); !errors.Is(err, context.Canceled) {
+			t.Fatalf("removal error = %v, want context.Canceled", err)
+		}
+		handle, err := m.PrepareWorkspaceRemoval(t.Context(), actor.WorkspaceID)
+		requireOK(t, err)
+		requireOK(t, m.RollbackWorkspaceRemoval(t.Context(), handle))
+	})
 	t.Run("Should isolate private tabs and consume app tickets once", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
