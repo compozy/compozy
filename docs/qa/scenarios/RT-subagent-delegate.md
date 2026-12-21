@@ -274,3 +274,13 @@ Retry through the same roster route. Confirm the child history and roster row di
 
 See [Independent subagent archive](RT-session-archive-catalog.md#independent-subagent-archive)
 for archive eligibility, filters, and pending delivery. The manual walk is pending.
+
+## User-scope (`@user`) subagent routes
+
+1. For a delegated subagent owned by a User-scope parent, call `GET /api/workspaces/@user/sessions/{session_id}/subagents` and `GET /api/workspaces/@user/subagents/{subagent_id}`. Confirm HTTP 200 with the delegated row.
+2. Run cancel (`POST .../cancel`), archive (`POST .../archive`), unarchive (`POST .../unarchive`), rename (`PATCH`), and delete (`DELETE`) against `/api/workspaces/@user/subagents/{subagent_id}` as an operator and as the owning User-scope parent. Confirm each succeeds with the same status codes and shapes as project-scoped routes.
+3. Verify isolation: requesting a project-scoped subagent under `/api/workspaces/@user/...` or a User-scope subagent under `/api/workspaces/{project_id}/...` returns HTTP 404.
+4. Verify worktree rejection: adding `?worktree=...` or `?worktree_id=...` to `/api/workspaces/@user/subagents/{subagent_id}` returns HTTP 400 with `user_scope_worktree_unsupported`.
+5. Verify `TargetUser` access policy and ownership: when an agent caller lacks a `TargetUser` grant, reads and actions return HTTP 404; when granted, an unrelated project-scoped caller may read but mutations (`cancel`, `archive`, `PATCH`, `DELETE`) against the User-scope parent's subagent return HTTP 404.
+
+Automated coverage: `TestListSessionSubagentsUserScope` and `TestUserScopeSubagentRoutesAndPolicy` in `internal/api/core/subagents_test.go`. Real-provider manual walk is pending.

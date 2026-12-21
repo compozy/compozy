@@ -1,12 +1,15 @@
 package core
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -65,7 +68,12 @@ func (h *BaseHandlers) subagentMutationActor(
 	if !hasAgentCallerIdentityCredentials(credentials) {
 		return session.SubagentActor{Kind: session.SubagentActorOperator}, true
 	}
-	caller, err := h.resolveAgentCallerForWorkspace(c.Request.Context(), credentials, operation, workspaceID)
+	caller, err := h.resolveAgentCallerForWorkspace(
+		c.Request.Context(),
+		credentials,
+		operation,
+		cmp.Or(strings.TrimSpace(workspaceID), workspaceaccess.UserSelector),
+	)
 	if err != nil {
 		h.respondError(c, StatusForAgentIdentityError(err), err)
 		return session.SubagentActor{}, false

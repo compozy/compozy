@@ -25,6 +25,7 @@ func (h *BaseHandlers) RequireProjectReference(c *gin.Context, raw string) bool 
 				"browsers", "browser-artifacts", "browser-profiles", "browser-vault-policies",
 				"browser-journal", "browser-servers",
 				"sessions",
+				"subagents",
 				"session-folders",
 				"session-order",
 				"window-manager",
