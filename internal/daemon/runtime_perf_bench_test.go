@@ -1,12 +1,15 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -243,4 +246,42 @@ func BenchmarkRuntimeConfigLoadWithWarningSink(b *testing.B) {
 			b.Fatalf("agent = %q, want bench", cfg.Defaults.Agent)
 		}
 	}
+}
+
+// Each command and each tool bridge pays for package initialization before it does any work.
+// The byte and allocation columns report the totals that the Go runtime traces for that phase.
+// The helper variable keeps the child from building the shared test fixtures.
+func BenchmarkRuntimeProcessInit(b *testing.B) {
+	executable, err := os.Executable()
+	if err != nil {
+		b.Fatal(err)
+	}
+	var size, allocs, runs float64
+	for b.Loop() {
+		command := exec.CommandContext(b.Context(), executable, "-test.run=^$")
+		command.Env = append(os.Environ(), "GODEBUG=inittrace=1", "COMPOZY_DAEMON_GOLEAK_HELPER=1")
+		var trace bytes.Buffer
+		command.Stderr = &trace
+		if err := command.Run(); err != nil {
+			b.Fatalf("start the test process: %v", err)
+		}
+		// A line reads: init <package> @<start> ms, <clock> ms clock, <size> bytes, <count> allocs
+		for line := range strings.Lines(trace.String()) {
+			var name string
+			var start, clock, lineSize, lineAllocs float64
+			if _, err := fmt.Sscanf(
+				line, "init %s @%f ms, %f ms clock, %f bytes, %f allocs", &name, &start, &clock, &lineSize, &lineAllocs,
+			); err != nil {
+				continue
+			}
+			size += lineSize
+			allocs += lineAllocs
+		}
+		runs++
+	}
+	if size == 0 {
+		b.Fatal("the process reported no package initialization")
+	}
+	b.ReportMetric(size/runs, "B/op")
+	b.ReportMetric(allocs/runs, "allocs/op")
 }
