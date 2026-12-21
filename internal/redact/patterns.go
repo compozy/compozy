@@ -5,10 +5,11 @@ import (
 	"strings"
 )
 
-const sensitiveAssignmentKeyPattern = `[A-Za-z0-9_.-]*(?:` +
-	`api[_-]?key|token|secret|password|credential|private[_-]?key|authorization|` +
-	`oauth[_-]?code|code[_-]?verifier|pkce[_-]?verifier|secret[_-]?(?:binding|ref)` +
-	`)[A-Za-z0-9_.-]*`
+const (
+	sensitiveAssignmentStems = `api[_-]?key|token|secret|password|credential|private[_-]?key|authorization|` +
+		`oauth[_-]?code|code[_-]?verifier|pkce[_-]?verifier|secret[_-]?(?:binding|ref)`
+	sensitiveAssignmentKeyPattern = `[A-Za-z0-9_.-]*(?:` + sensitiveAssignmentStems + `)[A-Za-z0-9_.-]*`
+)
 
 var (
 	sensitiveKeyCompactor      = strings.NewReplacer("_", "", "-", "", ".", "")

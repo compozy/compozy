@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"reflect"
@@ -164,6 +165,68 @@ func TestStringRedactsCanonicalSecretTaxonomy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: the candidate scan is only an optimization. For every input it must return what the
+// owning expression returns over the whole text, or a secret could reach a transcript.
+func TestAssignmentCandidateScanMatchesExpressions(t *testing.T) {
+	t.Parallel()
+
+	assertEqual := func(t *testing.T, input string) {
+		t.Helper()
+		want := assignmentPattern.ReplaceAllStringFunc(input, redactAssignment)
+		if got := replaceAssignments(input); got != want {
+			t.Fatalf("replaceAssignments(%q) = %q, want %q", input, got, want)
+		}
+		want = quotedAssignmentPattern.ReplaceAllStringFunc(input, redactQuotedAssignment)
+		if got := replaceQuotedAssignments(input); got != want {
+			t.Fatalf("replaceQuotedAssignments(%q) = %q, want %q", input, got, want)
+		}
+	}
+
+	t.Run("Should match the expressions at key, separator and value boundaries", func(t *testing.T) {
+		t.Parallel()
+		for _, input := range []string{
+			"",
+			"token",
+			"token=",
+			"token = ,value",
+			"token\n:\tvalue",
+			"--access-token=value",
+			"._token=value",
+			"\u00e9token=value",
+			"monkey: banana, api_key: value",
+			"token=\"one two\"password='three four'",
+			"token=\"unterminated secret=value",
+			"token=a:password=b",
+			"token::=value",
+			"to\u212aen=value",
+			"pa\u017f\u017fword=value token=other",
+			`{"token": 1, "password": "value"}`,
+			`{"token" : "a\\"b", 'client_secret': 'value'}`,
+			`{"token": "unterminated, "secret": "value"}`,
+			`"token":"","password":"value"`,
+		} {
+			assertEqual(t, input)
+		}
+	})
+
+	t.Run("Should match the expressions over generated assignments", func(t *testing.T) {
+		t.Parallel()
+		fragments := []string{
+			"token", "api_key", "apikey", "SECRET", "password", "code", "verifier", "code-verifier",
+			"key", "monkey", "secret_ref", "credential", "value", "x", "_", "-", ".", "--",
+			":", "=", " ", "\n", "\t", "\v", "\"", "'", "\\", ",", ";", "{", "}", "\u00e9", "\u212a", "\xff", Marker,
+		}
+		random := rand.New(rand.NewPCG(1, 2))
+		for range 20_000 {
+			var input strings.Builder
+			for range 1 + random.IntN(14) {
+				input.WriteString(fragments[random.IntN(len(fragments))])
+			}
+			assertEqual(t, input.String())
+		}
+	})
 }
 
 func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
@@ -1014,6 +1077,17 @@ func BenchmarkEngineRedactString(b *testing.B) {
 				engine.RedactString(tc.payload)
 			}
 		})
+	}
+}
+
+func BenchmarkStringLargeToolOutput(b *testing.B) {
+	// Source code names keys and tokens often, and it assigns them rarely.
+	line := "func (r *registry) tokenFor(key string) (value string, ok bool) { return r.lookup(key) }\n"
+	output := strings.Repeat(line, 2_000) + "client_secret=value\n"
+	b.SetBytes(int64(len(output)))
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = String(output)
 	}
 }
 

@@ -81,3 +81,8 @@ copy-then-swap `compozy.db` upgrade (staging in `upgrade/compozy.db` and pre-upg
 starting/upgrading state while `GET /api/status` reports `database_upgrade_pending` or
 `database_upgrade_in_progress`, then reaches ready with zero data loss. See
 `RT-upgrade-loop-substrate-retirement`.
+
+QA impact 2026-12-21 (faster session history upgrade): boot upgrades sessions with half of the
+available processors, from 4 to 12 workers. The counts, stage name and estimate do not change. On
+a home with tool-heavy sessions, compare `duration_ms` of `daemon: retained session databases ready`
+with the previous release, and confirm that upgraded transcripts keep redacted values redacted.

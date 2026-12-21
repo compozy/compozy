@@ -98,9 +98,9 @@ func redactCanonicalStructuredTokens(redacted string, mask uint8, hasColonOrEqua
 	}
 	if hasColonOrEqual && containsSensitiveAssignmentStem(redacted) {
 		if (mask & exactTriggerQuote) != 0 {
-			redacted = quotedAssignmentPattern.ReplaceAllStringFunc(redacted, redactQuotedAssignment)
+			redacted = replaceQuotedAssignments(redacted)
 		}
-		redacted = assignmentPattern.ReplaceAllStringFunc(redacted, redactAssignment)
+		redacted = replaceAssignments(redacted)
 	}
 	if (mask&(exactTriggerDash|exactTriggerSpace)) == (exactTriggerDash|exactTriggerSpace) &&
 		strings.Contains(redacted, "--") &&
