@@ -3,7 +3,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
-import { ProviderUsageApiError } from "../adapters/provider-usage-api";
+import { ProviderUsageApiError } from "../adapters/provider-usage-error";
 import { providerUsageErrorMessage } from "../lib/status";
 import { providerUsageOptions } from "../lib/query-options";
 import { buildProviderUsageViewModel, type ProviderUsageViewModel } from "../lib/view-model";

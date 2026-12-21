@@ -77,7 +77,7 @@ export {
   isSkillReviewStale,
   type AgentSkillReviewRef,
 } from "./adapters/agent-skill-review-api";
-export { AgentInstanceApiError } from "./adapters/agent-instance-api";
+export { AgentInstanceApiError } from "./adapters/agent-instance-error";
 export {
   AgentResumeError,
   agentResumeFailureCopy,

@@ -2,7 +2,7 @@ import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { weekdayInZone } from "../agent-check-in-preview";
 import { describe, expect, it } from "vitest";
 
-import { AgentInstanceApiError } from "../../adapters/agent-instance-api";
+import { AgentInstanceApiError } from "../../adapters/agent-instance-error";
 import {
   CHECK_IN_WEEKDAYS,
   composeCheckInsFile,

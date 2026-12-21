@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { computerQueryKey, LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
-import { AgentInstanceApiError } from "../../adapters/agent-instance-api";
+import { AgentInstanceApiError } from "../../adapters/agent-instance-error";
 import { agentKeys } from "../../lib/query-keys";
 import { proposalDispositionFailure, useProposalDispositions } from "../use-proposal-dispositions";
 

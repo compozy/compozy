@@ -9,7 +9,8 @@ import {
   snoozeAgentInstanceProposal,
   unsnoozeAgentInstanceProposal,
 } from "../adapters/agent-instance-actions-api";
-import { AgentInstanceApiError, type AgentInstanceRef } from "../adapters/agent-instance-api";
+import type { AgentInstanceRef } from "../adapters/agent-instance-api";
+import { AgentInstanceApiError } from "../adapters/agent-instance-error";
 import { agentKeys } from "../lib/query-keys";
 import { invalidateAgentInstanceReads, invalidateAgentInstances } from "./use-agent-instances";
 

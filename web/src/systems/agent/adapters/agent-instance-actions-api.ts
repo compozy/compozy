@@ -8,7 +8,8 @@ import type {
   AgentInstanceProposalDisposition,
   RequiredReadSpec,
 } from "../types";
-import { AgentInstanceApiError, type AgentInstanceRef } from "./agent-instance-api";
+import type { AgentInstanceRef } from "./agent-instance-api";
+import { AgentInstanceApiError } from "./agent-instance-error";
 
 async function postInstanceAction<T>(
   ref: AgentInstanceRef,

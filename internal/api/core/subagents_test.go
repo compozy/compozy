@@ -31,9 +31,9 @@ type stubUserScopeSubagentService struct {
 }
 
 func (s *stubUserScopeSubagentService) findRow(id string) (store.SessionSubagent, bool) {
-	for _, row := range s.rows {
-		if row.ID == id {
-			return row, true
+	for i := range s.rows {
+		if s.rows[i].ID == id {
+			return s.rows[i], true
 		}
 	}
 	return store.SessionSubagent{}, false
@@ -148,9 +148,9 @@ func (s *stubUserScopeSubagentService) List(
 ) (store.SubagentPage, error) {
 	s.calls = append(s.calls, query)
 	items := make([]store.SessionSubagent, 0, len(s.rows))
-	for _, row := range s.rows {
-		if row.WorkspaceID == query.WorkspaceID && row.ParentSessionID == query.ParentSessionID {
-			items = append(items, row)
+	for i := range s.rows {
+		if s.rows[i].WorkspaceID == query.WorkspaceID && s.rows[i].ParentSessionID == query.ParentSessionID {
+			items = append(items, s.rows[i])
 		}
 	}
 	return store.SubagentPage{Items: items}, nil

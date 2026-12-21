@@ -1,6 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
-import { ProviderUsageApiError } from "../adapters/provider-usage-api";
+import { ProviderUsageApiError } from "../adapters/provider-usage-error";
 import type { ProviderUsageTarget } from "../types";
 
 import { formatAgo, formatWaitUntil } from "./format";

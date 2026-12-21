@@ -12,7 +12,7 @@ import { UIProvider } from "@compozy/ui";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import type { AgentInstanceAway, AgentInstancePayload, AgentInstanceReport } from "@/systems/agent";
 import { agentKeys, invalidateAgentInstanceReads } from "@/systems/agent";
-import { AgentInstanceApiError } from "@/systems/agent/adapters/agent-instance-api";
+import { AgentInstanceApiError } from "@/systems/agent/adapters/agent-instance-error";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { profilesListOptions } from "@/systems/profiles";
 import { defaultProfileFixture } from "@/systems/profiles/mocks";

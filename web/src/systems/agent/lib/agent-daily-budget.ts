@@ -1,6 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
-import { AgentInstanceApiError } from "../adapters/agent-instance-api";
+import { AgentInstanceApiError } from "../adapters/agent-instance-error";
 import type { AgentInstancePayload } from "../types";
 
 export interface DailyBudgetPreset {

@@ -2,6 +2,7 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { apiBaseUrl, clientID, computerApiPath, daemonFetch } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
+import { AgentInstanceApiError } from "./agent-instance-error";
 
 import type {
   AgentActivityPayload,
@@ -24,19 +25,6 @@ import type {
 } from "../types";
 
 const LIST_PAGE_LIMIT = 100;
-
-/** A failed instance call with the daemon's stable code, e.g. `agent_instance_limit`. */
-export class AgentInstanceApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-
-  constructor(message: string, status: number, code = "") {
-    super(message);
-    this.name = "AgentInstanceApiError";
-    this.status = status;
-    this.code = code;
-  }
-}
 
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
