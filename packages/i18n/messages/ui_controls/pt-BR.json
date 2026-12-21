@@ -267,6 +267,8 @@
     "ui_controls_output": "Saída",
     "ui_controls_error": "Erro",
     "ui_controls_empty": "Vazio",
+    "ui_controls_declined": "Recusada",
+    "ui_controls_timed_out": "Expirou",
     "ui_controls_show_hidden_path_levels": "Mostrar níveis ocultos do caminho",
     "ui_controls_window_path": "Caminho da janela",
     "ui_controls_back_one_level": "Voltar um nível",
