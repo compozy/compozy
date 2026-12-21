@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -659,6 +660,47 @@ func TestRuntimeMCPInventory(t *testing.T) {
 		inventory.Poll(t.Context())
 		if inventory.Revision() <= revision {
 			t.Fatal("file creation did not publish an inventory change")
+		}
+	})
+
+	// Invariant: a rewrite of unrelated runtime state keeps an observation usable. A server change does not.
+	// Owner: daemon runtime inventory; canonical suite: TestRuntimeMCPInventory.
+	t.Run("Should renew an observation only when a rewritten file keeps the same servers", func(t *testing.T) {
+		t.Parallel()
+		inventory := newTestRuntimeMCPInventory(t)
+		root := t.TempDir()
+		req := runtimemcp.Request{Runtime: "claude", Context: runtimemcp.ReadContext{
+			Home: root, SystemRoot: root, CWD: root,
+		}}
+		write := func(startups int, server string) {
+			t.Helper()
+			config := fmt.Sprintf(`{"numStartups":%d,"mcpServers":{%q:{"command":"echo"}}}`, startups, server)
+			if err := os.WriteFile(filepath.Join(root, ".claude.json"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(1, "alpha")
+		var observed runtimeMCPObservation
+		ctx := context.WithValue(t.Context(), runtimeMCPObservationKey{}, &observed)
+		if _, err := inventory.List(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		write(200, "alpha")
+		inventory.Poll(t.Context())
+		if inventory.matches(observed) {
+			t.Fatal("a changed file kept an observation usable before the next read")
+		}
+		if !inventory.current(t.Context(), observed) || !inventory.matches(observed) {
+			t.Fatal("unrelated state invalidated the observed inventory")
+		}
+		write(200, "beta")
+		inventory.Poll(t.Context())
+		if inventory.current(t.Context(), observed) || inventory.matches(observed) {
+			t.Fatal("a server change kept the previous observation usable")
+		}
+		result, err := inventory.List(t.Context(), req)
+		if err != nil || !runtimeInventoryHasServer(result, "beta") {
+			t.Fatalf("changed inventory = %v, %v", result, err)
 		}
 	})
 
@@ -3426,6 +3468,7 @@ type inventorySessionMCPManager struct {
 	*sessionMCPManagerStub
 	inventory *runtimeMCPInventory
 	root      string
+	home      string // Shared by every session when set.
 }
 
 func (m *inventorySessionMCPManager) MCPReadSnapshot(
@@ -3434,7 +3477,7 @@ func (m *inventorySessionMCPManager) MCPReadSnapshot(
 	inventory, err := m.inventory.List(ctx, runtimemcp.Request{
 		Runtime: "claude",
 		Context: runtimemcp.ReadContext{
-			Home:       filepath.Join(m.root, id),
+			Home:       cmp.Or(m.home, filepath.Join(m.root, id)),
 			SystemRoot: m.root,
 			CWD:        filepath.Join(m.root, id),
 		},

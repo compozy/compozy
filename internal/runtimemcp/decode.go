@@ -93,11 +93,14 @@ func decodeServers(runtime string, doc object) (object, error) {
 	if err != nil || runtime != runtimeAntigravity {
 		return servers, err
 	}
-	for _, raw := range servers {
+	servers = maps.Clone(servers) // Decoded documents are shared between contexts.
+	for name, raw := range servers {
 		definition := obj(raw)
 		if has(definition, "serverUrl") && !has(definition, fieldURL) && !has(definition, fieldHTTPURL) {
+			definition = maps.Clone(definition)
 			definition[fieldURL] = definition["serverUrl"]
 			delete(definition, "serverUrl")
+			servers[name] = definition
 		}
 	}
 	return servers, nil
