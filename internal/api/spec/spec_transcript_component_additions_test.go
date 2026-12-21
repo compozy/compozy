@@ -2,6 +2,26 @@ package spec
 
 import "testing"
 
+func addSessionSentReplySchema(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	properties := map[string]any{"interim": map[string]any{"type": "boolean"}}
+	for _, field := range []string{
+		"answer_id", "message_id", "outcome", "sender_session_id", "sender_title", "sender_workspace_id", "turn_id", "watch_id",
+	} {
+		properties[field] = map[string]any{"type": "string"}
+	}
+	required := make([]any, 0, len(properties))
+	for _, field := range schemaMapKeys(properties) {
+		required = append(required, field)
+	}
+	item := map[string]any{"type": "object", "properties": properties, "required": required}
+	source := map[string]any{"sent_replies": map[string]any{"type": "array", "items": item}}
+	signature := []string{"id", "metadata", "parts", "role"}
+	if addSchemaPropertiesBySignature(baseline, signature, len(signature), []string{"sent_replies"}, source, nil) == 0 {
+		t.Fatal("no historical UI message schema found for sent_replies")
+	}
+}
+
 func addExtensionTranscriptComponentSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	const field = "transcript_components"

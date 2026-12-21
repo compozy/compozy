@@ -1816,6 +1816,27 @@ func (r replyScopedRecorder) AppendEventIfAbsent(
 
 // Invariant: one broken watch cannot prevent recovery of a healthy row (M-3).
 func TestReplyWatchRecoveryIsolation(t *testing.T) {
+	t.Run("Should deliver with the original context after a marker timeout", func(t *testing.T) {
+		t.Parallel()
+		h, db, _, sender, target, w := replyWatchFixture(t)
+		service, err := NewReplyWatchService(stalledReplyMarkerStore{db}, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched"}.WithMessageID(w.MessageID))
+		recordReplyCompletion(t, h, target, "watched", "answer", acp.EventTypeDone)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*defaultLifecycleTimeout)
+		defer cancel()
+		if err := service.Reconcile(ctx, w.ID); err != nil {
+			t.Fatal(err)
+		}
+		requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		requireReplyMarkers(t, h, target.ID, 0)
+		service.(*replyWatchService).sweep(ctx)
+		requireReplyMarkers(t, h, target.ID, 1)
+	})
+
 	t.Run("Should identify a failed reply input lookup and preserve the missing session error", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -1849,6 +1870,19 @@ func TestReplyWatchRecoveryIsolation(t *testing.T) {
 			t.Fatalf("healthy watch = %+v, %v", got, err)
 		}
 	})
+}
+
+type stalledReplyMarkerStore struct{ store.ReplyWatchStore }
+
+func (s stalledReplyMarkerStore) ListPendingReplyMarkers(
+	ctx context.Context,
+	watch string,
+) ([]store.PendingReplyMarker, error) {
+	if watch == "" {
+		return s.ReplyWatchStore.ListPendingReplyMarkers(ctx, watch)
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 
 type replyRecoveryStore struct{ store.ReplyWatchStore }

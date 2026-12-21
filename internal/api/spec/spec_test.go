@@ -2750,6 +2750,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		correctLegacySessionStreamSchemas(t, baseline)
 		applyApprovedAdditiveSchemaChanges(t, baseline)
 		addExtensionTranscriptComponentSchemas(t, baseline)
+		addSessionSentReplySchema(t, baseline)
 		// #1867: side is appended to the existing lineage/derivation vocabulary.
 		if addSideChatLineageKind(baseline) == 0 {
 			t.Fatal("approved side lineage addition: no historical lineage schemas found")

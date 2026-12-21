@@ -37,6 +37,9 @@ func (s *replyWatchService) fireTurnReply(
 // A marker write failure must not prevent the sender wake. Recovery and sweeps
 // retry every pending turn, including watches already delivered or abandoned.
 func (s *replyWatchService) drainReplyMarkers(ctx context.Context, watch string) {
+	// Share one deadline across the batch. Delivery keeps the caller's context.
+	ctx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	defer cancel()
 	markers, err := s.store.ListPendingReplyMarkers(ctx, watch)
 	if err != nil {
 		s.logError(ctx, err)
