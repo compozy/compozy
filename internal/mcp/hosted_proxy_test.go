@@ -3333,10 +3333,10 @@ func TestHostedCatalogListing(t *testing.T) {
 		router := hostedRouterView(t)
 		initial := []tools.ToolView{search, router, hostedBudgetTestView("alpha", "first")}
 		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: initial, Digest: "initial"})
-		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
-		description := func() string {
+		updates, opts := hostedListUpdates()
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, opts)
+		description := func(list *sdkmcp.ListToolsResult, err error) string {
 			t.Helper()
-			list, err := session.ListTools(t.Context(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3348,7 +3348,19 @@ func TestHostedCatalogListing(t *testing.T) {
 			t.Fatal("missing search tool")
 			return ""
 		}
-		if got := description(); !strings.Contains(got, "- alpha: 1 tool") {
+		refresh := func(projection HostedProjectionResponse) string {
+			t.Helper()
+			// The SDK invalidates its list cache when it receives the projection notification.
+			stub.emitProjection(t, projection)
+			select {
+			case update := <-updates:
+				return description(update.result, update.err)
+			case <-time.After(2 * time.Second):
+				t.Fatal("missing directory change notification")
+				return ""
+			}
+		}
+		if got := description(session.ListTools(t.Context(), nil)); !strings.Contains(got, "- alpha: 1 tool") {
 			t.Fatal(got)
 		}
 		next := []tools.ToolView{
@@ -3357,13 +3369,13 @@ func TestHostedCatalogListing(t *testing.T) {
 			hostedBudgetTestView("beta", "one"),
 			hostedBudgetTestView("beta", "two"),
 		}
-		stub.emitProjection(t, HostedProjectionResponse{Digest: "replaced", Tools: next})
-		if got := description(); strings.Contains(got, "- alpha:") || !strings.Contains(got, "- beta: 2 tools") {
-			t.Fatal(got)
+		replaced := refresh(HostedProjectionResponse{Digest: "replaced", Tools: next})
+		if strings.Contains(replaced, "- alpha:") || !strings.Contains(replaced, "- beta: 2 tools") {
+			t.Fatal(replaced)
 		}
-		stub.emitProjection(t, HostedProjectionResponse{Digest: "direct", Tools: []tools.ToolView{search, next[2]}})
-		if got := description(); got != hostedToolDescription(search.Descriptor) {
-			t.Fatalf("direct listing retained the directory: %s", got)
+		direct := refresh(HostedProjectionResponse{Digest: "direct", Tools: []tools.ToolView{search, next[2]}})
+		if direct != hostedToolDescription(search.Descriptor) {
+			t.Fatalf("direct listing retained the directory: %s", direct)
 		}
 	})
 	t.Run("Should describe only unlisted sources by count [UT-010 UT-040]", func(t *testing.T) {
