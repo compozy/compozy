@@ -46,7 +46,7 @@ func isNonNullJSON(raw json.RawMessage) bool {
 	return trimmed != "" && trimmed != jsonNullLiteral
 }
 
-func toolResultPayloadHasOutput(r *acp.ToolUseResult) bool {
+func toolResultPayloadHasOutput(r *ToolResult) bool {
 	if r == nil {
 		return false
 	}
