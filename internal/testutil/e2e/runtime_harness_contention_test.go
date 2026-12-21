@@ -580,6 +580,9 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 			writeContentionJSON(t, filepath.Join(output, name), latency)
 		}
 		recordWorkspaceProfileMemory(t, h, output, "loaded")
+		if err := capture(ctx, "allocs", "allocs"); err != nil {
+			t.Fatal(err)
+		}
 		if err := capture(ctx, "goroutine", "binds-after"); err != nil {
 			t.Fatal(err)
 		}
