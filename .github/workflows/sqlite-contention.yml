@@ -113,12 +113,16 @@ jobs:
           ref: ${{ inputs.workspace_baseline }}
           path: baseline
           persist-credentials: false
-      - name: Build both daemons and one common workload
+      - name: Build both daemons and the same workload for each version
         run: |
           go build -p 2 -o "$RUNNER_TEMP/compozy-head" ./cmd/compozy
           (cd baseline && go build -p 2 -o "$RUNNER_TEMP/compozy-base" ./cmd/compozy)
           go build -p 2 -o "$RUNNER_TEMP/acpmock-driver" ./internal/testutil/acpmock/cmd/acpmock-driver
-          go test -c -p 2 -tags contentionload -o "$RUNNER_TEMP/workspace-load" ./internal/testutil/e2e
+          go test -c -p 2 -tags contentionload -o "$RUNNER_TEMP/workspace-load-head" ./internal/testutil/e2e
+          # The workload seeds the database directly. A head workload would migrate the base database.
+          workload=internal/testutil/e2e/runtime_harness_contention_test.go
+          cp "$workload" "baseline/$workload"
+          (cd baseline && go test -c -p 2 -tags contentionload -o "$RUNNER_TEMP/workspace-load-base" ./internal/testutil/e2e)
       - name: Verify workspace CLI and session MCP integration
         env:
           COMPOZY_TEST_DAEMON_BIN: ${{ runner.temp }}/compozy-head
@@ -151,7 +155,7 @@ jobs:
             export COMPOZY_TEST_DAEMON_BIN="$RUNNER_TEMP/compozy-${trial%-*}"
             export COMPOZY_WORKSPACE_PROFILE_DIR="$root/$trial"
             mkdir "$COMPOZY_WORKSPACE_PROFILE_DIR"
-            "$RUNNER_TEMP/workspace-load" -test.v -test.run '^TestWorkspaceDaemonCPUProfile$' -test.timeout=5m
+            "$RUNNER_TEMP/workspace-load-${trial%-*}" -test.v -test.run '^TestWorkspaceDaemonCPUProfile$' -test.timeout=5m
             for mode in binds-before idle lookups agent-lookups binds-after activity; do
               prefix="$COMPOZY_WORKSPACE_PROFILE_DIR/$mode"
               go tool pprof -top -cum -nodefraction=0 -nodecount=0 "$COMPOZY_TEST_DAEMON_BIN" "$prefix.pprof" > "$prefix.txt"
