@@ -193,6 +193,12 @@ Durable source receipts and `native-continuity-verdict.json` are linked from the
 This closes the targeted real-continuity leg; the separate round-2 consent addendum closes the
 authentication leg.
 
+## Swarm setup
+
+Run [Interrupted Antigravity setup](ET-swarm.md#interrupted-antigravity-setup).
+Antigravity 1.6.1 can return `end_turn` after it reports a gateway error as assistant text.
+Verify that recovery checks the stored plan before it adds members.
+
 ## Hosted MCP core builtin deferral (#1969)
 
 Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently

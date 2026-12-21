@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	activityWorking = "working"
-	activityFailed  = "failed"
-	activityStopped = "stopped"
+	activityWorking    = "working"
+	activityStandingBy = "standing_by"
+	activityFailed     = "failed"
+	activityStopped    = "stopped"
 )
 
 type statusInput struct {
@@ -210,7 +211,7 @@ func (c *counts) countActivity(current string) {
 	switch current {
 	case activityWorking:
 		c.Working++
-	case "standing_by":
+	case activityStandingBy:
 		c.StandingBy++
 	}
 }
@@ -220,7 +221,7 @@ func activity(row contracts.AnnotatedSessionSummary) string {
 		return "needs_operator"
 	}
 	if row.Activity == "idle" {
-		return "standing_by"
+		return activityStandingBy
 	}
 	return row.Activity
 }

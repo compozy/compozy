@@ -18,6 +18,7 @@ import (
 const panelFeedBytes = 64 * 1024
 
 type panelMessageQuery struct {
+	locale      panelLanguage
 	first, last int64
 	limit       int
 	filters     []string
@@ -41,11 +42,15 @@ const panelMessageWhere = `m.swarm_id = ?1
 	AND (NOT ?4 OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = 'operator'))
 	AND (?6 = '' OR m.author_name = ?6 OR ?6 IN (SELECT value FROM json_each(m.mentions_json)))
 	AND (?7 = '' OR m.author_name = ?7 AND ?8 IN (SELECT value FROM json_each(m.mentions_json)))
-	AND (?9 IS NULL OR ROUND(unixepoch(m.time, 'subsec') * 1000) <= ?9)`
+	AND (?9 IS NULL OR ROUND(unixepoch(m.time, 'subsec') * 1000) <= ?9)
+	AND (?11 IS NULL OR m.kind <> 'system' OR m.author_name <> 'system' OR m.text <> ?11)`
 
 const panelMessageTrigram = ` AND m.rowid IN (SELECT rowid FROM message_search
-	WHERE message_search MATCH ('"' || replace(?5, '"', '""') || '"'))`
-const panelMessageSubstring = ` AND instr(lower(m.text), lower(?5)) > 0`
+	WHERE message_search MATCH ('"' || replace(?5, '"', '""') || '"')
+	UNION ALL SELECT rowid FROM messages WHERE ?10 IS NOT NULL AND swarm_id = ?1
+		AND kind = 'system' AND author_name = 'system' AND text = ?10)`
+const panelMessageSubstring = ` AND (instr(lower(m.text), lower(?5)) > 0
+	OR (m.kind = 'system' AND m.author_name = 'system' AND m.text = ?10))`
 
 func panelMessagePredicate(search string) string {
 	switch {
@@ -84,7 +89,32 @@ func panelMessageArgs(id string, q panelMessageQuery) []any {
 	if len(kinds) > 0 {
 		kindFilter = string(panelJSON(kinds))
 	}
-	return []any{id, authorFilter, kindFilter, mentions, q.search, q.node, q.edge.From, q.edge.To, q.throughMS}
+	// Search the displayed system text while preserving the original FTS index
+	// and any identical message written by a person or an agent.
+	var exclude, include any
+	if q.search != "" {
+		notice := q.locale.text("swarm_antigravity_setup_check")
+		if notice != agyPlanFeed {
+			if strings.Contains(strings.ToLower(notice), strings.ToLower(q.search)) {
+				include = agyPlanFeed
+			} else {
+				exclude = agyPlanFeed
+			}
+		}
+	}
+	return []any{
+		id,
+		authorFilter,
+		kindFilter,
+		mentions,
+		q.search,
+		q.node,
+		q.edge.From,
+		q.edge.To,
+		q.throughMS,
+		include,
+		exclude,
+	}
 }
 
 func readPanelMessages(
@@ -201,7 +231,7 @@ func countShortMessageSearch(
 		}
 		var count, first, last int64
 		var unread *int64
-		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?10 AND m.seq <= ?11`,
+		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?12 AND m.seq <= ?13`,
 			append(scope, after, *through)...).Scan(&count, &first, &last, &unread)
 		if err != nil {
 			return bounds, fmt.Errorf("count matches on short search page: %w", err)
@@ -228,9 +258,9 @@ func readPanelMessageItems(
 		FROM (SELECT rowid, asset_id, substr(COALESCE(NULLIF(caption, ''), series), 1, 280) AS caption
 			FROM captures WHERE swarm_id = m.swarm_id AND seq = m.seq ORDER BY rowid LIMIT 12))
 		FROM messages m WHERE ` + panelMessageWhere
-	const bounds = " AND m.seq >= ?10 AND (?11 = 0 OR m.seq <= ?11)"
-	const newest = " ORDER BY m.seq DESC LIMIT ?12"
-	const oldest = " ORDER BY m.seq ASC LIMIT ?12"
+	const bounds = " AND m.seq >= ?12 AND (?13 = 0 OR m.seq <= ?13)"
+	const newest = " ORDER BY m.seq DESC LIMIT ?14"
+	const oldest = " ORDER BY m.seq ASC LIMIT ?14"
 	var query string
 	switch {
 	case q.search == "" && q.first > 0:
@@ -255,14 +285,14 @@ func readPanelMessageItems(
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	items, err = collectPanelMessageItems(rows)
+	items, err = collectPanelMessageItems(rows, q.locale)
 	if q.first == 0 {
 		slices.Reverse(items)
 	}
 	return items, err
 }
 
-func collectPanelMessageItems(rows *sql.Rows) (items []contracts.PanelItem, err error) {
+func collectPanelMessageItems(rows *sql.Rows, locale panelLanguage) (items []contracts.PanelItem, err error) {
 	size := 2
 	for rows.Next() {
 		var message feedMessage
@@ -274,6 +304,9 @@ func collectPanelMessageItems(rows *sql.Rows) (items []contracts.PanelItem, err 
 		}
 		if err := jsonv2.Unmarshal([]byte(cites), &message.Cites); err != nil {
 			return nil, err
+		}
+		if message.Kind == system && message.Author.Name == system && message.Text == agyPlanFeed {
+			message.Text = locale.text("swarm_antigravity_setup_check")
 		}
 		item := panelMessageItem(message)
 		if err := jsonv2.Unmarshal([]byte(media), &item.Media); err != nil {

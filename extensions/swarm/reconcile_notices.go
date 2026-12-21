@@ -94,7 +94,11 @@ func recordStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time
 	if err := queueProviderNotice(ctx, tx, id, fmt.Sprintf("stall:%d", seq), stallNotice); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE swarms SET last_stall_notice_at = ?,
+	return scheduleStallNotice(ctx, tx, id, now)
+}
+
+func scheduleStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE swarms SET last_stall_notice_at = ?,
 		wake_notice_due_ms = COALESCE(wake_notice_due_ms, ?) WHERE id = ?`,
 		now.UTC().Format(time.RFC3339Nano), now.UnixMilli(), id)
 	return err
