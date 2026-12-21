@@ -53,13 +53,12 @@ func testListReceipt(server string) ListReceipt {
 	}
 }
 
-func acknowledgeList(t *testing.T, p *HostedProvenance, r ListReceipt) uint64 {
+func acknowledgeList(t *testing.T, p *HostedProvenance, r ListReceipt) {
 	t.Helper()
 	seq, err := p.MarkListRequested(r)
 	if err != nil || seq == 0 || !p.HasListReceipt(r.LaunchGeneration, r.Binding) {
 		t.Fatalf("list receipt %v = %d, %v", r, seq, err)
 	}
-	return seq
 }
 
 func codexListCall(server string) ProviderToolCall {
@@ -197,7 +196,7 @@ func TestHostedProvenanceReceipts(t *testing.T) {
 
 func TestHostedProvenanceAttribution(t *testing.T) {
 	t.Parallel()
-	t.Run("Should apply startup reports in observation order and separate delivery from attribution", func(t *testing.T) {
+	t.Run("Should order startup reports separately from list and delivery receipts", func(t *testing.T) {
 		t.Parallel()
 		p := newProvenance(t, "heygen")
 		call := codexListCall("heygen")
