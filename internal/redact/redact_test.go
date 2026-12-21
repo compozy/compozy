@@ -184,32 +184,35 @@ func TestAssignmentCandidateScanMatchesExpressions(t *testing.T) {
 		}
 	}
 
-	t.Run("Should match the expressions at key, separator and value boundaries", func(t *testing.T) {
-		t.Parallel()
-		for _, input := range []string{
-			"",
-			"token",
-			"token=",
-			"token = ,value",
-			"token\n:\tvalue",
-			"--access-token=value",
-			"._token=value",
-			"\u00e9token=value",
-			"monkey: banana, api_key: value",
-			"token=\"one two\"password='three four'",
-			"token=\"unterminated secret=value",
-			"token=a:password=b",
-			"token::=value",
-			"to\u212aen=value",
-			"pa\u017f\u017fword=value token=other",
-			`{"token": 1, "password": "value"}`,
-			`{"token" : "a\\"b", 'client_secret': 'value'}`,
-			`{"token": "unterminated, "secret": "value"}`,
-			`"token":"","password":"value"`,
-		} {
-			assertEqual(t, input)
-		}
-	})
+	for _, tt := range []struct {
+		name  string
+		input string
+	}{
+		{name: "Should match the expressions for empty text", input: ""},
+		{name: "Should match the expressions for a key without a separator", input: "token"},
+		{name: "Should match the expressions for a separator without a value", input: "token="},
+		{name: "Should match the expressions for a delimiter in place of the value", input: "token = ,value"},
+		{name: "Should match the expressions for line breaks and tabs around the separator", input: "token\n:\tvalue"},
+		{name: "Should match the expressions for a flag prefix", input: "--access-token=value"},
+		{name: "Should match the expressions for a key that starts with punctuation", input: "._token=value"},
+		{name: "Should match the expressions for a non-ASCII rune before the key", input: "\u00e9token=value"},
+		{name: "Should match the expressions for a safe key before a sensitive key", input: "monkey: banana, api_key: value"},
+		{name: "Should match the expressions for adjacent quoted values", input: "token=\"one two\"password='three four'"},
+		{name: "Should match the expressions for an unterminated quoted value", input: "token=\"unterminated secret=value"},
+		{name: "Should match the expressions for a separator inside the value", input: "token=a:password=b"},
+		{name: "Should match the expressions for repeated separators", input: "token::=value"},
+		{name: "Should match the expressions for a Kelvin sign in the key", input: "to\u212aen=value"},
+		{name: "Should match the expressions for a long s in the key", input: "pa\u017f\u017fword=value token=other"},
+		{name: "Should match the expressions for a JSON number before a JSON string", input: `{"token": 1, "password": "value"}`},
+		{name: "Should match the expressions for escaped quotes and mixed quote styles", input: `{"token" : "a\\"b", 'client_secret': 'value'}`},
+		{name: "Should match the expressions for an unterminated JSON string", input: `{"token": "unterminated, "secret": "value"}`},
+		{name: "Should match the expressions for an empty JSON string", input: `"token":"","password":"value"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertEqual(t, tt.input)
+		})
+	}
 
 	t.Run("Should match the expressions over generated assignments", func(t *testing.T) {
 		t.Parallel()
