@@ -1,3 +1,20 @@
+## Managed ACP adapters (#2408) — 2026-12-21
+
+- **User state (SD-013, L-040).** No SQLite migration. `$COMPOZY_HOME/tools/acp` is new and can be rebuilt.
+  A home without it installs the baseline at the first start. An older release ignores the directory.
+- **Public surfaces.** Additive only. Provider reads have an optional `adapter`. HTTP and UDS add
+  `POST /api/providers/{provider_id}/adapter/{check|update|rollback}` and `/api/settings/provider-adapters`.
+  The CLI adds `compozy provider adapter status|check|update|rollback`.
+- **Native tools.** `compozy__provider_adapter_status` reads. `compozy__provider_adapter_manage` is mutating and open world.
+  Both are in the toolset `compozy__provider_adapters`.
+- **Extensibility, hooks and config.** `provider_adapters.auto_update` is global and live. Hooks and extension permissions do not change.
+  Custom commands keep their bytes, environment, and `npx` behavior.
+- **Isolation.** The install is shared by all profiles and workspaces of one home. It has no credential, project path, or account data.
+  The adapter process keeps the environment, home, and working directory of its session.
+- **Web and docs.** Settings → Providers shows the adapter and the switch. Both site locales, the CLI reference, and the official skill
+  (`native-tools.md`, `configuration.md`, `runtime-operations.md`) describe the behavior.
+- **QA.** `RT-managed-acp-adapters` is new. `RT-acp-adapter-cold-start` now covers custom `npx` commands and the fallback.
+
 ## Hosted MCP split and exposure modes
 
 The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex and agy.
