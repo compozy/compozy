@@ -219,3 +219,28 @@ func BenchmarkRuntimeNativeSkillFilter(b *testing.B) {
 		}
 	}
 }
+
+// Each command loads the config several times with a warning sink.
+func BenchmarkRuntimeConfigLoadWithWarningSink(b *testing.B) {
+	home, err := config.ResolveHomePathsFrom(filepath.Join(b.TempDir(), "home"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := config.EnsureHomeLayout(home); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(home.ConfigFile, []byte("[defaults]\nagent = \"bench\"\n"), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	sink := config.WithWindowManagerWarning(func(key string, _ bool) { b.Errorf("unexpected warning for %s", key) })
+	b.ReportAllocs()
+	for b.Loop() {
+		cfg, err := config.LoadForHome(home, sink)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if cfg.Defaults.Agent != "bench" {
+			b.Fatalf("agent = %q, want bench", cfg.Defaults.Agent)
+		}
+	}
+}
