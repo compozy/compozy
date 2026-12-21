@@ -232,6 +232,11 @@ func (r *countedExtensionToolRuntime) GetForInstance(key InstanceKey) (*Extensio
 	return r.Manager.GetForInstance(key)
 }
 
+func (r *countedExtensionToolRuntime) toolRuntimeState(key InstanceKey) (ExtensionToolRuntimeState, error) {
+	r.getCalls++
+	return r.Manager.toolRuntimeState(key)
+}
+
 func (r *countedExtensionToolRuntime) ProvideToolsForInstance(
 	ctx context.Context,
 	key InstanceKey,
