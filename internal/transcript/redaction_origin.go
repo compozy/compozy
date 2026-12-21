@@ -46,12 +46,12 @@ func DisplayEventContent(event store.SessionEvent) string {
 	}
 	display, err := json.Marshal(redactPromptOrigin(&origin).DisplayOrigin())
 	if err != nil {
-		return "null"
+		return jsonNullLiteral
 	}
 	fields["origin"] = display
 	content, err := json.Marshal(fields)
 	if err != nil {
-		return "null"
+		return jsonNullLiteral
 	}
 	return string(content)
 }

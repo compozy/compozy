@@ -384,6 +384,7 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 				}
 				a.seenToolCalls[strings.TrimSpace(event.ToolCallID)] = merged
 				event.Type = EventTypeToolCall
+				event = event.WithToolResultUpdate()
 			} else {
 				a.seenToolCalls[strings.TrimSpace(event.ToolCallID)] = merged
 				event = event.WithToolResultUpdate()

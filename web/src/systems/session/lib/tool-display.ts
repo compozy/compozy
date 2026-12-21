@@ -343,7 +343,7 @@ function isDirectoryListingInput(
   name: string,
   args: Record<string, unknown>
 ): boolean {
-  const rawNames = [input.providerToolName, input.toolName]
+  const rawNames = [input.toolName, input.toolTitle]
     .filter((value): value is string => typeof value === "string")
     .map(value => value.trim().toLowerCase());
   if (rawNames.some(raw => DIRECTORY_LISTING_TOOLS.has(raw))) return true;

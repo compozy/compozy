@@ -2659,7 +2659,6 @@ it("summarizes directory listing tools as listings and keeps declined subagent c
   const listed = deriveSessionRows([
     tool(1, {
       toolName: "list_directory",
-      providerToolName: "list_directory",
       canonicalToolId: "Glob",
       toolCategory: "search",
       toolTarget: "web/src",

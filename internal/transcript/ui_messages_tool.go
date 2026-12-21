@@ -19,6 +19,12 @@ func (b *uiMessageBuilder) applyToolCall(decoded *decodedStoredEvent) {
 				part.Input = input
 				b.rememberToolInput(decoded, input)
 			}
+		} else if merged, changed := mergeFinalEditInput(part.Input, decoded.parsed.ToolInput, decoded.parsed.ToolName); changed {
+			part.Input = merged
+			b.rememberToolInput(decoded, merged)
+		}
+		if part.State == uiToolStateError && part.ToolOutcome == string(toolmeta.OutcomeCompleted) {
+			part.ToolOutcome = string(toolmeta.OutcomeFailed)
 		}
 		return
 	}
@@ -33,6 +39,39 @@ func (b *uiMessageBuilder) applyToolCall(decoded *decodedStoredEvent) {
 	}
 }
 
+const jsonNullLiteral = "null"
+
+func isNonNullJSON(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	return trimmed != "" && trimmed != jsonNullLiteral
+}
+
+func toolResultPayloadHasOutput(r *acp.ToolUseResult) bool {
+	if r == nil {
+		return false
+	}
+	return r.Stdout != "" || r.Stderr != "" || r.FilePath != "" || r.Content != "" || r.Error != "" ||
+		isNonNullJSON(r.StructuredPatch) || isNonNullJSON(r.RawOutput)
+}
+
+func rawToolOutputPresent(data json.RawMessage) bool {
+	if len(data) == 0 {
+		return false
+	}
+	var raw struct {
+		Output  json.RawMessage `json:"rawOutput"`
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(data, &raw) != nil {
+		return false
+	}
+	if isNonNullJSON(raw.Output) {
+		return true
+	}
+	content := strings.TrimSpace(string(raw.Content))
+	return content != "" && content != jsonNullLiteral && content != "[]"
+}
+
 func (d *decodedStoredEvent) hasToolResultOutput() bool {
 	if d == nil {
 		return false
@@ -40,25 +79,7 @@ func (d *decodedStoredEvent) hasToolResultOutput() bool {
 	if d.parsed.ToolError || strings.TrimSpace(d.parsed.Text) != "" || strings.TrimSpace(d.agent.Error) != "" {
 		return true
 	}
-	if r := d.parsed.ToolResult; r != nil {
-		if r.Stdout != "" || r.Stderr != "" || r.FilePath != "" || r.Content != "" || r.Error != "" ||
-			(len(r.StructuredPatch) > 0 && string(r.StructuredPatch) != "null") ||
-			(len(r.RawOutput) > 0 && string(r.RawOutput) != "null") {
-			return true
-		}
-	}
-	var raw struct {
-		Output  json.RawMessage `json:"rawOutput"`
-		Content json.RawMessage `json:"content"`
-	}
-	if len(d.agent.Raw) > 0 && json.Unmarshal(d.agent.Raw, &raw) == nil {
-		output := strings.TrimSpace(string(raw.Output))
-		content := strings.TrimSpace(string(raw.Content))
-		if (output != "" && output != "null") || (content != "" && content != "null" && content != "[]") {
-			return true
-		}
-	}
-	return false
+	return toolResultPayloadHasOutput(d.parsed.ToolResult) || rawToolOutputPresent(d.agent.Raw)
 }
 
 func (b *uiMessageBuilder) applyToolResult(decoded *decodedStoredEvent) {
@@ -84,6 +105,9 @@ func (b *uiMessageBuilder) applyToolResult(decoded *decodedStoredEvent) {
 	part.Input = input
 
 	if (part.State == uiToolStateOutput || part.State == uiToolStateError) && !decoded.hasToolResultOutput() {
+		if part.State == uiToolStateError && part.ToolOutcome == string(toolmeta.OutcomeCompleted) {
+			part.ToolOutcome = string(toolmeta.OutcomeFailed)
+		}
 		return
 	}
 
