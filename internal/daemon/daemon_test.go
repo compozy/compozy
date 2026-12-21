@@ -3040,6 +3040,24 @@ func TestBootExtensionsPreservesBundledDisableEnableState(t *testing.T) {
 	}
 }
 
+type fakeTurnReaderSessionManager struct {
+	*fakeSessionManager
+	eventReads int
+}
+
+func (m *fakeTurnReaderSessionManager) Events(
+	context.Context, string, store.EventQuery,
+) ([]store.SessionEvent, error) {
+	m.eventReads++
+	return nil, nil
+}
+
+func (m *fakeTurnReaderSessionManager) ExtensionSessionTurn(
+	context.Context, *session.Info,
+) (*session.ExtensionSessionTurn, error) {
+	return &session.ExtensionSessionTurn{ID: "turn-cached", State: "completed"}, nil
+}
+
 func TestNewHostAPISessionManagerAdapter(t *testing.T) {
 	t.Parallel()
 
@@ -3089,6 +3107,23 @@ func TestNewHostAPISessionManagerAdapter(t *testing.T) {
 			sessionID:   "sess-unarchive",
 		}); got != want {
 			t.Fatalf("Unarchive() call = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should read the latest turn through the manager's cached reader", func(t *testing.T) {
+		t.Parallel()
+
+		source := &fakeTurnReaderSessionManager{fakeSessionManager: &fakeSessionManager{}}
+		adapter := newHostAPISessionManagerAdapter(source)
+		turn, err := session.ReadExtensionSessionTurn(testutil.Context(t), adapter, &session.Info{ID: "sess-turn"})
+		if err != nil {
+			t.Fatalf("ReadExtensionSessionTurn() error = %v", err)
+		}
+		if turn == nil || turn.ID != "turn-cached" {
+			t.Fatalf("ReadExtensionSessionTurn() = %+v, want the manager's cached turn", turn)
+		}
+		if got := source.eventReads; got != 0 {
+			t.Fatalf("ReadExtensionSessionTurn() event reads = %d, want 0", got)
 		}
 	})
 
