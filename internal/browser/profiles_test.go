@@ -5,18 +5,21 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 type profileFixture struct {
+	queue   *globaldb.BrowserPurges
 	rows    []ProfileRecord
 	staged  map[string][]PartitionPurge
 	pending []PartitionPurge
 }
 
-func (f *profileFixture) Profiles(_ context.Context, id, ws string) ([]ProfileRecord, error) {
+func (f *profileFixture) Profiles(_ context.Context, id string) ([]ProfileRecord, error) {
 	var out []ProfileRecord
 	for _, p := range f.rows {
-		if p.ProfileID == id && p.WorkspaceID == ws {
+		if p.ProfileID == id {
 			out = append(out, p)
 		}
 	}
@@ -26,7 +29,16 @@ func (f *profileFixture) InsertProfile(_ context.Context, p ProfileRecord) error
 	f.rows = append(f.rows, p)
 	return nil
 }
-func (f *profileFixture) ClearBrowserProfile(_ context.Context, p ProfileRecord, remove bool) error {
+
+func (f *profileFixture) ClearBrowserProfile(
+	_ context.Context,
+	p ProfileRecord,
+	remove bool,
+	purge *PartitionPurge,
+) error {
+	if purge != nil {
+		f.pending = append(f.pending, *purge)
+	}
 	i := slices.Index(f.rows, p)
 	if remove {
 		f.rows = slices.Delete(f.rows, i, i+1)
@@ -62,8 +74,24 @@ func (f *profileFixture) Enqueue(_ context.Context, p PartitionPurge) error {
 	f.pending = append(f.pending, p)
 	return nil
 }
-func (f *profileFixture) Pending(context.Context) ([]PartitionPurge, error) { return f.pending, nil }
-func (f *profileFixture) Acknowledge(_ context.Context, id string) error {
+func (f *profileFixture) Pending(ctx context.Context) ([]PartitionPurge, error) {
+	if f.queue == nil {
+		return f.pending, nil
+	}
+	rows, err := f.queue.Pending(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Clone(f.pending)
+	for _, row := range rows {
+		all = append(all, PartitionPurge(row))
+	}
+	return all, nil
+}
+func (f *profileFixture) Acknowledge(ctx context.Context, id string) error {
+	if f.queue != nil && !slices.ContainsFunc(f.pending, func(row PartitionPurge) bool { return row.ID == id }) {
+		return f.queue.Acknowledge(ctx, id)
+	}
 	f.pending = slices.DeleteFunc(f.pending, func(p PartitionPurge) bool { return p.ID == id })
 	return nil
 }
@@ -109,7 +137,9 @@ func TestProfileManager(t *testing.T) {
 			p, err := m.OpenProfile(ctx, a, OpenRequest{})
 			requireOK(t, err)
 			for _, present := range []bool{true, false} {
-				requireOK(t, m.PrepareWorkspaceRemoval(ctx, "w", f.rows))
+				row := purgeRow(p)
+				row.WorkspaceID = "w"
+				requireOK(t, f.Stage(ctx, []PartitionPurge{row}))
 				if len(f.pending) != 0 {
 					t.Fatal("premature dispatch")
 				}

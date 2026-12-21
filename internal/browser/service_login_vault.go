@@ -12,7 +12,7 @@ type loginSurfaces struct{ m *Manager }
 func (m *Manager) openLogin(ctx context.Context, t *liveTab, restore bool, openerID string) error {
 	cfg := &m.cfg.Login
 	st := cfg.state
-	key := ProcessKey{t.owner.ProfileID, t.owner.WorkspaceID, t.profile.BrowserProfile}
+	key := ProcessKey{t.owner.ProfileID, t.profile.BrowserProfile}
 	st.mu.Lock()
 	v := st.profiles[key]
 	if v == nil {

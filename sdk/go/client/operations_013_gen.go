@@ -10,163 +10,178 @@ import (
 	"strings"
 )
 
-// GetAgentDefinitionSoul Inspect the resolved Soul read model for an agent definition
-func (c *Client) GetAgentDefinitionSoul(ctx context.Context, params GetAgentDefinitionSoulParams) (*AgentSoulPayload, error) {
-	path := "/api/agents/{name}/soul"
+// ExchangeSettingsMCPAuthParams carries the path, query, and header parameters.
+type ExchangeSettingsMCPAuthParams struct {
+	Name        string  `url:"name"`
+	Scope       string  `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Owner       *string `url:"owner"`
+}
+
+// ExchangeSettingsMCPAuth Complete daemon-mediated OAuth for one MCP server
+func (c *Client) ExchangeSettingsMCPAuth(ctx context.Context, params ExchangeSettingsMCPAuthParams, body SettingsMCPAuthExchangeRequest) (*SettingsMCPAuthStatusPayload, error) {
+	path := "/api/settings/mcp-servers/{name}/auth/exchange"
 	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
 	query := url.Values{}
+	query.Set("scope", params.Scope)
 	if params.WorkspaceID != nil {
 		query.Set("workspace_id", *params.WorkspaceID)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentSoulPayload
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+	var out SettingsMCPAuthStatusPayload
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentHeartbeatParams carries the path, query, and header parameters.
-type GetAgentHeartbeatParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
+// ExecTerminalParams carries the path, query, and header parameters.
+type ExecTerminalParams struct {
+	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }
 
-// GetAgentHeartbeat Inspect the resolved Heartbeat policy for an agent definition
-func (c *Client) GetAgentHeartbeat(ctx context.Context, params GetAgentHeartbeatParams) (*HeartbeatPolicyPayload, error) {
-	path := "/api/agents/{name}/heartbeat"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+// ExecTerminal Execute one supervised workspace command
+func (c *Client) ExecTerminal(ctx context.Context, params ExecTerminalParams, body TerminalExecRequest) (*TerminalExecResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/exec"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out HeartbeatPolicyPayload
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+	var out TerminalExecResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
-type GetAgentHeartbeatAuthorityParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
+// ExecuteWindowManagerCommandParams carries the path, query, and header parameters.
+type ExecuteWindowManagerCommandParams struct {
+	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }
 
-// GetAgentHeartbeatAuthority show check-in authority
-func (c *Client) GetAgentHeartbeatAuthority(ctx context.Context, params GetAgentHeartbeatAuthorityParams) (*HeartbeatAuthorityPayload, error) {
-	path := "/api/agents/{name}/heartbeat/authority"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+// ExecuteWindowManagerCommand Execute one semantic window-manager command
+func (c *Client) ExecuteWindowManagerCommand(ctx context.Context, params ExecuteWindowManagerCommandParams, body WindowManagerCommandRequest) (*WindowManagerResult, error) {
+	path := "/api/workspaces/{workspace_id}/window-manager/commands"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out HeartbeatAuthorityPayload
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+	var out WindowManagerResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentHeartbeatSourcesParams carries the path, query, and header parameters.
-type GetAgentHeartbeatSourcesParams struct {
-	Name        string  `url:"name"`
-	WorkspaceID *string `url:"workspace_id"`
+// ExportPeerComputerMoveParams carries the path, query, and header parameters.
+type ExportPeerComputerMoveParams struct {
+	MoveID string `url:"move_id"`
+}
+
+// ExportPeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) ExportPeerComputerMove(ctx context.Context, params ExportPeerComputerMoveParams, body ExportRequest) (*MoveManifest, error) {
+	path := "/api/session-moves/peer/{move_id}/export"
+	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
+	var out MoveManifest
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ExportWindowManagerLayoutParams carries the path, query, and header parameters.
+type ExportWindowManagerLayoutParams struct {
+	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }
 
-// GetAgentHeartbeatSources List check-in source kinds, scripts and effective limits
-func (c *Client) GetAgentHeartbeatSources(ctx context.Context, params GetAgentHeartbeatSourcesParams) (*HeartbeatSourceCatalogPayload, error) {
-	path := "/api/agents/{name}/heartbeat/sources"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+// ExportWindowManagerLayout Export one declarative window layout
+func (c *Client) ExportWindowManagerLayout(ctx context.Context, params ExportWindowManagerLayoutParams) (*WindowManagerLayoutDocument, error) {
+	path := "/api/workspaces/{workspace_id}/window-manager/layout"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out HeartbeatSourceCatalogPayload
+	var out WindowManagerLayoutDocument
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentHeartbeatStatusParams carries the path, query, and header parameters.
-type GetAgentHeartbeatStatusParams struct {
-	Name                    string  `url:"name"`
-	WorkspaceID             *string `url:"workspace_id"`
-	SessionID               *string `url:"session_id"`
-	IncludeSessionHealth    *bool   `url:"include_session_health"`
-	IncludeRecentWakeEvents *bool   `url:"include_recent_wake_events"`
-	Profile                 *string `url:"profile"`
+// ExposeSkillParams carries the path, query, and header parameters.
+type ExposeSkillParams struct {
+	Name     string  `url:"name"`
+	Profile  *string `url:"profile"`
+	ForAgent *string `url:"for_agent"`
 }
 
-// GetAgentHeartbeatStatus Read Heartbeat policy status, wake state, and optional session health
-func (c *Client) GetAgentHeartbeatStatus(ctx context.Context, params GetAgentHeartbeatStatusParams) (*HeartbeatStatusResponse, error) {
-	path := "/api/agents/{name}/heartbeat/status"
+// ExposeSkill Expose one user- or workspace-owned skill to provider roots
+func (c *Client) ExposeSkill(ctx context.Context, params ExposeSkillParams, body SkillExposureRequest) (*SkillExposeResponse, error) {
+	path := "/api/skills/{name}/expose"
 	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
 	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
-	}
-	if params.IncludeSessionHealth != nil {
-		query.Set("include_session_health", strconv.FormatBool(*params.IncludeSessionHealth))
-	}
-	if params.IncludeRecentWakeEvents != nil {
-		query.Set("include_recent_wake_events", strconv.FormatBool(*params.IncludeRecentWakeEvents))
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
+	}
+	if params.ForAgent != nil {
+		query.Set("for_agent", *params.ForAgent)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out HeartbeatStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+	var out SkillExposeResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentInstanceParams carries the path, query, and header parameters.
-type GetAgentInstanceParams struct {
-	ID          string  `url:"id"`
+// FindFilesParams carries the path, query, and header parameters.
+type FindFilesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	WorktreeID  *string `url:"worktree_id"`
+	Q           string  `url:"q"`
+	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// GetAgentInstance Get an agent instance
-func (c *Client) GetAgentInstance(ctx context.Context, params GetAgentInstanceParams) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+// FindFiles Find project files
+func (c *Client) FindFiles(ctx context.Context, params FindFilesParams) (*FileFindResponse, error) {
+	path := "/api/workspaces/{workspace_id}/files/find"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
+	if params.WorktreeID != nil {
+		query.Set("worktree_id", *params.WorktreeID)
+	}
+	query.Set("q", params.Q)
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -176,25 +191,33 @@ func (c *Client) GetAgentInstance(ctx context.Context, params GetAgentInstancePa
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentInstanceResponse
+	var out FileFindResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentInstanceAwayParams carries the path, query, and header parameters.
-type GetAgentInstanceAwayParams struct {
-	ID          string  `url:"id"`
+// FindSessionFilesParams carries the path, query, and header parameters.
+type FindSessionFilesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Q           string  `url:"q"`
+	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// GetAgentInstanceAway Read the operator's instance away digest
-func (c *Client) GetAgentInstanceAway(ctx context.Context, params GetAgentInstanceAwayParams) (*AgentInstanceAwayResponse, error) {
-	path := "/api/agent-instances/{id}/away"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+// FindSessionFiles Find project files
+func (c *Client) FindSessionFiles(ctx context.Context, params FindSessionFilesParams) (*FileFindResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/files/find"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
+	query.Set("q", params.Q)
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -204,72 +227,139 @@ func (c *Client) GetAgentInstanceAway(ctx context.Context, params GetAgentInstan
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentInstanceAwayResponse
+	var out FileFindResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentInstanceOccurrenceParams carries the path, query, and header parameters.
-type GetAgentInstanceOccurrenceParams struct {
-	ID          string  `url:"id"`
-	Occurrence  string  `url:"occurrence"`
+// ForkLoopRunParams carries the path, query, and header parameters.
+type ForkLoopRunParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
 	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// GetAgentInstanceOccurrence Read an instance check occurrence
-func (c *Client) GetAgentInstanceOccurrence(ctx context.Context, params GetAgentInstanceOccurrenceParams) (*AgentInstanceOccurrenceResponse, error) {
-	path := "/api/agent-instances/{id}/occurrences/{occurrence}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{occurrence}", url.PathEscape(params.Occurrence))
+// ForkLoopRun Fork a linked Loop run from history
+func (c *Client) ForkLoopRun(ctx context.Context, params ForkLoopRunParams, body ForkLoopRequest) (*ForkLoopResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/fork"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ForkLoopResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ForkSessionParams carries the path, query, and header parameters.
+type ForkSessionParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ForkSession Fork a session with the same agent, whole or through one user message and its turn
+func (c *Client) ForkSession(ctx context.Context, params ForkSessionParams, body ForkSessionRequest) (*SessionDeriveResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/fork"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentInstanceOccurrenceResponse
+	var out SessionDeriveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ForkSessionToWorktreeParams carries the path, query, and header parameters.
+type ForkSessionToWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ForkSessionToWorktree Fork a live session into a worktree
+func (c *Client) ForkSessionToWorktree(ctx context.Context, params ForkSessionToWorktreeParams, body ForkSessionWorktreeRequest) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree-fork"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAccountParams carries the path, query, and header parameters.
+type GetAccountParams struct {
+	Refresh *bool `url:"refresh"`
+}
+
+// GetAccount Read the installation account
+func (c *Client) GetAccount(ctx context.Context, params GetAccountParams) (*AccountStatusResponse, error) {
+	path := "/api/account"
+	query := url.Values{}
+	if params.Refresh != nil {
+		query.Set("refresh", strconv.FormatBool(*params.Refresh))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AccountStatusResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentMeParams carries the path, query, and header parameters.
-type GetAgentMeParams struct {
-	XCompozySessionID string `url:"X-Compozy-Session-ID"`
-	XCompozyAgent     string `url:"X-Compozy-Agent"`
+// GetAccountApprovalParams carries the path, query, and header parameters.
+type GetAccountApprovalParams struct {
+	ID string `url:"id"`
 }
 
-// GetAgentMe Resolve the calling agent session
-func (c *Client) GetAgentMe(ctx context.Context, params GetAgentMeParams) (*AgentMeResponse, error) {
-	path := "/api/agent/me"
-	headers := http.Header{}
-	headers.Set("X-Compozy-Session-ID", params.XCompozySessionID)
-	headers.Set("X-Compozy-Agent", params.XCompozyAgent)
-	var out AgentMeResponse
-	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
+// GetAccountApproval Read an approval and its applied result
+func (c *Client) GetAccountApproval(ctx context.Context, params GetAccountApprovalParams) (*AccountApproval, error) {
+	path := "/api/account/approvals/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out AccountApproval
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentMemoryParams carries the path, query, and header parameters.
-type GetAgentMemoryParams struct {
+// GetAgentParams carries the path, query, and header parameters.
+type GetAgentParams struct {
 	Name      string  `url:"name"`
 	Workspace *string `url:"workspace"`
 	Profile   *string `url:"profile"`
 }
 
-// GetAgentMemory Inspect agent memory (experimental) Experimental: pin the exact SDK version.
-func (c *Client) GetAgentMemory(ctx context.Context, params GetAgentMemoryParams) (*AgentMemoryDocument, error) {
-	path := "/api/agents/{name}/memory"
+// GetAgent Get one agent definition by name, optionally resolved for a workspace
+func (c *Client) GetAgent(ctx context.Context, params GetAgentParams) (*AgentResponse, error) {
+	path := "/api/agents/{name}"
 	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
 	query := url.Values{}
 	if params.Workspace != nil {
@@ -281,165 +371,63 @@ func (c *Client) GetAgentMemory(ctx context.Context, params GetAgentMemoryParams
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentMemoryDocument
+	var out AgentResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentSkillReviewParams carries the path, query, and header parameters.
-type GetAgentSkillReviewParams struct {
-	ID      string  `url:"id"`
+// GetAgentActivityParams carries the path, query, and header parameters.
+type GetAgentActivityParams struct {
+	Name    string  `url:"name"`
+	Days    *int    `url:"days"`
 	Profile *string `url:"profile"`
 }
 
-// GetAgentSkillReview Read exact proposed skill contents (experimental)
-func (c *Client) GetAgentSkillReview(ctx context.Context, params GetAgentSkillReviewParams) (*AgentSkillReviewResponse, error) {
-	path := "/api/agent-skill-reviews/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+// GetAgentActivity Read agent activity across authorized workspaces
+func (c *Client) GetAgentActivity(ctx context.Context, params GetAgentActivityParams) (*AgentActivityResponse, error) {
+	path := "/api/agents/{name}/activity"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
 	query := url.Values{}
+	if params.Days != nil {
+		query.Set("days", strconv.Itoa(*params.Days))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentSkillReviewResponse
+	var out AgentActivityResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAgentSoulParams carries the path, query, and header parameters.
-type GetAgentSoulParams struct {
+// GetAgentContextParams carries the path, query, and header parameters.
+type GetAgentContextParams struct {
 	XCompozySessionID string `url:"X-Compozy-Session-ID"`
 	XCompozyAgent     string `url:"X-Compozy-Agent"`
 }
 
-// GetAgentSoul Inspect the resolved Soul read model for the calling agent
-func (c *Client) GetAgentSoul(ctx context.Context, params GetAgentSoulParams) (*AgentSoulPayload, error) {
-	path := "/api/agent/soul"
+// GetAgentContext Return the bounded calling-agent situation context
+func (c *Client) GetAgentContext(ctx context.Context, params GetAgentContextParams) (*AgentContextResponse, error) {
+	path := "/api/agent/context"
 	headers := http.Header{}
 	headers.Set("X-Compozy-Session-ID", params.XCompozySessionID)
 	headers.Set("X-Compozy-Agent", params.XCompozyAgent)
-	var out AgentSoulPayload
+	var out AgentContextResponse
 	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetAutomationJobParams carries the path, query, and header parameters.
-type GetAutomationJobParams struct {
-	ID          string  `url:"id"`
+// GetAgentDefinitionSoulParams carries the path, query, and header parameters.
+type GetAgentDefinitionSoulParams struct {
+	Name        string  `url:"name"`
+	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetAutomationJob Get one automation job
-func (c *Client) GetAutomationJob(ctx context.Context, params GetAutomationJobParams) (*JobResponse, error) {
-	path := "/api/automation/jobs/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out JobResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAutomationRunParams carries the path, query, and header parameters.
-type GetAutomationRunParams struct {
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetAutomationRun Get one automation run
-func (c *Client) GetAutomationRun(ctx context.Context, params GetAutomationRunParams) (*RunResponse, error) {
-	path := "/api/automation/runs/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out RunResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAutomationTriggerParams carries the path, query, and header parameters.
-type GetAutomationTriggerParams struct {
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetAutomationTrigger Get one automation trigger
-func (c *Client) GetAutomationTrigger(ctx context.Context, params GetAutomationTriggerParams) (*TriggerResponse, error) {
-	path := "/api/automation/triggers/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TriggerResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetBrowserApprovalParams carries the path, query, and header parameters.
-type GetBrowserApprovalParams struct {
-	ID   string `url:"id"`
-	DPoP string `url:"DPoP"`
-}
-
-// GetBrowserApproval Read the approval for the waiting browser key
-func (c *Client) GetBrowserApproval(ctx context.Context, params GetBrowserApprovalParams) (*BrowserApprovalStatus, error) {
-	path := "/remote/v1/browser/approvals/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	headers := http.Header{}
-	headers.Set("DPoP", params.DPoP)
-	var out BrowserApprovalStatus
-	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetBrowserStatus Read the hosted listener status
-func (c *Client) GetBrowserStatus(ctx context.Context) (*BrowserStatus, error) {
-	path := "/remote/v1/browser/status"
-	var out BrowserStatus
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

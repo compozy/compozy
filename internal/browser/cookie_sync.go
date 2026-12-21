@@ -10,9 +10,8 @@ type CookieCheckpoint struct {
 	Profile    ProcessKey
 	Generation uint64
 	Ciphertext []byte
-	// A runtime switch commits the tab choices with the new profile generation.
+	// A switch commits the runtime with the new generation. Each tab follows that decision.
 	Runtime RuntimeKind
-	TabIDs  []string
 }
 
 // SaveCheckpoint compares expectedGeneration with the stored generation and
@@ -29,11 +28,7 @@ func cookieAAD(key ProcessKey, generation uint64) ([]byte, error) {
 	if key.BrowserProfile == profileIncognito {
 		return nil, failure(ErrorCodeIncognitoPersistenceDenied, "Incognito cookies cannot be saved.")
 	}
-	storage := key.WorkspaceID
-	if storage == "" || storage == userWorkspace {
-		storage = userWorkspacePrefix + key.ProfileID
-	}
-	return json.Marshal([]any{key.ProfileID, storage, key.BrowserProfile, generation})
+	return json.Marshal([]any{key.ProfileID, key.BrowserProfile, generation})
 }
 
 func (s CookieSync) Save(ctx context.Context, key ProcessKey, expected, generation uint64, cookies []Cookie) error {

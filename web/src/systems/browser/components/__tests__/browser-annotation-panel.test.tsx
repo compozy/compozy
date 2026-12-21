@@ -124,6 +124,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("BrowserAnnotationPanel", () => {
+  it("retains the tab owner and ignores unresolved annotation destinations", () => {
+    for (const workspaceId of ["", "global", "ws_a", "@user"]) {
+      const owner = { ...scope, workspaceId };
+      drafts.add({ ...owner, targetSessionId: "first", annotation });
+      expect(drafts.get("first", owner).map(item => item.workspaceId)).toEqual(
+        workspaceId === "ws_a" || workspaceId === "@user" ? [workspaceId] : []
+      );
+      drafts.clear("first", owner);
+    }
+  });
   it("finishes the current resize and locks the viewport before annotation starts", async () => {
     const { app, client } = setup();
     const resizing = createDeferred<Awaited<ReturnType<typeof browserApi.resize>>>();

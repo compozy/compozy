@@ -11,7 +11,7 @@ import (
 
 // BrowserTab contains the fields needed to persist and restore a tab.
 type BrowserTab struct {
-	UpdatedAt                                              int64
+	CreatedAt, UpdatedAt                                   int64
 	Background                                             bool
 	LastURLFailed                                          bool
 	RequestedRuntime                                       string
@@ -30,6 +30,7 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 	}
 	return BrowserTab{
 		UpdatedAt:             row.UpdatedAt,
+		CreatedAt:             row.CreatedAt,
 		Background:            row.Background.Valid && row.Background.Int64 != 0,
 		ID:                    row.ID,
 		ProfileID:             row.ProfileID,
@@ -52,7 +53,7 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 	}
 }
 
-// SaveBrowserTab commits the tab and its recent URL together. Updates preserve the creator and Vault binding.
+// SaveBrowserTab commits the workspace tab. Updates preserve the creator and Vault binding.
 func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) error {
 	if tab.Zoom == 0 {
 		tab.Zoom = 1
@@ -60,7 +61,8 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 	if tab.ColorScheme == "" {
 		tab.ColorScheme = "system"
 	}
-	now := time.Now().UnixMilli()
+	// Order same-millisecond tab creation after the latest committed clear or switch.
+	now := max(time.Now().UnixMilli(), tab.CreatedAt)
 	failed := sql.NullInt64{Int64: boolInteger(tab.LastURLFailed), Valid: true}
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
@@ -109,12 +111,7 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				return sql.ErrNoRows
 			}
 		}
-		if tab.LastURL == "about:blank" {
-			return nil
-		}
-		return q.UpsertBrowserRecentURL(ctx, sqlcgen.UpsertBrowserRecentURLParams{
-			ProfileID: tab.ProfileID, Url: tab.LastURL, Title: tab.Title, VisitedAt: now,
-		})
+		return nil
 	})
 }
 

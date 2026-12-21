@@ -37,7 +37,7 @@ func loginService(t *testing.T) (*Manager, Actor, Actor, *loginFixture) {
 	requireOK(t, err)
 	f := &loginFixture{}
 	f.r.SessionID = a.ID
-	m := NewService(ServiceConfig{
+	m := NewService(&ServiceConfig{
 		Database:    func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
 		OpenPage:    func(context.Context, headless.Profile) (PageDriver, error) { return &servicePage{}, nil },
 		Login:       LoginConfig{Attention: f, Waker: f, ClearAttention: f.FinishLogin},
@@ -162,7 +162,7 @@ func TestBrowserServiceLogin(t *testing.T) {
 		// A session can appear stopped before the daemon restores its owner.
 		f.wakeErr = ErrLoginSessionEnded
 		ready := false
-		restarted := NewService(ServiceConfig{
+		restarted := NewService(&ServiceConfig{
 			Database: m.cfg.Database,
 			Login:    LoginConfig{Waker: f, ClearAttention: f.FinishLogin, WakeReady: func() bool { return ready }},
 		})
@@ -302,7 +302,7 @@ func TestBrowserServiceTaint(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		_, f, a, req, _ := vaultSetup()
-		m := NewService(ServiceConfig{Login: LoginConfig{Policy: VaultPolicy{Store: f}}})
+		m := NewService(&ServiceConfig{Login: LoginConfig{Policy: VaultPolicy{Store: f}}})
 		defer func() { requireOK(t, m.Shutdown(ctx)) }()
 		_, err := m.executeLogin(
 			ctx,

@@ -165,6 +165,9 @@ func schemaRefForParameter(spec ParameterSpec) *openapi3.SchemaRef {
 		schema = openapi3.NewArraySchema().WithItems(openapi3.NewStringSchema())
 	case "boolean":
 		schema = openapi3.NewBoolSchema()
+		if spec.TrueOnly {
+			schema.Enum = []any{true}
+		}
 	case specIntegerKey:
 		schema = openapi3.NewIntegerSchema()
 		if spec.Format != "" {

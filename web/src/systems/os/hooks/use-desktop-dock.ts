@@ -170,6 +170,23 @@ export function useDesktopDock(
       openFiles();
       return;
     }
+    if (appId === "browser" && state.snapshot?.workspaceId === "global") {
+      const start = Object.values(state.windows).find(
+        win =>
+          win.app === "browser" &&
+          win.route.pathname === "/browser" &&
+          !win.route.search.workspace &&
+          (!win.route.search.computer || win.route.search.computer === "local")
+      );
+      if (start) void coordinator.userActivateWindow(start.id);
+      else
+        void coordinator.userOpen({
+          app: "browser",
+          instanceKey: "local:global:start",
+          route: { pathname: "/browser", search: {} },
+        });
+      return;
+    }
     // Repeat activation cycles the app's instances (ADR-002).
     const target = activationTarget(
       state.windows,

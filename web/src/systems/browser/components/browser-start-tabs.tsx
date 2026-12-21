@@ -33,6 +33,7 @@ import { BrowserSiteIcon } from "./browser-site-icon";
 
 const groups = ["Needs you", "Agents driving", "Yours", "Idle", "Dormant"] as const;
 export interface StartTab {
+  project?: string;
   id: string;
   title: string;
   url: string;
@@ -305,6 +306,7 @@ function TabRow({
                 </span>
               </Button>
             </ListingRow.Title>
+            {tab.project && <Pill size="xs">{tab.project}</Pill>}
             {tab.profile && <Pill size="xs">{tab.profile}</Pill>}
           </ListingRow.Name>
           <ListingRow.Description className="flex items-center gap-2 text-meta">

@@ -2,9 +2,7 @@ package globaldb
 
 var userScopeMigrationInventory = []string{
 	"workspace_deletion_intents",
-	// Migration 00262 follows the User-scope migration. Browser policies belong to the
-	// workspace. Desktop purge requests retain its ID until the desktop confirms cleanup.
-	"vault_browser_policies",
+	// Retain legacy workspace provenance for pending desktop purges.
 	"pending_desktop_partition_purges",
 	"profile_selections",
 	"attention_workspace_mutes",

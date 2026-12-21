@@ -332,6 +332,7 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 		zoom: view.Zoom, colorScheme: view.ColorScheme, origin: origin,
 	})
 	child.info.OpenerTabID = t.id
+	child.profileGeneration, child.createdAfter = t.profileGeneration, t.createdAfter
 	if _, err := m.reserve(child, false, false); err != nil {
 		return err
 	}
@@ -360,10 +361,10 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	child.logs = NewLogBuffers(child.id, child.values)
 	child.media.manager = m
 	child.media.mainFrameID = p.target
-	if err := child.startWorkers(ctx, m.cfg); err != nil {
+	if err := child.startWorkers(ctx, &m.cfg); err != nil {
 		return err
 	}
-	if err := m.persist(ctx, child, true); err != nil {
+	if err := m.persist(ctx, child, saveNewTab); err != nil {
 		return err
 	}
 	m.mu.Lock()

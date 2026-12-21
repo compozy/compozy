@@ -184,6 +184,7 @@ type ParameterSpec struct {
 	Kind        string
 	Format      string
 	Enum        []string
+	TrueOnly    bool
 	Pattern     string
 	MaxLength   *uint64
 	Minimum     *float64

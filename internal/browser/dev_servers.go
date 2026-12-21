@@ -15,12 +15,29 @@ func ListWorkspaceDevServers(ctx context.Context, actor Actor, processes Process
 	if processes == nil || !validActor(actor) || actor.ProfileID == "" || actor.WorkspaceID == "" {
 		return nil, denied()
 	}
-	rows, err := processes.DevServers(ctx, actor)
+	return listOwnerDevServers(ctx, []Actor{actor}, processes)
+}
+
+func listOwnerDevServers(ctx context.Context, owners []Actor, processes ProcessSnapshotter) ([]DevServerInfo, error) {
+	if len(owners) == 0 || processes == nil {
+		return []DevServerInfo{}, nil
+	}
+	profile := owners[0].ProfileID
+	allowed := make(map[string]string, len(owners))
+	for _, owner := range owners {
+		allowed[WorkspaceStorageID(profile, owner.WorkspaceID)] = owner.WorkspaceID
+	}
+	rows, err := processes.DevServers(ctx, profile)
 	if err != nil {
 		return nil, err
 	}
 	servers := make([]DevServerInfo, 0, len(rows))
 	for _, row := range rows {
+		owner, ok := allowed[WorkspaceStorageID(profile, row.WorkspaceID)]
+		if !ok {
+			continue
+		}
+		row.WorkspaceID = owner
 		u, err := url.Parse(row.URL)
 		if err != nil || u.User != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || row.SessionID == "" {
 			continue
@@ -47,14 +64,13 @@ func ListWorkspaceDevServers(ctx context.Context, actor Actor, processes Process
 
 func (m *Manager) recentVisits(ctx context.Context, a Actor) (RecentVisits, error) {
 	out := RecentVisits{Visits: []RecentVisit{}}
-	if err := m.authorize(ctx, a); err != nil {
+	if err := m.authorizeProfile(ctx, a); err != nil {
 		return out, err
 	}
-	db, _, err := m.storage(ctx, a)
-	if err != nil {
-		return out, err
+	if m.cfg.Runtime.Catalog == nil {
+		return out, denied()
 	}
-	rows, err := db.ListCommittedBrowserVisits(ctx, a.ProfileID)
+	rows, err := m.cfg.Runtime.Catalog.Visits(ctx, a.ProfileID)
 	if err != nil {
 		return out, err
 	}

@@ -3,33 +3,36 @@ package browser
 import "time"
 
 type JournalListRequest struct {
-	Outcome   ActionOutcome `json:"outcome,omitempty"`
-	ActorKind ActorKind     `json:"actor_kind,omitempty"`
-	Q         string        `json:"q,omitempty"`
-	TabID     string        `json:"tab_id"`
-	SessionID string        `json:"session_id"`
-	Kind      string        `json:"kind"`
-	Cursor    string        `json:"cursor"`
-	Since     time.Time     `json:"since"`
-	Until     time.Time     `json:"until"`
-	Limit     int           `json:"limit"`
+	BeforeID   string        `json:"-"`
+	BeforeTime int64         `json:"-"`
+	Outcome    ActionOutcome `json:"outcome,omitempty"`
+	ActorKind  ActorKind     `json:"actor_kind,omitempty"`
+	Q          string        `json:"q,omitempty"`
+	TabID      string        `json:"tab_id"`
+	SessionID  string        `json:"session_id"`
+	Kind       string        `json:"kind"`
+	Cursor     string        `json:"cursor"`
+	Since      time.Time     `json:"since"`
+	Until      time.Time     `json:"until"`
+	Limit      int           `json:"limit"`
 }
 type JournalEntry struct {
-	ActorKind  ActorKind      `json:"actor_kind,omitempty"`
-	ActorLabel string         `json:"actor_label,omitempty"`
-	SessionID  string         `json:"session_id,omitempty"`
-	TabTitle   string         `json:"tab_title,omitempty"`
-	DurationMS int64          `json:"duration_ms,omitempty"`
-	Detail     *JournalDetail `json:"detail,omitempty"`
-	Outcome    ActionOutcome  `json:"outcome,omitempty"`
-	ErrorCode  ErrorCode      `json:"error_code,omitempty"`
-	ID         string         `json:"id"`
-	TabID      string         `json:"tab_id"`
-	Kind       string         `json:"kind"`
-	Summary    string         `json:"summary"`
-	URL        string         `json:"url"`
-	ArtifactID string         `json:"artifact_id"`
-	CreatedAt  time.Time      `json:"created_at"`
+	WorkspaceID string         `json:"workspace_id,omitempty"`
+	ActorKind   ActorKind      `json:"actor_kind,omitempty"`
+	ActorLabel  string         `json:"actor_label,omitempty"`
+	SessionID   string         `json:"session_id,omitempty"`
+	TabTitle    string         `json:"tab_title,omitempty"`
+	DurationMS  int64          `json:"duration_ms,omitempty"`
+	Detail      *JournalDetail `json:"detail,omitempty"`
+	Outcome     ActionOutcome  `json:"outcome,omitempty"`
+	ErrorCode   ErrorCode      `json:"error_code,omitempty"`
+	ID          string         `json:"id"`
+	TabID       string         `json:"tab_id"`
+	Kind        string         `json:"kind"`
+	Summary     string         `json:"summary"`
+	URL         string         `json:"url"`
+	ArtifactID  string         `json:"artifact_id"`
+	CreatedAt   time.Time      `json:"created_at"`
 }
 type JournalDetail struct {
 	Action     string `json:"action,omitempty"`
@@ -42,6 +45,7 @@ type JournalFacet struct {
 	Count int    `json:"count"`
 }
 type JournalFacets struct {
+	Total    int            `json:"total,omitempty"`
 	Outcomes []JournalFacet `json:"outcomes"`
 	Tabs     []JournalFacet `json:"tabs"`
 	Sessions []JournalFacet `json:"sessions"`

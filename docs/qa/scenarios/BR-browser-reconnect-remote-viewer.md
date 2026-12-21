@@ -56,4 +56,12 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 36. Release control. Navigate again without an explicit control request. Check that the page accepts input at the current dimensions.
 37. Repeat steps 34 to 36 at 1× and 2×. Confirm that each change in panel size updates Fill once.
 
+## Profile and All Projects coverage
+
+- Open an address directly from remote All Projects. Verify the stream reconnects with the literal `@user` owner.
+- Repeat on another computer with the same profile name. Confirm the synthetic account remains separate.
+- Connect to an older daemon. Verify unsupported profile operations cannot change a workspace account.
+
+## Previous evidence
+
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

@@ -14,7 +14,7 @@ func TestStreamTickets(t *testing.T) {
 		t.Parallel()
 		const live = "/api/sessions/s1/components/cb_1/live"
 		const path = live + "/vs_1/stream"
-		for _, accepted := range []string{path, "/api/cmd-palette/view-sessions/vs_1/stream", "/api/workspaces/ws/browsers/brw_a/stream"} {
+		for _, accepted := range []string{path, "/api/cmd-palette/view-sessions/vs_1/stream", "/api/workspaces/ws/browsers/brw_a/stream", "/api/workspaces/@user/browsers/brw_a/stream"} {
 			if !validBrowserStreamPath(accepted) {
 				t.Errorf("rejected stream path %q", accepted)
 			}

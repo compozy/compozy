@@ -7,6 +7,61 @@ import (
 	"time"
 )
 
+// HeartbeatPutByPathRequest is a daemon API value.
+type HeartbeatPutByPathRequest struct {
+	ApproveAuthoritySHA256 string `json:"approve_authority_sha256,omitempty"`
+	WorkspaceID            string `json:"workspace_id,omitempty"`
+	Body                   string `json:"body"`
+	ExpectedDigest         string `json:"expected_digest"`
+	IdempotencyKey         string `json:"idempotency_key,omitempty"`
+}
+
+// HeartbeatRevisionOperation is a daemon API value.
+type HeartbeatRevisionOperation string
+
+// HeartbeatRevisionPayload is a daemon API value.
+type HeartbeatRevisionPayload struct {
+	ID             string                     `json:"id"`
+	AgentName      string                     `json:"agent_name"`
+	SourcePath     string                     `json:"source_path"`
+	Operation      HeartbeatRevisionOperation `json:"operation"`
+	PreviousDigest string                     `json:"previous_digest,omitempty"`
+	NewDigest      string                     `json:"new_digest,omitempty"`
+	NewSnapshotID  string                     `json:"new_snapshot_id,omitempty"`
+	Actor          HeartbeatActorPayload      `json:"actor"`
+	CreatedAt      time.Time                  `json:"created_at"`
+}
+
+// HeartbeatRollbackByPathRequest is a daemon API value.
+type HeartbeatRollbackByPathRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	RevisionID     string `json:"revision_id,omitempty"`
+	TargetDigest   string `json:"target_digest,omitempty"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+// HeartbeatScriptApprovalPayload is a daemon API value.
+type HeartbeatScriptApprovalPayload struct {
+	Script     string    `json:"script"`
+	SHA256     string    `json:"sha256"`
+	ApprovedAt time.Time `json:"approved_at"`
+}
+
+// HeartbeatScriptApprovalRequest is a daemon API value.
+type HeartbeatScriptApprovalRequest struct {
+	SHA256 string `json:"sha256"`
+}
+
+// HeartbeatSourceCatalogPayload is a daemon API value.
+type HeartbeatSourceCatalogPayload struct {
+	Agent          string                         `json:"agent"`
+	ScriptsEnabled bool                           `json:"scripts_enabled"`
+	Limits         HeartbeatSourceLimitsPayload   `json:"limits"`
+	Kinds          []KindDescriptor               `json:"kinds"`
+	Scripts        []HeartbeatSourceScriptPayload `json:"scripts"`
+}
+
 // HeartbeatSourceLimitsPayload is a daemon API value.
 type HeartbeatSourceLimitsPayload struct {
 	MaxPerAgent int `json:"max_per_agent"`
@@ -391,54 +446,3 @@ type Inventory struct {
 
 // InvokeStatus is a daemon API value.
 type InvokeStatus string
-
-// JobPayload is a daemon API value.
-type JobPayload struct {
-	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
-	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
-	RequiredReads       []RequiredReadSpec               `json:"required_reads,omitempty"`
-	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
-	LastReadStatus      *JobReadStatus                   `json:"last_read_status,omitempty"`
-	ID                  string                           `json:"id"`
-	ProfileID           string                           `json:"profile_id"`
-	ProfileName         string                           `json:"profile_name"`
-	ProfileColor        string                           `json:"profile_color,omitempty"`
-	ProfileIcon         string                           `json:"profile_icon,omitempty"`
-	Scope               ModelScope                       `json:"scope"`
-	Name                string                           `json:"name"`
-	TargetKind          TargetKind                       `json:"target_kind"`
-	AgentName           string                           `json:"agent_name"`
-	WorkspaceID         string                           `json:"workspace_id,omitempty"`
-	Prompt              string                           `json:"prompt"`
-	Schedule            *ScheduleSpec                    `json:"schedule,omitzero"`
-	Task                *JobTaskConfig                   `json:"task,omitzero"`
-	LoopTarget          *LoopTarget                      `json:"loop_target,omitzero"`
-	Enabled             bool                             `json:"enabled"`
-	Retry               RetryConfig                      `json:"retry"`
-	FireLimit           FireLimitConfig                  `json:"fire_limit"`
-	Source              JobSource                        `json:"source"`
-	CreatedAt           time.Time                        `json:"created_at"`
-	UpdatedAt           time.Time                        `json:"updated_at"`
-	NextRun             *time.Time                       `json:"next_run,omitempty"`
-	Scheduler           *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
-	LastRun             *AutomationLastRunPayload        `json:"last_run,omitzero"`
-}
-
-// JobReadStatus is a daemon API value.
-type JobReadStatus struct {
-	OccurrenceID     string            `json:"occurrence_id"`
-	CheckedAt        time.Time         `json:"checked_at"`
-	VerifiedAt       *time.Time        `json:"verified_at,omitempty"`
-	ReadStatus       string            `json:"read_status"`
-	ErrorCode        string            `json:"error_code,omitempty"`
-	UnsatisfiedReads []UnsatisfiedRead `json:"unsatisfied_reads"`
-}
-
-// JobResponse is a daemon API value.
-type JobResponse struct {
-	Job JobPayload `json:"job"`
-}
-
-// JobSource is a daemon API value.
-type JobSource string

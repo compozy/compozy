@@ -214,7 +214,7 @@ function useAutomationSection(context: OsPaletteDomainContext) {
 
 function useBrowserSection(context: OsPaletteDomainContext) {
   const locale = useLocale();
-  const workspaceId = context.scopedWorkspace ?? "";
+  const workspaceId = context.browserWorkspaceId ?? context.scopedWorkspace ?? "";
   const enabled = Boolean(workspaceId) && paletteDomainEnabled(context, "Browser");
   const catalog = useBrowserTabs({ workspaceId, profile: context.profile }, enabled);
   usePaletteInfiniteCatalog(catalog, enabled);
@@ -225,9 +225,18 @@ function useBrowserSection(context: OsPaletteDomainContext) {
       {
         key: "browser:" + tab.tab_id,
         label: tab.title || m.shell_commands_browser_tab({}, { locale }),
-        detail: tab.runtime,
+        detail:
+          workspaceId === "global" && tab.workspace_id
+            ? (context.workspaceNames.get(tab.workspace_id) ?? tab.workspace_id) +
+              " · " +
+              tab.runtime
+            : tab.runtime,
         app: "browser",
-        route: { pathname: "/browser/" + tab.tab_id, search: {} },
+        route: {
+          pathname: "/browser/" + tab.tab_id,
+          search:
+            workspaceId === "global" && tab.workspace_id ? { workspace: tab.workspace_id } : {},
+        },
       },
       ["browser", "tab"]
     )

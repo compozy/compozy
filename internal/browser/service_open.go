@@ -144,7 +144,11 @@ func (m *Manager) open(
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
 		return TabSnapshot{}, err
 	}
-	if err := m.persist(ctx, t, !restore); err != nil {
+	save := saveNewTab
+	if restore {
+		save = saveDisplay
+	}
+	if err := m.persist(ctx, t, save); err != nil {
 		return TabSnapshot{}, err
 	}
 	m.mu.Lock()
@@ -227,7 +231,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	}
 	t.logs = NewLogBuffers(t.id, t.values)
 	t.media.manager = m
-	if err := t.start(ctx, m.cfg); err != nil {
+	if err := t.start(ctx, &m.cfg); err != nil {
 		return err
 	}
 	if err := t.initializeDisplay(ctx, r.Viewport, r.colorScheme); err != nil {

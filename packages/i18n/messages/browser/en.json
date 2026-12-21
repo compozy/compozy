@@ -1,4 +1,5 @@
 {
+    "browser_update_remote_profile_scope": "Update CompozyOS on the remote computer to use shared browser profiles and All Projects.",
     "browser_64_mb_of_100_mb": "64 MB of 100 MB",
     "browser_action": "Action",
     "browser_address": "Address",
@@ -212,6 +213,7 @@
     "browser_start_a_new_annotation": "Start a new annotation.",
     "browser_start_session_with_annotation": "Start session with annotation",
     "browser_stop": "Stop",
+    "browser_active_profile_runtime": "The browser profile uses {runtime}. Switch the entire profile or select another profile.",
     "browser_switch_runtime": "Switch runtime",
     "browser_switch_runtime_for_this_profile": "Switch runtime for this profile?",
     "browser_switch_to_desktop": "Switch to desktop",
@@ -247,7 +249,7 @@
     "browser_visual_marks": "Visual marks ·",
     "browser_weight": "Weight",
     "browser_width": "Width",
-    "browser_workspace_journal": "Workspace Journal",
+    "browser_workspace_journal": "Browser Journal",
     "browser_you_are_driving": "You are driving",
     "browser_zoom_in": "Zoom in ·",
     "browser_zoom_out": "Zoom out",

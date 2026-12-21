@@ -5,6 +5,7 @@ import type { BrowserJournalEntry } from "../types";
 import { browserJournalKind, journalFamily } from "./browser-journal-kind";
 
 export interface JournalItem {
+  project?: string;
   entry: BrowserJournalEntry;
   actor: string;
   session?: string;

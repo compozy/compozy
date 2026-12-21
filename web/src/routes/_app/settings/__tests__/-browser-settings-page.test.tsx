@@ -1,4 +1,4 @@
-// Suite: Browser settings. The page binds mutations to the selected computer, profile and workspace.
+// Suite: Browser settings. The page binds mutations to the selected computer and profile.
 // Boundary: the real route view and Query adapters use a synthetic daemon transport.
 import {
   createMemoryHistory,
@@ -46,8 +46,8 @@ const browser = {
   remote: { enabled: true, max_fps: 15, max_quality: 60, max_width: 1440 },
 };
 const ref = "vault:browser/checkout";
-const profilePath = "/api/workspaces/ws-one/browser-profiles";
-const policiesPath = "/api/workspaces/ws-one/browser-vault-policies";
+const profilePath = "/api/browser-profiles";
+const policiesPath = "/api/browser-vault-policies";
 const profile = (id: string) => ({ id, name: id, kind: "persistent", cookie_count: 0 });
 const clearPreview: OperationResponse<"browserProfileClearPreview", 200> = {
   id: "default",
@@ -182,12 +182,13 @@ function renderPage({
 }
 
 describe("BrowserSettingsPage", () => {
-  it("Should re-verify Chromium and limit the workspace to 24 named profiles", async () => {
+  it("Should re-verify Chromium and limit the CompozyOS profile to 24 named browser profiles", async () => {
     const { user, writes } = renderPage({ limit: true });
     const verify = await screen.findByRole("button", { name: "Verify installation" });
     expect(screen.getByRole("group", { name: "Chromium" })).toContainElement(verify);
     await user.click(verify);
     await waitFor(() => expect(writes[0]?.path).toBe("/api/browser/engine/install"));
+    expect(screen.queryByRole("combobox", { name: "Workspace" })).toBeNull();
     expect(screen.getByText("24 / 24")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create profile" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Delete default" })).toBeNull();
@@ -378,15 +379,17 @@ describe("BrowserSettingsPage", () => {
       host_filter: "example.com",
     };
     expect(writes.map(({ path, body }) => ({ path, body }))).toEqual([
-      { path: profilePath + "/qa-0/import", body: { ...selection, confirm: true } },
-      { path: profilePath + "/qa-0/import", body: { ...selection, import_consent_id: "grant" } },
+      { path: profilePath + "/qa-0/cookies/import", body: { ...selection, confirm: true } },
+      {
+        path: profilePath + "/qa-0/cookies/import",
+        body: { ...selection, import_consent_id: "grant" },
+      },
     ]);
   });
 
   it("Should scope the remote consent and batch to the same computer and destination", async () => {
     const api = browserSettingsApi({
       computerId: "studio",
-      workspaceId: "ws-one",
       profile: "work",
     });
     const fetch = vi
@@ -403,7 +406,7 @@ describe("BrowserSettingsPage", () => {
     );
     const path = "/c/studio" + profilePath + "/qa-0";
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      path + "/import?profile=work",
+      path + "/cookies/import?profile=work",
       path + "/cookies/import-batch?profile=work",
     ]);
   });

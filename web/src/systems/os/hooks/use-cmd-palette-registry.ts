@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { browserQueries } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
-import { focusedWorkspaceSelector, useActiveWorkspace, windowDataScope } from "@/systems/workspace";
+import { focusedWorkspaceSelector, windowDataScope } from "@/systems/workspace";
 
 import { focusedBrowserTab } from "../lib/cmd-palette-client-ops";
 import { desktopBrowserBridge } from "../lib/desktop-shell-bridge";
@@ -68,13 +68,9 @@ export function useCmdPaletteRegistry({
       windowDataScope(state.snapshot?.workspaceId, route?.search.workspace)
     );
   });
-  const { focus } = useActiveWorkspace();
   const profile = useProfileReadScope().destination;
   const currentTab = useQuery({
-    ...browserQueries.tab(
-      { workspaceId: boundWorkspace || focusedWorkspaceSelector(focus), profile },
-      localBrowserTab ?? ""
-    ),
+    ...browserQueries.tab({ workspaceId: boundWorkspace, profile }, localBrowserTab ?? ""),
     // The window owns the read. Palette availability observes the same cached runtime.
     enabled: false,
   });

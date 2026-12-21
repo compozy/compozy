@@ -22,7 +22,7 @@ import {
 } from "@compozy/ui";
 import { Check, ChevronDown, Globe } from "@compozy/ui/icons";
 import { useAddressFocus } from "../hooks/use-address-focus";
-import { useAddressSelection } from "../hooks/use-address-selection";
+import { addressLinkKey, useAddressSelection } from "../hooks/use-address-selection";
 import { BrowserSiteIcon } from "./browser-site-icon";
 import { browserAddress, browserLocation, directAddress } from "../lib/browser-address";
 import type { StartProps } from "./browser-start-page";
@@ -40,11 +40,13 @@ export function AddressField(
   const errorId = useId();
   const text = input.trim();
   const suggest = show && Boolean(text) && !readOnly;
-  function submit(value: string) {
+  function submit(value: string, owner?: string) {
     const url = browserAddress(value, props.searchUrl);
     setShow(false);
     setRejected(url ? undefined : value);
-    if (url) props.onOpen(url);
+    if (!url) return;
+    if (owner) props.onOpen(url, owner);
+    else props.onOpen(url);
   }
   const direct = Boolean(directAddress(text));
   const selection = useAddressSelection(props, direct);
@@ -182,7 +184,7 @@ function AddressSuggestions({
   direct: boolean;
   input: string;
   selection: ReturnType<typeof useAddressSelection>;
-  submit: (value: string) => void;
+  submit: (value: string, owner?: string) => void;
 }) {
   const locale = useLocale();
 
@@ -215,6 +217,7 @@ function AddressSuggestions({
               <span className={cn("truncate", tab.group === "Dormant" && "text-muted-foreground")}>
                 {tab.title}
               </span>
+              {tab.project && <span className="truncate text-meta">{tab.project}</span>}
               {tab.group === "Dormant" && (
                 <span className="shrink-0 text-meta text-muted-foreground">{tab.status}</span>
               )}
@@ -234,11 +237,12 @@ function AddressSuggestions({
             <CommandGroup key={name} heading={name}>
               {items.slice(0, 4).map(item => (
                 <CommandItem
-                  {...selection.option(item.url)}
-                  key={item.url}
-                  onSelect={() => submit(item.url)}
+                  {...selection.option(addressLinkKey(item))}
+                  key={addressLinkKey(item)}
+                  onSelect={() => submit(item.url, item.owner)}
                 >
                   <span className="truncate">{item.title}</span>
+                  {item.project && <span className="truncate text-meta">{item.project}</span>}
                   <span className="ms-auto truncate text-meta text-subtle">
                     {browserLocation(item.url).host}
                   </span>

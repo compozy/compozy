@@ -34,11 +34,7 @@ export interface UseOsPaletteDomainSearchOptions {
   readonly targetDomain?: string;
 }
 
-/**
- * Palette-open domain reads. Each domain hook owns one catalog and one section
- * projection; this root only supplies the shared scope and preserves ordering.
- */
-export function useOsPaletteDomainSearch({
+function useSearchContext({
   open,
   query,
   workspaceId,
@@ -46,13 +42,13 @@ export function useOsPaletteDomainSearch({
   workspaceNames,
   signals,
   targetDomain,
-}: UseOsPaletteDomainSearchOptions): readonly OsPaletteDomainSection[] {
+}: UseOsPaletteDomainSearchOptions): OsPaletteDomainContext {
   const { destination: profile } = useProfileReadScope();
   const settled = open && requestedScope !== null;
   const scope = requestedScope ?? ALL_DATA_SCOPE;
   const all = scope.kind === "all";
   const scopedWorkspace = all ? null : focusedWorkspaceSelector(scope);
-  const context: OsPaletteDomainContext = {
+  return {
     domainLimit:
       targetDomain === undefined ? signals?.weights.entity_section_visible_cap : undefined,
     open: settled,
@@ -61,11 +57,24 @@ export function useOsPaletteDomainSearch({
     rootEnabled: isPaletteDomainSearchEnabled(settled, query, signals?.weights ?? null),
     scope,
     scopedWorkspace,
+    browserWorkspaceId: settled && all ? "global" : (scopedWorkspace ?? undefined),
     signals,
     targetDomain,
     workspaceId,
     workspaceNames,
   };
+}
+
+/**
+ * Palette-open domain reads. Each domain hook owns one catalog and one section
+ * projection; this root only supplies the shared scope and preserves ordering.
+ */
+export function useOsPaletteDomainSearch(
+  options: UseOsPaletteDomainSearchOptions
+): readonly OsPaletteDomainSection[] {
+  const context = useSearchContext(options);
+  const { profile, workspaceNames, targetDomain, signals, query } = context;
+  const all = context.scope.kind === "all";
   const workspaceIds = [...workspaceNames.keys()];
   const catalogs = useOsPaletteWorkspaceCatalogs({
     profile,
@@ -73,7 +82,7 @@ export function useOsPaletteDomainSearch({
     loopsEnabled: paletteDomainEnabled(context, "Loops") && all,
     agentsEnabled: paletteDomainEnabled(context, "Agents") && all,
     extensionsEnabled: paletteDomainEnabled(context, "Extensions") && all,
-    worktreesEnabled: settled && targetDomain === "Worktrees" && all,
+    worktreesEnabled: context.open && targetDomain === "Worktrees" && all,
   });
   const sections = [
     ...useOsPaletteEntitySections(context, catalogs),

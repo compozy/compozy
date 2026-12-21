@@ -22,7 +22,8 @@ const (
 	browserNavigateOp       = "navigate"
 	browserControlOp        = "control"
 	browserArtifactOp       = "artifact"
-	browserVaultPolicyPath  = "/api/workspaces/:workspace_id/browser-vault-policies"
+	browserProfilesPath     = "/api/browser-profiles"
+	browserVaultPolicyPath  = "/api/browser-vault-policies"
 	browserTabField         = "tab"
 	browserProfileField     = "browser_profile"
 	browserAllowOriginField = "allow_origin"
@@ -44,21 +45,21 @@ var browserCommands = []browserCommandSpec{
 	{
 		"servers",
 		"servers",
-		"List local servers for this workspace.",
+		"List local servers for this project or User.",
 		http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-servers",
 		"",
 	},
 	{
-		browserProfilesKey, cliListVerb, "List browser profiles.", http.MethodGet,
-		"/api/workspaces/:workspace_id/browser-profiles", "",
+		browserProfilesKey, cliListVerb, "List browser profiles for the active CompozyOS profile.", http.MethodGet,
+		browserProfilesPath, "",
 	},
 	{
 		browserProfileCreateOp,
 		"create",
 		"Create a named browser profile.",
 		http.MethodPost,
-		"/api/workspaces/:workspace_id/browser-profiles",
+		browserProfilesPath,
 		"browser_profile name",
 	},
 	{
@@ -66,7 +67,7 @@ var browserCommands = []browserCommandSpec{
 		"clear",
 		"Clear data for a browser profile.",
 		http.MethodPost,
-		"/api/workspaces/:workspace_id/browser-profiles/:id/clear",
+		"/api/browser-profiles/:id/clear",
 		browserProfileField,
 	},
 	{
@@ -74,7 +75,7 @@ var browserCommands = []browserCommandSpec{
 		loopDeleteKey,
 		"Delete a named browser profile.",
 		http.MethodDelete,
-		"/api/workspaces/:workspace_id/browser-profiles/:id",
+		"/api/browser-profiles/:id",
 		browserProfileField,
 	},
 	{
@@ -90,7 +91,7 @@ var browserCommands = []browserCommandSpec{
 		"import",
 		"Confirm a browser cookie selection or redeem its consent.",
 		http.MethodPost,
-		"/api/workspaces/:workspace_id/browser-profiles/:id/import",
+		"/api/browser-profiles/:id/cookies/import",
 		"browser_profile source source_profile host_filter confirm import_consent_id",
 	},
 	{
@@ -192,7 +193,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		openCommandKey,
 		"open [url]",
-		"Open a browser tab in this workspace. Use ephemeral for a private tab.",
+		"Open a tab in this project or User. Use ephemeral for a private tab.",
 		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers",
 		"browser_profile ephemeral runtime viewport reveal reuse_existing",
@@ -200,7 +201,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		cliListVerb,
 		cliListVerb,
-		"List browser tabs in this workspace and profile.",
+		"List tabs for the selected project or User.",
 		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers",
 		"cursor limit",
@@ -337,6 +338,10 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 	return root
 }
 
+func (spec browserCommandSpec) profileScoped() bool {
+	return strings.HasPrefix(spec.path, browserProfilesPath) || spec.path == browserVaultPolicyPath
+}
+
 func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Command {
 	args := cobra.ExactArgs(strings.Count(spec.use, "<"))
 	switch spec.op {
@@ -351,6 +356,9 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 	var workspace, out string
 	if strings.Contains(spec.path, ":workspace_id") || spec.op == statusCommandKey {
 		cmd.Flags().StringVar(&workspace, workspaceFlagName, "", "Workspace ID, name or path")
+	}
+	if spec.profileScoped() {
+		cmd.Flags().String(workspaceFlagName, "", "Deprecated. Select the CompozyOS profile instead.")
 	}
 	if spec.op == browserArtifactOp || spec.op == browserJournalExportOp || spec.op == browserDownloadOp {
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")

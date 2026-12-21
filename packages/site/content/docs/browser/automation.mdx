@@ -37,6 +37,11 @@ Incognito tabs reject screenshot saves and Journal exports.
 ## Work with an existing tab
 
 Use `--workspace` and `--computer` to select the target. Use `-o json` for structured output.
+
+Profile and Vault policy commands ignore `--workspace` and warn until v0.8.15.
+Use `/api/browser-profiles` and `/api/browser-vault-policies`. Legacy routes also change the entire profile.
+Omit `workspace_id` from `browser/profiles/list`. Project-specific `browser.pre_navigate` hooks do not apply to `@user` tabs.
+
 Set `TAB_ID` from the list before running commands on an existing page.
 
 | Task                                       | CLI                                                                                          |
@@ -172,7 +177,7 @@ The operator completes the request in **Needs you**. A tab accepts one pending r
 The default timeout is 900 seconds. Only `completed` indicates that the operator confirmed the handoff.
 
 For a Vault fill, first store a test secret under `vault:browser/`.
-An operator must authorize the receiving frame's origin within the current profile and workspace.
+An operator must authorize the receiving frame's origin in the current CompozyOS profile.
 
 ```bash
 compozy browser vault-policy set vault:browser/staging-password --allow-origin https://staging.acme.dev

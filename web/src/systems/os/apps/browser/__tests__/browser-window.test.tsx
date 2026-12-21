@@ -33,6 +33,7 @@ const harness = vi.hoisted(() => ({
   navigate: vi.fn(),
   filters: {} as Record<string, string>,
   hasProject: true,
+  directProject: false,
   allProjects: false,
   aggregate: false,
   renderTab: false,
@@ -61,12 +62,19 @@ vi.mock("@/systems/browser/components/electron-browser-host", () => ({
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
   useWindowDataWorkspace: () => {
+    if (harness.directProject) return windowDataScope("ws_a", undefined);
     if (harness.allProjects) return windowDataScope("global", harness.filters.workspace);
     return harness.hasProject ? { kind: "project", workspaceId: "ws_a" } : null;
   },
-  useWindowBindingSearch: () => (harness.allProjects ? harness.filters : { workspace: "ws_a" }),
+  useWindowBindingSearch: () =>
+    harness.allProjects || harness.directProject ? harness.filters : { workspace: "ws_a" },
   useActiveWorkspace: () => ({
     focus: { kind: "user" },
+    dataScope: harness.allProjects
+      ? { kind: "all" }
+      : harness.directProject
+        ? windowDataScope("ws_a", undefined)
+        : undefined,
     pending: false,
     workspaces: [{ id: "ws_a", name: "Checkout" }],
     setActiveWorkspaceId: harness.choose,
@@ -163,6 +171,7 @@ function mount(
 
 afterEach(() => {
   harness.hasProject = true;
+  harness.directProject = false;
   harness.allProjects = false;
   harness.aggregate = false;
   harness.renderTab = false;
@@ -353,6 +362,65 @@ describe("Browser window", () => {
     await props.onReveal?.();
     expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
     expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("keeps a direct project tab mounted when the first tab list is empty", async () => {
+    harness.directProject = true;
+    harness.renderTab = true;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const list = vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+    const get = vi.spyOn(browserApi, "get").mockResolvedValue(page);
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    const props = mount("/browser/" + page.tab_id, client);
+    expect(props).toMatchObject({ ...scope, mode: "tab", tabId: page.tab_id });
+    await waitFor(() =>
+      expect(client.getQueryData(browserKeys.tab(scope, page.tab_id))).toEqual(page)
+    );
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining(scope),
+      expect.anything(),
+      expect.any(AbortSignal)
+    );
+    expect(get).toHaveBeenCalledWith(
+      expect.objectContaining(scope),
+      page.tab_id,
+      expect.any(AbortSignal)
+    );
+    expect(harness.app.mock.calls.at(-1)?.[0]).toMatchObject({
+      ...scope,
+      mode: "tab",
+      tabId: page.tab_id,
+    });
+    expect(harness.close).not.toHaveBeenCalled();
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps All Projects Start and Journal unbound and routes tabs to their owners", () => {
+    harness.allProjects = true;
+    const props = mount("/browser");
+    expect(props.workspaceId).toBe("global");
+    props.onOpenTab("brw_a", "ws_a");
+    props.onOpenTab("brw_b", "@user");
+    props.onOpenJournal();
+    expect(harness.open.mock.calls.map(([target]) => target.route)).toEqual([
+      { pathname: "/browser/brw_a", search: { workspace: "ws_a", computer: "remote-a" } },
+      { pathname: "/browser/brw_b", search: { workspace: "@user", computer: "remote-a" } },
+      { pathname: "/browser/journal", search: { computer: "remote-a" } },
+    ]);
+  });
+
+  it("opens a global Journal session in the owner project without pinning Journal", () => {
+    harness.allProjects = true;
+    const props = mount("/browser/journal");
+    props.onOpenSession("s2", "ws_b");
+    expect(harness.jump).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws_b", sessionId: "s2" })
+    );
+    props.onOpenSession("s3", "@user");
+    expect(harness.jump).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: "", sessionId: "s3" })
+    );
+    expect(props.workspaceId).toBe("global");
   });
 
   it("offers the project picker before starting a browser without a workspace", async () => {
@@ -655,6 +723,22 @@ function closeSetup(windows: OsWindow[]) {
 }
 
 describe("Browser window close guard", () => {
+  it("offers to close only the unbound window when owner discovery fails", async () => {
+    const win = browserView("first");
+    const windows = [{ ...win, route: { ...win.route, search: {} } }];
+    const { get, close, guard, closeViewOnly } = closeSetup(windows);
+    vi.spyOn(browserApi, "list").mockRejectedValueOnce(
+      new BrowserApiError("Unavailable", 500, "browser_failed")
+    );
+    const notice = vi.spyOn(toast, "error");
+    await expect(guard(windows, () => true)).resolves.toBe(false);
+    const action = notice.mock.calls[0]?.[1]?.action;
+    expect(action?.label).toBe("Close window only");
+    action?.onClick();
+    expect(closeViewOnly).toHaveBeenCalledExactlyOnceWith("first");
+    expect(get).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
   it.each(["switching", "attaching"] as const)(
     "retains the last window while the page is %s and closes it after a retry",
     async state => {

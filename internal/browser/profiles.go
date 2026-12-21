@@ -49,6 +49,7 @@ type ProfileRecord struct {
 	ProcessKey
 	Name, PartitionHash string
 	Generation          uint64
+	lastDecision        int64
 }
 
 func (p ProfileRecord) Partition() string {
@@ -59,10 +60,10 @@ func (p ProfileRecord) Partition() string {
 }
 
 func newProfile(a Actor, id, name string) ProfileRecord {
-	storage := WorkspaceStorageID(a.ProfileID, a.WorkspaceID)
-	digest := sha256.Sum256([]byte(a.ProfileID + "\x00" + storage + "\x00" + id))
+	digest := sha256.Sum256([]byte(a.ProfileID + "\x00" + id))
+	key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: id}
 	return ProfileRecord{
-		ProfileID: a.ProfileID, WorkspaceID: storage, BrowserProfile: id,
+		ProcessKey:    key,
 		Name:          name,
 		PartitionHash: hex.EncodeToString(digest[:10]),
 		Generation:    1,
@@ -74,12 +75,12 @@ type PartitionPurge struct {
 	Generation                            uint64
 }
 
-// ProfileRepository maps to the scoped workspace queries. Clear must compare
+// ProfileRepository owns the profile catalog. Clear must compare
 // the current generation, increment it and erase the sealed cookie checkpoint.
 type ProfileRepository interface {
-	Profiles(ctx context.Context, profileID, storageID string) ([]ProfileRecord, error)
+	Profiles(ctx context.Context, profileID string) ([]ProfileRecord, error)
 	InsertProfile(ctx context.Context, p ProfileRecord) error
-	ClearBrowserProfile(ctx context.Context, p ProfileRecord, remove bool) error
+	ClearBrowserProfile(ctx context.Context, p ProfileRecord, remove bool, purge *PartitionPurge) error
 }
 
 // PurgeRepository stores the removal journal outside the workspace. Stage and
@@ -107,13 +108,13 @@ func profileOperator(a Actor) error {
 }
 
 func (m *ProfileManager) records(ctx context.Context, a Actor) ([]ProfileRecord, error) {
-	rows, err := m.Profiles.Profiles(ctx, a.ProfileID, WorkspaceStorageID(a.ProfileID, a.WorkspaceID))
+	rows, err := m.Profiles.Profiles(ctx, a.ProfileID)
 	if err != nil {
 		return nil, err
 	}
 	found := false
 	for _, p := range rows {
-		if p.ProfileID != a.ProfileID || p.WorkspaceID != WorkspaceStorageID(a.ProfileID, a.WorkspaceID) ||
+		if p.ProfileID != a.ProfileID ||
 			p.BrowserProfile == profileIncognito {
 			return nil, denied()
 		}
@@ -172,7 +173,10 @@ func (m *ProfileManager) CreateProfile(
 		}
 	}
 	if len(rows)-1 >= MaxNamedProfiles {
-		return empty, failure(ErrorCodeProfileLimitReached, "This workspace already has 24 named browser profiles.")
+		return empty, failure(
+			ErrorCodeProfileLimitReached,
+			"This CompozyOS profile already has 24 named browser profiles.",
+		)
 	}
 	p := newProfile(a, id, name)
 	if err := m.CanAttach(ctx, p.Partition()); err != nil {
@@ -222,11 +226,10 @@ func (m *ProfileManager) profileRecord(ctx context.Context, a Actor, r OpenReque
 
 func purgeRow(p ProfileRecord) PartitionPurge {
 	return PartitionPurge{
-		ID:          rand.Text(),
-		ProfileID:   p.ProfileID,
-		WorkspaceID: p.WorkspaceID,
-		Partition:   p.Partition(),
-		Generation:  p.Generation,
+		ID:         rand.Text(),
+		ProfileID:  p.ProfileID,
+		Partition:  p.Partition(),
+		Generation: p.Generation,
 	}
 }
 
@@ -257,37 +260,17 @@ func (m *ProfileManager) clear(ctx context.Context, a Actor, id string, remove b
 		if err != nil {
 			return err
 		}
+		var purge *PartitionPurge
 		if !pending {
-			if err := m.Purges.Enqueue(ctx, purgeRow(p)); err != nil {
-				return err
-			}
+			row := purgeRow(p)
+			purge = &row
 		}
-		return m.Profiles.ClearBrowserProfile(ctx, p, remove)
+		return m.Profiles.ClearBrowserProfile(ctx, p, remove, purge)
 	}
 	return failure(ErrorCodeInvalidRequest, "The browser profile does not exist.")
 }
 
-func (m *ProfileManager) PrepareWorkspaceRemoval(ctx context.Context, workspaceID string, rows []ProfileRecord) error {
-	if workspaceID == "" || workspaceID == userWorkspace {
-		return denied()
-	}
-	staged := make([]PartitionPurge, 0, len(rows))
-	for _, p := range rows {
-		if p.WorkspaceID != workspaceID {
-			return denied()
-		}
-		if p.BrowserProfile != profileIncognito {
-			staged = append(staged, purgeRow(p))
-		}
-	}
-	return m.Purges.Stage(ctx, staged)
-}
-func (m *ProfileManager) CommitWorkspaceRemoval(ctx context.Context, workspaceID string) error {
-	return m.Purges.FinishStage(ctx, workspaceID, true)
-}
-func (m *ProfileManager) RollbackWorkspaceRemoval(ctx context.Context, workspaceID string) error {
-	return m.Purges.FinishStage(ctx, workspaceID, false)
-}
+// RecoverPurges handles workspace purges staged before v0.8.14. Remove in v0.8.15.
 func (m *ProfileManager) RecoverPurges(ctx context.Context, exists func(context.Context, string) (bool, error)) error {
 	ids, err := m.Purges.StagedWorkspaces(ctx)
 	if err != nil {

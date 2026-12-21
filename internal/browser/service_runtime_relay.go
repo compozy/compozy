@@ -100,6 +100,31 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}, conn)
 }
 
+func (m *Manager) access(ctx context.Context, owner Actor) error {
+	if err := m.authorize(ctx, owner); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.removing[owner.WorkspaceID] != "" {
+		return denied()
+	}
+	return nil
+}
+
+func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string, bool) error {
+	return func(ctx context.Context, url, resource string, top bool) error {
+		if err := m.runtimeAccess(ctx, t.owner); err != nil {
+			return err
+		}
+		if err := m.access(ctx, t.owner); err != nil {
+			return err
+		}
+		req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
+		return t.checkNavigation(ctx, &m.cfg, req)
+	}
+}
+
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{ProfileID: p.ProfileID, WorkspaceID: t.owner.WorkspaceID, ID: t.id, Partition: p.Partition(),
 		Writer: func() ActorKind {
@@ -120,13 +145,7 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			defer t.mu.Unlock()
 			return loader != "" && t.media.capturedLoaderID == loader
 		},
-		Guard: func(ctx context.Context, url, resource string, top bool) error {
-			if err := m.runtimeAccess(ctx, t.owner); err != nil {
-				return err
-			}
-			req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
-			return t.checkNavigation(ctx, m.cfg, req)
-		},
+		Guard: m.desktopGuard(t),
 		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
 			m.mu.Lock()
 			ready := m.tabs[t.id] == t && t.ready && !m.closed && m.removing[t.owner.WorkspaceID] == ""

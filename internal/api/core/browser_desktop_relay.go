@@ -26,7 +26,7 @@ func (h *BaseHandlers) DesktopRelay(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if c.Query("replace") == "true" {
+	if c.Query("replace") == trueValue {
 		ctx = browser.WithRelayReplacement(ctx)
 	}
 	ws, err := websocket.Accept(c.Writer, c.Request, nil)

@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	opServers         = "servers"
 	opGet             = "get"
 	opSnapshot        = "snapshot"
 	opLogs            = "logs"
@@ -122,6 +123,8 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		}
 	}
 	switch op {
+	case "all-list", "all-servers", "all-journal-list", "all-journal-facets":
+		return m.aggregate(ctx, a, op, raw)
 	case opRelayTicket, opImportSources:
 		return m.executeRuntime(ctx, a, op, id, raw)
 	case opStatus, "install":
@@ -130,7 +133,7 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return m.manageDownloads(ctx, a, id, op, raw)
 	case opJournalList, opJournalExport, opJournalFacets, opRecentVisits:
 		return m.executeJournal(ctx, a, op, id, raw)
-	case "servers":
+	case opServers:
 		servers, err := m.ListDevServers(ctx, a)
 		return struct {
 			Servers []DevServerInfo `json:"servers"`
@@ -175,12 +178,16 @@ func (m *Manager) executeJournal(ctx context.Context, a Actor, op, id string, ra
 
 func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
-	case opRuntime, opProfiles, opProfileCreate, opProfileClear, opProfileDelete, opProfileImport, opCookieBatch:
-		if err := m.authorize(ctx, a); err != nil {
+	case opProfiles, opProfileCreate, opProfileClear, opProfileDelete, opProfileImport, opCookieBatch:
+		if err := m.authorizeProfile(ctx, a); err != nil {
 			return nil, err
 		}
 		return m.executeRuntime(ctx, a, op, id, raw)
-	case opRequestLogin, "login-get", opLoginResolve, opLoginAck, opVaultPolicies, opVaultPut, opVaultDelete:
+	case opRuntime:
+		return m.executeRuntime(ctx, a, op, id, raw)
+	case opVaultPolicies, opVaultPut, opVaultDelete:
+		return m.executeVault(ctx, a, op, id, raw)
+	case opRequestLogin, "login-get", opLoginResolve, opLoginAck:
 		if err := m.authorize(ctx, a); err != nil {
 			return nil, err
 		}
@@ -327,7 +334,7 @@ func AllowsApp(op string) bool {
 		opWait,
 		opLogs,
 		opProfiles,
-		"servers",
+		opServers,
 		"uploads",
 		mediaDownload,
 		"pdf",
@@ -339,6 +346,11 @@ func AllowsApp(op string) bool {
 }
 
 func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusResult, error) {
+	if a.WorkspaceID == "" {
+		if err := m.authorizeProfile(ctx, a); err != nil {
+			return StatusResult{}, err
+		}
+	}
 	var status EngineStatus
 	var err error
 	if op == opStatus {
@@ -354,9 +366,10 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	if err == nil && a.WorkspaceID != "" {
 		out.DevServers, err = m.ListDevServers(ctx, a)
 	}
+	profileWide := a.WorkspaceID == "" && a.Kind != ActorApp
 	m.mu.Lock()
 	for _, t := range m.tabs {
-		if t.ready && t.same(a) {
+		if t.ready && t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
 			out.ActiveTabs++
 		}
 	}
@@ -378,4 +391,22 @@ func (m *Manager) dispatchRecorded(ctx context.Context, a Actor, op, id string, 
 		t.mu.Unlock()
 	}()
 	return m.execute(ctx, a, op, id, raw)
+}
+
+func ProfileOperation(op string) bool {
+	switch op {
+	case opProfiles,
+		opProfileCreate,
+		opProfileClear,
+		opProfileDelete,
+		opProfileImport,
+		opCookieBatch,
+		opVaultPolicies,
+		opVaultPut,
+		opVaultDelete,
+		opRecentVisits,
+		opImportSources:
+		return true
+	}
+	return false
 }

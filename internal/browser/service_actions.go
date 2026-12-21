@@ -234,7 +234,7 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 			}
 		}
 		if r.Action == actionResize || r.Action == actionSetAppearance {
-			return m.persist(ctx, t, false)
+			return m.persist(ctx, t, saveDisplay)
 		}
 		return nil
 	})

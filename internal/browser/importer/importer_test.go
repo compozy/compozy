@@ -36,7 +36,7 @@ func importFixture() (*CookieImporter, *exportFixture, Authority, Selection) {
 	}
 	auth := Authority{OperatorID: "op", Operator: true}
 	selection := Selection{Source: "chrome", SourceProfile: "Default", HostFilter: "example.org",
-		Destination: Destination{ComputerID: "local", ProfileID: "p", WorkspaceID: "ws", BrowserProfile: "default"}}
+		Destination: Destination{ComputerID: "local", ProfileID: "p", BrowserProfile: "default"}}
 	return New(f, f, func() bool { return true }), f, auth, selection
 }
 
@@ -79,7 +79,6 @@ func TestCookieImporter(t *testing.T) {
 		"host filter":                 func(_ *Authority, s *Selection) { s.HostFilter = "" },
 		"computer":                    func(_ *Authority, s *Selection) { s.Destination.ComputerID = "remote" },
 		"profile":                     func(_ *Authority, s *Selection) { s.Destination.ProfileID = "other" },
-		"workspace":                   func(_ *Authority, s *Selection) { s.Destination.WorkspaceID = "other" },
 		"destination browser profile": func(_ *Authority, s *Selection) { s.Destination.BrowserProfile = "other" },
 	} {
 		t.Run("Should bind consent to the confirmed "+name, func(t *testing.T) {

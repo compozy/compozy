@@ -3,8 +3,11 @@ package browser
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
+
+const switchProfileScope = "profile"
 
 type runtimeSwitch struct {
 	manager        *Manager
@@ -13,6 +16,8 @@ type runtimeSwitch struct {
 	source, target []*liveTab
 	paused         []*liveTab
 	retiring       []*liveTab
+	dormant        map[string]dormantTab
+	whole          bool
 }
 
 var _ RuntimeSwitch = (*runtimeSwitch)(nil)
@@ -27,12 +32,12 @@ func (m *Manager) SwitchRuntime(
 	if a.Kind != ActorHuman && a.Kind != ActorAgent {
 		return empty, denied()
 	}
-	if r.Scope != "" && r.Scope != "profile" && r.Scope != "tab" {
+	if r.Scope != "" && r.Scope != switchProfileScope && r.Scope != "tab" {
 		return empty, invalidAction()
 	}
 	s := m.cfg.Runtime.state
-	s.gate.RLock()
-	defer s.gate.RUnlock()
+	s.gate.Lock()
+	defer s.gate.Unlock()
 	tab, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return empty, err
@@ -50,7 +55,7 @@ func (m *Manager) SwitchRuntime(
 	if err != nil {
 		return empty, err
 	}
-	op := &runtimeSwitch{manager: m, actor: a, profile: profile}
+	op := &runtimeSwitch{manager: m, actor: a, profile: profile, whole: r.Scope == switchProfileScope}
 	defer func() {
 		if op.source != nil {
 			m.cleanup.Done()
@@ -67,6 +72,17 @@ func (m *Manager) SwitchRuntime(
 	if len(result.MigratedTabs) == 0 {
 		return result, err
 	}
+	for _, t := range op.target {
+		err = errors.Join(err, m.storeTabRuntime(cleanup, t.owner, t.id, profile.BrowserProfile, string(r.Runtime)))
+	}
+	for id, d := range op.dormant {
+		result.MigratedTabs = append(result.MigratedTabs, id)
+		err = errors.Join(
+			err,
+			m.storeTabRuntime(cleanup, d.systemActor(), id, profile.BrowserProfile, string(r.Runtime)),
+		)
+	}
+	slices.Sort(result.MigratedTabs)
 	// A popup worker can wait in Acquire. Join it after the lease unlocks.
 	// The replacements retain the lease, so stop only the old drivers.
 	for _, old := range op.source {
@@ -82,12 +98,29 @@ func (op *runtimeSwitch) reserve(ids []string) error {
 	if m.closed || m.removing[op.actor.WorkspaceID] != "" {
 		return denied()
 	}
+	op.dormant = make(map[string]dormantTab)
+	for id, d := range m.dormant {
+		if d.profile != op.actor.ProfileID || d.request.BrowserProfile != op.profile.BrowserProfile {
+			continue
+		}
+		if !op.whole || d.closing || m.removing[d.workspace] != "" || m.tabs[id] != nil || !op.canSwitch(d.workspace) {
+			return failure(ErrorCodeProfileRuntimeConflict, "The browser profile has another saved tab.")
+		}
+		op.dormant[id] = d
+	}
 	tabs := make([]*liveTab, 0, len(ids))
 	for _, id := range ids {
 		t := m.tabs[id]
-		if t == nil || !t.ready || t.loopClose != "" || !t.same(op.actor) ||
+		if t == nil || !t.ready || t.loopClose != "" || t.owner.ProfileID != op.actor.ProfileID ||
+			m.removing[t.owner.WorkspaceID] != "" ||
 			t.profile.BrowserProfile != op.profile.BrowserProfile {
 			return missingTab()
+		}
+		if !op.canSwitch(t.owner.WorkspaceID) {
+			return failure(
+				ErrorCodeProfileRuntimeConflict,
+				"Ask the operator to switch a profile that has tabs in other projects.",
+			)
 		}
 		tabs = append(tabs, t)
 	}
@@ -131,6 +164,8 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 		if err := runtimeSwitchAllowed(t); err != nil {
 			return err
 		}
+		actor := op.actor
+		actor.WorkspaceID = t.owner.WorkspaceID
 		c := t.control
 		c.mu.Lock()
 		if c.state.Annotating {
@@ -138,7 +173,7 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 			return failure(ErrorCodeAnnotating, "Complete the annotation before you change the browser runtime.")
 		}
 		if c.state.LoginReqID != "" || c.state.Draining || c.state.DevTools || len(c.queue) > 0 ||
-			c.state.Owner != Unclaimed && !c.owns(op.actor) {
+			c.state.Owner != Unclaimed && !c.owns(actor) {
 			c.mu.Unlock()
 			return controlLost()
 		}
@@ -181,8 +216,18 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		info.LoadError = nil
 		info.PendingFileChoosers = []FileChooser{}
 		info.PendingDialog = nil
-		t := &liveTab{id: old.id, owner: old.owner, profile: old.profile, info: info, activity: time.Now(),
-			frames: map[string]string{"": ""}, requests: make(map[string]LogEntry)}
+		t := &liveTab{
+			requestedRuntime:  target,
+			profileGeneration: old.profileGeneration + 1,
+			createdAfter:      old.createdAfter,
+			id:                old.id,
+			owner:             old.owner,
+			profile:           old.profile,
+			info:              info,
+			activity:          time.Now(),
+			frames:            map[string]string{"": ""},
+			requests:          make(map[string]LogEntry),
+		}
 		t.manager = m
 		t.media.manager = m
 		t.values, t.vault = old.values, old.vault
@@ -202,7 +247,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 				return err
 			}
 		}
-		if err := t.start(ctx, m.cfg); err != nil {
+		if err := t.start(ctx, &m.cfg); err != nil {
 			return err
 		}
 		if err := t.initializeDisplay(ctx, info.Viewport, info.ColorScheme); err != nil {
@@ -293,6 +338,13 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var err error
+	for id := range op.dormant {
+		if d, ok := m.dormant[id]; ok {
+			d.request.Runtime = op.target[0].info.Runtime
+			d.relayLost = false
+			m.dormant[id] = d
+		}
+	}
 	for i, t := range op.target {
 		old := op.source[i]
 		old.hub.retire()
@@ -317,4 +369,19 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		t.control.mu.Unlock()
 	}
 	return err
+}
+
+func (op *runtimeSwitch) canSwitch(workspace string) bool {
+	if op.actor.Kind == ActorHuman && op.actor.IsOperator {
+		return true
+	}
+	return op.actor.WorkspaceID != "" && op.actor.WorkspaceID == workspace
+}
+
+func (m *Manager) storeTabRuntime(ctx context.Context, a Actor, id, slug, runtime string) error {
+	db, _, err := m.storage(ctx, a)
+	if err != nil {
+		return err
+	}
+	return db.SetBrowserRuntime(ctx, a.ProfileID, slug, id, runtime)
 }

@@ -42,4 +42,11 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
 14. Choose the correct project. Verify the sign-in request appears and **All projects** remains selected.
 15. Repeat on a remote computer. Verify that Browser uses only that computer and the current profile.
 
+## Profile and All Projects coverage
+
+- Create pending requests in two projects and User. Include more tabs than one page can display.
+- Compare Needs you and the dock total in All Projects. Resolve one request and confirm only its owner changes.
+
+## Previous evidence
+
 2026-12-19 · Local scope. The fixture accepted a synthetic account. TestLoginHandoff covered outcomes. No live agent waited for Needs you.

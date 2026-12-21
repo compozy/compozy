@@ -143,6 +143,12 @@ func deleteProfileOwnedRows(
 		{label: "loop_ui_annotations", statement: `DELETE FROM loop_ui_annotations WHERE profile_id = ?`},
 		{label: "loop_admission_claims", statement: `DELETE FROM loop_admission_claims WHERE profile_id = ?`},
 		{label: "credential requirements", statement: `DELETE FROM profile_credential_requirements WHERE profile_id = ?`},
+		{label: "browser profiles", statement: `DELETE FROM browser_profiles WHERE profile_id = ?`},
+		{label: "browser retirements", statement: `DELETE FROM browser_profile_retirements WHERE profile_id = ?`},
+		{label: "browser visits", statement: `DELETE FROM browser_recent_urls WHERE profile_id = ?`},
+		{label: "browser resets", statement: `DELETE FROM browser_profile_resets WHERE profile_id = ?`},
+		// Keep pending purges until Chromium cleanup completes or Electron acknowledges the partition.
+		{label: "browser Vault policies", statement: `DELETE FROM vault_browser_policies WHERE profile_id = ?`},
 		{label: "profile selections", statement: `DELETE FROM profile_selections WHERE profile_id = ?`},
 	} {
 		if _, err := exec.ExecContext(ctx, cleanup.statement, profile.ID); err != nil {

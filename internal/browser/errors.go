@@ -103,6 +103,7 @@ func HTTPStatus(code ErrorCode) int {
 }
 
 type Error struct {
+	ActiveRuntime          RuntimeKind         `json:"active_runtime,omitempty"`
 	ClearResult            *ProfileClearResult `json:"clear_result,omitempty"`
 	Reason                 CloseReason         `json:"reason,omitempty"`
 	Retryable              *bool               `json:"retryable,omitempty"`

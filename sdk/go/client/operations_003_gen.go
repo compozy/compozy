@@ -281,10 +281,34 @@ type BrowserCookieBatchParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// BrowserCookieBatch Browser cookie batch
+// BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.8.15)
 func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body RuntimeImportRequest) (*CookieImportReport, error) {
 	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CookieImportReport
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserCookieBatchForProfileParams carries the path, query, and header parameters.
+type BrowserCookieBatchForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserCookieBatchForProfile Browser cookie batch
+func (c *Client) BrowserCookieBatchForProfile(ctx context.Context, params BrowserCookieBatchForProfileParams, body RuntimeImportRequest) (*CookieImportReport, error) {
+	path := "/api/browser-profiles/{id}/cookies/import-batch"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
 	if params.Profile != nil {
@@ -410,32 +434,6 @@ func (c *Client) BrowserEvaluate(ctx context.Context, params BrowserEvaluatePara
 
 // BrowserFindParams carries the path, query, and header parameters.
 type BrowserFindParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserFind Find text on the current page
-func (c *Client) BrowserFind(ctx context.Context, params BrowserFindParams, body FindRequest) (*FindResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/find"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FindResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserGetParams carries the path, query, and header parameters.
-type BrowserGetParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`

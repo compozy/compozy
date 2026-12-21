@@ -43,6 +43,13 @@ func runBrowserOperation(
 	args []string,
 	workspace, out string,
 ) error {
+	if spec.profileScoped() && cmd.Flags().Changed(workspaceFlagName) {
+		warning := commandLabel(
+			cmd,
+			"--workspace is deprecated. Omit it before v0.8.15. Browser data belongs to the CompozyOS profile.",
+		)
+		cmd.PrintErrln(warning)
+	}
 	client, err := browserClientForOperation(deps, spec.op)
 	if err != nil {
 		return err

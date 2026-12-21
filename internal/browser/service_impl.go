@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -47,52 +48,55 @@ type Manager struct {
 }
 
 type liveTab struct {
-	iconVersion      uint64
-	iconRequests     chan iconRequest
-	findMu           sync.Mutex
-	findOverlay      bool
-	nav              tabNavigation
-	pageContext      int
-	popupResult      chan string // Protected by mu. The event worker completes each request.
-	popups           map[string]*popupPage
-	watchDone        <-chan struct{}
-	manager          *Manager
-	lease            *ProfileLease
-	media            tabMedia
-	vault            *VaultFill
-	loginDocs        loginDocuments
-	watches          tabWatches
-	owner            Actor
-	id               string
-	profile          headless.Profile
-	requestedRuntime RuntimeKind
-	restore          *tabRestore
-	driver           PageDriver
-	control          *SessionControl
-	hub              *StreamHub
-	values           *RedactedValues
-	logs             *LogBuffers
-	cancel           context.CancelFunc
-	workers          sync.WaitGroup
-	mu               sync.Mutex
-	info             TabSnapshot
-	frames           map[string]string
-	requests         map[string]LogEntry
-	networkAt        time.Time
-	blocked          uint64
-	status           int
-	opening, closing bool
-	loopClose        CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
-	ready            bool
-	attaching        *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
-	activity         time.Time
+	profileGeneration int64
+	createdAfter      int64
+	iconVersion       uint64
+	iconRequests      chan iconRequest
+	findMu            sync.Mutex
+	findOverlay       bool
+	nav               tabNavigation
+	pageContext       int
+	popupResult       chan string // Protected by mu. The event worker completes each request.
+	popups            map[string]*popupPage
+	watchDone         <-chan struct{}
+	manager           *Manager
+	lease             *ProfileLease
+	media             tabMedia
+	vault             *VaultFill
+	loginDocs         loginDocuments
+	watches           tabWatches
+	owner             Actor
+	id                string
+	profile           headless.Profile
+	requestedRuntime  RuntimeKind
+	restore           *tabRestore
+	driver            PageDriver
+	control           *SessionControl
+	hub               *StreamHub
+	values            *RedactedValues
+	logs              *LogBuffers
+	cancel            context.CancelFunc
+	workers           sync.WaitGroup
+	mu                sync.Mutex
+	info              TabSnapshot
+	frames            map[string]string
+	requests          map[string]LogEntry
+	networkAt         time.Time
+	blocked           uint64
+	status            int
+	opening, closing  bool
+	loopClose         CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
+	ready             bool
+	attaching         *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
+	activity          time.Time
 
 	loginEpoch uint64 // Protected by control.mu.
 }
 
 var _ Service = (*Manager)(nil)
 
-func NewService(cfg ServiceConfig) *Manager {
+func NewService(options *ServiceConfig) *Manager {
+	cfg := *options
 	if cfg.MaxTabs <= 0 {
 		cfg.MaxTabs = 32
 	}
@@ -177,6 +181,10 @@ func (t *liveTab) snapshotForRestore() TabSnapshot {
 func (t *liveTab) restoreState() (TabSnapshot, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.restoreStateLocked()
+}
+
+func (t *liveTab) restoreStateLocked() (TabSnapshot, bool) {
 	view := t.snapshotLocked()
 	return view, view.LoadError != nil && view.URL == t.values.Scrub(t.nav.retryURL)
 }
@@ -225,19 +233,11 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	if m.removing[a.WorkspaceID] != "" {
 		return TabPage{}, denied()
 	}
-	var ids []string
-	for id, t := range m.tabs {
-		if t.ready && t.same(a) && id > r.Cursor {
-			ids = append(ids, id)
-		}
+	ids, logins := m.listedTabsLocked(a)
+	page := TabPage{Tabs: []TabSnapshot{}, Total: len(ids), PendingLogins: logins}
+	if r.Cursor != "" {
+		ids = ids[sort.Search(len(ids), func(i int) bool { return ids[i] > r.Cursor }):]
 	}
-	for id, d := range m.dormant {
-		if t := m.tabs[id]; id > r.Cursor && (t == nil || t.opening) && d.listed(a) {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	page := TabPage{Tabs: []TabSnapshot{}}
 	for _, id := range ids[:min(len(ids), r.Limit)] {
 		if t := m.tabs[id]; t != nil && t.ready {
 			page.Tabs = append(page.Tabs, t.viewLocked(ctx, a))
@@ -245,10 +245,35 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a)))
 		}
 	}
+	for i := range page.Tabs {
+		page.Tabs[i].WorkspaceID = a.WorkspaceID
+	}
 	if len(ids) > r.Limit {
 		page.NextCursor = ids[r.Limit-1]
 	}
 	return page, nil
+}
+
+func (m *Manager) listedTabsLocked(a Actor) ([]string, int) {
+	var ids []string
+	for id, t := range m.tabs {
+		if t.ready && t.same(a) {
+			ids = append(ids, id)
+		}
+	}
+	for id, d := range m.dormant {
+		if t := m.tabs[id]; (t == nil || t.opening) && d.listed(a) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	var logins int
+	for _, id := range ids {
+		if t := m.tabs[id]; t != nil && t.ready && t.control.Observe().LoginReqID != "" {
+			logins++
+		}
+	}
+	return ids, logins
 }
 
 func (t *liveTab) stop(ctx context.Context) error {
@@ -360,17 +385,16 @@ func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, 
 }
 
 func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (RemovalHandle, error) {
-	h, err := m.reserveRemoval(ws)
-	if err != nil {
-		return h, err
-	}
-	if err = m.prepareRuntimeRemoval(ctx, ws); err != nil {
-		m.mu.Lock()
-		delete(m.removing, ws)
-		m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
 		return RemovalHandle{}, err
 	}
-	return h, nil
+	gate := &m.cfg.Runtime.state.gate
+	gate.Lock()
+	defer gate.Unlock()
+	if err := ctx.Err(); err != nil {
+		return RemovalHandle{}, err
+	}
+	return m.reserveRemoval(ws)
 }
 
 func (m *Manager) reserveRemoval(ws string) (RemovalHandle, error) {
@@ -415,9 +439,6 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 	}
 	if commit && m.cfg.Journal != nil {
 		m.cfg.Journal.ForgetWorkspace(h.WorkspaceID)
-	}
-	if err := m.finishRuntimeRemoval(ctx, h.WorkspaceID, commit); err != nil {
-		return err
 	}
 	m.mu.Lock()
 	for id, d := range m.dormant {

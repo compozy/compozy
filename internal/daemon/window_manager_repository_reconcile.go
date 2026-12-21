@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/clientstate"
 	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
@@ -156,12 +159,64 @@ func hasBrowserWindow(snapshot windowmanager.Snapshot) bool {
 	return false
 }
 
+func (r *windowManagerRepository) pendingBrowserLinks(ws windowmanager.WorkspaceID) map[string]bool {
+	value, _ := r.liveBrowserLayouts.Load(ws)
+	links, ok := value.(map[string]bool)
+	if !ok {
+		return nil
+	}
+	return links
+}
+
+// Only new, unresolved project links need protection. A tab that exists at
+// commit can close before the next load, even if the window never gets focus.
+func (r *windowManagerRepository) trackBrowserLinks(ctx context.Context, before, after *windowmanager.Snapshot) {
+	ws := after.WorkspaceID
+	if r.browserTabs == nil || ws == windowmanager.GlobalDesktopWorkspaceID {
+		return
+	}
+	pending := r.pendingBrowserLinks(ws)
+	links := make(map[string]bool)
+	added := false
+	for id, win := range after.Windows {
+		route := win.Route
+		if win.App != windowmanager.BrowserAppID || !strings.HasPrefix(route.Pathname, "/browser/brw_") ||
+			route.Search["workspace"] != nil || browserWindowWorkspace(ws, route) != ws {
+			continue
+		}
+		tabID := path.Base(route.Pathname)
+		if before.Windows[id].Route.Pathname != route.Pathname {
+			added = true
+			links[tabID] = true
+		} else if pending[tabID] {
+			links[tabID] = true
+		}
+	}
+	if added {
+		// The layout is durable. Leave links pending if the catalog is temporarily unavailable.
+		ids, err := r.browserTabs(ctx, r.profileID, ws)
+		if err != nil {
+			r.logger.WarnContext(ctx, "Cannot confirm new Browser windows", "workspace_id", ws, "error", err)
+		} else {
+			for id := range ids {
+				delete(links, id)
+			}
+		}
+	}
+	if len(links) == 0 {
+		r.liveBrowserLayouts.Delete(ws)
+		return
+	}
+	r.liveBrowserLayouts.Store(ws, links)
+}
+
 func (r *windowManagerRepository) reconcileBrowserWindows(
 	ctx context.Context, workspaceID windowmanager.WorkspaceID, snapshot windowmanager.Snapshot,
 ) (windowmanager.Snapshot, bool, error) {
-	if r.browserTabs == nil || !hasBrowserWindow(snapshot) {
+	if r.browserTabs == nil || (workspaceID != windowmanager.GlobalDesktopWorkspaceID && !hasBrowserWindow(snapshot)) {
 		return snapshot, false, nil
 	}
+	pending := r.pendingBrowserLinks(workspaceID)
 	var readErr error
 	byWorkspace := make(map[windowmanager.WorkspaceID]map[string]bool)
 	keep := func(route windowmanager.RouteIntent, id string) bool {
@@ -171,7 +226,7 @@ func (r *windowManagerRepository) reconcileBrowserWindows(
 		}
 		ids, ok := byWorkspace[ws]
 		if !ok {
-			ids, readErr = r.browserTabs(ctx, r.profileID, ws)
+			ids, readErr = r.browserTabs(ctx, r.profileID, ws, slices.Collect(maps.Keys(pending))...)
 			// Preserve this project's windows until its store recovers. Other
 			// projects can still reconcile and use the shared desktop.
 			if readErr != nil && workspaceID == windowmanager.GlobalDesktopWorkspaceID && ctx.Err() == nil {
@@ -181,7 +236,12 @@ func (r *windowManagerRepository) reconcileBrowserWindows(
 			}
 			byWorkspace[ws] = ids
 		}
-		return ids == nil || ids[id]
+		// A known ID is either restorable (including attaching guests) or explicitly closed.
+		if open, known := ids[id]; known {
+			delete(pending, id)
+			return open
+		}
+		return ids == nil || (route.Search["workspace"] == nil && pending[id])
 	}
 	out, changed := windowmanager.ReconcileBrowserWindows(snapshot, keep)
 	return out, changed, readErr

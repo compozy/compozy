@@ -5,12 +5,11 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
 
-type ProcessKey struct{ ProfileID, WorkspaceID, BrowserProfile string }
+type ProcessKey struct{ ProfileID, BrowserProfile string }
 
 // ProfileLeases owns one lease for each persistent browser profile.
 // Incognito contexts do not share a cookie jar or a lease.
@@ -20,19 +19,18 @@ type ProfileLeases struct {
 }
 
 type ProfileLease struct {
-	mu         sync.Mutex
-	key        ProcessKey
-	generation uint64
-	runtime    RuntimeKind
-	tabs       map[string]struct{}
+	digest          [32]byte
+	savedGeneration uint64
+	mu              sync.Mutex
+	key             ProcessKey
+	generation      uint64
+	runtime         RuntimeKind
+	tabs            map[string]struct{}
 }
 
 func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, error) {
 	if key.ProfileID == "" || key.BrowserProfile == "" || key.BrowserProfile == profileIncognito || generation == 0 {
 		return nil, failure(ErrorCodeInvalidRequest, "Select an existing persistent browser profile.")
-	}
-	if key.WorkspaceID == userWorkspace {
-		key.WorkspaceID = ""
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -54,13 +52,13 @@ func (l *ProfileLease) State() (RuntimeKind, uint64, []string) {
 }
 
 func (l *ProfileLease) conflict() error {
-	return failure(
-		ErrorCodeProfileRuntimeConflict,
-		"Switch the entire browser profile or use another profile. Active tabs include "+strings.Join(
-			slices.Sorted(maps.Keys(l.tabs)),
-			", ",
-		)+".",
-	)
+	return &Error{
+		Code:          ErrorCodeProfileRuntimeConflict,
+		ActiveRuntime: l.runtime,
+		Message: "The browser profile uses " + string(
+			l.runtime,
+		) + ". Switch the entire profile or select another profile.",
+	}
 }
 
 // Acquire reserves the tab before launch. Release the reservation if launch fails.
@@ -128,7 +126,7 @@ func (l *ProfileLease) SwitchRuntime(
 	if req.Runtime == l.runtime {
 		return SwitchRuntimeResult{Runtime: l.runtime}, nil
 	}
-	if len(l.tabs) > 1 && req.Scope != "profile" {
+	if len(l.tabs) > 1 && req.Scope != switchProfileScope {
 		return result, l.conflict()
 	}
 	tabs := slices.Sorted(maps.Keys(l.tabs))
@@ -147,6 +145,8 @@ func (l *ProfileLease) SwitchRuntime(
 	}
 	cookies = liveCookies(cookies, time.Now())
 	old := l.generation
+	// A failed switch can still replace the source checkpoint.
+	l.savedGeneration = 0
 	if err := s.Save(ctx, l.key, old, old, cookies); err != nil {
 		return result, err
 	}
@@ -163,7 +163,7 @@ func (l *ProfileLease) SwitchRuntime(
 	if report.SkippedCount > 0 {
 		return result, failure(ErrorCodeProfileRuntimeConflict, "The new driver could not import all browser cookies.")
 	}
-	checkpoint := CookieCheckpoint{Profile: l.key, Generation: old + 1, Runtime: req.Runtime, TabIDs: tabs}
+	checkpoint := CookieCheckpoint{Profile: l.key, Generation: old + 1, Runtime: req.Runtime}
 	if err := s.save(ctx, old, checkpoint, cookies); err != nil {
 		return result, err
 	}

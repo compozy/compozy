@@ -1,3 +1,4 @@
+import { browserOwnerName } from "../lib/browser-owner";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
@@ -67,6 +68,10 @@ function startTab(
           : undefined;
   const page = {
     id: tab.tab_id,
+    project:
+      props.workspaceId === "global" && tab.workspace_id
+        ? browserOwnerName(tab.workspace_id, props.projectNames, locale)
+        : undefined,
     url: tab.url,
     title: browserPageTitle(tab.title, tab.url, locale),
     icon: tab.favicon_url,
@@ -159,7 +164,7 @@ type Controller = ReturnType<typeof useStartController>;
 
 function startLinks(
   { tabs, servers, recent }: Controller,
-  sessions: BrowserWindowAppProps["sessions"],
+  props: BrowserWindowAppProps,
   locale: Locale = getLocale()
 ) {
   const seen = new Set(tabs.tabs.map(tab => browserLocation(tab.url).href));
@@ -170,14 +175,19 @@ function startLinks(
     return true;
   }
   const links = (servers.data?.servers ?? []).flatMap(server => {
-    if (!unused(server)) return [];
+    if (props.workspaceId !== "global" && !unused(server)) return [];
     const { host, port } = browserLocation(server.url);
     return {
       url: server.url,
+      owner: server.workspace_id,
+      project:
+        props.workspaceId === "global" && server.workspace_id
+          ? browserOwnerName(server.workspace_id, props.projectNames, locale)
+          : undefined,
       title:
         (port ? ":" + port : host) +
         (server.label && server.label !== server.url ? " · " + server.label : ""),
-      detail: sessions?.find(s => s.id === server.session_id)?.title ?? "",
+      detail: props.sessions?.find(s => s.id === server.session_id)?.title ?? "",
     };
   });
   const visits = (recent.data?.visits ?? [])
@@ -254,7 +264,7 @@ export function BrowserStartView(
     installing,
     queued,
   } = controller;
-  const { links, visits } = startLinks(controller, props.sessions, locale);
+  const { links, visits } = startLinks(controller, props, locale);
   return (
     <BrowserStartPage
       tabs={tabs.tabs.map(tab =>
@@ -292,7 +302,11 @@ export function BrowserStartView(
       onClose={close}
       onJournal={props.onOpenJournal}
       onSettings={props.onOpenSettings}
-      onOpenTab={props.onOpenTab}
+      onOpenTab={id => {
+        if (props.workspaceId !== "global") return props.onOpenTab(id);
+        const owner = tabs.tabs.find(tab => tab.tab_id === id)?.workspace_id;
+        if (owner) props.onOpenTab(id, owner);
+      }}
     />
   );
 }

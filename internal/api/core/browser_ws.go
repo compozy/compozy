@@ -69,7 +69,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		browserError(c, err)
 		return
 	}
-	window.Pause(c.Query("paused") == "true")
+	window.Pause(c.Query("paused") == trueValue)
 	up := websocket.Upgrader{HandshakeTimeout: 10 * time.Second, CheckOrigin: h.browserOriginAllowed}
 	conn, err := up.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {

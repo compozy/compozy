@@ -42,7 +42,7 @@ type SessionWaker interface {
 	WakeSession(ctx context.Context, sessionID, messageID, message string) error
 }
 type ProcessSnapshotter interface {
-	DevServers(ctx context.Context, actor Actor) ([]DevServerInfo, error)
+	DevServers(ctx context.Context, profile string) ([]DevServerInfo, error)
 }
 type VaultReader interface {
 	ReadBrowserSecret(ctx context.Context, actor Actor, ref, origin string) ([]byte, error)
@@ -157,6 +157,7 @@ type TabLoadError struct {
 	RetryURL string `json:"retry_url,omitempty"`
 }
 type TabSnapshot struct {
+	WorkspaceID         string        `json:"workspace_id,omitempty"`
 	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
 	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
@@ -185,8 +186,10 @@ type TabSnapshot struct {
 	PendingDialog       *Dialog       `json:"pending_dialog"`
 }
 type TabPage struct {
-	Tabs       []TabSnapshot `json:"tabs"`
-	NextCursor string        `json:"next_cursor"`
+	Total         int           `json:"total,omitempty"`
+	PendingLogins int           `json:"pending_logins,omitempty"`
+	Tabs          []TabSnapshot `json:"tabs"`
+	NextCursor    string        `json:"next_cursor"`
 }
 type NavigateRequest struct {
 	NavigationID uint64 `json:"navigation_id,omitempty"`
@@ -422,9 +425,10 @@ type ArtifactHandle struct {
 	Body                       io.ReadCloser
 }
 type DevServerInfo struct {
-	SessionID string `json:"session_id"`
-	URL       string `json:"url"`
-	Label     string `json:"label"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+	URL         string `json:"url"`
+	Label       string `json:"label"`
 }
 type AttachBinding struct{ ProfileID, WorkspaceID, TabID, Mode string }
 type AttachTicket struct {

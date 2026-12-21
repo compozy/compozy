@@ -993,6 +993,7 @@
     "Automation suggestion is already resolved": "A sugestão de automação já foi resolvida",
     "Browser resource identifier": "Identificador do recurso do navegador",
     "Thumbnail width in pixels": "Largura da miniatura em pixels",
+    "Set to true for All Projects": "Defina como true para Todos os projetos",
     "Journal filter": "Filtro do histórico",
     "Journal actor": "Autor da ação registrada no histórico",
     "Journal outcome": "Resultado da operação registrada no histórico",

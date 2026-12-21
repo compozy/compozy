@@ -66,7 +66,9 @@ export function useJournalFilters(
       onMore: () => void journal.fetchNextPage({ cancelRefetch: false }),
       onRetry: retry,
       exporting: journal.exportJournal.isPending,
-      onExport: scope.readOnly || unsupported ? undefined : download,
+      // An export archive belongs to a single workspace and its artifact store.
+      onExport:
+        scope.readOnly || unsupported || scope.workspaceId === "global" ? undefined : download,
     },
   };
 }

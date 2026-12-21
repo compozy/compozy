@@ -60,6 +60,8 @@ func TestBrowserHandlers(t *testing.T) {
 		const path = "/workspaces/:workspace_id/browser-profiles/:id/clear"
 		router.GET(path+"-preview", h.BrowserOperation("profile-clear"))
 		router.POST(path, h.BrowserOperation("profile-clear"))
+		router.GET("/browser-profiles/:id/clear-preview", h.BrowserOperation("profile-clear"))
+		router.POST("/browser-profiles/:id/clear", h.BrowserOperation("profile-clear"))
 		const target = "/workspaces/ws/browser-profiles/work/clear"
 		for i, tc := range []struct {
 			method, path string
@@ -67,9 +69,21 @@ func TestBrowserHandlers(t *testing.T) {
 		}{
 			{http.MethodGet, target + "-preview", false},
 			{http.MethodPost, target, true},
+			{http.MethodGet, "/browser-profiles/work/clear-preview", false},
+			{http.MethodPost, "/browser-profiles/work/clear", true},
 		} {
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
+			deprecation := rec.Header().Get("Deprecation")
+			warning := rec.Header().Get("Warning")
+			if i < 2 {
+				want := "/api" + strings.TrimPrefix(tc.path, "/workspaces/ws")
+				if deprecation != "true" || !strings.Contains(warning, want+" ") {
+					t.Fatalf("deprecation headers for %s: %v", tc.path, rec.Header())
+				}
+			} else if deprecation != "" || warning != "" {
+				t.Fatalf("unexpected deprecation headers for %s: %v", tc.path, rec.Header())
+			}
 			var result browser.ProfileClearResult
 			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK ||
 				result.ID != "work" || result.Cleared != tc.cleared || result.AffectedTabs != 2 || stub.calls != i+1 {
@@ -434,7 +448,7 @@ func probeJPEG(t *testing.T, width int) []byte {
 
 func newProbeTab(t *testing.T, page *probePage) (*browser.Manager, browser.Actor, string) {
 	t.Helper()
-	m := browser.NewService(browser.ServiceConfig{
+	m := browser.NewService(&browser.ServiceConfig{
 		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
 	})
 	t.Cleanup(func() {

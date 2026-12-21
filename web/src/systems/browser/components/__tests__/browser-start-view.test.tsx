@@ -153,11 +153,11 @@ const tab: BrowserTab = {
   pending_dialog: null,
   pending_file_choosers: [],
 };
-function start(state = "installed", tabs = [tab], recentError?: Error) {
+function start(state = "installed", tabs = [tab], recentError?: Error, workspaceId = "start-test") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
     mode: "start",
-    workspaceId: "start-test",
+    workspaceId,
     sessions: [{ id: "one", title: "Build storefront" }],
     searchUrl: "https://search.example/?q=%s",
     defaultRuntime: "headless",
@@ -185,7 +185,9 @@ function start(state = "installed", tabs = [tab], recentError?: Error) {
   vi.spyOn(browserApi, "profiles").mockResolvedValue({ profiles: [] });
   const list = vi.spyOn(browserApi, "list").mockResolvedValue({ tabs, next_cursor: "" });
   vi.spyOn(browserApi, "servers").mockResolvedValue({
-    servers: [{ url: "http://localhost:5173", label: "Vite", session_id: "one" }],
+    servers: [
+      { url: "http://localhost:5173", label: "Vite", session_id: "one", workspace_id: "ws_a" },
+    ],
   });
   const recent = vi.spyOn(browserApi, "recentVisits").mockResolvedValue({
     visits: [
@@ -298,6 +300,27 @@ describe("Browser start controller", () => {
         runtime: "headless",
         viewport: props.defaultViewport,
       })
+    );
+  });
+  it("opens a typed address under User and a server under its project in All Projects", async () => {
+    const user = userEvent.setup();
+    const { open, props } = start("installed", [], undefined, "global");
+    const server = await screen.findByRole("button", { name: ":5173 · Vite" });
+    expect(screen.getByText("ws_a")).toBeVisible();
+    await user.click(server);
+    await waitFor(() => expect(props.onOpenTab).toHaveBeenCalledWith("new", "ws_a"));
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws_a" }),
+      expect.objectContaining({ url: "http://localhost:5173" })
+    );
+    await user.type(
+      screen.getByRole("combobox", { name: "Address" }),
+      "https://example.org{Enter}"
+    );
+    await waitFor(() => expect(props.onOpenTab).toHaveBeenCalledWith("new", "@user"));
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: "@user" }),
+      expect.anything()
     );
   });
   it("names the session that started a development server", async () => {

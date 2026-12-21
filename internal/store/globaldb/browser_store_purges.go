@@ -7,14 +7,12 @@ import (
 	"math"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-type DesktopPartitionPurge struct {
-	ID, Partition, ProfileID, WorkspaceID string
-	Generation                            uint64
-}
+type DesktopPartitionPurge = browserdata.DesktopPartitionPurge
 
 type BrowserPurges struct{ DB *sql.DB }
 

@@ -10,6 +10,8 @@ import (
 )
 
 const (
+	browserListID        = "browserList"
+	browserServersID     = "browserServers"
 	browserWorkspacePath = "/api/workspaces/{workspace_id}"
 	browserTabsPath      = browserWorkspacePath + "/browsers"
 	browserTabPath       = browserTabsPath + "/{tab_id}"
@@ -61,6 +63,36 @@ func browserOperations() []OperationSpec {
 			spec.Transports = []Transport{TransportUDS}
 			spec.Auth = map[Transport]OperationAuth{TransportUDS: OperationAuthLocalSocket}
 		}
+		if strings.HasPrefix(entry.path, browserWorkspacePath+"/browser-profiles") ||
+			strings.HasPrefix(
+				entry.path,
+				browserWorkspacePath+"/browser-vault-policies",
+			) || entry.id == browserVisitsID {
+			alias := spec
+			alias.Summary += " (deprecated, remove in v0.8.15)"
+			result = append(result, alias)
+			spec.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
+			spec.Path = strings.Replace(spec.Path, "/{id}/import", "/{id}/cookies/import", 1)
+			spec.Parameters = browserParameters(spec.Path, entry.id)
+			spec.OperationID += "ForProfile"
+		}
+		switch entry.id {
+		case browserListID, browserServersID, browserJournalListID, browserFacetsID:
+			all := spec
+			all.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
+			all.OperationID += "All"
+			all.Summary += " across all projects and User"
+			all.AppAccess = AppAccessDenied
+			parameterSource := entry.id
+			if entry.id == browserServersID {
+				parameterSource = browserListID
+			}
+			selector := boolQueryParam("all_workspaces", "Set to true for All Projects")
+			selector.Required = true
+			selector.TrueOnly = true
+			all.Parameters = append(browserParameters(all.Path, parameterSource), selector)
+			result = append(result, all)
+		}
 		result = append(result, spec)
 	}
 	return result
@@ -81,7 +113,7 @@ func browserTabRoutes() []browserRoute {
 			AppAccessAllowed, contract.BrowserOpenRequest{}, contract.BrowserTabSnapshot{},
 		},
 		{
-			httpMethodGet, browserTabsPath, "browserList", "Browser list",
+			httpMethodGet, browserTabsPath, browserListID, "Browser list",
 			AppAccessAllowed, nil, contract.BrowserTabPage{},
 		},
 		{
@@ -233,7 +265,7 @@ func browserAnnotationAndFileRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserOK{},
 		},
 		{
-			httpMethodGet, browserWorkspacePath + "/browser-servers", "browserServers", "Browser servers",
+			httpMethodGet, browserWorkspacePath + "/browser-servers", browserServersID, "Browser servers",
 			AppAccessAllowed, nil, contract.BrowserServersResult{},
 		},
 		{
@@ -355,7 +387,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			queryParam("ticket", "Single-use browser ticket", true),
 			boolQueryParam("paused", "Start the stream without frames until the viewer resumes it"),
 		)
-	case "browserList":
+	case browserListID:
 		params = append(
 			params,
 			limit,

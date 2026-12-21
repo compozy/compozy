@@ -130,9 +130,18 @@ func TestInstallerLaunch(t *testing.T) {
 			t.Fatal("profile reuse failed")
 		}
 		profile.WorkspaceID = "b"
+		shared := open(profile)
+		if shared.proc != first.proc || pool.ProfileDir(profile) != dir {
+			t.Fatal("workspace split the profile")
+		}
+		if err := shared.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		profile.ProfileID = "other"
 		if _, err := pool.Open(ctx, profile); !errors.Is(err, ErrProcessLimitReached) {
 			t.Fatal(err)
 		}
+		profile.ProfileID = "profile"
 		profile.Ephemeral = true
 		a := open(profile)
 		profile.WorkspaceID = "a"

@@ -66,7 +66,10 @@ func TestNavGuardOriginBlock(t *testing.T) {
 		tab := &liveTab{driver: page}
 		var p pageEvent
 		p.Response.URL, p.Response.RemoteIPAddress = raw, "::ffff:192.0.2.3"
-		requireOK(t, tab.handlePageEvent(ctx, ServiceConfig{Guard: g}, CDPEvent{Method: cdpNetworkResponseReceived}, p))
+		requireOK(
+			t,
+			tab.handlePageEvent(ctx, &ServiceConfig{Guard: g}, CDPEvent{Method: cdpNetworkResponseReceived}, p),
+		)
 		methods := page.recordedMethods()
 		if tab.blockedCount() != 1 || !slices.Equal(methods, []string{"Page.stopLoading"}) {
 			t.Fatalf("response handling = %v", methods)

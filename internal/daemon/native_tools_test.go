@@ -1533,7 +1533,7 @@ func TestDaemonNativeTools(t *testing.T) {
 	t.Run("Should create a browser monitor only for a tab in the caller workspace", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		pages := browser.NewService(browser.ServiceConfig{
+		pages := browser.NewService(&browser.ServiceConfig{
 			OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
 				return monitorTestPage{}, nil
 			},

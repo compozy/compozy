@@ -1,3 +1,4 @@
+import { browserKeys } from "@/systems/browser";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
@@ -25,7 +26,6 @@ interface Props {
   api: BrowserSettingsApi;
   profiles: BrowserProfile[];
   scope: BrowserScope;
-  workspaceName: string;
   viewer: boolean;
   importDisabled: boolean;
   cookiePreference?: React.ReactNode;
@@ -35,7 +35,6 @@ export function BrowserProfiles({
   api,
   profiles,
   scope,
-  workspaceName,
   viewer,
   importDisabled,
   cookiePreference,
@@ -49,7 +48,7 @@ export function BrowserProfiles({
   const persistent = profiles.filter(p => p.kind === "persistent" && p.id !== "incognito");
   const count = persistent.filter(p => p.id !== "default").length;
   const limit = count >= 24;
-  const refresh = () => client.invalidateQueries({ queryKey: api.profiles.queryKey });
+  const refresh = () => client.invalidateQueries({ queryKey: browserKeys.profile(scope) });
   const change = useMutation({
     mutationFn: ({ kind, profile }: Action) =>
       kind === "clear" ? api.clearProfile(profile.id) : api.deleteProfile(profile.id),
@@ -102,6 +101,7 @@ export function BrowserProfiles({
       {cookiePreference}
       {!viewer && draft !== null && (
         <ProfileName
+          scope={scope}
           api={api}
           draft={draft}
           setDraft={setDraft}
@@ -168,7 +168,6 @@ export function BrowserProfiles({
           api={api}
           profiles={persistent}
           scope={scope}
-          workspaceName={workspaceName}
           onClose={() => setImporting(false)}
         />
       )}
@@ -303,12 +302,13 @@ function ProfileConfirmation({
 }
 
 function ProfileName({
+  scope,
   api,
   draft,
   setDraft,
   limit,
   profiles,
-}: Pick<Props, "api" | "profiles"> & {
+}: Pick<Props, "api" | "profiles" | "scope"> & {
   draft: string;
   setDraft: (value: string | null) => void;
   limit: boolean;
@@ -319,7 +319,7 @@ function ProfileName({
   const create = useMutation({
     mutationFn: (name: string) => api.createProfile(name),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: api.profiles.queryKey });
+      await client.invalidateQueries({ queryKey: browserKeys.profile(scope) });
       setDraft(null);
     },
   });

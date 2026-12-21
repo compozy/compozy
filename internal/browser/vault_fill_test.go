@@ -16,14 +16,14 @@ type vaultFixture struct {
 	saved                                        json.RawMessage
 }
 
-func (f *vaultFixture) BrowserPolicy(context.Context, string, string, string) (VaultBrowserPolicy, bool, error) {
+func (f *vaultFixture) BrowserPolicy(context.Context, string, string) (VaultBrowserPolicy, bool, error) {
 	return f.policy, !f.missing, nil
 }
 func (f *vaultFixture) SaveBrowserPolicy(_ context.Context, p VaultBrowserPolicy) error {
 	f.policy = p
 	return nil
 }
-func (f *vaultFixture) RemoveBrowserPolicy(context.Context, string, string, string) error {
+func (f *vaultFixture) RemoveBrowserPolicy(context.Context, string, string) error {
 	f.policy = VaultBrowserPolicy{}
 	return nil
 }
@@ -80,7 +80,7 @@ func vaultSetup() (*VaultFill, *vaultFixture, Actor, ActRequest, VaultTarget) {
 			SetVaultPolicyRequest: SetVaultPolicyRequest{Ref: req.SecretRef, AllowedOrigins: []string{b.Origin}},
 		},
 	}
-	v := &VaultFill{Key: ProcessKey{"p", "w", "default"}, Reader: f, Surfaces: f, Policy: VaultPolicy{Store: f}}
+	v := &VaultFill{Key: ProcessKey{"p", "default"}, Reader: f, Surfaces: f, Policy: VaultPolicy{Store: f}}
 	return v, f, a, req, VaultTarget{TabID: "tab", Epoch: 1, Binding: b}
 }
 func TestVaultPolicyAndNamespace(t *testing.T) {
@@ -101,9 +101,9 @@ func TestVaultPolicyAndNamespace(t *testing.T) {
 		f.missing = true
 		requireCode(t, fill(), ErrorCodeVaultSecretNotFound)
 		f.missing = false
-		f.policy.WorkspaceID = "other"
+		f.policy.ProfileID = "other"
 		requireCode(t, fill(), ErrorCodeSecretOriginMismatch)
-		f.policy.WorkspaceID = a.WorkspaceID
+		f.policy.ProfileID = a.ProfileID
 		v.Policy.AllowedOrigins = []string{"https://other.invalid"}
 		requireCode(t, fill(), ErrorCodeSecretOriginMismatch)
 		v.Policy.AllowedOrigins = nil

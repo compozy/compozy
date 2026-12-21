@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
@@ -52,29 +54,10 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	pool := headless.NewPool(headless.Config{
 		Installer:    installer,
 		LaunchConfig: b.settings.launchConfig,
-		ProfileRoot:  filepath.Join(d.homePaths.HomeDir, "browser", "profiles"),
+		ProfileRoot:  filepath.Join(d.homePaths.HomeDir, "browser", "profiles-v2"),
 	})
 	if err := pool.ReconcileSingletonLocks(ctx); err != nil {
 		return errors.Join(err, pool.Close(), installer.Close())
-	}
-	port := strconv.Itoa(s.cfg.HTTP.Port)
-	origins := []string{"https://app.compozy.com"}
-	for _, listener := range []string{s.cfg.Remote.Listener, s.cfg.Remote.HostedListener} {
-		if host, p, err := net.SplitHostPort(listener); err == nil {
-			if host == "" {
-				host = "127.0.0.1"
-			}
-			origins = append(origins, "https://"+net.JoinHostPort(host, p))
-		}
-	}
-	if ingress := s.cfg.Remote.Ingress.PublicURL; ingress != "" {
-		origins = append(origins, ingress)
-	}
-	for _, host := range []string{"127.0.0.1", "::1", "localhost", strings.Trim(s.cfg.HTTP.Host, "[]")} {
-		if host == "" {
-			continue
-		}
-		origins = append(origins, "http://"+net.JoinHostPort(host, port))
 	}
 	journal := &browserJournal{pool: db, days: func() int { return s.browserConfig().JournalRetentionDays }}
 	if registry, ok := s.registry.(extensionDBSource); ok {
@@ -85,7 +68,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		Pool:        pool,
 		Installer:   installer,
 		Database:    db.Open,
-		Guard:       browser.NavGuard{Origins: origins},
+		Guard:       browser.NavGuard{Origins: s.browserOrigins()},
 		Authorize:   s.authorizeBrowser,
 		Processes:   browserProcesses{s},
 		Journal:     journal,
@@ -100,7 +83,11 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	options.Login.WakeReady = func() bool {
 		return b.sessionRecovery.Load() != nil && d.admission.State() == admission.StateActive
 	}
-	mgr := browser.NewService(options)
+	d.resetBrowserProfiles(ctx, s, &options)
+	if err := options.RecoverHeadlessPurges(ctx); err != nil {
+		s.logger.WarnContext(ctx, "Chromium profile cleanup remains pending.", "error", err)
+	}
+	mgr := browser.NewService(&options)
 	worker, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	b.Manager, b.cancel = mgr, cancel
 	s.browser = b
@@ -122,6 +109,29 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		}
 	}()
 	return nil
+}
+
+func (s *bootState) browserOrigins() []string {
+	port := strconv.Itoa(s.cfg.HTTP.Port)
+	origins := []string{"https://app.compozy.com"}
+	for _, listener := range []string{s.cfg.Remote.Listener, s.cfg.Remote.HostedListener} {
+		if host, p, err := net.SplitHostPort(listener); err == nil {
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			origins = append(origins, "https://"+net.JoinHostPort(host, p))
+		}
+	}
+	if ingress := s.cfg.Remote.Ingress.PublicURL; ingress != "" {
+		origins = append(origins, ingress)
+	}
+	for _, host := range []string{"127.0.0.1", "::1", "localhost", strings.Trim(s.cfg.HTTP.Host, "[]")} {
+		if host == "" {
+			continue
+		}
+		origins = append(origins, "http://"+net.JoinHostPort(host, port))
+	}
+	return origins
 }
 
 // The global desktop owns the layout. Only a local route binding identifies its browser store.
@@ -194,10 +204,9 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 			if ctx.Err() != nil {
 				return
 			}
-			key := ws
+			key := browser.WorkspaceStorageID(p.ID, ws)
 			desktop := windowmanager.WorkspaceID(ws)
 			if ws == workspaceaccess.UserSelector {
-				key = "user-" + p.ID
 				desktop = windowmanager.UserDesktopWorkspaceID
 			}
 			if _, err := os.Stat(
@@ -236,28 +245,55 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 	}
 }
 
+func (s *bootState) authorizeBrowserProfile(ctx context.Context, a browser.Actor) error {
+	return s.browserAccess(ctx, a, true)
+}
+
 func (s *bootState) authorizeBrowser(ctx context.Context, a browser.Actor) error {
+	return s.browserAccess(ctx, a, false)
+}
+
+func browserResolutionError(err error, denied *browser.Error) error {
+	switch {
+	case errors.Is(err, workspacepkg.ErrWorkspaceNotFound),
+		errors.Is(err, workspacepkg.ErrWorkspaceRootMissing),
+		errors.Is(err, workspacepkg.ErrWorkspaceRootPermissionDenied),
+		errors.Is(err, workspacepkg.ErrWorkspaceIdentityPermissionDenied),
+		errors.Is(err, workspacepkg.ErrWorkspaceDeletionPending),
+		errors.Is(err, profile.ErrNotFound),
+		errors.Is(err, profile.ErrArchived),
+		errors.Is(err, profile.ErrUnavailable):
+		return denied
+	default:
+		return fmt.Errorf("resolve browser workspace: %w", err)
+	}
+}
+
+func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileOnly bool) error {
 	denied := &browser.Error{
 		Code:    browser.ErrorCodePermissionDenied,
 		Message: "The caller cannot access this browser workspace.",
 	}
 	var enabled bool
-	if a.WorkspaceID == workspaceaccess.UserSelector {
+	if profileOnly || a.WorkspaceID == workspaceaccess.UserSelector {
 		resolved, err := s.workspaceResolver.ResolveUser(ctx, a.ProfileID)
 		if err != nil {
-			return denied
+			return browserResolutionError(err, denied)
 		}
 		enabled = resolved.Config.Browser.Enabled
 	} else {
 		if s.profiles == nil {
 			return denied
 		}
-		profile, err := s.profiles.ProfileName(ctx, a.ProfileID)
+		name, err := s.profiles.ProfileName(ctx, a.ProfileID)
 		if err != nil {
-			return denied
+			return browserResolutionError(err, denied)
 		}
-		resolved, err := s.workspaceResolver.ResolveForProfile(ctx, a.WorkspaceID, profile)
-		if err != nil || resolved.ID != a.WorkspaceID {
+		resolved, err := s.workspaceResolver.ResolveForProfile(ctx, a.WorkspaceID, name)
+		if err != nil {
+			return browserResolutionError(err, denied)
+		}
+		if resolved.ID != a.WorkspaceID {
 			return denied
 		}
 		enabled = resolved.Config.Browser.Enabled

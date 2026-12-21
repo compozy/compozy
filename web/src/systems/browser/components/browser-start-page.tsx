@@ -9,6 +9,7 @@ import {
   Button,
   Empty,
   ListGroup,
+  Pill,
   ListingRow,
   ListingRowSkeleton,
   formatRelativeTime,
@@ -20,6 +21,8 @@ import { BrowserStartTabs, type StartTab } from "./browser-start-tabs";
 import { EngineProgress, HostSetup } from "./engine-status";
 
 export interface StartLink {
+  project?: string;
+  owner?: string;
   title: string;
   url: string;
   detail: string;
@@ -47,7 +50,7 @@ export interface StartProps {
   queued?: boolean;
   limit?: boolean;
   onProfile: (value: string) => void;
-  onOpen: (url: string) => void;
+  onOpen: (url: string, owner?: string) => void;
   onClose: (ids: string[]) => Promise<void>;
   onOpenTab: (id: string) => void;
   onJournal: (tabId?: string, kind?: string) => void;
@@ -177,11 +180,14 @@ function PendingSignIns(props: StartProps) {
                   )}
                 </ListingRow.Description>
               </ListingRow.Main>
-              <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
-                {props.readOnly
-                  ? m.browser_view({}, { locale })
-                  : m.browser_sign_in({}, { locale })}
-              </Button>
+              <ListingRow.Trail className="flex items-center gap-2">
+                {tab.project && <Pill size="xs">{tab.project}</Pill>}
+                <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
+                  {props.readOnly
+                    ? m.browser_view({}, { locale })
+                    : m.browser_sign_in({}, { locale })}
+                </Button>
+              </ListingRow.Trail>
             </ListingRow>
           ))}
         </ListGroup>
