@@ -139,7 +139,11 @@ func (g *ObserveRepo) refreshEventSummaryTallies(
 			&key.profileID, &key.workspaceID, &key.weekday, &key.hour,
 			&tally.sessionEvents, &tally.hookRuns, &tally.hookFailures, &last,
 		); scanErr != nil {
-			return nil, joinRowsCloseError(rows, fmt.Errorf("store: scan event summary tally: %w", scanErr), "event tally")
+			return nil, joinRowsCloseError(
+				rows,
+				fmt.Errorf("store: scan event summary tally: %w", scanErr),
+				"event tally",
+			)
 		}
 		added[key] = tally
 		head = max(head, last)
