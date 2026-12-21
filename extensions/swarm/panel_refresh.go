@@ -29,7 +29,7 @@ type panelRefresh struct {
 	selections map[panelSwarmSelection]string
 	sources    map[string]panelRefreshSource
 	history    map[panelHistoryPage][]contracts.PanelFilter
-	catalog    map[string]contracts.AnnotatedSessionSummary
+	catalogs   swarmCatalogs
 	background bool
 }
 
@@ -99,7 +99,7 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 		}
 		return panelRefreshSource{status: status, usage: status.memberUsage}, nil
 	}
-	catalog := r.catalog
+	catalog := r.catalogs.find(id)
 	if catalog == nil {
 		catalog, err = annotatedSessions(ctx, c, id)
 		if err != nil {

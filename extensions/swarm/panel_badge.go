@@ -8,12 +8,25 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-func (p *provider) refreshPanels(ctx context.Context, workspace string, host sessionHost) {
-	p.refreshPanelsWithCatalog(ctx, workspace, host, nil)
+const everySwarm = ""
+
+// swarmCatalogs maps each swarm of one refresh to its session catalog. The everySwarm key
+// covers the whole workspace. A nil catalog has not been read yet.
+type swarmCatalogs map[string]map[string]contracts.AnnotatedSessionSummary
+
+func (s swarmCatalogs) find(id string) map[string]contracts.AnnotatedSessionSummary {
+	if catalog := s[everySwarm]; catalog != nil {
+		return catalog
+	}
+	return s[id]
 }
 
-func (p *provider) refreshPanelsWithCatalog(
-	ctx context.Context, workspace string, host sessionHost, catalog map[string]contracts.AnnotatedSessionSummary,
+func (p *provider) refreshPanels(ctx context.Context, workspace string, host sessionHost) {
+	p.refreshPanelsWithCatalogs(ctx, workspace, host, swarmCatalogs{everySwarm: nil})
+}
+
+func (p *provider) refreshPanelsWithCatalogs(
+	ctx context.Context, workspace string, host sessionHost, catalogs swarmCatalogs,
 ) bool {
 	db, err := p.stores.open(ctx, workspace)
 	if err != nil {
@@ -25,14 +38,24 @@ func (p *provider) refreshPanelsWithCatalog(
 		host:      pacedHost{sessionHost: host, budget: &db.hostBudget, background: true},
 		workspace: workspace,
 	}
-	allBadgesPublished := false
-	if catalog == nil {
-		catalog, err = annotatedSessions(ctx, c, "")
+	if catalog, whole := catalogs[everySwarm]; whole {
+		catalogs = swarmCatalogs{everySwarm: catalog}
 	}
-	if err == nil {
-		allBadgesPublished = p.refreshPanelBadges(ctx, c, catalog)
+	allBadgesPublished := true
+	for id, catalog := range catalogs {
+		if catalog == nil {
+			catalog, err = annotatedSessions(ctx, c, id)
+			if err != nil {
+				allBadgesPublished = false
+				continue
+			}
+			catalogs[id] = catalog
+		}
+		if !p.refreshPanelBadges(ctx, c, catalog) {
+			allBadgesPublished = false
+		}
 	}
-	p.refreshPanelViews(ctx, workspace, catalog)
+	p.refreshPanelViews(ctx, workspace, catalogs)
 	return allBadgesPublished
 }
 

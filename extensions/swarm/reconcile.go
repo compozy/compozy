@@ -79,7 +79,7 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c))
 	}
 	if id != "" {
-		return nil, false, result
+		return catalog, false, result
 	}
 	quiescent := false
 	if result == nil {

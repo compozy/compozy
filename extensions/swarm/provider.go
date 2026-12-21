@@ -172,7 +172,7 @@ func register[I, O any](
 		}, req.Input)
 		if !readOnly {
 			p.markWorkspaceActive(workspace)
-			p.queuePanelRefresh(workspace)
+			p.queueCallerPanelRefresh(workspace, req.Caller)
 		}
 		if err != nil {
 			return sdk.EmptyResult(), err
