@@ -137,6 +137,109 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep typed ahead submissions unverified until each prompt returns", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		handle := openTestTerminal(t, manager, "workspace-a", "profile-a")
+		target := handle.(*session)
+		info := handle.Info()
+		actor := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: info.ProfileID}
+		proc := starter.latest()
+		proc.mu.Lock()
+		proc.processActivity = terminalpty.ProcessActivity{Verified: true}
+		proc.mu.Unlock()
+		prompt := MarkerFacts{Kind: "P", Cwd: "/tmp"}
+		if err := handle.Write(t.Context(), actor, []byte("echo ready\r\nread answer\n")); err != nil {
+			t.Fatal(err)
+		}
+		target.consumeMarkerFacts(
+			[]MarkerFacts{prompt, {Kind: "S", Command: "echo ready"}, {Kind: "F", Exit: new(0)}, prompt},
+		)
+		activity, err := manager.Activity(t.Context(), info.WS, info.ProfileID, info.ID)
+		if err != nil || activity.State != ActivityUnknown || !slices.Contains(activity.Reasons, ReasonUnverified) {
+			t.Fatalf("intermediate prompt = %+v, %v", activity, err)
+		}
+		_, err = manager.CloseIfIdle(t.Context(), info.WS, info.ID, actor, SignalHUP, activity.Revision)
+		if !errors.Is(err, ErrActivityChanged) {
+			t.Fatalf("close between submissions = %v", err)
+		}
+		target.consumeMarkerFacts([]MarkerFacts{{Kind: "S", Command: "read answer"}, {Kind: "F", Exit: new(0)}, prompt})
+		activity, err = manager.Activity(t.Context(), info.WS, info.ProfileID, info.ID)
+		if err != nil || activity.State != ActivityIdle {
+			t.Fatalf("final prompt = %+v, %v", activity, err)
+		}
+	})
+
+	t.Run("Should fence resize and input until the final process check rejects a new child", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		handle := openTestTerminal(t, manager, "workspace-a", "profile-a")
+		info := handle.Info()
+		actor := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: info.ProfileID}
+		view, err := handle.Attach(t.Context(), AttachOptions{Mode: "write", Actor: actor, Cols: 80, Rows: 24})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := view.Close(); err != nil {
+				t.Errorf("close viewer: %v", err)
+			}
+		})
+		proc := starter.latest()
+		proc.mu.Lock()
+		proc.processActivity = terminalpty.ProcessActivity{Verified: true}
+		proc.mu.Unlock()
+		handle.(*session).consumeMarkerFacts([]MarkerFacts{{Kind: "P", Cwd: "/tmp"}})
+		current := func() string {
+			t.Helper()
+			got, err := manager.Activity(t.Context(), info.WS, info.ProfileID, info.ID)
+			if err != nil || got.State != ActivityIdle {
+				t.Fatalf("activity = %+v, %v", got, err)
+			}
+			return got.Revision
+		}
+		closeIdle := func(revision string) error {
+			_, err := manager.CloseIfIdle(t.Context(), info.WS, info.ID, actor, SignalHUP, revision)
+			return err
+		}
+		stale := current()
+		if err := view.Resize(120, 32); err != nil {
+			t.Fatal(err)
+		}
+		if err := closeIdle(stale); !errors.Is(err, ErrActivityChanged) {
+			t.Fatalf("close after resize = %v", err)
+		}
+		entered, release := make(chan struct{}), make(chan struct{})
+		proc.beforeHangup = func() { close(entered); <-release }
+		done := make(chan error, 1)
+		revision := current()
+		go func() { done <- closeIdle(revision) }()
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("premature close = %v", err)
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("close never reached the final process check")
+		}
+		resizeErr := view.Resize(100, 30)
+		writeErr := handle.Write(t.Context(), actor, []byte("read answer\r"))
+		proc.mu.Lock()
+		proc.processActivity.Subprocess = true
+		proc.mu.Unlock()
+		close(release)
+		if closeErr := <-done; !errors.Is(closeErr, ErrActivityChanged) ||
+			!errors.Is(resizeErr, ErrActivityChanged) || !errors.Is(writeErr, ErrExited) {
+			t.Fatalf("close = %v, resize = %v, input = %v", closeErr, resizeErr, writeErr)
+		}
+		if handle.Info().Exit != nil {
+			t.Fatal("conditional close killed a shell with a new child")
+		}
+		if err := view.Resize(100, 30); err != nil {
+			t.Fatalf("resize after rejected close: %v", err)
+		}
+	})
+
 	t.Run("Should keep arguments and shell expressions out of the activity label", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct{ command, name string }{

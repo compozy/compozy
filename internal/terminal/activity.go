@@ -44,6 +44,9 @@ type shellActivity struct {
 	command     bool
 	commandName string
 	prompt      bool
+	seenPrompt  bool
+	submitted   uint64
+	resizing    int
 	cwd         string
 	revision    uint64
 	writing     bool
@@ -81,7 +84,15 @@ func (s *session) observeActivity(facts []MarkerFacts) []MarkerFacts {
 			continue
 		}
 		s.activity.revision++
-		s.activity.prompt = fact.Kind == "P"
+		s.activity.prompt = false
+		if fact.Kind == "P" {
+			// The startup prompt does not consume a line typed before the shell was ready.
+			if s.activity.seenPrompt && s.activity.submitted > 0 {
+				s.activity.submitted--
+			}
+			s.activity.seenPrompt = true
+			s.activity.prompt = s.activity.submitted == 0
+		}
 		s.activity.command = fact.Kind == "S"
 		s.activity.commandName = ""
 		if s.activity.command {
@@ -94,7 +105,7 @@ func (s *session) observeActivity(facts []MarkerFacts) []MarkerFacts {
 	return journal
 }
 
-func (s *session) beginActivityWrite(input []byte) error {
+func (s *session) beginActivityWrite(input []byte, private bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.activity.closing || s.exit != nil {
@@ -102,12 +113,37 @@ func (s *session) beginActivityWrite(input []byte) error {
 	}
 	s.activity.writing = true
 	s.activity.revision++
-	// A submitted line can start a builtin before the reader sees its marker.
-	// Do not infer an unfinished command from typed text or terminal replies.
-	if bytes.ContainsAny(input, "\r\n") {
+	if lines := submittedLines(input); lines > 0 && !private {
 		s.activity.prompt = false
+		s.activity.submitted += lines
 	}
 	return nil
+}
+
+// Count command submissions, not wrapped paste contents or cursor and focus reports.
+func submittedLines(input []byte) uint64 {
+	var lines uint64
+	for len(input) > 0 {
+		n := bytes.IndexAny(input, "\x1b\r\n")
+		if n < 0 {
+			break
+		}
+		c := input[n]
+		input = input[n+1:]
+		if c == '\x1b' {
+			if rest, ok := bytes.CutPrefix(input, []byte("[200~")); ok {
+				if _, tail, closed := bytes.Cut(rest, []byte("\x1b[201~")); closed {
+					input = tail
+				}
+			}
+			continue
+		}
+		lines++
+		if c == '\r' && len(input) > 0 && input[0] == '\n' {
+			input = input[1:]
+		}
+	}
+	return lines
 }
 
 func (s *session) endActivityWrite() {
@@ -187,7 +223,6 @@ func (s *session) inspectActivity(ctx context.Context, expected string) (Activit
 			return Activity{}, ErrActivityChanged
 		}
 		s.activity.closing = true
-		s.activity.revision++
 	}
 	return result, nil
 }
@@ -197,7 +232,7 @@ func (s *session) activitySnapshotLocked(before uint64, pending bool, processes 
 	activity := s.activity
 	result := Activity{
 		State: ActivityIdle, Reasons: []ActivityReason{},
-		Revision: strconv.FormatInt(s.info.CreatedAt.UnixNano(), 36) + "." + strconv.FormatUint(activity.revision, 36),
+		Revision: s.activityRevisionLocked(),
 		Cwd:      activity.cwd,
 		Command:  activity.commandName,
 	}
@@ -224,12 +259,69 @@ func (s *session) activitySnapshotLocked(before uint64, pending bool, processes 
 	switch {
 	case len(result.Reasons) > 0:
 		result.State = ActivityBusy
-	case !activity.prompt || !processes.Verified || activity.writing || activity.closing ||
+	case !activity.prompt || !processes.Verified || activity.writing || activity.closing || activity.resizing > 0 ||
 		before != activity.revision || s.reaping || s.exit != nil:
 		result.State = ActivityUnknown
 		result.Reasons = append(result.Reasons, ReasonUnverified)
 	}
 	return result
+}
+
+func (s *session) activityRevisionLocked() string {
+	return strconv.FormatInt(s.info.CreatedAt.UnixNano(), 36) + "." + strconv.FormatUint(s.activity.revision, 36)
+}
+
+type idleCloser interface {
+	HangupIfIdle(context.Context, func() bool) (bool, error)
+}
+
+// Keep the admission fence across the final PTY probe and hangup without holding global locks.
+func (s *session) closeAdmittedPrompt(ctx context.Context, actor Actor, revision string) (*Exit, error) {
+	if exit := s.Info().Exit; exit != nil {
+		return exit, s.awaitRemoval(ctx)
+	}
+	var admitted bool
+	defer func() {
+		s.mu.Lock()
+		s.activity.closing = false
+		s.activity.revision++
+		if s.exit == nil && admitted {
+			s.closeActor = Actor{}
+			s.closeReason = ""
+		}
+		s.mu.Unlock()
+	}()
+	proc, ok := s.proc.(idleCloser)
+	if !ok {
+		return nil, ErrActivityChanged
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	closed, err := proc.HangupIfIdle(probeCtx, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.exit != nil || s.reaping || s.closeReason != "" || !s.activity.closing ||
+			s.activityRevisionLocked() != revision || probeCtx.Err() != nil {
+			return false
+		}
+		s.closeReason, s.closeActor = "operator_close", actor
+		admitted = true
+		return true
+	})
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !closed {
+		return nil, ErrActivityChanged
+	}
+	s.checkpointInterrupt(ctx, "operator_close")
+	if err := s.awaitRemoval(ctx); err != nil {
+		return nil, err
+	}
+	return s.Info().Exit, nil
 }
 
 // CloseIfIdle binds the last activity read to the same session that receives the signal.
@@ -252,10 +344,5 @@ func (m *Service) CloseIfIdle(
 	if _, err := target.inspectActivity(ctx, revision); err != nil {
 		return nil, err
 	}
-	defer func() {
-		target.mu.Lock()
-		target.activity.closing = false
-		target.mu.Unlock()
-	}()
-	return target.close(ctx, signal, "operator_close", actor)
+	return target.closeAdmittedPrompt(ctx, actor, revision)
 }

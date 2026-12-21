@@ -282,17 +282,21 @@ func (m *Service) startExec(
 	item.processRecord = processRecord
 	item.worktreeRelease = releaseWorktree
 	releaseWorktree = nil
-	run := &execRun{
-		journalFinished: make(chan struct{}),
-		item:            item, key: terminalKey{workspaceID: workspaceID, profileID: request.Actor.ProfileID, id: id},
-		commandID: commandID, startedAt: m.now(), journaled: make(chan error, 1), decision: make(chan struct{}),
-		releaseCommandID: func() {
-			m.journal.ReleaseCommandID(JournalWorkspaceID(workspaceID, request.Actor.ProfileID), commandID)
-		},
-	}
 	releaseCommandID = false
 	transferred = true
-	return run, nil
+	return m.newExecRun(item, commandID), nil
+}
+
+func (m *Service) newExecRun(item *session, commandID string) *execRun {
+	info := item.info
+	return &execRun{
+		journalFinished: make(chan struct{}),
+		item:            item, key: terminalKey{workspaceID: info.WS, profileID: info.ProfileID, id: info.ID},
+		commandID: commandID, startedAt: m.now(), journaled: make(chan error, 1), decision: make(chan struct{}),
+		releaseCommandID: func() {
+			m.journal.ReleaseCommandID(JournalWorkspaceID(info.WS, info.ProfileID), commandID)
+		},
+	}
 }
 
 func execProcessSpec(request ExecRequest, argv []string, nonce string) (ProcSpec, Mode, error) {

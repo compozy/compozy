@@ -15,6 +15,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const processScanSupported = true
+
 // Minimum age before caching a negative (non-Compozy) procargs2 observation so
 // freshly forked/exec'ing processes are never cached before settling.
 const darwinNegativeCacheMinAge = 2 * time.Second

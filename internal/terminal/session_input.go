@@ -102,7 +102,7 @@ func (s *session) deliverInputMode(
 	if err != nil {
 		return inputDeliveryState{}, err
 	}
-	if err := s.beginActivityWrite(filtered); err != nil {
+	if err := s.beginActivityWrite(filtered, redacted); err != nil {
 		reservation.Release()
 		return inputDeliveryState{}, err
 	}

@@ -136,13 +136,7 @@ func (s *session) close(ctx context.Context, signal Signal, reason string, actor
 	if signal == "" {
 		signal = SignalHUP
 	}
-	if s.processRecord != nil {
-		if err := s.processRecord.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
-			State: toolruntime.ProcessStateInterrupting, Error: reason,
-		}); err != nil {
-			s.manager.logger.Warn("terminal: checkpoint interrupt", "terminal_id", s.info.ID, "error", err)
-		}
-	}
+	s.checkpointInterrupt(ctx, reason)
 	if err := s.proc.Kill(terminalSignal(signal)); err != nil {
 		return nil, fmt.Errorf("terminal: close %q: %w", s.info.ID, err)
 	}
@@ -156,6 +150,17 @@ func (s *session) close(ctx context.Context, signal Signal, reason string, actor
 		s.mu.RLock()
 		defer s.mu.RUnlock()
 		return cloneExit(s.exit), nil
+	}
+}
+
+func (s *session) checkpointInterrupt(ctx context.Context, reason string) {
+	if s.processRecord == nil {
+		return
+	}
+	if err := s.processRecord.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
+		State: toolruntime.ProcessStateInterrupting, Error: reason,
+	}); err != nil {
+		s.manager.logger.Warn("terminal: checkpoint interrupt", "terminal_id", s.info.ID, "error", err)
 	}
 }
 

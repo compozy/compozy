@@ -487,6 +487,7 @@ func terminalCheckGuardedClose(t *testing.T, client *http.Client, terminalURL st
 			http.StatusConflict, "terminal_activity_changed"},
 		{`{"signal":"HUP","if_idle_revision":null}`, http.StatusBadRequest, "invalid_request"},
 		{`{"signal":"HUP","if_idle_revision":""}`, http.StatusBadRequest, "invalid_request"},
+		{`{"signal":"HUP","if_idle_revision":"  \t "}`, http.StatusBadRequest, "invalid_request"},
 		{`{"signal":"KILL","if_idle_revision":"guard"}`, http.StatusBadRequest, "invalid_request"},
 		{`{"signal":"HUP","if_idle_revison":"guard"}`, http.StatusBadRequest, "invalid_request"},
 		{`{} {"if_idle_revision":"guard"}`, http.StatusBadRequest, "invalid_request"},

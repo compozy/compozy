@@ -146,6 +146,33 @@ func TestUnixPTYHardening(t *testing.T) {
 		}
 	})
 
+	t.Run("Should leave a shell alive if its hangup handler starts new work", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/sh", "-c", "trap 'sleep 30 & wait' HUP; echo trap-ready; read answer"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		shell := proc.(*unixProc)
+		if err := shell.reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "trap-ready"); err != nil {
+			t.Fatal(err)
+		}
+		admitted := false
+		closed, err := shell.HangupIfIdle(t.Context(), func() bool {
+			admitted = true
+			return true
+		})
+		if err != nil || !admitted || closed {
+			t.Fatalf("idle hangup = %v, admitted = %v, error = %v", closed, admitted, err)
+		}
+		if got := shell.ProcessActivity(t.Context()); !got.Verified || !got.Subprocess {
+			t.Fatalf("hangup handler lost its child: %+v", got)
+		}
+	})
+
 	t.Run("Should distinguish visible shell editing from hidden input [UT-092]", func(t *testing.T) {
 		proc := startTestProc(
 			t,

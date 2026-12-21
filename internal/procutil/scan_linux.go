@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	linuxProcRoot  = "/proc"
-	linuxPFKThread = 0x00200000 // PF_KTHREAD in Linux task flags.
+	processScanSupported = true
+	linuxProcRoot        = "/proc"
+	linuxPFKThread       = 0x00200000 // PF_KTHREAD in Linux task flags.
 )
 
 func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
@@ -26,8 +27,7 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 	if err != nil {
 		return nil, true, err
 	}
-	rows, _, err := readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
-	return rows, true, err
+	return readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 }
 
 func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {

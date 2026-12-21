@@ -91,8 +91,7 @@ type TerminalExitResponse struct {
 type TerminalID string
 
 // TerminalIdleRevision is a daemon API value.
-// TerminalIdleRevision preserves its custom JSON wire representation.
-type TerminalIdleRevision = json.RawMessage
+type TerminalIdleRevision string
 
 // TerminalInfoPayload is a daemon API value.
 type TerminalInfoPayload struct {

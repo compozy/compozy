@@ -4,10 +4,47 @@ package pty
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"syscall"
+	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
 	"golang.org/x/sys/unix"
 )
+
+// Only the verified shell receives HUP. An unconfirmed close never escalates or signals a new child.
+func (p *unixProc) HangupIfIdle(ctx context.Context, admit func() bool) (bool, error) {
+	p.signalMu.Lock()
+	defer p.signalMu.Unlock()
+	activity := p.ProcessActivity(ctx)
+	if !activity.Verified || activity.Foreground || activity.Subprocess || ctx.Err() != nil || !admit() {
+		return false, nil
+	}
+	if err := p.command.Process.Signal(syscall.SIGHUP); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return false, fmt.Errorf("terminal pty: hang up idle shell: %w", err)
+	}
+	grace := time.NewTimer(processGroupGrace)
+	defer grace.Stop()
+	// Most shells exit before the first tick. A trap can start a new job instead.
+	check := time.NewTicker(100 * time.Millisecond)
+	defer check.Stop()
+	for {
+		select {
+		case <-p.waiter.done:
+			return true, nil
+		case <-ctx.Done():
+			return false, nil
+		case <-grace.C:
+			return false, nil
+		case <-check.C:
+			if now := p.ProcessActivity(ctx); now.Foreground || now.Subprocess {
+				return false, nil
+			}
+		}
+	}
+}
 
 func (p *unixProc) ProcessActivity(ctx context.Context) ProcessActivity {
 	if p.io.begin() != nil {
@@ -19,7 +56,7 @@ func (p *unixProc) ProcessActivity(ctx context.Context) ProcessActivity {
 		return ProcessActivity{}
 	}
 	tree, err := procutil.ScanProcessDescendants(ctx, []int{pid}, nil)
-	if err != nil || !tree.Supported || ctx.Err() != nil {
+	if err != nil || !tree.Supported || !tree.Complete || ctx.Err() != nil {
 		return ProcessActivity{}
 	}
 	var foreground int

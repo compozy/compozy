@@ -25,6 +25,8 @@ type ScannedProcess struct {
 
 type ProcessSnapshot struct {
 	Supported bool
+	// Complete is true only when missing rows can be treated as absent processes.
+	Complete  bool
 	ScannedAt time.Time
 	Duration  time.Duration
 	Processes []ScannedProcess
@@ -32,9 +34,10 @@ type ProcessSnapshot struct {
 
 func ScanProcesses(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	processes, supported, err := scanProcesses(ctx, true, 0)
+	processes, complete, err := scanProcesses(ctx, true, 0)
 	return ProcessSnapshot{
-		Supported: supported,
+		Supported: processScanSupported,
+		Complete:  complete && err == nil,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: processes,
@@ -79,9 +82,10 @@ func processMarkers(p *ScannedProcess, env []byte) {
 // ScanProcessTree reads host-wide lineage without loading process environments.
 func ScanProcessTree(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	rows, supported, err := scanProcesses(ctx, false, 0)
+	rows, complete, err := scanProcesses(ctx, false, 0)
 	return ProcessSnapshot{
-		Supported: supported,
+		Supported: processScanSupported,
+		Complete:  complete && err == nil,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: rows,
@@ -91,9 +95,10 @@ func ScanProcessTree(ctx context.Context) (ProcessSnapshot, error) {
 // ScanProcessDescendants reads the roots, their descendants, and individually watched PIDs.
 func ScanProcessDescendants(ctx context.Context, roots, watched []int) (ProcessSnapshot, error) {
 	start := time.Now()
-	rows, supported, err := scanProcessDescendants(ctx, roots, watched)
+	rows, complete, err := scanProcessDescendants(ctx, roots, watched)
 	return ProcessSnapshot{
-		Supported: supported,
+		Supported: processScanSupported,
+		Complete:  complete && err == nil,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: rows,
