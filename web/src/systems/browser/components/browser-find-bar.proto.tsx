@@ -1,6 +1,6 @@
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 import { fixtureAction } from "../mocks/browser-window-fixtures";
-import { BrowserFindView } from "./browser-find-bar";
+import { BrowserFindView } from "./browser-find-view";
 export const meta = definePrototype({
   title: "Find on page",
   spec: "integrated-browser",

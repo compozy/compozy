@@ -6,7 +6,7 @@ import {
   BrowserFileChooser,
   BrowserPageDialog,
   BrowserPageOptions,
-} from "./browser-page-prompts";
+} from "./browser-page-prompt-views";
 
 export const meta = definePrototype({
   title: "Browser page prompts",

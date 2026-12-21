@@ -19,6 +19,7 @@ import { useWindowActions } from "./use-browser-window-actions";
 import { useBrowserPageInbox } from "./use-browser-page-events";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserAnnotations } from "./use-browser-annotations";
+import { nextBrowserZoom } from "../lib/browser-zoom";
 
 const showError = (error: Error) => {
   if (error.name !== "AbortError") toast.error(error.message);
@@ -373,14 +374,6 @@ function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean
       : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
   return { incognito, profileName };
 }
-const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
-export function nextBrowserZoom(zoom: number, direction: number) {
-  if (direction === 0) return 100;
-  return direction > 0
-    ? zoomSteps.find(step => step > zoom)
-    : zoomSteps.filter(step => step < zoom).at(-1);
-}
-
 export function useBrowserShortcuts(
   app: BrowserWindowOptions,
   tab: BrowserTab,

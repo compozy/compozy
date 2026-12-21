@@ -43,7 +43,7 @@ import {
 import { BrowserSiteIcon } from "./browser-site-icon";
 import { browserAddress } from "../lib/browser-address";
 
-import { nextBrowserZoom } from "../hooks/use-browser-window";
+import { nextBrowserZoom } from "../lib/browser-zoom";
 export interface BrowserChromeBarProps {
   canUseDesktop: boolean;
   protectedPage: boolean;

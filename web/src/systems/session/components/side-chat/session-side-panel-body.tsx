@@ -5,8 +5,10 @@ import type { ReactNode } from "react";
 import { Button, HelpTip, Spinner } from "@compozy/ui";
 import { RotateCcw } from "@compozy/ui/icons";
 
-import { AgentMark, agentIdentityOf, humanizeAgentSlug, type AgentPayload } from "@/systems/agent";
-import { ProviderLogo } from "@/systems/settings";
+import { AgentMark } from "@/systems/agent/components/agent-mark";
+import { agentIdentityOf, humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import type { AgentPayload } from "@/systems/agent/types";
+import { ProviderLogo } from "@/systems/settings/components/provider-logo";
 
 /** What the draft hero names: the agent the draft opens with and the runtime it will run on. */
 export interface SessionSideDraftHero {

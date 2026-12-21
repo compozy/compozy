@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi } from "vitest";
 import { downloadFixtures, windowChrome } from "../../mocks/browser-window-fixtures";
-import { nextBrowserZoom } from "../../hooks/use-browser-window";
+import { nextBrowserZoom } from "../../lib/browser-zoom";
 import { BrowserChromeBar } from "../browser-chrome-bar";
 
 describe("Browser chrome", () => {

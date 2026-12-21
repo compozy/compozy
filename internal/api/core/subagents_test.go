@@ -441,7 +441,12 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 				var errPayload contract.ErrorPayload
 				testutil.DecodeJSONResponse(t, rec, &errPayload)
 				if errPayload.Code != "user_scope_worktree_unsupported" {
-					t.Fatalf("%s %s error code = %q, want user_scope_worktree_unsupported", tc.method, tc.path, errPayload.Code)
+					t.Fatalf(
+						"%s %s error code = %q, want user_scope_worktree_unsupported",
+						tc.method,
+						tc.path,
+						errPayload.Code,
+					)
 				}
 			}
 		}
@@ -478,7 +483,16 @@ func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 					want = wantAllowedStatus
 				}
 				if rec.Code != want {
-					t.Fatalf("allow=%v caller=%s %s %s = %d %s, want %d", allow, callerID, method, path, rec.Code, rec.Body.String(), want)
+					t.Fatalf(
+						"allow=%v caller=%s %s %s = %d %s, want %d",
+						allow,
+						callerID,
+						method,
+						path,
+						rec.Code,
+						rec.Body.String(),
+						want,
+					)
 				}
 			}
 

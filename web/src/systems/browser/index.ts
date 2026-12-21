@@ -88,5 +88,5 @@ export {
 export { browserJournalKind } from "./components/browser-journal-kind";
 export { browserFrameRect } from "./lib/browser-input";
 export type { BrowserWindowOptions } from "./hooks/use-browser-window";
-export { BrowserProfileConfirm } from "./components/browser-page-prompts";
+export { BrowserProfileConfirm } from "./components/browser-page-prompt-views";
 export { useProfileActionScope } from "./hooks/use-browser-window-actions";

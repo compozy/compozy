@@ -10,7 +10,8 @@ import { useBrowserTab } from "../../hooks/use-browser-tabs";
 import { browserKeys } from "../../lib/query-keys";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
 import type { BrowserTab } from "../../types";
-import { BrowserPagePrompts, BrowserProfileConfirm } from "../browser-page-prompts";
+import { BrowserProfileConfirm } from "../browser-page-prompt-views";
+import { BrowserPagePrompts } from "../browser-page-prompts";
 
 const scope = { workspaceId: "orders", profile: "work" };
 const tab: BrowserTab = {

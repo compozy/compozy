@@ -5,7 +5,7 @@ import { Pill, Progress, useTopbarSlot } from "@compozy/ui";
 import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
 import { BrowserDownloads } from "./browser-downloads";
 import { BrowserPagePrompts, ProfileActionDialog } from "./browser-page-prompts";
-import { BrowserControlBanner } from "./browser-control-strip";
+import { BrowserControlBanner } from "./browser-control-banner";
 import { BrowserWindowNotice } from "./browser-infobar";
 import { BrowserViewportState } from "./browser-viewport-state";
 import {

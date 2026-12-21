@@ -23,7 +23,10 @@ import {
   dialogShellClass,
 } from "@compozy/ui";
 
-import { buildProposalSnoozePresets, validateCustomSnoozeUntil } from "@/systems/agent";
+import {
+  buildProposalSnoozePresets,
+  validateCustomSnoozeUntil,
+} from "@/systems/agent/lib/proposal-snooze";
 
 export interface ProposalSnoozeMenuProps {
   disabled?: boolean;

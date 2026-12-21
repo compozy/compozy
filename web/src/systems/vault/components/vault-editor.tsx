@@ -21,7 +21,8 @@ import { BrowserPolicyNote } from "./vault-security-note";
 import { VAULT_NAMESPACES } from "../types";
 import { parseVaultNamespaceFilter } from "../lib/vault-route-search";
 import { browserSecretNameError, normalizeVaultRef } from "../lib/normalize-vault-ref";
-import { ModalSettingsFieldRow, SettingsEditorDialog } from "@/systems/settings";
+import { SettingsEditorDialog } from "@/systems/settings/components/settings-editor-dialog";
+import { ModalSettingsFieldRow } from "@/systems/settings/components/settings-field-row";
 
 interface VaultEditorProps {
   editor: VaultEditorState;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BrowserFindView } from "@/systems/browser/components/browser-find-bar";
+import { BrowserFindView } from "@/systems/browser/components/browser-find-view";
 export function FindBar({
   query,
   onChange,

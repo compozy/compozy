@@ -22,7 +22,7 @@ import {
   type AgentAvatarState,
 } from "@compozy/ui";
 
-import { formatSnoozedUntilLabel } from "@/systems/agent";
+import { formatSnoozedUntilLabel } from "@/systems/agent/lib/proposal-snooze";
 import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
 
 import type { ActiveProposalDisposition } from "../../../lib/session-report";
