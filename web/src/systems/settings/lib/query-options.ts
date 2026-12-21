@@ -12,6 +12,7 @@ import {
   getSettingsObservability,
   getSettingsPersona,
   getSettingsProvider,
+  getSettingsProviderAdapters,
   getSettingsProviderUsage,
   getSettingsRestartStatus,
   getSettingsRoles,
@@ -152,6 +153,19 @@ export function settingsProviderUsageOptions() {
   return queryOptions({
     queryKey: settingsKeys.section("provider-usage"),
     queryFn: ({ signal }) => getSettingsProviderUsage(signal),
+    // The local daemon can answer while the browser is offline. Reread on reconnect.
+    networkMode: "always",
+    refetchOnReconnect: true,
+    staleTime: SECTION_STALE_TIME,
+    refetchInterval: SECTION_REFETCH_INTERVAL,
+    retry: shouldRetrySettingsQuery,
+  });
+}
+
+export function settingsProviderAdaptersOptions() {
+  return queryOptions({
+    queryKey: settingsKeys.section("provider-adapters"),
+    queryFn: ({ signal }) => getSettingsProviderAdapters(signal),
     // The local daemon can answer while the browser is offline. Reread on reconnect.
     networkMode: "always",
     refetchOnReconnect: true,
