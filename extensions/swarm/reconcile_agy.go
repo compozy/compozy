@@ -29,16 +29,19 @@ func recoverAgyPlan(
 		lead.Turn == nil || lead.Turn.State != "completed" || lead.Turn.ID == "" {
 		return nil
 	}
+	// Check on entry to idle and once more when the ordinary reminder is due.
+	// A failed host read must neither consume recovery nor block the stall timer.
 	eligible := func(q rowQuery) (bool, error) {
 		var ok bool
 		err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM swarms s
 			JOIN members m ON m.swarm_id = s.id AND m.kind = 'lead'
 			WHERE s.id = ? AND s.epoch = ? AND s.state = 'open' AND s.final_summary IS NULL
-				AND s.quiet_since_ms IS NULL AND s.last_stall_notice_at IS NULL
+				AND s.last_stall_notice_at IS NULL
+				AND (s.quiet_since_ms IS NULL OR ? - s.quiet_since_ms >= s.stall_minutes * ?)
 				AND m.latest_turn_id = ? AND m.activity = 'standing_by' AND m.state = 'live'
 				AND NOT EXISTS (SELECT 1 FROM members WHERE swarm_id = s.id AND kind <> 'lead')
 				AND NOT EXISTS (SELECT 1 FROM provider_notice_events WHERE swarm_id = s.id AND event_key = ?))`,
-			s.id, s.epoch, lead.Turn.ID, agyPlanNoticeKey).Scan(&ok)
+			s.id, s.epoch, now.UnixMilli(), time.Minute.Milliseconds(), lead.Turn.ID, agyPlanNoticeKey).Scan(&ok)
 		return ok, err
 	}
 	if ok, err := eligible(c.db); err != nil || !ok {

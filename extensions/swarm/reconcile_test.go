@@ -471,6 +471,49 @@ func TestReconcileStall(t *testing.T) {
 	t.Parallel()
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
 	t.Run("Should recover an interrupted Antigravity plan once before the first member", testAgyPlanRecovery)
+	t.Run("Should retry the warning lookup before the normal reminder", testAgyPlanLookupRetry)
+}
+
+func testAgyPlanLookupRetry(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: "agy"}
+	lead.Turn = &contracts.ExtensionSessionTurn{ID: "interrupted", State: "completed"}
+	setReconcileCatalog(t, host, lead)
+	reads := 0
+	host.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsEvents {
+			return false, nil
+		}
+		q := args.(contracts.SessionEventsParams)
+		if q.Type == "agent_message" {
+			reads++
+			if reads == 1 {
+				return true, errInterrupted
+			}
+			*out.(*[]contracts.SessionEvent) = []contracts.SessionEvent{
+				{
+					Type:   q.Type,
+					TurnID: q.TurnID,
+					Data:   map[string]any{"text": "\n⚠ Request contains an invalid argument.\n"},
+				},
+			}
+		}
+		return true, nil
+	}
+	now := time.Now()
+	if err := p.reconcileWorkspace(t.Context(), c.workspace, c.host, now); !errors.Is(err, errInterrupted) {
+		t.Fatalf("first lookup = %v", err)
+	}
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	if reads != 1 || len(host.prompts) != 0 {
+		t.Fatalf("unexpected repeated lookup or wake: %d, %v", reads, host.prompts)
+	}
+	requireReconciliation(t, p, c, now.Add(5*time.Minute))
+	if reads != 2 || len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, "ext__swarm__status") {
+		t.Fatalf("lookup retry: %d, prompts %v", reads, host.prompts)
+	}
 }
 
 func testAgyPlanRecovery(t *testing.T) {
