@@ -266,7 +266,8 @@ func (p *AgentProcess) resolvePermissionRequest(
 		return p.triagePermission(ctx, request)
 	}
 	turnID, turnSpan := p.activeTraceContext()
-	resource, title := permissionRequestDisplay(request)
+	display, approvedCall := p.attributedPermission(request, cancellationActor)
+	resource, title := permissionRequestDisplay(display)
 	sessionID := string(request.SessionId)
 	toolCallID := strings.TrimSpace(string(request.ToolCall.ToolCallId))
 	requestID := p.nextPermissionRequestID(turnID, request)
@@ -279,7 +280,7 @@ func (p *AgentProcess) resolvePermissionRequest(
 	}
 	if response, err := p.interceptPermissionResponse(
 		ctx,
-		request,
+		request, display,
 		turnID,
 		requestID,
 		providerID,
@@ -304,7 +305,7 @@ func (p *AgentProcess) resolvePermissionRequest(
 	}
 
 	if !interactive {
-		outcome, appliedDecision, raw := p.automaticPermissionOutcome(requestID, request, decision, resolvedBy)
+		outcome, appliedDecision, raw := p.automaticPermissionOutcome(requestID, display, decision, resolvedBy)
 		p.emitPermissionEvent(
 			sessionID,
 			turnID,
@@ -319,7 +320,8 @@ func (p *AgentProcess) resolvePermissionRequest(
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	}
 
-	return p.resolveInteractivePermission(ctx, request, permissionResolutionInput{
+	return p.resolveInteractivePermission(ctx, display, permissionResolutionInput{
+		hosted:            approvedCall,
 		turnID:            turnID,
 		turnSpan:          turnSpan,
 		requestID:         requestID,
@@ -359,8 +361,11 @@ func (p *AgentProcess) awaitPendingPermission(
 	}
 }
 
-func (p *AgentProcess) interceptPermissionResponse(ctx context.Context, request acpsdk.RequestPermissionRequest,
-	turnID, requestID, providerID string) (*acpsdk.RequestPermissionResponse, error) {
+func (p *AgentProcess) interceptPermissionResponse(
+	ctx context.Context,
+	request, display acpsdk.RequestPermissionRequest,
+	turnID, requestID, providerID string,
+) (*acpsdk.RequestPermissionResponse, error) {
 	handled, err := p.interceptProviderNativePermissionRequest(ctx, request)
 	if !handled || err == nil {
 		return nil, nil
@@ -370,10 +375,10 @@ func (p *AgentProcess) interceptPermissionResponse(ctx context.Context, request 
 		return &acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}, nil
 	case errors.Is(err, ErrPermissionDenied):
 		outcome, applied := selectPermissionOutcome(request.Options, decisionRejectOnce)
-		resource, title := permissionRequestDisplay(request)
+		resource, title := permissionRequestDisplay(display)
 		p.emitPermissionEvent(string(request.SessionId), turnID, requestID, title,
 			strings.TrimSpace(string(request.ToolCall.ToolCallId)), resource, applied, permissionActorProvider,
-			permissionReceipt(buildPermissionEventRaw(requestID, applied, request), providerID, ""))
+			permissionReceipt(buildPermissionEventRaw(requestID, applied, display), providerID, ""))
 		return &acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	default:
 		return nil, err

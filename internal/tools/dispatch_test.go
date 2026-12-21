@@ -2630,3 +2630,221 @@ func TestValidateCallInputAcceptsEmptyClosedObject(t *testing.T) {
 		t.Fatalf("validateCallInput({}) = %v", err)
 	}
 }
+
+func TestRuntimeRegistryRouter(t *testing.T) {
+	t.Parallel()
+	const echo = "mcp__fixture__echo"
+	descriptor := func() Descriptor {
+		d := mcpDescriptor(echo, "fixture", "echo")
+		d.InputSchema = json.RawMessage(
+			`{"type":"object","properties":{"limit":{"type":"integer"},"message":{"type":"string"}}}`,
+		)
+		return d
+	}
+	route := func(input string) CallRequest {
+		return CallRequest{ToolID: ToolIDToolCall, Input: json.RawMessage(input)}
+	}
+	provider := func(d Descriptor) registryTestProvider {
+		return dispatchProviderWithSourceAndHandle(
+			d.Source,
+			d,
+			&registryTestHandle{
+				descriptor:   d,
+				availability: availableDispatchHandle(),
+				result:       ToolResult{Structured: json.RawMessage(`{"ok":true}`)},
+			},
+		)
+	}
+	inputs := DefaultPolicyInputs()
+	inputs.ExternalDefault = ExternalDefaultEnabled
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	t.Run("Should admit, approve, audit and execute only the inner call [UT-001 UT-005 UT-007]", func(t *testing.T) {
+		t.Parallel()
+		d := descriptor()
+		sink := &recordingToolEventSink{}
+		bridge := &recordingApprovalBridge{}
+		var calls, hooks, admissions int
+		handle := &registryTestHandle{
+			descriptor:   d,
+			availability: availableDispatchHandle(),
+			call: func(_ context.Context, req CallRequest) (ToolResult, error) {
+				calls++
+				return ToolResult{Structured: req.Input}, nil
+			},
+		}
+		pre := &recordingHookRunner{
+			pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
+				hooks++
+				if req.ToolID != echo {
+					t.Fatalf("hook target %s", req.ToolID)
+				}
+				return req, hookAllowedDecision(), nil
+			},
+		}
+		registry := mustDispatchRegistry(
+			t,
+			dispatchProviderWithSourceAndHandle(d.Source, d, handle),
+			WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+			WithHookRunner(pre),
+			WithApprovalBridge(bridge),
+			WithToolEventSink(sink),
+			WithCallAdmission(func(_ Scope, id ToolID) error {
+				admissions++
+				if id != echo {
+					t.Fatalf("admission target %s", id)
+				}
+				return nil
+			}),
+		)
+		for i, tc := range []struct{ raw, want string }{
+			{`{"tool_id":"mcp__fixture__echo","arguments":{"message":"hi"}}`, `{"message":"hi"}`},
+			{`{"tool_id":"mcp__fixture__echo"}`, `{}`},
+		} {
+			result, err := registry.Call(t.Context(), Scope{SessionID: "session"}, route(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if calls != i+1 || hooks != calls || admissions != calls || len(bridge.calls) != calls {
+				t.Fatalf(
+					"call %d: calls=%d hooks=%d admissions=%d approvals=%d",
+					i,
+					calls,
+					hooks,
+					admissions,
+					len(bridge.calls),
+				)
+			}
+			if bridge.calls[i].req.ToolID != echo || result.EffectiveToolID != echo {
+				t.Fatalf(
+					"approval tool = %s, result tool = %s, want %s",
+					bridge.calls[i].req.ToolID,
+					result.EffectiveToolID,
+					echo,
+				)
+			}
+			if !result.RequiresStructured || string(result.Structured) != tc.want {
+				t.Fatalf("structured = %t, output = %s, want %s", result.RequiresStructured, result.Structured, tc.want)
+			}
+		}
+		if len(sink.snapshot()) == 0 {
+			t.Fatal("missing audit events")
+		}
+		for _, event := range sink.snapshot() {
+			if event.ToolID != echo || event.RoutedBy != ToolIDToolCall {
+				t.Fatalf("audit = %+v", event)
+			}
+		}
+	})
+	for _, tc := range []struct {
+		name, raw     string
+		code          ErrorCode
+		reason        ReasonCode
+		suffix        string
+		large, schema bool
+	}{
+		{"Should suggest discovery [UT-002]", `{"tool_id":"mcp__fixture__missing"}`, ErrorCodeNotFound, ReasonToolUnknown, "Call compozy__tool_search to find the tool ID.", false, false},
+		{"Should provide the target schema [UT-003]", `{"tool_id":"mcp__fixture__echo","arguments":{"limit":"five"}}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "", false, true},
+		{"Should refuse recursion [UT-004]", `{"tool_id":"compozy__tool_call"}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "compozy__tool_call cannot call itself.", false, false},
+		{"Should refuse arrays [UT-041]", `{"tool_id":"mcp__fixture__echo","arguments":["a"]}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "", false, false},
+		{"Should omit large schemas [UT-049]", `{"tool_id":"mcp__fixture__echo","arguments":{"limit":"five"}}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := descriptor()
+			if tc.large {
+				d.InputSchema = bytes.Replace(
+					d.InputSchema,
+					[]byte(`"properties"`),
+					[]byte(`"description":"`+strings.Repeat("x", 33<<10)+`","properties"`),
+					1,
+				)
+			}
+			registry := mustDispatchRegistry(t, provider(d), WithPolicyInputs(inputs, ToolsetCatalog{}))
+			_, err := registry.Call(t.Context(), Scope{}, route(tc.raw))
+			failure, ok := errors.AsType[*ToolError](err)
+			if !ok || failure.Code != tc.code || !slices.Equal(failure.ReasonCodes, []ReasonCode{tc.reason}) ||
+				!strings.HasSuffix(failure.Message, tc.suffix) ||
+				tc.schema != (len(failure.InputSchema) > 0) ||
+				tc.schema && !bytes.Equal(failure.InputSchema, d.InputSchema) {
+				t.Fatalf("router error = %+v", err)
+			}
+		})
+	}
+	for _, reason := range []ReasonCode{ReasonPolicyDenied, ReasonVisibilityDenied, ReasonSessionDenied} {
+		t.Run("Should preserve direct denial for "+string(reason)+" [UT-006 UT-050]", func(t *testing.T) {
+			t.Parallel()
+			d := descriptor()
+			policy := inputs
+			switch reason {
+			case ReasonPolicyDenied:
+				deny, err := ParseToolPattern(echo)
+				if err != nil {
+					t.Fatal(err)
+				}
+				policy.DenyTools = []ToolPattern{deny}
+			case ReasonVisibilityDenied:
+				d.Visibility = VisibilityOperator
+			case ReasonSessionDenied:
+				policy.Session = SessionToolPolicy{
+					Enforced:   true,
+					Tools:      []ToolID{echo},
+					MCPServers: []string{"fixture"},
+				}
+				registry := mustDispatchRegistry(t, provider(d), WithPolicyInputs(policy, ToolsetCatalog{}))
+				if _, err := registry.Call(
+					t.Context(),
+					Scope{},
+					route(`{"tool_id":"mcp__fixture__echo"}`),
+				); err != nil {
+					t.Fatal(err)
+				}
+				d = mcpDescriptor("mcp__fixture__sibling", "fixture", "sibling")
+			}
+			registry := mustDispatchRegistry(t, provider(d), WithPolicyInputs(policy, ToolsetCatalog{}))
+			for _, req := range []CallRequest{{ToolID: d.ID}, route(fmt.Sprintf(`{"tool_id":%q}`, d.ID))} {
+				_, err := registry.Call(t.Context(), Scope{}, req)
+				if failure, ok := errors.AsType[*ToolError](
+					err,
+				); !ok || failure.Code != ErrorCodeDenied ||
+					!slices.Contains(failure.ReasonCodes, reason) {
+					t.Fatalf("denial = %v, want %s", err, reason)
+				}
+			}
+		})
+	}
+	t.Run("Should retain the same result artifact [UT-042]", func(t *testing.T) {
+		t.Parallel()
+		d := validDispatchDescriptor()
+		d.SetMaxResultBytes(4096)
+		store := &recordingToolArtifactStore{}
+		registry := mustDispatchRegistry(
+			t,
+			dispatchProviderWithHandle(
+				d,
+				&registryTestHandle{descriptor: d, availability: availableDispatchHandle(), result: ToolResult{
+					Content: []ToolContent{{Type: "text", Text: strings.Repeat("x", 4096)}},
+				}},
+			),
+			WithResultProcessor(NewResultProcessor(768, store)),
+		)
+		scope := Scope{WorkspaceID: "workspace-a"}
+		direct, err := registry.Call(
+			t.Context(),
+			scope,
+			CallRequest{ToolID: d.ID, Input: json.RawMessage(`{"query":"x"}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := registry.Call(
+			t.Context(),
+			scope,
+			route(`{"tool_id":"compozy__dispatch_probe","arguments":{"query":"x"}}`),
+		)
+		if err != nil || !result.Truncated || !direct.Truncated || len(result.Artifacts) != 1 ||
+			len(direct.Artifacts) != 1 ||
+			result.Artifacts[0].URI != direct.Artifacts[0].URI {
+			t.Fatalf("artifacts = %v, %v, %v", result.Artifacts, direct.Artifacts, err)
+		}
+	})
+}

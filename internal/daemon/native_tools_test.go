@@ -1363,6 +1363,29 @@ func (monitorTestPage) Close(context.Context) error { return nil }
 // TestDaemonNativeTools exercises native tool dispatch, authorization, and resource ownership through the daemon registry.
 func TestDaemonNativeTools(t *testing.T) {
 	t.Parallel()
+	t.Run("Should guard the native router binding [UT-053]", func(t *testing.T) {
+		t.Parallel()
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})},
+			toolspkg.DefaultPolicyInputs(),
+		)
+		if _, err := registry.Get(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.ToolIDToolCall); err != nil {
+			t.Fatal(err)
+		}
+		binding := (&daemonNativeTools{}).registryToolBindings(nil)[toolspkg.ToolIDToolCall]
+		if _, err := binding.call(
+			t.Context(),
+			toolspkg.Scope{},
+			toolspkg.CallRequest{},
+		); !errors.Is(
+			err,
+			toolspkg.ErrToolBackendFailed,
+		) {
+			t.Fatalf("guard = %v", err)
+		}
+	})
+
 	t.Run("Should preserve checkpoint visibility and remote scopes", testNativeCheckpointTools)
 	t.Run("Should preserve retryable boot rejection for session prompts", func(t *testing.T) {
 		t.Parallel()

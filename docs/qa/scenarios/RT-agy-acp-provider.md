@@ -214,44 +214,41 @@ Run [Interrupted Antigravity setup](ET-swarm.md#interrupted-antigravity-setup).
 Antigravity 1.6.1 can return `end_turn` after it reports a gateway error as assistant text.
 Verify that recovery checks the stored plan before it adds members.
 
-## Hosted MCP core builtin deferral (#1969)
+## Hosted MCP catalog for large tool sets (#1969, #2393)
 
-Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently
-drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog
-(reported in #1969 on both standalone `antigravity-acp` and native `agy` 1.5.12). CompozyOS
-therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
-standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_list_threshold`:
+Antigravity can omit large schemas when the hosted list exceeds its tool budget.
+Repeat this scenario with native `agy acp` and standalone `antigravity-acp`.
 
-1. Start an `agy` session (native `agy acp` or standalone `antigravity-acp`).
-2. Confirm the hosted MCP proxy receives `--defer-builtins` while leaving any operator-configured
-   `tools.hosted_mcp.tool_list_threshold` untouched.
-3. Confirm core native tools (`compozy__subagent_delegate`, `compozy__subagent_capabilities`,
-   `compozy__skill_view`, `compozy__tool_search`, `compozy__tool_info`, `compozy__session_prompt`,
-   `compozy__monitor_create`, `compozy__terminal_exec`) are advertised eagerly inside the budget
-   and remain callable without returning "tool is not enabled for server compozy-hosted-tools".
-4. Search for a deferred non-core native tool through `compozy__tool_search` and verify whether the
-   active Antigravity runtime activates it dynamically via `notifications/tools/list_changed` (or
-   document CLI/UDS fallback if the runtime does not consume `list_changed`).
+1. Start an unrestricted session with an enabled external MCP server and the default native tools.
+2. Confirm that the hosted proxy uses `--catalog`. Leave the Claude tool list threshold unchanged.
+3. Inspect `compozy-hosted-tools`. Expect 24 core tools and `compozy__tool_call`.
+4. Call `compozy__skill_view` directly. Confirm that the skill content is available.
+5. Search for a permitted non-core read and inspect its schema with `compozy__tool_info`.
+6. Call `compozy__tool_call` with that canonical `tool_id` and its `arguments`. Verify the read result.
+7. Confirm that discovery caused no `notifications/tools/list_changed` and that the transcript identifies the target.
+8. If the provider requests approval, verify the target ID and arguments before approval.
 
-Automated coverage (2026-12-05): `TestHostedMCPToolListProviderGate` subtest
-"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold"
-(`internal/session/provider_lifecycle_test.go`) pins `--defer-builtins` on both native and
-standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyBudgetedListDelivery`
-subtest "Should expose core builtins eagerly and activate deferred builtins on search"
-(`internal/mcp/hosted_proxy_test.go`) verifies core eager exposure and dynamic activation
-via `compozy__tool_search` against the MCP SDK client. Operator decision (2026-12-06, `Q1 - a`):
-residual risk accepted to ship with automated coverage; live account-backed walkthroughs of steps
-1–4 on real `agy` and `antigravity-acp` remain deferred to a follow-up live verification pass.
+Check direct calls separately on both routes. The proxy limit does not establish which schemas Antigravity accepts.
+
+1. Give a disposable agent `deny_tools: ["compozy__tool_call"]`. Keep the default native tools and start a new session.
+2. Confirm that `tools/list` omits the router. Record the total across all pages and the provider version.
+3. Compare the provider's available tools with the proxy list. Record missing IDs even below 2,048 tools.
+4. Call `compozy__skill_view` and a permitted non-core read directly. Verify both results.
+5. If the provider omits a tool, restrict the agent to the required tools. Repeat in a new session.
+
+Live verification is pending for both routes.
 
 ## Builtin enum compatibility (#2151)
 
-In an authenticated `agy` session, activate `compozy__agent_create` and `compozy__window_move`
-through tool search. Once the provider consumes the updated tool list, verify that both tools
-remain callable and the turn has no `INVALID_ARGUMENT` about an empty enum member. In a disposable
-workspace, omit `workspace_access` when creating an agent and omit `placement` when moving a
-window out of a split. Confirm default workspace access and a separate tab with a deprecation
-receipt. The builtin descriptor suite checks the declarations in CI. The authenticated provider
-walk is pending.
+In a disposable workspace, configure an authenticated `agy` agent with `deny_tools: ["compozy__tool_call"]`.
+Set `tools` to `["compozy__agent_create", "compozy__window_move"]` so Antigravity receives both schemas directly.
+
+1. Start a new session. Confirm that the provider accepts both schemas without `INVALID_ARGUMENT` for an empty enum member.
+2. Call `compozy__agent_create` without `workspace_access`. Confirm default workspace access.
+3. Call `compozy__window_move` without `placement` to move a window out of a split.
+4. Confirm that the window opens in a separate tab with a deprecation receipt.
+
+The builtin descriptor suite checks the declarations in CI. The authenticated provider walk is pending.
 
 ## Browser management and selection (E2E-003, deterministic peer)
 

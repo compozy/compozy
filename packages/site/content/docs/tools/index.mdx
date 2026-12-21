@@ -99,13 +99,29 @@ agents orient and inspect the registry:
 - `compozy__catalog`
 - `compozy__tool_search`
 - `compozy__tool_info`
+- `compozy__tool_call`
 - `compozy__skill_search`
 - `compozy__skill_view`
 
-For a bare managed session, hosted MCP projects the full availability-gated callable catalog. CompozyOS
-does not add an automatic bootstrap/catalog allowlist over that hosted projection. Agent
-definitions, session lineage, disabled sources, denylists, and approval/risk gates still narrow or
-block invocation.
+Codex and agy use catalog mode on `compozy-hosted-tools`. The server lists up to 24 core tools and
+`compozy__tool_call` when other tools are available. This keeps large catalogs within the Codex limit of 2,048 tools.
+The server instructions list up to 16 sources and their tool counts.
+
+1. Find the canonical ID with `compozy__tool_search`. Inspect the input schema with `compozy__tool_info`.
+2. Use the direct reference if the harness lists it.
+3. For other callable tools, use `compozy__tool_call` with `tool_id` and an optional `arguments` object.
+
+For example, `{"tool_id":"compozy__tool_list","arguments":{"limit":10}}` requests the first ten tools.
+If you omit `arguments`, the tool receives `{}`. Search does not change the hosted list.
+The router cannot call itself. If policy denies the router, the server lists up to 2,048 permitted tools directly.
+At this limit, check `tools/list` for required tools before use and after each update.
+A new tool can displace a previously listed tool. Calls to permitted tools beyond the limit return `tool_not_found` with the tool ID.
+Antigravity can omit schemas from a large direct list even below 2,048 tools.
+Check that the provider exposes each required tool. If a tool is missing, narrow the agent's tool list and start a new session.
+
+The target keeps its access rules, hooks and approvals. The provider can request approval even for a read.
+For invalid target input, `schema_invalid` includes `input_schema` for schemas up to 32 KiB.
+Other providers normally list all callable tools. Agent definitions, session lineage and source settings can restrict access.
 
 An agent or delegated session that requires specific tools cannot start without that hosted
 projection. CompozyOS returns an availability diagnostic before provider startup if hosted MCP is
@@ -129,7 +145,7 @@ The expected pattern is:
 <Mermaid
   chart={`flowchart LR
     ToolSearch["Resolve canonical compozy__tool_search"] --> ToolInfo["Resolve canonical compozy__tool_info"]
-    ToolInfo --> Invoke["Invoke returned tool reference"]
+    ToolInfo --> Invoke["Use the direct reference or compozy__tool_call"]
     SkillSearch["Resolve canonical compozy__skill_search"] --> SkillView["Resolve canonical compozy__skill_view"]`}
   caption="Managed agents should discover tools and skills before invoking a runtime action."
 />

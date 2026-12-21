@@ -3236,78 +3236,264 @@ func TestHostedProxyBudgetedListDelivery(t *testing.T) {
 			t.Fatal("untracked stdout write waited for the catalog")
 		}
 	})
+}
 
-	t.Run("Should expose core builtins eagerly and activate deferred builtins on search", func(t *testing.T) {
+func hostedRouterView(t *testing.T) tools.ToolView {
+	t.Helper()
+	for _, d := range builtin.NativeDescriptors() {
+		if d.ID == tools.ToolIDToolCall {
+			v := hostedBuiltinTestView(d.ID)
+			v.Descriptor = d
+			return v
+		}
+	}
+	t.Fatal("missing router")
+	return tools.ToolView{}
+}
+
+func TestHostedCatalogListing(t *testing.T) {
+	t.Parallel()
+	t.Run("Should expose only core tools and keep search stable [UT-008 UT-009 UT-011 UT-078]", func(t *testing.T) {
 		t.Parallel()
-		delegateID := tools.ToolID("compozy__subagent_delegate")
-		vaultID := tools.ToolID("compozy__vault_list")
-		searchView := hostedBuiltinTestView(tools.ToolIDToolSearch)
-		infoView := hostedBuiltinTestView(tools.ToolIDToolInfo)
-		delegateView := hostedBuiltinTestView(delegateID)
-		vaultView := hostedBuiltinTestView(vaultID)
-		full := []tools.ToolView{searchView, infoView, delegateView, vaultView}
-		for _, threshold := range []int{0, 1} {
-			t.Run(fmt.Sprintf("threshold=%d", threshold), func(t *testing.T) {
-				t.Parallel()
-				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-				defer cancel()
-				proxy := newHostedProxyClientStub(HostedBindResponse{
-					BindID: "bind-agy",
-					Tools:  full,
-					Digest: "initial",
-				})
-				proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
-					if req.ToolName == tools.ToolIDToolSearch.String() {
-						return HostedCallResponse{DiscoveredToolIDs: []tools.ToolID{vaultID}}, nil
-					}
-					return HostedCallResponse{Result: tools.ToolResult{Content: []tools.ToolContent{
-						{Type: "text", Text: req.ToolName},
-					}}}, nil
+		views := []tools.ToolView{hostedRouterView(t)}
+		for id := range hostedCoreBuiltinTools {
+			views = append(views, hostedBuiltinTestView(id))
+		}
+		for i := range 10000 {
+			views = append(views, hostedBudgetTestView("fixture", fmt.Sprintf("echo%d", i)))
+		}
+		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: views, Digest: "initial"})
+		stub.block = func(HostedCallRequest) (HostedCallResponse, error) {
+			return HostedCallResponse{
+				DiscoveredToolIDs: []tools.ToolID{"mcp__fixture__echo1"},
+				Result:            tools.ToolResult{Structured: []byte(`{"tools":[{"id":"mcp__fixture__echo1"}]}`)},
+			}, nil
+		}
+		updates, opts := hostedListUpdates()
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true, ToolListThreshold: 1}, opts)
+		list, err := session.ListTools(t.Context(), nil)
+		if err != nil || len(list.Tools) != 25 || list.NextCursor != "" {
+			t.Fatalf("catalog list = %v %v", list, err)
+		}
+		eager := []tools.ToolID{
+			tools.ToolIDToolSearch,
+			tools.ToolIDToolInfo,
+			tools.ToolIDToolCall,
+			tools.ToolIDTerminalExec,
+			tools.ToolIDMonitorCreate,
+		}
+		for _, tool := range list.Tools {
+			id := tools.ToolID(tool.Name)
+			if !isHostedCoreBuiltinTool(id) && id != tools.ToolIDToolCall ||
+				(tool.Meta["anthropic/alwaysLoad"] == true) != slices.Contains(eager, id) {
+				t.Fatalf("unexpected catalog entry %s", id)
+			}
+			if id == tools.ToolIDToolCall &&
+				(tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint != nil) {
+				t.Fatalf("unsafe hints: %+v", tool.Annotations)
+			}
+		}
+		result, err := session.CallTool(
+			t.Context(),
+			&sdkmcp.CallToolParams{
+				Name:      tools.ToolIDToolSearch.String(),
+				Arguments: map[string]string{"message": "echo"},
+			},
+		)
+		if err != nil || result.IsError || stub.lastCall(t).DiscoverTools {
+			t.Fatalf("search = %+v %v", result, err)
+		}
+		again, err := session.ListTools(t.Context(), nil)
+		if err != nil || !slices.Equal(sdkToolNames(again.Tools), sdkToolNames(list.Tools)) {
+			t.Fatalf("search changed listing: %v", err)
+		}
+		select {
+		case <-updates:
+			t.Fatal("unexpected discovery notification")
+		default:
+		}
+		reduced := slices.DeleteFunc(
+			slices.Clone(views),
+			func(v tools.ToolView) bool { return v.Descriptor.ID == tools.ToolIDTerminalExec },
+		)
+		stub.emitProjection(t, HostedProjectionResponse{Digest: "restricted", Tools: reduced})
+		select {
+		case update := <-updates:
+			if update.err != nil || len(update.result.Tools) != 24 ||
+				slices.Contains(sdkToolNames(update.result.Tools), tools.ToolIDTerminalExec.String()) {
+				t.Fatalf("restricted list = %+v", update)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("missing projection change")
+		}
+	})
+	t.Run("Should refresh the search directory when the projection changes [UT-010]", func(t *testing.T) {
+		t.Parallel()
+		search := hostedBuiltinTestView(tools.ToolIDToolSearch)
+		router := hostedRouterView(t)
+		initial := []tools.ToolView{search, router, hostedBudgetTestView("alpha", "first")}
+		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: initial, Digest: "initial"})
+		updates, opts := hostedListUpdates()
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, opts)
+		description := func(list *sdkmcp.ListToolsResult, err error) string {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range list.Tools {
+				if tool.Name == tools.ToolIDToolSearch.String() {
+					return tool.Description
 				}
-				updates, options := hostedListUpdates()
-				session := startHostedBudgetProxy(
-					t,
-					proxy,
-					HostedProxyOptions{ToolListThreshold: threshold, DeferBuiltins: true},
-					options,
-				)
-				list, err := session.ListTools(ctx, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				got := sdkToolNames(list.Tools)
-				wantInitial := []string{
-					delegateID.String(),
-					tools.ToolIDToolInfo.String(),
-					tools.ToolIDToolSearch.String(),
-				}
-				if !slices.Equal(got, wantInitial) {
-					t.Fatalf("initial DeferBuiltins list = %v, want %v", got, wantInitial)
-				}
-				if _, err := session.CallTool(
-					ctx,
-					&sdkmcp.CallToolParams{Name: tools.ToolIDToolSearch.String()},
-				); err != nil {
-					t.Fatal(err)
-				}
-				select {
-				case update := <-updates:
-					if update.err != nil {
-						t.Fatal(update.err)
-					}
-					wantAfter := append(slices.Clone(wantInitial), vaultID.String())
-					slices.Sort(wantAfter)
-					if gotAfter := sdkToolNames(update.result.Tools); !slices.Equal(gotAfter, wantAfter) {
-						t.Fatalf("activated DeferBuiltins list = %v, want %v", gotAfter, wantAfter)
-					}
-				case <-ctx.Done():
-					t.Fatal("timed out waiting for deferred builtin list_changed notification")
-				}
-				res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: vaultID.String()})
-				if err != nil || res.IsError || proxy.lastCall(t).ToolName != vaultID.String() {
-					t.Fatalf("deferred builtin call = %#v, %v", res, err)
-				}
-			})
+			}
+			t.Fatal("missing search tool")
+			return ""
+		}
+		refresh := func(projection HostedProjectionResponse) string {
+			t.Helper()
+			// The SDK invalidates its list cache when it receives the projection notification.
+			stub.emitProjection(t, projection)
+			select {
+			case update := <-updates:
+				return description(update.result, update.err)
+			case <-time.After(2 * time.Second):
+				t.Fatal("missing directory change notification")
+				return ""
+			}
+		}
+		if got := description(session.ListTools(t.Context(), nil)); !strings.Contains(got, "- alpha: 1 tool") {
+			t.Fatal(got)
+		}
+		next := []tools.ToolView{
+			search,
+			router,
+			hostedBudgetTestView("beta", "one"),
+			hostedBudgetTestView("beta", "two"),
+		}
+		replaced := refresh(HostedProjectionResponse{Digest: "replaced", Tools: next})
+		if strings.Contains(replaced, "- alpha:") || !strings.Contains(replaced, "- beta: 2 tools") {
+			t.Fatal(replaced)
+		}
+		direct := refresh(HostedProjectionResponse{Digest: "direct", Tools: []tools.ToolView{search, next[2]}})
+		if direct != hostedToolDescription(search.Descriptor) {
+			t.Fatalf("direct listing retained the directory: %s", direct)
+		}
+	})
+	t.Run("Should describe only unlisted sources by count [UT-010 UT-040]", func(t *testing.T) {
+		t.Parallel()
+		views := []tools.ToolView{hostedRouterView(t), hostedBuiltinTestView(tools.ToolIDToolList)}
+		instructions := hostedServerOptions(true, views).Instructions
+		if !strings.Contains(instructions, "- compozy: 1 more tool") ||
+			!strings.Contains(instructions, "compozy__tool_call") ||
+			strings.Count(instructions, "\n- ") != 1 {
+			t.Fatal(instructions)
+		}
+		for n, suffix := range map[int]string{17: "... 1 more source", 18: "... 2 more sources"} {
+			counts := map[string]int{}
+			for i := range n {
+				counts[fmt.Sprintf("server%d", i)] = i + 1
+			}
+			got := catalogInstructions(counts)
+			if !strings.Contains(got, suffix+"\n") || strings.Count(got, "\n- ") != 16 ||
+				strings.Contains(got, "- server0:") {
+				t.Fatal(got)
+			}
+		}
+		if text := hostedServerOptions(true, views[:1]).Instructions; text != "" {
+			t.Fatal(text)
+		}
+	})
+	t.Run("Should cap the direct fallback in pinned order [UT-052 UT-086]", func(t *testing.T) {
+		t.Parallel()
+		var views []tools.ToolView
+		for i := range 2044 {
+			views = append(views, hostedBudgetTestView("fixture", fmt.Sprintf("echo%04d", i)))
+		}
+		pinned := []tools.ToolID{
+			tools.ToolIDToolList,
+			tools.ToolIDToolSearch,
+			tools.ToolIDToolInfo,
+			tools.ToolIDTerminalExec,
+			tools.ToolIDMonitorCreate,
+		}
+		for _, id := range pinned {
+			views = append(views, hostedBuiltinTestView(id))
+		}
+		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "direct", Tools: views, Digest: "direct"})
+		stub.callResult = HostedCallResponse{Result: tools.ToolResult{Structured: []byte(`{"ok":true}`)}}
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
+		instructions := session.InitializeResult().Instructions
+		if strings.Contains(instructions, tools.ToolIDToolCall.String()) ||
+			!strings.Contains(instructions, "tools/list") {
+			t.Fatalf("direct listing instructions = %q", instructions)
+		}
+		if got := hostedServerOptions(true, views[1:]).Instructions; got != "" {
+			t.Fatalf("unexpected limit notice for a complete list: %q", got)
+		}
+		params := &sdkmcp.ListToolsParams{}
+		var names []string
+		for _, want := range []int{1000, 1000, 48} {
+			page, err := session.ListTools(t.Context(), params)
+			if err != nil || len(page.Tools) != want {
+				t.Fatalf("page size want %d, error %v", want, err)
+			}
+			for _, tool := range page.Tools {
+				names = append(names, tool.Name)
+			}
+			params.Cursor = page.NextCursor
+		}
+		for i, id := range pinned {
+			if names[i] != id.String() {
+				t.Fatalf("pinned entries = %v", names[:5])
+			}
+		}
+		if params.Cursor != "" || names[2047] != "mcp__fixture__echo2042" || !slices.IsSorted(names[5:]) {
+			t.Fatal("incorrect overflow cut")
+		}
+		last := names[len(names)-1]
+		if !strings.Contains(instructions, last) {
+			t.Fatalf("missing cutoff %q in %q", last, instructions)
+		}
+		miss := func(name string) contract.ToolErrorPayload {
+			t.Helper()
+			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: name})
+			if err != nil || result == nil || !result.IsError {
+				t.Fatalf("call %q = %v %v", name, result, err)
+			}
+			data, err := json.Marshal(result.StructuredContent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var failure contract.ToolErrorResponse
+			if err := json.Unmarshal(data, &failure); err != nil || failure.Error.Code != tools.ErrorCodeNotFound {
+				t.Fatalf("call %q = %s, %v", name, data, err)
+			}
+			return failure.Error
+		}
+		if got := miss("mcp__fixture__echo2043"); got.ToolID != "mcp__fixture__echo2043" ||
+			!strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("overflow error = %+v", got)
+		}
+		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: last})
+		if err != nil || result == nil || result.IsError {
+			t.Fatalf("last listed tool = %v %v", result, err)
+		}
+
+		// A new tool sorts ahead of the last listed tool. Both remain in the permitted projection.
+		expanded := append(slices.Clone(views), hostedBudgetTestView("alpha", "first"))
+		stub.mu.Lock()
+		stub.bind.Tools, stub.bind.Digest = expanded, "expanded"
+		stub.mu.Unlock()
+		stub.emitProjection(t, HostedProjectionResponse{Tools: expanded, Digest: "expanded"})
+		if got := miss(last); got.ToolID.String() != last || !strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("displaced tool error = %+v", got)
+		}
+		if got := miss("mcp__fixture__absent"); got.ToolID != "" || strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("unknown tool error = %+v", got)
+		}
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		if len(stub.calls) != 1 || stub.calls[0].ToolName != last {
+			t.Fatalf("expected one dispatch of %q, got %d calls", last, len(stub.calls))
 		}
 	})
 }

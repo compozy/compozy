@@ -14750,6 +14750,7 @@ export type ToolErrorPayload = {
   details?: {
     [key: string]: unknown;
   };
+  input_schema?: unknown;
   layer?: string;
   message: string;
   partial_result?: ToolResult | null;

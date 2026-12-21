@@ -188,6 +188,12 @@ func claudeHostedProvider(provider *compozyconfig.ProviderConfig, goos string) *
 	return &config
 }
 
+func usesHostedCatalog(provider, command string, triage bool) bool {
+	name := compozyconfig.CanonicalProviderName(provider)
+	return triage || name == "agy" || name == "codex" ||
+		compozyconfig.IsNativeAgyACPCommand(command) || providerexec.IsCodexAgentBridge(command)
+}
+
 func (m *Manager) hostedMCPBudgetedServers(
 	harness compozyconfig.ProviderHarness, opts acp.StartOpts,
 ) []compozyconfig.MCPServer {
@@ -195,9 +201,12 @@ func (m *Manager) hostedMCPBudgetedServers(
 		return opts.MCPServers
 	}
 	isClaude := providerexec.IsClaudeAgentBridge(opts.Command)
-	isAgy := compozyconfig.CanonicalProviderName(opts.ProviderName) == "agy" ||
-		compozyconfig.IsNativeAgyACPCommand(opts.Command)
-	if !isAgy && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
+	catalog := usesHostedCatalog(
+		opts.ProviderName,
+		opts.Command,
+		opts.ExecutionPolicyValue() == acp.ExecutionPolicyTriage,
+	)
+	if !catalog && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
 		return opts.MCPServers
 	}
 	index := slices.IndexFunc(opts.MCPServers, func(server compozyconfig.MCPServer) bool {
@@ -208,11 +217,10 @@ func (m *Manager) hostedMCPBudgetedServers(
 	}
 	servers := slices.Clone(opts.MCPServers)
 	args := slices.Clone(servers[index].Args)
-	if m.hostedMCPToolListThreshold > 0 {
+	if catalog {
+		args = append(args, toolmeta.HostedCatalogFlag)
+	} else {
 		args = append(args, toolmeta.HostedToolListThresholdFlag, strconv.Itoa(m.hostedMCPToolListThreshold))
-	}
-	if isAgy {
-		args = append(args, toolmeta.HostedDeferBuiltinsFlag)
 	}
 	servers[index].Args = args
 	return servers

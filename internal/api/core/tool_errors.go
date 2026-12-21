@@ -153,6 +153,7 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 		payload.Message = http.StatusText(status)
 	} else if toolErr, ok := errors.AsType[*toolspkg.ToolError](err); ok {
 		payload.Code = toolErr.Code
+		payload.InputSchema = toolErr.InputSchema
 		payload.Retryable = toolErr.Retryable
 		payload.ClientMessageID = toolErr.ClientMessageID
 		payload.ProviderError = toolErr.ProviderError

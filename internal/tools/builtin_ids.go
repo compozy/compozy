@@ -1,11 +1,15 @@
 package tools
 
+import "github.com/compozy/compozy/internal/toolmeta"
+
 const (
 	// BuiltinSourceOwner is the source owner for daemon-compiled Compozy tools.
 	BuiltinSourceOwner = "daemon"
 )
 
 const (
+	// ToolIDToolCall routes a call to one session tool by canonical ID.
+	ToolIDToolCall ToolID = toolmeta.RouterToolID
 	// ToolIDToolList lists tools in the caller's effective registry projection.
 	ToolIDToolList ToolID = "compozy__tool_list"
 	// ToolIDToolSearch searches tools in the caller's effective registry projection.

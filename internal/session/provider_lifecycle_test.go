@@ -467,6 +467,43 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name, command string
+		eager         bool
+	}{
+		{"Should abort an eager catalog on bind failure [UT-081]", "codex-acp", true},
+		{"Should let AGY bind the catalog after startup [UT-081]", "agy acp", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			launcher := &recordingHostedMCPLauncher{bindErr: errors.New("bind failure")}
+			h.manager.hostedMCP = launcher
+			servers := []compozyconfig.MCPServer{
+				{Name: toolmeta.HostedServerName, Args: []string{toolmeta.HostedBindNonceFlag, "fixture"}},
+			}
+			opts := h.manager.prepareHostedMCPStartup(
+				&Session{ID: "catalog"},
+				&sessionStartRuntime{mcpServers: servers},
+				acp.StartOpts{Command: tc.command, MCPServers: servers},
+			)
+			if !tc.eager {
+				if opts.FinalizeStartup != nil || len(launcher.waits) != 0 {
+					t.Fatal("lazy launch waited for bind")
+				}
+				return
+			}
+			if opts.FinalizeStartup == nil {
+				t.Fatal("missing bind gate")
+			}
+			if _, _, err := opts.FinalizeStartup(
+				t.Context(),
+			); !errors.Is(err, launcher.bindErr) || len(launcher.waits) != 1 ||
+				len(launcher.cancels) != 1 {
+				t.Fatalf("waits=%v cancellations=%v err=%v", launcher.waits, launcher.cancels, err)
+			}
+		})
+	}
 	t.Run("Should preserve the prior binding and transcript when replacement startup fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -1075,12 +1112,13 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 		harness   compozyconfig.ProviderHarness
 		threshold int
 		budgeted  bool
+		catalog   bool
 	}{
 		{name: "Should budget the Claude bridge", command: "npx -y @agentclientprotocol/claude-agent-acp@latest",
 			threshold: 20, budgeted: true},
 		{name: "Should preserve the Claude default", command: "claude-agent-acp"},
-		{name: "Should preserve the full Codex list", command: "npx -y @agentclientprotocol/codex-acp",
-			threshold: 20},
+		{name: "Should select the fixed catalog for Codex", command: "npx -y @agentclientprotocol/codex-acp",
+			threshold: 20, catalog: true},
 		{name: "Should preserve the full list after a hook selects a direct command", command: "claude",
 			threshold: 20},
 		{name: "Should preserve the full Pi list", command: "claude-agent-acp",
@@ -1098,6 +1136,9 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 			}
 			got := manager.hostedMCPBudgetedServers(tc.harness, acp.StartOpts{Command: tc.command, MCPServers: servers})
 			want := slices.Clone(hostedArgs)
+			if tc.catalog {
+				want = append(want, toolmeta.HostedCatalogFlag)
+			}
 			if tc.budgeted {
 				want = append(want, toolmeta.HostedToolListThresholdFlag, "20")
 			}
@@ -1108,7 +1149,7 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 		})
 	}
 	t.Run(
-		"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold",
+		"Should use the fixed catalog for both Antigravity launch kinds",
 		func(t *testing.T) {
 			t.Parallel()
 			hostedArgs := []string{"tool", "mcp", "--session", "sess-agy", toolmeta.HostedBindNonceFlag, "nonce"}
@@ -1126,7 +1167,7 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 				opts.MCPServers = servers
 				manager := Manager{hostedMCP: &activationHostedLauncher{}}
 				got := manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
-				want := append(slices.Clone(hostedArgs), toolmeta.HostedDeferBuiltinsFlag)
+				want := append(slices.Clone(hostedArgs), toolmeta.HostedCatalogFlag)
 				if !slices.Equal(got[0].Args, want) {
 					t.Fatalf("%s agy launch args = %v, want %v", tc.name, got[0].Args, want)
 				}

@@ -1306,6 +1306,51 @@ func TestInstanceRotationAdmissionGuard(t *testing.T) {
 
 func TestCheckInHostedLaunch(t *testing.T) {
 	for _, tc := range []struct {
+		provider, command string
+		triage            bool
+	}{
+		{"codex", "", false},
+		{"agy", "", false},
+		{"claude", "", true},
+		{"codex-work", "codex-acp", false},
+		{"agy-work", "agy acp", false},
+	} {
+		t.Run("Should launch the catalog for "+tc.provider+" [UT-048 UT-085]", func(t *testing.T) {
+			t.Parallel()
+			manager := newHarness(t).manager
+			manager.hostedMCP = &recordingHostedMCPLauncher{}
+			var promptCatalog bool
+			manager.startupOverlay = startupPromptOverlayFunc(
+				func(_ context.Context, startup StartupPromptContext, prompt string) (string, error) {
+					promptCatalog = startup.HostedCatalog
+					return prompt, nil
+				},
+			)
+			runtime := sessionStartRuntime{agent: compozyconfig.ResolvedAgent{
+				Provider: tc.provider, Command: tc.command, Harness: compozyconfig.ProviderHarnessACP, SessionMCP: true,
+			}}
+			spec := sessionStartSpec{sessionID: "catalog", sessionType: SessionTypeUser, instanceID: "instance"}
+			opts := acp.StartOpts{
+				ProviderName: tc.provider, Command: tc.command,
+				MCPServers: []compozyconfig.MCPServer{
+					{Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "fixture"}},
+				},
+			}
+			if tc.triage {
+				spec.sessionType = SessionTypeTriage
+				opts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
+			}
+			if err := manager.assembleAcceptedStartupDefinition(t.Context(), &spec, &runtime, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			servers := manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
+			if !promptCatalog || len(servers) != 1 || !slices.Contains(servers[0].Args, "--catalog") {
+				t.Fatal("missing catalog guidance or launch flag")
+			}
+		})
+	}
+
+	for _, tc := range []struct {
 		name                                   string
 		disabled, providerOff, launcherMissing bool
 		status                                 string

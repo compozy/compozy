@@ -145,6 +145,7 @@ type HostedProjectionResponse struct {
 
 // HostedCallRequest invokes one hosted MCP tool through the registry.
 type HostedCallRequest struct {
+	routedBy           tools.ToolID
 	DiscoverTools      bool            `json:"discover_tools,omitempty"`
 	ReportWaitProgress bool            `json:"report_wait_progress,omitempty"`
 	BindID             string          `json:"bind_id"`
@@ -156,7 +157,9 @@ type HostedCallRequest struct {
 
 // HostedCallResponse carries the canonical registry result envelope.
 type HostedCallResponse struct {
-	afterResponse func()
+	EffectiveToolID    tools.ToolID `json:"effective_tool_id,omitempty"`
+	RequiresStructured bool         `json:"requires_structured,omitempty"`
+	afterResponse      func()
 
 	Result            tools.ToolResult `json:"result"`
 	DiscoveredToolIDs []tools.ToolID   `json:"discovered_tool_ids,omitempty"`

@@ -86,10 +86,23 @@ Em geral, o agente gerenciado descobre as ferramentas antes de chamá-las. Os ID
 - `compozy__catalog`
 - `compozy__tool_search`
 - `compozy__tool_info`
+- `compozy__tool_call`
 - `compozy__skill_search`
 - `compozy__skill_view`
 
-Em uma sessão gerenciada sem restrições adicionais, o MCP hospedado apresenta todo o catálogo de ferramentas disponíveis para chamada. O CompozyOS não acrescenta uma lista automática de permissões de bootstrap ou catálogo a essa seleção. Definições de agente, linhagem da sessão, fontes desativadas, listas de bloqueio e controles de aprovação e risco ainda podem limitar ou impedir chamadas.
+O Codex e o agy usam o modo catálogo em `compozy-hosted-tools`. O servidor lista até 24 ferramentas principais e `compozy__tool_call` quando há outras ferramentas disponíveis. Assim, catálogos grandes respeitam o limite de 2.048 ferramentas do Codex. As instruções do servidor mostram até 16 fontes e o número de ferramentas de cada uma.
+
+1. Busque o ID canônico com `compozy__tool_search`. Consulte o schema de entrada com `compozy__tool_info`.
+2. Use a referência direta se o ambiente de execução a listar.
+3. Para outras ferramentas permitidas, chame `compozy__tool_call` com `tool_id` e o objeto opcional `arguments`.
+
+Por exemplo, `{"tool_id":"compozy__tool_list","arguments":{"limit":10}}` solicita as dez primeiras ferramentas. Se você omitir `arguments`, a ferramenta recebe `{}`. A busca não altera a lista. O roteador não pode chamar a si mesmo. Se a política bloquear o roteador, o servidor lista diretamente até 2.048 ferramentas permitidas.
+Quando a lista atingir esse limite, consulte `tools/list` antes de usar as ferramentas e após cada atualização.
+Uma nova ferramenta pode ocupar o lugar de outra na lista. Chamadas a ferramentas permitidas além do limite retornam `tool_not_found` com o ID da ferramenta.
+O Antigravity pode omitir schemas de uma lista direta extensa mesmo com menos de 2.048 ferramentas.
+Confira se o provider oferece cada ferramenta necessária. Se faltar alguma, restrinja a lista do agente e inicie uma nova sessão.
+
+A ferramenta de destino mantém suas regras de acesso, hooks e aprovações. O provider pode pedir aprovação até para uma leitura. Para entradas inválidas, `schema_invalid` inclui `input_schema` quando o schema tem até 32 KiB. Os demais providers normalmente listam todas as ferramentas disponíveis. Definições de agente, linhagem da sessão e configurações das fontes podem restringir o acesso.
 
 Um agente ou uma sessão delegada que exige ferramentas específicas só pode iniciar com esse catálogo hospedado. Se o MCP hospedado estiver ausente, não puder iniciar ou estiver desativado pelo provider, o CompozyOS retorna um diagnóstico de disponibilidade antes de iniciar o provider. Sessões sem restrições podem iniciar sem ferramentas hospedadas se o contrato não as exigir.
 
@@ -102,7 +115,7 @@ A sequência esperada aparece no diagrama.
 <Mermaid
   chart={`flowchart LR
     ToolSearch["Resolver o ID canônico compozy__tool_search"] --> ToolInfo["Resolver o ID canônico compozy__tool_info"]
-    ToolInfo --> Invoke["Chamar a referência de ferramenta retornada"]
+    ToolInfo --> Invoke["Usar a referência direta ou compozy__tool_call"]
     SkillSearch["Resolver o ID canônico compozy__skill_search"] --> SkillView["Resolver o ID canônico compozy__skill_view"]`}
   caption="Agentes gerenciados devem descobrir ferramentas e skills antes de executar uma ação no runtime."
 />

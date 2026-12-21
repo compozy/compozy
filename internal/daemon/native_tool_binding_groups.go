@@ -8,6 +8,7 @@ func (n *daemonNativeTools) registryToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDToolCall: {call: routerGuard, availability: availability},
 		toolspkg.ToolIDToolList: {
 			call:         n.toolList,
 			availability: availability,

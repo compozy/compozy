@@ -335,6 +335,42 @@ func testHarnessContextIntegrationResolverStableAcrossResume(t *testing.T) {
 }
 
 func TestHarnessContextIntegrationScopesToolGuidanceForInternalCallers(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		catalog, denied, want bool
+	}{
+		{"mention a listed router for a custom bridge", true, false, true},
+		{"omit a denied router", true, true, false},
+		{"omit catalog guidance for a direct launch", false, false, false},
+	} {
+		t.Run("Should "+tc.name+" [UT-086]", func(t *testing.T) {
+			t.Parallel()
+			policy := toolspkg.DefaultPolicyInputs()
+			if tc.denied {
+				deny, err := toolspkg.ParseToolPattern("compozy__tool_call")
+				if err != nil {
+					t.Fatal(err)
+				}
+				policy.DenyTools = []toolspkg.ToolPattern{deny}
+			}
+			registry := newDaemonNativeRegistry(
+				t,
+				&daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})},
+				policy,
+			)
+			overlay := compozyRuntimePromptOverlay{state: &bootState{toolRegistry: registry}}
+			prompt, err := overlay.Apply(
+				t.Context(),
+				session.StartupPromptContext{Provider: "codex-work", SessionID: "catalog", HostedCatalog: tc.catalog},
+				"",
+			)
+			if err != nil || strings.Contains(prompt, "run through compozy__tool_call") != tc.want ||
+				strings.Contains(prompt, "Subagents can run without") {
+				t.Fatalf("want router guidance=%t, error=%v", tc.want, err)
+			}
+		})
+	}
+
 	for _, skillsEnabled := range []bool{true, false} {
 		t.Run(
 			fmt.Sprintf(

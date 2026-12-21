@@ -249,3 +249,46 @@ func TestSchemaReadVisibility(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should share canonical input with provider wrappers [UT-059]", func(t *testing.T) {
+		t.Parallel()
+		raw := json.RawMessage(`{"tool_id":"mcp__fixture__echo","arguments":{"limit":5}}`)
+		call, ok, err := toolmeta.ParseRouterCall(toolmeta.RouterToolID, raw)
+		if err != nil || !ok || call.InnerToolID != "mcp__fixture__echo" || string(call.Arguments) != `{"limit":5}` {
+			t.Fatalf("parse = %+v, %v", call, err)
+		}
+		for _, tc := range []struct{ name, input string }{
+			{"canonical arguments", string(raw)},
+			{"a Codex wrapper", `{"server":"compozy-hosted-tools","tool":"compozy__tool_call","arguments":` + string(raw) + "}"},
+			{"an AGY wrapper", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__tool_call","Arguments":` + string(raw) + "}"},
+		} {
+			t.Run("Should unwrap "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				id, args := toolmeta.UnwrapToolArguments(
+					toolmeta.ToolIdentity{CanonicalToolID: toolmeta.RouterToolID},
+					[]byte(tc.input),
+				)
+				if id != call.InnerToolID || string(args) != string(call.Arguments) {
+					t.Fatalf("unwrap = %s %s", id, args)
+				}
+			})
+		}
+	})
+	for _, tc := range []struct{ name, input, reason string }{
+		{"a missing ID", `{}`, "canonical tool ID"},
+		{"recursion", `{"tool_id":"compozy__tool_call"}`, "cannot call itself"},
+		{"null arguments", `{"tool_id":"compozy__skill_view","arguments":null}`, "arguments must be a JSON object"},
+		{"array arguments", `{"tool_id":"compozy__skill_view","arguments":[]}`, "arguments must be a JSON object"},
+		{"extra fields", `{"tool_id":"compozy__skill_view","session_id":"override"}`, "accepts only tool_id and arguments"},
+	} {
+		t.Run("Should reject "+tc.name+" [UT-059]", func(t *testing.T) {
+			t.Parallel()
+			_, ok, err := toolmeta.ParseRouterCall(toolmeta.RouterToolID, []byte(tc.input))
+			if !ok || err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("parse = %t, %v, want router error containing %q", ok, err, tc.reason)
+			}
+		})
+	}
+}

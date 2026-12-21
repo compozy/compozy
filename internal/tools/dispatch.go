@@ -53,6 +53,12 @@ func (r *RuntimeRegistry) dispatch(
 		audit.denyReason = string(ReasonCheckInPolicyUnavailable)
 		return ToolResult{}, err
 	}
+	// Recheck explicit denies even if a client retained an older listing.
+	if req.RoutedBy == ToolIDToolCall &&
+		(matchesToolPattern(inputs.DenyTools, req.RoutedBy) || matchesToolPattern(inputs.Agent.DenyTools, req.RoutedBy)) {
+		return ToolResult{}, NewToolError(ErrorCodeDenied, req.RoutedBy,
+			"Tool policy denies this call.", ErrToolDenied, ReasonPolicyDenied)
+	}
 	started := time.Now().UTC()
 	// The record exists before normalization so a cross-workspace admission there marks it.
 	if err := contextErr(ctx, req.ToolID); err != nil {
@@ -69,8 +75,28 @@ func (r *RuntimeRegistry) dispatch(
 	if err != nil {
 		return ToolResult{}, err
 	}
+	return r.dispatchAdmitted(ctx, handlerCtx, scope, req, audit, started)
+}
+
+func (r *RuntimeRegistry) dispatchAdmitted(
+	ctx, handlerCtx context.Context,
+	scope Scope,
+	req CallRequest,
+	audit *checkInDispatch,
+	started time.Time,
+) (result ToolResult, callErr error) {
 	target, err := r.resolveDispatchTarget(ctx, scope, req)
 	target.audit = audit
+	if req.RoutedBy == ToolIDToolCall {
+		defer func() {
+			if callErr != nil {
+				callErr = routedFailure(callErr, target.descriptor)
+				return
+			}
+			result.EffectiveToolID = target.descriptor.ID
+			result.RequiresStructured = target.descriptor.RequiresStructuredResult()
+		}()
+	}
 	if target.descriptor.ID != "" {
 		audit.descriptor = target.descriptor
 		setCallSpanRisk(ctx, target.descriptor.Risk)

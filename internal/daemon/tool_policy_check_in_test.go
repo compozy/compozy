@@ -16,6 +16,24 @@ import (
 
 func TestCheckInSessionPolicy(t *testing.T) {
 	t.Parallel()
+	t.Run("Should project the router for a non-core triage read [UT-085]", func(t *testing.T) {
+		t.Parallel()
+		policy := tools.DefaultPolicyInputs()
+		policy.CheckIn = &tools.CheckInPolicy{ReadOnly: true, OccurrenceID: "triage"}
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})},
+			policy,
+		)
+		views, err := registry.List(t.Context(), tools.Scope{SessionID: "triage"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeViewContains(t, views, tools.ToolIDToolCall)
+		requireNativeViewContains(t, views, tools.ToolIDToolList)
+		requireNativeViewExcludes(t, views, tools.ToolIDTerminalExec)
+	})
+
 	t.Run("Should disable all tools for unbound triage [UT-009]", func(t *testing.T) {
 		t.Parallel()
 		inputs := tools.PolicyInputs{ApprovalAvailable: true}

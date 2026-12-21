@@ -3795,6 +3795,170 @@ func TestHostedToolPermissionGates(t *testing.T) {
 		return <-result
 	}
 
+	for _, bridge := range []string{"claude", "codex"} {
+		t.Run(
+			"Should allow reads under the same daemon policy when only the router prompts on "+bridge+" [UT-056]",
+			func(t *testing.T) {
+				t.Parallel()
+				proc, active := newProcess(t, compozyconfig.PermissionModeApproveReads, bridge, "minted")
+				proc.permissionTimeout = 5 * time.Second
+				const target = "compozy__tool_list"
+				read := daemonRequest(target, acpsdk.ToolKindRead)
+				read.ToolCall.RawInput = map[string]any{"limit": 5}
+				for _, routed := range []bool{false, true} {
+					if routed {
+						args := map[string]any{"tool_id": target, "arguments": read.ToolCall.RawInput}
+						gate := claudeRequest(
+							"compozy-hosted-tools",
+							"dynamic",
+							"mcp__compozy-hosted-tools__compozy__tool_call",
+						)
+						gate.ToolCall.RawInput = args
+						if bridge == "codex" {
+							gate = codexRequest("compozy-hosted-tools")
+							gate.ToolCall.RawInput = map[string]any{
+								"server":    "compozy-hosted-tools",
+								"tool":      "compozy__tool_call",
+								"arguments": args,
+							}
+						}
+						display, _ := proc.attributedPermission(gate, permissionActorProvider)
+						if permissionToolID(display) != target ||
+							string(mustMarshalJSON(display.ToolCall.RawInput)) != `{"limit":5}` {
+							t.Fatal("routed read omitted its target or arguments")
+						}
+						assertOutcome(t, answerPrompt(t, proc, active, gate, permissionActorProvider), "allow-once")
+					}
+					response, err := proc.resolvePermissionRequest(t.Context(), read, permissionActorSystem)
+					if err != nil {
+						t.Fatal(err)
+					}
+					assertOutcome(t, response, "allow-once")
+					if receipt := collectEventsUntilCount(t, active.events, 1)[0]; receipt.Decision == "" {
+						t.Fatal("the daemon prompted for a read")
+					}
+				}
+			},
+		)
+		t.Run(
+			"Should apply the same daemon gate for routed and direct "+bridge+" requests [UT-056 UT-082]",
+			func(t *testing.T) {
+				t.Parallel()
+				proc, active := newProcess(t, compozyconfig.PermissionModeApproveReads, bridge, "minted")
+				proc.permissionTimeout = 5 * time.Second
+				const target = "compozy__worktree_create"
+				for _, routed := range []bool{false, true} {
+					id, args := target, input
+					if routed {
+						id = "compozy__tool_call"
+						args = map[string]any{"tool_id": target, "arguments": input}
+					}
+					gate := claudeRequest("compozy-hosted-tools", "dynamic", "mcp__compozy-hosted-tools__"+id)
+					gate.ToolCall.RawInput = args
+					if bridge == "codex" {
+						gate = codexRequest("compozy-hosted-tools")
+						gate.ToolCall.RawInput = map[string]any{
+							"server":    "compozy-hosted-tools",
+							"tool":      id,
+							"arguments": args,
+						}
+					}
+					if routed {
+						display, _ := proc.attributedPermission(gate, permissionActorProvider)
+						raw := buildPermissionEventRaw("request", decisionPending, display)
+						var receipt permissionEventRaw
+						if err := json.Unmarshal(
+							raw,
+							&receipt,
+						); err != nil || receipt.ToolID != target || receipt.ToolCall.Title != target ||
+							string(receipt.ToolInput) != `{"name":"fix-1200","workspace":"compozy"}` {
+							t.Fatalf("receipt %s %v", raw, err)
+						}
+					}
+					assertOutcome(t, answerPrompt(t, proc, active, gate, permissionActorProvider), "allow-once")
+					daemon := daemonRequest(target, acpsdk.ToolKindExecute)
+					changed := daemon
+					changed.ToolCall.RawInput = map[string]any{"name": "different"}
+					once := daemon
+					once.Options = options
+					if proc.answeredByHostedToolGate(daemon, permissionActorSystem, permissionSourceRule) ||
+						proc.consumeHostedApproval(changed) ||
+						proc.consumeHostedApproval(once) {
+						t.Fatal("ineligible prompt consumed an approval")
+					}
+					assertOutcome(t, answerPrompt(t, proc, active, changed, permissionActorSystem), "allow-once")
+					assertOutcome(t, answerPrompt(t, proc, active, once, permissionActorSystem), "allow-once")
+					response, err := proc.resolvePermissionRequest(t.Context(), daemon, permissionActorSystem)
+					if err != nil || len(active.events) != 0 {
+						t.Fatalf("repeated prompt: %v", err)
+					}
+					assertOutcome(t, response, "allow-once")
+				}
+			},
+		)
+	}
+	t.Run("Should separate ID-only denials and preserve the Codex receipt [UT-083]", func(t *testing.T) {
+		t.Parallel()
+		proc, active := newProcess(t, compozyconfig.PermissionModeApproveReads, "codex", "minted")
+		proc.permissionTimeout = 5 * time.Second
+		proc.permissionDenials = &PermissionDenials{}
+		for i, target := range []string{"compozy__worktree_create", "compozy__session_create"} {
+			id := fmt.Sprintf("announced-%d", i)
+			proc.observeHostedToolCall(
+				acpsdk.SessionUpdate{
+					ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
+						ToolCallId: acpsdk.ToolCallId(id),
+						RawInput: map[string]any{
+							"server":    "compozy-hosted-tools",
+							"tool":      "compozy__tool_call",
+							"arguments": map[string]any{"tool_id": target, "arguments": input},
+						},
+					},
+				},
+			)
+			request := acpsdk.RequestPermissionRequest{
+				SessionId: "sess-direct",
+				Options:   options,
+				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: acpsdk.ToolCallId(id), Kind: new(acpsdk.ToolKindExecute)},
+			}
+			result := make(chan error, 1)
+			go func() {
+				_, err := proc.resolvePermissionRequest(t.Context(), request, permissionActorProvider)
+				result <- err
+			}()
+			event := collectEventsUntilCount(t, active.events, 1)[0]
+			var receipt permissionEventRaw
+			if err := json.Unmarshal(
+				event.Raw,
+				&receipt,
+			); err != nil || event.Decision != "" || event.Title != target || receipt.ToolCall.ID != id || receipt.ToolID != target || len(receipt.Options) != 2 ||
+				receipt.Options[0].OptionID != "allow-once" {
+				t.Fatalf("pending %s = %s, %v", target, event.Raw, err)
+			}
+			if err := proc.ResolvePermission(
+				ApproveRequest{TurnID: "turn-hosted", Decision: string(decisionRejectOnce), ResolvedBy: "operator"},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+			collectEventsUntilCount(t, active.events, 1)
+			if i == 0 {
+				// Only expired prompts populate the repeat-denial cache.
+				display, _ := proc.attributedPermission(request, permissionActorProvider)
+				proc.permissionDenials.Record(permissionRequestDigest(display), proc.permissionDenials.Epoch())
+				response, err := proc.resolvePermissionRequest(t.Context(), request, permissionActorProvider)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOutcome(t, response, "reject-once")
+				if event := collectEventsUntilCount(t, active.events, 1)[0]; event.ResolvedByValue() != "repeat_denied" {
+					t.Fatal("the same announced call did not reuse its denial")
+				}
+			}
+		}
+	})
 	t.Run("Should not prompt for a Codex call identified by its announced tool call", func(t *testing.T) {
 		t.Parallel()
 		proc, active := newProcess(t, compozyconfig.PermissionModeApproveEdits, "codex", "minted")

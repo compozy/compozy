@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -41,6 +42,12 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 		facts.RawResult = event.Raw
 	}
 	id := toolmeta.InferCanonicalIdentity(facts)
+	if facts.IsResult {
+		if prior, ok := session.lookupRoutedIdentity(event); ok {
+			prior.identity.Outcome = id.Outcome
+			return event.WithToolIdentity(prior.identity, prior.presentation)
+		}
+	}
 	if id.Category != toolmeta.CategoryMCP {
 		if id.CanonicalToolID == "" {
 			return event.WithToolIdentity(id, nil)
@@ -50,7 +57,23 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 			&toolmeta.ToolPresentationSnapshot{Source: toolmeta.PresentationSourceCurated, Preview: id.Target},
 		)
 	}
-	registryID, args := toolmeta.UnwrapToolArguments(id, facts.RawInput)
+	return m.enrichMCPToolIdentity(session, event, workspaceID, id, facts.RawInput)
+}
+
+func (m *Manager) enrichMCPToolIdentity(
+	session *Session,
+	event acp.AgentEvent,
+	workspaceID string,
+	id toolmeta.ToolIdentity,
+	input json.RawMessage,
+) acp.AgentEvent {
+	registryID, args := toolmeta.UnwrapToolArguments(id, input)
+	routed := toolmeta.ResolveRegistryToolID(id) == toolmeta.RouterToolID && registryID != toolmeta.RouterToolID
+	if routed {
+		inner := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: registryID})
+		inner.ToolKind, inner.Outcome = id.ToolKind, id.Outcome
+		id = inner
+	}
 	if registryID == "" {
 		return event.WithToolIdentity(id, nil)
 	}
@@ -77,5 +100,41 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 	default:
 		snapshot = nil
 	}
-	return event.WithToolIdentity(id, snapshot)
+	event = event.WithToolIdentity(id, snapshot)
+	if routed && event.Type == acp.EventTypeToolCall && event.ToolCallID != "" {
+		session.recordRoutedIdentity(event)
+	}
+	return event
+}
+
+// Retain the redacted identity until the turn ends. ACP can send more output after a synthetic result.
+type routedIdentity struct {
+	identity     toolmeta.ToolIdentity
+	presentation *toolmeta.ToolPresentationSnapshot
+}
+type routedCallIdentities struct {
+	turn  string
+	calls map[string]routedIdentity
+}
+
+func (s *Session) recordRoutedIdentity(event acp.AgentEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.currentTurnID != event.TurnID {
+		return
+	}
+	if s.routedCalls.turn != event.TurnID || s.routedCalls.calls == nil {
+		s.routedCalls = routedCallIdentities{event.TurnID, make(map[string]routedIdentity)}
+	}
+	s.routedCalls.calls[event.ToolCallID] = routedIdentity{event.ToolIdentity(), event.ToolPresentation()}
+}
+
+func (s *Session) lookupRoutedIdentity(event acp.AgentEvent) (routedIdentity, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.routedCalls.turn != event.TurnID {
+		return routedIdentity{}, false
+	}
+	prior, ok := s.routedCalls.calls[event.ToolCallID]
+	return prior, ok
 }

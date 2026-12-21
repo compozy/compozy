@@ -24,22 +24,22 @@ type hostedProxyCatalog struct {
 	mu     sync.Mutex
 
 	threshold               int
-	deferBuiltins           bool
+	catalogMode             bool
 	discoveryRefreshTimeout time.Duration
 	pendingDiscoveryTTL     time.Duration
 
-	catalog          tools.AdvertisedCatalog
-	freshness        *hostedListFreshness
-	search           *tools.Descriptor
-	listed           map[string]string
-	listedAt         map[string]uint64
-	deferred         map[tools.ToolID]*tools.ToolView
-	deferredBuiltins int
-	directory        map[string]int
-	pending          map[tools.ToolID]time.Time
-	changed          chan struct{}
-	delivery         hostedListDelivery
-	subscriptions    *hostedSubscriptionGate
+	catalog   tools.AdvertisedCatalog
+	freshness *hostedListFreshness
+	search    *tools.Descriptor
+	listed    map[string]string
+	listedAt  map[string]uint64
+	deferred  map[tools.ToolID]*tools.ToolView
+
+	directory     map[string]int
+	pending       map[tools.ToolID]time.Time
+	changed       chan struct{}
+	delivery      hostedListDelivery
+	subscriptions *hostedSubscriptionGate
 }
 
 func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
@@ -51,7 +51,7 @@ func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
 	}
 	return &hostedProxyCatalog{
 		threshold:               opts.ToolListThreshold,
-		deferBuiltins:           opts.DeferBuiltins,
+		catalogMode:             opts.Catalog,
 		discoveryRefreshTimeout: opts.DiscoveryRefreshTimeout,
 		pendingDiscoveryTTL:     opts.PendingDiscoveryTTL,
 		freshness:               newHostedListFreshness(),
@@ -60,27 +60,44 @@ func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
 }
 
 func (c *hostedProxyCatalog) budgeted() bool {
-	return c.threshold > 0 || c.deferBuiltins
+	return c.threshold > 0 && !c.catalogMode
 }
 
+// apply returns only the tools that the direct listing cut from this projection.
 func (c *hostedProxyCatalog) apply(
 	server *sdkmcp.Server, client HostedProxyClient, bindID string, projection HostedProjectionResponse,
-) {
+) []tools.ToolView {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	full := tools.NewAdvertisedCatalog(projection.Tools)
-	changed := false
-	if !c.budgeted() {
-		changed = applyHostedTools(server, client, bindID, projection.Tools)
-	} else {
+	var changed bool
+	var overflow []tools.ToolView
+	switch {
+	case c.catalogMode:
+		listed, counts, cut := catalogListing(projection.Tools)
+		overflow = cut
+		listing := hostedListing{views: listed, catalog: true}
+		// MCP sends instructions only at initialization. A new tools/list can read the current directory.
+		if len(counts) > 0 {
+			listing.directory = "\n\n" + catalogSourceDirectory(counts)
+		} else if len(overflow) > 0 {
+			listing.directory = "\n\n" + hostedDirectLimitNotice(listed)
+		}
+		next := reconcileHostedListing(server, client, bindID, c.listed, listing)
+		changed = hostedToolFingerprintsChanged(c.listed, next)
+		c.listed = next
+	case c.budgeted():
 		before := c.delivery.revision
 		c.applyBudgetedListing(server, client, bindID, projection.Tools, full.Digest)
 		changed = c.delivery.revision != before
+	default:
+		changed = applyHostedTools(server, client, bindID, projection.Tools)
 	}
 	if changed || full.Digest != c.catalog.Digest || full.NativeDigest != c.catalog.NativeDigest {
 		c.freshness.advanceCatalog()
 	}
 	c.catalog = full
+	return overflow
 }
 
 func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string) sdkmcp.Middleware {
@@ -154,7 +171,15 @@ func (c *hostedProxyCatalog) callMiddleware(
 		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
 			call, ok := req.(*sdkmcp.CallToolRequest)
 			if method == mcpToolsCallMethod && ok && call.Params != nil && !c.serves(server, call.Params.Name) {
-				c.refresh(ctx, server, client, bindID)
+				overflow := c.refresh(ctx, server, client, bindID)
+				if c.catalogMode && !c.serves(server, call.Params.Name) {
+					failure := catalogMiss(call.Params.Name, overflow)
+					return &sdkmcp.CallToolResult{
+						IsError:           true,
+						Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: hostedToolErrorMessage(failure)}},
+						StructuredContent: hostedToolErrorStructuredContent(failure),
+					}, nil
+				}
 			}
 			return next(ctx, method, req)
 		}
@@ -164,7 +189,7 @@ func (c *hostedProxyCatalog) callMiddleware(
 func (c *hostedProxyCatalog) serves(server *sdkmcp.Server, name string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.budgeted() {
+	if c.budgeted() || c.catalogMode {
 		_, listed := c.listed[name]
 		_, deferred := c.deferred[tools.ToolID(name)]
 		return listed || deferred
@@ -175,14 +200,14 @@ func (c *hostedProxyCatalog) serves(server *sdkmcp.Server, name string) bool {
 
 func (c *hostedProxyCatalog) refresh(
 	ctx context.Context, server *sdkmcp.Server, client HostedProxyClient, bindID string,
-) {
+) []tools.ToolView {
 	projection, err := client.HostedMCPProjection(ctx, bindID)
 	if err != nil {
 		slog.WarnContext(ctx, "mcp.hosted.call_refresh_failed",
 			"bind_id", bindID, "error", diagnostics.RedactAndBound(err.Error(), 1024))
-		return
+		return nil
 	}
-	c.apply(server, client, bindID, projection)
+	return c.apply(server, client, bindID, projection)
 }
 
 func (c *hostedProxyCatalog) listSnapshot(
@@ -190,9 +215,29 @@ func (c *hostedProxyCatalog) listSnapshot(
 ) (sdkmcp.Result, string, hostedListVersion, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	result, err := next(ctx, method, req)
+	sdkRequest := req
+	if c.catalogMode {
+		// The wire cursor addresses the pinned order, not the SDK's alphabetical order.
+		original, ok := req.(*sdkmcp.ListToolsRequest)
+		if !ok || original == nil {
+			return nil, c.catalog.Digest, hostedListVersion{}, fmt.Errorf("mcp: invalid list request %T", req)
+		}
+		copied := *original
+		if original.Params != nil {
+			params := *original.Params
+			params.Cursor = ""
+			copied.Params = &params
+		}
+		sdkRequest = &copied
+	}
+	result, err := next(ctx, method, sdkRequest)
 	if err != nil {
 		return result, c.catalog.Digest, hostedListVersion{}, err
+	}
+	if c.catalogMode {
+		if err := pageCatalog(req, result, c.catalog); err != nil {
+			return nil, c.catalog.Digest, hostedListVersion{}, err
+		}
 	}
 	if c.budgeted() {
 		c.delivery.record(req, result)

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -20,6 +21,121 @@ import (
 
 func TestHostedToolResultContract(t *testing.T) {
 	t.Parallel()
+	t.Run("Should encode routed schema errors and operator details over stdio [UT-055]", func(t *testing.T) {
+		t.Parallel()
+		router := hostedRouterView(t)
+		stub := newHostedProxyClientStub(
+			HostedBindResponse{
+				BindID: "bind",
+				Tools:  []tools.ToolView{router, hostedBuiltinTestView(tools.ToolIDToolList)},
+			},
+		)
+		stub.block = func(HostedCallRequest) (HostedCallResponse, error) {
+			failure := tools.NewOperatorToolError(
+				tools.ErrorCodeInvalidInput,
+				"mcp__fixture__echo",
+				"Invalid input.",
+				tools.ErrToolInvalidInput,
+				"Invalid limit.",
+				"Specify an integer.",
+				tools.ReasonSchemaInvalid,
+			)
+			failure.InputSchema = []byte(`{"type":"object"}`)
+			return HostedCallResponse{}, failure
+		}
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
+		result, err := session.CallTool(
+			t.Context(),
+			&sdkmcp.CallToolParams{
+				Name:      "compozy__tool_call",
+				Arguments: map[string]string{"tool_id": "mcp__fixture__echo"},
+			},
+		)
+		if err != nil || !result.IsError ||
+			!strings.HasPrefix(result.Content[0].(*sdkmcp.TextContent).Text, "schema_invalid: ") {
+			t.Fatalf("result = %+v, %v", result, err)
+		}
+		data, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var envelope contract.ToolErrorResponse
+		if err := json.Unmarshal(
+			data,
+			&envelope,
+		); err != nil || envelope.Error.Code != tools.ErrorCodeInvalidInput || !slices.Contains(envelope.Error.ReasonCodes, tools.ReasonSchemaInvalid) || len(envelope.Error.InputSchema) == 0 ||
+			len(envelope.Error.Details) != 2 {
+			t.Fatalf("envelope = %s, %v", data, err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name       string
+		structured bool
+		result     tools.ToolResult
+	}{
+		{"declared", true, tools.ToolResult{Structured: []byte(`{"ok":true}`)}},
+		{"compact", true, tools.ToolResult{Structured: []byte(`{"record":{"id":"target"}}`)}},
+		{"declared array", true, tools.ToolResult{Structured: []byte(`[1,2]`)}},
+		{"array", false, tools.ToolResult{Structured: []byte(`[1,2]`)}},
+		{"text", false, tools.ToolResult{Content: []tools.ToolContent{{Type: "text", Text: "plain"}}}},
+	} {
+		t.Run("Should render routed "+tc.name+" from the executed descriptor [UT-084]", func(t *testing.T) {
+			t.Parallel()
+			target := hostedBudgetTestView("fixture", "echo")
+			if !tc.structured {
+				target.Descriptor.OutputSchema = nil
+			}
+			if tc.name == "compact" {
+				target.Descriptor = hostedResultViewDescriptor(t)
+			}
+			router := hostedRouterView(t)
+			proxy := newHostedProxyClientStub(
+				HostedBindResponse{BindID: "router", Tools: []tools.ToolView{router, target}, Digest: "initial"},
+			)
+			proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
+				response := HostedCallResponse{Result: tc.result}
+				if req.ToolName == router.Descriptor.ID.String() {
+					proxy.emitProjection(
+						t,
+						HostedProjectionResponse{
+							Digest: "changed",
+							Tools:  []tools.ToolView{router, hostedBuiltinTestView(tools.ToolIDToolList)},
+						},
+					)
+					response.EffectiveToolID = target.Descriptor.ID
+					response.RequiresStructured = target.Descriptor.RequiresStructuredResult()
+				}
+				return response, nil
+			}
+			session := startHostedBudgetProxy(t, proxy, HostedProxyOptions{}, nil)
+			direct, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: target.Descriptor.ID.String()})
+			if err != nil || direct.IsError {
+				t.Fatalf("direct = %+v %v", direct, err)
+			}
+			routed, err := session.CallTool(
+				t.Context(),
+				&sdkmcp.CallToolParams{
+					Name:      router.Descriptor.ID.String(),
+					Arguments: map[string]string{"tool_id": target.Descriptor.ID.String()},
+				},
+			)
+			if err != nil || routed.IsError || tc.structured != target.Descriptor.RequiresStructuredResult() {
+				t.Fatalf("routed = %+v %v", routed, err)
+			}
+			if (routed.StructuredContent != nil) != tc.structured {
+				t.Fatalf("unexpected structured content for %s", tc.name)
+			}
+			a, err := json.Marshal(direct)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := json.Marshal(routed)
+			if err != nil || !bytes.Equal(a, b) {
+				t.Fatalf("direct %s routed %s err %v", a, b, err)
+			}
+		})
+	}
 
 	t.Run("Should carry runtime-owned result trust outside model-controlled content", func(t *testing.T) {
 		t.Parallel()

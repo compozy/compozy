@@ -391,6 +391,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__tool_approvals_list":          expectedNativeEntry("Reading", " ", false, "🔧", "auto"),
 		"compozy__tool_approvals_revoke":        expectedNativeEntry("Revoking", " ", false, "🔧", "auto"),
 		"compozy__tool_artifact_read":           expectedNativeEntry("Reading", " ", false, "🔧", "auto"),
+		"compozy__tool_call":                    expectedNativeEntry("Calling", " ", false, "🔧", "auto"),
 		"compozy__tool_info":                    expectedNativeEntry("Reading", " ", false, "🔧", "auto"),
 		"compozy__tool_list":                    expectedNativeEntry("Reading", " ", false, "🔧", "auto"),
 		"compozy__tool_search":                  expectedNativeEntry("Searching", " for ", false, "🔧", "query"),

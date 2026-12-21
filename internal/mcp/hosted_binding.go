@@ -205,6 +205,15 @@ func (s *HostedService) Call(
 	peer PeerInfo,
 ) (response HostedCallResponse, err error) {
 	record, recordErr := s.recordForBind(ctx, req.BindID, peer)
+	if recordErr == nil {
+		call, unwrapErr := tools.UnwrapRouterCall(
+			tools.CallRequest{ToolID: tools.ToolID(strings.TrimSpace(req.ToolName)), Input: req.Input},
+		)
+		if unwrapErr != nil {
+			return HostedCallResponse{}, unwrapErr
+		}
+		req.ToolName, req.Input, req.routedBy = call.ToolID.String(), call.Input, call.RoutedBy
+	}
 	if recordErr == nil && s.awaitResume != nil && tools.IsTerminalTool(tools.ToolID(strings.TrimSpace(req.ToolName))) {
 		record, recordErr = s.terminalRun(ctx, record, peer)
 	}
@@ -267,6 +276,7 @@ func (s *HostedService) callRecord(
 		return HostedCallResponse{}, ErrHostedRegistryRequired
 	}
 	call := tools.CallRequest{
+		RoutedBy:          req.routedBy,
 		ToolID:            toolID,
 		ToolCallID:        strings.TrimSpace(req.ToolCallID),
 		SessionID:         record.sessionID,
@@ -299,6 +309,7 @@ func (s *HostedService) callRecord(
 		return HostedCallResponse{}, err
 	}
 	response := HostedCallResponse{
+		EffectiveToolID: result.EffectiveToolID, RequiresStructured: result.RequiresStructured,
 		Result:        result,
 		afterResponse: s.componentAfterResponse(ctx, record.scope(), call, result, hostedCallID, turnID),
 	}

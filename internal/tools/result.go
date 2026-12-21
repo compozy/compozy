@@ -43,18 +43,20 @@ const (
 
 // ToolResult is the canonical result envelope for all backends.
 type ToolResult struct {
-	Component  *ToolComponentBinding      `json:"-"`
-	ComputerID remoteproto.ComputerID     `json:"-"`
-	Content    []ToolContent              `json:"content,omitempty"`
-	Structured json.RawMessage            `json:"structured,omitempty"`
-	Preview    string                     `json:"preview,omitempty"`
-	Artifacts  []ArtifactRef              `json:"artifacts,omitempty"`
-	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
-	Redactions []Redaction                `json:"redactions,omitempty"`
-	Truncated  bool                       `json:"truncated"`
-	Bytes      int64                      `json:"bytes"`
-	DurationMS int64                      `json:"duration_ms"`
-	Trust      ResultTrust                `json:"trust,omitempty"`
+	EffectiveToolID    ToolID                     `json:"-"`
+	RequiresStructured bool                       `json:"-"`
+	Component          *ToolComponentBinding      `json:"-"`
+	ComputerID         remoteproto.ComputerID     `json:"-"`
+	Content            []ToolContent              `json:"content,omitempty"`
+	Structured         json.RawMessage            `json:"structured,omitempty"`
+	Preview            string                     `json:"preview,omitempty"`
+	Artifacts          []ArtifactRef              `json:"artifacts,omitempty"`
+	Metadata           map[string]json.RawMessage `json:"metadata,omitempty"`
+	Redactions         []Redaction                `json:"redactions,omitempty"`
+	Truncated          bool                       `json:"truncated"`
+	Bytes              int64                      `json:"bytes"`
+	DurationMS         int64                      `json:"duration_ms"`
+	Trust              ResultTrust                `json:"trust,omitempty"`
 }
 
 // ToolComponentBinding is host-only metadata from the tool's admitted manifest.

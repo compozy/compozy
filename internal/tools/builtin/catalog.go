@@ -17,6 +17,7 @@ const (
 
 var catalogTools = []toolspkg.Descriptor{
 	toolListDescriptor(),
+	routerDescriptor(),
 	nativeDescriptor(
 		toolspkg.ToolIDToolSearch,
 		"tool_search",
@@ -45,6 +46,20 @@ var catalogTools = []toolspkg.Descriptor{
 		[]string{catalogToolsKey, catalogRegistryKey, descriptorKeywordDiagnostics},
 		[]string{"tool descriptor", "tool policy diagnostics"},
 	),
+}
+
+func routerDescriptor() toolspkg.Descriptor {
+	const input = `{"type":"object","required":["tool_id"],"properties":{"tool_id":{"type":"string"},"arguments":{"type":"object"}},"additionalProperties":false}`
+	d := nativeDescriptor(toolspkg.ToolIDToolCall, "tool_call", "Tool Call",
+		"Call one visible session tool by canonical tool ID. "+
+			"Use compozy__tool_search to find the ID and compozy__tool_info to read its input schema. "+
+			"Policy, approval and hooks apply to the called tool.",
+		input, toolspkg.RiskOpenWorld, false, false, true,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDBootstrap, toolspkg.ToolsetIDCatalog},
+		[]string{catalogToolsKey, catalogCatalogKey}, []string{"call tool"})
+	d.InputSchema = []byte(input)
+	d.OutputSchema = nil
+	return d
 }
 
 func toolListDescriptor() toolspkg.Descriptor {

@@ -1037,6 +1037,318 @@ func testMCPRenewalDuringShutdown(t *testing.T) {
 	}
 }
 
+func TestDaemonHostedCatalog(t *testing.T) {
+	driver := acpmock.RequireDriver(t)
+	t.Parallel()
+	seed := e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+		cfg.Providers["codex"] = acpmock.ProviderConfig(driver)
+		cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
+	}}
+	fixture, err := acpmock.LoadFixture(mockFixturePath(t, "reasoning_negotiation_fixture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex, err := fixture.Agent("reasoning-codex-max")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexAgent := func(name string, turns ...acpmock.TurnFixture) acpmock.AgentFixture {
+		return acpmock.AgentFixture{
+			Name:          name,
+			Provider:      codex.Provider,
+			Model:         codex.Model,
+			Permissions:   codex.Permissions,
+			ConfigOptions: codex.ConfigOptions,
+			Turns:         turns,
+		}
+	}
+	addServer := func(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, name, endpoint string) {
+		t.Helper()
+		definition := compozycontract.PutSettingsMCPServerRequest{
+			Server: compozycontract.SettingsMCPServerPayload{Name: name, Transport: "http", URL: endpoint},
+		}
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPut,
+			"/api/settings/mcp-servers/"+name+"?scope=user",
+			definition,
+			nil,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("Should reach a large catalog through a single Codex proxy [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+		defer cancel()
+		server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fixture", Version: "1"}, nil)
+		for i := range 2100 {
+			name := fmt.Sprintf("probe%d", i)
+			if i == 0 {
+				name = "echo"
+			}
+			server.AddTool(
+				&sdkmcp.Tool{
+					Name:        name,
+					Description: "Return the input.",
+					InputSchema: json.RawMessage(`{"type":"object","properties":{"message":{"type":"string"}}}`),
+					Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true},
+				},
+				func(_ context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+					var input map[string]string
+					if err := json.Unmarshal(req.Params.Arguments, &input); err != nil {
+						return nil, fmt.Errorf("decode fixture tool input: %w", err)
+					}
+					return &sdkmcp.CallToolResult{
+						Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: input["message"]}},
+						StructuredContent: input,
+					}, nil
+				},
+			)
+		}
+		upstream := httptest.NewServer(
+			sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil),
+		)
+		t.Cleanup(upstream.Close)
+		const agent = "mock-catalog"
+		path := filepath.Join(t.TempDir(), "catalog.json")
+		writeSessionOriginFixture(t, path, acpmock.Fixture{
+			Version: acpmock.FixtureVersion,
+			Agents: []acpmock.AgentFixture{codexAgent(agent, acpmock.TurnFixture{
+				Name: "bootstrap", Match: acpmock.TurnMatch{UserText: "noop"},
+				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "noop"}},
+			})},
+		})
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			MockAgents: []e2etest.MockAgentSpec{
+				{FixturePath: path, FixtureAgent: agent, AgentName: agent, ProviderName: "codex"},
+			},
+			ConfigSeed: seed,
+		})
+		addServer(ctx, t, h, "fixture", upstream.URL)
+		active := createBoundFixtureBackedSession(t, ctx, h, agent, "catalog")
+		registration, ok := h.MockAgentRegistration(agent)
+		if !ok {
+			t.Fatal("missing mock agent")
+		}
+		records, err := acpmock.ReadDiagnostics(registration.DiagnosticsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records = acpmock.DiagnosticsForCompozySession(records, active.ID)
+		launches := 0
+		for _, record := range records {
+			if record.LifecycleEvent != "session_new" && record.LifecycleEvent != "session_load" {
+				continue
+			}
+			for _, entry := range record.MCPServers {
+				if entry.Stdio != nil && entry.Stdio.Name == mcppkg.HostedServerName {
+					launches++
+				}
+			}
+		}
+		if launches != 1 {
+			t.Fatalf("hosted launch count = %d", launches)
+		}
+		client := startHostedMCPClient(t, ctx, requireHostedMCPStdioServer(t, records, hostedMCPServerLatest))
+		t.Cleanup(func() {
+			if err := client.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		list, err := client.ListTools(ctx, nil)
+		if err != nil || len(list.Tools) != 25 || list.NextCursor != "" ||
+			!sdkToolListContains(list.Tools, "compozy__tool_call") {
+			t.Fatalf("catalog = %v, %v", list, err)
+		}
+		waitForRuntimeCondition(
+			t,
+			"large MCP discovery",
+			45*time.Second,
+			func() bool { return activationSessionHasTool(ctx, h, active.ID, "mcp__fixture__echo") },
+		)
+		result := callToolOnActivationClient(
+			t,
+			ctx,
+			client,
+			"compozy__tool_call",
+			map[string]any{"tool_id": "mcp__fixture__echo", "arguments": map[string]any{"message": "catalog echo"}},
+		)
+		if !strings.Contains(
+			fmt.Sprint(result.StructuredContent)+strings.Join(sdkCallToolTextContent(result), ""),
+			"catalog echo",
+		) {
+			t.Fatal("missing echo result")
+		}
+		invalid := callHostedTool(
+			t,
+			ctx,
+			client,
+			toolspkg.ToolIDToolCall,
+			"invalid",
+			map[string]any{"tool_id": "mcp__fixture__echo", "arguments": map[string]any{"message": 7}},
+		)
+		if !invalid.IsError || !strings.Contains(fmt.Sprint(invalid.StructuredContent), "input_schema") ||
+			!strings.Contains(strings.Join(sdkCallToolTextContent(invalid), ""), "schema_invalid:") {
+			t.Fatalf("invalid result = %+v", invalid)
+		}
+	})
+	t.Run("Should retain skill access in a child and a subagent [IT-009]", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		const agent = "catalog-parent"
+		const worker = "catalog-worker"
+		path := filepath.Join(t.TempDir(), "catalog.json")
+		// The parent must delegate during its active turn. Each runtime lists its own hosted tools.
+		call := func(id, tool, input string) acpmock.Step {
+			return acpmock.Step{
+				Kind: acpmock.StepKindNativeToolCall, ToolCallID: id, ToolID: tool, RawInput: json.RawMessage(input),
+			}
+		}
+		writeSessionOriginFixture(t, path, acpmock.Fixture{
+			Version: acpmock.FixtureVersion,
+			Agents: []acpmock.AgentFixture{
+				codexAgent(agent, acpmock.TurnFixture{
+					Name: "parent", Match: acpmock.TurnMatch{UserText: "start both"},
+					Steps: []acpmock.Step{
+						call("spawn", "compozy__tool_call", `{"tool_id":"compozy__session_spawn","arguments":{
+							"agent_name":"catalog-worker","ttl_seconds":600,"auto_stop_on_parent":false,"inherit_permissions":true
+						}}`),
+						call("targets", "compozy__subagent_capabilities", "{}"),
+						call(
+							"delegate",
+							"compozy__subagent_delegate",
+							`{"task":"read skill","target":{"agent":"catalog-worker"}}`,
+						),
+						{Kind: acpmock.StepKindAssistant, Text: "Started both sessions."},
+					},
+				}, acpmock.TurnFixture{
+					Name: "wake", Match: acpmock.TurnMatch{TurnSource: "synthetic"},
+					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Received the result."}},
+				}),
+				codexAgent(worker, acpmock.TurnFixture{
+					// The delegated prompt includes a sender header. The child gets the task alone.
+					Name: "skill", Match: acpmock.TurnMatch{UserTextContains: "read skill"},
+					Steps: []acpmock.Step{
+						call("worker-skill", "compozy__skill_view", `{"name":"compozy"}`),
+						{Kind: acpmock.StepKindAssistant, Text: "Read the skill."},
+					},
+				}),
+			},
+		})
+		upstream := httptest.NewServer(mcpfixture.MustNew(mcpfixture.ProfileModern2026).StreamableHTTPHandler())
+		t.Cleanup(upstream.Close)
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			MockAgents: []e2etest.MockAgentSpec{
+				{FixturePath: path, FixtureAgent: agent, AgentName: agent, ProviderName: "codex"},
+				{FixturePath: path, FixtureAgent: worker, AgentName: worker, ProviderName: "codex"},
+			},
+			ConfigSeed: seed,
+		})
+		var servers []string
+		for i := range 13 {
+			name := fmt.Sprintf("fixture%02d", i)
+			addServer(ctx, t, h, name, upstream.URL)
+			servers = append(servers, name)
+		}
+		parent := createFixtureBackedSession(t, ctx, h, agent, "catalog-parent")
+		if _, err := h.PromptSession(ctx, parent.ID, "start both"); err != nil {
+			t.Fatal(err)
+		}
+		page, err := h.SessionTranscript(ctx, parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var childID, subID string
+		for _, entry := range page.Entries {
+			for _, part := range entry.Message.Parts {
+				if part.ToolCallID != "spawn" && part.ToolCallID != "delegate" {
+					continue
+				}
+				var envelope struct {
+					Raw struct {
+						Output struct {
+							SessionID      string `json:"session_id"`
+							ChildSessionID string `json:"child_session_id"`
+						} `json:"raw_output"`
+					} `json:"raw"`
+				}
+				if err := jsonv2.Unmarshal(part.Output, &envelope); err != nil || part.State != "output-available" {
+					t.Fatalf("%s failed with state %s: %v", part.ToolCallID, part.State, err)
+				}
+				if part.ToolCallID == "spawn" {
+					childID = envelope.Raw.Output.SessionID
+				} else {
+					subID = envelope.Raw.Output.ChildSessionID
+				}
+			}
+		}
+		if childID == "" || subID == "" || subID == childID {
+			t.Fatal("expected distinct child and subagent sessions")
+		}
+		for _, id := range []string{parent.ID, childID, subID} {
+			info, err := h.GetSession(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Lineage == nil {
+				t.Fatalf("session %s has no lineage", id)
+			}
+			got := info.Lineage.PermissionPolicy.MCPServers
+			slices.Sort(got)
+			if !slices.Equal(got, servers) {
+				t.Fatalf("session %s MCP servers = %v, want %v", id, got, servers)
+			}
+		}
+		if _, err := h.PromptSession(ctx, childID, "read skill"); err != nil {
+			t.Fatal(err)
+		}
+		requireCatalogSkillResult(t, "child", mustSessionTranscript(t, ctx, h, childID))
+		waitForRuntimeCondition(t, "catalog subagent completion", 30*time.Second, func() bool {
+			rows := readSubagentsHTTP(t, ctx, h, parent.ID).Subagents
+			if len(rows) != 1 || !store.IsSubagentStatusTerminal(rows[0].Status) {
+				return false
+			}
+			if rows[0].Status != store.SubagentStatusCompleted {
+				t.Fatalf("catalog subagent ended with status %s", rows[0].Status)
+			}
+			return true
+		})
+		requireCatalogSkillResult(t, "subagent", mustSessionTranscript(t, ctx, h, subID))
+	})
+}
+
+func requireCatalogSkillResult(t *testing.T, role string, page compozycontract.SessionTranscriptResponse) {
+	t.Helper()
+	for _, entry := range page.Entries {
+		for _, part := range entry.Message.Parts {
+			if part.ToolCallID != "worker-skill" {
+				continue
+			}
+			if part.Type != "tool-compozy__skill_view" || part.State != "output-available" {
+				t.Fatalf("%s skill call has type %q and state %q", role, part.Type, part.State)
+			}
+			var envelope struct {
+				Raw struct {
+					Output struct {
+						Skill   compozycontract.SkillPayload `json:"skill"`
+						Content string                       `json:"content"`
+					} `json:"raw_output"`
+				} `json:"raw"`
+			}
+			if err := jsonv2.Unmarshal(part.Output, &envelope); err != nil {
+				t.Fatalf("decode %s skill result: %v", role, err)
+			}
+			if envelope.Raw.Output.Skill.Name != "compozy" || envelope.Raw.Output.Content == "" {
+				t.Fatalf("%s did not receive the compozy skill content", role)
+			}
+			return
+		}
+	}
+	t.Fatalf("%s transcript has no skill call", role)
+}
+
 func TestDaemonE2EHostedMCPProjectsAndCallsNonBootstrapNativeTool(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()

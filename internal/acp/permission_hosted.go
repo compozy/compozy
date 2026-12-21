@@ -35,6 +35,7 @@ const (
 // hostedToolCall is a provider permission request for one call to a tool
 // served by Compozy's hosted MCP server.
 type hostedToolCall struct {
+	routed    bool
 	toolID    string
 	arguments []byte
 }
@@ -155,6 +156,12 @@ func newHostedToolCall(toolID string, arguments any) (hostedToolCall, bool) {
 	canonical, ok := canonicalHostedArguments(arguments)
 	if !ok {
 		return hostedToolCall{}, false
+	}
+	if inner, routed, err := toolmeta.ParseRouterCall(toolID, canonical); routed {
+		if err != nil {
+			return hostedToolCall{}, false
+		}
+		return hostedToolCall{toolID: inner.InnerToolID, arguments: inner.Arguments, routed: true}, true
 	}
 	return hostedToolCall{toolID: strings.TrimSpace(toolID), arguments: canonical}, true
 }
@@ -324,15 +331,30 @@ func (a *hostedApprovals) pruneLocked(now time.Time) {
 	a.entries = kept
 }
 
-// rememberHostedApproval records an operator approval of a hosted call made at
-// the provider gate.
-func (p *AgentProcess) rememberHostedApproval(request acpsdk.RequestPermissionRequest, decision permissionDecision) {
-	if decision != decisionAllowOnce && decision != decisionAllowAlways {
-		return
+// attributedPermission changes only the display and receipt copy. Keep the original
+// provider request for policy and the permission interceptor.
+func (p *AgentProcess) attributedPermission(
+	request acpsdk.RequestPermissionRequest,
+	actor string,
+) (acpsdk.RequestPermissionRequest, hostedToolCall) {
+	if actor != permissionActorProvider {
+		return request, hostedToolCall{}
 	}
-	if call, ok := p.hostedToolCall(request); ok {
-		p.hostedApprovals.record(call, timeNowUTC())
+	call, verified := p.hostedToolCall(request)
+	approval := call
+	if !verified && p.hostedToolIdentitySnapshot().launched &&
+		(compozyconfig.CanonicalProviderName(p.permissionModeProvider()) == providerAgy ||
+			compozyconfig.IsNativeAgyACPLaunch(p.Command, p.Args)) {
+		// AGY metadata can identify the display, but cannot authorize approval reuse.
+		call, _ = agyRoutedPermission(request)
 	}
+	if !call.routed {
+		return request, approval
+	}
+	request.ToolCall.Title = new(call.toolID)
+	request.ToolCall.RawInput = json.RawMessage(call.arguments)
+	request.Meta = map[string]any{PermissionToolIDMetaKey: call.toolID}
+	return request, approval
 }
 
 // consumeHostedApproval reports whether a daemon-originated Compozy tool

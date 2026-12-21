@@ -262,3 +262,10 @@ func addNativeToolBindings(
 ) {
 	maps.Copy(dst, src)
 }
+
+func routerGuard(context.Context, toolspkg.Scope, toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+	return toolspkg.ToolResult{}, fmt.Errorf(
+		"%w: dispatch must resolve the tool call before execution",
+		toolspkg.ErrToolBackendFailed,
+	)
+}

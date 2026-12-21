@@ -35,7 +35,7 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 	var sessionID string
 	var bindNonce string
 	var toolListThreshold int
-	var deferBuiltins bool
+	var catalog bool
 	cmd := &cobra.Command{
 		Use:    toolMCPKey,
 		Short:  "Serve session-bound CompozyOS tools over MCP stdio",
@@ -72,7 +72,7 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 				Stderr:            os.Stderr,
 				Version:           version.Current().Version,
 				ToolListThreshold: toolListThreshold,
-				DeferBuiltins:     deferBuiltins,
+				Catalog:           catalog,
 			})
 		},
 	}
@@ -80,7 +80,7 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&bindNonce, "bind-nonce", "", "Hosted MCP bind nonce")
 	flagName := strings.TrimPrefix(toolmeta.HostedToolListThresholdFlag, "--")
 	cmd.Flags().IntVar(&toolListThreshold, flagName, 0, "MCP tools listed per server before deferral")
-	deferFlagName := strings.TrimPrefix(toolmeta.HostedDeferBuiltinsFlag, "--")
-	cmd.Flags().BoolVar(&deferBuiltins, deferFlagName, false, "Defer non-core builtin tools behind tool search")
+	catalogFlagName := strings.TrimPrefix(toolmeta.HostedCatalogFlag, "--")
+	cmd.Flags().BoolVar(&catalog, catalogFlagName, false, "List core tools and route other calls by tool ID")
 	return cmd
 }

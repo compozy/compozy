@@ -1235,6 +1235,18 @@ func TestToolHandlersPropagateScopeDefaultsAndSanitizeErrors(t *testing.T) {
 		if call.SessionID != "sess-query" || call.WorkspaceID != "ws-query" || call.AgentName != "coder" {
 			t.Fatalf("call request = %#v, want normalized scope values", call)
 		}
+
+		resp = performRequest(
+			t, engine, http.MethodPost,
+			"/tools/compozy__tool_call/invoke?session_id=sess-query&workspace_id=ws-query&agent_name=coder",
+			[]byte(`{"input":{"tool_id":"compozy__skill_view","arguments":{"message":"hello"}}}`),
+		)
+		routedScope, routed := registry.lastCall()
+		if resp.Code != http.StatusOK || routed.ToolID != call.ToolID || routed.RoutedBy != toolspkg.ToolIDToolCall ||
+			!bytes.Equal(routed.Input, call.Input) || routedScope.SessionID != scope.SessionID ||
+			routedScope.WorkspaceID != scope.WorkspaceID || routedScope.AgentName != scope.AgentName {
+			t.Fatalf("routed status = %d, target = %q, scope = %#v", resp.Code, routed.ToolID, routedScope)
+		}
 	})
 
 	t.Run("Should return safe tool error messages", func(t *testing.T) {
