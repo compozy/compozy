@@ -166,8 +166,14 @@ func terminalSettingUpdates(settings compozyconfig.TerminalConfig) []struct {
 		{path: []string{sectionsTerminalKey, "max_per_workspace"}, value: settings.MaxPerWorkspace},
 		{path: []string{sectionsTerminalKey, "max_per_daemon"}, value: settings.MaxPerDaemon},
 		{path: []string{sectionsTerminalKey, "max_subscribers"}, value: settings.MaxSubscribers},
-		{path: []string{sectionsTerminalKey, shellAppearanceKey, "cursor_style"}, value: settings.Appearance.CursorStyle},
-		{path: []string{sectionsTerminalKey, shellAppearanceKey, "cursor_blink"}, value: settings.Appearance.CursorBlink},
+		{
+			path:  []string{sectionsTerminalKey, shellAppearanceKey, "cursor_style"},
+			value: settings.Appearance.CursorStyle,
+		},
+		{
+			path:  []string{sectionsTerminalKey, shellAppearanceKey, "cursor_blink"},
+			value: settings.Appearance.CursorBlink,
+		},
 		{
 			path:  []string{sectionsTerminalKey, shellAppearanceKey, "scrollback_lines"},
 			value: settings.Appearance.ScrollbackLines,
