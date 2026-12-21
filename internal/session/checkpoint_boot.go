@@ -210,19 +210,23 @@ func (m *Manager) RecoverCheckpointRewinds(
 		if rewindClear != nil && rewindClear(id) {
 			return nil
 		}
-		if writers.blocks(ctx, id) {
-			// Hold the session only when a rewind receipt still waits for recovery.
-			_, pending, err := m.pendingRewind(ctx, id)
-			if err == nil && pending {
-				err = errCheckpointWriterLive
-			}
-			return err
-		}
-		_, err := m.reconcilePendingRewind(ctx, id)
-		return err
+		return m.recoverSessionRewind(ctx, id, writers)
 	})
 	if errors.Is(err, errCheckpointEnumeration) {
 		return nil, errors.Join(err, errors.Join(failures...))
 	}
 	return blocked, errors.Join(err, errors.Join(failures...))
+}
+
+func (m *Manager) recoverSessionRewind(ctx context.Context, id string, writers *CheckpointResumeFilter) error {
+	if writers.blocks(ctx, id) {
+		// Hold the session only when a rewind receipt still waits for recovery.
+		_, pending, err := m.pendingRewind(ctx, id)
+		if err == nil && pending {
+			err = errCheckpointWriterLive
+		}
+		return err
+	}
+	_, err := m.reconcilePendingRewind(ctx, id)
+	return err
 }
