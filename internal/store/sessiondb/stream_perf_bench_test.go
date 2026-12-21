@@ -218,12 +218,14 @@ func BenchmarkRuntimeSessionScans(b *testing.B) {
 	const events, eventsPerTurn = 2048, 64
 	ctx := b.Context()
 	db := openBenchmarkSessionDB(b, "sess-session-scans")
+	// A chunk of the maximum size does not coalesce, so each event keeps its own sequence.
+	text := strings.Repeat("x", sessionEventCoalesceMaxTextBytes)
 	from := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 	batch := make([]store.SessionEvent, events)
 	for i := range batch {
 		event := acp.AgentEvent{
 			Type: acp.EventTypeAgentMessage, TurnID: fmt.Sprintf("turn-%03d", i/eventsPerTurn),
-			Text: strings.Repeat("x", 2048), Timestamp: from.Add(time.Duration(i) * time.Second),
+			Text: text, Timestamp: from.Add(time.Duration(i) * time.Second),
 		}
 		switch {
 		case i == events-1:
