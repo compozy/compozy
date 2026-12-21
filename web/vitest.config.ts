@@ -112,9 +112,15 @@ export default defineConfig({
     messageCatalogs(),
     viteReact(),
     // The sign-in test switches languages on the same button and retains consent.
+    // The session list test counts the rows that a catalog refresh renders. The compiler keeps the
+    // row wiring of these modules, as it does in the app.
     // Vitest uses the server environment. The Vite preset wrapper only runs on clients.
     babel({
-      include: /[/\\]account[/\\]components[/\\]sign-in-(?:screen|provider-buttons)\.tsx(?:$|\?)/,
+      include: [
+        /[/\\]account[/\\]components[/\\]sign-in-(?:screen|provider-buttons)\.tsx(?:$|\?)/,
+        /[/\\]session-list[/\\]session-list(?:-sections|-thread-list)?\.tsx(?:$|\?)/,
+        /[/\\]session[/\\]hooks[/\\]use-session-(?:list-dnd|catalog-metadata)\.ts(?:$|\?)/,
+      ],
       presets: [reactCompilerPreset().preset],
     }),
     tailwindcss(),

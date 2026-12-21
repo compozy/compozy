@@ -24,6 +24,7 @@ import {
 import {
   type SessionRootLookup,
   useSessionRootLookup,
+  useSessionThreadWiring,
   useStableIds,
 } from "../../hooks/use-session-list-row-wiring";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
@@ -337,9 +338,17 @@ function SectionThreads({
   const rootIds = new Set(
     useStableIds(threads.map(thread => sessionRowKeyFor(thread.session)).sort())
   );
-  const selectSession = (session: SessionListTarget) => {
-    if (!placeholder) onSelectSession(session);
-  };
+  const wiring = useSessionThreadWiring({
+    onSelectSession: session => {
+      if (!placeholder) onSelectSession(session);
+    },
+    onThreadBranchChange,
+    selection,
+    sessionActions,
+  });
+  const { onAdopt } = wiring.sessionActions;
+  // An empty selection carries nothing, and its object is rebuilt on each render.
+  const rowSelectionDrag = selectionDrag?.selectedIds.size ? selectionDrag : undefined;
   // Only a thread's root row carries folder moves, order verbs, and its own drag source.
   const layoutFor = (session: SessionPayload): SessionThreadRootLayout => {
     const id = session.id;
@@ -351,7 +360,7 @@ function SectionThreads({
           id,
           container,
           undefined,
-          sessionRowNestTarget(roots, session, sessionActions.onAdopt, locale),
+          sessionRowNestTarget(roots, session, onAdopt, locale),
           true,
           rowComputerId
         ),
@@ -375,8 +384,8 @@ function SectionThreads({
       drag: dnd?.sessionRow(
         id,
         container,
-        selectionDrag,
-        sessionRowNestTarget(roots, session, sessionActions.onAdopt, locale),
+        rowSelectionDrag,
+        sessionRowNestTarget(roots, session, onAdopt, locale),
         !ownPlacement,
         rowComputerId
       ),
@@ -407,10 +416,10 @@ function SectionThreads({
             revealed={threadRevealed(thread, collapsedThreads)}
             threadFolds={collapsedThreads}
             subagentThreads={subagentThreads}
-            onThreadBranchChange={onThreadBranchChange}
-            onSelectSession={selectSession}
-            selection={selection}
-            sessionActions={sessionActions}
+            onThreadBranchChange={wiring.onThreadBranchChange}
+            onSelectSession={wiring.onSelectSession}
+            selection={wiring.selection}
+            sessionActions={wiring.sessionActions}
             testIdPrefix={testIdPrefix}
             layoutFor={layoutFor}
           />

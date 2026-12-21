@@ -22,7 +22,10 @@ import {
   rowDropEdge,
   rowDragged,
 } from "../../hooks/use-session-list-dnd";
-import { useSessionRootLookup } from "../../hooks/use-session-list-row-wiring";
+import {
+  useSessionRootLookup,
+  useSessionThreadWiring,
+} from "../../hooks/use-session-list-row-wiring";
 import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import { sessionHasOwnPlacement } from "../../lib/session-folders";
 import { sessionListSelectedOwnerKeys } from "../../lib/session-list-label-occurrence";
@@ -74,6 +77,13 @@ export function SessionListThreadList({
   const roots = useSessionRootLookup(
     new Map(visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session]))
   );
+  const wiring = useSessionThreadWiring({
+    onSelectSession,
+    onThreadBranchChange,
+    selection,
+    sessionActions,
+  });
+  const { onAdopt } = wiring.sessionActions;
   // Branches keep a selected child visible. A Multiple label section counts only its own copies.
   const occurrenceKey = use(SessionListRowOccurrenceContext);
   const selectedIds = sessionListSelectedOwnerKeys(
@@ -91,7 +101,7 @@ export function SessionListThreadList({
         session.id,
         { folderId: null, ids: [] },
         undefined,
-        sessionRowNestTarget(roots, session, sessionActions.onAdopt, locale),
+        sessionRowNestTarget(roots, session, onAdopt, locale),
         !sessionHasOwnPlacement(session),
         rowComputerId
       ),
@@ -124,10 +134,10 @@ export function SessionListThreadList({
             revealed={threadRevealed(thread, collapsedThreads)}
             threadFolds={collapsedThreads}
             subagentThreads={subagentThreads}
-            onThreadBranchChange={onThreadBranchChange}
-            onSelectSession={onSelectSession}
-            selection={selection}
-            sessionActions={sessionActions}
+            onThreadBranchChange={wiring.onThreadBranchChange}
+            onSelectSession={wiring.onSelectSession}
+            selection={wiring.selection}
+            sessionActions={wiring.sessionActions}
             testIdPrefix={testIdPrefix}
           />
         );

@@ -150,13 +150,16 @@ export function useSessionCatalogMetadata(
   const computers = parseComputerCatalogRequirements(computerKey);
   const agentScopes = parseAgentScopeCatalogRequirements(agentScopeKeyList);
 
-  const providerResults = useQueries({
+  // `combine` keeps one array until a catalog changes; the bare results are a new array per render,
+  // and the maps below reach every row through context.
+  const providers = useQueries({
     queries: computers.map(entry => ({
       ...providerListOptions({ computerId: entry.computerId, enabled: entry.hasProvider }),
       subscribed: entry.hasProvider,
     })),
+    combine: results => results.map(result => result.data?.providers),
   });
-  const modelResults = useQueries({
+  const models = useQueries({
     queries: computers.map(entry => ({
       ...allModelsListOptions({
         view: "all",
@@ -166,26 +169,28 @@ export function useSessionCatalogMetadata(
       }),
       subscribed: entry.hasModel,
     })),
+    combine: results => results.map(result => result.data?.models),
   });
-  const agentResults = useQueries({
+  const agents = useQueries({
     queries: agentScopes.map(entry =>
       agentsListOptions(entry.layer, entry.profile, entry.computerId)
     ),
+    combine: results => results.map(result => result.data),
   });
 
   const runtimeByComputer: Record<string, SessionRuntimeCatalogEntry> = {};
   for (let index = 0; index < computers.length; index++) {
     const entry = computers[index]!;
     runtimeByComputer[entry.computerId] = {
-      providers: providerResults[index]?.data?.providers,
-      models: modelResults[index]?.data?.models,
+      providers: providers[index],
+      models: models[index],
     };
   }
 
   const byKey: Record<string, readonly AgentPayload[] | undefined> = {};
   for (let index = 0; index < agentScopes.length; index++) {
     const entry = agentScopes[index]!;
-    byKey[entry.key] = agentResults[index]?.data;
+    byKey[entry.key] = agents[index];
   }
 
   return {
