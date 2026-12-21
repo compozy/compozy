@@ -585,29 +585,32 @@ func TestSeed(t *testing.T) {
 	capture := func(f fixture, root string) (CaptureResult, error) {
 		return f.store.CaptureBaseline(f.t.Context(), root, BaselineRef("session:one", "msg/one"), CaptureOptions{})
 	}
-	t.Run("Should degrade while another import runs and serve the next capture from the queued seed", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		f.write("a", "original")
-		f.commit()
-		f.store.seeds.slot <- struct{}{}
-		for range 2 {
-			if result, err := capture(f, f.root); !errors.Is(err, errSeedPending) ||
-				!errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" {
-				t.Fatalf("capture during an import = %+v, %v", result, err)
+	t.Run(
+		"Should degrade while another import runs and serve the next capture from the queued seed",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write("a", "original")
+			f.commit()
+			f.store.seeds.slot <- struct{}{}
+			for range 2 {
+				if result, err := capture(f, f.root); !errors.Is(err, errSeedPending) ||
+					!errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" {
+					t.Fatalf("capture during an import = %+v, %v", result, err)
+				}
 			}
-		}
-		if n := len(f.store.seeds.runs); n != 1 {
-			t.Fatalf("queued imports = %d", n)
-		}
-		<-f.store.seeds.slot
-		f.store.seeds.tasks.Wait()
-		shadow := f.store.shadow(f.root)
-		if !shadow.hasTree(t.Context(), f.git(f.root, "rev-parse", "HEAD:")) {
-			t.Fatal("the queued seed did not import the source tree")
-		}
-		f.capture("")
-	})
+			if n := len(f.store.seeds.runs); n != 1 {
+				t.Fatalf("queued imports = %d", n)
+			}
+			<-f.store.seeds.slot
+			f.store.seeds.tasks.Wait()
+			shadow := f.store.shadow(f.root)
+			if !shadow.hasTree(t.Context(), f.git(f.root, "rev-parse", "HEAD:")) {
+				t.Fatal("the queued seed did not import the source tree")
+			}
+			f.capture("")
+		},
+	)
 
 	t.Run("Should back off after a failure and cancel an import on shutdown", func(t *testing.T) {
 		t.Parallel()

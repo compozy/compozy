@@ -80,12 +80,16 @@ const (
 	SettingsApplyTargetAttention        SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionAttention)
 	SettingsApplyTargetShell            SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionShell)
 	SettingsApplyTargetProviderUsage    SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionProviderUsage)
-	SettingsApplyTargetProviderAdapters SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionProviderAdapters)
-	SettingsApplyTargetObservability    SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionObservability)
-	SettingsApplyTargetHooksExtensions  SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionHooksExtensions)
-	SettingsApplyTargetMarketplace      SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionMarketplace)
-	SettingsApplyTargetProviders        SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionProviders)
-	SettingsApplyTargetMCPServers       SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionMCPServers)
+	SettingsApplyTargetProviderAdapters SettingsApplyTargetName = SettingsApplyTargetName(
+		SettingsSectionProviderAdapters,
+	)
+	SettingsApplyTargetObservability   SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionObservability)
+	SettingsApplyTargetHooksExtensions SettingsApplyTargetName = SettingsApplyTargetName(
+		SettingsSectionHooksExtensions,
+	)
+	SettingsApplyTargetMarketplace SettingsApplyTargetName = SettingsApplyTargetName(SettingsSectionMarketplace)
+	SettingsApplyTargetProviders   SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionProviders)
+	SettingsApplyTargetMCPServers  SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionMCPServers)
 
 	SettingsApplyTargetHooks SettingsApplyTargetName = SettingsApplyTargetName(SettingsCollectionHooks)
 )

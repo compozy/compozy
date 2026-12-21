@@ -6587,7 +6587,12 @@ func addProviderAdapterField(value any) int {
 				"last_error": map[string]any{
 					"type": "object", "nullable": true, "required": []any{"at", "message"},
 					"properties": map[string]any{
-						"at": map[string]any{"type": "string", "format": "date-time"}, "message": text(), "version": text(),
+						"at": map[string]any{
+							"type":   "string",
+							"format": "date-time",
+						},
+						"message": text(),
+						"version": text(),
 					},
 				},
 				"package": text(), "previous_version": text(),
