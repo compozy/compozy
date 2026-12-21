@@ -9,6 +9,32 @@ import (
 	"strings"
 )
 
+// GetSettingsWindowManager Read the window-manager settings section
+func (c *Client) GetSettingsWindowManager(ctx context.Context, params GetSettingsWindowManagerParams) (*SettingsWindowManagerResponse, error) {
+	path := "/api/settings/window-manager"
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.ClientID != nil {
+		query.Set("client_id", *params.ClientID)
+	}
+	if params.ClientProfile != nil {
+		query.Set("client_profile", *params.ClientProfile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsWindowManagerResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSkillParams carries the path, query, and header parameters.
 type GetSkillParams struct {
 	Name        string  `url:"name"`
@@ -407,39 +433,4 @@ type GetWorkspaceParams struct {
 	IncludeSessions         *bool   `url:"include_sessions"`
 	Profile                 *string `url:"profile"`
 	AllProfiles             *bool   `url:"all_profiles"`
-}
-
-// GetWorkspace Get one resolved workspace with related data
-func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*WorkspaceDetailPayload, error) {
-	path := "/api/workspaces/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.RegistrationOnly != nil {
-		query.Set("registration_only", strconv.FormatBool(*params.RegistrationOnly))
-	}
-	if params.IncludeProfileProviders != nil {
-		query.Set("include_profile_providers", strconv.FormatBool(*params.IncludeProfileProviders))
-	}
-	if params.IncludeSessions != nil {
-		query.Set("include_sessions", strconv.FormatBool(*params.IncludeSessions))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorkspaceDetailPayload
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetWorkspaceLayoutParams carries the path, query, and header parameters.
-type GetWorkspaceLayoutParams struct {
-	Profile *string `url:"profile"`
 }

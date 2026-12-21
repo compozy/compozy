@@ -414,3 +414,11 @@ func terminalExpectedSocketError(err error) bool {
 	closeErr, ok := errors.AsType[*websocket.CloseError](err)
 	return ok && closeErr.Code == websocket.CloseNormalClosure
 }
+
+// ShutdownTerminalStreams stops upgrades and waits for every terminal stream.
+func (h *BaseHandlers) ShutdownTerminalStreams(ctx context.Context) error {
+	if h == nil || h.terminalStreams == nil {
+		return nil
+	}
+	return h.terminalStreams.shutdown(ctx)
+}

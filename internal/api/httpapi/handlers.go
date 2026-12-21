@@ -84,6 +84,7 @@ type handlerConfig struct {
 	computers             core.ComputersService
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
+	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	voiceModels           *localmodel.Store
 	agentContext          core.AgentContextService
@@ -254,6 +255,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Computers:              cfg.computers,
 		MoveCoordinator:        cfg.moveCoordinator,
 		ProviderUsage:          cfg.providerUsage,
+		ProviderAdapters:       cfg.providerAdapters,
 		MarketplaceCatalog:     cfg.marketplaceCatalog,
 		VoiceModels:            cfg.voiceModels,
 		AgentContextService:    cfg.agentContext,

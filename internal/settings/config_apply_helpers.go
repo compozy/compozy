@@ -65,7 +65,7 @@ func (s *service) classifyRuntimeSectionApplyRequest(
 			return lifecycle.Live
 		}
 		return s.classifyAttentionRequest(ctx, req)
-	case SectionProviderUsage:
+	case SectionProviderUsage, SectionProviderAdapters:
 		return lifecycle.Live
 	case SectionMarketplace:
 		return lifecycle.Live

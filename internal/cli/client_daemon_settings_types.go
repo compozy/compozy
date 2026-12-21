@@ -83,6 +83,9 @@ type UpdateSettingsAttentionRequest = contract.UpdateSettingsAttentionRequest
 // UpdateSettingsProviderUsageRequest captures the provider usage settings update payload.
 type UpdateSettingsProviderUsageRequest = contract.SettingsProviderUsageUpdateRequest
 
+// UpdateSettingsProviderAdaptersRequest captures the managed adapter settings update payload.
+type UpdateSettingsProviderAdaptersRequest = contract.SettingsProviderAdaptersUpdateRequest
+
 // UpdateSettingsShellRequest captures the shared shell settings update payload.
 type UpdateSettingsShellRequest = contract.UpdateSettingsShellRequest
 
