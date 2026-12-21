@@ -37,7 +37,7 @@ func TestReplyWatchReconcile(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, db, service, sender, target, w := replyWatchFixture(t)
+			h, db, service, sender, target, w := replyWatchFixtureWithTitle(t, "Original title", nil)
 			if err := h.manager.Stop(t.Context(), sender.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -289,7 +289,7 @@ func TestReplyWatchReconcile(t *testing.T) {
 func TestReplyWatchRecovery(t *testing.T) {
 	t.Run("Should retire a pending marker when the receiver clears the conversation", func(t *testing.T) {
 		t.Parallel()
-		h, db, service, sender, target, w := replyWatchFixture(t)
+		h, db, service, sender, target, w := replyWatchFixtureWithTitle(t, "Original title", nil)
 		ctx := t.Context()
 		recordRawReplyEvent(t, h, target, "watched", "answer", acp.EventTypeAgentMessage, `{"text":"reply"}`)
 		marker := store.SessionReplySent{
@@ -368,7 +368,7 @@ func TestReplyWatchRecovery(t *testing.T) {
 
 	t.Run("Should deliver both wakes while the receiver ledger cannot accept markers", func(t *testing.T) {
 		t.Parallel()
-		h, db, service, sender, target, w := replyWatchFixture(t)
+		h, db, service, sender, target, w := replyWatchFixtureWithTitle(t, "Original title", nil)
 		var fail atomic.Bool
 		fail.Store(true)
 		target.mu.Lock()
@@ -403,7 +403,7 @@ func TestReplyWatchRecovery(t *testing.T) {
 
 	t.Run("Should replay a pending fire once across both ledger commit boundaries", func(t *testing.T) {
 		t.Parallel()
-		h, db, _, sender, target, w := replyWatchFixture(t)
+		h, db, _, sender, target, w := replyWatchFixtureWithTitle(t, "Original title", nil)
 		ctx := t.Context()
 		if err := h.manager.Stop(ctx, sender.ID); err != nil {
 			t.Fatal(err)
@@ -893,16 +893,27 @@ func replyWatchFixtureWith(
 	t *testing.T, opts []Option, mode ...string,
 ) (*harness, *globaldb.GlobalDB, ReplyWatchService, *Session, *Session, store.ReplyWatch) {
 	t.Helper()
+	return replyWatchFixtureWithTitle(t, "", opts, mode...)
+}
+
+func replyWatchFixtureWithTitle(
+	t *testing.T, title string, opts []Option, mode ...string,
+) (*harness, *globaldb.GlobalDB, ReplyWatchService, *Session, *Session, store.ReplyWatch) {
+	t.Helper()
 	h, db, service, sender, target := newReplyWatchHarness(t, opts...)
 	now := h.manager.now()
 	admissionMode := store.SessionInputQueueModeQueue
 	if len(mode) > 0 {
 		admissionMode = mode[0]
 	}
-	origin, err := encodePromptOrigin(&acp.PromptOriginMeta{
-		Kind: acp.PromptOriginKindSession, SessionID: sender.ID, WorkspaceID: h.workspaceID,
-		TitleAtSend: "Original title", Hop: 1, NotifyOnComplete: true,
-	})
+	var senderOrigin *acp.PromptOriginMeta
+	if title != "" {
+		senderOrigin = &acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: sender.ID, WorkspaceID: h.workspaceID,
+			TitleAtSend: title, Hop: 1, NotifyOnComplete: true,
+		}
+	}
+	origin, err := encodePromptOrigin(senderOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
