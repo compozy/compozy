@@ -1228,7 +1228,8 @@ func TestDaemonHostedCatalog(t *testing.T) {
 					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Received the result."}},
 				}),
 				codexAgent(worker, acpmock.TurnFixture{
-					Name: "skill", Match: acpmock.TurnMatch{UserText: "read skill"},
+					// The delegated prompt includes a sender header. The child gets the task alone.
+					Name: "skill", Match: acpmock.TurnMatch{UserTextContains: "read skill"},
 					Steps: []acpmock.Step{
 						call("worker-skill", "compozy__skill_view", `{"name":"compozy"}`),
 						{Kind: acpmock.StepKindAssistant, Text: "Read the skill."},
@@ -1303,25 +1304,49 @@ func TestDaemonHostedCatalog(t *testing.T) {
 		if _, err := h.PromptSession(ctx, childID, "read skill"); err != nil {
 			t.Fatal(err)
 		}
-		for _, sessionID := range []string{childID, subID} {
-			waitForRuntimeCondition(t, "catalog skill result in "+sessionID, 30*time.Second, func() bool {
-				page, err := h.SessionTranscript(ctx, sessionID)
-				if err != nil {
-					return false
-				}
-				for _, entry := range page.Entries {
-					for _, part := range entry.Message.Parts {
-						if part.Type == "tool-compozy__skill_view" && part.ToolCallID == "worker-skill" &&
-							part.State == "output-available" &&
-							bytes.Contains(part.Output, []byte("compozy")) {
-							return true
-						}
-					}
-				}
+		requireCatalogSkillResult(t, "child", mustSessionTranscript(t, ctx, h, childID))
+		waitForRuntimeCondition(t, "catalog subagent completion", 30*time.Second, func() bool {
+			rows := readSubagentsHTTP(t, ctx, h, parent.ID).Subagents
+			if len(rows) != 1 || !store.IsSubagentStatusTerminal(rows[0].Status) {
 				return false
-			})
-		}
+			}
+			if rows[0].Status != store.SubagentStatusCompleted {
+				t.Fatalf("catalog subagent ended with status %s", rows[0].Status)
+			}
+			return true
+		})
+		requireCatalogSkillResult(t, "subagent", mustSessionTranscript(t, ctx, h, subID))
 	})
+}
+
+func requireCatalogSkillResult(t *testing.T, role string, page compozycontract.SessionTranscriptResponse) {
+	t.Helper()
+	for _, entry := range page.Entries {
+		for _, part := range entry.Message.Parts {
+			if part.ToolCallID != "worker-skill" {
+				continue
+			}
+			if part.Type != "tool-compozy__skill_view" || part.State != "output-available" {
+				t.Fatalf("%s skill call has type %q and state %q", role, part.Type, part.State)
+			}
+			var envelope struct {
+				Raw struct {
+					Output struct {
+						Skill   compozycontract.SkillPayload `json:"skill"`
+						Content string                       `json:"content"`
+					} `json:"raw_output"`
+				} `json:"raw"`
+			}
+			if err := jsonv2.Unmarshal(part.Output, &envelope); err != nil {
+				t.Fatalf("decode %s skill result: %v", role, err)
+			}
+			if envelope.Raw.Output.Skill.Name != "compozy" || envelope.Raw.Output.Content == "" {
+				t.Fatalf("%s did not receive the compozy skill content", role)
+			}
+			return
+		}
+	}
+	t.Fatalf("%s transcript has no skill call", role)
 }
 
 func TestDaemonE2EHostedMCPProjectsAndCallsNonBootstrapNativeTool(t *testing.T) {
