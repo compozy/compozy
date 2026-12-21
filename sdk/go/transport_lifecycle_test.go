@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -141,6 +142,53 @@ func TestStdioTransportLifecycle(t *testing.T) {
 			}
 		case <-time.After(time.Second):
 			t.Fatal("Run() did not reject oversized frame before newline or EOF")
+		}
+	})
+
+	t.Run("Should tell absent response members from null ones", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name    string
+			members string
+			want    string
+			wantErr string
+		}{
+			{name: "Should accept a null result", members: `,"result":null`, want: "null"},
+			{name: "Should accept a result", members: `,"result":{"value":1}`, want: `{"value":1}`},
+			{name: "Should reject a missing result", wantErr: "response must include result or error"},
+			{
+				name: "Should reject a null error", members: `,"error":null`,
+				wantErr: "response error must be an object",
+			},
+			{
+				name: "Should reject a null result with an error", members: `,"result":null,"error":{"code":1,"message":"x"}`,
+				wantErr: "response must not include both result and error",
+			},
+			{name: "Should report an error", members: `,"error":{"code":1,"message":"broken"}`, wantErr: "broken"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				transport := NewStdioTransport(StdioTransportOptions{
+					Input: bytes.NewReader(nil), Output: io.Discard,
+				})
+				call := pendingCall{result: make(chan json.RawMessage, 1), err: make(chan error, 1)}
+				transport.pending["7"] = call
+				transport.processLine(t.Context(), []byte(`{"jsonrpc":"2.0","id":7`+tc.members+`}`))
+				select {
+				case got := <-call.result:
+					if tc.wantErr != "" || string(got) != tc.want {
+						t.Fatalf("result = %s, want %q or error %q", got, tc.want, tc.wantErr)
+					}
+				case err := <-call.err:
+					if tc.wantErr == "" || !strings.Contains(err.Error(), tc.wantErr) {
+						t.Fatalf("error = %v, want %q", err, tc.wantErr)
+					}
+				default:
+					t.Fatalf("response settled no call, transport error = %v", transport.err)
+				}
+			})
 		}
 	})
 
