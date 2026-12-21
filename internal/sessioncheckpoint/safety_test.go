@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -513,6 +514,45 @@ func TestConditionalApply(t *testing.T) {
 		}
 		if info, err := os.Stat(script); err != nil || info.Mode()&0o100 == 0 {
 			t.Fatalf("script mode = %v, %v", info, err)
+		}
+	})
+}
+
+// This test puts a Git wrapper on the process-wide PATH.
+func TestCheckpointHeadMovesDuringCapture(t *testing.T) {
+	t.Run("Should refuse a baseline when a commit lands before the status", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the wrapper is a shell script")
+		}
+		f := newFixture(t)
+		f.write("a", "old")
+		f.commit()
+		f.write("a", "edited")
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" --porcelain=v1 "*)
+	if mkdir '%[1]s/moved' 2>/dev/null; then
+		'%[2]s' -C '%[3]s' commit --quiet --all -m moved || exit 1
+	fi ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git, f.root)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		ref := BaselineRef("session", "moved")
+		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if !errors.Is(err, errHeadMoved) || base.TreeOID != "" {
+			t.Fatalf("baseline during a commit = %+v, %v", base, err)
+		}
+		base, err = f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if err != nil || base.TreeOID != f.git(f.root, "rev-parse", "HEAD:") {
+			t.Fatalf("baseline after the commit = %+v, %v", base, err)
 		}
 	})
 }

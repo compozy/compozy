@@ -51,6 +51,11 @@ func (s *Store) pruneShadow(ctx context.Context, dir string, retention time.Dura
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	// An import excludes the objects that the shadow has. Do not expire them now. An
+	// import starts only under the shadow lock, which the caller holds.
+	if s.seeds.active(dir) {
+		return nil
+	}
 	pinned, err := hasRefs(dir)
 	if err != nil {
 		return err

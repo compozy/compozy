@@ -105,6 +105,17 @@ func (g gitRepo) value(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSuffix(string(data), "\n"), err
 }
 
+var errHeadMoved = errors.New("the Git HEAD moved during the checkpoint capture")
+
+// head returns no commit for an unborn branch.
+func (g gitRepo) head(ctx context.Context) (string, error) {
+	head, err := g.value(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
+	if exited(err, 1) {
+		return head, nil
+	}
+	return head, err
+}
+
 type checkout struct {
 	source                 gitRepo
 	shadow                 gitRepo
@@ -156,6 +167,12 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	if err != nil {
 		return result, err
 	}
+	// The import can wait for seconds. A commit in that time makes the status describe another tree.
+	if head, err := c.source.head(ctx); err != nil {
+		return result, err
+	} else if head != c.head {
+		return result, errHeadMoved
+	}
 	result.SkippedPaths = skipped
 	result.BaselineIgnoreRules = rules
 	if len(status) == 0 && c.tree != "" && len(skipped) == 0 && !files.dirty {
@@ -180,8 +197,7 @@ func (c *checkout) discover(ctx context.Context, top string) error {
 		return errors.New("checkpoint scope is outside the Git worktree")
 	}
 	c.scope = filepath.ToSlash(scope)
-	c.head, err = c.source.value(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
-	if err != nil && !exited(err, 1) {
+	if c.head, err = c.source.head(ctx); err != nil {
 		return err
 	}
 	if c.head != "" {

@@ -352,9 +352,6 @@ func linkPack(dir, scratch, pack string) error {
 
 // releaseSeed returns an unused complete pack to ordinary Git expiry.
 func (s *Store) releaseSeed(dir string, cutoff time.Time) error {
-	if s.seeds.active(dir) {
-		return nil
-	}
 	record, ok := readSeedRecord(dir)
 	if !ok {
 		return removeOrphanKeeps(dir)

@@ -568,6 +568,20 @@ func TestStore(t *testing.T) {
 
 func TestSeed(t *testing.T) {
 	t.Parallel()
+	// Git compares whole seconds, so an object of the present second does not expire.
+	expire := func(t *testing.T, dir string) {
+		t.Helper()
+		packs, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		for _, file := range packs {
+			if err := os.Chtimes(file, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	capture := func(f fixture, root string) (CaptureResult, error) {
 		return f.store.CaptureBaseline(f.t.Context(), root, BaselineRef("session:one", "msg/one"), CaptureOptions{})
 	}
@@ -651,6 +665,7 @@ func TestSeed(t *testing.T) {
 		if !os.SameFile(packs[0], packs[1]) {
 			t.Fatal("the sibling worktree copied the complete pack")
 		}
+		expire(t, first)
 		// Collection of one shadow must not reach the objects of the other.
 		if err := f.store.UnpinRefs(t.Context(), f.root, []string{result.RefName}); err != nil {
 			t.Fatal(err)
@@ -667,6 +682,36 @@ func TestSeed(t *testing.T) {
 		if f.git(second, "show", result.RefName+":a") != "sibling" ||
 			f.git(second, "show", result.RefName+":dir/b") != "stable" {
 			t.Fatal("the sibling checkpoint lost objects")
+		}
+	})
+
+	t.Run("Should not collect a shadow while an import uses its objects", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.commit()
+		base := f.capture("")
+		dir := f.store.shadow(f.root).dir
+		if err := f.store.UnpinRefs(t.Context(), f.root, []string{base.RefName}); err != nil {
+			t.Fatal(err)
+		}
+		expire(t, dir)
+		finish := make(chan struct{})
+		run := f.store.seeds.start(dir, func(context.Context) error { <-finish; return nil })
+		if err := f.store.Prune(t.Context(), 0); err != nil {
+			t.Fatal(err)
+		}
+		kept := f.store.shadow(f.root).hasTree(t.Context(), base.TreeOID)
+		close(finish)
+		<-run.done
+		if !kept {
+			t.Fatal("collection removed objects during an import")
+		}
+		if err := f.store.Prune(t.Context(), 0); err != nil {
+			t.Fatal(err)
+		}
+		if f.store.shadow(f.root).hasTree(t.Context(), base.TreeOID) {
+			t.Fatal("collection kept unused objects after the import")
 		}
 	})
 
