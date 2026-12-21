@@ -2,7 +2,6 @@ package terminal
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
 	"unicode"
 
@@ -68,7 +67,33 @@ func (f *JournalOutputFilter) Filter(input []byte) []byte {
 	return plain
 }
 
-var outputCSI = regexp.MustCompile(`(?:\x1b\[|\x{009b})[0-?]*[ !"#$%&'()*+,./-]*[@-~]`)
+func stripCSI(input []byte) []byte {
+	out := make([]byte, 0, len(input))
+	for i := 0; i < len(input); {
+		step := 0
+		if input[i] == 0x1b && i+1 < len(input) && input[i+1] == '[' {
+			step = 2
+		} else if input[i] == 0xc2 && i+1 < len(input) && input[i+1] == 0x9b {
+			step = 2
+		}
+		if step > 0 {
+			j := i + step
+			for j < len(input) && input[j] >= 0x30 && input[j] <= 0x3f {
+				j++
+			}
+			for j < len(input) && input[j] >= 0x20 && input[j] <= 0x2f {
+				j++
+			}
+			if j < len(input) && input[j] >= 0x40 && input[j] <= 0x7e {
+				i = j + 1
+				continue
+			}
+		}
+		out = append(out, input[i])
+		i++
+	}
+	return out
+}
 
 // JournalOutputText returns plain, untrusted text for an explicit preview. Never
 // project a private marker, its length, or adjacent bytes into a session quote.
@@ -79,7 +104,7 @@ func JournalOutputText(segments []OutputSegment) string {
 		}
 	}
 	raw := RenderOutputSegments(segments)
-	plain := outputCSI.ReplaceAllString(string(filterOutputControls([]byte(raw), true)), "")
+	plain := string(stripCSI(filterOutputControls([]byte(raw), true)))
 	plain = strings.ReplaceAll(plain, "\r\n", "\n")
 	plain = strings.Map(func(r rune) rune {
 		switch {

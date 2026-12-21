@@ -980,7 +980,13 @@ describe("TerminalWindowApp — S1 states", () => {
       });
       await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
       if (retained) expect(reset).toHaveBeenCalledTimes(resets);
-      else expect(write.mock.calls[0]?.[0]).toEqual(new TextEncoder().encode("last\n"));
+      else {
+        const painted = write.mock.calls[0]?.[0];
+        expect(typeof painted).not.toBe("string");
+        expect(new TextDecoder().decode(typeof painted === "string" ? undefined : painted)).toBe(
+          "last\n"
+        );
+      }
       expect(socket.connectionCount()).toBe(1);
     }
   );
