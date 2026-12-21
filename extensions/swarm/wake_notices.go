@@ -77,8 +77,14 @@ func claimWakeNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) 
 	if err != nil {
 		return wakeNotice{}, err
 	}
+	if err := suppressStaleAgyNotice(ctx, tx, id); err != nil {
+		return wakeNotice{}, err
+	}
 	err = tx.QueryRowContext(ctx, `UPDATE provider_notice_batches SET last_attempt_ms = ?
-		WHERE swarm_id = ? AND sent = 0 RETURNING first_id, message`, at, id).
+		WHERE swarm_id = ? AND sent = 0 AND NOT EXISTS (
+			SELECT 1 FROM provider_notice_events e WHERE e.swarm_id = provider_notice_batches.swarm_id
+			AND e.event_key = ? || provider_notice_batches.first_id)
+		RETURNING first_id, message`, at, id, agyDiscardedPrefix).
 		Scan(&notice.firstID, &notice.message)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return notice, err
@@ -118,6 +124,13 @@ func reserveWakeNotice(ctx context.Context, tx *sql.Tx, id, lead string, at int6
 	if err != nil {
 		return wakeNotice{}, fmt.Errorf("swarm %s: reserve lead notice batch: %w", id, err)
 	}
+	if strings.HasPrefix(events[0].key, agyPlanNoticePrefix) {
+		// The batch owns the immutable message now. Keep its ID on the scope marker.
+		if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET message = ?
+			WHERE swarm_id = ? AND event_key = ?`, notice.firstID, id, events[0].key); err != nil {
+			return wakeNotice{}, fmt.Errorf("swarm %s: link Antigravity notice to batch: %w", id, err)
+		}
+	}
 	return notice, nil
 }
 
@@ -129,9 +142,6 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEven
 				AND o.state = 'sending' AND 'unconfirmed:' || o.idempotency_key = provider_notice_events.event_key)`,
 		id); err != nil {
 		return nil, fmt.Errorf("swarm %s: clear obsolete wake notices: %w", id, err)
-	}
-	if err := suppressStaleAgyNotice(ctx, tx, id); err != nil {
-		return nil, err
 	}
 	if err := queueUnreadReportNotice(ctx, tx, id); err != nil {
 		return nil, err
@@ -150,6 +160,13 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEven
 	events, err := pendingNoticeEvents(ctx, tx, id)
 	if err != nil || len(events) == 0 {
 		return nil, err
+	}
+	// Isolate a turn-scoped check so its expiry cannot discard another notice.
+	for i, event := range events {
+		if strings.HasPrefix(event.key, agyPlanNoticePrefix) {
+			events = events[:max(1, i)]
+			break
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
 		WHERE swarm_id = ? AND batched = 0 AND rowid <= ?`, id, events[len(events)-1].rowID); err != nil {

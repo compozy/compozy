@@ -80,7 +80,9 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	}
 	intent.State = stateOpen
 	// A group must exist before add can reference it. A replay can already have a plan.
-	intent.NextStep = planStep
+	if !intent.Existing {
+		intent.NextStep = planStep
+	}
 	return intent.startResult, nil
 }
 

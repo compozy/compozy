@@ -13,6 +13,7 @@ import (
 
 const (
 	agyPlanNoticePrefix = "agy:interrupted-plan:"
+	agyDiscardedPrefix  = agyPlanNoticePrefix + "discarded:"
 	agyPlanFeed         = "Antigravity reported a setup error. Swarm scheduled a status check."
 	// A frozen batch can reach the lead after a newer operator request.
 	// Ask for a state check, never for a plan write or member admission.
@@ -98,19 +99,28 @@ func readAgyWarning(ctx context.Context, c call, sessionID, turnID string) (bool
 		strings.TrimSpace(turnEventString(events[0].Data, "text")) == "⚠ Request contains an invalid argument.", nil
 }
 
-// Keep the one-shot marker when a newer turn, a lifecycle change or a member
-// supersedes a pending reminder. Other notices in the same batch still apply.
+// Expire the check before a first attempt or a retry. Keep an uncertain batch
+// for receipt lookup at finish, but never submit it again. An undelivered
+// check must not consume the ordinary stall reminder.
 func suppressStaleAgyNotice(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
-		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB ?
-		AND NOT EXISTS (SELECT 1 FROM swarms s JOIN members m ON m.swarm_id = s.id AND m.kind = 'lead'
-			WHERE s.id = ? AND s.state = 'open' AND s.final_summary IS NULL
+	res, err := tx.ExecContext(ctx, `UPDATE provider_notice_events AS e
+		SET batched = 1, event_key = ? || CASE WHEN batched = 0 THEN 'pending' ELSE message END
+		WHERE swarm_id = ? AND event_key GLOB ? AND event_key NOT GLOB ?
+			AND (batched = 0 OR EXISTS (SELECT 1 FROM provider_notice_batches b
+				WHERE b.swarm_id = e.swarm_id AND b.first_id = e.message AND b.sent = 0))
+			AND NOT EXISTS (SELECT 1 FROM swarms s JOIN members m ON m.swarm_id = s.id AND m.kind = 'lead'
+				WHERE s.id = e.swarm_id AND s.state = 'open' AND s.final_summary IS NULL
 				AND m.state = 'live' AND m.activity = 'standing_by'
-				AND event_key = ? || s.epoch || ':' || m.latest_turn_id
+				AND e.event_key = ? || s.epoch || ':' || m.latest_turn_id
 				AND NOT EXISTS (SELECT 1 FROM members WHERE swarm_id = s.id AND kind <> 'lead'))`,
-		id, agyPlanNoticePrefix+"*", id, agyPlanNoticePrefix)
+		agyDiscardedPrefix, id, agyPlanNoticePrefix+"*", agyDiscardedPrefix+"*", agyPlanNoticePrefix)
 	if err != nil {
 		return fmt.Errorf("swarm %s: discard stale Antigravity reminder: %w", id, err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE swarms SET last_stall_notice_at = NULL, stalled_since = NULL WHERE id = ?`, id)
+	return err
 }

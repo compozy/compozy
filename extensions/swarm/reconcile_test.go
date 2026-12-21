@@ -506,11 +506,13 @@ func (h *agyWarningHost) Request(ctx context.Context, method sdk.HostAPIMethod, 
 func testAgyPlanReminderScope(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		member bool
+		name           string
+		member, failed bool
 	}{
-		{"Should detect a newer lead turn", false},
-		{"Should detect a new member", true},
+		{"Should detect a newer lead turn", false, false},
+		{"Should detect a new member", true, false},
+		{"Should not retry a failed batch after a new lead turn", false, true},
+		{"Should not retry a failed batch after a member joins", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -521,14 +523,21 @@ func testAgyPlanReminderScope(t *testing.T) {
 			setReconcileCatalog(t, host, lead)
 			c.host = &agyWarningHost{sessionHost: host, text: agyWarningText}
 			now := time.Now()
-			applySQL(
-				t,
-				c.db,
-				"UPDATE swarms SET wake_notice_due_ms = ? WHERE id = ?",
-				now.Add(time.Minute).UnixMilli(),
-				id,
-			)
-			requireReconciliation(t, p, c, now)
+			if tc.failed {
+				host.failPrompt = true
+				if err := p.reconcileWorkspace(t.Context(), c.workspace, c.host, now); !errors.Is(err, errInterrupted) {
+					t.Fatalf("admission error = %v", err)
+				}
+			} else {
+				applySQL(
+					t,
+					c.db,
+					"UPDATE swarms SET wake_notice_due_ms = ? WHERE id = ?",
+					now.Add(time.Minute).UnixMilli(),
+					id,
+				)
+				requireReconciliation(t, p, c, now)
+			}
 			if len(host.prompts) != 0 || number(
 				t,
 				c.db,
@@ -546,6 +555,10 @@ func testAgyPlanReminderScope(t *testing.T) {
 			requireReconciliation(t, p, c, now.Add(2*time.Minute))
 			if len(host.prompts) != 0 {
 				t.Fatalf("stale setup reminder: %+v", host.prompts)
+			}
+			requireReconciliation(t, p, c, now.Add(6*time.Minute))
+			if len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, stallNotice) {
+				t.Fatalf("missing ordinary reminder after discard: %+v", host.prompts)
 			}
 		})
 	}

@@ -30,7 +30,8 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 5. Save the missing plan. Add one member to a saved group. Verify one brief and the original swarm ID.
 6. Repeat step 3 during recovery instead of adding a member. Restart the extension. Verify no second recovery notice.
 7. Repeat with a quoted warning, a different provider, or an existing member. Verify the normal stall timer.
-8. Delay the notice batch. Start a new lead turn or admit a member. Verify that Swarm discards the pending reminder.
+8. Delay the first delivery or fail admission. Start a new lead turn or admit a member. Verify that Swarm discards the setup reminder.
+   If all sessions stay idle, verify that the ordinary reminder still arrives.
 9. Open the feed in English and Brazilian Portuguese. Verify the translated system entry and the original lead messages.
 
 ## Lead notice and operator copy

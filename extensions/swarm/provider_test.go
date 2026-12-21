@@ -419,15 +419,18 @@ func TestStart(t *testing.T) {
 
 func testStartRepair(t *testing.T) {
 	t.Parallel()
-	for _, afterAnnotation := range []bool{false, true} {
-		name := "Should retry without a prior annotation"
-		if afterAnnotation {
-			name = "Should adopt the prior annotation"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name                              string
+		afterAnnotation, differentRequest bool
+	}{
+		{"Should retry without a prior annotation", false, false},
+		{"Should adopt the prior annotation", true, false},
+		{"Should omit fresh guidance for another request that adopts the prior annotation", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p, c, h := newTestSwarm(t)
-			if afterAnnotation {
+			if tc.afterAnnotation {
 				applySQL(t, c.db, `CREATE TRIGGER fail_open BEFORE UPDATE OF state ON swarms
 					BEGIN SELECT RAISE(ABORT,'interrupt open'); END`)
 			} else {
@@ -440,7 +443,13 @@ func testStartRepair(t *testing.T) {
 			}
 			h.annotateErr = nil
 			applySQL(t, c.db, "DROP TRIGGER IF EXISTS fail_open")
-			result := startTestSwarm(t, freshProvider(), c)
+			if tc.differentRequest {
+				input.RequestID = "different-request"
+			}
+			result, err := freshProvider().start(t.Context(), c, input)
+			if err != nil || result.Existing != tc.differentRequest || (result.NextStep == "") != tc.differentRequest {
+				t.Fatalf("repaired start guidance = %#v, %v", result, err)
+			}
 			if result.State != stateOpen || number(t, c.db, "SELECT COUNT(*) FROM members") != 1 ||
 				len(h.annotations) != 1 {
 				t.Fatalf("repaired start = %#v", result)
