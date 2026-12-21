@@ -13,7 +13,8 @@ var profileTools = sync.OnceValue(func() []toolspkg.Descriptor {
 				toolspkg.ToolIDProfileList,
 				"profile_list",
 				"Profile List",
-				"List profiles and mark the profile bound to the current session, or the permanent default outside a bound session.",
+				"List profiles and mark the profile bound to the current session, "+
+					"or the permanent default outside a bound session.",
 				emptyInputSchema,
 				toolspkg.RiskRead,
 				true,
