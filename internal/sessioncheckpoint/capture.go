@@ -135,10 +135,8 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 		return result, err
 	}
 	// The baseline must keep the excludes. Find an unsafe file before the costly import and status.
-	if c.source.excludes != os.DevNull {
-		if err := appendRule(new([]string), "", c.source.excludes, c.excludesConfigured); err != nil {
-			return result, err
-		}
+	if err := c.globalExcludes(new([]string)); err != nil {
+		return result, err
 	}
 	scratch, err := os.MkdirTemp(c.shadow.dir, "capture-")
 	if err != nil {

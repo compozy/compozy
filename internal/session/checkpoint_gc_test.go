@@ -191,11 +191,10 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		stopCheckpointHarness(t, h, s.ID)
 		dir := t.TempDir()
 		link := filepath.Join(t.TempDir(), "linked")
-		if err := os.Symlink(dir, link); err != nil {
+		if err := os.Symlink(filepath.Join(dir, "exclude"), link); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
-		checkpointWrite(t, dir, "exclude", "*.private\n")
-		checkpointGit(t, root, "config", "core.excludesFile", filepath.Join(link, "exclude"))
+		checkpointGit(t, root, "config", "core.excludesFile", link)
 		checkpointWrite(t, root, "notes.private", "existing")
 		checkpointPrompts(t, h, s.ID, "unsafe global excludes")
 		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
