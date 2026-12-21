@@ -81,7 +81,12 @@ func hostedOutputSchema(schema json.RawMessage) any {
 		json.RawMessage(hostedResultEnvelopeSchema),
 		json.RawMessage(hostedErrorEnvelopeSchema),
 	}
-	return wrapped
+	// The proxy keeps every schema for its whole life, and encoded JSON is far smaller than decoded maps.
+	encoded, err := json.Marshal(wrapped)
+	if err != nil {
+		return wrapped
+	}
+	return json.RawMessage(encoded)
 }
 
 // rebaseHostedSchemaRefs rewrites local "#" and "#/..." references of one schema object in place.
