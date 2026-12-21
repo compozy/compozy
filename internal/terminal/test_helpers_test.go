@@ -49,31 +49,32 @@ func (p *fakePTY) latest() *fakeProc {
 }
 
 type fakeProc struct {
-	reader         *io.PipeReader
-	output         *io.PipeWriter
-	done           chan struct{}
-	completeOnce   sync.Once
-	closeOnce      sync.Once
-	mu             sync.Mutex
-	input          bytes.Buffer
-	resizes        []fakeResize
-	exit           terminalpty.Exit
-	completeErr    error
-	spec           ProcSpec
-	pid            int
-	reads          atomic.Int32
-	redactedWrites atomic.Int32
-	echoWrites     atomic.Bool
-	echoEnabled    bool
-	lineEditing    bool
-	visibilitySeen chan struct{}
-	visibilityWait <-chan struct{}
-	writeStarted   chan struct{}
-	writeRelease   <-chan struct{}
-	writeErr       error
-	partialBytes   int
-	partialErr     error
-	killErr        error
+	processActivity terminalpty.ProcessActivity
+	reader          *io.PipeReader
+	output          *io.PipeWriter
+	done            chan struct{}
+	completeOnce    sync.Once
+	closeOnce       sync.Once
+	mu              sync.Mutex
+	input           bytes.Buffer
+	resizes         []fakeResize
+	exit            terminalpty.Exit
+	completeErr     error
+	spec            ProcSpec
+	pid             int
+	reads           atomic.Int32
+	redactedWrites  atomic.Int32
+	echoWrites      atomic.Bool
+	echoEnabled     bool
+	lineEditing     bool
+	visibilitySeen  chan struct{}
+	visibilityWait  <-chan struct{}
+	writeStarted    chan struct{}
+	writeRelease    <-chan struct{}
+	writeErr        error
+	partialBytes    int
+	partialErr      error
+	killErr         error
 }
 
 type fakeResize struct {
@@ -84,6 +85,12 @@ type fakeResize struct {
 func newFakeProc(pid int) *fakeProc {
 	reader, output := io.Pipe()
 	return &fakeProc{reader: reader, output: output, done: make(chan struct{}), pid: pid, echoEnabled: true}
+}
+
+func (p *fakeProc) ProcessActivity(context.Context) terminalpty.ProcessActivity {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.processActivity
 }
 
 func (p *fakeProc) Reader() io.Reader { return countingReader{Reader: p.reader, count: &p.reads} }

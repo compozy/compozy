@@ -273,6 +273,7 @@ func (m *Service) startExec(
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
 	item := newSession(ctx, m, proc, info, request.Actor, settings, nonce, profileName, 80, 24, true)
 	item.captureOutput = true
+	item.activity.command = true
 	item.environmentRelease = release
 	processRecord, err := m.processRegistration(ctx, item, spec)
 	if err != nil {

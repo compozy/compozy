@@ -37,6 +37,131 @@ import (
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should close only the idle prompt observed by the operator", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		handle := openTestTerminal(t, manager, "workspace-a", "profile-a")
+		info := handle.Info()
+		actor := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: info.ProfileID}
+		proc := starter.latest()
+		setProcesses := func(value terminalpty.ProcessActivity) {
+			proc.mu.Lock()
+			proc.processActivity = value
+			proc.mu.Unlock()
+		}
+		read := func(state ActivityState, reasons ...ActivityReason) Activity {
+			t.Helper()
+			got, err := manager.Activity(t.Context(), info.WS, info.ProfileID, info.ID)
+			if err != nil || got.State != state || !slices.Equal(got.Reasons, reasons) {
+				t.Fatalf("Activity() = %+v, %v, want %s %v", got, err, state, reasons)
+			}
+			return got
+		}
+		refuse := func(revision string) {
+			t.Helper()
+			exit, err := manager.CloseIfIdle(t.Context(), info.WS, info.ID, actor, SignalHUP, revision)
+			if exit != nil || !errors.Is(err, ErrActivityChanged) || handle.Info().State != terminalStateRunning {
+				t.Fatalf("CloseIfIdle() = %+v, %v, want a conflict and a live session", exit, err)
+			}
+		}
+		prompt := MarkerFacts{Kind: "P", Cwd: "/new/path"}
+		target := handle.(*session)
+		read(ActivityUnknown, ReasonUnverified)
+		target.consumeMarkerFacts([]MarkerFacts{prompt})
+		read(ActivityUnknown, ReasonUnverified)
+		setProcesses(terminalpty.ProcessActivity{Verified: true})
+		idle := read(ActivityIdle)
+		if idle.Cwd != prompt.Cwd || handle.Info().Cwd != info.Cwd {
+			t.Fatalf("live cwd = %q, launch cwd = %q", idle.Cwd, handle.Info().Cwd)
+		}
+		for _, input := range []string{"\x1b[I", "\x1b[O", "\x1b[?1;2c", "\x0c", "\x1b[A"} {
+			if err := handle.Write(t.Context(), actor, []byte(input)); err != nil {
+				t.Fatal(err)
+			}
+			read(ActivityIdle)
+		}
+		if err := handle.Write(t.Context(), actor, []byte("read answer\r")); err != nil {
+			t.Fatal(err)
+		}
+		refuse(idle.Revision)
+		target.consumeMarkerFacts([]MarkerFacts{{Kind: "S", Command: "read answer", Cwd: prompt.Cwd}})
+		read(ActivityBusy, ReasonCommand)
+		target.consumeMarkerFacts([]MarkerFacts{{Kind: "F", Exit: new(0)}, prompt})
+		refuse(idle.Revision)
+		idle = read(ActivityIdle)
+		setProcesses(terminalpty.ProcessActivity{Verified: true, Foreground: true})
+		read(ActivityBusy, ReasonForeground)
+		refuse(idle.Revision)
+		setProcesses(terminalpty.ProcessActivity{Verified: true, Subprocess: true})
+		read(ActivityBusy, ReasonSubprocess)
+		refuse(idle.Revision)
+		setProcesses(terminalpty.ProcessActivity{})
+		refuse(idle.Revision)
+		setProcesses(terminalpty.ProcessActivity{Verified: true})
+		if _, err := handle.StartRecording(t.Context(), actor); err != nil {
+			t.Fatal(err)
+		}
+		read(ActivityBusy, ReasonRecording)
+		refuse(idle.Revision)
+		if _, err := handle.StopRecording(t.Context(), actor); err != nil {
+			t.Fatal(err)
+		}
+		refuse(idle.Revision)
+		idle = read(ActivityIdle)
+		result := make(chan error, 1)
+		go func() {
+			_, err := handle.RequestInput(t.Context(), actor, InputRequest{Reason: "Continue?"})
+			result <- err
+		}()
+		requests := waitForInputRequests(t, manager, info.WS, store.ReadScope{ProfileID: info.ProfileID}, 1)
+		read(ActivityBusy, ReasonPendingInput)
+		refuse(idle.Revision)
+		if err := handle.RejectInput(t.Context(), actor, requests[0].ID, "cancel"); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-result; err != nil {
+			t.Fatal(err)
+		}
+		refuse(idle.Revision)
+		idle = read(ActivityIdle)
+		exit, err := manager.CloseIfIdle(t.Context(), info.WS, info.ID, actor, SignalHUP, idle.Revision)
+		if err != nil || exit == nil {
+			t.Fatalf("CloseIfIdle() = %+v, %v", exit, err)
+		}
+	})
+
+	t.Run("Should reject an idle close during a concurrent PTY submission", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		handle := openTestTerminal(t, manager, "workspace-a", "profile-a")
+		info := handle.Info()
+		actor := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: info.ProfileID}
+		proc := starter.latest()
+		proc.mu.Lock()
+		proc.processActivity = terminalpty.ProcessActivity{Verified: true}
+		proc.mu.Unlock()
+		handle.(*session).consumeMarkerFacts([]MarkerFacts{{Kind: "P", Cwd: "/tmp"}})
+		before, err := manager.Activity(t.Context(), info.WS, info.ProfileID, info.ID)
+		if err != nil || before.State != ActivityIdle {
+			t.Fatalf("Activity = %+v, %v", before, err)
+		}
+		started, release := make(chan struct{}), make(chan struct{})
+		proc.blockWrites(started, release, nil)
+		done := make(chan error, 1)
+		go func() { done <- handle.Write(t.Context(), actor, []byte("sleep 10\r")) }()
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("submission did not start")
+		}
+		_, closeErr := manager.CloseIfIdle(t.Context(), info.WS, info.ID, actor, SignalHUP, before.Revision)
+		close(release)
+		if err := <-done; err != nil || !errors.Is(closeErr, ErrActivityChanged) {
+			t.Fatalf("write = %v, conditional close = %v", err, closeErr)
+		}
+	})
+
 	t.Run("Should open and reconnect User terminals within their profile", func(t *testing.T) {
 		t.Parallel()
 		manager, _, root := newTestManager(t, DefaultSettings())

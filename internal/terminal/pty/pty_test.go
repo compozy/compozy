@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/procutil"
 	"golang.org/x/sys/unix"
 )
 
@@ -90,6 +91,50 @@ func TestUnixPTYHardening(t *testing.T) {
 		defer stopWaiting()
 		if exit, waitErr := proc.Wait(waitCtx); !errors.Is(waitErr, context.DeadlineExceeded) {
 			t.Fatalf("Wait() = %#v error=%v, want live process after startup context cancellation", exit, waitErr)
+		}
+	})
+
+	t.Run("Should ignore zombies and reject reused shell identities", func(t *testing.T) {
+		t.Parallel()
+		started := time.Unix(10, 0)
+		proc := &unixProc{
+			command:   &exec.Cmd{Process: &os.Process{Pid: 20}},
+			startedAt: started, kernelToken: "root",
+		}
+		root := procutil.ScannedProcess{PID: 20, PGID: 20, StartedAt: started, KernelToken: "root"}
+		rows := []procutil.ScannedProcess{
+			root, {PID: 21, PPID: 20, Zombie: true}, {PID: 22, PPID: 1},
+		}
+		if got := proc.classifyProcesses(rows, 20); got != (ProcessActivity{Verified: true}) {
+			t.Errorf("idle shell = %+v", got)
+		}
+		if got := proc.classifyProcesses(rows, 34); !got.Verified || !got.Foreground {
+			t.Errorf("foreground process = %+v", got)
+		}
+		rows[0].StartedAt = started.Add(time.Second)
+		if got := proc.classifyProcesses(rows, 20); got.Verified {
+			t.Errorf("reused PID = %+v", got)
+		}
+		rows[0] = root
+		rows[0].KernelToken = "other"
+		if got := proc.classifyProcesses(rows, 20); got.Verified {
+			t.Errorf("reused identity = %+v", got)
+		}
+	})
+
+	t.Run("Should detect a live background child in the shell group", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/sh", "-c", "sleep 30 & echo child-ready; wait"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "child-ready"); err != nil {
+			t.Fatal(err)
+		}
+		got := proc.(*unixProc).ProcessActivity(t.Context())
+		if !got.Verified || !got.Subprocess {
+			t.Fatalf("activity = %+v, want a verified child", got)
 		}
 	})
 
@@ -728,6 +773,75 @@ func TestShellIntegrationContract(t *testing.T) {
 					t.Fatalf("vendor marker missing: %v", err)
 				}
 			})
+		}
+	})
+
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		t.Run("Should report the initial prompt and a changed directory in "+shell, func(t *testing.T) {
+			t.Parallel()
+			path, err := exec.LookPath(shell)
+			if err != nil {
+				t.Skipf("%s is unavailable: %v", shell, err)
+			}
+			home := t.TempDir()
+			if err := os.Mkdir(filepath.Join(home, "next"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			proc := startTestProc(t, ProcSpec{
+				Argv: []string{path}, Cwd: home, Env: map[string]string{
+					"HOME": home, "ZDOTDIR": home, "XDG_CONFIG_HOME": home, "fish_features": "no-query-term",
+				}, MarkerNonce: "first", ShellIntegration: true, Mode: ModePTY, Cols: 80, Rows: 24,
+			})
+			defer stopTestProc(t, proc)
+			if _, err := proc.Write([]byte("cd next\nexit\n")); err != nil {
+				t.Fatal(err)
+			}
+			output, err := io.ReadAll(proc.Reader())
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(output)
+			initial := strings.Index(text, "7113;v1;first;P;cwd=")
+			start := strings.Index(text, "7113;v1;first;S;cmd=")
+			last := strings.LastIndex(text, "7113;v1;first;P;cwd=")
+			if initial < 0 || start <= initial || last <= start || !strings.Contains(text[last:], "next\x1b\\") {
+				t.Fatalf("missing initial or updated prompt: %q", text)
+			}
+		})
+	}
+
+	t.Run("Should preserve Bash prompt commands and the user debug trap", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		rc := `trap 'if [[ $BASH_COMMAND == false ]]; then printf "user-debug\\n"; fi' DEBUG
+if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+  PROMPT_COMMAND=('printf "user-status=%s\\n" "$?"' 'echo user-last')
+else
+  PROMPT_COMMAND='printf "user-status=%s\\n" "$?"; echo user-last'
+fi
+`
+		if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte(rc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/bash"}, Env: map[string]string{"HOME": home}, MarkerNonce: "hooks",
+			ShellIntegration: true, Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		if _, err := proc.Write([]byte("false\n\nexit\n")); err != nil {
+			t.Fatal(err)
+		}
+		output, err := io.ReadAll(proc.Reader())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, needle := range []string{"user-debug", "user-status=1", "user-last", ";F;exit=1", ";P;cwd="} {
+			if !bytes.Contains(output, []byte(needle)) {
+				t.Errorf("missing %q in %q", needle, output)
+			}
+		}
+		if bytes.Count(output, []byte(";S;cmd=")) != 2 {
+			t.Fatalf("unexpected markers for prompt hooks: %q", output)
 		}
 	})
 
