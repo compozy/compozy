@@ -104,9 +104,12 @@ func newSession(
 		rows:          rows,
 	}
 	item.filter = newOSCSecurityFilter(nonce, item.programTitleChanged)
-	item.vt = terminalvt.New(int(cols), int(rows), func() ([]byte, uint64) {
-		return item.ring.Snapshot()
-	})
+	// Pipe commands have no screen, so they do not pay for an emulator and its parser buffer.
+	if info.Mode != ModePipe {
+		item.vt = terminalvt.New(int(cols), int(rows), func() ([]byte, uint64) {
+			return item.ring.Snapshot()
+		})
+	}
 	return item
 }
 
