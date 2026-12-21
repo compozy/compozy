@@ -114,13 +114,14 @@ func testFinishedUsageRecovery(t *testing.T) {
 		t.Fatalf("superseded host sample replaced saved usage: %+v, %v", got.Usage, err)
 	}
 	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", id)
+	at := time.Unix(500, 0)
 	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		if method == sdk.HostAPIMethodSessionsUsageSummary {
 			return true, errInterrupted
 		}
 		return false, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at); err != nil {
 		t.Fatal(err)
 	}
 	got, err := status(t.Context(), c, statusInput{})
@@ -142,11 +143,22 @@ func testFinishedUsageRecovery(t *testing.T) {
 		}
 		return true, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(reconcileInterval)); err != nil {
 		t.Fatal(err)
 	}
 	if number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatal("missing historical receipt prevented a later retry")
+	}
+	samples := 0
+	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		samples++
+		return true, nil
+	}
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(3*reconcileInterval-time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if samples != 0 {
+		t.Fatalf("incomplete history was sampled %d times before its retry was due", samples)
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
@@ -159,7 +171,7 @@ func testFinishedUsageRecovery(t *testing.T) {
 		}
 		return true, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(3*reconcileInterval)); err != nil {
 		t.Fatal(err)
 	}
 	got, err = status(t.Context(), c, statusInput{})

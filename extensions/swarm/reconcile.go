@@ -76,27 +76,31 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 	if id == "" {
 		historyCtx, cancel := context.WithTimeout(ctx, db.limits().historyTimeout)
 		defer cancel()
-		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c))
+		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c, now))
 	}
 	if id != "" {
 		return catalog, false, result
 	}
 	quiescent := false
 	if result == nil {
-		active, activeErr := workspaceHasActiveWork(ctx, db)
+		active, activeErr := workspaceHasActiveWork(ctx, db, now)
 		quiescent = activeErr == nil && !active
 	}
 	return catalog, quiescent, result
 }
 
-func workspaceHasActiveWork(ctx context.Context, db *swarmStore) (bool, error) {
+func workspaceHasActiveWork(ctx context.Context, db *swarmStore, now time.Time) (bool, error) {
 	var active bool
 	err := db.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM swarms WHERE state <> 'finished' OR usage_finalized = 0)
+		EXISTS (SELECT 1 FROM swarms WHERE state <> 'finished')
 		OR EXISTS (SELECT 1 FROM members WHERE worktree_kept_reason IS NOT NULL)
 		OR EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE disposition = '')
 		OR EXISTS (SELECT 1 FROM capture_asset_deletes)`).Scan(&active)
-	return active, err
+	if err != nil || active {
+		return active, err
+	}
+	due, err := dueFinishedUsage(ctx, db, now)
+	return len(due) > 0, err
 }
 
 func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, frame *sdk.SessionChangedNotification) {

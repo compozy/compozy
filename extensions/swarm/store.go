@@ -43,16 +43,17 @@ type stores struct {
 
 type swarmStore struct {
 	*sql.DB
-	options     *runtimeOptions
-	readOnly    bool
-	dir         string
-	gates       swarmLocks
-	controls    swarmLocks
-	retirements swarmLocks
-	assets      swarmLocks
-	hostBudget  hostRequestBudget
-	panelUsage  panelUsageCache
-	panelSearch panelSearchCache
+	options      *runtimeOptions
+	readOnly     bool
+	dir          string
+	gates        swarmLocks
+	controls     swarmLocks
+	retirements  swarmLocks
+	assets       swarmLocks
+	hostBudget   hostRequestBudget
+	panelUsage   panelUsageCache
+	usageRetries usageRetries
+	panelSearch  panelSearchCache
 }
 
 // lockLifecycle fences host prompt admission against lifecycle transitions. Keep it

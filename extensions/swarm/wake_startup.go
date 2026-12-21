@@ -217,7 +217,7 @@ func (p *provider) shouldSkipQuiescentWorkspace(ctx context.Context, workspace s
 	if err != nil || db.readOnly {
 		return false
 	}
-	active, err := workspaceHasActiveWork(ctx, db)
+	active, err := workspaceHasActiveWork(ctx, db, now)
 	return err == nil && !active
 }
 
