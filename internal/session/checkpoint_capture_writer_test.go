@@ -13,6 +13,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
@@ -162,6 +163,92 @@ func TestCheckpointRefReconciliation(t *testing.T) {
 			!strings.Contains(refs, sessioncheckpoint.AfterRef(s.ID, owned.MessageID)) {
 			t.Fatalf("reconciled refs = %s", refs)
 		}
+	})
+	t.Run("Should finish the sweep and retain the pins of a moved session", func(t *testing.T) {
+		t.Parallel()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t,
+			WithSessionCatalog(db),
+			WithSessionInputQueueStore(db),
+			WithTranscriptEpochStore(newFakeTranscriptEpochStore()),
+			WithSessionCheckpoints(CheckpointDependencies{
+				Config: config.DefaultSessionCheckpointsConfig(), History: db, Recovery: db,
+				LiveProcesses: emptyCheckoutProcesses,
+			}),
+		)
+		registerManagerInputQueueWorkspace(t, db, h)
+		initIsolationCheckout(t, h.workspace)
+		s := createSession(t, h)
+		checkpointPrompts(t, h, s.ID, "before the move")
+		pin := checkpointBaselineRef(t, h, s.ID)
+		if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.Archive(t.Context(), h.workspaceID, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.InsertSessionMove(t.Context(), &store.SessionMove{
+			MoveID: "mv_sweep", Protocol: remoteproto.SessionMoveProtocol, SessionID: s.ID,
+			WorkspaceID: h.workspaceID, Role: store.MoveRoleSource, Phase: store.MoveMoved,
+			TargetComputerName: "devbox", DecisionToken: "receipt-fixture",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		dirs, err := filepath.Glob(filepath.Join(h.homePaths.CheckpointsDir, "*.git"))
+		if err != nil || len(dirs) != 1 {
+			t.Fatalf("shadow directories = %v, %v", dirs, err)
+		}
+		orphan := sessioncheckpoint.BaselineRef("sess-removed", "msg-0123456789abcdef")
+		checkpointGit(t, dirs[0], "update-ref", orphan, pin)
+		if err := h.manager.CheckpointGC(t.Context()); err != nil {
+			t.Fatalf("CheckpointGC() error = %v", err)
+		}
+		refs := checkpointShadowRefs(t, h)
+		if strings.Contains(refs, orphan) || !strings.Contains(refs, pin) {
+			t.Fatalf("refs = %s, want only the pins of the moved session", refs)
+		}
+	})
+	t.Run("Should read a session without checkpoints again only after its files change", func(t *testing.T) {
+		t.Parallel()
+		opens := 0
+		h, s, _ := newCheckpointHarness(t, WithQueryStore(
+			func(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+				opens++
+				return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+			},
+		))
+		if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		sweep := func(want int) {
+			t.Helper()
+			opens = 0
+			if err := h.manager.CheckpointGC(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if opens != want {
+				t.Fatalf("session database opens = %d, want %d", opens, want)
+			}
+		}
+		// A stamp proves nothing for files that changed in the last seconds.
+		settle := func(age time.Duration) {
+			t.Helper()
+			files, err := filepath.Glob(filepath.Join(h.homePaths.SessionsDir, s.ID, "*"))
+			if err != nil || len(files) == 0 {
+				t.Fatalf("session files = %v, %v", files, err)
+			}
+			at := time.Now().Add(-age)
+			for _, file := range files {
+				if err := os.Chtimes(file, at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		settle(time.Hour)
+		sweep(1)
+		sweep(0)
+		settle(time.Minute)
+		sweep(1)
 	})
 	t.Run("Should retry a failed prune unpin after restart without a checkpoint owner", func(t *testing.T) {
 		t.Parallel()
