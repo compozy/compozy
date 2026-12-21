@@ -41,6 +41,12 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 		facts.RawResult = event.Raw
 	}
 	id := toolmeta.InferCanonicalIdentity(facts)
+	if facts.IsResult {
+		if prior, ok := session.takeRoutedIdentity(event); ok {
+			prior.identity.Outcome = id.Outcome
+			return event.WithToolIdentity(prior.identity, prior.presentation)
+		}
+	}
 	if id.Category != toolmeta.CategoryMCP {
 		if id.CanonicalToolID == "" {
 			return event.WithToolIdentity(id, nil)
@@ -51,6 +57,12 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 		)
 	}
 	registryID, args := toolmeta.UnwrapToolArguments(id, facts.RawInput)
+	routed := toolmeta.ResolveRegistryToolID(id) == toolmeta.RouterToolID && registryID != toolmeta.RouterToolID
+	if routed {
+		inner := toolmeta.InferCanonicalIdentity(toolmeta.IdentityInput{ToolName: registryID})
+		inner.ToolKind, inner.Outcome = id.ToolKind, id.Outcome
+		id = inner
+	}
 	if registryID == "" {
 		return event.WithToolIdentity(id, nil)
 	}
@@ -77,5 +89,39 @@ func (m *Manager) enrichToolIdentity(session *Session, event acp.AgentEvent) acp
 	default:
 		snapshot = nil
 	}
-	return event.WithToolIdentity(id, snapshot)
+	event = event.WithToolIdentity(id, snapshot)
+	if routed && !facts.IsResult && event.ToolCallID != "" {
+		session.recordRoutedIdentity(event)
+	}
+	return event
+}
+
+// Retain only the redacted presentation for outstanding calls in the current turn.
+type routedIdentity struct {
+	identity     toolmeta.ToolIdentity
+	presentation *toolmeta.ToolPresentationSnapshot
+}
+type routedCallIdentities struct {
+	turn  string
+	calls map[string]routedIdentity
+}
+
+func (s *Session) recordRoutedIdentity(event acp.AgentEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.routedCalls.turn != event.TurnID || s.routedCalls.calls == nil {
+		s.routedCalls = routedCallIdentities{event.TurnID, make(map[string]routedIdentity)}
+	}
+	s.routedCalls.calls[event.ToolCallID] = routedIdentity{event.ToolIdentity(), event.ToolPresentation()}
+}
+
+func (s *Session) takeRoutedIdentity(event acp.AgentEvent) (routedIdentity, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.routedCalls.turn != event.TurnID {
+		return routedIdentity{}, false
+	}
+	prior, ok := s.routedCalls.calls[event.ToolCallID]
+	delete(s.routedCalls.calls, event.ToolCallID)
+	return prior, ok
 }

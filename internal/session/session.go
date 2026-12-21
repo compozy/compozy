@@ -204,6 +204,7 @@ type Session struct {
 	steerDelivery           store.SteerDeliveryMode
 	steerBoundaryTimeout    time.Duration
 	mu                      sync.RWMutex
+	routedCalls             routedCallIdentities // Protected by mu.
 	persistMu               sync.Mutex
 	commandsWriteFailed     bool                    // Protected by mu. Retries command persistence after any write error.
 	commandsHandler         func(*acp.AgentProcess) // Protected by mu.

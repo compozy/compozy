@@ -2273,6 +2273,23 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept routed swarm completion without repeated result input [UT-058]", func(t *testing.T) {
+		t.Parallel()
+		h, _, _, _, child := newEarlyStopHarness(t, "", true, nil)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			out := make(chan acp.AgentEvent, 3)
+			const router = "compozy__tool_call"
+			out <- acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: req.TurnID, ToolCallID: "done"}.WithTool(router, []byte(`{"tool_id":"ext__swarm__done"}`), false)
+			out <- acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: req.TurnID, ToolCallID: "done"}.WithTool(router, nil, false).WithProviderToolMetadata("", router, "completed")
+			out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+			close(out)
+			return out, nil
+		}
+		promptChild(t, h, child)
+		if child.Info().EndedEarlyTurnID != "" {
+			t.Fatal("completed assignment marked as early stop")
+		}
+	})
 	const doneTool = "MCP Tool ext__swarm__done"
 	for _, tc := range []struct {
 		name, title, provider string

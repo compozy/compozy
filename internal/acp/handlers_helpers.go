@@ -192,6 +192,7 @@ func (p *AgentProcess) activeRunIdentity() (string, int64) {
 }
 
 type permissionResolutionInput struct {
+	hosted            hostedToolCall
 	turnID            string
 	turnSpan          trace.SpanContext
 	requestID         string
@@ -252,8 +253,8 @@ func (p *AgentProcess) resolveInteractivePermission(
 	if p.permissionExpiryCountsAsDenial(actor, decision) {
 		p.permissionDenials.record(digest, denialEpoch, actor)
 	}
-	if in.cancellationActor == permissionActorProvider {
-		p.rememberHostedApproval(request, appliedDecision)
+	if in.hosted.toolID != "" && (appliedDecision == decisionAllowOnce || appliedDecision == decisionAllowAlways) {
+		p.hostedApprovals.record(in.hosted, timeNowUTC())
 	}
 	raw = buildPermissionEventRaw(requestID, appliedDecision, request)
 	p.emitPermissionEvent(

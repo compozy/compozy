@@ -316,6 +316,10 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 func completedSwarmAssignment(event acp.AgentEvent) bool {
 	name := cmp.Or(strings.TrimSpace(event.ProviderToolName()), strings.TrimSpace(event.ToolName()))
 	name = strings.TrimPrefix(name, "MCP Tool ")
+	if name == "" || toolmeta.NormalizeHostedToolName(name) == toolmeta.RouterToolID ||
+		name == toolmeta.HostedServerName+": "+toolmeta.RouterToolID {
+		name = event.ToolIdentity().CanonicalToolID
+	}
 	return toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
 		!event.ToolError() && event.ToolStatus() == "completed"
 }

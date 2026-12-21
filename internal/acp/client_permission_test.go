@@ -380,6 +380,31 @@ func TestDriverApprovePermissionValidationAndForwarding(t *testing.T) {
 
 func TestPermissionWaitResolution(t *testing.T) {
 	t.Parallel()
+	t.Run("Should match concurrent routed approvals only once by input [UT-057 UT-082]", func(t *testing.T) {
+		t.Parallel()
+		proc := &AgentProcess{}
+		var wg sync.WaitGroup
+		for _, limit := range []int{5, 6} {
+			wg.Go(func() {
+				call, ok := codexHostedToolCall(map[string]any{"server": "compozy-hosted-tools", "tool": "compozy__tool_call", "arguments": map[string]any{
+					"tool_id": "mcp__fixture__echo", "arguments": map[string]int{"limit": limit},
+				}})
+				if !ok {
+					t.Error("call attribution failed")
+					return
+				}
+				proc.hostedApprovals.record(call, timeNowUTC())
+			})
+		}
+		wg.Wait()
+		consume := func(limit int) bool {
+			return proc.consumeHostedApproval(acpsdk.RequestPermissionRequest{Options: []acpsdk.PermissionOption{{Kind: acpsdk.PermissionOptionKindAllowAlways}}, Meta: map[string]any{PermissionToolIDMetaKey: "mcp__fixture__echo"}, ToolCall: acpsdk.ToolCallUpdate{RawInput: map[string]int{"limit": limit}}})
+		}
+		if consume(7) || !consume(6) || consume(6) || !consume(5) || consume(5) {
+			t.Fatal("approval crossed inputs or was reused")
+		}
+	})
+
 	t.Run("Should resolve each request using the daemon session identity", func(t *testing.T) {
 		t.Parallel()
 		wait := 12 * time.Hour
