@@ -9,7 +9,6 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
-	"github.com/compozy/compozy/internal/tools/builtin"
 )
 
 func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
@@ -51,13 +50,29 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, d := range builtin.NativeDescriptors() {
-			switch d.ID {
-			case toolspkg.ToolIDToolInfo, toolspkg.ToolIDToolList, toolspkg.ToolIDToolCall:
-				decision, err := evaluator.Evaluate(t.Context(), toolspkg.Scope{}, d)
-				if err != nil || decision.Callable != (d.ID != toolspkg.ToolIDToolList) {
-					t.Fatalf("%s decision = %+v, %v", d.ID, decision, err)
-				}
+		for _, id := range universe {
+			router := id == toolspkg.ToolIDToolCall
+			descriptor := toolspkg.Descriptor{
+				ID:               id,
+				ToolPresentation: toolspkg.NewToolPresentation(id.String(), "", ""),
+				Description:      "Session policy fixture",
+				InputSchema:      []byte(`{"type":"object"}`),
+				Backend: toolspkg.BackendRef{
+					Kind:       toolspkg.BackendNativeGo,
+					NativeName: strings.TrimPrefix(id.String(), "compozy__"),
+				},
+				Source:     toolspkg.BuiltinSource(),
+				Visibility: toolspkg.VisibilityModel,
+				ReadOnly:   !router,
+				OpenWorld:  router,
+				Risk:       toolspkg.RiskRead,
+			}
+			if router {
+				descriptor.Risk = toolspkg.RiskOpenWorld
+			}
+			decision, err := evaluator.Evaluate(t.Context(), toolspkg.Scope{}, descriptor)
+			if err != nil || decision.Callable != (id != toolspkg.ToolIDToolList) {
+				t.Fatalf("%s decision = %+v, %v", id, decision, err)
 			}
 		}
 	})
