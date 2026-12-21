@@ -59,6 +59,7 @@ func NativeDescriptors() []toolspkg.Descriptor {
 		worktreeDescriptors(),
 		providerModelsDescriptors(),
 		providerUsageDescriptors(),
+		providerAdapterDescriptors(),
 		observeDescriptors(),
 		remoteHostDescriptors(),
 		configDescriptors(),

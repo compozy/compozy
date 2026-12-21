@@ -5058,10 +5058,12 @@ func TestSettingsProviderAdaptersHandlers(t *testing.T) {
 		service := &stubSettingsService{
 			GetSectionFn: func(_ context.Context, req settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
 				return settingspkg.SectionEnvelope{
-					Section:          req.Section,
-					Scope:            settingspkg.ScopeUser,
-					AvailableScopes:  []settingspkg.ScopeKind{settingspkg.ScopeUser},
-					ProviderAdapters: &settingspkg.ProviderAdaptersSection{Config: compozyconfig.DefaultProviderAdaptersConfig()},
+					Section:         req.Section,
+					Scope:           settingspkg.ScopeUser,
+					AvailableScopes: []settingspkg.ScopeKind{settingspkg.ScopeUser},
+					ProviderAdapters: &settingspkg.ProviderAdaptersSection{
+						Config: compozyconfig.DefaultProviderAdaptersConfig(),
+					},
 				}, nil
 			},
 		}

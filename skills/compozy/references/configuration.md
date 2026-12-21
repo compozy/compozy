@@ -795,6 +795,13 @@ under the default. An explicitly persisted `none` stays flat. Unknown values fai
 `shell_config_invalid`. Breadth (All projects versus one project or User) is browser state owned by
 the topbar globe, not a config key.
 
+## Provider Adapters
+
+`provider_adapters.auto_update` (default `true`) installs eligible releases of the managed ACP
+adapters in the background. `false` still checks and reports. The key is user/machine scope only and
+applies live. A workspace config that sets it fails to load. Use
+`compozy config set provider_adapters.auto_update <true|false>`.
+
 ## Provider Usage
 
 `[provider_usage]` is experimental, user/machine scope only, and applies live. Workspace config that

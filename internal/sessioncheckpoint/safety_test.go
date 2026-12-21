@@ -666,10 +666,12 @@ func TestCheckpointGlobalExcludes(t *testing.T) {
 		f.capture("")
 	})
 
-	t.Run("Should refuse a linked exclude file of the repository", func(t *testing.T) {
+	// Git resolves this link when it reports the path, and it follows the link for its own rules.
+	t.Run("Should honor a linked exclude file of the repository", func(t *testing.T) {
 		f := newFixture(t)
 		f.write("tracked", "base")
 		f.commit()
+		f.write("notes.private", "private")
 		exclude := filepath.Join(f.root, ".git", "info", "exclude")
 		if err := os.MkdirAll(filepath.Dir(exclude), 0o700); err != nil {
 			t.Fatal(err)
@@ -683,10 +685,24 @@ func TestCheckpointGlobalExcludes(t *testing.T) {
 			t.Fatal(err)
 		}
 		linked(t, rules, exclude)
-		ref := BaselineRef("session", "unsafe")
-		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
-		if !errors.Is(err, fileutil.ErrSymlink) || base.TreeOID != "" {
-			t.Fatalf("unsafe baseline = %+v, %v", base, err)
+		base := f.capture("")
+		if err := os.Remove(exclude); err != nil {
+			t.Fatal(err)
+		}
+		defer f.lock(base)()
+		for _, file := range f.plan(base).Diff.Files {
+			if file.Path == "notes.private" {
+				t.Fatalf("ignored file in plan = %+v", file)
+			}
+		}
+		if names := f.git(
+			f.store.shadow(f.root).dir,
+			"ls-tree",
+			"-r",
+			"--name-only",
+			base.TreeOID,
+		); names != "tracked" {
+			t.Fatalf("baseline files = %q, want only the tracked file", names)
 		}
 	})
 

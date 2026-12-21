@@ -71,6 +71,7 @@ type daemonRuntimeState struct {
 	modelCatalog      *modelCatalogRuntime
 	mcpStdioPool      *mcppkg.StdioSessionPool
 	providerUsage     *providerUsageRuntime
+	providerAdapters  *providerAdapterService
 	marketplace       *marketplaceRuntime
 	voiceModels       *localmodel.Store
 	skillsCancel      context.CancelFunc

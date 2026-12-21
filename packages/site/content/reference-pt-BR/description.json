@@ -1413,5 +1413,8 @@
     "Workspace-identified worktree catalog event stream": "Stream de eventos do catálogo de worktrees identificado pelo workspace",
     "Worktree catalog stream is unavailable": "Stream do catálogo de worktrees indisponível",
     "Approval ID": "ID da aprovação",
-    "Proof from the browser key": "Prova da chave do navegador"
+    "Proof from the browser key": "Prova da chave do navegador",
+    "Adapter status after the action": "Status do adapter após a ação",
+    "The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed": "O provider não tem um adapter gerenciado, outra operação do adapter está em andamento ou nenhuma versão anterior está instalada",
+    "npm registry check failed": "Falha na consulta ao registry npm"
 }

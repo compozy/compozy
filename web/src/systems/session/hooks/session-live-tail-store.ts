@@ -36,6 +36,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
       generation: 0,
       historyReset: null,
       lastLiveAt: null,
+      liveEdgeAt: null,
       lastTranscriptError: null,
       overflowed: false,
       pendingFrames: [],
@@ -165,6 +166,8 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
           degradedAt: null,
           failure: null,
           lastLiveAt: event.at,
+          liveEdgeAt:
+            context.transportPhase === "live" ? (context.liveEdgeAt ?? event.at) : event.at,
           pendingFrames,
           reconnectAttempt: 0,
           surfaceRefreshScheduled: event.frame.kind === "delta",

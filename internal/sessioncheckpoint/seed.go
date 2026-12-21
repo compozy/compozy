@@ -260,10 +260,11 @@ func (i seedImport) run(ctx context.Context) (err error) {
 // pack copies the objects that the known trees do not contain. A single tree has
 // almost no delta candidates, so the search costs more CPU than it saves disk.
 func (i seedImport) pack(ctx context.Context, scratch string, record seedRecord) (string, error) {
-	revisions := i.tree + "\n"
+	var revisions strings.Builder
+	revisions.WriteString(i.tree + "\n")
 	for _, known := range []string{record.Base, record.Last} {
 		if known != "" && i.source.hasTree(ctx, known) && i.shadow.hasTree(ctx, known) {
-			revisions += "^" + known + "\n"
+			revisions.WriteString("^" + known + "\n")
 		}
 	}
 	reader, writer, err := os.Pipe()
@@ -272,7 +273,7 @@ func (i seedImport) pack(ctx context.Context, scratch string, record seedRecord)
 	}
 	packed := make(chan error, 1)
 	go func() {
-		err := i.source.stream(ctx, strings.NewReader(revisions), writer,
+		err := i.source.stream(ctx, strings.NewReader(revisions.String()), writer,
 			"pack-objects", "--stdout", "--revs", "--quiet", "--window=0")
 		packed <- errors.Join(err, writer.Close())
 	}()
@@ -289,7 +290,18 @@ func (i seedImport) pack(ctx context.Context, scratch string, record seedRecord)
 	return id, nil
 }
 
-// publishPack exposes the index last. Git ignores a pack without an index.
+// eachPackFile visits the index last. Git ignores a pack without an index.
+func eachPackFile(place func(extension string) error) error {
+	for _, extension := range []string{".pack", ".rev", ".idx"} {
+		err := place(extension)
+		// Older Git versions do not write a reverse index.
+		if err != nil && (extension != ".rev" || !errors.Is(err, os.ErrNotExist)) {
+			return err
+		}
+	}
+	return nil
+}
+
 func publishPack(scratch, dir, pack string, keep bool) error {
 	if err := os.MkdirAll(filepath.Join(dir, "objects", "pack"), 0o700); err != nil {
 		return err
@@ -299,14 +311,9 @@ func publishPack(scratch, dir, pack string, keep bool) error {
 			return err
 		}
 	}
-	for _, extension := range []string{".pack", ".rev", ".idx"} {
-		err := os.Rename(filepath.Join(scratch, "pack"+extension), packFile(dir, pack, extension))
-		// Older Git versions do not write a reverse index.
-		if err != nil && (extension != ".rev" || !errors.Is(err, os.ErrNotExist)) {
-			return err
-		}
-	}
-	return nil
+	return eachPackFile(func(extension string) error {
+		return os.Rename(filepath.Join(scratch, "pack"+extension), packFile(dir, pack, extension))
+	})
 }
 
 // adopt links the complete pack of another worktree of the same repository.
@@ -337,17 +344,13 @@ func (i seedImport) adopt(ctx context.Context, common, scratch string) (seedReco
 }
 
 func linkPack(dir, scratch, pack string) error {
-	for _, extension := range []string{".pack", ".rev", ".idx"} {
+	return eachPackFile(func(extension string) error {
 		target := filepath.Join(scratch, "pack"+extension)
 		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		err := os.Link(packFile(dir, pack, extension), target)
-		if err != nil && (extension != ".rev" || !errors.Is(err, os.ErrNotExist)) {
-			return err
-		}
-	}
-	return nil
+		return os.Link(packFile(dir, pack, extension), target)
+	})
 }
 
 // releaseSeed returns an unused complete pack to ordinary Git expiry.
