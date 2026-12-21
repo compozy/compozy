@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -78,6 +79,27 @@ func TestWriteSessionMetaAndReadBack(t *testing.T) {
 		}
 		if !reflect.DeepEqual(upgraded, readBack) {
 			t.Fatalf("metadata upgrade changed retained state: %+v", upgraded)
+		}
+	})
+	t.Run("Should write one indented document with a final newline after a longer one", func(t *testing.T) {
+		long, short := meta, meta
+		long.Name = strings.Repeat("long <name> & título ", 4096)
+		short.Name = "short <name> & título"
+		for _, document := range []SessionMeta{long, short} {
+			if err := WriteSessionMeta(path, &document); err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.MarshalIndent(&document, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, append(want, '\n')) {
+				t.Fatalf("metadata file has %d bytes, want the indented document of %d bytes", len(got), len(want)+1)
+			}
 		}
 	})
 	t.Run("Should report a path error when a file blocks the parent directory", func(t *testing.T) {
@@ -508,6 +530,29 @@ func BenchmarkReadSessionMeta(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := ReadSessionMeta(path); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkWriteSessionMeta covers the write that each prompt event batch makes.
+func BenchmarkWriteSessionMeta(b *testing.B) {
+	meta := SessionMeta{
+		ID: "sess-bench", AgentName: "coder", WorkspaceID: "ws-bench", SessionType: "user", State: "active",
+		RuntimeStatus: SessionRuntimeReady,
+		CreatedAt:     time.Date(2026, 4, 3, 17, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 4, 3, 17, 1, 0, 0, time.UTC),
+	}
+	commands := make([]SessionAdvertisedCommand, 256)
+	for i := range commands {
+		commands[i] = SessionAdvertisedCommand{
+			Name: fmt.Sprintf("command-%03d", i), Description: strings.Repeat("Describe the command. ", 6),
+		}
+	}
+	meta.SetAdvertisedCommands(commands)
+	path := filepath.Join(b.TempDir(), SessionMetaName)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := WriteSessionMeta(path, &meta); err != nil {
 			b.Fatal(err)
 		}
 	}
