@@ -84,6 +84,7 @@ export function BashContent({ message }: { message: UIMessage }) {
 }
 
 function CommandOutput({ message }: { message: UIMessage }) {
+  const locale = useLocale();
   const command = message.toolInput?.command;
   const result = message.toolResult;
   const [expanded, setExpanded] = useState(false);
@@ -101,7 +102,11 @@ function CommandOutput({ message }: { message: UIMessage }) {
             $ {String(command)}
           </DetailPre>
         ) : null}
-        <DetailPayload downloadName="command-output.txt" text={output} />
+        <DetailPayload
+          aria-label={tools.transcript_tools_stdout({}, { locale })}
+          downloadName="command-output.txt"
+          text={output}
+        />
       </div>
     );
   }
@@ -184,12 +189,21 @@ function BashOutputLines({
   stderr: string;
   errorText: string;
 }) {
+  const locale = useLocale();
   return output || stderr || errorText ? (
     <DetailPre>
-      {output || null}
+      {output ? (
+        <span aria-label={tools.transcript_tools_stdout({}, { locale })} data-testid="bash-stdout">
+          {output}
+        </span>
+      ) : null}
       {output && (stderr || errorText) ? "\n" : null}
       {stderr ? (
-        <span className="text-destructive" data-testid="bash-stderr">
+        <span
+          className="text-destructive"
+          aria-label={tools.transcript_tools_stderr({}, { locale })}
+          data-testid="bash-stderr"
+        >
           {stderr}
         </span>
       ) : null}

@@ -89,8 +89,11 @@ export function SessionWorkEntryView({
     id,
     reveal =>
       reveal.partIndex !== null &&
-      entry.partIndex === reveal.partIndex &&
-      (entry.kind === "reasoning" || reveal.opensBody)
+      ((entry.partIndex === reveal.partIndex && (entry.kind === "reasoning" || reveal.opensBody)) ||
+        (entry.kind === "tool" &&
+          !!approvals
+            ?.get(entry.toolCallId)
+            ?.some(part => part.partIndex === reveal.partIndex && isAutomaticApproval(part))))
   );
   if (entry.kind === "data") return <SessionWorkApprovalReceipt part={entry} />;
   if (entry.kind === "reasoning") {
@@ -140,21 +143,31 @@ export function SessionWorkEntryView({
 const railStep = "session-rail-step min-w-0 before:left-[13px]! after:left-[13px]!";
 
 function WorkDisclosure({
+  parts,
   audit,
   label,
   children,
 }: {
+  parts: readonly SessionWorkEntry[] | readonly SessionTimelineDataPart[];
   audit: boolean;
   label: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOpen] = useState(false);
   const id = useId();
+  const hold = useRevealHold(
+    id,
+    reveal => reveal.partIndex !== null && parts.some(part => part.partIndex === reveal.partIndex)
+  );
+  const open = ownOpen || hold.held;
   return (
     <div data-testid={audit ? "turn-permissions-audit" : "internal-reads-disclosure"}>
       <TranscriptDisclosure
         expanded={open}
-        onToggle={() => setOpen(!open)}
+        onToggle={() => {
+          if (hold.held) hold.release();
+          setOpen(!open);
+        }}
         aria-controls={open ? id : undefined}
         className="min-h-6 py-0.5 text-transcript-meta text-subtle"
         label={label}
@@ -216,6 +229,7 @@ export function SessionWorkEntries({
       {internal.length ? (
         <div className={onRail ? railStep : undefined}>
           <WorkDisclosure
+            parts={internal}
             audit={false}
             label={(internal.length === 1
               ? m.web_chat_internal_reads_one
@@ -231,6 +245,7 @@ export function SessionWorkEntries({
       {audit.length ? (
         <div className={onRail ? railStep : undefined}>
           <WorkDisclosure
+            parts={audit}
             audit
             label={m.web_chat_turn_permissions_audit(
               { count: audit.length.toLocaleString(locale) },

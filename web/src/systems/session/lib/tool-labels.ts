@@ -198,6 +198,20 @@ export function humanizeToolId(toolId: string): string {
   return serverLabel ? `${readable} (${capitalize(serverLabel)})` : readable;
 }
 
+const TOOL_ALIASES: Record<string, string> = {
+  compozy__session_spawn: "compozy__session_create",
+  compozy__browser_open: "compozy__browser_navigate",
+  compozy__browser_get: "compozy__browser_snapshot",
+  compozy__browser_screenshot: "compozy__browser_save_screenshot",
+  compozy__clarify: "AskUserQuestion",
+  compozy__todo_write: "compozy__plan_update",
+  compozy__swarm_member_add: "compozy__swarm_add_member",
+  compozy__automation_triggers_create: "compozy__automation_jobs_create",
+  compozy__automation_triggers_list: "compozy__automation_jobs_list",
+  compozy__automation_triggers_update: "compozy__automation_jobs_update",
+  compozy__automation_triggers_delete: "compozy__automation_jobs_delete",
+};
+
 /** Resolves tense-specific labels and keeps unknown prose under a generic tool identity. */
 export function getToolLabel(
   toolName: string,
@@ -205,20 +219,7 @@ export function getToolLabel(
   locale: Locale = getLocale()
 ): string {
   const resolved = resolveRegisteredToolName(toolName);
-  const aliases: Record<string, string> = {
-    compozy__session_spawn: "compozy__session_create",
-    compozy__browser_open: "compozy__browser_navigate",
-    compozy__browser_get: "compozy__browser_snapshot",
-    compozy__browser_screenshot: "compozy__browser_save_screenshot",
-    compozy__clarify: "AskUserQuestion",
-    compozy__todo_write: "compozy__plan_update",
-    compozy__swarm_member_add: "compozy__swarm_add_member",
-    compozy__automation_triggers_create: "compozy__automation_jobs_create",
-    compozy__automation_triggers_list: "compozy__automation_jobs_list",
-    compozy__automation_triggers_update: "compozy__automation_jobs_update",
-    compozy__automation_triggers_delete: "compozy__automation_jobs_delete",
-  };
-  const key = Object.hasOwn(aliases, resolved) ? aliases[resolved]! : resolved;
+  const key = Object.hasOwn(TOOL_ALIASES, resolved) ? TOOL_ALIASES[resolved]! : resolved;
   const labels = isRegisteredToolName(key) ? TOOL_LABELS[key] : undefined;
   if (labels) return (labels[tense] ?? labels.failure)({}, { locale });
 

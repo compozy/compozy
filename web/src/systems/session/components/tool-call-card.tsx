@@ -215,7 +215,6 @@ function toolCallPresentation({
     browserTabId !== null ||
     showTitleDetail ||
     showArtifactResult ||
-    (messaging !== null && message.toolResult?.rawOutput != null) ||
     failed ||
     message.toolResult?.rawOutput != null ||
     (isSpecialized && Boolean(message.toolTarget)) ||
@@ -352,8 +351,8 @@ export function SessionToolCallRow({
     revealField,
   });
   const server = mcpServerName(message);
-  const code = toolExitCode(message);
-  const exit = code !== undefined && (status === "failed" || status === "absorbed");
+  const code = status === "failed" || status === "absorbed" ? toolExitCode(message) : undefined;
+  const exit = code !== undefined;
   const statLabel = toolCallStatLabel(stateWord, diffStat, locale);
   const copyAction = (
     <CopyIconButton

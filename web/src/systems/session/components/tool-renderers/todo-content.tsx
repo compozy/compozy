@@ -17,8 +17,8 @@ interface TodoItem {
 }
 
 function todoState(status: unknown): TodoState {
-  if (status === "completed") return "done";
-  if (status === "in_progress") return "active";
+  if (status === "completed" || status === "done") return "done";
+  if (status === "in_progress" || status === "inProgress") return "active";
   return "pending";
 }
 
@@ -35,7 +35,11 @@ function parseTodos(value: unknown): TodoItem[] | null {
         ? record.content.trim()
         : typeof record.subject === "string"
           ? record.subject.trim()
-          : "";
+          : typeof record.step === "string"
+            ? record.step.trim()
+            : typeof record.text === "string"
+              ? record.text.trim()
+              : "";
     if (!content) return null;
     const explicitKey = [record.id, record.todo_id, record.task_id].find(
       value => typeof value === "string" && value.trim().length > 0
@@ -69,7 +73,7 @@ function TodoGlyph({ state }: { state: TodoState }) {
 export function TodoContent({ message }: { message: UIMessage }) {
   const locale = useLocale();
 
-  const todos = parseTodos(message.toolInput?.todos);
+  const todos = parseTodos(message.toolInput?.todos ?? message.toolInput?.plan);
   if (!todos) {
     return <GenericContent message={message} />;
   }

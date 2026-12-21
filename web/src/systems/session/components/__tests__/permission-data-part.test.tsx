@@ -427,6 +427,37 @@ describe("allowed receipt inside a work group", () => {
     );
   });
 
+  it("keeps failed internal reads on the group rail and discloses successful setup reads", () => {
+    const read = tool(1);
+    if (read.kind !== "tool") throw new Error("expected tool");
+    const [row] = deriveSessionRows([
+      { ...read, toolCategory: "read", toolVisibility: "internal", toolOutcome: "success" },
+      {
+        ...read,
+        id: "failed-read",
+        toolCallId: "failed",
+        toolCategory: "read",
+        toolVisibility: "internal",
+        toolOutcome: "failed",
+      },
+      tool(2),
+    ]);
+    if (row?.kind !== "work") throw new Error("expected group");
+    render(
+      <SessionToolGroupRow
+        row={{ ...row, expanded: true }}
+        turnFailed={false}
+        onToggle={() => undefined}
+      />
+    );
+    expect(screen.getAllByTestId("tool-call-row")).toHaveLength(2);
+    expect(
+      document.querySelector('[data-slot="tool-call-row"][data-status="failed"]')
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("internal-reads-disclosure"));
+    expect(screen.getAllByTestId("tool-call-row")).toHaveLength(3);
+  });
+
   it("Should render under its tool once the group opens", () => {
     renderGroup(true);
 
