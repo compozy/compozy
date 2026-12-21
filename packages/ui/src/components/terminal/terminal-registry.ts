@@ -19,7 +19,7 @@
 
 import type { Terminal } from "@xterm/xterm";
 
-import type { TerminalFitAddon } from "./terminal-engine";
+import type { TerminalEngine, TerminalFitAddon } from "./terminal-engine";
 import type { TerminalRendererBinding, TerminalRendererKind } from "./terminal-renderer";
 
 /** What one mounted view wants to hear from the emulator it is showing. */
@@ -39,6 +39,7 @@ export interface TerminalInstanceListener {
 export interface TerminalInstance {
   readonly key: string;
   readonly terminal: Terminal;
+  readonly search: ReturnType<TerminalEngine["createSearchAddon"]>;
   readonly fit: TerminalFitAddon;
   readonly host: HTMLElement;
   renderer: TerminalRendererBinding;

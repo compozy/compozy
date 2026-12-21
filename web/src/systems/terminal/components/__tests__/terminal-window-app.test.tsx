@@ -1,4 +1,4 @@
-import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -104,6 +104,63 @@ function renderWindow(overrides: Partial<TerminalWindowAppProps> = {}) {
 }
 
 describe("TerminalWindowApp — S1 states", () => {
+  it("Should search selected text incrementally, report invalid expressions and navigate both ways", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const search = engine.createSearchAddon();
+    const next = vi.spyOn(search, "findNext");
+    const previous = vi.spyOn(search, "findPrevious");
+    const clear = vi.spyOn(search, "clearDecorations");
+    renderer.getSelection = () => "build";
+    engine.createTerminal = () => renderer;
+    engine.createSearchAddon = () => search;
+    renderWindow({ engineLoader: async () => engine });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    fireEvent.keyDown(grid, { key: "f", metaKey: true });
+    const field = screen.getByRole("searchbox", { name: "Find in terminal" });
+    expect(field).toHaveValue("build");
+    expect(field).toHaveFocus();
+    expect(next).toHaveBeenCalledWith("build", expect.objectContaining({ incremental: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+    fireEvent.change(field, { target: { value: "[" } });
+    expect(screen.getByText("Invalid expression")).toBeVisible();
+    expect(clear).toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "test.*" } });
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(previous).toHaveBeenCalledWith("test.*", expect.objectContaining({ regex: true }));
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(next).toHaveBeenLastCalledWith("test.*", expect.objectContaining({ regex: true }));
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    renderer.getSelection = () => "many\nlines";
+    fireEvent.keyDown(grid, { key: "F", ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+  });
+
+  it("Should show unread output until the terminal returns to the bottom", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const scroll = vi.spyOn(renderer, "scrollToBottom");
+    Object.assign(renderer.buffer.active, { baseY: 20, viewportY: 4 });
+    let parsed: () => void = vi.fn();
+    renderer.onWriteParsed = listener => {
+      parsed = () => listener();
+      return { dispose: vi.fn() };
+    };
+    engine.createTerminal = () => renderer;
+    renderWindow({ engineLoader: async () => engine });
+    await screen.findByRole("button", { name: "Scroll to bottom" });
+    parsed();
+    await userEvent.click(await screen.findByRole("button", { name: "Show new output" }));
+    expect(scroll).toHaveBeenCalledOnce();
+    Object.assign(renderer.buffer.active, { viewportY: 20 });
+    parsed();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Show new output" })).toBeNull()
+    );
+  });
+
   it("Should render a user-started terminal as an interactive shared surface", async () => {
     renderWindow();
 

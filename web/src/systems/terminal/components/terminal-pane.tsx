@@ -17,6 +17,8 @@ import { terminalQuoteFromSelection } from "../lib/terminal-quote";
 import { TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS } from "../lib/terminal-wire";
 import type { TerminalPaneState } from "../stores/terminal-store";
 import type { TerminalInfo } from "../types";
+import { useTerminalSearch } from "./terminal-search";
+import { TerminalScrollToBottom } from "./terminal-scroll-to-bottom";
 import { TerminalConnectingLine } from "./terminal-connecting-line";
 import { TerminalSelectionActions } from "./terminal-quote-block";
 import { TerminalExitBar, TerminalSizeVoteBar } from "./terminal-exit-bar";
@@ -101,6 +103,7 @@ export function TerminalPane({
   // from a count of newlines, so the numbers match what `--lines` would take.
   const { readSelection, selection } = useTerminalSelection(handleRef, onSelectionChange);
   const readOnly = presentationOnly || !(pane?.inputEnabled ?? false);
+  const search = useTerminalSearch(handleRef);
   const display = useTerminalPaneStatus(terminal, pane);
 
   return (
@@ -109,7 +112,10 @@ export function TerminalPane({
       data-compact={compact ? "true" : undefined}
       data-testid={`terminal-pane-${terminal.id}`}
     >
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        onKeyDownCapture={search.onKeyDownCapture}
+      >
         {pane?.gap ? <TerminalGapSeam gap={pane.gap} /> : null}
         <TerminalView
           aria-label={terminalDisplayTitle(terminal, locale)}
@@ -132,6 +138,8 @@ export function TerminalPane({
           readOnly={readOnly}
           screenReaderMode
         />
+        {search.bar}
+        <TerminalScrollToBottom key={instanceId} handleRef={handleRef} />
         <TerminalPaneConnectionOverlay
           awaitingFirstFrame={display.awaitingFirstFrame}
           show={display.showConnecting}
@@ -139,7 +147,7 @@ export function TerminalPane({
         />
         <TerminalPaneSelectionBar
           actions={selectionActions}
-          selection={selection}
+          selection={search.active ? null : selection}
           terminalId={terminal.id}
         />
       </div>

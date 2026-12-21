@@ -8,6 +8,7 @@ import {
   type TerminalDimensions,
   type TerminalEngineLoader,
 } from "./terminal-engine";
+import type { TerminalNavigationHandle } from "./terminal-navigation";
 import type { TerminalInstance } from "./terminal-registry";
 import type { TerminalRendererKind } from "./terminal-renderer";
 import { useTerminalInstance } from "./use-terminal-instance";
@@ -37,7 +38,7 @@ export interface TerminalSelectionRange {
 }
 
 /** The imperative surface a byte stream drives the view through. */
-export interface TerminalViewHandle {
+export interface TerminalViewHandle extends TerminalNavigationHandle {
   /**
    * Writes bytes and resolves once the emulator has *parsed* them. Callers that
    * return flow-control credit must wait for this, not for the socket read.
@@ -117,7 +118,7 @@ export function TerminalView({
 }: TerminalViewProps) {
   const [renderer, setRenderer] = React.useState<TerminalRendererKind | null>(null);
   const pending = useTerminalPendingQueue(instanceId);
-  const { containerRef, instanceRef } = useTerminalInstance({
+  const { containerRef, instanceRef, navigation } = useTerminalInstance({
     instanceKey: instanceId,
     readOnly,
     screenReaderMode,
@@ -146,10 +147,11 @@ export function TerminalView({
     },
   });
 
-  React.useImperativeHandle(handleRef, () => createHandle(instanceRef, pending), [
-    instanceRef,
-    pending,
-  ]);
+  React.useImperativeHandle(
+    handleRef,
+    () => ({ ...createHandle(instanceRef, pending), ...navigation }),
+    [instanceRef, navigation, pending]
+  );
 
   React.useEffect(() => {
     const container = containerRef.current;
@@ -243,7 +245,7 @@ async function flushPendingOperations(
 function createHandle(
   instanceRef: React.RefObject<TerminalInstance | null>,
   pending: PendingQueue
-): TerminalViewHandle {
+): Omit<TerminalViewHandle, keyof TerminalNavigationHandle> {
   return {
     write: data => {
       const instance = instanceRef.current;

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fireEvent, fn } from "storybook/test";
 
 import type { TerminalSocket } from "../../adapters/terminal-socket";
 import type { TerminalInfo } from "../../types";
@@ -135,6 +135,21 @@ export const Shared: Story = {
     stagedWindow({
       socketFactory: SHARED_SOCKET,
     }),
+};
+
+const HISTORY_SOCKET = scriptedSocketFactory({
+  ...PTY_SCREEN,
+  output: DEV_SERVER_SCREEN.repeat(12),
+});
+
+export const SearchScrollback: Story = {
+  name: "Find in scrollback",
+  render: () => stagedWindow({ socketFactory: HISTORY_SOCKET }),
+  play: async ({ canvas, userEvent }) => {
+    const grid = await canvas.findByRole("log");
+    await fireEvent.keyDown(grid, { key: "F", ctrlKey: true, shiftKey: true });
+    await userEvent.type(await canvas.findByRole("searchbox"), "vite");
+  },
 };
 
 /** VC-02 — an agent and operator can work on the same screen. */

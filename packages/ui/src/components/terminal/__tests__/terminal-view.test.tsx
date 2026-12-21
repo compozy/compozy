@@ -112,6 +112,92 @@ function changeCodeFont(
 }
 
 describe("TerminalView", () => {
+  it("Should bind search results and navigation only to the mounted buffer", async () => {
+    const engine = createFakeEngine();
+    const addon = engine.createSearchAddon();
+    const dispose = vi.fn();
+    let publish: (event: { resultCount: number; resultIndex: number }) => void = () => undefined;
+    vi.spyOn(addon, "onDidChangeResults").mockImplementation(listener => {
+      publish = event => listener(event);
+      return { dispose };
+    });
+    const find = vi.spyOn(addon, "findNext").mockReturnValue(true);
+    const previous = vi.spyOn(addon, "findPrevious");
+    const clear = vi.spyOn(addon, "clearDecorations");
+    engine.createSearchAddon = () => addon;
+    const ref = React.createRef<TerminalViewHandle>();
+    const view = render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+        handleRef={ref}
+      />
+    );
+    const results = vi.fn();
+    const unsubscribe = ref.current!.onSearchResults(results);
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    expect(terminal.options.allowProposedApi).toBe(true);
+    const scroll = vi.spyOn(terminal, "scrollPages");
+    expect(ref.current!.findNext("build", { caseSensitive: true, incremental: true })).toBe(true);
+    expect(find).toHaveBeenCalledWith(
+      "build",
+      expect.objectContaining({
+        caseSensitive: true,
+        incremental: true,
+        decorations: expect.any(Object),
+      })
+    );
+    publish({ resultIndex: 2, resultCount: 12 });
+    expect(results).toHaveBeenLastCalledWith({ current: 3, total: 12, limited: false });
+    ref.current!.findPrevious("build", { caseSensitive: true });
+    expect(previous).toHaveBeenCalledOnce();
+    ref.current!.scrollPages(-1);
+    expect(scroll).toHaveBeenCalledWith(-1);
+    ref.current!.clearSearch();
+    expect(clear).toHaveBeenCalledOnce();
+    unsubscribe();
+    view.unmount();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("Should report new output above the bottom even when the scrollback ring stays full", async () => {
+    const engine = createFakeEngine();
+    const ref = React.createRef<TerminalViewHandle>();
+    render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+        handleRef={ref}
+      />
+    );
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    const active = terminal.buffer.active;
+    Object.assign(active, { viewportY: 3, baseY: 12 });
+    let parsed: () => void = vi.fn();
+    vi.spyOn(terminal, "onWriteParsed").mockImplementation(listener => {
+      parsed = () => listener();
+      return { dispose: vi.fn() };
+    });
+    const positions = vi.fn();
+    const stop = ref.current!.onScrollPosition(positions);
+    parsed();
+    parsed();
+    await waitFor(() =>
+      expect(positions).toHaveBeenCalledWith({
+        viewportY: 3,
+        baseY: 12,
+        atBottom: false,
+        output: true,
+      })
+    );
+    expect(positions).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("Should keep one emulator across mounts and build its palette from terminal tokens", async () => {
     const engine = createFakeEngine();
     const instanceId = nextInstanceId();

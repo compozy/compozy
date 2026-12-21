@@ -62,6 +62,15 @@ export function createFakeEngine(options: FakeEngineOptions = {}): FakeEngine {
       terminals.push(terminal);
       return terminal;
     },
+    createSearchAddon: () => ({
+      activate: () => undefined,
+      dispose: () => undefined,
+      findNext: () => false,
+      findPrevious: () => false,
+      clearDecorations: () => undefined,
+      clearActiveDecoration: () => undefined,
+      onDidChangeResults: () => ({ dispose: () => undefined }),
+    }),
     createFitAddon: () => createFakeFitAddon(options.proposedDimensions),
     createRendererAddon: () => {
       if (options.rendererFailure === "construct") {
@@ -162,6 +171,21 @@ function createFakeTerminal(
     reset: () => {
       terminal.resetCount += 1;
     },
+    buffer: {
+      active: { viewportY: 0, baseY: 0, type: "normal" },
+      onBufferChange: () => ({ dispose: () => undefined }),
+    },
+    modes: { mouseTrackingMode: "none" },
+    onScroll: () => ({ dispose: () => undefined }),
+    onResize: () => ({ dispose: () => undefined }),
+    onWriteParsed: () => ({ dispose: () => undefined }),
+    clearSelection: () => undefined,
+    scrollToBottom: () => undefined,
+    scrollToTop: () => undefined,
+    scrollPages: () => undefined,
+    scrollLines: () => undefined,
+    selectAll: () => undefined,
+    clear: () => undefined,
     focus: () => undefined,
     blur: () => undefined,
     dispose: () => {

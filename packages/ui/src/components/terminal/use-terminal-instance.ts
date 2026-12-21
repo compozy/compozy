@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { TerminalDimensions, TerminalEngine, TerminalEngineLoader } from "./terminal-engine";
+import { createTerminalNavigation } from "./terminal-navigation";
 import { loadTerminalFonts } from "./terminal-fonts";
 import {
   readTerminalMetrics,
@@ -55,9 +56,11 @@ interface TerminalViewOptions {
  * that is on screen now.
  */
 export function useTerminalInstance(options: UseTerminalInstanceOptions): {
+  navigation: ReturnType<typeof createTerminalNavigation>["handle"];
   containerRef: React.RefObject<HTMLDivElement | null>;
   instanceRef: React.RefObject<TerminalInstance | null>;
 } {
+  const [navigation] = useState(createTerminalNavigation);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<TerminalInstance | null>(null);
   const { instanceKey, engineLoader, readOnly, screenReaderMode, scrollbackLines } = options;
@@ -126,8 +129,10 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
         onMetricsChange: () =>
           reportProposedDimensions(instance, container, emitProposedDimensions),
       });
+      const releaseNavigation = navigation.attach(instance);
       release = () => {
         unsubscribe();
+        releaseNavigation();
         detachTerminalInstance(instance);
         if (instanceRef.current === instance) instanceRef.current = null;
       };
@@ -149,7 +154,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       release?.();
       release = null;
     };
-  }, [engineLoader, instanceKey]);
+  }, [engineLoader, instanceKey, navigation]);
 
   useEffect(() => {
     const instance = instanceRef.current;
@@ -169,7 +174,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
     return () => observer.disconnect();
   }, []);
 
-  return { containerRef, instanceRef };
+  return { containerRef, instanceRef, navigation: navigation.handle };
 }
 
 /**
@@ -232,7 +237,8 @@ function createInstance(
   const metrics = readTerminalMetrics(host);
   const terminal = engine.createTerminal({
     ...readOnlyOptions(false),
-    allowProposedApi: false,
+    // The pinned search addon uses decorations. Proposed APIs stay inside this adapter.
+    allowProposedApi: true,
     drawBoldTextInBrightColors: true,
     fontFamily: metrics.fontFamily,
     fontSize: metrics.fontSize,
@@ -243,11 +249,14 @@ function createInstance(
   const fit = engine.createFitAddon();
   terminal.loadAddon(fit);
   terminal.open(host);
+  const search = engine.createSearchAddon();
+  terminal.loadAddon(search);
 
   const instance = registerTerminalInstance({
     key: instanceKey,
     terminal,
     fit,
+    search,
     host,
     renderer: { kind: "dom", dispose: () => undefined },
     mountCount: 0,
