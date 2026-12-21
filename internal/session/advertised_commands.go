@@ -42,8 +42,7 @@ func (s *Session) advertisedCommandsViewLocked() []store.SessionAdvertisedComman
 	if view := s.commandsView.Load(); view != nil && len(view.source) == len(source) && &view.source[0] == &source[0] {
 		return view.commands
 	}
-	commands := store.CloneSessionAdvertisedCommands(source)
-	commands = commands[:len(commands):len(commands)]
+	commands := slices.Clip(store.CloneSessionAdvertisedCommands(source))
 	s.commandsView.Store(&advertisedCommandsView{source: source, commands: commands})
 	return commands
 }
