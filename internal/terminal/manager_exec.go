@@ -20,6 +20,8 @@ const (
 	minimumExecYield = 250 * time.Millisecond
 	maximumExecYield = 30 * time.Second
 	execCaptureLimit = 4 << 20
+	// The exec caller and the journal row each read the capture once.
+	execCaptureReaders = 2
 )
 
 type execRun struct {
@@ -34,6 +36,7 @@ type execRun struct {
 	decision         chan struct{}
 	decideOnce       sync.Once
 	releaseOnce      sync.Once
+	captureReaders   atomic.Int32
 	producer         *workspaceProducer
 	releaseCommandID func()
 }
@@ -111,6 +114,7 @@ func (m *Service) awaitExecResult(
 ) (*ExecResult, error) {
 	timer := time.NewTimer(yield)
 	defer timer.Stop()
+	defer run.finishCaptureRead()
 	select {
 	case <-run.item.done:
 		run.settlePublication()
@@ -289,13 +293,23 @@ func (m *Service) startExec(
 
 func (m *Service) newExecRun(item *session, commandID string) *execRun {
 	info := item.info
-	return &execRun{
+	run := &execRun{
 		journalFinished: make(chan struct{}),
 		item:            item, key: terminalKey{workspaceID: info.WS, profileID: info.ProfileID, id: info.ID},
 		commandID: commandID, startedAt: m.now(), journaled: make(chan error, 1), decision: make(chan struct{}),
 		releaseCommandID: func() {
 			m.journal.ReleaseCommandID(JournalWorkspaceID(info.WS, info.ProfileID), commandID)
 		},
+	}
+	run.captureReaders.Store(execCaptureReaders)
+	return run
+}
+
+// finishCaptureRead drops the captured bytes after the caller and the journal row have both
+// read them. A published terminal outlives its command and would retain them until the reaper.
+func (r *execRun) finishCaptureRead() {
+	if r.captureReaders.Add(-1) == 0 {
+		r.item.releaseCapture()
 	}
 }
 
@@ -381,6 +395,7 @@ func (m *Service) recordExecRow(
 		approval = "human"
 	}
 	content, captureTruncated, outputBytes := run.item.capturedOutput()
+	run.finishCaptureRead()
 	row := CommandRow{
 		ID: run.commandID, ProfileID: info.ProfileID, ProfileName: run.item.profileName, Actor: request.Actor,
 		Command: redact.String(strings.Join(argv, " ")), ArgvDigest: &digest, Cwd: info.Cwd, StartedAt: run.startedAt,

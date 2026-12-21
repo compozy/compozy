@@ -85,7 +85,7 @@ func BenchmarkRuntimeHostedProjection(b *testing.B) {
 const runtimeHostedServers = 8
 
 func runtimeHostedRegistry(
-	b *testing.B, nativeCount, externalCount int, resolver hostedPolicyResolver,
+	b *testing.B, nativeCount, externalCount int, resolver hostedPolicyResolver, extra ...tools.Provider,
 ) *tools.RuntimeRegistry {
 	b.Helper()
 	input := json.RawMessage(`{
@@ -138,7 +138,7 @@ func runtimeHostedRegistry(
 	if err != nil {
 		b.Fatal(err)
 	}
-	registry, err := tools.NewRegistry(tools.WithProviders(builtin, external),
+	registry, err := tools.NewRegistry(tools.WithProviders(append([]tools.Provider{builtin, external}, extra...)...),
 		tools.WithPolicyInputResolver(resolver, tools.ToolsetCatalog{}))
 	if err != nil {
 		b.Fatal(err)

@@ -226,12 +226,16 @@ func activity(row contracts.AnnotatedSessionSummary) string {
 	return row.Activity
 }
 
+// annotatedPageSize is the largest page that the host serves. It halves the paced requests of a full read.
+const annotatedPageSize = 100
+
 func annotatedSessions(ctx context.Context, c call, id string) (map[string]contracts.AnnotatedSessionSummary, error) {
 	rows := make(map[string]contracts.AnnotatedSessionSummary)
 	q := contracts.SessionsListParams{
 		Workspace:  c.workspace,
 		Archive:    "include",
 		Annotation: &contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
+		Limit:      annotatedPageSize,
 	}
 	for {
 		page, err := c.host.ListAnnotatedSessions(ctx, q)
