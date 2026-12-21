@@ -33,7 +33,16 @@ import {
   useSessionTranscriptThreadMessages,
   useSessionTranscriptThreadStatus,
 } from "@/systems/session/hooks/use-session-transcript-thread-messages";
-import { mergeSessionThreadReadModel } from "@/systems/session/lib/session-thread-read-model";
+import {
+  mergeSessionThreadReadModel,
+  transcriptMessageIDs,
+} from "@/systems/session/lib/session-thread-read-model";
+import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
+import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
+import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
+import { SessionTurnOutcomesProvider } from "@/systems/session/lib/session-turn-outcomes-context";
+import { SessionTurnOutcomesContext } from "@/systems/session/lib/session-turn-outcomes-context-value";
+import { assistantMessagePlacement } from "@/components/assistant-ui/session-assistant-message.logic";
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
@@ -749,6 +758,115 @@ describe("SessionChatRuntimeProvider", () => {
     );
     await waitFor(() => expect(messageCommits).toHaveBeenCalledTimes(2));
     expect(statusCommits).toHaveBeenCalledTimes(2);
+  });
+
+  // Invariant: a delta that only grows the live message keeps every thread-wide value the mounted
+  // messages read (durable ids, turn outcomes, steer index, settled placements), so it wakes no
+  // settled row; a delta that changes one of those facts publishes a new value.
+  // Owning layer: provider/thread integration. Canonical suite: this file.
+  it("Should keep thread-wide message facts while a delta grows only the live message", () => {
+    const event = (id: string, data: Record<string, unknown>): TranscriptMessage =>
+      ({
+        id,
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: { session_id: primarySessionFixture.id, turn_id: "turn-1", ...data },
+          },
+        ],
+      }) as TranscriptMessage;
+    const answer = (id: string, text: string): TranscriptMessage => ({
+      id,
+      role: "assistant",
+      parts: [{ type: "text", text, state: "done" }],
+    });
+    const settled: TranscriptMessage[] = [
+      {
+        id: "guided",
+        role: "user",
+        parts: [{ type: "text", text: "Guidance", state: "done" }],
+      },
+      event("steer", {
+        type: "transcript_marker",
+        marker: {
+          kind: "transcript_marker.prompt_steered",
+          occurred_at: "2026-10-23T17:03:37Z",
+          severity: "info",
+          summary: "Steered",
+          evidence: { message_id: "guided", steer_delivery: "injected" },
+        },
+      }),
+      event("interrupted", {
+        type: "session.turn_quiesced",
+        timestamp: "2026-10-23T17:04:00Z",
+        raw: { scope: "turn", turn_id: "turn-1", verified: true },
+      }),
+      answer("settled", "Settled answer"),
+    ];
+    const facts: {
+      outcomes: unknown;
+      steer: SteerProvenanceIndex;
+      messages: readonly ThreadMessage[];
+    }[] = [];
+    function FactsProbe() {
+      const outcomes = use(SessionTurnOutcomesContext);
+      const steer = useSteerProvenance();
+      const messages = useSessionTranscriptThreadMessages();
+      useLayoutEffect(() => {
+        facts.push({ outcomes, steer, messages });
+      });
+      return null;
+    }
+    const tree = (messages: TranscriptMessage[]) => (
+      <SessionTranscriptThreadProvider
+        messages={toReadonlyThreadMessages(messages)}
+        status="success"
+        error={null}
+        retry={() => {}}
+      >
+        <SessionTurnOutcomesProvider>
+          <SteerProvenanceProvider>
+            <FactsProbe />
+          </SteerProvenanceProvider>
+        </SessionTurnOutcomesProvider>
+      </SessionTranscriptThreadProvider>
+    );
+    const placed = (sample: (typeof facts)[number]) =>
+      assistantMessagePlacement(sample.messages, "settled", sample.steer);
+
+    const view = render(tree([...settled, answer("live", "Growing")]));
+    view.rerender(tree([...settled, answer("live", "Growing answer")]));
+    const [before, after] = facts;
+    expect(after!.messages).not.toBe(before!.messages);
+    expect(after!.outcomes).toBe(before!.outcomes);
+    expect(after!.steer).toBe(before!.steer);
+    expect(placed(after!)).toBe(placed(before!));
+    expect(placed(after!)).toMatchObject({ joinsNext: true, isTail: false, renders: true });
+    expect(transcriptMessageIDs(after!.messages)).toBe(transcriptMessageIDs(before!.messages));
+
+    view.rerender(
+      tree([
+        ...settled,
+        event("stopped", { type: "session_stopped", turn_id: "turn-2" }),
+        event("superseded", {
+          type: "transcript_marker",
+          marker: {
+            kind: "transcript_marker.prompt_superseded",
+            occurred_at: "2026-10-23T17:05:00Z",
+            severity: "info",
+            summary: "Superseded",
+            evidence: { message_id: "replaced", authored_text: "Old guidance" },
+          },
+        }),
+      ])
+    );
+    const changed = facts.at(-1)!;
+    expect(changed.outcomes).not.toBe(before!.outcomes);
+    expect(changed.steer).not.toBe(before!.steer);
+    expect(changed.steer.byMessageId.get("replaced")?.kind).toBe("superseded");
+    expect(transcriptMessageIDs(changed.messages).has("superseded")).toBe(true);
+    expect(transcriptMessageIDs(changed.messages).has("live")).toBe(false);
   });
 
   let transcriptMessages = sessionTranscriptFixture.slice(0, 2);
