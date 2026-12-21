@@ -534,26 +534,3 @@ func BenchmarkReadSessionMeta(b *testing.B) {
 		}
 	}
 }
-
-// BenchmarkWriteSessionMeta covers the write that each prompt event batch makes.
-func BenchmarkWriteSessionMeta(b *testing.B) {
-	meta := SessionMeta{
-		ID: "sess-bench", AgentName: "coder", WorkspaceID: "ws-bench", SessionType: "user", State: "active",
-		RuntimeStatus: SessionRuntimeReady,
-		CreatedAt:     time.Date(2026, 4, 3, 17, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 4, 3, 17, 1, 0, 0, time.UTC),
-	}
-	commands := make([]SessionAdvertisedCommand, 256)
-	for i := range commands {
-		commands[i] = SessionAdvertisedCommand{
-			Name: fmt.Sprintf("command-%03d", i), Description: strings.Repeat("Describe the command. ", 6),
-		}
-	}
-	meta.SetAdvertisedCommands(commands)
-	path := filepath.Join(b.TempDir(), SessionMetaName)
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := WriteSessionMeta(path, &meta); err != nil {
-			b.Fatal(err)
-		}
-	}
-}

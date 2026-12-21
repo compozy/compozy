@@ -2,19 +2,24 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -77,10 +82,9 @@ func runtimeRootFixture(
 	return registry, resolver, home, rows
 }
 
-// BenchmarkRuntimeWorkspaceRoot compares the complete resolution with the registration-only root that
-// session catalog reads need. The snapshot lifetime is zero, so each read is a cold one.
-func BenchmarkRuntimeWorkspaceRoot(b *testing.B) {
-	_, resolver, _, rows := runtimeRootFixture(b.Context(), b, 1, workspace.WithSnapshotTTL(0))
+// Session lists, facets, and details need the repository of each workspace but none of its resources.
+func BenchmarkRuntimeSessionRepositories(b *testing.B) {
+	_, resolver, home, rows := runtimeRootFixture(b.Context(), b, 1)
 	target := rows[len(rows)-1]
 	for i := range 96 {
 		dir := filepath.Join(target.RootDir, ".compozy", "skills", fmt.Sprintf("skill-%02d", i))
@@ -92,32 +96,56 @@ func BenchmarkRuntimeWorkspaceRoot(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	roots := daemonWorktreeWorkspaceResolver{resolver: resolver}
-	want, err := roots.ResolveWorktreeWorkspace(b.Context(), target.ID, "")
+	git, err := worktree.NewRealGitRunner(0)
 	if err != nil {
 		b.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name string
-		read func(context.Context) (string, error)
-	}{
-		{name: "complete", read: func(ctx context.Context) (string, error) {
-			resolved, err := roots.ResolveWorktreeWorkspace(ctx, target.ID, "")
-			return resolved.Root, err
-		}},
-		{name: "root", read: func(ctx context.Context) (string, error) {
-			return roots.ResolveWorktreeWorkspaceRoot(ctx, target.ID)
-		}},
-	} {
-		b.Run(tc.name, func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				got, err := tc.read(b.Context())
-				if err != nil || got != want.Root {
-					b.Fatalf("root = %q, %v; want %q", got, err, want.Root)
-				}
-			}
+	prs := worktree.NewPullRequestService(b.Context(), nil, nil, git, nil)
+	b.Cleanup(prs.Close)
+	adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+		resolver: resolver, homePaths: home,
+	}}
+	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+	b.ReportAllocs()
+	for b.Loop() {
+		keys, defaults := adapter.CatalogRepositories(b.Context(), scope, []string{target.ID})
+		if keys[target.ID] != localRepositoryPrefix+target.ID || len(defaults[target.ID]) == 0 {
+			b.Fatalf("keys = %v, defaults = %v", keys, defaults)
+		}
+	}
+}
+
+// One event page of tool calls and results, from the stored rows to the public payloads.
+func BenchmarkRuntimeSessionEventPage(b *testing.B) {
+	output := strings.Repeat("line of tool output\n", 100)
+	rows := make([]store.SessionEvent, 0, 100)
+	for i := range 100 {
+		kind := acp.EventTypeToolCall
+		body := map[string]any{
+			"schema": transcript.CanonicalSchema, "type": kind, "tool_call_id": fmt.Sprintf("call-%d", i/2),
+			"tool_name": "Bash", "tool_input": map[string]any{"command": "go test ./internal/api/core"},
+		}
+		if i%2 == 1 {
+			kind = acp.EventTypeToolResult
+			body["type"], body["tool_result"] = kind, map[string]any{"content": output}
+		}
+		content, err := json.Marshal(body)
+		if err != nil {
+			b.Fatal(err)
+		}
+		rows = append(rows, store.SessionEvent{
+			ID: fmt.Sprintf("evt-%d", i), SessionID: "sess-1", TurnID: "turn-1", Type: kind,
+			Sequence: int64(i + 1), Content: string(content),
 		})
+	}
+	info := &session.Info{ID: "sess-1", Lineage: &store.SessionLineage{RootSessionID: "sess-1"}}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, event := range core.EnrichDisplayEventPage(b.Context(), nil, "sess-1", rows) {
+			if core.SessionEventPayloadFromEvent(event, info).ID != event.ID {
+				b.Fatal("event payload lost its identifier")
+			}
+		}
 	}
 }
 

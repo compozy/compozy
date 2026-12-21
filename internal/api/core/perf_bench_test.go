@@ -2,9 +2,7 @@ package core
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -12,15 +10,12 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 var (
 	benchmarkLogsCursor        LogsCursor
 	benchmarkSessionPayloads   []contract.SessionPayload
 	benchmarkAgentEventPayload contract.AgentEventPayload
-
-	benchmarkSessionEventPayload contract.SessionEventPayload
 )
 
 type benchmarkFlushWriter struct {
@@ -96,39 +91,6 @@ func BenchmarkSessionPayloadsFromInfos(b *testing.B) {
 
 	for b.Loop() {
 		benchmarkSessionPayloads = SessionPayloadsFromInfos(infos)
-	}
-}
-
-func BenchmarkSessionEventPage(b *testing.B) {
-	b.ReportAllocs()
-
-	output := strings.Repeat("line of tool output\n", 100)
-	events := make([]store.SessionEvent, 0, 100)
-	for i := range 100 {
-		kind := acp.EventTypeToolCall
-		body := map[string]any{
-			"schema": transcript.CanonicalSchema, "type": kind, "tool_call_id": fmt.Sprintf("call-%d", i/2),
-			"tool_name": "Bash", "tool_input": map[string]any{"command": "go test ./internal/api/core"},
-		}
-		if i%2 == 1 {
-			kind = acp.EventTypeToolResult
-			body["type"], body["tool_result"] = kind, map[string]any{"content": output}
-		}
-		content, err := json.Marshal(body)
-		if err != nil {
-			b.Fatal(err)
-		}
-		events = append(events, store.SessionEvent{
-			ID: fmt.Sprintf("evt-%d", i), SessionID: "sess-1", TurnID: "turn-1", Type: kind,
-			Sequence: int64(i + 1), Content: string(content),
-		})
-	}
-	info := &session.Info{ID: "sess-1", Lineage: &store.SessionLineage{RootSessionID: "sess-1"}}
-
-	for b.Loop() {
-		for _, event := range EnrichDisplayEventPage(b.Context(), nil, "sess-1", events) {
-			benchmarkSessionEventPayload = SessionEventPayloadFromEvent(event, info)
-		}
 	}
 }
 
