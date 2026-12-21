@@ -44,6 +44,7 @@ export default defineConfig(({ command }) => ({
     localeBundleReport(),
   ],
   resolve: presentationConfig.resolve,
+  worker: presentationConfig.worker,
   build: presentationConfig.build,
   server: {
     host: "127.0.0.1",
