@@ -2402,6 +2402,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "getTerminalActivity": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.getTerminalActivity({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetTerminalActivity(ctx, client.GetTerminalActivityParams{WorkspaceID: \"workspace_id\", ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "getTool": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.tools.getTool({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetTool(ctx, client.GetToolParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",

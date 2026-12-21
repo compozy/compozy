@@ -7,6 +7,7 @@ export {
   closeTerminal,
   controlTerminalRecording,
   createTerminal,
+  fetchTerminalActivity,
   fetchTerminals,
   fetchTerminalsAggregate,
   fetchTerminalInputRequestProjection,
@@ -227,6 +228,7 @@ export {
 } from "./components/terminal-skeletons";
 
 export type {
+  TerminalActivity,
   TerminalApproval,
   TerminalDetectedBy,
   TerminalExit,

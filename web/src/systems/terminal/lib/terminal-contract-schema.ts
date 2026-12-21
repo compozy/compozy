@@ -4,6 +4,8 @@ import { z } from "zod";
 type TerminalListResponse =
   operations["listTerminals"]["responses"][200]["content"]["application/json"];
 type TerminalResponse = operations["getTerminal"]["responses"][200]["content"]["application/json"];
+type TerminalActivityResponse =
+  operations["getTerminalActivity"]["responses"][200]["content"]["application/json"];
 type TerminalExitResponse =
   operations["deleteTerminal"]["responses"][200]["content"]["application/json"];
 type TerminalAttachTicketResponse =
@@ -21,6 +23,7 @@ type TerminalRecordingResponse =
 type TerminalWaitResponse =
   operations["waitTerminal"]["responses"][200]["content"]["application/json"];
 
+export type TerminalActivity = TerminalActivityResponse["activity"];
 export type TerminalInfo = TerminalListResponse["terminals"][number];
 
 function closedGeneratedEnum<Generated extends string>() {
@@ -96,6 +99,7 @@ export const terminalErrorCodeSchema = closedGeneratedEnum<GeneratedTerminalErro
   "terminal_limit_reached",
   "subscriber_limit_reached",
   "terminal_exited",
+  "terminal_activity_changed",
   "terminal_expired",
   "terminal_interactive_unavailable",
   "terminal_not_interactive",
@@ -154,6 +158,30 @@ export const terminalInfoSchema: z.ZodType<TerminalInfo> = z.strictObject({
   capabilities: z.strictObject({ interactive: z.boolean() }),
   created_at: dateTimeSchema,
   exit: terminalExitSchema.nullable().optional(),
+});
+
+const terminalActivityReasonSchema = closedGeneratedEnum<TerminalActivity["reasons"][number]>()([
+  "foreground_process",
+  "subprocess",
+  "shell_command",
+  "pending_input",
+  "recording",
+  "unverified",
+]);
+
+export const terminalActivityResponseSchema: z.ZodType<TerminalActivityResponse> = z.strictObject({
+  activity: z
+    .strictObject({
+      state: closedGeneratedEnum<TerminalActivity["state"]>()(["idle", "busy", "unknown"]),
+      reasons: z.array(terminalActivityReasonSchema),
+      revision: z.string().regex(/\S/),
+      cwd: z.string().optional(),
+    })
+    .refine(({ state, reasons }) => {
+      if (state === "idle") return reasons.length === 0;
+      if (state === "unknown") return reasons.includes("unverified");
+      return reasons.length > 0 && !reasons.includes("unverified");
+    }),
 });
 
 export const terminalListResponseSchema: z.ZodType<TerminalListResponse> = z.strictObject({

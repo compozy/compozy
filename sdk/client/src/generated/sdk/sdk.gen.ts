@@ -1028,6 +1028,9 @@ import type {
   GetSupportBundleData,
   GetSupportBundleErrors,
   GetSupportBundleResponses,
+  GetTerminalActivityData,
+  GetTerminalActivityErrors,
+  GetTerminalActivityResponses,
   GetTerminalData,
   GetTerminalErrors,
   GetTerminalResponses,
@@ -6954,7 +6957,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Terminate one terminal
+   * Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.
    */
   public deleteTerminal<ThrowOnError extends boolean = true>(
     options: Options<DeleteTerminalData, ThrowOnError>
@@ -6989,6 +6992,24 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/terminals/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read terminal activity and the revision for an idle-only close
+   */
+  public getTerminalActivity<ThrowOnError extends boolean = true>(
+    options: Options<GetTerminalActivityData, ThrowOnError>
+  ): RequestResult<GetTerminalActivityResponses, GetTerminalActivityErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetTerminalActivityResponses,
+      GetTerminalActivityErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/activity",
       ...options,
     });
   }

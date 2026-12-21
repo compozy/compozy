@@ -113,6 +113,8 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.TerminalMode]():                   contract.TerminalModeValues(),
 		reflect.TypeFor[contract.TerminalActorKind]():              contract.TerminalActorKindValues(),
 		reflect.TypeFor[contract.TerminalSignal]():                 contract.TerminalSignalValues(),
+		reflect.TypeFor[contract.TerminalActivityState]():          contract.TerminalActivityStateValues(),
+		reflect.TypeFor[contract.TerminalActivityReason]():         contract.TerminalActivityReasonValues(),
 		reflect.TypeFor[contract.TerminalState]():                  contract.TerminalStateValues(),
 		reflect.TypeFor[contract.TerminalExitCause]():              contract.TerminalExitCauseValues(),
 		reflect.TypeFor[contract.TerminalCommandDetection]():       contract.TerminalCommandDetectionValues(),

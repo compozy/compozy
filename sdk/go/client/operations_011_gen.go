@@ -229,7 +229,7 @@ type DeleteTerminalParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// DeleteTerminal Terminate one terminal
+// DeleteTerminal Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.
 func (c *Client) DeleteTerminal(ctx context.Context, params DeleteTerminalParams, body TerminalCloseRequest) (*TerminalExitResponse, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/{id}"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

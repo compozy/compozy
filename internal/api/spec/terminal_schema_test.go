@@ -18,8 +18,8 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 		t.Parallel()
 
 		want := frozenTerminalErrorCodes()
-		if len(want) != 31 {
-			t.Fatalf("frozen terminal error code count = %d, want 31", len(want))
+		if len(want) != 32 {
+			t.Fatalf("frozen terminal error code count = %d, want 32", len(want))
 		}
 		if got := contract.TerminalErrorCodeValues(); !slices.Equal(got, want) {
 			t.Fatalf("TerminalErrorCodeValues() = %v, want %v", got, want)
@@ -140,6 +140,24 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 		}
 
 		doc := sharedSpecDocument(t)
+		activityRoute := doc.Paths.Value(terminalPath + "/{id}/activity")
+		if activityRoute == nil || activityRoute.Get == nil {
+			t.Fatal("GET terminal activity operation is missing")
+		}
+		activity := propertySchema(t, jsonResponseSchema(t, activityRoute.Get, http.StatusOK), "activity")
+		assertEnumValues(t, propertySchema(t, activity, "state"), "idle", "busy", "unknown")
+		assertEnumValues(t, propertySchema(t, activity, "reasons").Items.Value,
+			"foreground_process", "subprocess", "shell_command", "pending_input", "recording", "unverified")
+		assertSchemaIncludesType(t, propertySchema(t, activity, "revision"), "string")
+		resource := doc.Paths.Value(terminalPath + "/{id}")
+		if resource == nil || resource.Delete == nil || resource.Delete.RequestBody.Value.Required {
+			t.Fatal("DELETE terminal must still accept an omitted request body")
+		}
+		closeRequest := jsonRequestSchema(t, resource.Delete)
+		assertSchemaIncludesType(t, propertySchema(t, closeRequest, "if_idle_revision"), "string")
+		if slices.Contains(closeRequest.Required, "if_idle_revision") {
+			t.Fatal("explicit termination must still accept a signal without a revision")
+		}
 		list := doc.Paths.Value(terminalPath)
 		if list == nil || list.Get == nil {
 			t.Fatal("GET terminal list operation is missing")
@@ -275,6 +293,7 @@ func frozenTerminalErrorCodes() []string {
 		"terminal_limit_reached",
 		"subscriber_limit_reached",
 		"terminal_exited",
+		"terminal_activity_changed",
 		"terminal_expired",
 		"terminal_interactive_unavailable",
 		"terminal_not_interactive",

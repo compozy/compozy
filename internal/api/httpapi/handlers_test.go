@@ -256,6 +256,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/window-manager/stream",
 		"GET /api/workspaces/:workspace_id/terminals",
 		"GET /api/workspaces/:workspace_id/terminals/:id",
+		"GET /api/workspaces/:workspace_id/terminals/:id/activity",
 		"GET /api/workspaces/:workspace_id/terminals/:id/read",
 		"GET /api/workspaces/:workspace_id/terminals/:id/stream",
 		"GET /api/workspaces/:workspace_id/terminals/artifacts/:id",

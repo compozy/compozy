@@ -175,7 +175,8 @@ type TerminalCreateRequest struct {
 }
 
 type TerminalCloseRequest struct {
-	Signal TerminalSignal `json:"signal"`
+	Signal         TerminalSignal       `json:"signal"`
+	IfIdleRevision TerminalIdleRevision `json:"if_idle_revision,omitempty"`
 }
 
 type TerminalAttachTicketRequest struct {

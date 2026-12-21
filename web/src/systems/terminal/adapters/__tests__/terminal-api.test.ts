@@ -13,6 +13,7 @@ import {
   controlTerminalRecording,
   createTerminal,
   fetchTerminal,
+  fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminalJournal,
   fetchTerminalRecording,
@@ -85,6 +86,58 @@ describe("terminal REST requests", () => {
       DEV_SERVER_TERMINAL
     );
     expect(lastRequest().url).toContain("/term%2Fone?profile=work+profile");
+  });
+
+  it("Should send the observed idle revision once and preserve a conflict", async () => {
+    const activity = { state: "idle", revision: "first.9", reasons: [], cwd: "/repo" };
+    respond({ activity });
+    const observed = await fetchTerminalActivity(WORKSPACE_ID, TERMINAL_ID, PROFILE);
+    expect(observed).toEqual(activity);
+    expect(lastRequest()).toMatchObject({
+      url: expect.stringContaining("/term%2Fone/activity?profile=work+profile"),
+      init: expect.objectContaining({ method: "GET", cache: "no-store" }),
+    });
+
+    respond(
+      { error: { code: "terminal_activity_changed", message: "terminal activity changed" } },
+      409
+    );
+    await expect(
+      closeTerminal(WORKSPACE_ID, TERMINAL_ID, PROFILE, {
+        ifIdleRevision: observed.revision,
+      })
+    ).rejects.toMatchObject({ status: 409, domainCode: "terminal_activity_changed" });
+    expect(lastRequest().init).toMatchObject({
+      method: "DELETE",
+      body: JSON.stringify({ signal: "HUP", if_idle_revision: "first.9" }),
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should never retry an unsupported or invalid guard as explicit termination", async () => {
+    respond({ error: { code: "invalid_request", message: "unknown field" } }, 400);
+    await expect(
+      closeTerminal(WORKSPACE_ID, TERMINAL_ID, PROFILE, { ifIdleRevision: "observed" })
+    ).rejects.toMatchObject({ status: 400 });
+    expect(lastRequest().init?.body).toBe(
+      JSON.stringify({ signal: "HUP", if_idle_revision: "observed" })
+    );
+    await expect(
+      closeTerminal(WORKSPACE_ID, TERMINAL_ID, PROFILE, { ifIdleRevision: "" })
+    ).rejects.toBeInstanceOf(TerminalProtocolError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { state: "idle", revision: "", reasons: [] },
+    { state: "idle", revision: "r", reasons: ["recording"] },
+    { state: "busy", revision: "r", reasons: ["unsupported"] },
+    { state: "unknown", revision: "r", reasons: [] },
+  ])("Should reject inconsistent activity $state with $reasons", async activity => {
+    respond({ activity });
+    await expect(fetchTerminalActivity(WORKSPACE_ID, TERMINAL_ID, PROFILE)).rejects.toBeInstanceOf(
+      TerminalProtocolError
+    );
   });
 
   it("Should join each daemon request to a fresh unsampled trace", async () => {

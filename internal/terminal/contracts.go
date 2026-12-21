@@ -331,6 +331,10 @@ type Manager interface {
 	Handle(ctx context.Context, workspaceID, profileID string, id ID) (Handle, error)
 	Get(ctx context.Context, workspaceID, profileID string, id ID) (*Info, error)
 	List(ctx context.Context, workspaceID string, scope store.ReadScope) ([]Info, error)
+	Activity(ctx context.Context, workspaceID, profileID string, id ID) (Activity, error)
+	CloseIfIdle(
+		ctx context.Context, workspaceID string, id ID, actor Actor, signal Signal, revision string,
+	) (*Exit, error)
 	ActiveRecordings(ctx context.Context, workspaceID string, scope store.ReadScope) ([]RecordingRef, error)
 	Close(ctx context.Context, workspaceID string, id ID, actor Actor, signal Signal) (*Exit, error)
 	Capabilities(ctx context.Context, workspaceID string) (Capabilities, error)

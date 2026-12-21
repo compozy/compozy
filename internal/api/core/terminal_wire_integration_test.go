@@ -108,6 +108,7 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		router.POST("/api/workspaces/:workspace_id/terminals", handlers.CreateTerminal)
 		router.POST("/api/workspaces/:workspace_id/terminals/:id/attach-ticket", handlers.MintTerminalAttachTicket)
 		router.GET("/api/workspaces/:workspace_id/terminals/:id/stream", handlers.StreamTerminal)
+		router.GET("/api/workspaces/:workspace_id/terminals/:id/activity", handlers.GetTerminalActivity)
 		router.DELETE("/api/workspaces/:workspace_id/terminals/:id", handlers.DeleteTerminal)
 		server := httptest.NewServer(router)
 		t.Cleanup(server.Close)
@@ -128,6 +129,9 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 		if createResponse.Terminal.ID == "" {
 			t.Fatalf("create terminal id is empty; body=%s", created)
 		}
+
+		terminalURL := server.URL + "/api/workspaces/" + registered.ID + "/terminals/" + createResponse.Terminal.ID
+		terminalCheckGuardedClose(t, server.Client(), terminalURL)
 
 		ticketBody := terminalTestJSONRequest(t, server.Client(), http.MethodPost,
 			server.URL+"/api/workspaces/"+registered.ID+"/terminals/"+createResponse.Terminal.ID+"/attach-ticket",
@@ -462,6 +466,47 @@ func TestTerminalWireShouldCompleteRealLifecycle(t *testing.T) {
 			t.Fatalf("ShutdownTerminalStreams() error = %v", err)
 		}
 	})
+}
+
+// A shell without prompt markers cannot authorize a silent close. The same
+// terminal must remain attachable after every failed conditional request.
+func terminalCheckGuardedClose(t *testing.T, client *http.Client, terminalURL string) {
+	t.Helper()
+	payload := terminalTestJSONRequest(t, client, http.MethodGet, terminalURL+"/activity", "")
+	var observed contract.TerminalActivityResponse
+	if err := json.Unmarshal(payload, &observed); err != nil || observed.Activity.Revision == "" ||
+		observed.Activity.State == "idle" {
+		t.Fatalf("unverified sh activity = %s, %v", payload, err)
+	}
+	for _, tc := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{fmt.Sprintf(`{"signal":"HUP","if_idle_revision":%q}`, observed.Activity.Revision),
+			http.StatusConflict, "terminal_activity_changed"},
+		{`{"signal":"HUP","if_idle_revision":null}`, http.StatusBadRequest, "invalid_request"},
+		{`{"signal":"HUP","if_idle_revision":""}`, http.StatusBadRequest, "invalid_request"},
+		{`{"signal":"KILL","if_idle_revision":"guard"}`, http.StatusBadRequest, "invalid_request"},
+		{`{"signal":"HUP","if_idle_revison":"guard"}`, http.StatusBadRequest, "invalid_request"},
+		{`{} {"if_idle_revision":"guard"}`, http.StatusBadRequest, "invalid_request"},
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, terminalURL, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result contract.TerminalErrorResponse
+		decodeErr := json.NewDecoder(response.Body).Decode(&result)
+		closeErr := response.Body.Close()
+		if decodeErr != nil || closeErr != nil || response.StatusCode != tc.status || result.Error.Code != tc.code {
+			t.Fatalf("DELETE %s = %d, %+v, decode %v, close %v", tc.body, response.StatusCode, result, decodeErr, closeErr)
+		}
+	}
 }
 
 func terminalTestJSONRequest(t *testing.T, client *http.Client, method, target, body string) []byte {

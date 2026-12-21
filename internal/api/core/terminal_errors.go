@@ -132,6 +132,8 @@ func terminalErrorStatusCode(err error) (int, string, bool) {
 		return http.StatusBadRequest, terminalTransportInvalidRequest, false
 	case errors.Is(err, errTerminalUnavailable):
 		return http.StatusServiceUnavailable, terminalTransportServiceUnavailable, false
+	case errors.Is(err, terminalpkg.ErrActivityChanged):
+		return http.StatusConflict, string(contract.TerminalErrorActivityChanged), true
 	case errors.Is(err, terminalpkg.ErrTicketExpired):
 		return http.StatusForbidden, string(contract.TerminalErrorTicketExpired), true
 	case errors.Is(err, terminalpkg.ErrTicketInvalid):
@@ -213,7 +215,7 @@ func TerminalDomainStatus(code terminalpkg.ErrorCode) (int, bool) {
 		return http.StatusServiceUnavailable, true
 	case terminalpkg.ErrorCodeProfileSessionConflict, terminalpkg.ErrorCodeProfileArchived,
 		terminalpkg.ErrorCodeProfileUnavailable, terminalpkg.ErrorCodeLimitReached,
-		terminalpkg.ErrorCodeSubscriberLimitReached, terminalpkg.ErrorCodeExited,
+		terminalpkg.ErrorCodeSubscriberLimitReached, terminalpkg.ErrorCodeExited, terminalpkg.ErrorCodeActivityChanged,
 		terminalpkg.ErrorCodeGenerationFenced, terminalpkg.ErrorCodeInputRequestAnswered,
 		terminalpkg.ErrorCodeInputRequestSuperseded, terminalpkg.ErrorCodeInputRequestLimitReached,
 		terminalpkg.ErrorCodeInputRequestRequiresHidden,

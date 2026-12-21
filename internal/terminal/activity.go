@@ -3,14 +3,11 @@ package terminal
 import (
 	"bytes"
 	"context"
-	"errors"
 	"strconv"
 	"time"
 
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
-
-var ErrActivityChanged = errors.New("terminal activity changed")
 
 type ActivityState string
 type ActivityReason string

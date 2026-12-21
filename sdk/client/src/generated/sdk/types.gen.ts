@@ -8850,6 +8850,7 @@ export type Redaction = {
     | "source_disabled"
     | "spawn_budget_exhausted"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -13856,6 +13857,24 @@ export type TabViewer = {
   driving: boolean;
 };
 
+export type TerminalActivityPayload = {
+  cwd?: string;
+  reasons: Array<
+    | "foreground_process"
+    | "subprocess"
+    | "shell_command"
+    | "pending_input"
+    | "recording"
+    | "unverified"
+  >;
+  revision: string;
+  state: "idle" | "busy" | "unknown";
+};
+
+export type TerminalActivityResponse = {
+  activity: TerminalActivityPayload;
+};
+
 export type TerminalAnswerInputRequest = {
   input: string;
 };
@@ -13881,6 +13900,7 @@ export type TerminalCapabilitiesPayload = {
 };
 
 export type TerminalCloseRequest = {
+  if_idle_revision?: string;
   signal: "INT" | "TERM" | "KILL" | "HUP";
 };
 
@@ -14376,6 +14396,7 @@ export type ToolAvailabilityPayload = {
     | "source_disabled"
     | "spawn_budget_exhausted"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -14456,6 +14477,7 @@ export type ToolCallEventPayload = {
     | "slow_consumer"
     | "subagent_later_follows_parent"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -14563,6 +14585,7 @@ export type ToolCallEventPayload = {
     | "source_disabled"
     | "spawn_budget_exhausted"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -14676,6 +14699,7 @@ export type ToolErrorPayload = {
     | "slow_consumer"
     | "subagent_later_follows_parent"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -14781,6 +14805,7 @@ export type ToolErrorPayload = {
     | "source_disabled"
     | "spawn_budget_exhausted"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -14914,6 +14939,7 @@ export type ToolPolicyDecisionPayload = {
     | "source_disabled"
     | "spawn_budget_exhausted"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -15066,6 +15092,7 @@ export type ToolsetPayload = {
     | "source_disabled"
     | "spawn_budget_exhausted"
     | "subscriber_limit_reached"
+    | "terminal_activity_changed"
     | "terminal_exited"
     | "terminal_expired"
     | "terminal_interactive_unavailable"
@@ -55638,7 +55665,7 @@ export type DeleteTerminalErrors = {
    */
   404: TerminalErrorResponse;
   /**
-   * Terminal state conflict
+   * Terminal state or activity changed
    */
   409: TerminalErrorResponse;
   /**
@@ -55736,6 +55763,74 @@ export type GetTerminalResponses = {
 };
 
 export type GetTerminalResponse = GetTerminalResponses[keyof GetTerminalResponses];
+
+export type GetTerminalActivityData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Terminal or retained artifact id
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/terminals/{id}/activity";
+};
+
+export type GetTerminalActivityErrors = {
+  /**
+   * Malformed terminal request
+   */
+  400: TerminalErrorResponse;
+  /**
+   * Terminal authentication required
+   */
+  401: TerminalErrorResponse;
+  /**
+   * Terminal operation forbidden
+   */
+  403: TerminalErrorResponse;
+  /**
+   * Terminal not found
+   */
+  404: TerminalErrorResponse;
+  /**
+   * Terminal state or profile conflict
+   */
+  409: TerminalErrorResponse;
+  /**
+   * Terminal expired
+   */
+  410: TerminalErrorResponse;
+  /**
+   * Terminal transport failed
+   */
+  500: TerminalErrorResponse;
+  /**
+   * Terminal service unavailable
+   */
+  503: TerminalErrorResponse;
+};
+
+export type GetTerminalActivityError = GetTerminalActivityErrors[keyof GetTerminalActivityErrors];
+
+export type GetTerminalActivityResponses = {
+  /**
+   * Current terminal activity
+   */
+  200: TerminalActivityResponse;
+};
+
+export type GetTerminalActivityResponse =
+  GetTerminalActivityResponses[keyof GetTerminalActivityResponses];
 
 export type MintTerminalAttachTicketData = {
   /**

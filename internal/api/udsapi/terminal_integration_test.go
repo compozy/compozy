@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -491,6 +492,26 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 				t.Fatalf("record start status = %d; body=%s", recStart.StatusCode, readAndCloseHTTPBody(t, recStart))
 			}
 			closeHTTPBody(t, recStart.Body)
+
+			activityResp := mustUnixRequest(t, runtime.client, http.MethodGet, termBase+"/activity?profile=default", nil, nil)
+			var snapshot contract.TerminalActivityResponse
+			decodeHTTPJSON(t, activityResp, &snapshot)
+			if activityResp.StatusCode != http.StatusOK || activityResp.Header.Get("Cache-Control") != "no-store" ||
+				snapshot.Activity.State != "busy" || !slices.Contains(snapshot.Activity.Reasons, "recording") {
+				t.Fatalf("recording activity = %d, %+v", activityResp.StatusCode, snapshot)
+			}
+			conditional, err := json.Marshal(contract.TerminalCloseRequest{
+				Signal: "HUP", IfIdleRevision: contract.TerminalIdleRevision(snapshot.Activity.Revision),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused := mustUnixRequest(t, runtime.client, http.MethodDelete, termBase+"?profile=default", conditional, nil)
+			var refusal contract.TerminalErrorResponse
+			decodeHTTPJSON(t, refused, &refusal)
+			if refused.StatusCode != http.StatusConflict || refusal.Error.Code != "terminal_activity_changed" {
+				t.Fatalf("conditional termination during recording = %d, %+v", refused.StatusCode, refusal)
+			}
 
 			recTwice := mustUnixRequest(
 				t,

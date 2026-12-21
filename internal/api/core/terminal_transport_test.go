@@ -336,6 +336,15 @@ func (m terminalManagerStub) ActiveRecordings(
 	return append([]terminalpkg.RecordingRef(nil), m.activeRecordings...), nil
 }
 
+func (terminalManagerStub) Activity(context.Context, string, string, terminalpkg.ID) (terminalpkg.Activity, error) {
+	return terminalpkg.Activity{}, terminalpkg.ErrUnsupported
+}
+func (terminalManagerStub) CloseIfIdle(
+	context.Context, string, terminalpkg.ID, terminalpkg.Actor, terminalpkg.Signal, string,
+) (*terminalpkg.Exit, error) {
+	return nil, terminalpkg.ErrUnsupported
+}
+
 func (terminalManagerStub) Capabilities(context.Context, string) (terminalpkg.Capabilities, error) {
 	return terminalpkg.Capabilities{Interactive: true}, nil
 }

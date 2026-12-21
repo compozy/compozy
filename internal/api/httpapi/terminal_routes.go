@@ -15,6 +15,7 @@ func registerTerminalRoutes(api gin.IRouter, handlers *Handlers) {
 	terminals.GET("/recordings/:id", handlers.DownloadTerminalRecording)
 	terminals.GET("/artifacts/:id", handlers.DownloadTerminalArtifact)
 	terminals.GET("/:id", handlers.GetTerminal)
+	terminals.GET("/:id/activity", handlers.GetTerminalActivity)
 	terminals.DELETE("/:id", handlers.DeleteTerminal)
 	terminals.POST("/:id/attach-ticket", handlers.MintTerminalAttachTicket)
 	terminals.GET("/:id/stream", handlers.StreamTerminal)
