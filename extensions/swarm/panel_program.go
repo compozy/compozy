@@ -305,10 +305,10 @@ func (v *swarmPanelView) resetTree(ctx context.Context, next contracts.Panel, up
 func (p *provider) refreshPanelViews(
 	ctx context.Context,
 	workspace string,
-	catalog map[string]contracts.AnnotatedSessionSummary,
+	catalogs swarmCatalogs,
 ) {
 	refresh := newPanelRefresh()
-	refresh.catalog = catalog
+	refresh.catalogs = catalogs
 	refresh.background = true
 	p.panelViews.Range(func(_, value any) bool {
 		view, ok := value.(*swarmPanelView)
@@ -340,7 +340,16 @@ func (p *provider) refreshPanelViews(
 }
 
 func (p *provider) queuePanelRefresh(workspace string) {
-	p.background.refresh(workspace)
+	p.background.refresh(workspace, "")
+}
+
+// queueCallerPanelRefresh limits the refresh to the swarm of a participant session.
+func (p *provider) queueCallerPanelRefresh(workspace string, caller sdk.ToolCaller) {
+	session := ""
+	if caller.Kind == callerSession {
+		session = caller.SessionID
+	}
+	p.background.refresh(workspace, session)
 }
 
 func (p *provider) hasOpenPanelView(workspace string) bool {

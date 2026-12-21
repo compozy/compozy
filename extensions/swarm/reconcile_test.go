@@ -39,6 +39,7 @@ func TestReconcileSwarm(t *testing.T) {
 	t.Run("Should reject archived leads regardless of pause cause and discard superseded samples", testReconcileEpoch)
 	t.Run("Should checkpoint backfilled usage and invalidate a stale complete sample", testFinishedUsageRecovery)
 	t.Run("Should display the live finish cost as estimated before backfill", testFinishUsageEstimate)
+	t.Run("Should refresh only the swarms that a notice or a participant changed", testScopedBackgroundRefresh)
 }
 
 func testFinishUsageEstimate(t *testing.T) {
@@ -113,13 +114,14 @@ func testFinishedUsageRecovery(t *testing.T) {
 		t.Fatalf("superseded host sample replaced saved usage: %+v, %v", got.Usage, err)
 	}
 	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", id)
+	at := time.Unix(500, 0)
 	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		if method == sdk.HostAPIMethodSessionsUsageSummary {
 			return true, errInterrupted
 		}
 		return false, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at); err != nil {
 		t.Fatal(err)
 	}
 	got, err := status(t.Context(), c, statusInput{})
@@ -141,11 +143,22 @@ func testFinishedUsageRecovery(t *testing.T) {
 		}
 		return true, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(reconcileInterval)); err != nil {
 		t.Fatal(err)
 	}
 	if number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatal("missing historical receipt prevented a later retry")
+	}
+	samples := 0
+	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		samples++
+		return true, nil
+	}
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(3*reconcileInterval-time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if samples != 0 {
+		t.Fatalf("incomplete history was sampled %d times before its retry was due", samples)
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
@@ -158,7 +171,7 @@ func testFinishedUsageRecovery(t *testing.T) {
 		}
 		return true, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(3*reconcileInterval)); err != nil {
 		t.Fatal(err)
 	}
 	got, err = status(t.Context(), c, statusInput{})
@@ -1118,6 +1131,48 @@ func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
 	p.reconcileStoredWorkspaces(ctx, host)
 	if listCalls != 3 {
 		t.Fatalf("post-TTL tick ListAnnotatedSessions calls = %d, want 3", listCalls)
+	}
+}
+
+func testScopedBackgroundRefresh(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "working")
+	member := snapshot(id, "sess-api", roleMember, "api", "idle")
+	member.Pending.Approvals = 1
+	var scopes []string
+	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		scopes = append(scopes, q.Annotation.Key)
+		return contracts.SessionsAnnotatedListResult{
+			Sessions: []contracts.AnnotatedSessionSummary{lead, member}, Complete: true,
+		}, nil
+	}
+	badges := capturePanelBadges(host)
+
+	// A session notice reads only its swarm, once for both the reconciliation and the badges.
+	p.queueSessionChange(&sdk.SessionChangedNotification{
+		WorkspaceID: c.workspace, SessionID: member.ID, Annotation: member.Annotation,
+	})
+	p.runBackgroundBatch(t.Context(), host)
+	if !slices.Equal(scopes, []string{id}) || badges[lead.ID].Count != 1 || badges[member.ID].Count != 1 {
+		t.Fatalf("notice read catalogs %q and published %+v", scopes, badges)
+	}
+
+	// A participant's tool call refreshes its own swarm.
+	scopes = nil
+	p.queueCallerPanelRefresh(c.workspace, sdk.ToolCaller{Kind: callerSession, SessionID: member.ID})
+	p.runBackgroundBatch(t.Context(), host)
+	if !slices.Equal(scopes, []string{id}) {
+		t.Fatalf("participant refresh read catalogs %q", scopes)
+	}
+
+	// An operator can change any swarm, so the refresh covers the workspace.
+	scopes = nil
+	p.queueCallerPanelRefresh(c.workspace, sdk.ToolCaller{Kind: callerHuman})
+	p.runBackgroundBatch(t.Context(), host)
+	if !slices.Equal(scopes, []string{everySwarm}) {
+		t.Fatalf("operator refresh read catalogs %q", scopes)
 	}
 }
 
