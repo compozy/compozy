@@ -48,14 +48,9 @@ func TestLocalComputerMovePrincipals(t *testing.T) {
 				"/api/session-moves/mv_fixture/confirm",
 				"/api/session-moves/requests/mvr_fixture/dismiss",
 			}
-			if tc.code == "move_operator_only" {
-				paths = append(paths, "/api/tools/compozy__session_computer_move_start/invoke",
-					"/api/tools/compozy__session_computer_move_cancel/invoke",
-					"/api/tools/compozy__session_computer_move_release_checkout/invoke",
-					"/api/tools/compozy__session_computer_move_confirm/invoke")
-			}
-			for _, path := range paths {
-				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader("{}"))
+			invoke := func(path, body string) {
+				t.Helper()
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 				response := httptest.NewRecorder()
 				router.ServeHTTP(response, tc.authorize(req))
 				var failure sessionmove.ErrorResponse
@@ -65,6 +60,16 @@ func TestLocalComputerMovePrincipals(t *testing.T) {
 				); err != nil || response.Code != tc.status ||
 					failure.Code != tc.code {
 					t.Fatalf("%s = %d %s, want %d %s", path, response.Code, response.Body, tc.status, tc.code)
+				}
+			}
+			for _, path := range paths {
+				invoke(path, "{}")
+			}
+			if tc.code == "move_operator_only" {
+				for _, operation := range []string{"start", "cancel", "release_checkout", "confirm"} {
+					id := "compozy__session_computer_move_" + operation
+					invoke("/api/tools/"+id+"/invoke", "{}")
+					invoke("/api/tools/compozy__tool_call/invoke", `{"input":{"tool_id":"`+id+`"}}`)
 				}
 			}
 		})

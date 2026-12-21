@@ -140,30 +140,47 @@ func (h *BaseHandlers) CreateToolApproval(c *gin.Context) {
 	}})
 }
 
-// InvokeTool dispatches a concrete tool invocation through the registry.
-func (h *BaseHandlers) InvokeTool(c *gin.Context) {
-	switch toolspkg.ToolID(strings.TrimSpace(c.Param("id"))) {
+func (h *BaseHandlers) allowToolPrincipal(c *gin.Context, id toolspkg.ToolID) bool {
+	switch id {
 	case toolspkg.ToolIDSessionComputerMoveStart,
 		toolspkg.ToolIDSessionComputerMoveCancel,
 		toolspkg.ToolIDSessionComputerMoveConfirm:
-		if !h.moveOperator(c) {
-			return
-		}
+		return h.moveOperator(c)
 	case toolspkg.ToolIDSessionComputerMoveReleaseCheckout:
-		if !h.releaseCheckoutPrincipal(c, remoteproto.ScopeFilesW) {
-			return
-		}
+		return h.releaseCheckoutPrincipal(c, remoteproto.ScopeFilesW)
+	default:
+		return true
 	}
-	if h.Tools == nil {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("tool registry is not configured"))
-		return
-	}
+}
+
+// InvokeTool dispatches a concrete tool invocation through the registry.
+func (h *BaseHandlers) InvokeTool(c *gin.Context) {
 	id, ok := h.toolIDParam(c)
-	if !ok {
+	if !ok || !h.allowToolPrincipal(c, id) {
 		return
 	}
 	req, ok := h.bindToolInvoke(c, id)
 	if !ok {
+		return
+	}
+	call, err := toolspkg.UnwrapRouterCall(toolspkg.CallRequest{
+		ToolID:               id,
+		Input:                cloneRawMessage(req.Input),
+		ToolCallID:           req.ToolCallID,
+		TurnID:               req.TurnID,
+		CorrelationID:        req.CorrelationID,
+		SensitiveInputFields: append([]string(nil), req.SensitiveInputFields...),
+		ApprovalToken:        req.ApprovalToken,
+	})
+	if err != nil {
+		h.respondToolError(c, err)
+		return
+	}
+	if call.RoutedBy != "" && !h.allowToolPrincipal(c, call.ToolID) {
+		return
+	}
+	if h.Tools == nil {
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("tool registry is not configured"))
 		return
 	}
 	scope, err := h.resolveOperatorToolScope(c)
@@ -171,25 +188,17 @@ func (h *BaseHandlers) InvokeTool(c *gin.Context) {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	switch id {
+	switch call.ToolID {
 	case toolspkg.ToolIDSessionPrompt, toolspkg.ToolIDSessionToolGrantList, toolspkg.ToolIDSessionToolGrantRevoke:
 		scope.ActorKind = string(workspaceaccess.OriginFromContext(c.Request.Context()).Kind)
 	}
 	scope.SessionID = firstNonEmpty(req.SessionID, scope.SessionID)
 	scope.WorkspaceID = firstNonEmpty(req.WorkspaceID, scope.WorkspaceID)
 	scope.AgentName = firstNonEmpty(req.AgentName, scope.AgentName)
-	result, err := h.Tools.Call(c.Request.Context(), scope, toolspkg.CallRequest{
-		ToolID:               id,
-		ToolCallID:           req.ToolCallID,
-		TurnID:               req.TurnID,
-		SessionID:            scope.SessionID,
-		WorkspaceID:          scope.WorkspaceID,
-		AgentName:            scope.AgentName,
-		CorrelationID:        req.CorrelationID,
-		Input:                cloneRawMessage(req.Input),
-		SensitiveInputFields: append([]string(nil), req.SensitiveInputFields...),
-		ApprovalToken:        req.ApprovalToken,
-	})
+	call.SessionID = scope.SessionID
+	call.WorkspaceID = scope.WorkspaceID
+	call.AgentName = scope.AgentName
+	result, err := h.Tools.Call(c.Request.Context(), scope, call)
 	if err != nil {
 		h.respondToolError(c, err)
 		return

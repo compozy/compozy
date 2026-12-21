@@ -32,12 +32,6 @@ func (r *RuntimeRegistry) dispatch(
 		ctx = WithCachedMCPProjection(ctx)
 	}
 	inputs, err := r.policyInputsReadOnly(ctx, scope)
-	// Recheck explicit denies even if a client retained an older listing.
-	if err == nil && req.RoutedBy == ToolIDToolCall &&
-		(matchesToolPattern(inputs.DenyTools, req.RoutedBy) || matchesToolPattern(inputs.Agent.DenyTools, req.RoutedBy)) {
-		return ToolResult{}, NewToolError(ErrorCodeDenied, req.RoutedBy,
-			"Tool policy denies this call.", ErrToolDenied, ReasonPolicyDenied)
-	}
 	audit := &checkInDispatch{
 		recorder:   r.checkInRecorder,
 		policy:     inputs.CheckIn,
@@ -58,6 +52,12 @@ func (r *RuntimeRegistry) dispatch(
 	if err != nil {
 		audit.denyReason = string(ReasonCheckInPolicyUnavailable)
 		return ToolResult{}, err
+	}
+	// Recheck explicit denies even if a client retained an older listing.
+	if req.RoutedBy == ToolIDToolCall &&
+		(matchesToolPattern(inputs.DenyTools, req.RoutedBy) || matchesToolPattern(inputs.Agent.DenyTools, req.RoutedBy)) {
+		return ToolResult{}, NewToolError(ErrorCodeDenied, req.RoutedBy,
+			"Tool policy denies this call.", ErrToolDenied, ReasonPolicyDenied)
 	}
 	started := time.Now().UTC()
 	// The record exists before normalization so a cross-workspace admission there marks it.
