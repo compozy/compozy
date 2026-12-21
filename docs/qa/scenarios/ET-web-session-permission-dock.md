@@ -6,7 +6,7 @@ persona: Théo
 journey: J-answer-agent-requests
 expected: A pending permission docks above the composer (fused corners) with buttons only for the decisions the runtime offers; keys 1–4 map to allow-once / allow-always / reject-once / reject-always, key 4 firing even while the reject split menu is closed; digit shortcuts ignore focused inputs; resolving leaves a one-line receipt in the transcript for BOTH outcomes (allowed and rejected). A pending clarification docks with 30px choice rows on keys 1–9, and, when free text is allowed, a “Something else…” row that opens the free-text form; questions without choices show the form directly (Enter submits, Shift+Enter breaks); the deadline hint is static, sans with tabular figures, and never ticks; submitting/retryable errors render as quiet dock status lines; multiple pending decisions queue with a sans tabular "1/N" counter, permissions first. No text in the dock family renders below 11px or in mono except the choice keycaps.
 entry_points: web session window composer zone; POST session approve; session clarifications REST
-qa_status: partial
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -24,10 +24,8 @@ errors:
 
 inventory: Needs QA — introduced by the session transcript redesign (composer decision dock, 2026-07-29).
 
-2026-09-05 qa-impact (sessions-stability task_02, Web slice, receipt attribution): the transcript's
-decided-permission receipt now names who decided only from the daemon's resolved interaction row
-(`GET …/sessions/{id}/interactions?status=resolved`, field `resolved_by`); the transcript part carries
-the decision but no actor, so the previous hardcoded "Not allowed by you" is gone. Leads by actor:
+Permission attribution uses `resolved_by` on the permission event when available.
+Compare it with the durable permission interaction for that request. Check the following actor labels.
 `operator`/`operator:*` → `Not allowed by you · <subject>` (allows keep the bare `Allowed <subject>
 once`); `timeout` → `Timed out before anyone answered · <command> did not run` (generic tools:
 `Timed out before anyone answered · <tool> — <subject>`); `provider`/`system` → `Allowed by the
@@ -42,8 +40,8 @@ ask in the dock → receipt reads "Not allowed by you" / "Allowed … once", `da
 `GET …/interactions?status=resolved` shows `resolved_by: "operator"`; (2) let an ask sit past
 `permission_timeout` → receipt reads "Timed out before anyone answered · <command> did not run",
 `data-actor="timeout"`, the row says `resolved_by: "timeout"`, and neither "by you" nor "provider"
-appears; (3) an agent with `permissions.mode = approve-all` → allowed receipts read "Allowed by the
-runtime", `data-actor="runtime"`; (4) reload the window → the same attributions render from the
+appears. (3) Check the actual actor under `permissions.mode = approve-all`. A policy or rule grant
+appears only in the linked inspector or turn audit. (4) Reload the window and compare attributions with the
 resolved rows on first load; (5) open a second session window in another workspace whose transcript
 reuses a request id → its undecided/unattributed receipt never shows the first session's actor.
 Only `kind: permission` rows attribute a receipt (a resolved clarification may share the request
@@ -86,11 +84,8 @@ shows it once it stops. Rejected, expired, pending and unmatched permissions sta
 `compozy__terminal_exec` approvals stayed standalone because they carried a synthetic id. Rendered in Chromium
 through the `AllowedReceiptInGroup` story; the dock walk above remains outstanding.
 
-2026-12-12 follow-up to #1155. Approve a native command between completed calls with a
-different provider call ID. The dock clears and the calls share one summary. Expand it and
-check that the receipt appears once in transcript order as a separate step. An exact ID
-match still places the receipt under its call. Repeat with a rejection, cancellation and
-timeout. Each must stay outside the group. An isolated approval remains readable.
+For a manual native approval, check both call IDs before treating the receipt as a separate step.
+Keep unmatched manual decisions visible. For automatic grants, use the inspector and turn audit checks in ET-native-tool-approval-grants.
 The Chromium captures for `NativeApprovals` and `NativeApprovalsExpanded` cover the
 policy decision with fixture data. The live provider walk remains unverified.
 
@@ -122,3 +117,15 @@ Repeat with `choices_only: true` and with the field absent: neither offers the f
 Confirm a question without choices still accepts text. Integration QA owns this walk.
 
 In a 320px pane with all four decisions enabled, inspect a long subject with the keyboard. Verify that the decision row wraps without clipping or changing its order. Check the irreversible terminal warning before dismissing the request.
+
+## Manual decisions and tool outcomes
+
+1. Deny an edit in the dock. Check the matching tool row for a neutral `Declined` pill and `toolOutcome: declined`.
+   The path remains visible. The receipt identifies the operator once, even when the tool name equals the resource.
+2. Let a second request expire. Expect a warning `Timed out` pill and `toolOutcome: timed_out`.
+   A repeat with `resolved_by: repeat_denied` and `original_denial_actor: timeout` retains the timeout attribution.
+   Neither denial nor timeout increases the failure count. Both clear the dock even without a tool result.
+3. Approve a request manually. Match the receipt to the tool by exact `tool_call_id` or `provider_tool_call_id`.
+   The work group shows one visible receipt with the call. The automatic approval audit contains no copy.
+4. Repeat without a matching ID. Keep the manual receipt visible separately. Never assign it to a neighboring call.
+5. Reconnect and reload in `en` and `pt-BR`. Check localized pills, receipt text and accessible names against the same decisions.

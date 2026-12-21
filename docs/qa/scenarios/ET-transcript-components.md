@@ -6,7 +6,7 @@ persona: Ada
 journey: J-extension-agent-authoring
 expected: A bound extension tool can produce a validated component block that remains visible after reopening the session.
 entry_points: `compozy extension init`; `compozy extension build`; `compozy extension validate`; `compozy extension components`; `compozy extension component render`
-qa_status: pending
+qa_status: untested
 ---
 
 ## Author a static renderer
@@ -58,6 +58,29 @@ through the real extension runtime.
 E2E-001 and E2E-005 (`web/e2e/__tests__/transcript-components.spec.ts`) cover the completed card,
 reopen, and timeout notice against the acpmock lab. IT-001 covers the pending and final transcript
 deltas with the delayed fixture renderer.
+
+## Tool rows and inspectors
+
+1. Compare running, completed, failed, `declined`, `timed_out` and canceled calls in the same session.
+   Check each ToolCallRow icon, verb, target and accessible name. Expect a neutral Declined pill and a warning Timed out pill.
+2. Inspect a row without details or errors. It stays static, with no chevron, expand button or empty keyboard stop.
+3. Expand each detailed row with the keyboard. Compare the inspector with the call and result.
+
+   | Call | Expected details |
+   | --- | --- |
+   | Command | Full command, exit code, stdout and stderr |
+   | Edit | File path and diff with additions and deletions |
+   | Search | Query and matching locations |
+   | Native | Tool identity, arguments, result and any linked automatic approval |
+   | MCP | Server, tool, arguments and result. The header includes the MCP pill. |
+
+4. Toggle the raw payload. Compare input and output with the event data. Return to the specialized view.
+   The extension card remains visible once. Copy the output and compare it with the original.
+5. Expand a subagent with several child steps. Inspect the curved branches from `.session-rail` at narrow and wide widths.
+   Each branch reaches its own child. Expanding an inspector preserves the connections without crossing text.
+6. Switch from `en` to `pt-BR` and back during streaming and after reload.
+   Check verbs, outcome pills, accessible names, summaries, permission audit headings and the internal reads disclosure.
+   The author's `friendly_verb`, commands, paths and provider output stay unchanged.
 
 ## Compose an OpenUI fence
 
