@@ -1,165 +1,253 @@
-import { useLocale } from "@compozy/i18n/react";
-import {
-  ArrowRightLeft,
-  FilePenLine,
-  FilePlus2,
-  FileText,
-  FolderOpen,
-  Globe,
-  Plug,
-  Search,
-  Terminal,
-  Trash2,
-  Wrench,
-} from "@compozy/ui/icons";
+import { Clock3, ShieldOff } from "@compozy/ui/icons";
+import { useId, useState } from "react";
+
+import { Pill, ToolCallStatusIcon, TranscriptDisclosure, cn } from "@compozy/ui";
 
 import {
-  Pill,
-  ToolCallRow,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  type ToolCallStatus,
-} from "@compozy/ui";
-
-import { useTranscriptCopy } from "./use-transcript-copy";
+  attachedApprovals,
+  codeLines,
+  commandPreview,
+  hasDetails,
+  lineRange,
+  toolFamily,
+  verbFor,
+} from "./details";
 import { UnifiedToolInspector, type InspectorProps } from "./inspector";
-import { hasDetails, isAutomaticApproval, matchesCall } from "./details";
-import type { ToolFixture } from "./types";
+import { ToolIcon } from "./tool-icon";
+import { DiffStat, ToolTarget } from "./tool-target";
+import { chipClass, disclosureLine, panelAxis, rowAxis } from "./transcript-layout";
+import type { PermissionFixture, ToolFixture } from "./types";
+import { countLabel, useTranscriptCopy, type TranscriptCopy } from "./use-transcript-copy";
 
-const icons = {
-  read: FileText,
-  write: FilePlus2,
-  edit: FilePenLine,
-  move: ArrowRightLeft,
-  delete: Trash2,
-  execute: Terminal,
-  search: Search,
-  list: FolderOpen,
-  toolSearch: Search,
-  fetch: Globe,
-  mcp: Plug,
-  other: Wrench,
-};
+const emptyPermissions: readonly PermissionFixture[] = [];
 
-function verbFor(call: ToolFixture, t: ReturnType<typeof useTranscriptCopy>) {
-  if (call.friendlyVerb) return call.friendlyVerb;
-  const kind = call.intent ?? call.category;
-  const name = call.toolName.split("__").at(-1)?.replaceAll("_", " ") ?? "";
-  if (kind === "mcp") return name.charAt(0).toUpperCase() + name.slice(1);
-  const unexecuted = call.outcome === "timed_out" || call.outcome === "declined";
-  const verb = t.verbs[kind][call.outcome === "running" ? 0 : unexecuted ? 2 : 1];
-  return kind === "other" ? verb + " " + name : verb;
-}
-
-// Until S4 the primitive has one glyph-free, non-success terminal state.
-function rowStatus(call: ToolFixture): ToolCallStatus {
-  switch (call.outcome) {
-    case "completed":
-      return "success";
-    case "running":
-      return "running";
-    case "failed":
-      return call.absorbed ? "absorbed" : "failed";
-    default:
-      return "stopped";
-  }
-}
-
-interface RowProps extends InspectorProps {
+export interface RowProps extends InspectorProps {
   defaultExpanded?: boolean;
   onRail?: boolean;
 }
 
-function toolRowStatModel(call: ToolFixture, t: ReturnType<typeof useTranscriptCopy>) {
-  const { diff, outcome, server, exitCode, origin } = call;
-  const exit = outcome === "failed" && exitCode !== undefined ? t.exit + " " + exitCode : undefined;
-  const chip =
-    outcome === "completed" || outcome === "running" || outcome === "failed"
-      ? undefined
-      : t[outcome];
-  const tone: "warning" | "neutral" = outcome === "timed_out" ? "warning" : "neutral";
-  const diffLabel = diff ? t.diff(diff.added, diff.removed) : undefined;
-  const statLabel = [server, origin, diffLabel, exit ?? chip].filter(Boolean).join(" · ");
-  return { diff, origin, server, exit, chip, tone, statLabel };
+function summaryFor(call: ToolFixture, t: TranscriptCopy) {
+  const { input, items, matches, tools, steps, todos, durationMs, httpStatus } = call;
+  switch (toolFamily(call)) {
+    case "read":
+      return lineRange(call);
+    case "write":
+      if (typeof input?.content === "string" && call.outcome === "completed") {
+        return "+" + countLabel(t, "lines", input.content ? codeLines(input.content).length : 0);
+      }
+      break;
+    case "delete":
+      if (call.outcome === "completed" && !input?.recursive) return t.fileOnly;
+      break;
+    case "search":
+      if (matches) {
+        const hits = matches.reduce((total, file) => total + file.lines.length, 0);
+        return [countLabel(t, "matches", hits), countLabel(t, "files", matches.length)].join(" · ");
+      }
+      break;
+    case "list":
+      return items && countLabel(t, "items", items.length);
+    case "toolSearch":
+      return tools && countLabel(t, "found", tools.length);
+    case "subagent":
+    case "swarm":
+      if (steps) {
+        const failed = steps.filter(step => step.outcome === "failed").length;
+        const count = countLabel(t, "steps", steps.length);
+        return failed ? count + " · " + countLabel(t, "failed", failed) : count;
+      }
+      break;
+    case "todo":
+      return todos && t.progress(todos.filter(item => item.status === "done").length, todos.length);
+    case "worktree":
+      if (typeof input?.base_ref === "string") return `${t.fromBase} ${input.base_ref}`;
+      break;
+    case "monitor":
+      if (input?.kind === "pull_request") return t.checksAndReviews;
+      break;
+    case "fetch":
+    case "browser":
+      if (httpStatus !== undefined) return `HTTP ${httpStatus}`;
+      break;
+  }
+  return durationMs !== undefined ? t.duration(durationMs) : undefined;
 }
 
-function ToolRowStats({ model }: { model: ReturnType<typeof toolRowStatModel> }) {
-  const { diff, origin, server, exit, chip, tone } = model;
+function RowOutcome({ call, t }: { call: ToolFixture; t: TranscriptCopy }) {
+  const { outcome, exitCode, absorbed } = call;
+  switch (outcome) {
+    case "completed":
+      return null;
+    case "running":
+      return <ToolCallStatusIcon status="running" />;
+    case "failed":
+      return (
+        <span className="flex shrink-0 items-center gap-1.5">
+          {exitCode !== undefined ? (
+            <Pill mono size="xs" tone={absorbed ? "neutral" : "destructive"} className={chipClass}>
+              {t.exit} {exitCode}
+            </Pill>
+          ) : null}
+          <ToolCallStatusIcon status={absorbed ? "absorbed" : "failed"} />
+          {absorbed ? (
+            <span className="text-transcript-caption text-subtle">({t.retried})</span>
+          ) : null}
+        </span>
+      );
+    case "timed_out":
+      return (
+        <Pill tone="warning" size="xs" className={chipClass}>
+          <Clock3 aria-hidden="true" />
+          {t.timed_out}
+        </Pill>
+      );
+    case "declined":
+      return (
+        <Pill size="xs" className={chipClass}>
+          <ShieldOff aria-hidden="true" />
+          {t.declined}
+        </Pill>
+      );
+    case "canceled":
+      return <span className="text-transcript-meta text-subtle">{t.canceled}</span>;
+  }
+}
+
+function RowLabel({
+  call,
+  t,
+  verb,
+  summary,
+}: {
+  call: ToolFixture;
+  t: TranscriptCopy;
+  verb: string;
+  summary?: string;
+}) {
+  const family = toolFamily(call);
+  const keepStats = [
+    "read",
+    "edit",
+    "write",
+    "move",
+    "delete",
+    "list",
+    "terminal",
+    "execute",
+  ].includes(family);
   return (
-    <>
-      {diff ? (
-        <>
-          <span className="text-success">+{diff.added}</span>
-          <span className="text-muted-foreground">−{diff.removed}</span>
-        </>
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-x-1.5 gap-y-1 tabular-nums",
+        !keepStats && "flex-wrap"
+      )}
+    >
+      <span className="max-w-full shrink-0 font-medium wrap-anywhere text-fg-2">{verb}</span>
+      <ToolTarget call={call} t={t} />
+      {call.diff ? <DiffStat diff={call.diff} t={t} /> : null}
+      {summary ? (
+        <span
+          className={cn(
+            "max-w-full shrink-0 text-transcript-meta text-muted-foreground",
+            family === "read" && "font-mono text-transcript-caption",
+            family === "write" && "text-success",
+            call.durationMs !== undefined && "hidden text-transcript-caption text-faint sm:inline"
+          )}
+        >
+          {call.durationMs !== undefined || family === "monitor" ? "· " : null}
+          {summary}
+        </span>
       ) : null}
-      {origin ? (
-        <span className="font-sans text-transcript-caption text-subtle">{origin}</span>
-      ) : null}
-      {server ? (
-        <Pill mono size="sm" tone="neutral">
-          {server}
+      {call.server ? (
+        <Pill size="xs" mono className={cn(chipClass, "text-muted-foreground")}>
+          <span className="truncate" title={call.server}>
+            {call.server}
+          </span>
         </Pill>
+      ) : call.origin ? (
+        <span className="text-transcript-meta text-subtle">{call.origin}</span>
       ) : null}
-      {exit ? (
-        <Pill mono size="xs" tone="destructive">
-          {exit}
-        </Pill>
-      ) : null}
-      {chip ? (
-        <Pill tone={tone} size="xs">
-          {chip}
-        </Pill>
-      ) : null}
-    </>
+    </span>
   );
 }
 
 export function UnifiedToolRow({
   call,
-  permissions = [],
+  permissions = emptyPermissions,
   defaultExpanded = false,
   onRail = false,
 }: RowProps) {
   const t = useTranscriptCopy();
-  const locale = useLocale();
-  const attached = permissions.filter(
-    item => isAutomaticApproval(item) && matchesCall(item, call.id)
-  );
-  const model = toolRowStatModel(call, t);
-  const target =
-    call.intent === "search" && locale === "pt-BR"
-      ? call.target?.replace(" in ", " em ")
-      : call.target;
-  const line = (
-    <ToolCallRow
-      data-outcome={outcomeFor(call)}
-      data-call-id={call.id}
-      icon={onRail ? null : icons[call.intent ?? call.category]}
-      toolName={<span>{verbFor(call, t)}</span>}
-      preview={target}
-      status={rowStatus(call)}
-      defaultExpanded={defaultExpanded}
-      statLabel={model.statLabel}
-      stat={model.statLabel ? <ToolRowStats model={model} /> : undefined}
-    >
-      {hasDetails(call, attached) ? (
-        <UnifiedToolInspector call={call} permissions={attached} />
-      ) : null}
-    </ToolCallRow>
-  );
-  if (!target || target.length < 48) return line;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<div className="min-w-0" />} delay={500}>
-        {line}
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs font-mono wrap-anywhere">{target}</TooltipContent>
-    </Tooltip>
-  );
-}
+  const [open, setOpen] = useState(defaultExpanded);
+  const id = useId();
+  const expandable = hasDetails(call, attachedApprovals(call, permissions));
+  const status = call.outcome === "failed" && call.absorbed ? "absorbed" : call.outcome;
+  const family = toolFamily(call);
+  const verb = verbFor(call, t);
+  const summary = summaryFor(call, t);
+  const target = family === "execute" || family === "terminal" ? commandPreview(call) : call.target;
+  const label = [
+    verb,
+    target,
+    call.scope,
+    summary,
+    call.server ?? call.origin,
+    call.diff && t.diff(call.diff.added, call.diff.removed),
+    call.outcome === "failed" && call.exitCode !== undefined && `${t.exit} ${call.exitCode}`,
+    t[status],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const icon = <ToolIcon family={family} server={call.server} toolName={call.toolName} />;
+  const content = <RowLabel call={call} t={t} verb={verb} summary={summary} />;
+  const outcome =
+    call.outcome === "completed" ? null : (
+      <span className="mt-px inline-flex shrink-0 items-center">
+        <RowOutcome call={call} t={t} />
+      </span>
+    );
+  const height = onRail
+    ? "min-h-[26px] py-0.5 [&_[data-slot=transcript-disclosure-chevron]]:top-3"
+    : "min-h-7 py-1";
 
-function outcomeFor(call: ToolFixture) {
-  return call.outcome;
+  return (
+    <div
+      data-slot="tool-call-row"
+      data-call-id={call.id}
+      data-outcome={call.outcome}
+      data-status={status}
+      data-expanded={expandable ? open : undefined}
+      className="relative min-w-0"
+    >
+      {expandable ? (
+        <TranscriptDisclosure
+          data-slot="tool-call-row-trigger"
+          aria-label={label}
+          aria-controls={open ? id : undefined}
+          className={cn(disclosureLine, height)}
+          expanded={open}
+          onToggle={() => setOpen(!open)}
+          icon={icon}
+          label={content}
+          trailing={outcome}
+        />
+      ) : (
+        <div
+          role="group"
+          data-slot="tool-call-row-static"
+          aria-label={label}
+          className={cn(rowAxis, height, "pr-5")}
+        >
+          {icon}
+          <span className="min-w-0 flex-1">{content}</span>
+          {outcome}
+        </div>
+      )}
+      {expandable && open ? (
+        <div id={id} data-slot="tool-call-row-body" className={panelAxis}>
+          <UnifiedToolInspector call={call} permissions={permissions} />
+        </div>
+      ) : null}
+    </div>
+  );
 }

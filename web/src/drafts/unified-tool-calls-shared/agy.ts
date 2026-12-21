@@ -11,7 +11,8 @@ function schemaRead(server: string, tool: string): ToolFixture {
     target: path,
     input: { Path: path },
     visibility: "internal",
-    output: JSON.stringify({ name: tool, inputSchema: { type: "object" } }),
+    firstLine: 1,
+    output: JSON.stringify({ name: tool, inputSchema: { type: "object" } }, null, 2),
   };
 }
 
@@ -79,24 +80,24 @@ print(p.stat().st_size)"`;
     id: "read-" + id,
     target: path,
     input: { Path: path, Limit: 1 },
-    output: index === 0 ? calls.read.output : `# ${slug} · ${id}`,
+    output: index === 0 ? calls.read.output.split("\n")[0] : `# ${slug} · ${id}`,
   };
   const files: ToolFixture = {
     ...calls.ls,
     id: "ls-" + id,
     target: "content/exports/" + slug,
     command: list,
+    items: [`${slug}.srt`],
     input: { CommandLine: list },
     output: `-rw-r--r--  1 pedro  staff  ${size} Dec 20 09:10 ${slug}.srt`,
   };
   const measure: ToolFixture = {
-    ...calls.failedShell,
+    ...calls.git,
     id: "measure-" + id,
+    target: 'python3 -c "…"',
     command,
-    input: { CommandLine: command },
-    outcome: "completed",
-    exitCode: 0,
-    error: undefined,
+    durationMs: 52 + index,
+    input: { CommandLine: command, Cwd: calls.git.cwd },
     output: String(size),
   };
   return [
@@ -116,6 +117,7 @@ print(p.stat().st_size)"`;
           ...files,
           outcome: "failed",
           absorbed: true,
+          items: undefined,
           output: undefined,
           exitCode: 1,
           error: `ls: ${files.target}: No such file or directory`,

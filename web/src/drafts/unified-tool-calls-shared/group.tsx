@@ -1,16 +1,27 @@
-import { Layers } from "@compozy/ui/icons";
-import { useId, useState } from "react";
+import { Brain, FolderLock, Layers } from "@compozy/ui/icons";
+import { Fragment, useId, useState } from "react";
 
-import { Spinner, TranscriptDisclosure } from "@compozy/ui";
+import { Spinner, TranscriptDisclosure, cn } from "@compozy/ui";
 
-import { countLabel, useTranscriptCopy } from "./use-transcript-copy";
-import { isAutomaticApproval, matchesCall } from "./details";
+import { isAutomaticApproval, toolFamily } from "./details";
 import { PermissionReceipt, TurnPermissionsAudit } from "./permissions";
 import { UnifiedToolRow } from "./row";
+import { ToolIcon } from "./tool-icon";
+import { disclosureLine, iconWell, rail, rowAxis } from "./transcript-layout";
 import type { PermissionFixture, ToolCategory, ToolFixture, WorkEntry } from "./types";
+import { countLabel, useTranscriptCopy, type TranscriptCopy } from "./use-transcript-copy";
 
 function internalRead(call: ToolFixture) {
   return call.visibility === "internal" && call.category === "read" && call.outcome === "completed";
+}
+
+// A hosted approval can identify both the gateway call and the provider call.
+// Prefer the gateway row if both IDs occur in this turn.
+function permissionOwner(permission: PermissionFixture, calls: readonly ToolFixture[]) {
+  return (
+    calls.find(call => call.id === permission.tool_call_id) ??
+    calls.find(call => call.id === permission.provider_tool_call_id)
+  );
 }
 
 export function InternalReadsDisclosure({
@@ -28,46 +39,33 @@ export function InternalReadsDisclosure({
   const reads = calls.filter(internalRead);
   if (!reads.length) return null;
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       <TranscriptDisclosure
-        variant="turn"
-        className="text-transcript-meta"
+        className={cn(disclosureLine, "min-h-6 py-0.5 text-transcript-meta tabular-nums")}
         expanded={open}
-        icon={null}
+        icon={
+          <span className={cn(iconWell, "bg-surface-2 text-subtle")}>
+            <FolderLock className="size-3" aria-hidden="true" />
+          </span>
+        }
         label={countLabel(t, "internal", reads.length)}
         onToggle={() => setOpen(!open)}
         aria-controls={open ? id : undefined}
       />
       {open ? (
-        <div id={id} className="session-fold-body session-rail">
+        <div id={id} className={rail}>
           {reads.map(call => (
-            <UnifiedToolRow key={call.id} call={call} permissions={permissions} onRail />
+            <UnifiedToolRow
+              key={call.id}
+              call={call}
+              permissions={permissions?.filter(item => permissionOwner(item, reads) === call)}
+              onRail
+            />
           ))}
         </div>
       ) : null}
     </div>
   );
-}
-
-const categories: readonly ToolCategory[] = [
-  "read",
-  "write",
-  "edit",
-  "move",
-  "delete",
-  "execute",
-  "search",
-  "fetch",
-  "mcp",
-  "other",
-];
-
-function categoryCount(calls: readonly ToolFixture[], category: ToolCategory) {
-  const rows = calls.filter(call => call.category === category);
-  if (category === "read" || category === "edit" || category === "write") {
-    return new Set(rows.map(call => call.target ?? call.id)).size;
-  }
-  return rows.length;
 }
 
 export interface WorkGroupProps {
@@ -81,60 +79,100 @@ export interface WorkGroupProps {
   activity?: "running" | "thinking" | "canceled";
 }
 
-function buildWorkGroupSummary(
-  entries: readonly WorkEntry[],
-  calls: readonly ToolFixture[],
-  visible: readonly ToolFixture[],
-  active: WorkGroupProps["activity"],
-  summary: "semantic" | "counts",
-  t: ReturnType<typeof useTranscriptCopy>
-) {
-  const parts: string[] = [];
-  function add(key: keyof typeof t.counts, n: number) {
-    if (n) parts.push(countLabel(t, key, n));
-  }
-  if (active) parts.push(t[active]);
-  if (summary === "counts") {
-    add("tools", visible.length);
-  } else {
-    for (const category of categories) add(category, categoryCount(visible, category));
-  }
-  add("thoughts", entries.length - calls.length);
-  for (const outcome of ["failed", "declined", "timed_out", "canceled"] as const) {
-    add(outcome, visible.filter(call => call.outcome === outcome).length);
-  }
-  const hidden = calls.length - visible.length;
-  if (summary === "counts" || !parts.length) add("internal", hidden);
-  return { label: parts.join(" · "), hidden };
+interface SummaryPart {
+  key: string;
+  label: string;
+  tone?: string;
 }
 
-function WorkGroupStep({
-  entry,
-  automatic,
-  expandedCallId,
-}: {
-  entry: WorkEntry;
-  automatic: readonly PermissionFixture[];
-  expandedCallId?: string;
-}) {
-  if ("thought" in entry) {
+function summarize(
+  visible: readonly ToolFixture[],
+  thoughts: number,
+  hidden: number,
+  active: WorkGroupProps["activity"],
+  mode: WorkGroupProps["summary"],
+  t: TranscriptCopy
+) {
+  const parts: SummaryPart[] = [];
+  function add(key: keyof TranscriptCopy["counts"], n: number, tone?: string) {
+    if (n) parts.push({ key, label: countLabel(t, key, n), tone });
+  }
+  if (active) parts.push({ key: "activity", label: t[active], tone: "text-fg" });
+  if (mode === "counts") {
+    add("tools", visible.length);
+  } else {
+    // Keep shell and MCP totals across their specialized row treatments.
+    const byCategory = new Map<ToolCategory, Set<string>>();
+    for (const { category, target, id } of visible) {
+      const keys = byCategory.get(category) ?? new Set<string>();
+      keys.add(["read", "write", "edit"].includes(category) ? (target ?? id) : id);
+      byCategory.set(category, keys);
+    }
+    for (const category of ["read", "write", "edit", "execute", "mcp"] as const) {
+      add(category, byCategory.get(category)?.size ?? 0);
+      byCategory.delete(category);
+    }
+    for (const [key, items] of byCategory) add(key, items.size);
+  }
+  add("thoughts", thoughts, "text-subtle font-normal");
+  const tones = {
+    failed: "text-destructive",
+    declined: "text-fg-2",
+    timed_out: "text-warning",
+    canceled: "text-subtle",
+  };
+  for (const outcome of ["failed", "declined", "timed_out", "canceled"] as const) {
+    add(outcome, visible.filter(call => call.outcome === outcome).length, tones[outcome]);
+  }
+  if (mode === "counts" || !parts.length) add("internal", hidden, "text-subtle");
+  return parts;
+}
+
+function SummaryLabel({ parts }: { parts: SummaryPart[] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5 overflow-hidden font-medium text-fg-2 tabular-nums">
+      {parts.map(({ key, label, tone }) => (
+        <span key={key} className={cn("relative inline-flex items-center", tone)}>
+          <span
+            aria-hidden="true"
+            className="absolute -left-2 -translate-x-1/2 text-transcript-caption text-faint"
+          >
+            ·
+          </span>
+          {label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function GroupIcon({ calls }: { calls: readonly ToolFixture[] }) {
+  const first = calls[0];
+  if (first && calls.every(call => toolFamily(call) === toolFamily(first))) {
+    const sameServer = calls.every(call => call.server === first.server);
     return (
-      <div className="session-rail-step">
-        <p className="px-1 py-1 text-transcript-body leading-prose wrap-anywhere text-subtle">
-          {entry.thought}
-        </p>
-      </div>
+      <ToolIcon
+        family={toolFamily(first)}
+        server={sameServer ? first.server : undefined}
+        toolName={first.toolName}
+      />
     );
   }
-  if (internalRead(entry)) return null;
+  const Icon = calls.length ? Layers : Brain;
   return (
-    <div className="session-rail-step">
-      <UnifiedToolRow
-        call={entry}
-        onRail
-        permissions={automatic}
-        defaultExpanded={entry.id === expandedCallId}
-      />
+    <span className={cn(iconWell, "bg-surface-2 text-fg-2")}>
+      <Icon className="size-3.5" aria-hidden="true" />
+    </span>
+  );
+}
+
+function Thought({ text }: { text: string }) {
+  return (
+    <div className={cn(rowAxis, "relative items-start py-1")}>
+      <span className={cn(iconWell, "bg-canvas text-faint")}>
+        <Brain className="size-3" aria-hidden="true" />
+      </span>
+      <p className="min-w-0 text-transcript-body leading-5 wrap-anywhere text-subtle">{text}</p>
     </div>
   );
 }
@@ -157,48 +195,78 @@ export function UnifiedWorkGroup({
   const active =
     activity ?? (visible.some(call => call.outcome === "running") ? "running" : undefined);
   const live = active === "running" || active === "thinking";
-  const { label, hidden } = buildWorkGroupSummary(entries, calls, visible, active, summary, t);
-  const automatic = permissions.filter(isAutomaticApproval);
-  const unmatched = automatic.filter(item => !calls.some(call => matchesCall(item, call.id)));
-  const receipts = permissions.filter(item => !isAutomaticApproval(item));
+  const hidden = calls.length - visible.length;
+  const parts = summarize(visible, entries.length - calls.length, hidden, active, summary, t);
+  const automaticByOwner = new Map<ToolFixture, PermissionFixture[]>();
+  const internalPermissions: PermissionFixture[] = [];
+  const unmatched: PermissionFixture[] = [];
+  const receipts: Array<{ permission: PermissionFixture; owner?: ToolFixture }> = [];
+  for (const permission of permissions) {
+    if (isAutomaticApproval(permission)) {
+      const owner = permissionOwner(permission, calls);
+      if (!owner) {
+        unmatched.push(permission);
+      } else {
+        const list = automaticByOwner.get(owner);
+        if (list) list.push(permission);
+        else automaticByOwner.set(owner, [permission]);
+        if (internalRead(owner)) internalPermissions.push(permission);
+      }
+    } else {
+      receipts.push({
+        permission,
+        owner: open ? permissionOwner(permission, visible) : undefined,
+      });
+    }
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       {entries.length ? (
         <TranscriptDisclosure
-          icon={<Layers className="size-3.5" aria-hidden="true" />}
+          icon={<GroupIcon calls={visible.length ? visible : calls} />}
           expanded={open}
+          aria-label={parts.map(part => part.label).join(" · ")}
           aria-controls={open ? id : undefined}
-          className="tabular-nums [&>span:last-child]:whitespace-normal"
-          label={label}
+          className={disclosureLine}
+          label={<SummaryLabel parts={parts} />}
           trailing={live ? <Spinner className="size-3 shrink-0" aria-hidden="true" /> : undefined}
           onToggle={() => setOpen(!open)}
         />
       ) : null}
       {open && entries.length ? (
-        <div id={id} className="session-rail min-w-0">
-          {entries.map(entry => (
-            <WorkGroupStep
-              key={entry.id}
-              entry={entry}
-              automatic={automatic}
-              expandedCallId={expandedCallId}
-            />
-          ))}
+        <div id={id} className={rail}>
+          {entries.map(entry => {
+            if ("thought" in entry) return <Thought key={entry.id} text={entry.thought} />;
+            if (internalRead(entry)) return null;
+            return (
+              <Fragment key={entry.id}>
+                <UnifiedToolRow
+                  call={entry}
+                  onRail
+                  permissions={automaticByOwner.get(entry)}
+                  defaultExpanded={entry.id === expandedCallId}
+                />
+                {receipts.map(({ permission, owner }) =>
+                  owner === entry ? (
+                    <PermissionReceipt key={permission.id} permission={permission} paired />
+                  ) : null
+                )}
+              </Fragment>
+            );
+          })}
           {hidden ? (
-            <div className="session-rail-step">
-              <InternalReadsDisclosure
-                calls={calls}
-                permissions={automatic}
-                defaultExpanded={defaultInternalExpanded}
-              />
-            </div>
+            <InternalReadsDisclosure
+              calls={calls}
+              permissions={internalPermissions}
+              defaultExpanded={defaultInternalExpanded}
+            />
           ) : null}
         </div>
       ) : null}
-      {receipts.map(permission => (
-        <PermissionReceipt key={permission.id} permission={permission} />
-      ))}
+      {receipts.map(({ permission, owner }) =>
+        owner ? null : <PermissionReceipt key={permission.id} permission={permission} standalone />
+      )}
       <TurnPermissionsAudit permissions={unmatched} defaultExpanded={defaultAuditExpanded} />
     </div>
   );

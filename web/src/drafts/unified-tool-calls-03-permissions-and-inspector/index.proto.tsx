@@ -1,16 +1,11 @@
-import { Plug } from "@compozy/ui/icons";
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import { Pill, ToolCallRow } from "@compozy/ui";
-
-import { calls, permissions } from "../unified-tool-calls-shared/fixtures";
+import { calls, compozyNativeCalls, permissions } from "../unified-tool-calls-shared/fixtures";
 import { AgentTurn, UnifiedTranscriptFrame, UserTurn } from "../unified-tool-calls-shared/frame";
 import { UnifiedWorkGroup } from "../unified-tool-calls-shared/group";
-import { UnifiedToolInspector } from "../unified-tool-calls-shared/inspector";
 import { PermissionReceipt } from "../unified-tool-calls-shared/permissions";
 import { UnifiedToolRow } from "../unified-tool-calls-shared/row";
 import type { PermissionFixture, ToolFixture } from "../unified-tool-calls-shared/types";
-import { useTranscriptCopy } from "../unified-tool-calls-shared/use-transcript-copy";
 
 export const meta = definePrototype({
   title: "Quiet Approvals, Turn Audit & Inspector",
@@ -21,7 +16,7 @@ export const meta = definePrototype({
     { id: "quiet-matched-approval", label: "Policy and rule approvals in tool details" },
     { id: "turn-permissions-audit", label: "Collapsed and expanded turn audits" },
     { id: "visible-decisions", label: "Manual approvals, denials and timeouts" },
-    { id: "expanded-inspector", label: "Failed command and declined MCP call" },
+    { id: "expanded-inspector", label: "Command, file diff, subagent steps and declined MCP call" },
   ],
 });
 
@@ -30,13 +25,12 @@ const firstTurnEntries = [calls.read, calls.toolSearch];
 const firstTurnPermissions = [permissions.policy];
 const secondTurnEntries = [calls.listPosts, calls.getPost];
 const secondTurnPermissions = [permissions.rule];
-const deniedPermissions = [permissions.denied];
 
 export function QuietMatchedApproval() {
   return (
     <UnifiedTranscriptFrame title="Consultar a agenda">
       <UserTurn>Procure a ferramenta de agendamento e conte as publicações agendadas.</UserTurn>
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-col gap-2">
         <UnifiedToolRow call={calls.toolSearch} permissions={matchedApprovals} defaultExpanded />
         <UnifiedToolRow call={calls.listPosts} permissions={matchedApprovals} defaultExpanded />
       </div>
@@ -48,25 +42,29 @@ export function QuietMatchedApproval() {
 export function TurnPermissionsAuditState() {
   return (
     <UnifiedTranscriptFrame title="Conferir o agendamento">
-      <UserTurn>Leia o roteiro e procure as ferramentas de agendamento.</UserTurn>
-      <UnifiedWorkGroup
-        entries={firstTurnEntries}
-        permissions={firstTurnPermissions}
-        defaultExpanded
-      />
-      <AgentTurn>
-        Posso consultar a agenda completa ou verificar uma publicação específica.
-      </AgentTurn>
-      <UserTurn>Confira se o post 029 está agendado e me diga o horário.</UserTurn>
-      <UnifiedWorkGroup
-        entries={secondTurnEntries}
-        permissions={secondTurnPermissions}
-        defaultExpanded
-        defaultAuditExpanded
-      />
-      <AgentTurn>
-        O post 029 está agendado para 21 de dezembro às 9h, no horário de Brasília.
-      </AgentTurn>
+      <div className="flex min-w-0 flex-col gap-3">
+        <UserTurn>Leia o roteiro e procure as ferramentas de agendamento.</UserTurn>
+        <UnifiedWorkGroup
+          entries={firstTurnEntries}
+          permissions={firstTurnPermissions}
+          defaultExpanded
+        />
+        <AgentTurn>
+          Posso consultar a agenda completa ou verificar uma publicação específica.
+        </AgentTurn>
+      </div>
+      <div className="flex min-w-0 flex-col gap-3">
+        <UserTurn>Confira se o post 029 está agendado e me diga o horário.</UserTurn>
+        <UnifiedWorkGroup
+          entries={secondTurnEntries}
+          permissions={secondTurnPermissions}
+          defaultExpanded
+          defaultAuditExpanded
+        />
+        <AgentTurn>
+          O post 029 está agendado para 21 de dezembro às 9h, no horário de Brasília.
+        </AgentTurn>
+      </div>
     </UnifiedTranscriptFrame>
   );
 }
@@ -93,32 +91,32 @@ const ruleDenial = {
 export function VisibleDecisions() {
   return (
     <UnifiedTranscriptFrame title="Atualizar as publicações">
-      <UserTurn>Salve a agenda, publique o post 029 e exclua o rascunho 030.</UserTurn>
-      <div className="flex min-w-0 flex-col gap-3">
-        <div>
+      <UserTurn>
+        Salve a agenda, publique o post 029 e exclua o rascunho 030. Remova a cópia local da agenda
+        e envie as alterações para o Git.
+      </UserTurn>
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <UnifiedToolRow call={calls.write} />
-          <PermissionReceipt permission={permissions.manual} />
+          <PermissionReceipt permission={permissions.manual} paired />
         </div>
-        <div>
-          <DeclinedPublishRow />
-          <PermissionReceipt permission={permissions.denied} />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <UnifiedToolRow call={calls.declined} />
+          <PermissionReceipt permission={permissions.denied} paired />
         </div>
-        <div>
+        <div className="flex min-w-0 flex-col gap-0.5">
           <UnifiedToolRow call={deleteDraft} />
-          <PermissionReceipt permission={ruleDenial} />
+          <PermissionReceipt permission={ruleDenial} paired />
         </div>
-      </div>
-      <UserTurn>Remova a cópia local da agenda e envie as alterações para o Git.</UserTurn>
-      <div className="flex min-w-0 flex-col gap-3">
-        <div>
+        <div className="flex min-w-0 flex-col gap-0.5">
           <UnifiedToolRow call={calls.timedOut} />
-          <PermissionReceipt permission={permissions.timeout} />
+          <PermissionReceipt permission={permissions.timeout} paired />
         </div>
-        <PermissionReceipt permission={permissions.standalone} />
-        <AgentTurn>
-          A cópia local permanece em `content/lab/agenda.json`. O envio foi recusado.
-        </AgentTurn>
+        <PermissionReceipt permission={permissions.standalone} standalone />
       </div>
+      <AgentTurn>
+        A cópia local permanece em `content/lab/agenda.json`. O envio foi recusado.
+      </AgentTurn>
     </UnifiedTranscriptFrame>
   );
 }
@@ -132,58 +130,32 @@ if 'duration=' not in script:
 
 const durationCheck = {
   ...calls.failedShell,
-  // Keep the full command in the structured Input section.
-  command: undefined,
-  input: { CommandLine: command },
+  command,
+  target: 'python3 -c "…"',
+  input: { CommandLine: command, Cwd: calls.failedShell.cwd },
   output: "342 words",
+  error: "fala.txt: missing duration",
 } satisfies ToolFixture;
-
-// UnifiedToolRow attaches only automatic approvals. This inspector also shows the denial.
-function DeclinedPublishRow({ defaultExpanded = false }: { defaultExpanded?: boolean }) {
-  const t = useTranscriptCopy();
-  const call = calls.declined;
-  return (
-    <ToolCallRow
-      className="[&_[data-slot=tool-call-row-preview]]:wrap-anywhere [&_[data-slot=tool-call-row-preview]]:whitespace-normal"
-      data-call-id={call.id}
-      data-outcome={call.outcome}
-      icon={Plug}
-      toolName={<span>{call.friendlyVerb}</span>}
-      preview={call.target}
-      status="stopped"
-      defaultExpanded={defaultExpanded}
-      statLabel={call.server + " · " + t.declined}
-      stat={
-        <>
-          <Pill mono size="sm" tone="neutral">
-            {call.server}
-          </Pill>
-          <Pill size="xs" tone="neutral">
-            {t.declined}
-          </Pill>
-        </>
-      }
-    >
-      <UnifiedToolInspector call={call} permissions={deniedPermissions} />
-    </ToolCallRow>
-  );
-}
 
 export function ExpandedInspector() {
   return (
     <UnifiedTranscriptFrame title="Revisar a publicação">
       <UserTurn>
-        Conte as palavras do roteiro e confira a duração. Tente publicar o post 029.
+        Confira a duração do roteiro. Corrija o registro de permissões e peça uma revisão do
+        alinhamento dos recibos. Tente publicar o post 029.
       </UserTurn>
       <div className="flex min-w-0 flex-col gap-3">
         <UnifiedToolRow call={durationCheck} defaultExpanded />
-        <div>
-          <DeclinedPublishRow defaultExpanded />
-          <PermissionReceipt permission={permissions.denied} />
+        <UnifiedToolRow call={calls.edit} defaultExpanded />
+        <UnifiedToolRow call={compozyNativeCalls.subagentDelegate} defaultExpanded />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <UnifiedToolRow call={calls.declined} defaultExpanded />
+          <PermissionReceipt permission={permissions.denied} paired />
         </div>
       </div>
       <AgentTurn>
-        O roteiro tem 342 palavras. Falta a duração em `fala.txt`. A política impediu a publicação.
+        O roteiro tem 342 palavras e não informa a duração. Corrigi o registro de permissões. A
+        revisão identificou um desvio de 7 px nos recibos. A política impediu a publicação.
       </AgentTurn>
     </UnifiedTranscriptFrame>
   );

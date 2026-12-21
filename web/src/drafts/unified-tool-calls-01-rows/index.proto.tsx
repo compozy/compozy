@@ -2,10 +2,24 @@ import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
 import { Eyebrow } from "@compozy/ui";
 
-import { calls, harnessCalls, liveCalls, permissions } from "../unified-tool-calls-shared/fixtures";
-import { AgentTurn, UnifiedTranscriptFrame, UserTurn } from "../unified-tool-calls-shared/frame";
+import {
+  brandMcpCalls,
+  calls,
+  compozyNativeCalls,
+  harnessCalls,
+  liveCalls,
+  permissions,
+} from "../unified-tool-calls-shared/fixtures";
+import {
+  AgentTurn,
+  HarnessLogo,
+  UnifiedTranscriptFrame,
+  UserTurn,
+} from "../unified-tool-calls-shared/frame";
 import { PermissionReceipt } from "../unified-tool-calls-shared/permissions";
 import { UnifiedToolRow } from "../unified-tool-calls-shared/row";
+import { iconWell } from "../unified-tool-calls-shared/transcript-layout";
+import type { Harness } from "../unified-tool-calls-shared/types";
 
 export const meta = definePrototype({
   title: "Cross-Harness Tool Rows & Outcomes",
@@ -14,13 +28,16 @@ export const meta = definePrototype({
   route: "/sessions/sess-content",
   states: [
     { id: "cross-harness", label: "AGY, Claude, Codex and Gemini" },
-    { id: "native-tools", label: "Localized tools and fallback verbs" },
-    { id: "mcp-tools", label: "Extension and MCP descriptors" },
+    { id: "native-tools", label: "Native tools, delegation and progress" },
+    { id: "mcp-tools", label: "GitHub, Linear, Slack and custom tools" },
     { id: "failed-shell", label: "Failed multiline command" },
     { id: "outcomes", label: "Declined, timed out, stopped and failed" },
     { id: "smart-disclosure", label: "Static and expandable rows" },
   ],
 });
+
+const harnesses = Object.keys(harnessCalls) as Harness[];
+const rowStack = "flex min-w-0 flex-col gap-1";
 
 export function CrossHarness() {
   return (
@@ -28,11 +45,16 @@ export function CrossHarness() {
       <UserTurn>
         Confira o roteiro, o estado do Git e as ferramentas de agendamento nos quatro ambientes.
       </UserTurn>
-      <div className="flex min-w-0 flex-col gap-3.5">
-        {Object.entries(harnessCalls).map(([harness, rows]) => (
-          <section key={harness} aria-label={harness} className="min-w-0">
-            <Eyebrow className="mb-1 block px-1 text-muted-foreground">{harness}</Eyebrow>
-            {rows.map(call => (
+      <div className="flex min-w-0 flex-col gap-5">
+        {harnesses.map(harness => (
+          <section key={harness} aria-label={harness} className={rowStack}>
+            <h2 className="flex items-center gap-2 px-1">
+              <span className={iconWell}>
+                <HarnessLogo harness={harness} />
+              </span>
+              <Eyebrow className="text-muted-foreground">{harness}</Eyebrow>
+            </h2>
+            {harnessCalls[harness].map(call => (
               <UnifiedToolRow key={call.id} call={call} />
             ))}
           </section>
@@ -55,19 +77,27 @@ const searchInProgress = {
 
 export function NativeTools() {
   return (
-    <UnifiedTranscriptFrame title="Exportar a sessão" isRunning>
+    <UnifiedTranscriptFrame title="Revisar ferramentas e exportar a sessão" isRunning>
       <UserTurn>
-        Procure as ferramentas de agendamento e publicação. Exporte a sessão em Markdown e JSON.
+        Procure as ferramentas de agendamento. Prepare a revisão do PR #2388 e delegue a análise do
+        alinhamento dos recibos.
       </UserTurn>
-      <div className="min-w-0">
+      <div className={rowStack}>
         <UnifiedToolRow call={calls.toolSearch} defaultExpanded />
+        <UnifiedToolRow call={compozyNativeCalls.skillView} />
+        <UnifiedToolRow call={compozyNativeCalls.worktreeCreate} />
+        <UnifiedToolRow call={compozyNativeCalls.monitorCreate} />
+        <UnifiedToolRow call={compozyNativeCalls.browserNavigate} />
+        <UnifiedToolRow call={compozyNativeCalls.sessionPrompt} />
+        <UnifiedToolRow call={compozyNativeCalls.subagentDelegate} defaultExpanded />
+        <UnifiedToolRow call={compozyNativeCalls.todoUpdate} defaultExpanded />
+      </div>
+      <UserTurn>
+        Agora procure a ferramenta de publicação. Exporte a sessão em Markdown e JSON.
+      </UserTurn>
+      <div className={rowStack}>
         <UnifiedToolRow call={calls.redacted} />
         <UnifiedToolRow call={calls.exportDone} />
-      </div>
-      <AgentTurn>
-        A agenda está disponível. Salvei a primeira cópia em `exports/sess-content.md`.
-      </AgentTurn>
-      <div className="min-w-0">
         <UnifiedToolRow call={searchInProgress} />
         <UnifiedToolRow call={calls.exportRunning} />
       </div>
@@ -78,8 +108,16 @@ export function NativeTools() {
 export function McpTools() {
   return (
     <UnifiedTranscriptFrame title="Revisar publicações">
+      <UserTurn>
+        Confira o PR #2388, registre o problema no Linear e avise o time no Slack.
+      </UserTurn>
+      <div className={rowStack}>
+        <UnifiedToolRow call={brandMcpCalls.githubPr} />
+        <UnifiedToolRow call={brandMcpCalls.linearIssue} />
+        <UnifiedToolRow call={brandMcpCalls.slackPost} />
+      </div>
       <UserTurn>Compare a agenda com o rascunho privado. Inclua o editor na revisão.</UserTurn>
-      <div className="min-w-0">
+      <div className={rowStack}>
         <UnifiedToolRow call={calls.extension} />
         <UnifiedToolRow call={calls.listPosts} />
         <UnifiedToolRow call={calls.getPost} defaultExpanded />
@@ -100,10 +138,10 @@ export function FailedShell() {
   return (
     <UnifiedTranscriptFrame title="Verificar a duração">
       <UserTurn>Confira os arquivos locais e veja por que a exportação do roteiro falhou.</UserTurn>
-      <div className="min-w-0">
+      <div className={rowStack}>
         <UnifiedToolRow call={calls.git} />
         <UnifiedToolRow call={calls.ls} />
-        <UnifiedToolRow call={calls.search} />
+        <UnifiedToolRow call={calls.search} defaultExpanded />
         <UnifiedToolRow call={calls.failedShell} defaultExpanded />
       </div>
       <AgentTurn>O script terminou com código 1. Falta a duração de `fala.txt`.</AgentTurn>
@@ -115,19 +153,19 @@ export function Outcomes() {
   return (
     <UnifiedTranscriptFrame title="Publicar o roteiro">
       <UserTurn>Publique o post 029, limpe a agenda local e exporte o roteiro.</UserTurn>
-      <div className="flex min-w-0 flex-col gap-3">
-        <div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <UnifiedToolRow call={calls.declined} />
-          <PermissionReceipt permission={permissions.denied} />
+          <PermissionReceipt permission={permissions.denied} paired />
         </div>
-        <div>
+        <div className="flex min-w-0 flex-col gap-0.5">
           <UnifiedToolRow call={calls.timedOut} />
-          <PermissionReceipt permission={permissions.timeout} />
+          <PermissionReceipt permission={permissions.timeout} paired />
         </div>
         <UnifiedToolRow call={calls.canceled} />
       </div>
       <UserTurn>Verifique só a duração do áudio.</UserTurn>
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-2">
         <UnifiedToolRow call={calls.failedShell} />
         <AgentTurn>O script falhou porque o roteiro não informa a duração.</AgentTurn>
       </div>
@@ -141,16 +179,18 @@ export function SmartDisclosure() {
       <UserTurn>
         Remova o cache, mova o arquivo e confira o ajuste no handler de permissões.
       </UserTurn>
-      <div className="min-w-0">
+      <div className={rowStack}>
         <UnifiedToolRow call={calls.delete} />
         <UnifiedToolRow call={calls.move} />
         <UnifiedToolRow call={calls.edit} defaultExpanded />
       </div>
       <UserTurn>Leia a configuração de teste e salve a agenda.</UserTurn>
-      <div className="min-w-0">
+      <div className={rowStack}>
         <UnifiedToolRow call={calls.workspaceRead} />
-        <UnifiedToolRow call={calls.write} />
-        <PermissionReceipt permission={permissions.manual} />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <UnifiedToolRow call={calls.write} />
+          <PermissionReceipt permission={permissions.manual} paired />
+        </div>
       </div>
     </UnifiedTranscriptFrame>
   );

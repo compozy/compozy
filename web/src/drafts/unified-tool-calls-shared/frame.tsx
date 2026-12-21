@@ -1,12 +1,26 @@
 import { LocaleProvider } from "@compozy/i18n/react";
+import { AntigravityLogo, ClaudeLogo, GeminiLogo, OpenAILogo } from "@compozy/ui/logos";
 import { useState, type ReactNode } from "react";
 
-import { PillGroup, StateGlyph } from "@compozy/ui";
+import { PillGroup, StateGlyph, cn } from "@compozy/ui";
 
 import { TranscriptColumn } from "../always-on-agents-shared/transcript";
+import type { Harness } from "./types";
 import { transcriptCopy, type TranscriptLocale } from "./use-transcript-copy";
 
 export { AgentTurn, UserTurn } from "../always-on-agents-shared/transcript";
+
+const harnessLogos = {
+  AGY: AntigravityLogo,
+  Claude: ClaudeLogo,
+  Codex: OpenAILogo,
+  Gemini: GeminiLogo,
+};
+
+export function HarnessLogo({ harness, className }: { harness: Harness; className?: string }) {
+  const Logo = harnessLogos[harness];
+  return <Logo aria-hidden="true" className={cn("size-4 shrink-0 text-fg", className)} />;
+}
 
 interface FrameProps {
   title: string;

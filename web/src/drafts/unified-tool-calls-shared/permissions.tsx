@@ -1,13 +1,14 @@
-import { Check, Clock3, ShieldCheck, XIcon } from "@compozy/ui/icons";
+import { Check, Clock3, ShieldCheck, ShieldOff, XIcon } from "@compozy/ui/icons";
 import { useId, useState } from "react";
 
-import { Receipt, TranscriptDisclosure } from "@compozy/ui";
+import { Receipt, TranscriptDisclosure, cn } from "@compozy/ui";
 
-import { useTranscriptCopy } from "./use-transcript-copy";
 import { isAutomaticApproval } from "./details";
+import { disclosureLine, iconWell, rail, rowAxis } from "./transcript-layout";
 import type { PermissionFixture } from "./types";
+import { useTranscriptCopy, type TranscriptCopy } from "./use-transcript-copy";
 
-function permissionLabel(permission: PermissionFixture, t: ReturnType<typeof useTranscriptCopy>) {
+function permissionLabel(permission: PermissionFixture, t: TranscriptCopy) {
   const { resolved_by: actor, decision } = permission;
   if (actor === "timeout") return t.timed_out;
   if (decision === "canceled") return t.canceled;
@@ -19,31 +20,48 @@ function permissionLabel(permission: PermissionFixture, t: ReturnType<typeof use
   return actor === "policy" || actor === "rule" ? t[actor] : t.manual;
 }
 
+export interface PermissionReceiptProps {
+  permission: PermissionFixture;
+  paired?: boolean;
+  standalone?: boolean;
+  attached?: boolean;
+}
+
 export function PermissionReceipt({
   permission,
-  attached = false,
-}: {
-  permission: PermissionFixture;
-  attached?: boolean;
-}) {
+  attached,
+  paired = attached ?? Boolean(permission.tool_call_id || permission.provider_tool_call_id),
+  standalone = false,
+}: PermissionReceiptProps) {
   const t = useTranscriptCopy();
   const allowed = permission.decision === "allow-once" || permission.decision === "allow-always";
-  const Icon = allowed ? Check : permission.resolved_by === "timeout" ? Clock3 : XIcon;
+  const expired = permission.resolved_by === "timeout";
+  const denied = permission.decision.startsWith("reject");
+  const Icon = allowed ? Check : expired ? Clock3 : denied ? ShieldOff : XIcon;
   return (
     <Receipt
       wrap
-      icon={<Icon />}
+      icon={<Icon className={cn("size-3", expired && "text-warning")} />}
       tone={allowed ? "allowed" : "neutral"}
       data-permission-id={permission.id}
+      className={cn(
+        rowAxis,
+        "relative min-h-6 items-start py-0.5 text-transcript-meta leading-5 text-subtle",
+        "[&_[data-slot=receipt-icon]]:size-5 [&_[data-slot=receipt-icon]]:justify-center",
+        "[&_[data-slot=receipt-icon]]:rounded-[5px] [&_[data-slot=receipt-icon]]:bg-canvas"
+      )}
     >
       {permissionLabel(permission, t)}
-      {attached ? null : (
+      {standalone || !paired ? (
         <>
-          {" "}
-          · <code className="wrap-anywhere">{permission.subject}</code>
+          <span className="text-faint"> · </span>
+          <code className="wrap-anywhere">{permission.subject}</code>
         </>
-      )}
-      <span className="text-transcript-caption text-subtle"> · {t.ago(permission.minutesAgo)}</span>
+      ) : null}
+      <span className="text-transcript-caption whitespace-nowrap text-faint tabular-nums">
+        {" · "}
+        {t.ago(permission.minutesAgo)}
+      </span>
     </Receipt>
   );
 }
@@ -64,16 +82,24 @@ export function TurnPermissionsAudit({
     <div className="min-w-0">
       <TranscriptDisclosure
         aria-controls={open ? id : undefined}
-        icon={<ShieldCheck className="size-3.5" aria-hidden="true" />}
-        label={t.audit + " (" + approvals.length + ")"}
+        icon={
+          <span className={cn(iconWell, "bg-success-tint text-success")}>
+            <ShieldCheck className="size-3.5" aria-hidden="true" />
+          </span>
+        }
+        label={
+          <span className="text-transcript-meta text-muted-foreground">
+            {t.audit} <span className="text-faint tabular-nums">({approvals.length})</span>
+          </span>
+        }
         expanded={open}
         onToggle={() => setOpen(!open)}
-        className="text-transcript-meta [&>span:last-child]:whitespace-normal"
+        className={cn(disclosureLine, "min-h-6 py-0.5")}
       />
       {open ? (
-        <div id={id} className="session-fold-body session-rail">
+        <div id={id} className={rail}>
           {approvals.map(permission => (
-            <PermissionReceipt key={permission.id} permission={permission} />
+            <PermissionReceipt key={permission.id} permission={permission} standalone />
           ))}
         </div>
       ) : null}

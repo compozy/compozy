@@ -1,15 +1,76 @@
 import type { Harness, PermissionFixture, ToolFixture } from "./types";
 
+export { brandMcpCalls, compozyNativeCalls } from "./fixtures-native";
+
 const path = "content/lab/fala.txt";
 const server = "pedronauck_app";
 const command = "git status --short";
-const python = `python3 -c "
-import sys
-from pathlib import Path
-script = Path('content/lab/fala.txt').read_text()
-if 'duration=' not in script:
-    print('fala.txt: missing duration', file=sys.stderr)
-    sys.exit(1)"`;
+const cwd = "~/content";
+const python = "python3 scripts/export_duration.py \\\n  content/lab/fala.txt";
+const agenda = `{
+  "id": "post_029",
+  "status": "scheduled",
+  "scheduled_at": "2026-12-21T12:00:00Z"
+}`;
+const patch = `@@ -74,7 +74,15 @@ func handlePermission(request Request) Decision {
+     decision := request.Decision
+-    actor := "operator"
+-    if request.Automatic {
+-        actor = "policy"
+-    }
++    actor := request.ResolvedBy
++    if actor == "" {
++        actor = "operator"
++    }
++
++    if request.Expired {
++        return Decision{
++            Actor: "timeout",
++            Action: Canceled,
++        }
++    }
++
+     return resolvePermission(decision, actor)
+ }`;
+const directory = [
+  "captions/",
+  "exports/",
+  "agenda.json",
+  "agentes.txt",
+  "automacao.txt",
+  "contexto.txt",
+  "fala.txt",
+  "fluxos.txt",
+  "galeria.txt",
+  "memoria.txt",
+  "repositorio.txt",
+  "revisao.txt",
+  "terminal.txt",
+  "teste.txt",
+];
+const grep = 'rg -n -F -e "duration" -e "fala.txt" content/lab/';
+const matches = [
+  {
+    path: "content/lab/exports/manifest.json",
+    lines: [
+      { number: 8, text: '  "source": "content/lab/fala.txt",' },
+      { number: 9, text: '  "duration": null,' },
+    ],
+  },
+  {
+    path: "content/lab/captions/index.ts",
+    lines: [
+      { number: 16, text: 'const script = await readScript("fala.txt")' },
+      { number: 23, text: "const seconds = script.duration ?? 0" },
+    ],
+  },
+];
+const tools = [
+  { name: "content_list_posts", displayName: "List scheduled posts", server },
+  { name: "content_get_post", displayName: "Get post", server },
+  { name: "content_schedule_post", displayName: "Schedule post", server },
+];
+
 const nativeSearch = {
   id: "agy-search",
   toolName: "compozy__tool_search",
@@ -23,7 +84,8 @@ const nativeSearch = {
     ToolName: "compozy__tool_search",
     Arguments: { query: "schedule post" },
   },
-  output: "pedronauck_app · content_list_posts\npedronauck_app · content_get_post",
+  tools,
+  output: JSON.stringify(tools),
 } satisfies ToolFixture;
 
 const listPosts = {
@@ -50,7 +112,13 @@ export const calls = {
     toolName: "read_file",
     target: path,
     input: { Path: path },
-    output: "A diferença entre um rascunho e uma publicação está no agendamento.",
+    firstLine: 1,
+    output: `A diferença entre um rascunho e uma publicação está no agendamento.
+O roteiro está escrito. A legenda também.
+
+Agora abra a agenda de amanhã.
+Confirme o horário antes de exportar o vídeo.
+O primeiro post entra às nove.`,
   },
   write: {
     id: "write",
@@ -58,7 +126,7 @@ export const calls = {
     outcome: "completed",
     toolName: "Write",
     target: "content/lab/agenda.json",
-    input: { file_path: "content/lab/agenda.json", content: '{"status":"scheduled"}' },
+    input: { file_path: "content/lab/agenda.json", content: agenda },
   },
   edit: {
     id: "edit",
@@ -68,16 +136,15 @@ export const calls = {
     target: "internal/acp/handlers.go",
     input: { file_path: "internal/acp/handlers.go" },
     diff: { added: 12, removed: 4 },
-    output:
-      "@@ handlePermission @@\n- return decision\n+ return resolvePermission(decision, actor)",
+    output: patch,
   },
   move: {
     id: "move",
     category: "move",
     outcome: "completed",
     toolName: "move_file",
-    target: "old/path.ts → new/path.ts",
-    input: { source: "old/path.ts", destination: "new/path.ts" },
+    target: "content/lab/draft.txt → content/lab/fala.txt",
+    input: { source: "content/lab/draft.txt", destination: path },
   },
   delete: {
     id: "delete",
@@ -94,7 +161,10 @@ export const calls = {
     toolName: "run_command",
     target: command,
     command,
-    input: { CommandLine: command },
+    cwd,
+    durationMs: 38,
+    exitCode: 0,
+    input: { CommandLine: command, Cwd: cwd },
     output: " M content/lab/fala.txt\n?? content/lab/agenda.json",
   },
   ls: {
@@ -103,11 +173,11 @@ export const calls = {
     intent: "list",
     outcome: "completed",
     toolName: "run_command",
-    command: "ls -la content/lab",
-    input: { CommandLine: "ls -la content/lab" },
-    target: "content/lab",
-    output:
-      "-rw-r--r--  1 pedro  staff  2541 Dec 19 18:42 fala.txt\n-rw-r--r--  1 pedro  staff    22 Dec 20 09:10 agenda.json",
+    command: "ls -1p content/lab",
+    input: { CommandLine: "ls -1p content/lab" },
+    target: "content/lab/",
+    items: directory,
+    output: directory.join("\n"),
   },
   search: {
     id: "rg",
@@ -115,10 +185,15 @@ export const calls = {
     intent: "search",
     outcome: "completed",
     toolName: "Bash",
-    command: "rg TODO src/ | head -n 20",
-    target: "TODO in src/",
-    input: { command: "rg TODO src/ | head -n 20" },
-    output: "src/editor.ts:42:  // TODO verify duration before export",
+    command: grep,
+    target: "duration, fala.txt",
+    queries: ["duration", "fala.txt"],
+    scope: "content/lab/",
+    matches,
+    input: { command: grep },
+    output: matches
+      .flatMap(file => file.lines.map(line => `${file.path}:${line.number}:${line.text}`))
+      .join("\n"),
   },
   fetch: {
     id: "fetch",
@@ -127,18 +202,23 @@ export const calls = {
     toolName: "WebFetch",
     target: "https://pedronauck.com",
     input: { url: "https://pedronauck.com" },
-    output: "200 OK",
+    pageTitle: "Pedro Nauck",
+    httpStatus: 200,
+    output: "Pedro Nauck · Engenharia de software e inteligência artificial",
   },
   failedShell: {
     id: "agy-python",
     category: "execute",
     outcome: "failed",
     toolName: "run_command",
-    target: 'python3 -c "…"',
+    target: "python3 scripts/export_duration.py",
     command: python,
-    input: { CommandLine: python },
+    cwd,
+    durationMs: 420,
+    input: { CommandLine: python, Cwd: cwd },
     exitCode: 1,
-    error: "fala.txt: missing duration\nCommand exited with code 1",
+    output: "Reading content/lab/fala.txt\n342 words",
+    error: "fala.txt: missing duration\nExport aborted. Set duration before publishing.",
   },
   toolSearch: nativeSearch,
   exportRunning: {
@@ -174,12 +254,13 @@ export const calls = {
   },
   extension: {
     id: "add-editor",
-    category: "mcp",
+    category: "extension",
     outcome: "completed",
     toolName: "ext__swarm__add",
     friendlyVerb: "Add swarm member",
     target: "editor",
     origin: "Swarm",
+    server: "swarm",
     input: { name: "editor", role: "reviewer" },
     output: "editor · active",
   },
@@ -188,7 +269,8 @@ export const calls = {
     id: "search-redacted",
     target: "[REDACTED]",
     input: { query: "[REDACTED]" },
-    output: "0 matches",
+    tools: [],
+    output: "[]",
   },
   suppressed: {
     id: "no-preview",
@@ -235,7 +317,15 @@ export const calls = {
     toolName: "read_file",
     target: "fixtures/mcp/compozy-hosted-tools/custom.json",
     input: { Path: "fixtures/mcp/compozy-hosted-tools/custom.json" },
-    output: '{"name":"content_get_post"}',
+    firstLine: 1,
+    output: `{
+  "name": "content_get_post",
+  "inputSchema": {
+    "type": "object",
+    "required": ["id"],
+    "properties": { "id": { "type": "string" } }
+  }
+}`,
   },
 } satisfies Record<string, ToolFixture>;
 
@@ -352,6 +442,6 @@ export const liveCalls: Record<
     origin: "CompozyOS",
     outcome: "running",
   },
-  "input-available": { ...nativeSearch, outcome: "running", output: undefined },
+  "input-available": { ...nativeSearch, outcome: "running", output: undefined, tools: undefined },
   "output-available": nativeSearch,
 };

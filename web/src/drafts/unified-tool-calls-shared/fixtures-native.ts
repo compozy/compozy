@@ -1,0 +1,205 @@
+import type { PlanItem, ToolFixture } from "./types";
+
+const steps = [
+  {
+    id: "inspect-row",
+    toolName: "Read",
+    category: "read",
+    target: "web/src/drafts/unified-tool-calls-shared/row.tsx",
+    outcome: "completed",
+  },
+  {
+    id: "find-receipt",
+    toolName: "Grep",
+    category: "search",
+    target: "PermissionReceipt",
+    scope: "web/src/drafts/",
+    outcome: "completed",
+  },
+  {
+    id: "inspect-tokens",
+    toolName: "Read",
+    category: "read",
+    target: "packages/ui/src/tokens.css",
+    outcome: "completed",
+  },
+  {
+    id: "check-row",
+    toolName: "Bash",
+    category: "execute",
+    command: "bun run test tool-call-row",
+    target: "bun run test tool-call-row",
+    outcome: "failed",
+    exitCode: 1,
+    error: "Expected redacted MCP metadata to preserve the friendly verb.",
+  },
+] satisfies ToolFixture[];
+
+const todos = [
+  { text: "Compare the four provider transcripts", status: "done" },
+  { text: "Group internal schema reads", status: "done" },
+  { text: "Align approval receipts with tool names", status: "done" },
+  { text: "Review the expanded shell output", status: "inProgress" },
+  { text: "Compare light and dark themes", status: "pending" },
+] satisfies PlanItem[];
+
+const url = "https://docs.compozy.dev/reference/tools";
+const branch = "feat/unified-tool-calls";
+const terminalCommand = "git diff --stat main...HEAD";
+
+export const compozyNativeCalls = {
+  subagentDelegate: {
+    id: "subagent-delegate",
+    toolName: "compozy__subagent_delegate",
+    category: "subagent",
+    outcome: "completed",
+    target: "Review tool row alignment",
+    input: { agent: "reviewer", title: "Review tool row alignment" },
+    steps,
+    output:
+      "All 4 provider rows and receipts align on the 32px axis; metadata redaction keeps friendly verbs.",
+  },
+  worktreeCreate: {
+    id: "worktree-create",
+    toolName: "compozy__worktree_create",
+    category: "worktree",
+    outcome: "completed",
+    target: branch,
+    input: { branch, base_ref: "main" },
+    output: JSON.stringify({
+      worktree_id: "wt_7cbf3d02",
+      path: "~/.compozy/worktrees/compozy/unified-tool-calls",
+    }),
+  },
+  monitorCreate: {
+    id: "monitor-create",
+    toolName: "compozy__monitor_create",
+    category: "monitor",
+    outcome: "completed",
+    target: "PR #2388",
+    input: { kind: "pull_request", repository: "compozy/compozy", pull_request: 2388 },
+    output: JSON.stringify({ monitor_id: "mon_749a21d0", status: "active" }),
+  },
+  skillView: {
+    id: "skill-view",
+    toolName: "compozy__skill_view",
+    category: "skill",
+    outcome: "completed",
+    target: "proto-apply-comments",
+    input: { name: "proto-apply-comments" },
+    output: JSON.stringify({ source: "workspace", file: "SKILL.md" }),
+  },
+  browserNavigate: {
+    id: "browser-navigate",
+    toolName: "compozy__browser_navigate",
+    category: "browser",
+    outcome: "completed",
+    target: url,
+    input: { url, tab_id: "tab_25a68c49" },
+    httpStatus: 200,
+    pageTitle: "Native tools · CompozyOS",
+    output: "Browse tool families, input parameters and response formats.",
+  },
+  sessionPrompt: {
+    id: "session-prompt",
+    toolName: "compozy__session_prompt",
+    category: "session",
+    outcome: "completed",
+    target: "Reviewing design tokens",
+    input: {
+      session_id: "sess-design-review",
+      message: "Check text contrast in the light theme.",
+    },
+    output: JSON.stringify({ delivery: "queued" }),
+  },
+  todoUpdate: {
+    id: "todo-update",
+    toolName: "TodoWrite",
+    category: "todo",
+    outcome: "completed",
+    input: { todos },
+    todos,
+  },
+  terminalExec: {
+    id: "terminal-exec",
+    toolName: "compozy__terminal_exec",
+    category: "terminal",
+    outcome: "completed",
+    target: terminalCommand,
+    input: { command: "git", args: ["diff", "--stat", "main...HEAD"] },
+    command: terminalCommand,
+    cwd: "~/compozy",
+    durationMs: 63,
+    exitCode: 0,
+    output:
+      " web/src/drafts/unified-tool-calls-shared/row.tsx | 16 ++++++++++++----\n 1 file changed, 12 insertions(+), 4 deletions(-)",
+  },
+  swarmStatus: {
+    id: "swarm-status",
+    toolName: "ext__swarm__status",
+    category: "swarm",
+    outcome: "completed",
+    target: "Transcript review",
+    input: { name: "Transcript review" },
+    steps: steps.slice(0, 3),
+    output: "The review identified three components with different text offsets.",
+  },
+  notify: {
+    id: "notify",
+    toolName: "compozy__notify",
+    category: "notify",
+    outcome: "completed",
+    target: "Design review team",
+    input: { message: "The transcript is ready for review." },
+    output: JSON.stringify({ delivery: "sent" }),
+  },
+  clarify: {
+    id: "clarify",
+    toolName: "compozy__clarify",
+    category: "clarify",
+    outcome: "completed",
+    target: "Which theme should I inspect first?",
+    input: { options: ["Light", "Dark"] },
+    output: "Dark",
+  },
+} satisfies Record<string, ToolFixture>;
+
+export const brandMcpCalls = {
+  githubPr: {
+    id: "github-pr",
+    toolName: "mcp__github__pull_request_read",
+    category: "mcp",
+    outcome: "completed",
+    server: "github",
+    friendlyVerb: "Read pull request",
+    target: "compozy/compozy#2388",
+    input: { owner: "compozy", repo: "compozy", pullNumber: 2388, method: "get" },
+    output: JSON.stringify({
+      title: "Align tool calls and approvals",
+      state: "open",
+      base: "main",
+    }),
+  },
+  linearIssue: {
+    id: "linear-issue",
+    toolName: "mcp__linear__create_issue",
+    category: "mcp",
+    outcome: "completed",
+    server: "linear",
+    friendlyVerb: "Create issue",
+    target: "Align permission receipts",
+    input: { team: "Compozy", title: "Align permission receipts", priority: 2 },
+    output: JSON.stringify({ identifier: "COM-482", state: "In review" }),
+  },
+  slackPost: {
+    id: "slack-post",
+    toolName: "mcp__slack__chat_post_message",
+    category: "mcp",
+    outcome: "completed",
+    server: "slack",
+    friendlyVerb: "Post message",
+    target: "#design",
+    input: { channel: "#design", text: "PR #2388 is ready for a visual review." },
+    output: JSON.stringify({ channel: "#design", ts: "1797802020.000301", ok: true }),
+  },
+} satisfies Record<string, ToolFixture>;
