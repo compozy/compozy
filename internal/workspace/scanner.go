@@ -95,7 +95,8 @@ func (r *Resolver) scanWorkspace(
 	for _, root := range skillRoots {
 		trustedSkillRoots = append(trustedSkillRoots, root.spec.Dir)
 	}
-	previousSources := r.cachedSkillSources(ws.ID, profileName)
+	sourcesKey := workspaceProfileCacheKey(ws.ID, profileName)
+	previousSources := r.skillSources(sourcesKey)
 	for order, root := range skillRoots {
 		if err := scan.scanSkillSource(
 			ctx, root, order, trustedSkillRoots, previousSources[root.spec.Dir],
@@ -103,7 +104,7 @@ func (r *Resolver) scanWorkspace(
 			return workspaceScan{}, err
 		}
 	}
-
+	r.storeSkillSources(sourcesKey, scan.skillSources)
 	return scan, nil
 }
 
