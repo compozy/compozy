@@ -79,25 +79,6 @@ export function buildSessionListThreads(
   return threads;
 }
 
-// The last thread built per root row. A refresh that leaves a root and its children alone keeps
-// their thread, so the memoized row skips the render when another session changes.
-const threadByRoot = new WeakMap<SessionPayload, SessionThreadModel>();
-
-function sharedThread(next: SessionThreadModel): SessionThreadModel {
-  const previous = threadByRoot.get(next.session);
-  if (
-    previous !== undefined &&
-    previous.foldsByDefault === next.foldsByDefault &&
-    previous.revealed === next.revealed &&
-    previous.childSessions.length === next.childSessions.length &&
-    previous.childSessions.every((child, index) => child === next.childSessions[index])
-  ) {
-    return previous;
-  }
-  threadByRoot.set(next.session, next);
-  return next;
-}
-
 function groupSessionThreads(
   sessions: readonly SessionPayload[],
   normalizedFilter: string,
@@ -112,20 +93,18 @@ function groupSessionThreads(
     );
     if (childSessions === null) continue;
     // Rows, keyboard cycles and selection ranges all walk this one order.
-    threads.push(
-      sharedThread({
-        session: root,
-        childSessions: activeChildSessionsFirst(childSessions, locale),
-        foldsByDefault: foldsByDefault(childSessions),
-        ...(normalizedFilter === ""
-          ? {}
-          : {
-              revealed: childSessions.some(child =>
-                sessionMatchesFilter(child, normalizedFilter, agentLabelOf, locale)
-              ),
-            }),
-      })
-    );
+    threads.push({
+      session: root,
+      childSessions: activeChildSessionsFirst(childSessions, locale),
+      foldsByDefault: foldsByDefault(childSessions),
+      ...(normalizedFilter === ""
+        ? {}
+        : {
+            revealed: childSessions.some(child =>
+              sessionMatchesFilter(child, normalizedFilter, agentLabelOf, locale)
+            ),
+          }),
+    });
   }
   return threads;
 }

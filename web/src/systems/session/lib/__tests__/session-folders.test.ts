@@ -145,20 +145,6 @@ describe("buildSessionListSections", () => {
     expect(ids(sections.root)).toEqual(["root-a"]);
   });
 
-  it("Should keep the thread of an unchanged session when another session changes", () => {
-    const rows = [session("root-a"), session("child", undefined, "root-a"), session("root-b")];
-    const [first, second] = buildSessionListThreads(rows, "");
-    const renamed = { ...rows[2]!, name: "Renamed" };
-    const next = buildSessionListThreads([rows[0]!, rows[1]!, renamed], "");
-    expect(next[0]).toBe(first);
-    expect(next[1]).not.toBe(second);
-    expect(next[1]?.session).toBe(renamed);
-
-    const child = { ...rows[1]!, name: "Renamed child" };
-    const [changed] = buildSessionListThreads([rows[0]!, child, renamed], "");
-    expect(changed?.childSessions).toEqual([child]);
-  });
-
   it.each([
     { filtering: true, shelved: false },
     { filtering: false, shelved: true },

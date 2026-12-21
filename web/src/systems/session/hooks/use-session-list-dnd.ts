@@ -375,7 +375,7 @@ function selectionDrops(
  * becomes its child through `onAdopt`. Absent where the host cannot adopt.
  */
 export function sessionRowNestTarget(
-  roots: Pick<ReadonlyMap<string, SessionPayload>, "get">,
+  roots: ReadonlyMap<string, SessionPayload>,
   target: SessionPayload,
   onAdopt: ((session: SessionPayload, parent: SessionPayload) => void) | undefined,
   locale: Locale
