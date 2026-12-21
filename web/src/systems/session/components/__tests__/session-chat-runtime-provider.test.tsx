@@ -38,6 +38,7 @@ import {
   mergeSessionThreadReadModel,
   transcriptMessageIDs,
 } from "@/systems/session/lib/session-thread-read-model";
+import { useSessionContextActivity } from "@/systems/session/hooks/use-session-context-activity";
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
 import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
 import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
@@ -886,6 +887,70 @@ describe("SessionChatRuntimeProvider", () => {
     expect(changed.steer.byMessageId.get("replaced")?.kind).toBe("superseded");
     expect(transcriptMessageIDs(changed.messages).has("superseded")).toBe(true);
     expect(transcriptMessageIDs(changed.messages).has("live")).toBe(false);
+  });
+
+  // Invariant: the right panel totals cover the settled and the live messages after each delta, and
+  // the warning is the latest one in transcript order.
+  // Owning layer: provider/thread integration. Canonical suite: this file.
+  it("Should total the session activity over settled and streamed messages", () => {
+    const warning = (text: string) => ({
+      type: "data-compozy-event",
+      data: {
+        type: "runtime_warning",
+        session_id: primarySessionFixture.id,
+        turn_id: "turn-1",
+        timestamp: "2026-10-23T17:03:37Z",
+        text,
+        runtime: {},
+      },
+    });
+    const tool = (id: string) => ({
+      type: "tool-Bash",
+      toolCallId: id,
+      state: "output-available",
+      input: { command: "ls" },
+      output: { type: "tool_result", title: "Bash", raw: { stdout: "ok" } },
+    });
+    const message = (id: string, parts: unknown[]) =>
+      ({ id, role: "assistant", parts }) as TranscriptMessage;
+    const session = { ...primarySessionFixture, workspace_id: "" };
+    function ActivityProbe() {
+      const view = useSessionContextActivity(session, false, false, undefined, null);
+      return (
+        <output data-testid="activity-probe">
+          {[view.tools, view.thoughts, view.warning].join(" / ")}
+        </output>
+      );
+    }
+    const queryClient = createQueryClient();
+    const tree = (live: unknown[]) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionTranscriptThreadProvider
+          messages={toReadonlyThreadMessages([
+            message("settled", [
+              { type: "reasoning", text: "First thought", state: "done" },
+              tool("t1"),
+              warning("Early warning"),
+            ]),
+            message("live", live),
+          ])}
+          status="success"
+          error={null}
+          retry={() => {}}
+        >
+          <ActivityProbe />
+        </SessionTranscriptThreadProvider>
+      </QueryClientProvider>
+    );
+
+    const view = render(tree([tool("t2")]));
+    expect(screen.getByTestId("activity-probe")).toHaveTextContent(
+      "2 tools / 1 thought / Early warning"
+    );
+    view.rerender(tree([tool("t2"), tool("t3"), warning("Late warning")]));
+    expect(screen.getByTestId("activity-probe")).toHaveTextContent(
+      "3 tools / 1 thought / Late warning"
+    );
   });
 
   let transcriptMessages = sessionTranscriptFixture.slice(0, 2);
