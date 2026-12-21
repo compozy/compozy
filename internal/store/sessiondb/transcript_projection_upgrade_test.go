@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -982,6 +983,78 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 			}
 		},
 	)
+}
+
+// Invariant: each upgrade page reads the next events in sequence order. A plan that sorts reads the
+// content of every matching event again for each page, so its cost grows with the square of the history.
+func TestTranscriptProjectionUpgradePagesWithoutSorting(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), SessionDatabaseName)
+	db, err := OpenSessionDB(ctx, testSessionDBOwner("sess-upgrade-plan"), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	explain := &explainQueries{DBTX: db.db}
+	queries := sqlcgen.New(explain)
+	for name, page := range map[string]func() error{
+		"Should page text events": func() error {
+			_, err := queries.ListTranscriptTextEventsForUpgrade(ctx,
+				sqlcgen.ListTranscriptTextEventsForUpgradeParams{RowLimit: projectionUpgradeBatchSize})
+			return err
+		},
+		"Should page session-prompt calls": func() error {
+			_, err := queries.ListTranscriptSessionPromptEventsForUpgrade(ctx,
+				sqlcgen.ListTranscriptSessionPromptEventsForUpgradeParams{RowLimit: projectionUpgradeBatchSize})
+			return err
+		},
+		"Should page tool and permission events": func() error {
+			_, err := queries.ListTranscriptToolAndPermissionEntryKeysForUpgrade(ctx,
+				sqlcgen.ListTranscriptToolAndPermissionEntryKeysForUpgradeParams{RowLimit: projectionUpgradeBatchSize})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			explain.plan = nil
+			if err := page(); err != nil {
+				t.Fatal(err)
+			}
+			plan := strings.Join(explain.plan, "; ")
+			if !strings.Contains(plan, "idx_events_active_sequence") || strings.Contains(plan, "TEMP B-TREE") {
+				t.Fatalf("upgrade page plan = %q, want an ordered idx_events_active_sequence search", plan)
+			}
+		})
+	}
+}
+
+// explainQueries records the plan of each generated query before it runs.
+type explainQueries struct {
+	sqlcgen.DBTX
+	plan []string
+}
+
+func (e *explainQueries) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	rows, err := e.DBTX.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		e.plan = append(e.plan, detail)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return e.DBTX.QueryContext(ctx, query, args...)
 }
 
 func TestToolProjectionUpgrade(t *testing.T) {
