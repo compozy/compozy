@@ -6,7 +6,7 @@ persona: Dora
 journey: J-supervise-agent-terminal
 expected: A redacted answer never echoes and never appears in scrollback, journal, recording, spill artifact, event payload, or log — only a length marker survives; a program cannot read or write the clipboard or inject a title through terminal output; and everything a recording or artifact keeps has already passed the secret scrub.
 entry_points: Terminal input request with hidden entry; compozy terminal respond; compozy__terminal_request_input; terminal recording download; terminal spill artifact download; terminal hook payloads; daemon logs
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260901-private-passphrase-session-composer; BUG-20260902-private-input-shell-leak
 fix_status: fixed
 retest_status: pass
@@ -15,6 +15,17 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-integrated-terminal-review-r2-20
 last_report: docs/qa/reports/2026-09-01-integrated-terminal-review-r2.md
 overlaps: ET-terminal-agent-handoff-input; ET-terminal-journal-fail-closed; RT-secret-redaction-boundary
 ---
+
+## Protect previews, links, and paste (PR #2394)
+
+1. Use a disposable test value in a private request. Inspect the preview response, editor, clipboard, and staged quote.
+2. Check that a private input marker suppresses the entire output tail, including adjacent text and the length marker.
+3. Print ANSI color, OSC 7, OSC 8, OSC 52, and DCS controls around text.
+4. Confirm the text remains untrusted. No control may change the directory, open a target, or populate the clipboard.
+5. Paste a tab, multiple lines, and 1,024 ASCII characters. Check the line count and bounded preview.
+6. Cancel each paste. Confirm the prompt is unchanged. Approve a harmless sample and check bracketed paste when available.
+7. Reject embedded terminal controls. A file drop must quote each path and must never append Enter.
+8. Deny a preview with 401 or 403, including a non-JSON error response. Check that **Add to draft** remains disabled.
 
 qa-impact: 2026-09-01 deep-review round 2 changed OSC/DCS filtering and redacted-output drain
 ordering. Reset for a focused secret-retention and hostile-escape re-walk.

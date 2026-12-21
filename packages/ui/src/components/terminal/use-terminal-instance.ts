@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { TerminalDimensions, TerminalEngine, TerminalEngineLoader } from "./terminal-engine";
+import { createTerminalNavigation } from "./terminal-navigation";
 import { loadTerminalFonts } from "./terminal-fonts";
+import { readTerminalMetrics } from "./terminal-metrics";
 import {
-  readTerminalMetrics,
-  terminalMetricsEqual,
-  type TerminalTypeMetrics,
-} from "./terminal-metrics";
-import { isApplePlatform, terminalReleasesKey } from "./terminal-key-policy";
+  applyResolvedStyle,
+  applyTerminalContrast,
+  type TerminalCursorStyle,
+} from "./terminal-appearance";
+import { bindTerminalKeyboard } from "./terminal-input";
+import { bindTerminalLinks, type TerminalLinkProvider } from "./terminal-links";
 import {
   addTerminalInstanceListener,
   attachTerminalInstance,
@@ -19,16 +22,17 @@ import {
   registerTerminalInstance,
   type TerminalInstance,
 } from "./terminal-registry";
-import { attachTerminalRenderer, type TerminalRendererKind } from "./terminal-renderer";
-import { observeTerminalTheme, readTerminalTheme, terminalThemesEqual } from "./terminal-theme";
+import { observeTerminalViewport } from "./terminal-viewport";
+import { createTerminalRenderer, type TerminalRendererKind } from "./terminal-renderer";
+import { observeTerminalTheme, readTerminalTheme } from "./terminal-theme";
 
-export interface UseTerminalInstanceOptions {
+export interface UseTerminalInstanceOptions extends TerminalViewOptions {
   instanceKey: string;
-  readOnly: boolean;
-  screenReaderMode: boolean;
-  scrollbackLines: number;
+  visible: boolean;
   engineLoader: TerminalEngineLoader;
+  linkProvider?: TerminalLinkProvider;
   onData: (data: string) => void;
+  onBell?: () => void;
   onSelectionChange: (selection: string) => void;
   isHostShortcut: (event: KeyboardEvent) => boolean;
   onProposeDimensions: (dimensions: TerminalDimensions) => void;
@@ -39,6 +43,9 @@ export interface UseTerminalInstanceOptions {
 
 /** The emulator settings one view wants written onto the buffer it adopts. */
 interface TerminalViewOptions {
+  cursorStyle: TerminalCursorStyle;
+  cursorBlink: boolean;
+  minimumContrastRatio: number;
   readOnly: boolean;
   screenReaderMode: boolean;
   scrollbackLines: number;
@@ -55,13 +62,29 @@ interface TerminalViewOptions {
  * that is on screen now.
  */
 export function useTerminalInstance(options: UseTerminalInstanceOptions): {
+  navigation: ReturnType<typeof createTerminalNavigation>["handle"];
   containerRef: React.RefObject<HTMLDivElement | null>;
   instanceRef: React.RefObject<TerminalInstance | null>;
 } {
+  const viewportRef = useRef<ReturnType<typeof observeTerminalViewport> | null>(null);
+  const isVisible = useEffectEvent(() => options.visible);
+  const cursorBlinks = useEffectEvent(() => !options.readOnly && options.cursorBlink);
+  const [navigation] = useState(createTerminalNavigation);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<TerminalInstance | null>(null);
-  const { instanceKey, engineLoader, readOnly, screenReaderMode, scrollbackLines } = options;
+  const {
+    instanceKey,
+    engineLoader,
+    readOnly,
+    screenReaderMode,
+    scrollbackLines,
+    cursorBlink,
+    cursorStyle,
+    minimumContrastRatio,
+  } = options;
 
+  const hasLinks = !!options.linkProvider;
+  const provideLinks = useEffectEvent((line: string) => options.linkProvider?.(line) ?? []);
   const emitData = useEffectEvent((data: string) => {
     // Read-only is a client courtesy, and this is where it is paid: the
     // daemon's lease is the authority, but a watcher's keystrokes never even
@@ -69,6 +92,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
     if (options.readOnly) return;
     options.onData(data);
   });
+  const emitBell = useEffectEvent(() => options.onBell?.());
   const emitSelectionChange = useEffectEvent((selection: string) => {
     options.onSelectionChange(selection);
   });
@@ -89,6 +113,9 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
     readOnly: options.readOnly,
     screenReaderMode: options.screenReaderMode,
     scrollbackLines: options.scrollbackLines,
+    cursorStyle: options.cursorStyle,
+    cursorBlink: options.cursorBlink,
+    minimumContrastRatio: options.minimumContrastRatio,
   }));
 
   useEffect(() => {
@@ -113,34 +140,44 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       await fonts.firstPaint;
       if (cancelled) return;
       const instance =
-        getTerminalInstance(instanceKey) ??
-        createInstance(engine, instanceKey, container, emitRendererChange);
+        getTerminalInstance(instanceKey) ?? createInstance(engine, instanceKey, container);
       attachTerminalInstance(instance, container);
+      const viewport = observeTerminalViewport({
+        container,
+        instance,
+        visible: isVisible,
+        blink: cursorBlinks,
+        propose: emitProposedDimensions,
+      });
+      viewportRef.current = viewport;
       const unsubscribe = addTerminalInstanceListener(instance, {
         onData: emitData,
+        onBell: emitBell,
+        clearSearch: navigation.handle.clearSearch,
         onSelectionChange: emitSelectionChange,
         isHostShortcut: readHostShortcut,
         onRendererChange: emitRendererChange,
         // A new face changes the cell size under an unchanged container, so
         // the resize observer stays silent; the daemon still needs the new fit.
-        onMetricsChange: () =>
-          reportProposedDimensions(instance, container, emitProposedDimensions),
+        onMetricsChange: () => viewport.refresh(true),
       });
+      const releaseLinks = hasLinks ? bindTerminalLinks(instance, provideLinks) : undefined;
+      const releaseNavigation = navigation.attach(instance);
       release = () => {
         unsubscribe();
+        viewport.dispose();
+        viewportRef.current = null;
+        releaseLinks?.();
+        releaseNavigation();
         detachTerminalInstance(instance);
         if (instanceRef.current === instance) instanceRef.current = null;
       };
-      refreshTerminalPaint(instance);
       applyResolvedStyle(instance);
       applyViewOptions(instance, readViewOptions());
       instanceRef.current = instance;
+      viewport.refresh();
       emitAttached(instance);
       emitRendererChange(instance.renderer.kind);
-      // The first proposal has to come from the attach itself. A container that
-      // never resizes again would otherwise leave the daemon with no size at
-      // all, and the resize observer only speaks when geometry changes.
-      reportProposedDimensions(instance, container, emitProposedDimensions);
       scheduleGlyphRefresh(instance, fonts.settled);
     })();
 
@@ -149,27 +186,31 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       release?.();
       release = null;
     };
-  }, [engineLoader, instanceKey]);
+  }, [engineLoader, instanceKey, navigation, hasLinks]);
 
   useEffect(() => {
     const instance = instanceRef.current;
     if (!instance) return;
-    applyViewOptions(instance, { readOnly, screenReaderMode, scrollbackLines });
-  }, [readOnly, screenReaderMode, scrollbackLines]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    const view = container?.ownerDocument?.defaultView;
-    if (!container || !view || typeof view.ResizeObserver !== "function") return undefined;
-    const observer = new view.ResizeObserver(() => {
-      const instance = instanceRef.current;
-      if (instance) reportProposedDimensions(instance, container, emitProposedDimensions);
+    applyViewOptions(instance, {
+      readOnly,
+      screenReaderMode,
+      scrollbackLines,
+      cursorBlink,
+      cursorStyle,
+      minimumContrastRatio,
     });
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, []);
+    viewportRef.current?.refresh();
+  }, [
+    readOnly,
+    screenReaderMode,
+    scrollbackLines,
+    cursorBlink,
+    cursorStyle,
+    minimumContrastRatio,
+    options.visible,
+  ]);
 
-  return { containerRef, instanceRef };
+  return { containerRef, instanceRef, navigation: navigation.handle };
 }
 
 /**
@@ -180,45 +221,25 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
  * writable pane's settings just because the buffer survived.
  */
 function applyViewOptions(instance: TerminalInstance, view: TerminalViewOptions): void {
-  Object.assign(instance.terminal.options, readOnlyOptions(view.readOnly), {
-    screenReaderMode: view.screenReaderMode,
-    scrollback: view.scrollbackLines,
-  });
+  instance.minimumContrastRatio = view.minimumContrastRatio;
+  applyTerminalContrast(instance);
+  Object.assign(
+    instance.terminal.options,
+    readOnlyOptions(view.readOnly, view.cursorStyle, view.cursorBlink),
+    {
+      screenReaderMode: view.screenReaderMode,
+      scrollback: view.scrollbackLines,
+    }
+  );
   // The emulator has no hollow *active* cursor. A watcher stays unfocused so
   // the outline inactive style is the only cursor it can paint.
   if (view.readOnly) instance.terminal.blur();
 }
 
-/**
- * Publishes a size the container could host. A degenerate fit says nothing,
- * and neither does a view without a rendered box: under a hidden ancestor the
- * fit addon reads the host's percentage sizes as pixel counts and proposes a
- * few cells, which the daemon would apply to every attachment of the PTY.
- * A hidden view keeps whatever it last proposed while it was shown.
- */
-function reportProposedDimensions(
-  instance: TerminalInstance,
-  container: HTMLElement,
-  report: (dimensions: TerminalDimensions) => void
-): void {
-  if (!hasRenderedBox(container)) return;
-  const proposed = instance.fit.proposeDimensions();
-  if (proposed && proposed.cols > 0 && proposed.rows > 0) {
-    report(proposed);
-  }
-}
-
-/** A box the layout actually produced, and not one a hidden ancestor collapsed. */
-function hasRenderedBox(element: HTMLElement): boolean {
-  if (element.getClientRects().length === 0) return false;
-  return typeof element.checkVisibility === "function" ? element.checkVisibility() : true;
-}
-
 function createInstance(
   engine: TerminalEngine,
   instanceKey: string,
-  container: HTMLElement,
-  onRendererFallback: (renderer: TerminalRendererKind) => void
+  container: HTMLElement
 ): TerminalInstance {
   const host = container.ownerDocument.createElement("div");
   host.dataset.slot = "terminal-view-host";
@@ -232,7 +253,8 @@ function createInstance(
   const metrics = readTerminalMetrics(host);
   const terminal = engine.createTerminal({
     ...readOnlyOptions(false),
-    allowProposedApi: false,
+    // The pinned search addon uses decorations. Proposed APIs stay inside this adapter.
+    allowProposedApi: true,
     drawBoldTextInBrightColors: true,
     fontFamily: metrics.fontFamily,
     fontSize: metrics.fontSize,
@@ -243,28 +265,26 @@ function createInstance(
   const fit = engine.createFitAddon();
   terminal.loadAddon(fit);
   terminal.open(host);
+  const search = engine.createSearchAddon();
+  terminal.loadAddon(search);
 
+  const renderer = createTerminalRenderer(engine, terminal, kind => {
+    notifyTerminalInstance(instance, listener => listener.onRendererChange(kind));
+  });
   const instance = registerTerminalInstance({
     key: instanceKey,
     terminal,
     fit,
+    search,
     host,
-    renderer: { kind: "dom", dispose: () => undefined },
+    hoveredLink: null,
+    renderer,
     mountCount: 0,
     metricsEpoch: 0,
+    zoomOffset: 0,
+    minimumContrastRatio: 0,
     listeners: new Set(),
     teardown: [],
-  });
-  instance.renderer = attachTerminalRenderer({
-    engine,
-    terminal,
-    onFallback: kind => {
-      instance.renderer = { kind, dispose: () => undefined };
-      notifyTerminalInstance(instance, listener => listener.onRendererChange(kind));
-      // The very first mount subscribes after the renderer is attached, so a
-      // failure during construction has no listener to reach yet.
-      if (instance.listeners.size === 0) onRendererFallback(kind);
-    },
   });
   bindInstanceEvents(instance);
   return instance;
@@ -276,20 +296,14 @@ function createInstance(
  * reattached buffer wired to the pane on screen.
  */
 function bindInstanceEvents(instance: TerminalInstance): void {
-  const apple = isApplePlatform(typeof navigator === "undefined" ? "" : navigator.platform);
-  // Returning false makes the emulator skip the key; it then bubbles to the
-  // host's document listener, which runs the bound command.
-  instance.terminal.attachCustomKeyEventHandler(
-    event =>
-      !terminalReleasesKey(event, {
-        hasSelection: instance.terminal.getSelection() !== "",
-        apple,
-        isHostShortcut: candidate =>
-          Array.from(instance.listeners).some(listener => listener.isHostShortcut(candidate)),
-      })
-  );
+  bindTerminalKeyboard(instance);
+  // Only lexical links may be activated. Also block OSC 8 in retained or imported output.
+  const hyperlinks = instance.terminal.parser.registerOscHandler(8, () => true);
   const data = instance.terminal.onData(payload => {
     notifyTerminalInstance(instance, listener => listener.onData(payload));
+  });
+  const bell = instance.terminal.onBell(() => {
+    notifyTerminalInstance(instance, listener => listener.onBell());
   });
   const selection = instance.terminal.onSelectionChange(() => {
     const selected = instance.terminal.getSelection();
@@ -297,80 +311,12 @@ function bindInstanceEvents(instance: TerminalInstance): void {
   });
   const theme = observeTerminalTheme(instance.host, () => applyResolvedStyle(instance));
   instance.teardown.push(
+    () => hyperlinks.dispose(),
     () => data.dispose(),
+    () => bell.dispose(),
     () => selection.dispose(),
     theme
   );
-}
-
-/**
- * Re-resolves palette and metrics from live CSS, writing only on drift.
- *
- * The palette is written at once. A new face or size is loaded first and
- * written only once loading settled — with no first-paint budget, because the
- * terminal keeps painting with its current face meanwhile: the emulator
- * measures its cell and rasterizes the atlas at the moment of the write, and a
- * write ahead of the face would keep fallback metrics after the face lands.
- */
-function applyResolvedStyle(instance: TerminalInstance): void {
-  // A host out of the document resolves no styles at all; reading it would
-  // write fallback metrics and an empty palette. The next attach re-resolves.
-  if (!instance.host.isConnected) return;
-  const nextTheme = readTerminalTheme(instance.host);
-  const currentTheme = instance.terminal.options.theme ?? {};
-  if (!terminalThemesEqual(currentTheme, nextTheme)) {
-    instance.terminal.options.theme = nextTheme;
-  }
-  const nextMetrics = readTerminalMetrics(instance.host);
-  const currentMetrics = readAppliedMetrics(instance);
-  if (terminalMetricsEqual(currentMetrics, nextMetrics)) return;
-  instance.metricsEpoch += 1;
-  const epoch = instance.metricsEpoch;
-  if (sameFace(currentMetrics, nextMetrics)) {
-    writeMetrics(instance, nextMetrics);
-    return;
-  }
-  const fonts = loadTerminalFonts(instance.host);
-  void fonts.settled.then(() => {
-    if (!isCurrentMetricsChange(instance, epoch)) return;
-    const settledMetrics = readTerminalMetrics(instance.host);
-    // The face changed again while this one loaded; that stack is the one owed
-    // a load, so chase it rather than write a face nobody waited for.
-    if (!sameFace(settledMetrics, nextMetrics)) {
-      applyResolvedStyle(instance);
-      return;
-    }
-    writeMetrics(instance, settledMetrics);
-  });
-}
-
-function readAppliedMetrics(instance: TerminalInstance): TerminalTypeMetrics {
-  return {
-    fontFamily: instance.terminal.options.fontFamily ?? "",
-    fontSize: instance.terminal.options.fontSize ?? 0,
-    lineHeight: instance.terminal.options.lineHeight ?? 0,
-    letterSpacing: instance.terminal.options.letterSpacing ?? 0,
-  };
-}
-
-/** Same face and size: nothing new to load, only spacing may differ. */
-function sameFace(left: TerminalTypeMetrics, right: TerminalTypeMetrics): boolean {
-  return left.fontFamily === right.fontFamily && left.fontSize === right.fontSize;
-}
-
-/** False once a newer change began, or the instance was destroyed, replaced or detached. */
-function isCurrentMetricsChange(instance: TerminalInstance, epoch: number): boolean {
-  return (
-    instance.metricsEpoch === epoch &&
-    getTerminalInstance(instance.key) === instance &&
-    instance.host.isConnected
-  );
-}
-
-/** Writes metrics, which re-measures the cell, then asks every view for a new fit. */
-function writeMetrics(instance: TerminalInstance, metrics: TerminalTypeMetrics): void {
-  Object.assign(instance.terminal.options, metrics);
-  notifyTerminalInstance(instance, listener => listener.onMetricsChange());
 }
 
 /**
@@ -379,16 +325,20 @@ function writeMetrics(instance: TerminalInstance, metrics: TerminalTypeMetrics):
  * the only cursor it can paint. A writable pane that merely lost focus keeps the
  * solid block, so an idle shell still shows where input will land.
  */
-function readOnlyOptions(readOnly: boolean): {
+function readOnlyOptions(
+  readOnly: boolean,
+  style: TerminalCursorStyle = "block",
+  blink = true
+): {
   cursorBlink: boolean;
   cursorInactiveStyle: "outline" | "block";
-  cursorStyle: "block";
+  cursorStyle: TerminalCursorStyle;
   disableStdin: boolean;
 } {
   return {
-    cursorBlink: !readOnly,
+    cursorBlink: !readOnly && blink,
     cursorInactiveStyle: readOnly ? "outline" : "block",
-    cursorStyle: "block",
+    cursorStyle: readOnly ? "block" : style,
     disableStdin: readOnly,
   };
 }

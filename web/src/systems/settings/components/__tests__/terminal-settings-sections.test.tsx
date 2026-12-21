@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
-import { terminalSettingsFixture } from "../../mocks/fixtures";
+import {
+  terminalAppearanceFixture,
+  terminalSettingsFixture,
+} from "../../mocks/terminal-settings-fixtures";
 import { parsePositiveDurationMilliseconds } from "../../lib/terminal-settings-duration";
 import { readTerminalSettings } from "../../lib/terminal-settings-projection";
 import {
@@ -45,6 +48,27 @@ function Harness({
 }
 
 describe("TerminalSettingsSections", () => {
+  it("Should preserve each appearance choice and reject a scrollback limit outside the supported range", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness initial={{ ...terminalSettingsFixture, appearance: terminalAppearanceFixture }} />
+    );
+    const lines = screen.getByLabelText("Scrollback lines");
+    expect(lines).toHaveValue("5000");
+    await user.selectOptions(screen.getByLabelText("Cursor shape"), "underline");
+    await user.click(screen.getByLabelText("Blink cursor"));
+    await user.selectOptions(screen.getByLabelText("Minimum contrast ratio"), "4.5");
+    await user.clear(lines);
+    await user.type(lines, "50001");
+    expect(lines).toHaveAttribute("aria-invalid", "true");
+    await user.clear(lines);
+    await user.type(lines, "1000");
+    expect(lines).not.toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Cursor shape")).toHaveValue("underline");
+    expect(screen.getByLabelText("Blink cursor")).not.toBeChecked();
+    expect(screen.getByLabelText("Minimum contrast ratio")).toHaveValue("4.5");
+  });
+
   it("Should render each documented key with its live value", () => {
     render(<Harness />);
 
@@ -161,6 +185,16 @@ describe("TerminalSettingsSections", () => {
  */
 describe("readTerminalSettings", () => {
   const FULL_BLOCK = { ...terminalSettingsFixture, default_shell: "/bin/zsh" };
+
+  it("Should distinguish legacy responses from a malformed appearance group", () => {
+    const current = { ...FULL_BLOCK, appearance: terminalAppearanceFixture };
+    expect(readTerminalSettings({ terminal: current }).values).toEqual(current);
+    const invalid = {
+      ...current,
+      appearance: { ...terminalAppearanceFixture, cursor_blink: "true" },
+    };
+    expect(readTerminalSettings({ terminal: invalid }).invalidKeys).toEqual(["appearance"]);
+  });
 
   it("Should keep every value the daemon projected", () => {
     expect(readTerminalSettings({ terminal: FULL_BLOCK })).toEqual({

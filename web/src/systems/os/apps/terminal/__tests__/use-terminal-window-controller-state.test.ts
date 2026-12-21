@@ -4,13 +4,14 @@
 // Boundary IN: journal enable gate used by the host.
 // Boundary OUT: recording stop reconcile and elapsed timer, owned by
 // terminal-recording-state / use-terminal-recordings.
-// Close invariant: only confirmed running targets terminate; cancellation,
+// Close invariant: termination needs an explicit decision or the same verified idle revision. Cancellation,
 // stale scope, or failed termination keeps the managed window retryable.
 // All projects invariant: an unbound window lists the aggregate and opens in place, bound, and
 // an unbound window whose terminal never resolved always closes view-only.
 // Resolution invariant: a window on the id-less route reads the catalog after it mounts, even
 // when another window's read is still fresh; a window that names its terminal forces no read.
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -20,10 +21,13 @@ import { createDeferred } from "@/test/event-recorder";
 import {
   closeTerminal,
   createTerminal,
+  fetchTerminalActivity,
   fetchTerminals,
   terminalKeys,
   terminalScope,
   TerminalApiError,
+  TerminalProtocolError,
+  type TerminalActivity,
 } from "@/systems/terminal";
 import { DEV_SERVER_TERMINAL } from "@/systems/terminal/mocks/terminal-fixtures";
 import {
@@ -31,6 +35,7 @@ import {
   terminalAggregateCreateKey,
   terminalWindowCreateKey,
 } from "../../../lib/terminal-window-close";
+import { TerminalCloseDialog } from "../../../components/terminal-close-dialog";
 import type { OsDesktopRuntimeStore, OsWindow } from "../../../lib/os-types";
 import { OsShellContext, type OsShellHandle } from "../../../contexts/os-shell-context";
 import { createWindowManagerProjectionAtom } from "../../../lib/window-manager-projection";
@@ -53,7 +58,13 @@ import { terminalCreateWorktree, terminalNewTabSearch } from "../lib/terminal-ne
 
 vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/terminal/adapters/terminal-api")>();
-  return { ...actual, fetchTerminals: vi.fn(), closeTerminal: vi.fn(), createTerminal: vi.fn() };
+  return {
+    ...actual,
+    fetchTerminals: vi.fn(),
+    fetchTerminalActivity: vi.fn(),
+    closeTerminal: vi.fn(),
+    createTerminal: vi.fn(),
+  };
 });
 
 vi.mock("../../../adapters/window-manager-api", async importOriginal => {
@@ -86,6 +97,13 @@ beforeEach(() => {
   vi.mocked(createTerminal).mockReset();
   vi.mocked(executeWindowManagerCommand).mockReset();
   vi.mocked(fetchTerminals).mockReset().mockResolvedValue([DEV_SERVER_TERMINAL]);
+  vi.mocked(fetchTerminalActivity)
+    .mockReset()
+    .mockResolvedValue({
+      state: "busy",
+      reasons: ["foreground_process"],
+      revision: "shell.2",
+    });
   vi.mocked(closeTerminal).mockReset().mockResolvedValue(terminalExit);
   vi.spyOn(toast, "error")
     .mockClear()
@@ -402,6 +420,27 @@ describe("terminal creation scope", () => {
         { profile: "work" },
         identity
       );
+      // An explicit restart keeps its own checkout even after a refused New request.
+      act(() =>
+        result.current.restart(
+          identity,
+          {
+            terminalId: DEV_SERVER_TERMINAL.id,
+            worktreeId: "wt-api",
+            cwd: "/checkout/api/src",
+          },
+          () => false
+        )
+      );
+      await waitFor(() =>
+        expect(createTerminal).toHaveBeenLastCalledWith(
+          "ws-atlas",
+          { worktree: "wt-api", cwd: "/checkout/api/src" },
+          { profile: "work" },
+          identity
+        )
+      );
+      await waitFor(() => expect(result.current.isPending).toBe(false));
     } finally {
       unmount();
       client.clear();
@@ -436,6 +475,220 @@ describe("terminal window close lifecycle", () => {
     return { controller, guard };
   }
 
+  const idle: TerminalActivity = { state: "idle", reasons: [], revision: "shell.1" };
+  const second = { ...DEV_SERVER_TERMINAL, id: "idle-terminal", title: "Idle prompt" };
+  const mixedGroup = [
+    terminalWindow,
+    { ...terminalWindow, id: "window:idle", instanceKey: second.id },
+  ];
+
+  it("Should close a verified idle shell on its own computer without a dialog", async () => {
+    vi.mocked(fetchTerminalActivity).mockResolvedValue(idle);
+    const { controller, guard } = setup();
+    const remote = {
+      ...terminalWindow,
+      route: { ...terminalWindow.route, search: { computer: "remote-a" } },
+    };
+    const changes = vi.fn();
+    const subscription = controller.confirmation.subscribe(changes);
+    changes.mockClear();
+    try {
+      await expect(guard([remote], () => true)).resolves.toBe(true);
+      expect(changes).not.toHaveBeenCalled();
+      const profile = { profile: DEV_SERVER_TERMINAL.profile_name };
+      expect(fetchTerminalActivity).toHaveBeenCalledExactlyOnceWith(
+        "ws-close",
+        DEV_SERVER_TERMINAL.id,
+        profile,
+        expect.any(AbortSignal),
+        "remote-a"
+      );
+      expect(closeTerminal).toHaveBeenCalledExactlyOnceWith(
+        "ws-close",
+        DEV_SERVER_TERMINAL.id,
+        profile,
+        { ifIdleRevision: idle.revision },
+        expect.any(AbortSignal),
+        "remote-a"
+      );
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
+  it.each([
+    ["foreground_process", "Foreground process running"],
+    ["subprocess", "Child process running"],
+    ["shell_command", "Command in progress"],
+    ["pending_input", "Waiting for input"],
+    ["recording", "Recording in progress"],
+    ["unverified", "Could not verify activity"],
+  ] as const)(
+    "Should explain %s before termination and let the operator cancel",
+    async (reason, text) => {
+      vi.mocked(fetchTerminalActivity).mockResolvedValue({
+        state: reason === "unverified" ? "unknown" : "busy",
+        reasons: [reason],
+        revision: "shell.3",
+      });
+      const { controller, guard } = setup();
+      const result = guard([terminalWindow], () => true);
+      await waitFor(() => expect(controller.confirmation.get()).not.toBeNull());
+      render(createElement(TerminalCloseDialog, { controller }));
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(closeTerminal).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await expect(result).resolves.toBe(false);
+      expect(closeTerminal).not.toHaveBeenCalled();
+    }
+  );
+
+  it("Should localize a mixed group and keep its idle close conditional", async () => {
+    const previous = getLocalePreference();
+    const { controller, guard } = setup();
+    vi.mocked(fetchTerminals).mockResolvedValue([DEV_SERVER_TERMINAL, second]);
+    vi.mocked(fetchTerminalActivity).mockImplementation(async (_workspace, id) =>
+      id === second.id ? idle : { state: "busy", reasons: ["recording"], revision: "busy.1" }
+    );
+    try {
+      setLocalePreference("en");
+      const result = guard(mixedGroup, () => true);
+      await waitFor(() => expect(controller.confirmation.get()?.total).toBe(2));
+      render(createElement(TerminalCloseDialog, { controller }));
+      const dialog = await screen.findByRole("dialog", { name: "Close 2 terminals?" });
+      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+      expect(screen.queryByText(second.title)).toBeNull();
+      expect(dialog).toHaveTextContent("Recording in progress");
+      act(() => setLocalePreference("pt-BR"));
+      expect(dialog).toHaveAccessibleName("Fechar 2 terminais?");
+      expect(dialog).toHaveTextContent("Gravação em andamento");
+      expect(screen.getByRole("list", { name: "Terminais que exigem confirmação" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Encerrar e fechar" }));
+      await expect(result).resolves.toBe(true);
+      expect(closeTerminal).toHaveBeenCalledTimes(2);
+      expect(closeTerminal).toHaveBeenCalledWith(
+        "ws-close",
+        second.id,
+        { profile: second.profile_name },
+        { ifIdleRevision: idle.revision },
+        expect.any(AbortSignal)
+      );
+      expect(closeTerminal).toHaveBeenCalledWith(
+        "ws-close",
+        DEV_SERVER_TERMINAL.id,
+        { profile: DEV_SERVER_TERMINAL.profile_name },
+        "HUP",
+        expect.any(AbortSignal)
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+
+  it("Should preserve the entire group when an idle member starts work during confirmation", async () => {
+    vi.mocked(fetchTerminals).mockResolvedValue([DEV_SERVER_TERMINAL, second]);
+    vi.mocked(fetchTerminalActivity)
+      .mockResolvedValueOnce({ state: "busy", reasons: ["pending_input"], revision: "first.1" })
+      .mockResolvedValueOnce(idle);
+    const { controller, guard } = setup();
+    const result = guard(mixedGroup, () => true);
+    await waitFor(() => expect(controller.confirmation.get()?.items).toHaveLength(1));
+    controller.confirmation.get()?.answer(true);
+    await expect(result).resolves.toBe(false);
+    expect(closeTerminal).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Could not close terminal", {
+      description: "The terminal changed while closing. Try again.",
+    });
+  });
+
+  it.each([
+    new TerminalApiError("activity changed", 409, "terminal_activity_changed"),
+    new TerminalApiError("unknown field", 400, "invalid_request"),
+  ])(
+    "Should keep the window and never downgrade a rejected guard with status $status",
+    async error => {
+      vi.mocked(fetchTerminalActivity).mockResolvedValue(idle);
+      vi.mocked(closeTerminal).mockRejectedValueOnce(error);
+      const { controller, guard } = setup();
+      await expect(guard([terminalWindow], () => true)).resolves.toBe(false);
+      expect(controller.confirmation.get()).toBeNull();
+      expect(closeTerminal).toHaveBeenCalledExactlyOnceWith(
+        "ws-close",
+        DEV_SERVER_TERMINAL.id,
+        { profile: DEV_SERVER_TERMINAL.profile_name },
+        { ifIdleRevision: idle.revision },
+        expect.any(AbortSignal)
+      );
+      expect(toast.error).toHaveBeenCalledWith("Could not close terminal", {
+        description:
+          error.status === 409
+            ? "The terminal changed while closing. Try again."
+            : "The daemon could not confirm an idle prompt. Try closing the terminal again.",
+      });
+    }
+  );
+
+  it.each([401, 403])(
+    "Should stop without confirmation when inspection returns %i",
+    async status => {
+      vi.mocked(fetchTerminalActivity).mockRejectedValue(
+        new TerminalApiError("denied", status, "forbidden")
+      );
+      const { controller, guard } = setup();
+      await expect(guard([terminalWindow], () => true)).resolves.toBe(false);
+      expect(controller.confirmation.get()).toBeNull();
+      expect(closeTerminal).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    new TerminalProtocolError(404),
+    new TypeError("network"),
+    new DOMException("timeout", "TimeoutError"),
+    new TerminalApiError("unavailable", 503, "service_unavailable"),
+  ])("Should require explicit confirmation when activity is unavailable (%s)", async error => {
+    vi.mocked(fetchTerminalActivity).mockRejectedValue(error);
+    const { controller, guard } = setup();
+    const result = guard([terminalWindow], () => true);
+    await waitFor(() =>
+      expect(controller.confirmation.get()?.items[0]?.reasons).toEqual(["unverified"])
+    );
+    expect(closeTerminal).not.toHaveBeenCalled();
+    controller.confirmation.get()?.answer(true);
+    await expect(result).resolves.toBe(true);
+    expect(closeTerminal).toHaveBeenCalledExactlyOnceWith(
+      "ws-close",
+      DEV_SERVER_TERMINAL.id,
+      { profile: DEV_SERVER_TERMINAL.profile_name },
+      "HUP",
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("Should refuse a mixed group if the idle recheck times out", async () => {
+    const { controller, guard } = setup();
+    vi.mocked(fetchTerminals).mockResolvedValue([DEV_SERVER_TERMINAL, second]);
+    vi.mocked(fetchTerminalActivity)
+      .mockResolvedValueOnce({ state: "busy", reasons: ["recording"], revision: "busy.1" })
+      .mockResolvedValueOnce(idle)
+      .mockRejectedValueOnce(new TypeError("network"));
+    const result = guard(mixedGroup, () => true);
+    await waitFor(() => expect(controller.confirmation.get()?.total).toBe(2));
+    controller.confirmation.get()?.answer(true);
+    await expect(result).resolves.toBe(false);
+    expect(closeTerminal).not.toHaveBeenCalled();
+  });
+
+  it("Should refuse a replacement with the same ID and profile but a later creation time", async () => {
+    vi.mocked(fetchTerminalActivity).mockResolvedValue(idle);
+    vi.mocked(fetchTerminals)
+      .mockResolvedValueOnce([DEV_SERVER_TERMINAL])
+      .mockResolvedValueOnce([{ ...DEV_SERVER_TERMINAL, created_at: "2026-12-21T10:01:00Z" }]);
+    const { guard } = setup();
+    await expect(guard([terminalWindow], () => true)).resolves.toBe(false);
+    expect(closeTerminal).not.toHaveBeenCalled();
+  });
+
   it.each([null, "ws-desktop"])(
     "Should close a mixed bound group from desktop %s",
     async desktop => {
@@ -462,7 +715,10 @@ describe("terminal window close lifecycle", () => {
       });
       const result = guard([bound(project.id, "ws-bound"), bound(user.id, "@user")], () => true);
       await waitFor(() =>
-        expect(controller.confirmation.get()?.terminals).toEqual([project, user])
+        expect(controller.confirmation.get()?.items.map(item => item.terminal)).toEqual([
+          project,
+          user,
+        ])
       );
       controller.confirmation.get()?.answer(true);
       await expect(result).resolves.toBe(true);
@@ -577,7 +833,9 @@ describe("terminal window close lifecycle", () => {
     const { controller, guard } = setup();
     const result = guard([terminalWindow], () => true);
     await waitFor(() =>
-      expect(controller.confirmation.get()?.terminals).toEqual([DEV_SERVER_TERMINAL])
+      expect(controller.confirmation.get()?.items.map(item => item.terminal)).toEqual([
+        DEV_SERVER_TERMINAL,
+      ])
     );
     controller.confirmation.get()?.answer(true);
     await expect(result).resolves.toBe(true);
@@ -667,7 +925,9 @@ describe("terminal window close lifecycle", () => {
     ]);
     const retry = guard(windows, () => true);
     await waitFor(() =>
-      expect(controller.confirmation.get()?.terminals).toEqual([DEV_SERVER_TERMINAL])
+      expect(controller.confirmation.get()?.items.map(item => item.terminal)).toEqual([
+        DEV_SERVER_TERMINAL,
+      ])
     );
     controller.confirmation.get()?.answer(true);
     await expect(retry).resolves.toBe(true);

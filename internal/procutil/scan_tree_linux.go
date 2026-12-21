@@ -15,20 +15,18 @@ func scanProcessDescendants(ctx context.Context, roots, watched []int) ([]Scanne
 	if err != nil {
 		return nil, true, err
 	}
-	rows, err := readLinuxProcessTree(ctx, os.DirFS("/proc"), clock, roots, watched)
-	return rows, true, err
+	return readLinuxProcessTree(ctx, os.DirFS(linuxProcRoot), clock, roots, watched)
 }
 
 func readLinuxProcessTree(
 	ctx context.Context, proc fs.FS, clock linuxClock, roots, watched []int,
-) ([]ScannedProcess, error) {
+) ([]ScannedProcess, bool, error) {
 	rows, err := readLinuxDescendants(ctx, proc, clock, roots, watched)
 	if err == nil || ctx.Err() != nil {
-		return rows, err
+		return rows, err == nil, err
 	}
 	// A disappearing child can cause the kernel to omit its surviving siblings from the children file.
-	rows, _, err = readLinuxProcesses(ctx, proc, clock, false, 0)
-	return rows, err
+	return readLinuxProcesses(ctx, proc, clock, false, 0)
 }
 
 type linuxChild struct{ pid, parent int }
@@ -81,6 +79,8 @@ func readLinuxDescendants(
 		seen[pid] = true
 		if p, err := readLinuxProcess(ctx, proc, pid, clock); err == nil {
 			rows = append(rows, p)
+		} else if !errors.Is(err, ErrProcessIdentityGone) {
+			return nil, err
 		}
 	}
 	return rows, ctx.Err()

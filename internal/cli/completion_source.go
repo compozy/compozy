@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +22,19 @@ type completionRuntime struct {
 	err    error
 }
 
+// newCompletionRuntime strips command-tree-bound callbacks from deps before
+// storing them behind Cobra's process-wide flag completion registry, so
+// discarding a root command allows the entire command tree to be garbage-collected.
 func newCompletionRuntime(deps commandDeps) *completionRuntime {
+	deps.windowManagerWarning = nil
+	deps.commandContext = nil
+	deps.runMCPServe = nil
+	if deps.defaultLoadConfig {
+		deps.loadConfig = nil
+	}
+	if deps.defaultNewClient {
+		deps.newClient = nil
+	}
 	return &completionRuntime{deps: deps}
 }
 
@@ -35,26 +48,41 @@ func completionBaseContext(cmd *cobra.Command) context.Context {
 func completionCommandDeps(ctx context.Context, deps commandDeps, cmd *cobra.Command) commandDeps {
 	deps.windowManagerWarning = compozyconfig.WithWindowManagerWarning(func(string, bool) {})
 	if deps.defaultLoadConfig {
+		deps.loadConfig = nil
+	}
+	if deps.loadConfig == nil && deps.resolveHome != nil {
+		resolveHome := deps.resolveHome
+		warningOpt := deps.windowManagerWarning
 		deps.loadConfig = func() (compozyconfig.Config, error) {
-			homePaths, err := deps.resolveHome()
+			homePaths, err := resolveHome()
 			if err != nil {
 				return compozyconfig.Config{}, err
 			}
-			return compozyconfig.LoadForHome(homePaths, deps.windowManagerWarning)
+			return compozyconfig.LoadForHome(homePaths, warningOpt)
 		}
 	}
 	if deps.defaultNewClient {
 		deps.newClient = nil
 	}
 	deps.commandContext = func() context.Context { return ctx }
-	if cmd != nil && deps.computerTarget != nil {
-		originalTarget := deps.computerTarget
-		deps.computerTarget = func() (string, bool) {
-			flag := cmd.Flag(computerFlagName)
-			if flag == nil || !flag.Changed {
-				return "", false
+	if cmd != nil {
+		if deps.computerTarget != nil {
+			originalTarget := deps.computerTarget
+			deps.computerTarget = func() (string, bool) {
+				flag := cmd.Flag(computerFlagName)
+				if flag == nil || !flag.Changed {
+					return "", false
+				}
+				return originalTarget()
 			}
-			return originalTarget()
+		} else {
+			deps.computerTarget = func() (string, bool) {
+				flag := cmd.Flag(computerFlagName)
+				if flag == nil || !flag.Changed {
+					return "", false
+				}
+				return strings.TrimSpace(flag.Value.String()), true
+			}
 		}
 	}
 	return deps.withDefaults()
@@ -102,13 +130,18 @@ func completionWorkspaceRef(
 			}
 		}
 	}
-	if deps.getenv != nil {
-		if value := strings.TrimSpace(deps.getenv(workspaceEnvName)); value != "" {
-			return value
-		}
+	getenv := deps.getenv
+	if getenv == nil {
+		getenv = os.Getenv
 	}
-	if rt == nil || deps.getwd == nil {
+	if value := strings.TrimSpace(getenv(workspaceEnvName)); value != "" {
+		return value
+	}
+	if rt == nil {
 		return ""
+	}
+	if deps.getwd == nil {
+		deps.getwd = os.Getwd
 	}
 	cwd, err := currentWorkingDirectory(deps)
 	if err != nil {

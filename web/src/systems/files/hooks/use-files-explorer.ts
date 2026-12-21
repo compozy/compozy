@@ -29,9 +29,18 @@ export function useFilesExplorer(root: FilesRootRef, target: FileViewerTarget | 
   const [folder, setFolder] = useState<{ path: string; nonce: number | null } | null>(null);
   const prefs = useFilesSearchPrefs(root);
   const targetPath = target?.kind === "file" ? target.path : null;
+  const directory = target?.kind === "directory" && target.path ? `${target.path}/` : null;
   const targetNonce = target?.nonce ?? null;
+  // A reveal from Terminal must be visible even if Files was displaying a filtered tree or Search.
+  const [seenDirectory, setSeenDirectory] = useState(targetNonce);
+  if (target?.kind === "directory" && target.nonce !== seenDirectory) {
+    setSeenDirectory(target.nonce);
+    setPane("files");
+    setFilter("");
+    setGoToFileOpen(false);
+  }
   const revealedFolder = folder && folder.nonce === targetNonce ? `${folder.path}/` : null;
-  const selectedPath = revealedFolder ?? targetPath;
+  const selectedPath = revealedFolder ?? directory ?? targetPath;
   const bridge = useFileTreeBridge(root, { showIgnored, revealPath: selectedPath });
 
   const rootKey = filesRootKey(root);

@@ -45,6 +45,13 @@ func TestTerminalAgentHandlersShouldPreserveUntrustedAndRedactedContracts(t *tes
 			t.Fatalf("read status/body = %d/%s", read.Code, read.Body.String())
 		}
 
+		invalid := httptest.NewRecorder()
+		router.ServeHTTP(invalid, httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
+			"/api/workspaces/workspace-a/terminals/term-a/read?view=screen&include_modes=invalid", http.NoBody))
+		if invalid.Code != http.StatusBadRequest {
+			t.Fatalf("invalid mode selector returned %d: %s", invalid.Code, invalid.Body.String())
+		}
+
 		answer := httptest.NewRecorder()
 		request := httptest.NewRequestWithContext(testutil.Context(t),
 			http.MethodPost,
@@ -58,6 +65,48 @@ func TestTerminalAgentHandlersShouldPreserveUntrustedAndRedactedContracts(t *tes
 			t.Fatalf("answer status/body = %d/%s", answer.Code, answer.Body.String())
 		}
 	})
+}
+
+func TestTerminalJournalOutput(t *testing.T) {
+	t.Parallel()
+	journal := &terminalAgentJournalStub{}
+	provider := &terminalProviderStub{Manager: &terminalAgentManagerStub{journal: journal}}
+	handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
+	router := gin.New()
+	router.GET("/api/workspaces/:workspace_id/terminals/journal/:command_id/output", handlers.GetTerminalJournalOutput)
+	read := func(id string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
+			"/api/workspaces/workspace-a/terminals/journal/"+id+"/output", nil)
+		router.ServeHTTP(response, request)
+		return response
+	}
+	if got := read("missing"); got.Code != http.StatusNotFound {
+		t.Fatalf("missing status = %d, %s", got.Code, got.Body)
+	}
+	if journal.query.CommandID != "missing" || journal.query.Limit != 1 || journal.scope.AllProfiles ||
+		journal.scope.ProfileID == "" {
+		t.Fatalf("unscoped output query: %#v, %#v", journal.query, journal.scope)
+	}
+	journal.entries = []terminalpkg.CommandRow{{
+		ID: "cmd-a", ProfileID: journal.scope.ProfileID,
+		OutputTail: []terminalpkg.OutputSegment{{Kind: terminalpkg.OutputSegmentBytes, Text: "\x1b[31mbad\x1b[0m"}},
+	}}
+	got := read("cmd-a")
+	if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" ||
+		!strings.Contains(
+			got.Body.String(),
+			`"content":"bad"`,
+		) || !strings.Contains(got.Body.String(), `"untrusted":true`) {
+		t.Fatalf("output = %d, %s", got.Code, got.Body)
+	}
+	if got := read("cmd-b"); got.Code != http.StatusNotFound {
+		t.Fatalf("different command = %d, %s", got.Code, got.Body)
+	}
+	journal.entries[0].ProfileID = "other"
+	if got := read("cmd-a"); got.Code != http.StatusNotFound {
+		t.Fatalf("foreign owner = %d, %s", got.Code, got.Body)
+	}
 }
 
 func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) { // IT-009, IT-029, IT-034, IT-037

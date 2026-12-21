@@ -70,12 +70,12 @@ func diffTerminalSettings(current, desired compozyconfig.TerminalConfig) []strin
 	if current == desired {
 		return nil
 	}
-	paths := make([]string, 0, 10)
+	paths := make([]string, 0, 14)
 	currentFields := terminalSettingUpdates(current)
 	desiredFields := terminalSettingUpdates(desired)
 	for index, field := range desiredFields {
 		if !reflect.DeepEqual(currentFields[index].value, field.value) {
-			paths = append(paths, field.path[0]+"."+field.path[1])
+			paths = append(paths, strings.Join(field.path, "."))
 		}
 	}
 	return paths
@@ -166,6 +166,16 @@ func terminalSettingUpdates(settings compozyconfig.TerminalConfig) []struct {
 		{path: []string{sectionsTerminalKey, "max_per_workspace"}, value: settings.MaxPerWorkspace},
 		{path: []string{sectionsTerminalKey, "max_per_daemon"}, value: settings.MaxPerDaemon},
 		{path: []string{sectionsTerminalKey, "max_subscribers"}, value: settings.MaxSubscribers},
+		{path: []string{sectionsTerminalKey, "appearance", "cursor_style"}, value: settings.Appearance.CursorStyle},
+		{path: []string{sectionsTerminalKey, "appearance", "cursor_blink"}, value: settings.Appearance.CursorBlink},
+		{
+			path:  []string{sectionsTerminalKey, "appearance", "scrollback_lines"},
+			value: settings.Appearance.ScrollbackLines,
+		},
+		{
+			path:  []string{sectionsTerminalKey, "appearance", "minimum_contrast_ratio"},
+			value: settings.Appearance.MinimumContrastRatio,
+		},
 	}
 }
 

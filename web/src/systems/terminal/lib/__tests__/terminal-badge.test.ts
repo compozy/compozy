@@ -2,7 +2,9 @@
 // Owner: terminal badge projection; canonical suite: this file.
 import { describe, expect, it } from "vitest";
 
-import { projectTerminalBadge } from "../terminal-badge";
+import { projectTerminalBadge, terminalIndicator, terminalTabLabel } from "../terminal-badge";
+import { DEV_SERVER_TERMINAL } from "../../mocks/terminal-fixtures";
+import type { TerminalActivity } from "../terminal-contract-schema";
 import type { TerminalInputRequest } from "../../types";
 
 function inputRequest(overrides: Partial<TerminalInputRequest> = {}): TerminalInputRequest {
@@ -21,6 +23,30 @@ function inputRequest(overrides: Partial<TerminalInputRequest> = {}): TerminalIn
 }
 
 describe("projectTerminalBadge", () => {
+  it("Should reserve attention for input and bells and keep a manually named tab", () => {
+    const terminal = DEV_SERVER_TERMINAL;
+    const busy: TerminalActivity = {
+      state: "busy",
+      revision: "shell.2",
+      reasons: ["foreground_process"],
+      command: "git",
+    };
+    const signal = terminalIndicator(terminal, busy, false, false, "en");
+    expect(signal).toMatchObject({ state: "running", label: "Running git" });
+    expect(terminalTabLabel(terminal, signal, "src", "en")).toBe(terminal.title);
+    expect(terminalTabLabel({ ...terminal, title: "" }, signal, "src", "en")).toBe("git · src");
+    expect(terminalIndicator(terminal, busy, false, true, "en")?.kind).toBe("bell");
+    expect(terminalIndicator(terminal, busy, true, true, "en")?.kind).toBe("input");
+    expect(
+      terminalIndicator(terminal, { ...busy, command: "git --token=secret" }, false, false, "en")
+        ?.label
+    ).toBe("Running");
+    expect(
+      terminalIndicator(terminal, { ...busy, reasons: ["recording"] }, false, false, "en")
+    ).toBeUndefined();
+    expect(terminalIndicator(terminal, undefined, false, false, "en")).toBeUndefined();
+  });
+
   it("Should combine scoped exact approvals with only input requests owned by the profile", () => {
     expect(
       projectTerminalBadge({

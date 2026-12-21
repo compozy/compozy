@@ -116,6 +116,7 @@ export interface CompozyShellBridge {
    * natively and reads the editor command itself. Absent on desktop shells that predate it.
    */
   readonly files?: {
+    getDroppedFilePath?(file: File): string;
     listOpenTargets?(): Promise<OpenTarget[]>;
     openWith?(params: OpenInEditorParams & { target: string }): Promise<OpenInEditorResult>;
     openInEditor(params: OpenInEditorParams): Promise<OpenInEditorResult>;

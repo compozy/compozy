@@ -3,10 +3,12 @@
 
 export {
   TerminalApiError,
+  TerminalProtocolError,
   answerTerminalInputRequest,
   closeTerminal,
   controlTerminalRecording,
   createTerminal,
+  fetchTerminalActivity,
   fetchTerminals,
   fetchTerminalsAggregate,
   fetchTerminalInputRequestProjection,
@@ -206,6 +208,7 @@ export {
   type UseTerminalAggregateStreamOptions,
 } from "./hooks/use-terminal-aggregate-stream";
 export { useTerminalRecordings } from "./hooks/use-terminal-recordings";
+export type { TerminalRestart } from "./lib/terminal-window-actions";
 export {
   applyRecordingStopSuccess,
   type TerminalRecordingMap,
@@ -227,6 +230,7 @@ export {
 } from "./components/terminal-skeletons";
 
 export type {
+  TerminalActivity,
   TerminalApproval,
   TerminalDetectedBy,
   TerminalExit,

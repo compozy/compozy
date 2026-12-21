@@ -24,9 +24,10 @@ whichever profile owns it and labels that owner. Interactions such as reading ou
 attaching, and quoting, and every mutation, stay single-profile operations; `--all-profiles` does not
 grant cross-profile mutation authority.
 
-Agent sessions follow the same read policy as every other aggregate: an approve-all session or an
-unrestricted workspace-access grant may use `all_profiles=true` on any terminal read, and any other
-agent gets `profile_selection_conflict` on all of them.
+For routes that support aggregate reads, an agent needs an approve-all session or unrestricted workspace access.
+Other agents receive `profile_selection_conflict`.
+Activity, conditional close, screen recovery, and command output previews always require one profile.
+Use the terminal's own computer, workspace, and profile. An aggregate journal row does not grant access to its output.
 
 ## Archive and delete behavior
 

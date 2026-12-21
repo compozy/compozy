@@ -28,6 +28,7 @@ func terminalReadOperation(transports []Transport, workspace, id ParameterSpec) 
 		decimalUint64QueryParam("since_seq", "Decimal uint64 after the last consumed sequence"),
 		intQueryParam("from", "First scrollback line"),
 		intQueryParam("to", "Last scrollback line"),
+		boolQueryParam("include_modes", "Include terminal modes for screen recovery"),
 	)
 	return terminalOperation(
 		httpMethodGet,

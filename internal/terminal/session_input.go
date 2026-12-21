@@ -102,6 +102,11 @@ func (s *session) deliverInputMode(
 	if err != nil {
 		return inputDeliveryState{}, err
 	}
+	if err := s.beginActivityWrite(filtered, redacted); err != nil {
+		reservation.Release()
+		return inputDeliveryState{}, err
+	}
+	defer s.endActivityWrite()
 	deliveryErr := writeAllInput(filtered, writer)
 	state, err := s.commitInputDelivery(actor, filtered, contentBytes, auditInput, reservation, deliveryErr)
 	if err != nil {

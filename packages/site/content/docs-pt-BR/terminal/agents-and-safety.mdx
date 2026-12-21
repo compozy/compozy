@@ -11,9 +11,35 @@ Os comandos que o agente executa no próprio runtime aparecem na sessão como sa
 
 ## Janelas do terminal
 
-Cada terminal interativo aberto por um agente com `compozy__terminal_open` ou `compozy__terminal_exec` com `visible: true` aparece em uma janela do Terminal no desktop, sem mudar o foco. O operador pode acompanhar o trabalho e interagir de imediato enquanto o agente continua conectado. A ação Fechar pede confirmação antes de encerrar um terminal ativo e o trabalho em curso. Depois, fecha a janela gerenciada. Cancelar mantém o processo e a janela. Um terminal encerrado fecha sem confirmação. Parar encerra o terminal e mantém a janela aberta. Ao fechar um grupo de abas, você confirma de uma só vez o encerramento de todos os terminais ativos afetados. Em caso de falha, as janelas continuam disponíveis para outra tentativa. O histórico salvo segue a política de retenção habitual. Os demais visualizadores conectados observam o mesmo encerramento.
+O agente pode usar `compozy__terminal_open` ou `compozy__terminal_exec` com `visible: true`.
+O terminal aparece no catálogo. Abra-o no Terminal ou na sessão para compartilhar o controle.
+O desktop remove a janela do terminal do agente quando o processo termina.
 
-O atalho de teclado e o menu da janela usam a mesma confirmação. A ferramenta nativa `compozy__window_close` e as operações de fechamento de janela pela CLI ou API fecham apenas a visualização. Desconectar uma transmissão ou fechar o navegador também mantém o trabalho em execução. Uma janela gerenciada fechada não reabre automaticamente para o mesmo terminal. Terminais com pipe, de execuções que continuam após o retorno da chamada, permanecem no catálogo como painéis de log somente para leitura.
+**Fechar** encerra o shell sem aviso quando o CompozyOS confirma que o prompt está ocioso.
+Um comando, um processo filho, uma solicitação de entrada pendente ou uma gravação exigem confirmação.
+O CompozyOS também pede confirmação quando não consegue verificar a atividade.
+**Cancelar** mantém o terminal e a janela abertos.
+**Parar** encerra o terminal e mantém a tela de saída. Um terminal encerrado fecha sem aviso.
+
+Ao fechar um grupo, a janela de confirmação mostra o total e lista os terminais que exigem confirmação.
+O fechamento encerra esses terminais e os shells ociosos do grupo para todos os visualizadores.
+Se a atividade de um shell ocioso mudar, o CompozyOS recusa o encerramento e mantém a janela aberta para outra tentativa.
+O histórico salvo segue a política de retenção habitual.
+
+O atalho de teclado e o menu da janela seguem as mesmas regras.
+A ferramenta nativa `compozy__window_close` e os comandos de janela pela CLI ou API fecham apenas a visualização.
+Desconectar uma transmissão ou fechar o navegador também mantém o trabalho em execução.
+Uma janela gerenciada fechada não reabre automaticamente para o mesmo terminal.
+Terminais com pipe permanecem no catálogo como painéis de log somente para leitura.
+
+Para clientes HTTP e UDS, `GET /api/workspaces/{workspace_id}/terminals/{id}/activity` consulta um único perfil.
+A resposta inclui estado de atividade, motivos, revisão e o último diretório de trabalho informado, quando disponível.
+Para encerrar apenas o mesmo shell ocioso, envie `signal: "HUP"` e `if_idle_revision` no corpo do DELETE do terminal.
+Uma resposta `409 terminal_activity_changed` exige uma nova decisão. Nunca repita o pedido sem a condição.
+Uma entrada, um redimensionamento ou um processo iniciado durante o fechamento podem causar esse conflito.
+No Unix, o encerramento condicional não força o fim do processo.
+Se um daemon antigo recusar a condição, mantenha a janela aberta.
+As solicitações explícitas de encerramento continuam funcionando sem revisão.
 
 ## Ferramentas do terminal
 

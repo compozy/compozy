@@ -6,7 +6,7 @@ persona: Lea
 journey: J-learn-terminal-from-docs
 expected: The Terminal section's six pages and the generated command-line reference describe the terminal the daemon actually runs — the tutorial works verbatim, the safety, journal, profile, and platform pages match observed behaviour, and no page promises a capability the runtime refuses.
 entry_points: compozy.com /docs/terminal; /docs/terminal/tutorial; /docs/terminal/agents-and-safety; /docs/terminal/journal-and-recordings; /docs/terminal/profile-segmentation; /docs/terminal/platform-support; /docs/cli/terminal
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status: pass
@@ -15,6 +15,15 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-terminal-shared-control-20260904
 last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps: ET-compozy-official-skill-discovery; ET-site-docs-search-context
 ---
+
+## Compare both languages with the terminal (PR #2394)
+
+1. Read the six Terminal pages in English and Brazilian Portuguese. Follow the navigation and tutorial in each.
+2. Check the catalog behavior for agent terminals, the idle prompt rule, and the distinction between window and process closure.
+3. Follow the shortcut table, open a wrapped link, review a multiline paste, and reset terminal zoom.
+4. Compare cursor, contrast, scrollback, and mode recovery instructions with the current settings and screen response.
+5. Inspect the failed-command preview. The journal guide must describe bounded output, owner scope, and review before sending.
+6. Compare the generated activity, conditional close, screen, and journal reference text and examples in both languages.
 
 QA impact 2026-09-04: the public terminal pages now teach shared input, nine native tools, and ordinary
 command policy with no takeover or terminal-scoped typing grant. Reset for a docs-first re-walk.

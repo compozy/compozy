@@ -521,18 +521,45 @@ jobs:
             --notarize false \
             --output .artifacts/release-config.json
 
+      - name: Disable Spotlight indexing for macOS DMG packaging
+        if: matrix.platform == 'mac'
+        run: |
+          sudo mdutil -a -i off || true
+
       - name: Build desktop bundle without publishing
         env:
           COMPOZY_RELEASE_VERSION: ${{ needs.dry-run-identity.outputs.release_version }}
           COMPOZY_RELEASE_CHANNEL: ${{ needs.dry-run-identity.outputs.release_channel }}
         run: |
+          set -euo pipefail
           bun run --cwd desktop build:runtime
           bun run --cwd desktop build:main
-          bun run --cwd desktop electron-builder \
-            --config .artifacts/release-config.json \
-            --${{ matrix.platform }} \
-            --${{ matrix.arch }} \
-            --publish never
+          max_attempts=1
+          if [[ "${{ matrix.platform }}" == "mac" ]]; then
+            max_attempts=3
+          fi
+          log_file="$(mktemp)"
+          trap 'rm -f "${log_file}"' EXIT
+          for attempt in $(seq 1 "${max_attempts}"); do
+            status=0
+            bun run --cwd desktop electron-builder \
+              --config .artifacts/release-config.json \
+              --${{ matrix.platform }} \
+              --${{ matrix.arch }} \
+              --publish never 2>&1 | tee "${log_file}" || status=$?
+            if [[ "${status}" -eq 0 ]]; then
+              exit 0
+            fi
+            if [[ "${attempt}" -ge "${max_attempts}" ]] || ! grep -Eq 'Unable to detach device cleanly|Resource busy' "${log_file}"; then
+              exit "${status}"
+            fi
+            echo "::warning::macOS DMG detach hit Resource busy on attempt ${attempt}/${max_attempts}; detaching lingering mounts and retrying"
+            for vol in /Volumes/CompozyOS*; do
+              [[ -d "${vol}" ]] && hdiutil detach -force "${vol}" || true
+            done
+            rm -f desktop/.artifacts/builder/*.dmg
+            sleep 5
+          done
 
       - name: Upload dry-run desktop artifacts
         uses: actions/upload-artifact@v7
@@ -1575,6 +1602,11 @@ jobs:
           echo 'block return out quick proto udp from any to any port 443' | sudo pfctl -f -
           sudo pfctl -E
 
+      - name: Disable Spotlight indexing for macOS DMG packaging
+        if: matrix.platform == 'mac' && steps.reuse.outputs.available != 'true'
+        run: |
+          sudo mdutil -a -i off || true
+
       - name: Build signed desktop bundle
         if: steps.reuse.outputs.available != 'true'
         env:
@@ -1586,14 +1618,36 @@ jobs:
           AZURE_CLIENT_ID: ${{ matrix.platform == 'win' && secrets.AZURE_CLIENT_ID || '' }}
           AZURE_CLIENT_SECRET: ${{ matrix.platform == 'win' && secrets.AZURE_CLIENT_SECRET || '' }}
         run: |
+          set -euo pipefail
           bun run --cwd desktop build:runtime
           bun run --cwd desktop build:main
-          bun run --cwd desktop electron-builder \
-            --config .artifacts/release-config.json \
-            --${{ matrix.platform }} \
-            --${{ matrix.arch }} \
-            --config.forceCodeSigning=${{ matrix.platform == 'win' }} \
-            --publish never
+          max_attempts=1
+          if [[ "${{ matrix.platform }}" == "mac" ]]; then
+            max_attempts=3
+          fi
+          log_file="$(mktemp)"
+          trap 'rm -f "${log_file}"' EXIT
+          for attempt in $(seq 1 "${max_attempts}"); do
+            status=0
+            bun run --cwd desktop electron-builder \
+              --config .artifacts/release-config.json \
+              --${{ matrix.platform }} \
+              --${{ matrix.arch }} \
+              --config.forceCodeSigning=${{ matrix.platform == 'win' }} \
+              --publish never 2>&1 | tee "${log_file}" || status=$?
+            if [[ "${status}" -eq 0 ]]; then
+              exit 0
+            fi
+            if [[ "${attempt}" -ge "${max_attempts}" ]] || ! grep -Eq 'Unable to detach device cleanly|Resource busy' "${log_file}"; then
+              exit "${status}"
+            fi
+            echo "::warning::macOS DMG detach hit Resource busy on attempt ${attempt}/${max_attempts}; detaching lingering mounts and retrying"
+            for vol in /Volumes/CompozyOS*; do
+              [[ -d "${vol}" ]] && hdiutil detach -force "${vol}" || true
+            done
+            rm -f desktop/.artifacts/builder/*.dmg
+            sleep 5
+          done
 
       - name: Verify macOS provenance and updater archive
         if: matrix.platform == 'mac' && steps.reuse.outputs.available != 'true'

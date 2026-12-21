@@ -330,7 +330,7 @@ func TestDelayedCheckpointCompensation(t *testing.T) {
 				initIsolationCheckout(t, root)
 			case tc.write:
 				if err := m.checkpoints.history.RecordCheckoutActivity(ctx, store.CheckoutActivity{
-					SessionID: s.ID, CheckoutRoot: root, LastTurnAt: row.CreatedAt.Add(time.Second),
+					SessionID: s.ID, CheckoutRoot: row.CheckoutRoot, LastTurnAt: row.CreatedAt.Add(time.Second),
 				}); err != nil {
 					t.Fatal(err)
 				}

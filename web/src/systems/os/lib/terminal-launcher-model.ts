@@ -104,10 +104,17 @@ export function terminalLauncherProjectDestinations(
 export function terminalWorktreeCheckouts(
   projectId: string,
   worktrees: readonly TerminalLauncherWorktree[] = []
-): { label: string; path: string; profile: string }[] {
+): { id: string; label: string; path: string; profile: string }[] {
   return worktrees.flatMap(worktree =>
     worktree.workspace_id === projectId && worktree.state === "ready" && worktree.path
-      ? [{ label: worktree.name, path: worktree.path, profile: worktree.profile_name }]
+      ? [
+          {
+            id: worktree.id,
+            label: worktree.name,
+            path: worktree.path,
+            profile: worktree.profile_name,
+          },
+        ]
       : []
   );
 }

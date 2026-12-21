@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -267,6 +268,22 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			matched.DetectedBy != "marker" || matched.ExitCode == nil || *matched.ExitCode != 0 {
 			t.Fatalf("journal entry = %#v, want human marker exit 0 on %s", matched, created.ID)
 		}
+		output := mustUnixRequest(
+			t,
+			runtime.client,
+			http.MethodGet,
+			"http://unix/api/workspaces/"+created.WorkspaceID+"/terminals/journal/"+matched.ID+"/output?profile=default",
+			nil,
+			nil,
+		)
+		if output.StatusCode != http.StatusOK || output.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("journal output = %d, %s", output.StatusCode, readAndCloseHTTPBody(t, output))
+		}
+		var preview contract.TerminalJournalOutputResponse
+		decodeHTTPJSON(t, output, &preview)
+		if preview.CommandID != matched.ID || !preview.Untrusted || strings.ContainsRune(preview.Content, '\x1b') {
+			t.Fatalf("unexpected journal output: %#v", preview)
+		}
 	})
 
 	t.Run(
@@ -335,7 +352,7 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			screenResp := mustUnixRequest(
 				t, runtime.client, http.MethodGet,
 				"http://unix/api/workspaces/"+created.WorkspaceID+"/terminals/"+string(created.ID)+
-					"/read?view=screen&profile=default",
+					"/read?view=screen&include_modes=true&profile=default",
 				nil, nil,
 			)
 			if screenResp.StatusCode != http.StatusOK {
@@ -343,6 +360,9 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			}
 			var screen contract.TerminalReadResponse
 			decodeHTTPJSON(t, screenResp, &screen)
+			if !strings.HasPrefix(screen.ModePreamble, "\x1bc") || !screen.Untrusted {
+				t.Fatalf("opt-in screen did not separate replay modes from untrusted text: %#v", screen)
+			}
 			if !strings.Contains(screen.Content, "first-cli-writer") ||
 				!strings.Contains(screen.Content, "second-cli-writer") ||
 				!strings.Contains(screen.Content, "after-sigquit-sync") {
@@ -491,6 +511,40 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 				t.Fatalf("record start status = %d; body=%s", recStart.StatusCode, readAndCloseHTTPBody(t, recStart))
 			}
 			closeHTTPBody(t, recStart.Body)
+
+			activityResp := mustUnixRequest(
+				t,
+				runtime.client,
+				http.MethodGet,
+				termBase+"/activity?profile=default",
+				nil,
+				nil,
+			)
+			var snapshot contract.TerminalActivityResponse
+			decodeHTTPJSON(t, activityResp, &snapshot)
+			if activityResp.StatusCode != http.StatusOK || activityResp.Header.Get("Cache-Control") != "no-store" ||
+				snapshot.Activity.State != "busy" || !slices.Contains(snapshot.Activity.Reasons, "recording") {
+				t.Fatalf("recording activity = %d, %+v", activityResp.StatusCode, snapshot)
+			}
+			conditional, err := json.Marshal(contract.TerminalCloseRequest{
+				Signal: "HUP", IfIdleRevision: contract.TerminalIdleRevision(snapshot.Activity.Revision),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused := mustUnixRequest(
+				t,
+				runtime.client,
+				http.MethodDelete,
+				termBase+"?profile=default",
+				conditional,
+				nil,
+			)
+			var refusal contract.TerminalErrorResponse
+			decodeHTTPJSON(t, refused, &refusal)
+			if refused.StatusCode != http.StatusConflict || refusal.Error.Code != "terminal_activity_changed" {
+				t.Fatalf("conditional termination during recording = %d, %+v", refused.StatusCode, refusal)
+			}
 
 			recTwice := mustUnixRequest(
 				t,

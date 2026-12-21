@@ -27,6 +27,7 @@ export interface UseTerminalWindowConnectionOptions {
   computerId?: ComputerId;
   viewer?: TerminalViewerIdentity | null;
   readOnly?: boolean;
+  visible?: boolean;
   socketFactory?: TerminalAttachmentSocketFactory;
 }
 
@@ -50,6 +51,7 @@ export function useTerminalWindowConnection({
   viewer,
   socketFactory,
   readOnly = false,
+  visible,
 }: UseTerminalWindowConnectionOptions): TerminalWindowConnection {
   const store = useTerminalStore();
   const handleRef = useRef<TerminalViewHandle>(null);
@@ -96,6 +98,7 @@ export function useTerminalWindowConnection({
     socketFactory,
     restartKey,
     enabled: startedLive,
+    visible,
     onOutputPainted: () => setStreamed(true),
   });
   useEffect(() => {

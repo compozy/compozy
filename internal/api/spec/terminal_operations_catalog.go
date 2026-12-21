@@ -94,19 +94,36 @@ func terminalGetOperation(transports []Transport, workspace, id ParameterSpec) O
 	)
 }
 
+func terminalActivityOperation(transports []Transport, workspace, id ParameterSpec) OperationSpec {
+	return terminalOperation(
+		httpMethodGet,
+		terminalPath+"/{id}/activity",
+		"getTerminalActivity",
+		"Read terminal activity and the revision for an idle-only close",
+		transports,
+		withProfileSelector(workspace, id),
+		nil,
+		[]ResponseSpec{
+			{Status: 200, Description: "Current terminal activity", Body: contract.TerminalActivityResponse{}},
+			terminalErrorResponse(404, "Terminal not found"),
+			terminalErrorResponse(410, "Terminal expired"),
+		},
+	)
+}
+
 func terminalDeleteOperation(transports []Transport, workspace, id ParameterSpec) OperationSpec {
 	operation := terminalOperation(
 		httpMethodDelete,
 		terminalPath+"/{id}",
 		"deleteTerminal",
-		"Terminate one terminal",
+		"Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.",
 		transports,
 		withProfileSelector(workspace, id),
 		contract.TerminalCloseRequest{},
 		[]ResponseSpec{
 			{Status: 200, Description: "Terminated", Body: contract.TerminalExitResponse{}},
 			terminalErrorResponse(404, "Terminal not found"),
-			terminalErrorResponse(409, "Terminal state conflict"),
+			terminalErrorResponse(409, "Terminal state or activity changed"),
 			terminalErrorResponse(410, "Terminal expired"),
 		},
 	)

@@ -164,22 +164,24 @@ type AttachTicket struct {
 }
 
 type ReadOptions struct {
-	View     string
-	MaxBytes int
-	SinceSeq uint64
-	FromLine int
-	ToLine   int
-	Grep     string
+	IncludeModes bool
+	View         string
+	MaxBytes     int
+	SinceSeq     uint64
+	FromLine     int
+	ToLine       int
+	Grep         string
 }
 
 type ReadResult struct {
-	Content   string          `json:"content"`
-	Segments  []OutputSegment `json:"segments,omitempty"`
-	Seq       uint64          `json:"seq"`
-	Truncated bool            `json:"truncated"`
-	Busy      bool            `json:"busy"`
-	Untrusted bool            `json:"untrusted"`
-	Spill     *SpillRef       `json:"spill,omitzero"`
+	ModePreamble string          `json:"mode_preamble,omitempty"`
+	Content      string          `json:"content"`
+	Segments     []OutputSegment `json:"segments,omitempty"`
+	Seq          uint64          `json:"seq"`
+	Truncated    bool            `json:"truncated"`
+	Busy         bool            `json:"busy"`
+	Untrusted    bool            `json:"untrusted"`
+	Spill        *SpillRef       `json:"spill,omitzero"`
 }
 
 type WaitCondition struct {
@@ -287,12 +289,13 @@ type CommandRow struct {
 }
 
 type Query struct {
-	Actor    string
-	Since    string
-	Terminal string
-	Failed   bool
-	Limit    int
-	Cursor   string
+	CommandID string
+	Actor     string
+	Since     string
+	Terminal  string
+	Failed    bool
+	Limit     int
+	Cursor    string
 }
 
 type Page struct {
@@ -331,6 +334,10 @@ type Manager interface {
 	Handle(ctx context.Context, workspaceID, profileID string, id ID) (Handle, error)
 	Get(ctx context.Context, workspaceID, profileID string, id ID) (*Info, error)
 	List(ctx context.Context, workspaceID string, scope store.ReadScope) ([]Info, error)
+	Activity(ctx context.Context, workspaceID, profileID string, id ID) (Activity, error)
+	CloseIfIdle(
+		ctx context.Context, workspaceID string, id ID, actor Actor, signal Signal, revision string,
+	) (*Exit, error)
 	ActiveRecordings(ctx context.Context, workspaceID string, scope store.ReadScope) ([]RecordingRef, error)
 	Close(ctx context.Context, workspaceID string, id ID, actor Actor, signal Signal) (*Exit, error)
 	Capabilities(ctx context.Context, workspaceID string) (Capabilities, error)

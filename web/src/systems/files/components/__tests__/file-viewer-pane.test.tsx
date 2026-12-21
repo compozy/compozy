@@ -331,6 +331,23 @@ describe("FileViewerPane", () => {
       expect(await screen.findByTestId("viewer-find-input")).toBeInTheDocument();
     });
 
+    it("Should mark a diagnostic column in Source until Find takes over", async () => {
+      stubFile("main.ts", { kind: "text", text: "first\nsecond\n" });
+      renderPane(
+        <FileViewerPane root={ROOT} target={fileViewerTarget("main.ts", 2, undefined, 3)} />
+      );
+      const viewer = await screen.findByTestId("file-viewer-text");
+      expect(viewer).toHaveAttribute("data-find-active-line", "2");
+      expect(viewer).toHaveAttribute("data-find-matches", "1");
+      fireEvent.keyDown(screen.getByTestId("file-viewer-focus"), {
+        key: "f",
+        code: "KeyF",
+        metaKey: true,
+      });
+      await screen.findByTestId("viewer-find-input");
+      expect(viewer).not.toHaveAttribute("data-find-active-line");
+    });
+
     it("Should open at a line in Source, and offer no preview for truncated text", async () => {
       stubFile("guide.md", { kind: "text", text: "# A\n\nb\n" });
       const view = renderPane(

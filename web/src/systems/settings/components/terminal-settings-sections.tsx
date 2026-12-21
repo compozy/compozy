@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { SettingsAdvancedFold } from "./settings-advanced-fold";
+import { TerminalAppearanceSettingsSection } from "./terminal-appearance-settings-section";
 import { TerminalLimitsSettingsSection } from "./terminal-limits-settings-section";
 import { TerminalRecordingSettingsSection } from "./terminal-recording-settings-section";
 import { TerminalRetentionSettingsSection } from "./terminal-retention-settings-section";
@@ -13,7 +14,7 @@ import type { TerminalSettingsConfig } from "../lib/terminal-settings-types";
 export type { TerminalSettingsConfig } from "../lib/terminal-settings-types";
 
 /**
- * The ten `[terminal]` keys, exactly as `config.toml` declares them.
+ * The terminal and emulator settings projected from the daemon.
  *
  * Agent-autonomy policy is deliberately absent: the allowlist and its tiers live
  * with the permissions surfaces where all agent-approval policy lives, and
@@ -43,6 +44,7 @@ export function TerminalSettingsSections({
   return (
     <>
       <TerminalShellSettingsSection {...sectionProps} />
+      <TerminalAppearanceSettingsSection {...sectionProps} />
       <TerminalRetentionSettingsSection {...sectionProps} />
       <TerminalRecordingSettingsSection {...sectionProps} />
       <SettingsAdvancedFold

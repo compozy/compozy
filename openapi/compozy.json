@@ -32228,6 +32228,7 @@
               "source_disabled",
               "spawn_budget_exhausted",
               "subscriber_limit_reached",
+              "terminal_activity_changed",
               "terminal_exited",
               "terminal_expired",
               "terminal_interactive_unavailable",
@@ -46864,8 +46865,45 @@
         ],
         "type": "object"
       },
+      "SettingsTerminalAppearancePayload": {
+        "properties": {
+          "cursor_blink": {
+            "type": "boolean"
+          },
+          "cursor_style": {
+            "type": "string"
+          },
+          "minimum_contrast_ratio": {
+            "format": "double",
+            "type": "number"
+          },
+          "scrollback_lines": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cursor_blink",
+          "cursor_style",
+          "minimum_contrast_ratio",
+          "scrollback_lines"
+        ],
+        "type": "object"
+      },
       "SettingsTerminalPayload": {
         "properties": {
+          "appearance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsTerminalAppearancePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "default_shell": {
             "type": "string"
           },
@@ -50345,6 +50383,58 @@
         ],
         "type": "object"
       },
+      "TerminalActivityPayload": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "foreground_process",
+                "subprocess",
+                "shell_command",
+                "pending_input",
+                "recording",
+                "unverified"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "busy",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasons",
+          "revision",
+          "state"
+        ],
+        "type": "object"
+      },
+      "TerminalActivityResponse": {
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/TerminalActivityPayload"
+          }
+        },
+        "required": [
+          "activity"
+        ],
+        "type": "object"
+      },
       "TerminalAnswerInputRequest": {
         "properties": {
           "input": {
@@ -50436,6 +50526,9 @@
       },
       "TerminalCloseRequest": {
         "properties": {
+          "if_idle_revision": {
+            "type": "string"
+          },
           "signal": {
             "enum": [
               "INT",
@@ -51009,6 +51102,25 @@
         ],
         "type": "object"
       },
+      "TerminalJournalOutputResponse": {
+        "properties": {
+          "command_id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "untrusted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "command_id",
+          "content",
+          "untrusted"
+        ],
+        "type": "object"
+      },
       "TerminalJournalResponse": {
         "properties": {
           "entries": {
@@ -51109,6 +51221,9 @@
             "type": "boolean"
           },
           "content": {
+            "type": "string"
+          },
+          "mode_preamble": {
             "type": "string"
           },
           "seq": {
@@ -52008,6 +52123,7 @@
                 "source_disabled",
                 "spawn_budget_exhausted",
                 "subscriber_limit_reached",
+                "terminal_activity_changed",
                 "terminal_exited",
                 "terminal_expired",
                 "terminal_interactive_unavailable",
@@ -52147,6 +52263,7 @@
               "slow_consumer",
               "subagent_later_follows_parent",
               "subscriber_limit_reached",
+              "terminal_activity_changed",
               "terminal_exited",
               "terminal_expired",
               "terminal_interactive_unavailable",
@@ -52269,6 +52386,7 @@
                 "source_disabled",
                 "spawn_budget_exhausted",
                 "subscriber_limit_reached",
+                "terminal_activity_changed",
                 "terminal_exited",
                 "terminal_expired",
                 "terminal_interactive_unavailable",
@@ -52551,6 +52669,7 @@
               "slow_consumer",
               "subagent_later_follows_parent",
               "subscriber_limit_reached",
+              "terminal_activity_changed",
               "terminal_exited",
               "terminal_expired",
               "terminal_interactive_unavailable",
@@ -52681,6 +52800,7 @@
                 "source_disabled",
                 "spawn_budget_exhausted",
                 "subscriber_limit_reached",
+                "terminal_activity_changed",
                 "terminal_exited",
                 "terminal_expired",
                 "terminal_interactive_unavailable",
@@ -52929,6 +53049,7 @@
                 "source_disabled",
                 "spawn_budget_exhausted",
                 "subscriber_limit_reached",
+                "terminal_activity_changed",
                 "terminal_exited",
                 "terminal_expired",
                 "terminal_interactive_unavailable",
@@ -53235,6 +53356,7 @@
                 "source_disabled",
                 "spawn_budget_exhausted",
                 "subscriber_limit_reached",
+                "terminal_activity_changed",
                 "terminal_exited",
                 "terminal_expired",
                 "terminal_interactive_unavailable",
@@ -137992,6 +138114,130 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output": {
+      "get": {
+        "operationId": "getTerminalJournalOutput",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal command id",
+            "in": "path",
+            "name": "command_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalJournalOutputResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal command not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal journal unavailable"
+          }
+        },
+        "summary": "Read the sanitized output tail for one terminal command",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/terminals/recordings/{id}": {
       "get": {
         "operationId": "downloadTerminalRecording",
@@ -138367,7 +138613,7 @@
                 }
               }
             },
-            "description": "Terminal state conflict"
+            "description": "Terminal state or activity changed"
           },
           "410": {
             "content": {
@@ -138400,7 +138646,7 @@
             "description": "Terminal service unavailable"
           }
         },
-        "summary": "Terminate one terminal",
+        "summary": "Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.",
         "tags": [
           "workspaces"
         ],
@@ -138541,6 +138787,140 @@
           }
         },
         "summary": "Read one terminal",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/terminals/{id}/activity": {
+      "get": {
+        "operationId": "getTerminalActivity",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Terminal or retained artifact id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalActivityResponse"
+                }
+              }
+            },
+            "description": "Current terminal activity"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed terminal request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal operation forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal state or profile conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal expired"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal transport failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Terminal service unavailable"
+          }
+        },
+        "summary": "Read terminal activity and the revision for an idle-only close",
         "tags": [
           "workspaces"
         ],
@@ -139078,6 +139458,14 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Include terminal modes for screen recovery",
+            "in": "query",
+            "name": "include_modes",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

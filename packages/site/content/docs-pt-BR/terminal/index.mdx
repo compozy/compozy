@@ -21,6 +21,46 @@ O daemon resolve um `cwd` relativo dentro da worktree. Um `cwd` absoluto precisa
 
 Enquanto um terminal estiver em execução na worktree, o daemon recusará a remoção dela com `worktree_operation_in_progress`. Feche o terminal primeiro. Quando ele encerrar, você poderá remover a worktree.
 
+## Navegue no terminal
+
+O cabeçalho mostra a worktree, a pasta atual e o comando em execução quando esses dados estão disponíveis.
+O título personalizado permanece. Um sino marca o terminal em segundo plano até você voltar a ele.
+Selecione a pasta para copiar o caminho ou abri-la em Arquivos.
+
+| Ação                                  | macOS                       | Linux e Windows            |
+| ------------------------------------- | --------------------------- | -------------------------- |
+| Buscar no terminal                    | Command+F                   | Ctrl+Shift+F               |
+| Selecionar tudo                       | Command+A                   | Ctrl+Shift+A               |
+| Limpar o buffer local                 | Command+Shift+K             | Ctrl+Shift+K               |
+| Rolar uma página                      | Shift+Page Up ou Page Down  | Shift+Page Up ou Page Down |
+| Ir ao início ou ao fim                | Command+Shift+Home ou End   | Ctrl+Shift+Home ou End     |
+| Ampliar, reduzir ou restaurar a fonte | Command com `=`, `-` ou `0` | Ctrl com `=`, `-` ou `0`   |
+
+Selecione um trecho de uma linha antes da busca para usar esse texto.
+Filtre por maiúsculas e minúsculas, palavras inteiras ou expressão regular.
+Pressione Enter para avançar, Shift+Enter para voltar ou Escape para retornar ao shell.
+Ao consultar o histórico, **Ver nova saída** indica que chegou mais texto. Selecione essa opção para ir ao fim.
+
+Command+K abre a paleta de comandos no macOS. Ctrl+C, Ctrl+D, Ctrl+L, Ctrl+R e Ctrl+W continuam no shell.
+Clique com o botão direito para copiar, colar, buscar ou citar uma seleção na sessão.
+Se o programa controlar o mouse, segure Shift ao clicar com o botão direito para abrir o menu do terminal.
+
+## Abra links e insira caminhos
+
+Segure Command ou Ctrl e clique em um endereço HTTP ou HTTPS.
+O mesmo gesto abre `src/main.ts:12:4` em Arquivos.
+O caminho deve ficar dentro do projeto ou da worktree. Caminhos relativos exigem a pasta atual informada pelo shell.
+Links que ocupam várias linhas continuam ativos.
+Sequências de escape do terminal não criam links clicáveis nem alteram a área de transferência.
+
+Arraste arquivos para um terminal editável para inserir os caminhos entre aspas. O navegador pode fornecer apenas o nome.
+Revise os caminhos e pressione Enter. O gesto não transfere arquivos para um computador remoto.
+Confira a prévia antes de colar várias linhas, uma tabulação ou um bloco grande. Cancelar mantém o prompt intacto.
+
+Após o encerramento do processo, **Reiniciar shell** abre outro shell no mesmo perfil e workspace.
+Ele usa a última pasta conhecida dentro do projeto ou da worktree. Caso contrário, usa a pasta inicial.
+Ele não executa o comando anterior.
+
 ## Escolha por onde começar
 
 | Objetivo                                                          | Comece aqui                                                 |

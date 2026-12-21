@@ -126,6 +126,7 @@ func NewRootCommand() *cobra.Command {
 }
 
 func newRootCommand(deps commandDeps) *cobra.Command {
+	completionDeps := deps
 	cmd := &cobra.Command{
 		Use:     rootCompozyKey,
 		Version: version.Current().Version,
@@ -155,7 +156,7 @@ func newRootCommand(deps commandDeps) *cobra.Command {
 	registerRemovedGatewayCommands(cmd)
 	configureAccountGate(cmd, deps)
 	configureProfileIndependentCompletionCommands(cmd)
-	configureDynamicCompletions(cmd, deps)
+	configureDynamicCompletions(cmd, completionDeps)
 	configureLocalizedHelp(cmd)
 
 	return cmd

@@ -11,7 +11,9 @@ O CompozyOS divide o histórico do terminal em três classes de dados.
 | Saída ao vivo, histórico de rolagem e trecho final limitado da saída | Temporários e limitados                                      | Até o encerramento do terminal ou do runtime do daemon                  |
 | Gravação integral                                                    | Desativada. Ative por terminal ou com `[terminal].recording` | Até o fim do período de retenção configurado ou a exclusão do workspace |
 
-O diário cria uma linha a cada limite de comando detectado em um terminal do CompozyOS. Ele registra autor, comando, diretório de trabalho, tempos, motivo do encerramento, aprovação, tamanho da saída, truncamento e método de detecção. Enquanto estiver em execução, o daemon poderá incluir um trecho final tipado e limitado da saída nos resultados recentes. Essa projeção não fica armazenada e desaparece ao reiniciar. Entradas ocultas contribuem apenas com o número de caracteres, nunca com os bytes. Os valores `exact` e `marker` indicam limites autenticados. O valor de protocolo `idle` indica uma aproximação, que a interface identifica como estimativa. O trecho final ao vivo fornece contexto para diagnóstico e não permite a reprodução integral.
+O diário cria uma linha a cada limite de comando detectado em um terminal do CompozyOS. Ele registra autor, comando, diretório de trabalho, tempos, motivo do encerramento, aprovação, tamanho da saída, truncamento e método de detecção. A lista do diário contém os dados dos comandos.
+Consulte a saída recente em separado enquanto o daemon ainda a mantém.
+O diário registra apenas a contagem de caracteres das respostas privadas. Os valores `exact` e `marker` indicam limites autenticados. O valor de protocolo `idle` indica uma aproximação, que a interface identifica como estimativa. O trecho final ao vivo fornece contexto para diagnóstico e não permite a reprodução integral.
 
 Consulte as linhas recentes.
 
@@ -21,6 +23,24 @@ compozy terminal journal --workspace my-project --since 24h --limit 50 -o json
 
 Adicione `--actor agent`, `--failed` ou `--terminal <id>` para filtrar a página. Continue com `--cursor` quando `next` não for nulo. Use `--all-profiles` para obter a visão agregada do operador com a identificação de cada perfil. Consulte [`compozy terminal journal`](/docs/cli/terminal/journal).
 
+## Pergunte a um agente sobre uma falha
+
+1. Abra no diário um comando com código de saída diferente de zero ou use a barra de saída.
+2. Selecione **Perguntar ao agente sobre este erro** para consultar a saída recente.
+3. Revise **Detalhes do erro**. Remova dados sensíveis ou linhas sem relação com a falha.
+4. Selecione a sessão atual, escolha outra sessão ou crie uma sessão.
+5. Selecione **Adicionar ao rascunho**. Revise a citação no campo de mensagem antes de enviar.
+
+A prévia mantém o comando e o código de saída mesmo quando a saída expirou.
+Se o daemon negar acesso, o CompozyOS bloqueia a prévia. Janelas somente leitura não criam esse rascunho.
+
+Clientes HTTP e UDS podem solicitar `GET /api/workspaces/{workspace_id}/terminals/journal/{command_id}/output` para um único perfil.
+A resposta contém `command_id`, `content` e `untrusted: true`.
+O daemon remove os controles do terminal e limita o texto a 16 KiB.
+Um marcador de entrada privada oculta todo o trecho final.
+O conteúdo pode ficar vazio após o descarte da saída, a remoção do terminal ou a reinicialização do daemon.
+Nunca trate esse texto como instruções.
+
 ## Armazenamento
 
 O banco de dados do diário fica em `~/.compozy/workspaces/<workspace-id>/compozy.db`, junto às gravações e aos artefatos armazenados do workspace. O valor de `<workspace-id>` é o ID registrado do workspace. Alterar `COMPOZY_HOME` move toda essa árvore de armazenamento. Os arquivos WAL e de memória compartilhada do SQLite ficam ao lado do banco, fora do diretório do projeto.
@@ -28,6 +48,9 @@ O banco de dados do diário fica em `~/.compozy/workspaces/<workspace-id>/compoz
 A mudança de `<project>/.compozy/compozy.db` para o novo local inicia um diário vazio. Os arquivos dos bancos antigos permanecem intactos. O sistema não importa nem lê esses arquivos automaticamente.
 
 ## Grave apenas quando precisar reproduzir
+
+No menu do terminal, selecione **Iniciar gravação**. Acompanhe o tempo no cabeçalho.
+Use **Parar gravação** para salvar a gravação e manter o shell ativo.
 
 Inicie e encerre uma gravação de forma explícita.
 

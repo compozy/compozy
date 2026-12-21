@@ -14,11 +14,13 @@ import {
 } from "@/lib/api-client";
 
 import {
+  terminalActivityResponseSchema,
   terminalAttachTicketResponseSchema,
   terminalExitResponseSchema,
   terminalInputAnswerResponseSchema,
   terminalInputRejectResponseSchema,
   terminalInputRequestsResponseSchema,
+  terminalJournalOutputSchema,
   terminalJournalResponseSchema,
   terminalListResponseSchema,
   terminalReadResponseSchema,
@@ -29,8 +31,10 @@ import {
 } from "../lib/terminal-contract-schema";
 import type {
   CreateTerminalInput,
+  TerminalActivity,
   TerminalAttachMode,
   TerminalAttachTicket,
+  TerminalCloseRequest,
   TerminalExit,
   TerminalInfo,
   TerminalInputAnswerResult,
@@ -49,6 +53,7 @@ import type {
   TerminalWaitUntil,
 } from "../types";
 import {
+  TerminalProtocolError,
   parseTerminalResponse,
   readTerminalBody,
   terminalResourceURL,
@@ -112,6 +117,23 @@ export async function fetchTerminal(
   return payload.terminal;
 }
 
+/** Read directly before close. A cached observation cannot authorize termination. */
+export async function fetchTerminalActivity(
+  workspaceId: string,
+  terminalId: string,
+  scope: TerminalProfileScopeParams,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<TerminalActivity> {
+  const url = terminalResourceURL(workspaceId, terminalId, "/activity", computerId);
+  const payload = await parseTerminalResponse(
+    withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
+    terminalActivityResponseSchema,
+    { method: "GET", cache: "no-store", signal }
+  );
+  return payload.activity;
+}
+
 /** Creates a terminal in the requested data scope using proof from the viewer's registered desktop. */
 export async function createTerminal(
   workspaceId: string,
@@ -141,17 +163,24 @@ export async function closeTerminal(
   workspaceId: string,
   terminalId: string,
   scope: TerminalProfileScopeParams,
-  terminalSignal?: TerminalSignal,
+  termination?: TerminalSignal | { ifIdleRevision: string },
   abortSignal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalExit | null> {
+  let request: TerminalCloseRequest | undefined;
+  if (typeof termination === "string") {
+    request = { signal: termination };
+  } else if (termination !== undefined) {
+    if (!termination.ifIdleRevision?.trim()) throw new TerminalProtocolError(400);
+    request = { signal: "HUP", if_idle_revision: termination.ifIdleRevision };
+  }
   const url = terminalResourceURL(workspaceId, terminalId, "", computerId);
   const payload = await parseTerminalResponse(
     withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
     terminalExitResponseSchema,
     {
       method: "DELETE",
-      body: terminalSignal ? JSON.stringify({ signal: terminalSignal }) : undefined,
+      body: request ? JSON.stringify(request) : undefined,
       signal: abortSignal,
     }
   );
@@ -187,6 +216,7 @@ export async function mintTerminalAttachTicket(
 
 export interface TerminalReadParams {
   view: TerminalReadView;
+  includeModes?: boolean;
   maxBytes?: number;
   sinceSeq?: bigint;
   from?: number;
@@ -204,6 +234,7 @@ export async function readTerminal(
 ): Promise<TerminalReadResult> {
   const query = terminalScopeQuery({ profile: scope.profile });
   query.set("view", params.view);
+  if (params.includeModes) query.set("include_modes", "true");
   if (params.maxBytes !== undefined) query.set("max_bytes", String(params.maxBytes));
   if (params.sinceSeq !== undefined) query.set("since_seq", String(params.sinceSeq));
   if (params.from !== undefined) query.set("from", String(params.from));
@@ -336,6 +367,26 @@ export async function controlTerminalRecording(
     { method: "POST", body: JSON.stringify({ action }), signal: abortSignal }
   );
   return payload.recording;
+}
+
+export async function fetchTerminalJournalOutput(
+  workspaceId: string,
+  commandId: string,
+  scope: TerminalProfileScopeParams,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<string> {
+  const root = terminalWorkspaceRoot(workspaceId, computerId);
+  const output = await parseTerminalResponse(
+    withTerminalQuery(
+      `${root}/journal/${encodeURIComponent(commandId)}/output`,
+      terminalScopeQuery(scope)
+    ),
+    terminalJournalOutputSchema,
+    { method: "GET", signal, cache: "no-store" }
+  );
+  if (output.command_id !== commandId) throw new TerminalProtocolError(200);
+  return output.content;
 }
 
 export async function fetchTerminalJournal(

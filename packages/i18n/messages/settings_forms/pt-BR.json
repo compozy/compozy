@@ -352,5 +352,19 @@
     "settings_forms_source_off": "desativada",
     "settings_forms_inherited": "herdado",
     "settings_forms_invalid_terminal_shell": "Digite o nome de um comando ou um caminho absoluto.",
-    "settings_forms_marketplace_never_read": "nunca"
+    "settings_forms_marketplace_never_read": "nunca",
+    "settings_forms_terminal_appearance": "Aparência do terminal",
+    "settings_forms_terminal_cursor": "Formato do cursor",
+    "settings_forms_terminal_block": "Bloco",
+    "settings_forms_terminal_bar": "Barra",
+    "settings_forms_terminal_underline": "Sublinhado",
+    "settings_forms_terminal_blink": "Piscar cursor",
+    "settings_forms_terminal_scrollback_lines": "Linhas no histórico de rolagem",
+    "settings_forms_terminal_scrollback_help": "Cada visualização mantém entre 1.000 e 50.000 linhas. Reduzir este limite remove as linhas mais antigas dessa visualização.",
+    "settings_forms_terminal_scrollback_invalid": "Digite um número inteiro entre 1.000 e 50.000.",
+    "settings_forms_terminal_contrast": "Contraste mínimo",
+    "settings_forms_terminal_contrast_auto": "Automático",
+    "settings_forms_terminal_contrast_help": "O modo automático usa 4,5 nos temas claros e preserva as cores originais nos temas escuros.",
+    "settings_forms_terminal_contrast_off": "Cores originais",
+    "settings_forms_terminal_ratio": "{value} para 1"
 }

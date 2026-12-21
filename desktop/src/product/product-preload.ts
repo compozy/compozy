@@ -1,7 +1,8 @@
 import type { Locale, LocalePreference } from "@compozy/i18n";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import { createBrowserBridge } from "../browser/renderer-bridge";
+import { pageZoomForKey, PRODUCT_ZOOM_CHANNEL } from "../window/zoom-policy";
 
 import {
   PRODUCT_IPC_CHANNEL,
@@ -36,6 +37,23 @@ async function invoke<M extends ProductMethod>(
   }
   return response;
 }
+
+// Resolve focus on the key event itself. A focus-change IPC can arrive after
+// a shortcut when the operator moves between a terminal and another window.
+window.addEventListener(
+  "keydown",
+  event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    const terminal =
+      event.target instanceof Element && !!event.target.closest('[data-slot="terminal-view"]');
+    const direction = pageZoomForKey(event, terminal, process.platform);
+    if (!direction) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    ipcRenderer.send(PRODUCT_ZOOM_CHANNEL, direction);
+  },
+  true
+);
 
 // Capture daemon mount requests before the product renderer subscribes.
 const browser = createBrowserBridge(ipcRenderer);
@@ -93,6 +111,10 @@ contextBridge.exposeInMainWorld("compozyShell", {
     },
   },
   files: {
+    // Electron keeps native paths out of the renderer's File objects.
+    getDroppedFilePath(file: File): string {
+      return webUtils.getPathForFile(file);
+    },
     async listOpenTargets() {
       return await invoke("files.list_open_targets", {});
     },

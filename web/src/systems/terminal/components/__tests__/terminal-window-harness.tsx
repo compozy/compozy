@@ -175,6 +175,25 @@ export const stubEngineLoader = (): Promise<TerminalEngine> =>
         resize: () => undefined,
         refresh: () => undefined,
         reset: () => undefined,
+        buffer: {
+          active: { viewportY: 0, baseY: 0, type: "normal" },
+          onBufferChange: () => ({ dispose: () => undefined }),
+        },
+        modes: { mouseTrackingMode: "none" },
+        input: () => undefined,
+        paste: () => undefined,
+        parser: { registerOscHandler: () => ({ dispose: () => undefined }) },
+        registerLinkProvider: () => ({ dispose: () => undefined }),
+        onScroll: () => ({ dispose: () => undefined }),
+        onResize: () => ({ dispose: () => undefined }),
+        onWriteParsed: () => ({ dispose: () => undefined }),
+        clearSelection: () => undefined,
+        scrollToBottom: () => undefined,
+        scrollToTop: () => undefined,
+        scrollPages: () => undefined,
+        scrollLines: () => undefined,
+        selectAll: () => undefined,
+        clear: () => undefined,
         focus: () => undefined,
         blur: () => undefined,
         dispose: () => undefined,
@@ -182,8 +201,18 @@ export const stubEngineLoader = (): Promise<TerminalEngine> =>
         getSelectionPosition: () => undefined,
         attachCustomKeyEventHandler: () => undefined,
         onData: () => ({ dispose: () => undefined }),
+        onBell: () => ({ dispose: () => undefined }),
         onSelectionChange: () => ({ dispose: () => undefined }),
       }) as unknown as ReturnType<TerminalEngine["createTerminal"]>,
+    createSearchAddon: () => ({
+      activate: () => undefined,
+      dispose: () => undefined,
+      findNext: () => false,
+      findPrevious: () => false,
+      clearDecorations: () => undefined,
+      clearActiveDecoration: () => undefined,
+      onDidChangeResults: () => ({ dispose: () => undefined }),
+    }),
     createFitAddon: () => ({
       activate: () => undefined,
       dispose: () => undefined,
@@ -224,6 +253,9 @@ export function stubTerminalTicketFetch(): () => void {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/activity")) {
+      return Response.json({ activity: { state: "idle", reasons: [], revision: "shell.1" } });
+    }
     if (url.includes("/read")) {
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
       return new Promise<Response>((_resolve, reject) => {

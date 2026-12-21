@@ -17,7 +17,10 @@ compozy terminal journal --workspace my-project --all-profiles -o json
 
 As linhas agregadas incluem `profile_id` e `profile_name`. Ler um terminal com `--all-profiles` localiza o terminal em qualquer perfil e identifica o perfil proprietário. Use `all_profiles=true` nos detalhes, no fluxo do catálogo ou no download da gravação ou do artefato para obter o mesmo resultado. Ler a saída, aguardar, conectar-se, citar e fazer alterações continuam sendo operações de um único perfil. A opção `--all-profiles` não permite alterações entre perfis.
 
-As sessões de agentes seguem a mesma política de leitura dos outros dados agregados. Uma sessão que aprova tudo ou tem acesso irrestrito ao workspace pode usar `all_profiles=true` em qualquer leitura de terminal. Os demais agentes recebem `profile_selection_conflict` em todas essas leituras.
+Nas rotas com leitura agregada, o agente precisa de uma sessão com aprovação total ou de acesso irrestrito ao workspace.
+Os demais agentes recebem `profile_selection_conflict`.
+Atividade, fechamento condicional, recuperação da tela e prévia de saída sempre exigem um perfil.
+Use o computador, o workspace e o perfil do terminal. Uma linha agregada do diário não dá acesso à saída.
 
 ## Arquivamento e exclusão
 

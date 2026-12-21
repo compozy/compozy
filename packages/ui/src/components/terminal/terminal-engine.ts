@@ -7,6 +7,8 @@
  * instead of a module graph to intercept.
  */
 
+import type { SearchAddon } from "@xterm/addon-search";
+import { TERMINAL_HIGHLIGHT_LIMIT } from "./terminal-navigation";
 import type { ITerminalAddon, ITerminalOptions, Terminal } from "@xterm/xterm";
 
 export interface TerminalDimensions {
@@ -25,6 +27,7 @@ export interface TerminalRendererAddon extends ITerminalAddon {
 
 export interface TerminalEngine {
   createTerminal(options: ITerminalOptions): Terminal;
+  createSearchAddon(): SearchAddon;
   createFitAddon(): TerminalFitAddon;
   createRendererAddon(): TerminalRendererAddon;
 }
@@ -42,14 +45,16 @@ let pendingEngine: Promise<TerminalEngine> | null = null;
  */
 export const loadTerminalEngine: TerminalEngineLoader = () => {
   pendingEngine ??= (async () => {
-    const [core, fit, webgl] = await Promise.all([
+    const [core, fit, webgl, search] = await Promise.all([
       import("@xterm/xterm"),
       import("@xterm/addon-fit"),
       import("@xterm/addon-webgl"),
+      import("@xterm/addon-search"),
       import("@xterm/xterm/css/xterm.css"),
     ]);
     return {
       createTerminal: (options: ITerminalOptions) => new core.Terminal(options),
+      createSearchAddon: () => new search.SearchAddon({ highlightLimit: TERMINAL_HIGHLIGHT_LIMIT }),
       createFitAddon: () => new fit.FitAddon(),
       createRendererAddon: () => new webgl.WebglAddon(),
     };

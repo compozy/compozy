@@ -36,23 +36,21 @@ export class TerminalOutputConsumer {
       return;
     }
     const epoch = this.options.currentEpoch();
-    void this.options.emulator
-      .run(
-        async () => {
-          if (epoch !== this.options.currentEpoch()) return;
-          await this.options.write(bytes);
-          this.options.commit(end);
-          if (replayComplete && epoch === this.options.currentEpoch()) {
-            this.options.onReplayComplete();
-          }
-        },
-        size,
-        end
-      )
-      .catch(cause => {
+    this.options.emulator.output(
+      seq,
+      bytes,
+      replayComplete,
+      async (data, through, complete) => {
+        if (epoch !== this.options.currentEpoch()) return;
+        await this.options.write(data);
+        this.options.commit(through);
+        if (complete && epoch === this.options.currentEpoch()) this.options.onReplayComplete();
+      },
+      cause => {
         if (this.options.isStopped() || epoch !== this.options.currentEpoch()) return;
         this.options.reportError(cause);
         this.options.reconnect();
-      });
+      }
+    );
   }
 }

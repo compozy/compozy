@@ -15,7 +15,7 @@ import {
 
 import { sessionWorkspacePath } from "../adapters/session-workspace-path";
 import { readFilePathResolutionBase } from "../lib/file-path-resolution-base";
-import { resolveFilePath, type FilePathToken } from "../lib/file-path-links";
+import { resolveFilePath, type FilePathToken } from "@/lib/file-path-links";
 import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";
 
 export interface OpenInEditor {

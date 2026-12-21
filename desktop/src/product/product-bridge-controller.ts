@@ -30,7 +30,7 @@ export interface ProductTarget {
  * another origin, or another `webContents` (boot window, devtools) never qualifies.
  */
 export function isProductMainFrame(
-  event: IpcMainInvokeEvent,
+  event: Pick<IpcMainInvokeEvent, "senderFrame" | "sender">,
   target: ProductTarget | null
 ): boolean {
   if (!target || target.window.isDestroyed()) return false;

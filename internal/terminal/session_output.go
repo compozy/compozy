@@ -52,6 +52,10 @@ func (s *session) readOutput() {
 }
 
 func (s *session) consumeMarkerFacts(facts []MarkerFacts) {
+	facts = s.observeActivity(facts)
+	if len(facts) == 0 {
+		return
+	}
 	s.markerMu.Lock()
 	defer s.markerMu.Unlock()
 	if err := s.manager.journal.ConsumeMarkerFacts(s.ctx, s.Info(), facts); err != nil {

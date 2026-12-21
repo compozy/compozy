@@ -785,28 +785,31 @@ never a legal color for UI copy.
 
 <!-- BEGIN:tokens:terminal-ansi -->
 
-| Token                  | Dark                      | Light                     |
-| ---------------------- | ------------------------- | ------------------------- |
-| `--terminal-bg`        | `#0a0a0a`                 | `#f6f6f6`                 |
-| `--terminal-fg`        | `#ececec`                 | `#0a0a0a`                 |
-| `--terminal-cursor`    | `#3df2e0`                 | `#2448e6`                 |
-| `--terminal-selection` | `rgba(47, 91, 255, 0.32)` | `rgba(36, 72, 230, 0.18)` |
-| `--terminal-ansi-0`    | `#1b1b1b`                 | `#1a1a1a`                 |
-| `--terminal-ansi-1`    | `#f87171`                 | `#c4302b`                 |
-| `--terminal-ansi-2`    | `#34d399`                 | `#0a7650`                 |
-| `--terminal-ansi-3`    | `#f5b14c`                 | `#9a5b00`                 |
-| `--terminal-ansi-4`    | `#5b7fff`                 | `#2448e6`                 |
-| `--terminal-ansi-5`    | `#a78bfa`                 | `#6d4fd8`                 |
-| `--terminal-ansi-6`    | `#3df2e0`                 | `#0a6f86`                 |
-| `--terminal-ansi-7`    | `#c4d1d9`                 | `#3a4852`                 |
-| `--terminal-ansi-8`    | `#5f7382`                 | `#7b8a95`                 |
-| `--terminal-ansi-9`    | `#fa9494`                 | `#a3221e`                 |
-| `--terminal-ansi-10`   | `#6ee7b7`                 | `#0b6e4b`                 |
-| `--terminal-ansi-11`   | `#f8c77a`                 | `#7a4800`                 |
-| `--terminal-ansi-12`   | `#8fa6ff`                 | `#1d3cc4`                 |
-| `--terminal-ansi-13`   | `#c4b5fd`                 | `#5638b8`                 |
-| `--terminal-ansi-14`   | `#b5faf6`                 | `#085a6d`                 |
-| `--terminal-ansi-15`   | `#ffffff`                 | `#0a0a0a`                 |
+| Token                      | Dark                      | Light                     |
+| -------------------------- | ------------------------- | ------------------------- |
+| `--terminal-bg`            | `#0a0a0a`                 | `#f6f6f6`                 |
+| `--terminal-fg`            | `#ececec`                 | `#0a0a0a`                 |
+| `--terminal-cursor`        | `#3df2e0`                 | `#2448e6`                 |
+| `--terminal-selection`     | `rgba(47, 91, 255, 0.32)` | `rgba(36, 72, 230, 0.18)` |
+| `--terminal-search-match`  | `#493916`                 | `#ffedbb`                 |
+| `--terminal-search-active` | `#23477a`                 | `#bcdcff`                 |
+| `--terminal-search-border` | `var(--terminal-cursor)`  | `var(--terminal-cursor)`  |
+| `--terminal-ansi-0`        | `#1b1b1b`                 | `#1a1a1a`                 |
+| `--terminal-ansi-1`        | `#f87171`                 | `#c4302b`                 |
+| `--terminal-ansi-2`        | `#34d399`                 | `#0a7650`                 |
+| `--terminal-ansi-3`        | `#f5b14c`                 | `#9a5b00`                 |
+| `--terminal-ansi-4`        | `#5b7fff`                 | `#2448e6`                 |
+| `--terminal-ansi-5`        | `#a78bfa`                 | `#6d4fd8`                 |
+| `--terminal-ansi-6`        | `#3df2e0`                 | `#0a6f86`                 |
+| `--terminal-ansi-7`        | `#c4d1d9`                 | `#3a4852`                 |
+| `--terminal-ansi-8`        | `#5f7382`                 | `#7b8a95`                 |
+| `--terminal-ansi-9`        | `#fa9494`                 | `#a3221e`                 |
+| `--terminal-ansi-10`       | `#6ee7b7`                 | `#0b6e4b`                 |
+| `--terminal-ansi-11`       | `#f8c77a`                 | `#7a4800`                 |
+| `--terminal-ansi-12`       | `#8fa6ff`                 | `#1d3cc4`                 |
+| `--terminal-ansi-13`       | `#c4b5fd`                 | `#5638b8`                 |
+| `--terminal-ansi-14`       | `#b5faf6`                 | `#085a6d`                 |
+| `--terminal-ansi-15`       | `#ffffff`                 | `#0a0a0a`                 |
 
 <!-- END:tokens:terminal-ansi -->
 

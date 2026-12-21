@@ -220,6 +220,33 @@ func TestRingReplayContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should restore mouse modes only on request at the exact screen sequence", func(t *testing.T) {
+		t.Parallel()
+		ring := NewRing(8)
+		appendFrame := func(text string) uint64 {
+			ring.SetModePreamble([]byte(text))
+			_, seq := ring.Append([]byte(text))
+			return seq
+		}
+		part := appendFrame("\x1b[?100")
+		screen := appendFrame("3;1006;1004;1049;2004h\x1b=")
+		latest := appendFrame("\x1b[?1003;1006;1049l\x1b>\x1b[6n")
+		if got := ring.screenModesAt(part); got != "" {
+			t.Fatalf("incomplete frame applied a future mode: %q", got)
+		}
+		if got, want := ring.screenModesAt(
+			screen,
+		), "\x1b[?1049h\x1b[?1004h\x1b[?2004h\x1b=\x1b[?1003h\x1b[?1006h"; got != want {
+			t.Fatalf("screen modes = %q, want %q", got, want)
+		}
+		if got, want := ring.screenModesAt(latest), "\x1b[?1049l\x1b[?1004h\x1b[?2004h\x1b>"; got != want {
+			t.Fatalf("latest modes = %q, want %q", got, want)
+		}
+		if got := ring.screenModesAt(appendFrame("\x1bc")); got != "" {
+			t.Fatalf("reset retained modes: %q", got)
+		}
+	})
+
 	t.Run("Should preserve alternate-screen transitions in replay [UT-015]", func(t *testing.T) {
 		t.Parallel()
 		ring := NewRing(40)

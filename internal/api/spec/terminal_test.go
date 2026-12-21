@@ -25,6 +25,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			http.MethodGet + " " + terminalPath:                                               "listTerminals",
 			http.MethodPost + " " + terminalPath:                                              "createTerminal",
 			http.MethodGet + " " + terminalPath + "/{id}":                                     "getTerminal",
+			http.MethodGet + " " + terminalPath + "/{id}/activity":                            "getTerminalActivity",
 			http.MethodDelete + " " + terminalPath + "/{id}":                                  "deleteTerminal",
 			http.MethodPost + " " + terminalPath + "/{id}/attach-ticket":                      "mintTerminalAttachTicket",
 			http.MethodGet + " " + terminalPath + "/{id}/stream":                              "streamTerminal",
@@ -37,6 +38,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			http.MethodPost + " " + terminalPath + "/{id}/input-requests/{request_id}/reject": "rejectTerminalInputRequest",
 			http.MethodPost + " " + terminalPath + "/{id}/recording":                          "controlTerminalRecording",
 			http.MethodGet + " " + terminalPath + "/journal":                                  "queryTerminalJournal",
+			http.MethodGet + " " + terminalPath + "/journal/{command_id}/output":              "getTerminalJournalOutput",
 			http.MethodGet + " " + terminalPath + "/recordings/{id}":                          "downloadTerminalRecording",
 			http.MethodGet + " " + terminalPath + "/artifacts/{id}":                           "downloadTerminalArtifact",
 		}
@@ -68,6 +70,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			"listTerminals":              append([]int{200, 422}, common...),
 			"createTerminal":             append([]int{201, 404, 422}, common...),
 			"getTerminal":                append([]int{200, 404, 410}, common...),
+			"getTerminalActivity":        append([]int{200, 404, 410}, common...),
 			"deleteTerminal":             append([]int{200, 404, 410}, common...),
 			"mintTerminalAttachTicket":   append([]int{201, 404, 422}, common...),
 			"streamTerminal":             append([]int{101}, common...),
@@ -80,6 +83,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			"rejectTerminalInputRequest": append([]int{200, 404}, common...),
 			"controlTerminalRecording":   append([]int{200, 404, 422}, common...),
 			"queryTerminalJournal":       append([]int{200, 422}, common...),
+			"getTerminalJournalOutput":   append([]int{200, 404}, common...),
 			"downloadTerminalRecording":  append([]int{200, 404}, common...),
 			"downloadTerminalArtifact":   append([]int{200, 404}, common...),
 		}

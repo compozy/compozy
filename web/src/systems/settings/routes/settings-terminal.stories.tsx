@@ -15,7 +15,8 @@ const meta: Meta<typeof StorybookRouteCanvas> = {
     layout: "fullscreen",
     docs: {
       description: {
-        component: "Live terminal process, retention, recording, and capacity policy.",
+        component:
+          "Live terminal appearance, process, retention, recording, and capacity settings.",
       },
     },
   },
@@ -25,7 +26,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** The ten `[terminal]` keys on their own Settings section. */
+/** Terminal settings with the current cursor, scrollback, and contrast values. */
 export const Default: Story = {
   args: {},
   parameters: appRouteParameters("/settings/terminal"),

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TerminalSelectionRange } from "@compozy/ui";
 
 import { terminalQuoteFromSelection } from "../lib/terminal-quote";
+import type { TerminalDirectoryActions } from "../lib/terminal-window-actions";
 import type { TerminalExitNotice, TerminalInfo } from "../types";
 import { TerminalExitBar } from "./terminal-exit-bar";
 import { TerminalSelectionActions } from "./terminal-quote-block";
@@ -17,6 +18,7 @@ export interface TerminalPipeLogPaneProps {
   /** Line number of the first line shown, so the gutter stays truthful. */
   firstLineNumber: number;
   exit?: TerminalExitNotice | null;
+  directory?: TerminalDirectoryActions;
   selectionActions?: TerminalPaneSelectionActions;
 }
 
@@ -33,6 +35,7 @@ export function TerminalPipeLogPane({
   lines,
   firstLineNumber,
   exit,
+  directory,
   selectionActions,
 }: TerminalPipeLogPaneProps) {
   const locale = useLocale();
@@ -88,7 +91,7 @@ export function TerminalPipeLogPane({
           quote={terminalQuoteFromSelection(terminal.id, selection)}
         />
       ) : null}
-      {exit ? <TerminalExitBar exit={exit} terminal={terminal} /> : null}
+      {exit ? <TerminalExitBar directory={directory} exit={exit} terminal={terminal} /> : null}
     </div>
   );
 }

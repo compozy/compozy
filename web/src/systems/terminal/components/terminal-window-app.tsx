@@ -3,6 +3,8 @@
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Activity } from "react";
+import type { components } from "@compozy/client";
+import { TerminalWindowHostContext } from "../hooks/use-terminal-window-host";
 import type { TerminalEngineLoader } from "@compozy/ui";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -57,6 +59,7 @@ function resolveTerminalPrimarySurface({
 }
 
 export interface TerminalWindowAppProps {
+  appearance?: components["schemas"]["SettingsTerminalAppearancePayload"] | null;
   workspaceId: string;
   computerId?: ComputerId;
   /** Optional provenance chip rendered in the terminal head's status zone. */
@@ -118,7 +121,15 @@ export interface TerminalWindowAppProps {
  * the route names, the journal overlay on top of it, and the edge states. The
  * journal stays mounted while hidden so its scroll and selection survive.
  */
-export function TerminalWindowApp({
+export function TerminalWindowApp(props: TerminalWindowAppProps) {
+  return (
+    <TerminalWindowHostContext value={props}>
+      <TerminalWindowSurface {...props} />
+    </TerminalWindowHostContext>
+  );
+}
+
+function TerminalWindowSurface({
   workspaceId,
   computerId,
   headerStatusExtra,

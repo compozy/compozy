@@ -2,12 +2,15 @@ import type { operations } from "@compozy/client";
 
 import type { TerminalInfo } from "./lib/terminal-contract-schema";
 
-export type { TerminalInfo } from "./lib/terminal-contract-schema";
+export type { TerminalActivity, TerminalInfo } from "./lib/terminal-contract-schema";
 
 type TerminalCreateRequest =
   operations["createTerminal"]["requestBody"]["content"]["application/json"];
 type TerminalTicketRequest =
   operations["mintTerminalAttachTicket"]["requestBody"]["content"]["application/json"];
+export type TerminalCloseRequest = NonNullable<
+  operations["deleteTerminal"]["requestBody"]
+>["content"]["application/json"];
 type TerminalSignalRequest =
   operations["signalTerminal"]["requestBody"]["content"]["application/json"];
 type TerminalJournalResponse =

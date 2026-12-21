@@ -228,6 +228,15 @@ func TestService(t *testing.T) {
 		if len(page.Entries) != 3 {
 			t.Fatalf("len(entries) = %d, want 3", len(page.Entries))
 		}
+		one := terminalpkg.Query{CommandID: row.ID, Limit: 1}
+		owned, err := service.Query(ctx, workspaceID, store.ReadScope{ProfileID: row.ProfileID}, one)
+		if err != nil || len(owned.Entries) != 1 || owned.Entries[0].ID != row.ID || owned.Next != "" {
+			t.Fatalf("single command = %#v, %v", owned, err)
+		}
+		foreign, err := service.Query(ctx, workspaceID, store.ReadScope{ProfileID: "profile-b"}, one)
+		if err != nil || len(foreign.Entries) != 0 {
+			t.Fatalf("foreign profile read returned %#v, %v", foreign, err)
+		}
 		got := commandRowByID(t, page, row.ID)
 		if got.ID != row.ID || got.ExitCode == nil || *got.ExitCode != 1 || got.DetectedBy != "exact" ||
 			got.Approval != "approved_once" || got.Actor.Kind != terminalpkg.ActorKindAgent {

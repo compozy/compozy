@@ -16,6 +16,18 @@ last_report: docs/qa/reports/2026-10-17-issue-774-terminal-workspace-stall.md
 overlaps: ET-terminal-browser-lifecycle; ET-terminal-limits-capabilities
 ---
 
+## Recover ordered output and terminal modes (PR #2394)
+
+1. Compare labeled bursts, short interactive echoes, and final output with a second viewer. Keep the Web stream in `flow: "drop"`.
+2. Hide the first window for more than 15 seconds. Generate over 1 MiB of output or more than 1,024 queued frames.
+3. Return to it. Check the grid size, cursor, and screen. Input stays disabled until the replacement snapshot and newer frames agree.
+4. Interrupt a full-screen session with application cursor keys, keypad, mouse reporting, focus events, and bracketed paste enabled.
+5. Force a truncated reconnect. Verify mode restoration before input, without duplicate query replies, old bells, or replayed keystrokes.
+6. Leave the full-screen program. Check the normal screen and confirm that the shell receives no mouse reports.
+7. During resize bursts, observe one initial size and no repeated votes for an unchanged grid.
+8. Simulate repeated WebGL loss. Verify a bounded recovery attempt and a usable DOM renderer after a second failure.
+9. Reconnect during a clear, a redaction marker, and an exit. No old frames can cross these boundaries.
+
 qa-impact: 2026-11-12 (#1607) each Web attach attempt now has a 10 s deadline to reach `ATTACHED`,
 covering the pass mint and a socket that stays in `CONNECTING` or opens silently. A stalled attempt
 retries through the usual backoff with a fresh pass. After three stalls in a row the pane stops

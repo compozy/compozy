@@ -9559,6 +9559,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the sanitized output tail for one terminal command */
+    get: operations["getTerminalJournalOutput"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/terminals/recordings/{id}": {
     parameters: {
       query?: never;
@@ -9604,8 +9621,25 @@ export interface paths {
     get: operations["getTerminal"];
     put?: never;
     post?: never;
-    /** Terminate one terminal */
+    /** Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt. */
     delete: operations["deleteTerminal"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/terminals/{id}/activity": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read terminal activity and the revision for an idle-only close */
+    get: operations["getTerminalActivity"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -19209,6 +19243,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -23280,7 +23315,15 @@ export interface components {
       scope: "user" | "profile" | "workspace" | "agent";
       workspace_id?: string;
     };
+    SettingsTerminalAppearancePayload: {
+      cursor_blink: boolean;
+      cursor_style: string;
+      /** Format: double */
+      minimum_contrast_ratio: number;
+      scrollback_lines: number;
+    };
     SettingsTerminalPayload: {
+      appearance?: components["schemas"]["SettingsTerminalAppearancePayload"] | null;
       default_shell: string;
       detached_ttl: string;
       exit_retention: string;
@@ -24254,6 +24297,24 @@ export interface components {
       can_drive: boolean;
       driving: boolean;
     };
+    TerminalActivityPayload: {
+      command?: string;
+      cwd?: string;
+      reasons: (
+        | "foreground_process"
+        | "subprocess"
+        | "shell_command"
+        | "pending_input"
+        | "recording"
+        | "unverified"
+      )[];
+      revision: string;
+      /** @enum {string} */
+      state: "idle" | "busy" | "unknown";
+    };
+    TerminalActivityResponse: {
+      activity: components["schemas"]["TerminalActivityPayload"];
+    };
     TerminalAnswerInputRequest: {
       input: string;
     };
@@ -24279,6 +24340,7 @@ export interface components {
       terminals: components["schemas"]["TerminalInfoPayload"][];
     };
     TerminalCloseRequest: {
+      if_idle_revision?: string;
       /** @enum {string} */
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
@@ -24417,6 +24479,11 @@ export interface components {
       pending: components["schemas"]["TerminalPendingInputRequest"][];
       resolved: components["schemas"]["TerminalResolvedInputRequest"][];
     };
+    TerminalJournalOutputResponse: {
+      command_id: string;
+      content: string;
+      untrusted: boolean;
+    };
     TerminalJournalResponse: {
       entries: components["schemas"]["TerminalCommandRowPayload"][];
       next: string | null;
@@ -24445,6 +24512,7 @@ export interface components {
     TerminalReadResponse: {
       busy: boolean;
       content: string;
+      mode_preamble?: string;
       seq: string;
       spill?: components["schemas"]["TerminalSpillPayload"] | null;
       truncated: boolean;
@@ -24785,6 +24853,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -24866,6 +24935,7 @@ export interface components {
         | "slow_consumer"
         | "subagent_later_follows_parent"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -24974,6 +25044,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -25091,6 +25162,7 @@ export interface components {
         | "slow_consumer"
         | "subagent_later_follows_parent"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -25197,6 +25269,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -25325,6 +25398,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -25473,6 +25547,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -80788,6 +80863,97 @@ export interface operations {
       };
     };
   };
+  getTerminalJournalOutput: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal command id */
+        command_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalJournalOutputResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal command not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal journal unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
   downloadTerminalRecording: {
     parameters: {
       query?: {
@@ -81153,7 +81319,107 @@ export interface operations {
           "application/json": components["schemas"]["TerminalErrorResponse"];
         };
       };
-      /** @description Terminal state conflict */
+      /** @description Terminal state or activity changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal expired */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
+  getTerminalActivity: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current terminal activity */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalActivityResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
       409: {
         headers: {
           [name: string]: unknown;
@@ -81512,6 +81778,8 @@ export interface operations {
         from?: number;
         /** @description Last scrollback line */
         to?: number;
+        /** @description Include terminal modes for screen recovery */
+        include_modes?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };

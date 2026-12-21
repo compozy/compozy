@@ -14,4 +14,10 @@ export {
   destroyTerminalInstance,
   destroyTerminalInstances,
 } from "../components/terminal/terminal-registry";
+export type {
+  TerminalSearchOptions,
+  TerminalSearchResult,
+  TerminalScrollPosition,
+} from "../components/terminal/terminal-navigation";
 export { TerminalWriteAbandonedError } from "../components/terminal/terminal-write-abandoned";
+export type { TerminalLink, TerminalLinkProvider } from "../components/terminal/terminal-links";

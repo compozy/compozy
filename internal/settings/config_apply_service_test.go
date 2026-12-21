@@ -259,6 +259,45 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		}
 	})
 
+	t.Run("Should apply terminal appearance live and retain it across older clients", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		writeFile(t, home.ConfigFile, baseSettingsConfig())
+		svc := testSectionRevisionService(t, home)
+		before, err := svc.GetSection(ctx, SectionRequest{Section: SectionGeneral})
+		if err != nil {
+			t.Fatal(err)
+		}
+		update := before.General.Settings
+		want := compozyconfig.TerminalAppearanceConfig{
+			CursorStyle: "bar", CursorBlink: false, ScrollbackLines: 15000, MinimumContrastRatio: 4.5,
+		}
+		update.Terminal.Appearance = want
+		req := SectionUpdateRequest{Section: SectionGeneral, General: &update, ExpectedRevision: before.Revision}
+		result, err := svc.ApplySection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Applied || result.RestartRequired || result.Record.Lifecycle != lifecycle.Live {
+			t.Fatalf("terminal appearance apply = %#v, want live apply without restart", result)
+		}
+		update.Terminal.Appearance = compozyconfig.DefaultTerminalConfig().Appearance
+		update.PreserveTerminalAppearance = true
+		update.Terminal.ShellIntegration = !update.Terminal.ShellIntegration
+		req.ExpectedRevision = result.Revision
+		if _, err := svc.ApplySection(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := compozyconfig.LoadForHome(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Terminal.Appearance != want || cfg.Terminal.ShellIntegration != update.Terminal.ShellIntegration {
+			t.Fatalf("legacy writer changed terminal preferences: %#v", cfg.Terminal)
+		}
+	})
+
 	t.Run("Should persist and apply the desktop editor command live [IT-001]", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

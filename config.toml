@@ -57,6 +57,12 @@ max_per_workspace = 8
 max_per_daemon = 32
 max_subscribers = 16
 
+[terminal.appearance]
+cursor_style = "block"
+cursor_blink = true
+scrollback_lines = 5000
+minimum_contrast_ratio = 0.0
+
 [defaults]
 agent = "general"
 provider = "claude"

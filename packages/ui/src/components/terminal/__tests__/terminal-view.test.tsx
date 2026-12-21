@@ -112,6 +112,106 @@ function changeCodeFont(
 }
 
 describe("TerminalView", () => {
+  it("Should bind search results and navigation only to the mounted buffer", async () => {
+    const engine = createFakeEngine();
+    const addon = engine.createSearchAddon();
+    const dispose = vi.fn();
+    let publish: (event: { resultCount: number; resultIndex: number }) => void = () => undefined;
+    vi.spyOn(addon, "onDidChangeResults").mockImplementation(listener => {
+      publish = event => listener(event);
+      return { dispose };
+    });
+    const find = vi.spyOn(addon, "findNext").mockReturnValue(true);
+    const previous = vi.spyOn(addon, "findPrevious");
+    const clear = vi.spyOn(addon, "clearDecorations");
+    engine.createSearchAddon = () => addon;
+    const ref = React.createRef<TerminalViewHandle>();
+    const view = render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+        handleRef={ref}
+      />
+    );
+    const results = vi.fn();
+    const unsubscribe = ref.current!.onSearchResults(results);
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    expect(terminal.options.allowProposedApi).toBe(true);
+    const scroll = vi.spyOn(terminal, "scrollPages");
+    expect(ref.current!.findNext("build", { caseSensitive: true, incremental: true })).toBe(true);
+    expect(find).toHaveBeenCalledWith(
+      "build",
+      expect.objectContaining({
+        caseSensitive: true,
+        incremental: true,
+        decorations: expect.any(Object),
+      })
+    );
+    publish({ resultIndex: 2, resultCount: 12 });
+    expect(results).toHaveBeenLastCalledWith({ current: 3, total: 12, limited: false });
+    ref.current!.findPrevious("build", { caseSensitive: true });
+    expect(previous).toHaveBeenCalledOnce();
+    ref.current!.scrollPages(-1);
+    expect(scroll).toHaveBeenCalledWith(-1);
+    ref.current!.clearSearch();
+    expect(clear).toHaveBeenCalledOnce();
+    find.mockImplementationOnce(() => {
+      throw new SyntaxError("invalid expression");
+    });
+    expect(ref.current!.findNext("[", { regex: true })).toBe(false);
+    expect(results).toHaveBeenLastCalledWith(expect.objectContaining({ invalidRegex: true }));
+    ref.current!.findNext("ready", { regex: true });
+    publish({ resultIndex: 0, resultCount: 1 });
+    expect(results).toHaveBeenLastCalledWith({ current: 1, total: 1, limited: false });
+    clear.mockClear();
+    terminal.acceptKeyEvent(
+      new KeyboardEvent("keydown", { key: "K", ctrlKey: true, shiftKey: true })
+    );
+    expect(clear).toHaveBeenCalledOnce();
+    expect(results).toHaveBeenLastCalledWith({ current: null, total: 0, limited: false });
+    unsubscribe();
+    view.unmount();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("Should report new output above the bottom even when the scrollback ring stays full", async () => {
+    const engine = createFakeEngine();
+    const ref = React.createRef<TerminalViewHandle>();
+    render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+        handleRef={ref}
+      />
+    );
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    const active = terminal.buffer.active;
+    Object.assign(active, { viewportY: 3, baseY: 12 });
+    let parsed: () => void = vi.fn();
+    vi.spyOn(terminal, "onWriteParsed").mockImplementation(listener => {
+      parsed = () => listener();
+      return { dispose: vi.fn() };
+    });
+    const positions = vi.fn();
+    const stop = ref.current!.onScrollPosition(positions);
+    parsed();
+    parsed();
+    await waitFor(() =>
+      expect(positions).toHaveBeenCalledWith({
+        viewportY: 3,
+        baseY: 12,
+        atBottom: false,
+        output: true,
+      })
+    );
+    expect(positions).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("Should keep one emulator across mounts and build its palette from terminal tokens", async () => {
     const engine = createFakeEngine();
     const instanceId = nextInstanceId();
@@ -304,11 +404,96 @@ describe("TerminalView", () => {
     document.documentElement.dataset.theme = "light";
     try {
       await waitFor(() => expect(terminal.options.theme?.background).toBe("#ffffff"));
+      expect(terminal.options.minimumContrastRatio).toBe(4.5);
+      document.documentElement.dataset.theme = "dark";
+      await waitFor(() => expect(terminal.options.minimumContrastRatio).toBe(1));
     } finally {
       delete document.documentElement.dataset.theme;
       style.remove();
     }
   });
+
+  it("Should apply cursor and scrollback preferences to the same live buffer and preserve a static viewer", async () => {
+    const engine = createFakeEngine();
+    const instanceId = nextInstanceId();
+    const loader = loaderFor(engine);
+    const view = (readOnly: boolean) => (
+      <TerminalView
+        aria-label="Terminal output"
+        instanceId={instanceId}
+        engineLoader={loader}
+        cursorStyle="underline"
+        cursorBlink={false}
+        scrollbackLines={50000}
+        minimumContrastRatio={7}
+        readOnly={readOnly}
+      />
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(engine.terminals).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    expect(terminal.options).toMatchObject({
+      cursorStyle: "underline",
+      cursorBlink: false,
+      scrollback: 50000,
+      minimumContrastRatio: 7,
+    });
+    rerender(view(true));
+    expect(terminal.options).toMatchObject({
+      cursorStyle: "block",
+      cursorInactiveStyle: "outline",
+      cursorBlink: false,
+      disableStdin: true,
+    });
+    rerender(view(false));
+    expect(terminal.options.cursorStyle).toBe("underline");
+    expect(engine.terminals).toHaveLength(1);
+  });
+
+  it.each(["MacIntel", "Linux x86_64"])(
+    "Should zoom only the focused buffer on %s and reset to the current theme",
+    async platform => {
+      const platformSpy = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      try {
+        const engine = createFakeEngine();
+        const loader = loaderFor(engine);
+        const handle = React.createRef<TerminalViewHandle>();
+        render(
+          <>
+            <TerminalView aria-label="First" instanceId={nextInstanceId()} engineLoader={loader} />
+            <TerminalView
+              aria-label="Second"
+              instanceId={nextInstanceId()}
+              engineLoader={loader}
+              handleRef={handle}
+            />
+          </>
+        );
+        await waitFor(() => expect(engine.terminals).toHaveLength(2));
+        const terminal = engine.lastTerminal();
+        const base = terminal.options.fontSize ?? 0;
+        const press = (key: string) =>
+          terminal.acceptKeyEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              ctrlKey: platform !== "MacIntel",
+              metaKey: platform === "MacIntel",
+            })
+          );
+        expect(press("=")).toBe(false);
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base + 1));
+        expect(engine.terminals[0]?.options.fontSize).toBe(base);
+        expect(press("0")).toBe(false);
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base));
+        expect(press("-")).toBe(false);
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base - 1));
+        handle.current?.resetZoom();
+        await waitFor(() => expect(terminal.options.fontSize).toBe(base));
+      } finally {
+        platformSpy.mockRestore();
+      }
+    }
+  );
 
   it("Should resolve the write promise only after the emulator reports the parse", async () => {
     const engine = createFakeEngine();
@@ -444,6 +629,78 @@ describe("TerminalView", () => {
     expect(engine.lastTerminal().disposed).toBe(false);
   });
 
+  it("Should suspend only the hidden renderer and restore its existing buffer and fit", async () => {
+    const engine = createFakeEngine({ proposedDimensions: { cols: 90, rows: 31 } });
+    const propose = vi.fn();
+    const loader = loaderFor(engine);
+    const id = nextInstanceId();
+    const view = (visible: boolean) => (
+      <TerminalView
+        aria-label="Terminal"
+        instanceId={id}
+        engineLoader={loader}
+        visible={visible}
+        onProposeDimensions={propose}
+      />
+    );
+    const { rerender } = render(view(true));
+    await waitFor(() => expect(engine.rendererAddons).toHaveLength(1));
+    const terminal = engine.lastTerminal();
+    expect(terminal.options.scrollback).toBe(5000);
+    vi.useFakeTimers();
+    try {
+      rerender(view(false));
+      expect(terminal.options.cursorBlink).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(14_999);
+      });
+      expect(engine.rendererAddons[0].disposed).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(engine.rendererAddons[0].disposed).toBe(true);
+      expect(terminal.disposed).toBe(false);
+      rerender(view(true));
+      expect(terminal.options.cursorBlink).toBe(true);
+      expect(engine.rendererAddons).toHaveLength(2);
+      expect(engine.terminals).toHaveLength(1);
+      expect(propose).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should retry one context loss and keep DOM rendering after a second loss", async () => {
+    const engine = createFakeEngine();
+    const change = vi.fn();
+    render(
+      <TerminalView
+        aria-label="Terminal"
+        instanceId={nextInstanceId()}
+        engineLoader={loaderFor(engine)}
+        onRendererChange={change}
+      />
+    );
+    await waitFor(() => expect(engine.rendererAddons).toHaveLength(1));
+    vi.useFakeTimers();
+    try {
+      act(() => engine.rendererAddons[0].loseContext());
+      expect(change).toHaveBeenLastCalledWith("dom");
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(change).toHaveBeenLastCalledWith("webgl");
+      act(() => engine.rendererAddons[1].loseContext());
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(change).toHaveBeenLastCalledWith("dom");
+      expect(engine.rendererAddons).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Should report a proposed size without resizing, and resize only when told", async () => {
     const engine = createFakeEngine({ proposedDimensions: { cols: 132, rows: 44 } });
     const onProposeDimensions = vi.fn();
@@ -465,6 +722,64 @@ describe("TerminalView", () => {
     handleRef.current?.applyDimensions({ cols: 96, rows: 28 });
 
     expect(engine.lastTerminal().resizes).toEqual([{ cols: 96, rows: 28 }]);
+  });
+
+  it("Should measure once per frame and skip unchanged resize proposals", async () => {
+    let notify: () => void = vi.fn();
+    const dimensions = { cols: 96, rows: 32 };
+    const engine = createFakeEngine({ proposedDimensions: dimensions });
+    const proposal = vi.fn();
+    const disconnect = vi.fn();
+    const pending = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notify = callback;
+        }
+        observe = vi.fn();
+        disconnect = disconnect;
+      }
+    );
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      pending.set(++next, callback);
+      return next;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
+    function frame() {
+      const callbacks = Array.from(pending.values());
+      pending.clear();
+      for (const callback of callbacks) callback(0);
+    }
+    try {
+      const view = render(
+        <TerminalView
+          aria-label="Terminal"
+          instanceId={nextInstanceId()}
+          engineLoader={loaderFor(engine)}
+          onProposeDimensions={proposal}
+        />
+      );
+      await waitFor(() => expect(proposal).toHaveBeenCalledOnce());
+      notify();
+      notify();
+      expect(pending.size).toBe(1);
+      act(frame);
+      expect(proposal).toHaveBeenCalledOnce();
+      dimensions.cols = 112;
+      notify();
+      notify();
+      act(frame);
+      expect(proposal).toHaveBeenCalledTimes(2);
+      expect(proposal).toHaveBeenLastCalledWith({ cols: 112, rows: 32 });
+      notify();
+      view.unmount();
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(pending.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("Should not propose a size for a view whose layout produced no box", async () => {
@@ -806,6 +1121,116 @@ describe("TerminalView", () => {
     await waitFor(() => expect(engine.lastTerminal().options.screenReaderMode).toBe(true));
   });
 
+  it("Should handle editing and scrollback without turning shell Ctrl keys into commands", async () => {
+    const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+    try {
+      const engine = createFakeEngine();
+      render(
+        <TerminalView
+          aria-label="Terminal"
+          engineLoader={loaderFor(engine)}
+          instanceId={nextInstanceId()}
+        />
+      );
+      await waitFor(() => expect(engine.terminals).toHaveLength(1));
+      const terminal = engine.lastTerminal();
+      const input = vi.spyOn(terminal, "input");
+      const paste = vi.spyOn(terminal, "paste");
+      const clear = vi.spyOn(terminal, "clear");
+      const scroll = vi.spyOn(terminal, "scrollPages");
+      const press = (key: string, mods: KeyboardEventInit) =>
+        terminal.acceptKeyEvent(new KeyboardEvent("keydown", { key, ...mods }));
+      expect(press("k", { metaKey: true })).toBe(false);
+      expect(clear).not.toHaveBeenCalled();
+      press("K", { metaKey: true, shiftKey: true });
+      expect(clear).toHaveBeenCalledOnce();
+      press("PageUp", { shiftKey: true });
+      expect(scroll).toHaveBeenCalledWith(-1);
+      press("ArrowLeft", { metaKey: true });
+      press("ArrowRight", { metaKey: true });
+      press("ArrowLeft", { altKey: true });
+      press("ArrowRight", { altKey: true });
+      press("Backspace", { altKey: true });
+      press("Backspace", { metaKey: true });
+      expect(input.mock.calls.map(([bytes]) => bytes)).toEqual([
+        "\x01",
+        "\x05",
+        "\x1bb",
+        "\x1bf",
+        "\x17",
+        "\x15",
+      ]);
+      for (const key of ["c", "d", "l", "r", "w"]) expect(press(key, { ctrlKey: true })).toBe(true);
+      Object.assign(terminal.modes, { bracketedPasteMode: true });
+      press("Enter", { shiftKey: true });
+      expect(paste).toHaveBeenCalledWith("\n");
+      Object.assign(terminal.buffer.active, { type: "alternate" });
+      expect(press("Enter", { shiftKey: true })).toBe(true);
+      expect(press("ArrowLeft", { altKey: true })).toBe(true);
+      expect(paste).toHaveBeenCalledOnce();
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it("Should map a wrapped URL after wide cells and require an explicit modifier", async () => {
+    const engine = createFakeEngine();
+    const create = engine.createTerminal;
+    const activate = vi.fn();
+    const release = vi.fn();
+    const register = vi.fn<ReturnType<typeof create>["registerLinkProvider"]>(() => ({
+      dispose: release,
+    }));
+    engine.createTerminal = options => {
+      const term = create(options);
+      const rows = [["界", "", " ", "h", "t", "t", "p", "s"], [..."://a.co "]];
+      Object.assign(term.buffer.active, {
+        getNullCell: () => ({}),
+        getLine: (y: number) =>
+          rows[y] && {
+            isWrapped: y > 0,
+            getCell: (x: number) => ({
+              getWidth: () => (y === 0 && x < 2 ? (x === 0 ? 2 : 0) : 1),
+              getChars: () => rows[y]?.[x] ?? "",
+            }),
+          },
+      });
+      term.resize(8, 2);
+      term.registerLinkProvider = register;
+      return term;
+    };
+    const view = render(
+      <TerminalView
+        aria-label="Terminal"
+        engineLoader={loaderFor(engine)}
+        instanceId={nextInstanceId()}
+        linkProvider={text => [
+          {
+            start: text.indexOf("https"),
+            end: text.indexOf(".co") + 3,
+            hint: "Open",
+            actionLabel: "Open",
+            open: activate,
+          },
+        ]}
+      />
+    );
+    await waitFor(() => expect(register).toHaveBeenCalledOnce());
+    const provider = register.mock.calls[0]![0];
+    const provided = vi.fn<Parameters<typeof provider.provideLinks>[1]>();
+    provider.provideLinks(2, provided);
+    expect(provided).toHaveBeenCalledOnce();
+    const link = provided.mock.calls[0]![0]![0]!;
+    expect(link.text).toBe("https://a.co");
+    expect(link.range).toEqual({ start: { x: 4, y: 1 }, end: { x: 7, y: 2 } });
+    link.activate(new MouseEvent("click"), link.text);
+    expect(activate).not.toHaveBeenCalled();
+    link.activate(new MouseEvent("click", { ctrlKey: true }), link.text);
+    expect(activate).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it("Should keep the primary clipboard, zoom and palette keys off the shell on Linux and Windows", async () => {
     const engine = createFakeEngine();
     render(
@@ -828,7 +1253,12 @@ describe("TerminalView", () => {
     expect(terminal.acceptKeyEvent(key("w", "KeyW"))).toBe(true);
 
     terminal.emitSelectionChange("selected output");
-    expect(terminal.acceptKeyEvent(key("c", "KeyC"))).toBe(false);
+    expect(terminal.acceptKeyEvent(key("c", "KeyC"))).toBe(true);
+    expect(
+      terminal.acceptKeyEvent(
+        new KeyboardEvent("keydown", { key: "C", code: "KeyC", ctrlKey: true, shiftKey: true })
+      )
+    ).toBe(false);
   });
 
   it("Should hand only host-bound chords to the host and send Ctrl chords to the shell on macOS", async () => {

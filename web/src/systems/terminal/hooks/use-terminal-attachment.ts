@@ -26,6 +26,7 @@ export interface UseTerminalAttachmentOptions {
   /** Test seam; the browser socket is the default. */
   socketFactory?: TerminalAttachmentSocketFactory;
   enabled?: boolean;
+  visible?: boolean;
   /** A transcript preview keeps its own display height, independent of the PTY. */
   displayRows?: number;
   /** Called only after live bytes have been parsed by the emulator. */
@@ -69,6 +70,12 @@ export function useTerminalAttachment(options: UseTerminalAttachmentOptions): Te
   const viewerId = options.viewer?.id ?? null;
   const viewerAttachmentToken = options.viewer?.attachmentToken ?? null;
   const viewerWorkspaceId = options.viewer?.workspaceId;
+
+  const updateVisibility = useEffectEvent(() => {
+    clientRef.current?.setVisible(
+      options.visible !== false && document.visibilityState !== "hidden"
+    );
+  });
 
   const buildSink = useEffectEvent((): TerminalStreamSink => ({
     write: async data => {
@@ -151,6 +158,7 @@ export function useTerminalAttachment(options: UseTerminalAttachmentOptions): Te
       },
     });
     clientRef.current = client;
+    updateVisibility();
     client.start();
     return () => {
       client.stop();
@@ -172,6 +180,12 @@ export function useTerminalAttachment(options: UseTerminalAttachmentOptions): Te
     viewerWorkspaceId,
     workspaceId,
   ]);
+
+  useEffect(() => {
+    updateVisibility();
+    document.addEventListener("visibilitychange", updateVisibility);
+    return () => document.removeEventListener("visibilitychange", updateVisibility);
+  }, [options.visible]);
 
   return {
     sendInput: data => clientRef.current?.sendInput(data),
