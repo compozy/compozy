@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -348,4 +349,55 @@ func TestLoopManagedPromptShouldInvalidateGoalToolProjection(t *testing.T) {
 			t.Fatalf("projection invalidations = %d, want 0", invalidations)
 		}
 	})
+}
+
+// Invariant: a settlement ends the wait at once, and one that bypasses the lifecycle ends it within the fallback bound.
+// Owner: daemon managed Goal binder; canonical managed prompt suite.
+func TestLoopManagedPromptShouldObserveSettlement(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		wake  bool
+		delay time.Duration
+	}{
+		{"Should return at once when the lifecycle settles the prompt", true, 0},
+		{"Should return at the fallback read when only the store settles it", false, managedGoalPromptPollInterval},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				_, request := managedGoalProjectionFixture()
+				prompts := &stubGoalPromptStore{
+					entry: store.SessionInputQueueEntry{PromptID: request.PromptID, OwnerKind: loopManagedGoalKind},
+				}
+				binder := &loopActionSessionBinder{prompts: prompts, managedInputs: &stubManagedInputs{}}
+				lifecycle := &loopGoalManagedInputLifecycle{binder: binder}
+				start := time.Now()
+				done := make(chan error, 1)
+				go func() {
+					_, err := binder.AwaitActionPrompt(t.Context(), looppkg.ActionPromptTicket{
+						QueueEntryID: "goalq_settlement", PromptID: request.PromptID,
+					})
+					done <- err
+				}()
+				synctest.Wait()
+				settledAt := time.Now()
+				prompts.entry.TerminalAt = &settledAt
+				prompts.entry.TerminalKind = string(looppkg.ActionPromptOutcomeCompleted)
+				if tc.wake {
+					lifecycle.promptSettled("goalq_settlement")
+				}
+				if err := <-done; err != nil {
+					t.Fatalf("AwaitActionPrompt() error = %v", err)
+				}
+				if elapsed := time.Since(start); elapsed != tc.delay {
+					t.Fatalf("settlement observed after %s, want %s", elapsed, tc.delay)
+				}
+				if waits := len(binder.promptWaits.byTicket); waits != 0 {
+					t.Fatalf("retained prompt waits = %d, want 0", waits)
+				}
+			})
+		})
+	}
 }
