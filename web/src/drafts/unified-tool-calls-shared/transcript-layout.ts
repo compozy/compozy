@@ -5,8 +5,8 @@ export const rowAxis =
   "flex w-full min-w-0 items-start gap-2 rounded-md px-1 text-small-body leading-5";
 export const iconWell = "flex size-5 shrink-0 items-center justify-center rounded-[5px]";
 export const panelAxis = "my-1 ml-[13px] min-w-0 border-l border-line-soft pl-[18px]";
-export const rail =
-  "relative min-w-0 before:absolute before:-top-1 before:bottom-3 before:left-[13px] before:w-px before:bg-line-soft";
+export const rail = "session-rail flex min-w-0 flex-col";
+export const railStep = "session-rail-step min-w-0 before:left-[13px]! after:left-[13px]!";
 
 // Keep the family visible while the disclosure chevron rotates at the right edge.
 export const disclosureLine = cn(

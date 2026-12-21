@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { Receipt, TranscriptDisclosure, cn } from "@compozy/ui";
 
 import { isAutomaticApproval } from "./details";
-import { disclosureLine, iconWell, rail, rowAxis } from "./transcript-layout";
+import { disclosureLine, iconWell, rail, railStep, rowAxis } from "./transcript-layout";
 import type { PermissionFixture } from "./types";
 import { useTranscriptCopy, type TranscriptCopy } from "./use-transcript-copy";
 
@@ -30,10 +30,12 @@ export interface PermissionReceiptProps {
 export function PermissionReceipt({
   permission,
   attached,
-  paired = attached ?? Boolean(permission.tool_call_id || permission.provider_tool_call_id),
+  paired,
   standalone = false,
 }: PermissionReceiptProps) {
   const t = useTranscriptCopy();
+  const isPaired =
+    paired ?? attached ?? Boolean(permission.tool_call_id || permission.provider_tool_call_id);
   const allowed = permission.decision === "allow-once" || permission.decision === "allow-always";
   const expired = permission.resolved_by === "timeout";
   const denied = permission.decision.startsWith("reject");
@@ -52,7 +54,7 @@ export function PermissionReceipt({
       )}
     >
       {permissionLabel(permission, t)}
-      {standalone || !paired ? (
+      {standalone || !isPaired ? (
         <>
           <span className="text-faint"> · </span>
           <code className="wrap-anywhere">{permission.subject}</code>
@@ -99,7 +101,9 @@ export function TurnPermissionsAudit({
       {open ? (
         <div id={id} className={rail}>
           {approvals.map(permission => (
-            <PermissionReceipt key={permission.id} permission={permission} standalone />
+            <div key={permission.id} className={railStep}>
+              <PermissionReceipt permission={permission} standalone />
+            </div>
           ))}
         </div>
       ) : null}

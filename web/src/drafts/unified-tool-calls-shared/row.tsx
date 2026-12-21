@@ -171,22 +171,20 @@ function RowLabel({
   );
 }
 
-export function UnifiedToolRow({
-  call,
-  permissions = emptyPermissions,
-  defaultExpanded = false,
-  onRail = false,
-}: RowProps) {
-  const t = useTranscriptCopy();
-  const [open, setOpen] = useState(defaultExpanded);
-  const id = useId();
-  const expandable = hasDetails(call, attachedApprovals(call, permissions));
-  const status = call.outcome === "failed" && call.absorbed ? "absorbed" : call.outcome;
-  const family = toolFamily(call);
-  const verb = verbFor(call, t);
-  const summary = summaryFor(call, t);
+function rowStatus(call: ToolFixture) {
+  return call.outcome === "failed" && call.absorbed ? "absorbed" : call.outcome;
+}
+
+function rowAriaLabel(
+  call: ToolFixture,
+  family: ReturnType<typeof toolFamily>,
+  verb: string,
+  summary: string | undefined,
+  status: ReturnType<typeof rowStatus>,
+  t: TranscriptCopy
+) {
   const target = family === "execute" || family === "terminal" ? commandPreview(call) : call.target;
-  const label = [
+  return [
     verb,
     target,
     call.scope,
@@ -198,6 +196,23 @@ export function UnifiedToolRow({
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+export function UnifiedToolRow({
+  call,
+  permissions = emptyPermissions,
+  defaultExpanded = false,
+  onRail = false,
+}: RowProps) {
+  const t = useTranscriptCopy();
+  const [open, setOpen] = useState(defaultExpanded);
+  const id = useId();
+  const expandable = hasDetails(call, attachedApprovals(call, permissions));
+  const status = rowStatus(call);
+  const family = toolFamily(call);
+  const verb = verbFor(call, t);
+  const summary = summaryFor(call, t);
+  const label = rowAriaLabel(call, family, verb, summary, status, t);
   const icon = <ToolIcon family={family} server={call.server} toolName={call.toolName} />;
   const content = <RowLabel call={call} t={t} verb={verb} summary={summary} />;
   const outcome =
@@ -209,6 +224,7 @@ export function UnifiedToolRow({
   const height = onRail
     ? "min-h-[26px] py-0.5 [&_[data-slot=transcript-disclosure-chevron]]:top-3"
     : "min-h-7 py-1";
+  const bodyClass = call.steps?.length ? "min-w-0" : panelAxis;
 
   return (
     <div
@@ -244,7 +260,7 @@ export function UnifiedToolRow({
         </div>
       )}
       {expandable && open ? (
-        <div id={id} data-slot="tool-call-row-body" className={panelAxis}>
+        <div id={id} data-slot="tool-call-row-body" className={bodyClass}>
           <UnifiedToolInspector call={call} permissions={permissions} />
         </div>
       ) : null}

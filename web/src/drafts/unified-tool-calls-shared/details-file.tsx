@@ -67,32 +67,43 @@ function SourceLine({ line, diff }: { line: PreviewLine; diff: boolean }) {
   );
 }
 
+function fileSource(call: ToolFixture) {
+  if (call.category === "delete" || call.category === "move") return undefined;
+  if (call.category === "write" && typeof call.input?.content === "string") {
+    return call.input.content;
+  }
+  return call.output;
+}
+
+function previewLines(call: ToolFixture, source: string): PreviewLine[] | undefined {
+  if (call.diff) return patchLines(source);
+  const firstLine = call.firstLine ?? 1;
+  if (firstLine === 1) return undefined;
+  return codeLines(source).map((text, index): PreviewLine => ({
+    text,
+    number: firstLine + index,
+    kind: "context",
+  }));
+}
+
 export function FileDetails({ call }: { call: ToolFixture }) {
   const t = useTranscriptCopy();
-  const { category, diff, target, firstLine = 1, input, output } = call;
-  const source =
-    category === "write" && typeof input?.content === "string" ? input.content : output;
-  if (!target || !source || category === "delete" || category === "move") {
+  const source = fileSource(call);
+  if (!call.target || !source) {
     return <StructuredDetails call={call} />;
   }
   const range = lineRange(call);
-  const lines = diff
-    ? patchLines(source)
-    : firstLine === 1
-      ? undefined
-      : codeLines(source).map((text, index): PreviewLine => ({
-          text,
-          number: firstLine + index,
-          kind: "context",
-        }));
+  const lines = previewLines(call, source);
+  const isDiff = Boolean(call.diff);
+  const language = !isDiff && call.target.endsWith(".json") ? "json" : undefined;
 
   return (
     <section className={codePanel}>
       <div className={panelHeader}>
         <span className="flex min-w-0 flex-1">
-          <FileTarget path={target} />
+          <FileTarget path={call.target} />
         </span>
-        {diff ? <DiffStat diff={diff} t={t} /> : null}
+        {call.diff ? <DiffStat diff={call.diff} t={t} /> : null}
         {range ? (
           <Pill size="xs" mono className={chipClass}>
             {range}
@@ -100,7 +111,7 @@ export function FileDetails({ call }: { call: ToolFixture }) {
         ) : null}
         <CopyIconButton
           value={source}
-          copyLabel={diff ? t.copyDiff : t.copyFile}
+          copyLabel={isDiff ? t.copyDiff : t.copyFile}
           className="text-subtle"
         />
       </div>
@@ -110,7 +121,7 @@ export function FileDetails({ call }: { call: ToolFixture }) {
           lines && "[&_pre]:px-0 [&_pre]:py-1"
         )}
         code={source}
-        language={!diff && target.endsWith(".json") ? "json" : undefined}
+        language={language}
         caption=""
         copyable={false}
         density="compact"
@@ -122,7 +133,7 @@ export function FileDetails({ call }: { call: ToolFixture }) {
                 <SourceLine
                   key={`${line.kind}-${line.number ?? line.text}`}
                   line={line}
-                  diff={!!diff}
+                  diff={isDiff}
                 />
               ))}
             </code>

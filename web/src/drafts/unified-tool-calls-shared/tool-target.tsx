@@ -55,58 +55,56 @@ function SearchTarget({ call, t }: { call: ToolFixture; t: TranscriptCopy }) {
   );
 }
 
-export function ToolTarget({ call, t }: { call: ToolFixture; t: TranscriptCopy }) {
-  const { target, input } = call;
-  const family = toolFamily(call);
-  if (family === "execute" || family === "terminal") {
-    const command = commandPreview(call);
-    return command ? (
-      <code className="min-w-0 truncate text-transcript-body text-fg" title={commandFor(call)}>
-        <span aria-hidden="true" className="text-faint select-none">
-          ${" "}
-        </span>
-        {command}
-      </code>
-    ) : null;
-  }
-  if (family === "search" || family === "toolSearch") return <SearchTarget call={call} t={t} />;
-  if (!target) return null;
+const fileFamilies = new Set(["read", "write", "edit", "delete", "list"]);
+const webFamilies = new Set(["fetch", "browser"]);
+const monoTargetFamilies = new Set(["mcp", "extension", "other", "worktree", "skill"]);
 
-  switch (family) {
-    case "move":
-      if (typeof input?.source === "string" && typeof input.destination === "string") {
-        return (
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <FileTarget path={input.source} />
-            <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-faint" />
-            <FileTarget path={input.destination} />
-          </span>
-        );
-      }
-      return <FileTarget path={target} />;
-    case "read":
-    case "write":
-    case "edit":
-    case "delete":
-    case "list":
-      return <FileTarget path={target} />;
-    case "fetch":
-    case "browser":
-      return <WebTarget url={target} />;
-    default:
-      return (
-        <span
-          title={target}
-          className={cn(
-            "min-w-0 truncate font-medium text-fg",
-            ["mcp", "extension", "other", "worktree", "skill"].includes(family) &&
-              "font-mono text-transcript-body"
-          )}
-        >
-          {target}
-        </span>
-      );
+function CommandTarget({ call }: { call: ToolFixture }) {
+  const command = commandPreview(call);
+  if (!command) return null;
+  return (
+    <code className="min-w-0 truncate text-transcript-body text-fg" title={commandFor(call)}>
+      <span aria-hidden="true" className="text-faint select-none">
+        ${" "}
+      </span>
+      {command}
+    </code>
+  );
+}
+
+function MoveTarget({ call, target }: { call: ToolFixture; target: string }) {
+  const { input } = call;
+  if (typeof input?.source === "string" && typeof input.destination === "string") {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <FileTarget path={input.source} />
+        <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-faint" />
+        <FileTarget path={input.destination} />
+      </span>
+    );
   }
+  return <FileTarget path={target} />;
+}
+
+export function ToolTarget({ call, t }: { call: ToolFixture; t: TranscriptCopy }) {
+  const family = toolFamily(call);
+  if (family === "execute" || family === "terminal") return <CommandTarget call={call} />;
+  if (family === "search" || family === "toolSearch") return <SearchTarget call={call} t={t} />;
+  if (!call.target) return null;
+  if (family === "move") return <MoveTarget call={call} target={call.target} />;
+  if (fileFamilies.has(family)) return <FileTarget path={call.target} />;
+  if (webFamilies.has(family)) return <WebTarget url={call.target} />;
+  return (
+    <span
+      title={call.target}
+      className={cn(
+        "min-w-0 truncate font-medium text-fg",
+        monoTargetFamilies.has(family) && "font-mono text-transcript-body"
+      )}
+    >
+      {call.target}
+    </span>
+  );
 }
 
 export function DiffStat({

@@ -10,17 +10,32 @@ import { chipClass, codePanel, panelHeader } from "./transcript-layout";
 import type { SearchFile, ToolFixture } from "./types";
 import { countLabel, descriptorLabel, useTranscriptCopy } from "./use-transcript-copy";
 
-function HighlightedMatch({ text, queries }: { text: string; queries: readonly string[] }) {
-  const patterns = queries.filter(Boolean).map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (!patterns.length) return text;
+function splitHighlights(text: string, queries: readonly string[]) {
+  const patterns: string[] = [];
+  for (const term of queries) {
+    if (term) patterns.push(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  }
+  if (!patterns.length) return null;
+  const segments: Array<{ key: string; text: string; hit: boolean }> = [];
   const parts = text.split(new RegExp(`(${patterns.join("|")})`, "gi"));
-  return parts.map((part, index) =>
-    index % 2 ? (
-      <mark key={index} className="rounded-[2px] bg-attn-tint px-0.5 text-fg">
-        {part}
+  let offset = 0;
+  for (const [index, part] of parts.entries()) {
+    segments.push({ key: `${offset}:${part}`, text: part, hit: index % 2 === 1 });
+    offset += part.length;
+  }
+  return segments;
+}
+
+function HighlightedMatch({ text, queries }: { text: string; queries: readonly string[] }) {
+  const segments = splitHighlights(text, queries);
+  if (!segments) return text;
+  return segments.map(segment =>
+    segment.hit ? (
+      <mark key={segment.key} className="rounded-[2px] bg-attn-tint px-0.5 text-fg">
+        {segment.text}
       </mark>
     ) : (
-      part
+      segment.text
     )
   );
 }

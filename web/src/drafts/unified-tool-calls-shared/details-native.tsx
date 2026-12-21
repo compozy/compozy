@@ -6,7 +6,7 @@ import { toolFamily, verbFor } from "./details";
 import { StructuredDetails } from "./details-mcp";
 import { ToolIcon } from "./tool-icon";
 import { ToolTarget, WebTarget } from "./tool-target";
-import { codePanel, panelHeader, rail, rowAxis } from "./transcript-layout";
+import { codePanel, panelHeader, rail, railStep, rowAxis } from "./transcript-layout";
 import type { PlanItem, ToolFixture } from "./types";
 import { useTranscriptCopy } from "./use-transcript-copy";
 
@@ -48,7 +48,7 @@ function DelegationStep({ step }: { step: ToolFixture }) {
   const t = useTranscriptCopy();
   const failed = step.outcome === "failed";
   return (
-    <li className="relative min-w-0">
+    <li className={railStep}>
       <div className={cn(rowAxis, "min-h-[26px] py-0.5")}>
         <ToolIcon family={toolFamily(step)} server={step.server} toolName={step.toolName} />
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -107,13 +107,13 @@ export function NativeDetails({ call }: { call: ToolFixture }) {
   if (call.steps?.length) {
     return (
       <div className="min-w-0">
-        <ol className={cn(rail, "before:top-3")}>
+        <ol className={rail}>
           {call.steps.map(step => (
             <DelegationStep step={step} key={step.id} />
           ))}
         </ol>
         {call.output ? (
-          <p className="mt-1 ml-8 text-transcript-meta leading-5 wrap-anywhere text-fg-2">
+          <p className="mt-1 pl-[56px] text-transcript-meta leading-5 wrap-anywhere text-fg-2">
             {call.output}
           </p>
         ) : null}

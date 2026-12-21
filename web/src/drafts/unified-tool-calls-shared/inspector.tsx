@@ -19,6 +19,8 @@ export interface InspectorProps {
   permissions?: readonly PermissionFixture[];
 }
 
+const emptyPermissions: readonly PermissionFixture[] = [];
+
 function DetailBody({ call }: { call: ToolFixture }) {
   switch (toolFamily(call)) {
     case "read":
@@ -43,12 +45,12 @@ function DetailBody({ call }: { call: ToolFixture }) {
   }
 }
 
-function RawPayload({ call }: { call: ToolFixture }) {
+function RawPayload({ call, className }: { call: ToolFixture; className?: string }) {
   const t = useTranscriptCopy();
   const [raw, setRaw] = useState(false);
   const id = useId();
   return (
-    <div className="min-w-0 border-t border-line-soft pt-1">
+    <div className={cn("min-w-0 border-t border-line-soft pt-1", className)}>
       <TranscriptDisclosure
         expanded={raw}
         onToggle={() => setRaw(!raw)}
@@ -89,16 +91,17 @@ function RawPayload({ call }: { call: ToolFixture }) {
   );
 }
 
-export function UnifiedToolInspector({ call, permissions = [] }: InspectorProps) {
+export function UnifiedToolInspector({ call, permissions = emptyPermissions }: InspectorProps) {
   const t = useTranscriptCopy();
   const family = toolFamily(call);
   const shell = family === "execute" || family === "terminal";
   const attached = attachedApprovals(call, permissions);
+  const branchIndent = call.steps?.length ? "pl-8" : undefined;
   return (
     <div className="flex min-w-0 flex-col gap-2 text-small-body text-muted-foreground select-text">
       <DetailBody call={call} />
       {call.error && !shell ? (
-        <div className="min-w-0">
+        <div className={cn("min-w-0", branchIndent)}>
           <Eyebrow className="text-subtle">{t.error}</Eyebrow>
           <pre
             className={cn(
@@ -112,13 +115,13 @@ export function UnifiedToolInspector({ call, permissions = [] }: InspectorProps)
         </div>
       ) : null}
       {attached.length ? (
-        <section aria-label={t.permission}>
+        <section aria-label={t.permission} className={branchIndent}>
           {attached.map(permission => (
             <PermissionReceipt key={permission.id} permission={permission} paired />
           ))}
         </section>
       ) : null}
-      <RawPayload call={call} />
+      <RawPayload call={call} className={branchIndent} />
     </div>
   );
 }

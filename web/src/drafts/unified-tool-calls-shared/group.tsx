@@ -1,5 +1,5 @@
 import { Brain, FolderLock, Layers } from "@compozy/ui/icons";
-import { Fragment, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import { Spinner, TranscriptDisclosure, cn } from "@compozy/ui";
 
@@ -7,7 +7,7 @@ import { isAutomaticApproval, toolFamily } from "./details";
 import { PermissionReceipt, TurnPermissionsAudit } from "./permissions";
 import { UnifiedToolRow } from "./row";
 import { ToolIcon } from "./tool-icon";
-import { disclosureLine, iconWell, rail, rowAxis } from "./transcript-layout";
+import { disclosureLine, iconWell, rail, railStep, rowAxis } from "./transcript-layout";
 import type { PermissionFixture, ToolCategory, ToolFixture, WorkEntry } from "./types";
 import { countLabel, useTranscriptCopy, type TranscriptCopy } from "./use-transcript-copy";
 
@@ -55,12 +55,13 @@ export function InternalReadsDisclosure({
       {open ? (
         <div id={id} className={rail}>
           {reads.map(call => (
-            <UnifiedToolRow
-              key={call.id}
-              call={call}
-              permissions={permissions?.filter(item => permissionOwner(item, reads) === call)}
-              onRail
-            />
+            <div key={call.id} className={railStep}>
+              <UnifiedToolRow
+                call={call}
+                permissions={permissions?.filter(item => permissionOwner(item, reads) === call)}
+                onRail
+              />
+            </div>
           ))}
         </div>
       ) : null}
@@ -166,9 +167,11 @@ function GroupIcon({ calls }: { calls: readonly ToolFixture[] }) {
   );
 }
 
+const emptyPermissions: readonly PermissionFixture[] = [];
+
 function Thought({ text }: { text: string }) {
   return (
-    <div className={cn(rowAxis, "relative items-start py-1")}>
+    <div className={cn(rowAxis, "relative items-start py-0.5")}>
       <span className={cn(iconWell, "bg-canvas text-faint")}>
         <Brain className="size-3" aria-hidden="true" />
       </span>
@@ -177,26 +180,12 @@ function Thought({ text }: { text: string }) {
   );
 }
 
-export function UnifiedWorkGroup({
-  entries,
-  permissions = [],
-  defaultExpanded = false,
-  defaultInternalExpanded,
-  defaultAuditExpanded,
-  expandedCallId,
-  summary = "semantic",
-  activity,
-}: WorkGroupProps) {
-  const t = useTranscriptCopy();
-  const id = useId();
-  const [open, setOpen] = useState(defaultExpanded);
-  const calls = entries.filter((entry): entry is ToolFixture => !("thought" in entry));
-  const visible = calls.filter(call => !internalRead(call));
-  const active =
-    activity ?? (visible.some(call => call.outcome === "running") ? "running" : undefined);
-  const live = active === "running" || active === "thinking";
-  const hidden = calls.length - visible.length;
-  const parts = summarize(visible, entries.length - calls.length, hidden, active, summary, t);
+function partitionGroupPermissions(
+  permissions: readonly PermissionFixture[],
+  calls: readonly ToolFixture[],
+  visible: readonly ToolFixture[],
+  open: boolean
+) {
   const automaticByOwner = new Map<ToolFixture, PermissionFixture[]>();
   const internalPermissions: PermissionFixture[] = [];
   const unmatched: PermissionFixture[] = [];
@@ -219,6 +208,96 @@ export function UnifiedWorkGroup({
       });
     }
   }
+  return { automaticByOwner, internalPermissions, unmatched, receipts };
+}
+
+function WorkGroupRail({
+  id,
+  entries,
+  calls,
+  hidden,
+  automaticByOwner,
+  internalPermissions,
+  receipts,
+  expandedCallId,
+  defaultInternalExpanded,
+}: {
+  id: string;
+  entries: readonly WorkEntry[];
+  calls: readonly ToolFixture[];
+  hidden: number;
+  automaticByOwner: Map<ToolFixture, PermissionFixture[]>;
+  internalPermissions: readonly PermissionFixture[];
+  receipts: readonly { permission: PermissionFixture; owner?: ToolFixture }[];
+  expandedCallId?: string;
+  defaultInternalExpanded?: boolean;
+}) {
+  return (
+    <div id={id} className={rail}>
+      {entries.map(entry => {
+        if ("thought" in entry) {
+          return (
+            <div key={entry.id} className={railStep}>
+              <Thought text={entry.thought} />
+            </div>
+          );
+        }
+        if (internalRead(entry)) return null;
+        return (
+          <div key={entry.id} className={railStep}>
+            <UnifiedToolRow
+              call={entry}
+              onRail
+              permissions={automaticByOwner.get(entry)}
+              defaultExpanded={entry.id === expandedCallId}
+            />
+            {receipts.map(({ permission, owner }) =>
+              owner === entry ? (
+                <PermissionReceipt key={permission.id} permission={permission} paired />
+              ) : null
+            )}
+          </div>
+        );
+      })}
+      {hidden ? (
+        <div className={railStep}>
+          <InternalReadsDisclosure
+            calls={calls}
+            permissions={internalPermissions}
+            defaultExpanded={defaultInternalExpanded}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function UnifiedWorkGroup({
+  entries,
+  permissions = emptyPermissions,
+  defaultExpanded = false,
+  defaultInternalExpanded,
+  defaultAuditExpanded,
+  expandedCallId,
+  summary = "semantic",
+  activity,
+}: WorkGroupProps) {
+  const t = useTranscriptCopy();
+  const id = useId();
+  const [open, setOpen] = useState(defaultExpanded);
+  const calls = entries.filter((entry): entry is ToolFixture => !("thought" in entry));
+  const visible = calls.filter(call => !internalRead(call));
+  const active =
+    activity ?? (visible.some(call => call.outcome === "running") ? "running" : undefined);
+  const live = active === "running" || active === "thinking";
+  const hidden = calls.length - visible.length;
+  const parts = summarize(visible, entries.length - calls.length, hidden, active, summary, t);
+  const { automaticByOwner, internalPermissions, unmatched, receipts } = partitionGroupPermissions(
+    permissions,
+    calls,
+    visible,
+    open
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
@@ -235,34 +314,17 @@ export function UnifiedWorkGroup({
         />
       ) : null}
       {open && entries.length ? (
-        <div id={id} className={rail}>
-          {entries.map(entry => {
-            if ("thought" in entry) return <Thought key={entry.id} text={entry.thought} />;
-            if (internalRead(entry)) return null;
-            return (
-              <Fragment key={entry.id}>
-                <UnifiedToolRow
-                  call={entry}
-                  onRail
-                  permissions={automaticByOwner.get(entry)}
-                  defaultExpanded={entry.id === expandedCallId}
-                />
-                {receipts.map(({ permission, owner }) =>
-                  owner === entry ? (
-                    <PermissionReceipt key={permission.id} permission={permission} paired />
-                  ) : null
-                )}
-              </Fragment>
-            );
-          })}
-          {hidden ? (
-            <InternalReadsDisclosure
-              calls={calls}
-              permissions={internalPermissions}
-              defaultExpanded={defaultInternalExpanded}
-            />
-          ) : null}
-        </div>
+        <WorkGroupRail
+          id={id}
+          entries={entries}
+          calls={calls}
+          hidden={hidden}
+          automaticByOwner={automaticByOwner}
+          internalPermissions={internalPermissions}
+          receipts={receipts}
+          expandedCallId={expandedCallId}
+          defaultInternalExpanded={defaultInternalExpanded}
+        />
       ) : null}
       {receipts.map(({ permission, owner }) =>
         owner ? null : <PermissionReceipt key={permission.id} permission={permission} standalone />
