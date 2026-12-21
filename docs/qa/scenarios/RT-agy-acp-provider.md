@@ -228,17 +228,27 @@ Repeat this scenario with native `agy acp` and standalone `antigravity-acp`.
 7. Confirm that discovery caused no `notifications/tools/list_changed` and that the transcript identifies the target.
 8. If the provider requests approval, verify the target ID and arguments before approval.
 
+Check direct calls separately on both routes. The proxy limit does not establish which schemas Antigravity accepts.
+
+1. Give a disposable agent `deny_tools: ["compozy__tool_call"]`. Keep the default native tools and start a new session.
+2. Confirm that `tools/list` omits the router. Record the total across all pages and the provider version.
+3. Compare the provider's available tools with the proxy list. Record missing IDs even below 2,048 tools.
+4. Call `compozy__skill_view` and a permitted non-core read directly. Verify both results.
+5. If the provider omits a tool, restrict the agent to the required tools. Repeat in a new session.
+
 Live verification is pending for both routes.
 
 ## Builtin enum compatibility (#2151)
 
-In an authenticated `agy` session, activate `compozy__agent_create` and `compozy__window_move`
-through tool search. Once the provider consumes the updated tool list, verify that both tools
-remain callable and the turn has no `INVALID_ARGUMENT` about an empty enum member. In a disposable
-workspace, omit `workspace_access` when creating an agent and omit `placement` when moving a
-window out of a split. Confirm default workspace access and a separate tab with a deprecation
-receipt. The builtin descriptor suite checks the declarations in CI. The authenticated provider
-walk is pending.
+In a disposable workspace, configure an authenticated `agy` agent with `deny_tools: ["compozy__tool_call"]`.
+Set `tools` to `["compozy__agent_create", "compozy__window_move"]` so Antigravity receives both schemas directly.
+
+1. Start a new session. Confirm that the provider accepts both schemas without `INVALID_ARGUMENT` for an empty enum member.
+2. Call `compozy__agent_create` without `workspace_access`. Confirm default workspace access.
+3. Call `compozy__window_move` without `placement` to move a window out of a split.
+4. Confirm that the window opens in a separate tab with a deprecation receipt.
+
+The builtin descriptor suite checks the declarations in CI. The authenticated provider walk is pending.
 
 ## Browser management and selection (E2E-003, deterministic peer)
 

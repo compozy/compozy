@@ -116,7 +116,8 @@ If you omit `arguments`, the tool receives `{}`. Search does not change the host
 The router cannot call itself. If policy denies the router, the server lists up to 2,048 permitted tools directly.
 At this limit, check `tools/list` for required tools before use and after each update.
 A new tool can displace a previously listed tool. Calls to permitted tools beyond the limit return `tool_not_found` with the tool ID.
-Reduce the permitted tool set to make room for the tools you need.
+Antigravity can omit schemas from a large direct list even below 2,048 tools.
+Check that the provider exposes each required tool. If a tool is missing, narrow the agent's tool list and start a new session.
 
 The target keeps its access rules, hooks and approvals. The provider can request approval even for a read.
 For invalid target input, `schema_invalid` includes `input_schema` for schemas up to 32 KiB.

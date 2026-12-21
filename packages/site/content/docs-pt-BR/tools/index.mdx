@@ -99,7 +99,8 @@ O Codex e o agy usam o modo catálogo em `compozy-hosted-tools`. O servidor list
 Por exemplo, `{"tool_id":"compozy__tool_list","arguments":{"limit":10}}` solicita as dez primeiras ferramentas. Se você omitir `arguments`, a ferramenta recebe `{}`. A busca não altera a lista. O roteador não pode chamar a si mesmo. Se a política bloquear o roteador, o servidor lista diretamente até 2.048 ferramentas permitidas.
 Quando a lista atingir esse limite, consulte `tools/list` antes de usar as ferramentas e após cada atualização.
 Uma nova ferramenta pode ocupar o lugar de outra na lista. Chamadas a ferramentas permitidas além do limite retornam `tool_not_found` com o ID da ferramenta.
-Reduza o número de ferramentas permitidas para manter na lista aquelas de que você precisa.
+O Antigravity pode omitir schemas de uma lista direta extensa mesmo com menos de 2.048 ferramentas.
+Confira se o provider oferece cada ferramenta necessária. Se faltar alguma, restrinja a lista do agente e inicie uma nova sessão.
 
 A ferramenta de destino mantém suas regras de acesso, hooks e aprovações. O provider pode pedir aprovação até para uma leitura. Para entradas inválidas, `schema_invalid` inclui `input_schema` quando o schema tem até 32 KiB. Os demais providers normalmente listam todas as ferramentas disponíveis. Definições de agente, linhagem da sessão e configurações das fontes podem restringir o acesso.
 
