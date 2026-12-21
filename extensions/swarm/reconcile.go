@@ -76,7 +76,11 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 	if id == "" {
 		historyCtx, cancel := context.WithTimeout(ctx, db.limits().historyTimeout)
 		defer cancel()
-		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c, now))
+		result = errors.Join(
+			result,
+			sweepFinishedSwarms(historyCtx, db, now),
+			backfillFinishedUsage(historyCtx, c, now),
+		)
 	}
 	if id != "" {
 		return catalog, false, result
