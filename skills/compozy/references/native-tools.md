@@ -77,11 +77,20 @@ envelope when available.
 
 ## Discovery And Catalog Toolsets
 
-- Toolset `compozy__bootstrap`: `compozy__tool_list`, `compozy__tool_search`, `compozy__tool_info`.
+- Toolset `compozy__bootstrap`: `compozy__tool_list`, `compozy__tool_search`, `compozy__tool_info`, `compozy__tool_call`.
 - Toolset `compozy__catalog`: agent, command, skill, and redacted Vault-reference catalog access plus bootstrap tools.
 
-Bare managed sessions receive the full availability-gated callable catalog through hosted MCP by
-default. The experimental `tools.hosted_mcp.tool_list_threshold` lets the Claude ACP bridge defer
+Codex and agy use catalog mode. The hosted server lists up to 24 core tools.
+If other tools are available, the server also lists `compozy__tool_call` unless policy denies it.
+Read the source directory in the server instructions. Search for the canonical ID with
+`compozy__tool_search`. Inspect the schema with `compozy__tool_info`.
+For a callable tool without a direct reference, call the harness reference for `compozy__tool_call`.
+Pass the canonical ID as `tool_id` and the input object as `arguments`. The default input is `{}`.
+Do not wait for a list change. Never route a call to the router itself.
+If policy denies the router, the server lists up to 2,048 permitted tools directly.
+
+Other providers normally list the full callable catalog.
+The experimental `tools.hosted_mcp.tool_list_threshold` lets the Claude ACP bridge defer
 large external MCP servers. The search tool description lists up to 16 of those servers with their
 tool counts. Callable matches returned by `compozy__tool_search`, `compozy__tool_list`, and
 `compozy__tool_info` are registered under their real names. They use Claude's normal schema

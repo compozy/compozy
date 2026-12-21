@@ -214,34 +214,21 @@ Run [Interrupted Antigravity setup](ET-swarm.md#interrupted-antigravity-setup).
 Antigravity 1.6.1 can return `end_turn` after it reports a gateway error as assistant text.
 Verify that recovery checks the stored plan before it adds members.
 
-## Hosted MCP core builtin deferral (#1969)
+## Hosted MCP catalog for large tool sets (#1969, #2393)
 
-Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently
-drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog
-(reported in #1969 on both standalone `antigravity-acp` and native `agy` 1.5.12). CompozyOS
-therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
-standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_list_threshold`:
+Antigravity can omit large schemas when the hosted list exceeds its tool budget.
+Repeat this scenario with native `agy acp` and standalone `antigravity-acp`.
 
-1. Start an `agy` session (native `agy acp` or standalone `antigravity-acp`).
-2. Confirm the hosted MCP proxy receives `--defer-builtins` while leaving any operator-configured
-   `tools.hosted_mcp.tool_list_threshold` untouched.
-3. Confirm core native tools (`compozy__subagent_delegate`, `compozy__subagent_capabilities`,
-   `compozy__skill_view`, `compozy__tool_search`, `compozy__tool_info`, `compozy__session_prompt`,
-   `compozy__monitor_create`, `compozy__terminal_exec`) are advertised eagerly inside the budget
-   and remain callable without returning "tool is not enabled for server compozy-hosted-tools".
-4. Search for a deferred non-core native tool through `compozy__tool_search` and verify whether the
-   active Antigravity runtime activates it dynamically via `notifications/tools/list_changed` (or
-   document CLI/UDS fallback if the runtime does not consume `list_changed`).
+1. Start an unrestricted session with an enabled external MCP server and the default native tools.
+2. Confirm that the hosted proxy uses `--catalog`. Leave the Claude tool list threshold unchanged.
+3. Inspect `compozy-hosted-tools`. Expect 24 core tools and `compozy__tool_call`.
+4. Call `compozy__skill_view` directly. Confirm that the skill content is available.
+5. Search for a permitted non-core read and inspect its schema with `compozy__tool_info`.
+6. Call `compozy__tool_call` with that canonical `tool_id` and its `arguments`. Verify the read result.
+7. Confirm that discovery caused no `notifications/tools/list_changed` and that the transcript identifies the target.
+8. If the provider requests approval, verify the target ID and arguments before approval.
 
-Automated coverage (2026-12-05): `TestHostedMCPToolListProviderGate` subtest
-"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold"
-(`internal/session/provider_lifecycle_test.go`) pins `--defer-builtins` on both native and
-standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyBudgetedListDelivery`
-subtest "Should expose core builtins eagerly and activate deferred builtins on search"
-(`internal/mcp/hosted_proxy_test.go`) verifies core eager exposure and dynamic activation
-via `compozy__tool_search` against the MCP SDK client. Operator decision (2026-12-06, `Q1 - a`):
-residual risk accepted to ship with automated coverage; live account-backed walkthroughs of steps
-1–4 on real `agy` and `antigravity-acp` remain deferred to a follow-up live verification pass.
+Live verification is pending for both routes.
 
 ## Builtin enum compatibility (#2151)
 

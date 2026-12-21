@@ -1,3 +1,21 @@
+## Hosted MCP split and exposure modes
+
+The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex and agy.
+
+- **Native tools.** `compozy__tool_call` calls one permitted tool by canonical ID. Dispatch applies policy, approvals and hooks once to that tool.
+  The provider decides when to ask. The display, receipt and transcript identify the target.
+  Catalog mode lists up to 24 core tools and the router. An explicit router denial limits direct listing to 2,048 tools.
+- **CLI, HTTP and UDS.** The hosted proxy uses `--catalog`. Tool errors can include `input_schema` on `schema_invalid`.
+  The OpenAPI contract and generated clients include this field. Canonical IDs stay stable.
+- **Extensibility, hooks and config.** Hooks receive the target ID. S1 preserves the Claude threshold and adds no configuration key.
+  Later slices cover per-source exposure, hook attribution and retirement of `tools.hosted_mcp.tool_list_threshold`.
+- **State and isolation.** The authenticated session supplies workspace, profile and worktree scope. The router accepts only a tool ID and arguments.
+  No storage migration is necessary. Persisted `mcp_server` values retain their meaning.
+- **Web and docs.** S1 keeps the Web interface unchanged. The official skill updates `native-tools.md` and `tools-and-skills.md`.
+  Both site locales document the catalog. Later slices cover hosted rows, `compozy__session_mcp_list`, `compozy session mcp` and configuration.
+- **QA.** S1 updates RT-agy-acp-provider. The integrated walk includes ET-compozy-native-tool-invocation, ET-048, ET-mcp-protocol-interop,
+  ET-session-mcp-control-states, RT-mcp-hot-activation-next-message, RT-copilot-acp-provider and RT-hosted-mcp-large-catalog.
+
 ## Browser profiles and All Projects — 2026-12-20
 
 - **User state.** [ADR 0002](../adr/0002-browser-profile-scoped-cookies.md) records the reset and the wider Vault origin union.

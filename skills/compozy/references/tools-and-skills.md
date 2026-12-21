@@ -29,12 +29,20 @@ Use this sequence for CompozyOS-native work:
 
 1. Resolve canonical `compozy__tool_search`, then search using the runtime domain or action.
 2. Resolve canonical `compozy__tool_info`, then inspect the selected ToolID before first invocation.
-3. Invoke the returned dedicated tool reference with the descriptor's input schema.
+3. Use the direct reference when available. For an unlisted callable tool, use the catalog procedure below.
 4. Diagnose denied or missing tools from reason codes before changing surface.
 
 `compozy__*` names are canonical IDs, not harness call names. Use them for registry, policy, CLI, descriptors, and `tool_id`; call only the reference the harness returns.
 
-Hosted MCP lists the availability-gated callable catalog for a bare managed session by default.
+In catalog mode, Codex and agy receive a short list and a directory of other sources.
+Search does not activate more tools. Resolve the harness reference for `compozy__tool_call`.
+Pass the target's canonical ID in `tool_id` and its input object in `arguments` (default `{}`).
+For example, use `{"tool_id":"compozy__tool_list","arguments":{"limit":10}}` to read the first ten entries.
+Never call the router through itself. If the router is absent, use only the available direct references.
+The target's policy and approval rules apply. The provider can request approval even for a read.
+If a call returns `schema_invalid`, use `input_schema` when present or inspect the target again.
+
+Other providers normally list the full callable catalog.
 Agent definitions and session lineage can narrow the projection. If the operator enables
 `tools.hosted_mcp.tool_list_threshold`, the Claude ACP bridge defers external MCP servers above the
 threshold. Look for its bounded server directory in `compozy__tool_search`. Search with a server
