@@ -66,6 +66,9 @@ func TestExtensionToolProviderSubprocessIntegration(t *testing.T) {
 			t.Fatalf("projection runtime calls = %d provide, %d state, want 1 each",
 				runtime.provideCalls, runtime.getCalls)
 		}
+		if runtime.cloneCalls != 0 {
+			t.Fatalf("tool availability copied the whole extension %d times, want none", runtime.cloneCalls)
+		}
 		t.Log("fixture: 32 manifest tools, 1 valid runtime descriptor and 31 missing runtime descriptors")
 		t.Logf("live subprocess projection: %d -> %d provide_tools RPCs and %d -> %d state snapshots",
 			toolCount, runtime.provideCalls, toolCount, runtime.getCalls)
@@ -223,12 +226,13 @@ type countedExtensionToolRuntime struct {
 	*Manager
 	provideCalls int
 	getCalls     int
+	cloneCalls   int
 }
 
 var _ extensionScopedToolRuntime = (*countedExtensionToolRuntime)(nil)
 
 func (r *countedExtensionToolRuntime) GetForInstance(key InstanceKey) (*Extension, error) {
-	r.getCalls++
+	r.cloneCalls++
 	return r.Manager.GetForInstance(key)
 }
 
