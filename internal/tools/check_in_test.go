@@ -8,6 +8,32 @@ import (
 
 func TestCheckInRequiredReads(t *testing.T) {
 	t.Parallel()
+	t.Run("Should account only for the routed read and enforce write restrictions [UT-085]", func(t *testing.T) {
+		t.Parallel()
+		policy := DefaultPolicyInputs()
+		policy.CheckIn = &CheckInPolicy{ReadOnly: true, OccurrenceID: "triage", MaxToolCalls: 1, RequiredReads: []RequiredReadSpec{{ID: "read", Tool: "compozy__dispatch_probe", ExpectedArgs: map[string]string{"query": "ok"}}}}
+		for _, write := range []bool{false, true} {
+			d := validDispatchDescriptor()
+			if write {
+				d.Risk = RiskMutating
+				d.ReadOnly = false
+			}
+			recorder := &checkInRecorderProbe{}
+			registry := mustDispatchRegistry(t, dispatchProviderWithHandle(d, &registryTestHandle{descriptor: d, availability: availableDispatchHandle()}), WithPolicyInputs(policy, ToolsetCatalog{}), WithCheckInRecorder(recorder))
+			_, err := registry.Call(t.Context(), Scope{}, CallRequest{ToolID: ToolIDToolCall, Input: []byte(`{"tool_id":"compozy__dispatch_probe","arguments":{"query":"ok"}}`)})
+			if recorder.begins != 1 || recorder.attempt.ToolID != d.ID {
+				t.Fatalf("attempt = %+v", recorder)
+			}
+			if write {
+				_, direct := registry.Call(t.Context(), Scope{}, CallRequest{ToolID: d.ID, Input: []byte(`{"query":"ok"}`)})
+				if err == nil || direct == nil || err.Error() != direct.Error() {
+					t.Fatalf("denials = %v, %v", err, direct)
+				}
+			} else if err != nil || !slices.Equal(recorder.attempt.MatchedReadIDs, []string{"read"}) {
+				t.Fatalf("read = %+v %v", recorder.attempt, err)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name, fields string
 		write, match bool

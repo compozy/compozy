@@ -33,6 +33,14 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 
 	nativeDescriptors := NativeDescriptors()
 	descriptors := descriptorMap(nativeDescriptors)
+	t.Run("Should advertise a transport without a result schema [UT-053]", func(t *testing.T) {
+		t.Parallel()
+		d := descriptors[toolspkg.ToolIDToolCall]
+		if !d.OpenWorld || d.ReadOnly || d.Destructive || d.Risk != toolspkg.RiskOpenWorld || d.RequiresStructuredResult() ||
+			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDBootstrap) || !slices.Contains(d.Toolsets, toolspkg.ToolsetIDCatalog) {
+			t.Fatalf("router descriptor = %+v", d)
+		}
+	})
 
 	t.Run("Should advertise enums without empty strings", func(t *testing.T) {
 		t.Parallel()
@@ -2045,6 +2053,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: true, openWorld: false},
 		{id: "compozy__tool_artifact_read", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__tool_call", risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: "compozy__tool_info", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__tool_list", risk: toolspkg.RiskRead,
@@ -3641,6 +3650,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 		}
 		if want := []toolspkg.ToolID{
 			toolspkg.ToolIDToolArtifactRead,
+			toolspkg.ToolIDToolCall,
 			toolspkg.ToolIDToolInfo,
 			toolspkg.ToolIDToolList,
 			toolspkg.ToolIDToolSearch,
@@ -4151,6 +4161,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__subagent_status",
 			"compozy__subagent_unarchive",
 			"compozy__terminal_request_input",
+			"compozy__tool_call", // Only the target can execute. Its own approval policy still applies.
 			"compozy__window_activate",
 			"compozy__window_float",
 			"compozy__window_focus",

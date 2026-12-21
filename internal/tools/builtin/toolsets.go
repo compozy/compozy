@@ -18,6 +18,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDToolList.String(),
 			toolspkg.ToolIDToolSearch.String(),
 			toolspkg.ToolIDToolInfo.String(),
+			toolspkg.ToolIDToolCall.String(),
 			toolspkg.ToolIDToolArtifactRead.String(),
 		},
 	},

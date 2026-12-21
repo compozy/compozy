@@ -32,6 +32,12 @@ func (r *RuntimeRegistry) dispatch(
 		ctx = WithCachedMCPProjection(ctx)
 	}
 	inputs, err := r.policyInputsReadOnly(ctx, scope)
+	if req.RoutedBy == ToolIDToolCall && err == nil {
+		// Recheck explicit denies even if a client retained an older listing.
+		if matchesToolPattern(inputs.DenyTools, req.RoutedBy) || matchesToolPattern(inputs.Agent.DenyTools, req.RoutedBy) {
+			return ToolResult{}, NewToolError(ErrorCodeDenied, req.RoutedBy, "Tool policy denies this call.", ErrToolDenied, ReasonPolicyDenied)
+		}
+	}
 	audit := &checkInDispatch{
 		recorder:   r.checkInRecorder,
 		policy:     inputs.CheckIn,
@@ -71,6 +77,16 @@ func (r *RuntimeRegistry) dispatch(
 	}
 	target, err := r.resolveDispatchTarget(ctx, scope, req)
 	target.audit = audit
+	if req.RoutedBy == ToolIDToolCall {
+		defer func() {
+			if callErr != nil {
+				callErr = routedFailure(callErr, target.descriptor)
+				return
+			}
+			result.EffectiveToolID = target.descriptor.ID
+			result.RequiresStructured = target.descriptor.RequiresStructuredResult()
+		}()
+	}
 	if target.descriptor.ID != "" {
 		audit.descriptor = target.descriptor
 		setCallSpanRisk(ctx, target.descriptor.Risk)

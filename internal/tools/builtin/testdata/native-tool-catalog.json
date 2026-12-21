@@ -4708,6 +4708,21 @@
     "single_result_reason": "content"
   },
   {
+    "tool_id": "compozy__tool_call",
+    "native_name": "tool_call",
+    "toolsets": [
+      "compozy__bootstrap",
+      "compozy__catalog"
+    ],
+    "risk": "open_world",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "47ccdf481c1a5645aef09f750fe3fd1e46a9b57ba1161ff78c866704dd898777",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
     "tool_id": "compozy__tool_info",
     "native_name": "tool_info",
     "toolsets": [

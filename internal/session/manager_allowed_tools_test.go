@@ -9,10 +9,46 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/tools/builtin"
 )
 
 func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve a resumed child list without a router grant [UT-051]", func(t *testing.T) {
+		t.Parallel()
+		policy := toolspkg.DefaultPolicyInputs()
+		universe := []toolspkg.ToolID{toolspkg.ToolIDToolInfo, toolspkg.ToolIDToolCall, toolspkg.ToolIDToolList}
+		spec := sessionStartSpec{sessionID: "child", startAction: sessionStartActionResume, sessionType: SessionTypeUser,
+			lineage: &store.SessionLineage{
+				ParentSessionID: "parent", RootSessionID: "parent", SpawnDepth: 1,
+				PermissionPolicy: store.SessionPermissionPolicy{MaterializedTools: true, Tools: []string{toolspkg.ToolIDToolInfo.String()}},
+			},
+		}
+		if err := spec.materializeRootDelegationPolicy(compozyconfig.AgentDef{}, compozyconfig.ResolvedAgent{SessionMCP: true}, toolspkg.ToolsetCatalog{}, universe); err != nil {
+			t.Fatal(err)
+		}
+		policy.Session.Enforced = true
+		for _, id := range spec.lineage.PermissionPolicy.Tools {
+			policy.Session.Tools = append(policy.Session.Tools, toolspkg.ToolID(id))
+		}
+		if !slices.Equal(policy.Session.Tools, []toolspkg.ToolID{toolspkg.ToolIDToolInfo}) {
+			t.Fatalf("resume changed the stored list: %v", policy.Session.Tools)
+		}
+		evaluator, err := toolspkg.NewEffectivePolicyEvaluator(policy, toolspkg.ToolsetCatalog{}, universe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range builtin.NativeDescriptors() {
+			switch d.ID {
+			case toolspkg.ToolIDToolInfo, toolspkg.ToolIDToolList, toolspkg.ToolIDToolCall:
+				decision, err := evaluator.Evaluate(t.Context(), toolspkg.Scope{}, d)
+				if err != nil || decision.Callable != (d.ID != toolspkg.ToolIDToolList) {
+					t.Fatalf("%s decision = %+v, %v", d.ID, decision, err)
+				}
+			}
+		}
+	})
+
 	catalog, err := toolspkg.NewToolsetCatalog(toolspkg.Toolset{
 		ID:    toolspkg.ToolsetIDLoops,
 		Tools: []string{"compozy__loop_*"},

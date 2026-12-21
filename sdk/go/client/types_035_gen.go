@@ -76,6 +76,7 @@ type ToolDescriptorPayload struct {
 
 // ToolErrorPayload is a daemon API value.
 type ToolErrorPayload struct {
+	InputSchema     json.RawMessage            `json:"input_schema,omitempty"`
 	Retryable       bool                       `json:"retryable,omitzero"`
 	ClientMessageID string                     `json:"client_message_id,omitempty"`
 	ProviderError   string                     `json:"provider_error,omitempty"`

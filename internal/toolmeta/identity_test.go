@@ -249,3 +249,26 @@ func TestSchemaReadVisibility(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should share canonical input with provider wrappers [UT-059]", func(t *testing.T) {
+		t.Parallel()
+		raw := json.RawMessage(`{"tool_id":"mcp__fixture__echo","arguments":{"limit":5}}`)
+		call, ok, err := toolmeta.ParseRouterCall(toolmeta.RouterToolID, raw)
+		if err != nil || !ok || call.InnerToolID != "mcp__fixture__echo" || string(call.Arguments) != `{"limit":5}` {
+			t.Fatalf("parse = %+v, %v", call, err)
+		}
+		for _, input := range []string{string(raw), `{"server":"compozy-hosted-tools","tool":"compozy__tool_call","arguments":` + string(raw) + "}", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__tool_call","Arguments":` + string(raw) + "}"} {
+			id, args := toolmeta.UnwrapToolArguments(toolmeta.ToolIdentity{CanonicalToolID: toolmeta.RouterToolID}, []byte(input))
+			if id != call.InnerToolID || string(args) != string(call.Arguments) {
+				t.Fatalf("unwrap = %s %s", id, args)
+			}
+		}
+		for _, input := range []string{`{}`, `{"tool_id":"compozy__tool_call"}`, `{"tool_id":"compozy__skill_view","arguments":null}`, `{"tool_id":"compozy__skill_view","arguments":[]}`} {
+			if _, ok, err := toolmeta.ParseRouterCall(toolmeta.RouterToolID, []byte(input)); !ok || err == nil {
+				t.Fatalf("accepted %s", input)
+			}
+		}
+	})
+}

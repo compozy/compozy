@@ -327,6 +327,7 @@ type ToolView struct {
 
 // CallRequest is the canonical dispatch request.
 type CallRequest struct {
+	RoutedBy             ToolID          `json:"-"`
 	ExpectedExtension    string          `json:"-"`
 	ForwardComputer      string          `json:"-"`
 	View                 ResultView      `json:"-"`
@@ -385,6 +386,7 @@ const (
 
 // ToolCallEvent is the redacted dispatch event envelope emitted by Registry.Call.
 type ToolCallEvent struct {
+	RoutedBy             ToolID            `json:"routed_by,omitempty"`
 	SubagentID           string            `json:"subagent_id,omitempty"`
 	Kind                 ToolCallEventKind `json:"kind"`
 	ToolID               ToolID            `json:"tool_id"`

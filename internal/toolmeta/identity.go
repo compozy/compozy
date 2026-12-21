@@ -207,6 +207,14 @@ func mcpIdentity(in IdentityInput, args map[string]any) (ToolIdentity, bool) {
 
 // UnwrapToolArguments preserves the wire value if either wrapper is incomplete or inconsistent.
 func UnwrapToolArguments(id ToolIdentity, rawInput json.RawMessage) (string, json.RawMessage) {
+	registryID, input := unwrapProviderArguments(id, rawInput)
+	if call, ok, err := ParseRouterCall(registryID, input); ok && err == nil {
+		return call.InnerToolID, call.Arguments
+	}
+	return registryID, input
+}
+
+func unwrapProviderArguments(id ToolIdentity, rawInput json.RawMessage) (string, json.RawMessage) {
 	registryID := ResolveRegistryToolID(id)
 	var obj map[string]json.RawMessage
 	if registryID == "" || json.Unmarshal(rawInput, &obj) != nil {

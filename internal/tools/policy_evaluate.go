@@ -60,7 +60,7 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 		decision.RegistryPolicyResult = policyResultDisabled
 		return decision, nil
 	}
-	if e.applyRestrictions(d, &decision) {
+	if e.applyRestrictions(d, &decision) || d.ID == ToolIDToolCall {
 		return decision, nil
 	}
 
@@ -96,15 +96,19 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(d Descriptor, decision *Eff
 		decision.RegistryPolicyResult = policyResultDenied
 		return true
 	}
-	if e.matchesAny(e.inputs.DenyTools, d.ID) {
+	if matchesToolPattern(e.inputs.DenyTools, d.ID) {
 		denyDecision(decision, ReasonPolicyDenied)
 		decision.RegistryPolicyResult = policyResultDenied
 		return true
 	}
-	if e.matchesAny(e.inputs.Agent.DenyTools, d.ID) {
+	if matchesToolPattern(e.inputs.Agent.DenyTools, d.ID) {
 		denyDecision(decision, ReasonPolicyDenied)
 		decision.AgentPolicyResult = policyResultDenied
 		return true
+	}
+	// The router grants no access. Apply allowlists and approval limits to its target.
+	if d.ID == ToolIDToolCall {
+		return false
 	}
 	if e.inputs.Session.Enforced {
 		_, allowed := e.sessionAllowed[d.ID]
@@ -122,7 +126,7 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(d Descriptor, decision *Eff
 		decision.SessionPolicyResult = policyResultAllowed
 	}
 	if e.agentPolicyRestricts() {
-		if _, ok := e.agentAllowed[d.ID]; !ok && !e.matchesAny(e.inputs.Agent.Tools, d.ID) &&
+		if _, ok := e.agentAllowed[d.ID]; !ok && !matchesToolPattern(e.inputs.Agent.Tools, d.ID) &&
 			!e.hasSessionToolGrant(d) {
 			denyDecision(decision, ReasonPolicyDenied)
 			decision.AgentPolicyResult = policyResultDenied

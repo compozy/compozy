@@ -52589,6 +52589,7 @@
             "additionalProperties": {},
             "type": "object"
           },
+          "input_schema": {},
           "layer": {
             "type": "string"
           },

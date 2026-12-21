@@ -84,3 +84,11 @@ func (d *Descriptor) SetResultViews(views *ResultViews) {
 	metadata.OutputViews = CloneResultViews(views)
 	d.ToolExecutionMetadata = &metadata
 }
+
+// RequiresStructuredResult uses the compact contract when a tool has multiple result views.
+func (d Descriptor) RequiresStructuredResult() bool {
+	if views := d.ResultViews(); views != nil {
+		return len(views.Compact.Schema) > 0
+	}
+	return len(d.OutputSchema) > 0
+}

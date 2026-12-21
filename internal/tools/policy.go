@@ -339,7 +339,7 @@ func (e *EffectivePolicyEvaluator) agentPolicyRestricts() bool {
 	return e.inputs.Agent.Enforced || len(e.inputs.Agent.Tools) > 0 || len(e.inputs.Agent.Toolsets) > 0
 }
 
-func (e *EffectivePolicyEvaluator) matchesAny(patterns []ToolPattern, id ToolID) bool {
+func matchesToolPattern(patterns []ToolPattern, id ToolID) bool {
 	for _, pattern := range patterns {
 		if pattern.Match(id) {
 			return true

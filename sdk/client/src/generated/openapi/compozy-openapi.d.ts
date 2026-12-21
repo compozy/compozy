@@ -25125,6 +25125,7 @@ export interface components {
       details?: {
         [key: string]: unknown;
       };
+      input_schema?: unknown;
       layer?: string;
       message: string;
       partial_result?: components["schemas"]["ToolResult"] | null;
