@@ -215,5 +215,8 @@ func validateProviderLaunchPolicies(name string, provider ProviderConfig) error 
 	if err := provider.EffectiveNoneSecurity().Validate(fmt.Sprintf("providers.%s.none_security", name)); err != nil {
 		return err
 	}
+	if err := provider.validateSessionMCPExposure(name); err != nil {
+		return err
+	}
 	return validateSessionMCPTransport(provider, fmt.Sprintf("providers.%s.session_mcp_transport", name))
 }

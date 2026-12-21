@@ -158,6 +158,11 @@ context_nudge_ratio = 0.8
 outbox_batch_size = 50
 outbox_poll_interval = "100ms"
 
+# Claude and Codex use one hosted MCP server per source. Other providers use "catalog".
+# Claude uses "catalog" for Haiku or when session_env disables tool search.
+# [providers.codex]
+# session_mcp_exposure = "catalog"
+
 [providers.claude.models]
 default = "claude-sonnet-5"
 

@@ -62,10 +62,7 @@ func mergeProvider(base ProviderConfig, override ProviderConfig) ProviderConfig 
 	} else if merged.EffectiveHarness() != ProviderHarnessACP {
 		merged.AuthACPMethod = ""
 	}
-	mergeProviderBoolRefs(&merged, override)
-	if override.SessionMCPTransport != "" {
-		merged.SessionMCPTransport = override.SessionMCPTransport
-	}
+	mergeProviderSessionSettings(&merged, override)
 	if len(override.CredentialSlots) > 0 {
 		merged.CredentialSlots = cloneProviderCredentialSlots(override.CredentialSlots)
 	}
@@ -74,8 +71,15 @@ func mergeProvider(base ProviderConfig, override ProviderConfig) ProviderConfig 
 	return merged
 }
 
-// mergeProviderBoolRefs copies the optional boolean switches an override sets explicitly.
-func mergeProviderBoolRefs(merged *ProviderConfig, override ProviderConfig) {
+func mergeProviderSessionSettings(merged *ProviderConfig, override ProviderConfig) {
+	if override.SessionMCPExposure != "" {
+		merged.SessionMCPExposure = override.SessionMCPExposure
+	} else if merged.SessionMCPExposure == SessionMCPExposurePerSource && merged.sessionMCPBridge() == "" {
+		merged.SessionMCPExposure = SessionMCPExposureCatalog
+	}
+	if override.SessionMCPTransport != "" {
+		merged.SessionMCPTransport = override.SessionMCPTransport
+	}
 	if override.SessionMCP != nil {
 		merged.SessionMCP = new(*override.SessionMCP)
 	}

@@ -348,7 +348,8 @@ func configUnsetMutationPath(raw string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if compozyconfig.IsRetiredConfigPath(segments) {
+	if compozyconfig.IsRetiredConfigPath(segments) ||
+		len(segments) == 3 && strings.Join(segments, ".") == "tools.hosted_mcp.tool_list_threshold" {
 		return segments, nil
 	}
 	path, _, _, err := configMutationPath(raw)

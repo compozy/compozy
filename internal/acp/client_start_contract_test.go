@@ -4438,3 +4438,131 @@ func TestStartRuntimeIdentity(t *testing.T) {
 		}
 	})
 }
+
+func TestClaudePerSourceStartup(t *testing.T) {
+	t.Parallel()
+	t.Run("Should enable tool search and send three authorized HTTP servers on session/new", func(t *testing.T) {
+		t.Parallel()
+		driver := New()
+		capture := filepath.Join(t.TempDir(), "new.jsonl")
+		bin, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := []string{"compozy-hosted-tools", "github", "linear"}
+		servers := make([]compozyconfig.MCPServer, 0, len(names))
+		for _, name := range names {
+			servers = append(servers, compozyconfig.MCPServer{
+				Name: name, Command: bin, Transport: compozyconfig.MCPServerTransportStdio,
+				Args: []string{"-test.run=^TestACPBridgedMCPHelperProcess$"},
+				Env:  map[string]string{bridgedMCPHelperEnvKey: "1"},
+			})
+		}
+		env := slices.DeleteFunc(helperEnvWithCapture("stream_updates", "", capture), func(entry string) bool {
+			return strings.HasPrefix(entry, "ENABLE_TOOL_SEARCH=")
+		})
+		proc := startHelperProcess(t, driver, "stream_updates", "", StartOpts{
+			Command: helperCommand(t) + " @agentclientprotocol/claude-agent-acp@latest", Env: env,
+			MCPServers: servers, ProviderConfig: &compozyconfig.ProviderConfig{
+				SessionMCPTransport: compozyconfig.MCPServerTransportHTTP,
+				SessionMCPExposure:  compozyconfig.SessionMCPExposurePerSource,
+			},
+		})
+		defer stopProcess(t, driver, proc)
+		params := captureRequestParams(t, capture, acpsdk.AgentMethodSessionNew)
+		request := decodeCapturedNewSessionRequest(t, params)
+		if len(request.MCPServers) != len(names) {
+			t.Fatalf("got %d servers, want three", len(request.MCPServers))
+		}
+		for i, server := range request.MCPServers {
+			h := server.Http
+			if h == nil || h.Name != names[i] || h.Url == "" || len(h.Headers) != 1 ||
+				h.Headers[0].Name != "Authorization" || !strings.HasPrefix(h.Headers[0].Value, "Bearer ") {
+				t.Fatalf("missing HTTP endpoint or authorization for %s", names[i])
+			}
+		}
+		var meta struct {
+			ClaudeCode struct {
+				Options struct {
+					Env map[string]string `json:"env"`
+				} `json:"options"`
+			} `json:"claudeCode"`
+		}
+		if err := json.Unmarshal(params["_meta"], &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.ClaudeCode.Options.Env["ENABLE_TOOL_SEARCH"] != "true" {
+			t.Fatal("Claude tool search was not enabled")
+		}
+	})
+
+	t.Run("Should preserve the provider search variable without a second declaration in metadata", func(t *testing.T) {
+		t.Parallel()
+		const key = "ENABLE_TOOL_SEARCH"
+		opts := StartOpts{
+			Command: "claude-agent-acp", Env: []string{key + "=true"},
+			ProviderConfig: &compozyconfig.ProviderConfig{
+				SessionMCPExposure: compozyconfig.SessionMCPExposurePerSource,
+				SessionEnv:         compozyconfig.SessionEnv{key: {Ref: "env:CLAUDE_SEARCH", Required: true}},
+			},
+		}
+		meta := sessionStartupMeta(opts).(map[string]any)
+		options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
+		if _, ok := options["env"].(map[string]string)[key]; ok || !slices.Equal(opts.Env, []string{key + "=true"}) {
+			t.Fatal("provider tool search was duplicated or changed")
+		}
+	})
+}
+
+func TestCodexPerSourceStartup(t *testing.T) {
+	t.Parallel()
+	start := func(t *testing.T, scenario, resume, method string) (*AgentProcess, string) {
+		t.Helper()
+		driver := New()
+		capture := filepath.Join(t.TempDir(), "request.jsonl")
+		proc := startHelperProcess(t, driver, scenario, "", StartOpts{
+			Command: helperCommand(t) + " @agentclientprotocol/codex-acp@latest",
+			Env:     helperEnvWithCapture(scenario, "", capture), ResumeSessionID: resume,
+			ProviderConfig: &compozyconfig.ProviderConfig{SessionMCPExposure: compozyconfig.SessionMCPExposurePerSource},
+		})
+		t.Cleanup(func() { stopProcess(t, driver, proc) })
+		params := captureRequestParams(t, capture, method)
+		var meta struct {
+			Timeout int `json:"mcpStartupAwaitTimeoutMs"`
+		}
+		if err := json.Unmarshal(params["_meta"], &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.Timeout != 10000 {
+			t.Fatalf("%s MCP startup timeout = %d, want 10000", method, meta.Timeout)
+		}
+		return proc, capture
+	}
+	t.Run("Should wait on session/new and the child load but omit servers and metadata on fork", func(t *testing.T) {
+		t.Parallel()
+		proc, capture := start(t, "fork_session", "", acpsdk.AgentMethodSessionNew)
+		child, err := proc.ForkSession(testutil.Context(t), proc.Cwd, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params := captureRequestParams(t, capture, acpsdk.AgentMethodSessionFork)
+		if _, ok := params["_meta"]; ok || string(params["mcpServers"]) != "[]" {
+			t.Fatal("session/fork must omit metadata and send an empty server list")
+		}
+		start(t, "load_session", string(child.SessionID), acpsdk.AgentMethodSessionLoad)
+	})
+	t.Run("Should wait on session/resume", func(t *testing.T) {
+		t.Parallel()
+		start(t, "resume_session", "sess-existing", acpsdk.AgentMethodSessionResume)
+	})
+	t.Run("Should omit the timeout in catalog mode", func(t *testing.T) {
+		t.Parallel()
+		opts := StartOpts{
+			Command:        "codex-acp",
+			ProviderConfig: &compozyconfig.ProviderConfig{SessionMCPExposure: compozyconfig.SessionMCPExposureCatalog},
+		}
+		if sessionStartupMeta(opts) != nil {
+			t.Fatal("catalog mode sent Codex startup metadata")
+		}
+	})
+}

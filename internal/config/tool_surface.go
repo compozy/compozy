@@ -408,6 +408,7 @@ func providerMutableConfigPolicy(clean []string) (PathPolicy, bool) {
 			"home_policy",
 			"runtime_mcp",
 			"steer_capability",
+			"session_mcp_exposure",
 			"session_mcp_transport",
 			"auth_status_command":
 			policy.Kind = ConfigValueString

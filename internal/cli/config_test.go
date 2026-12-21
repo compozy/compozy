@@ -3607,3 +3607,101 @@ func TestConfigMutationLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestConfigSessionMCPExposure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should accept provider exposure through config tools and persist only valid CLI values", func(t *testing.T) {
+		t.Parallel()
+		const key = "providers.codex.session_mcp_exposure"
+		path, err := compozyconfig.ParseDottedConfigPath(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy, err := compozyconfig.ClassifyToolConfigPath(path)
+		if err != nil || policy.Denial != compozyconfig.ConfigPathAllowed || policy.Kind != compozyconfig.ConfigValueString {
+			t.Fatalf("config_set policy = %+v, err = %v", policy, err)
+		}
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := executeRootCommand(t, deps, "config", "set", key, "catalog", "-o", "json"); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := executeRootCommand(t, deps, "config", "get", key, "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record configValueRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Path != key || record.Value != "catalog" || record.Redacted {
+			t.Fatalf("config get = %+v", record)
+		}
+		before, err := os.ReadFile(home.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = executeRootCommand(t, deps, "config", "set", key, "lazy", "-o", "json")
+		if err == nil || !strings.Contains(err.Error(), key+`: must be "per_source" or "catalog"`) {
+			t.Fatalf("config set lazy error = %v", err)
+		}
+		after, err := os.ReadFile(home.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(before, after) {
+			t.Fatal("invalid exposure changed the file")
+		}
+		if _, _, err := executeRootCommand(t, deps, "config", "unset", key, "-o", "json"); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := compozyconfig.LoadGlobalConfig(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := cfg.ResolveProvider("codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Providers["codex"].SessionMCPExposure != "" ||
+			p.EffectiveSessionMCPExposure("") != compozyconfig.SessionMCPExposurePerSource {
+			t.Fatal("unset did not restore the Codex exposure default")
+		}
+	})
+
+	t.Run("Should unset the hosted threshold and preserve its sibling", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(home.ConfigFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		const before = "[tools.hosted_mcp]\nbind_nonce_ttl_seconds = 45\ntool_list_threshold = 120\n"
+		if err := os.WriteFile(home.ConfigFile, []byte(before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = executeRootCommand(t, deps, "config", "unset", "tools.hosted_mcp.tool_list_threshold",
+			"--scope", "user", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.ReadFile(home.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := compozyconfig.LoadGlobalConfig(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(after, []byte("tool_list_threshold")) || cfg.Tools.HostedMCP.BindNonceTTLSeconds != 45 {
+			t.Fatalf("config after unset = %s", after)
+		}
+	})
+}

@@ -497,6 +497,31 @@ profile config only (workspace layers are rejected), applies live, and defaults 
 - The default provider can't be turned off (`provider_default_disable_rejected`); change
   `defaults.provider` first. Re-enabling removes the key and an emptied `[providers.<id>]` block.
 
+## Hosted MCP Exposure
+
+Use `providers.<id>.session_mcp_exposure` to select how the provider receives session tools.
+The native tool `compozy__config_set` accepts the same path as the CLI.
+
+- `per_source` gives each permitted operator MCP server a separate hosted endpoint.
+  Only the Claude and Codex ACP bridges support this mode. Both built-in providers use it by default.
+- `catalog` gives the runtime one `compozy-hosted-tools` server with core tools.
+  Use `compozy__tool_search` to find other tools and `compozy__tool_call` to call them by canonical ID when policy permits.
+  All other providers, including custom providers, use this mode by default.
+
+Claude always uses `catalog` for Haiku or when `session_env` sets `ENABLE_TOOL_SEARCH` to `false`, `0`, or `off`.
+Use a reference such as `ENABLE_TOOL_SEARCH = "env:CLAUDE_SEARCH"` in `[providers.claude.session_env]`.
+In `per_source` mode, Claude receives `ENABLE_TOOL_SEARCH=true` unless the session supplies the variable.
+Codex waits up to 10 seconds for MCP servers before the first turn in this mode.
+
+```bash
+compozy config set providers.codex.session_mcp_exposure catalog
+compozy config get providers.codex.session_mcp_exposure
+compozy config unset providers.codex.session_mcp_exposure
+```
+
+The last command restores the inherited mode. CompozyOS selects the mode at startup and before each turn.
+A mode change reloads the runtime.
+
 ## Runtime MCP Switch And External Tool Policy
 
 `[tools.hosted_mcp].tool_list_threshold` is experimental and read at daemon startup. The default

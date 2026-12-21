@@ -4422,3 +4422,124 @@ func TestProviderRuntimeMCP(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderSessionMCPExposure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should reject an explicit empty exposure instead of inheriting a default", func(t *testing.T) {
+		t.Parallel()
+		var overlay providerOverlay
+		if _, err := toml.Decode(`session_mcp_exposure = ""`, &overlay); err == nil {
+			t.Fatal("empty exposure accepted")
+		}
+	})
+
+	t.Run("Should expose sources only for the two builtin bridges by default", func(t *testing.T) {
+		t.Parallel()
+		cfg := Config{Providers: map[string]ProviderConfig{
+			"custom":        {Command: "custom acp"},
+			"custom-bridge": {Command: "codex-acp"},
+		}}
+		for _, name := range []string{
+			"claude", "codex", "opencode", "agy", "copilot", "cursor", "gemini", "kimi-cli", "qwen-code",
+			"pi", "openrouter", "zai", "moonshot", "vercel-ai-gateway", "xai", "custom", "custom-bridge",
+		} {
+			p, err := cfg.ResolveProvider(name)
+			if err != nil {
+				t.Fatalf("ResolveProvider(%q): %v", name, err)
+			}
+			want := SessionMCPExposureCatalog
+			if name == "claude" || name == "codex" {
+				want = SessionMCPExposurePerSource
+			}
+			if got := p.EffectiveSessionMCPExposure(""); got != want {
+				t.Errorf("%s exposure = %q, want %q", name, got, want)
+			}
+		}
+	})
+
+	t.Run("Should apply explicit modes and drop defaults after a bridge replacement", func(t *testing.T) {
+		t.Parallel()
+		cfg, _ := loadEnabledTestConfig(t, `
+[providers.codex]
+session_mcp_exposure = "catalog"
+[providers.claude]
+command = "custom --acp"
+[providers.custom]
+command = "npx -y @agentclientprotocol/codex-acp@2.16.1"
+session_mcp_exposure = "per_source"
+`)
+		for name, want := range map[string]SessionMCPExposure{
+			"codex": SessionMCPExposureCatalog, "claude": SessionMCPExposureCatalog,
+			"custom": SessionMCPExposurePerSource,
+		} {
+			p, err := cfg.ResolveProvider(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.EffectiveSessionMCPExposure(""); got != want {
+				t.Errorf("%s exposure = %q, want %q", name, got, want)
+			}
+		}
+	})
+
+	t.Run("Should recompute Claude exposure for each model and resolved search setting", func(t *testing.T) {
+		t.Parallel()
+		cfg, _ := loadEnabledTestConfig(t, `
+[providers.claude]
+session_mcp_exposure = "per_source"
+[providers.claude.session_env]
+ENABLE_TOOL_SEARCH = "vault:providers/claude/search"
+`)
+		p, err := cfg.ResolveProvider("claude")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			model, search string
+			want          SessionMCPExposure
+		}{
+			{"claude-sonnet-5", "true", SessionMCPExposurePerSource},
+			{"claude-haiku-4-5", "true", SessionMCPExposureCatalog},
+			{"Claude-Haiku", "", SessionMCPExposureCatalog},
+			{"claude-sonnet-5", "false", SessionMCPExposureCatalog},
+			{"claude-sonnet-5", "0", SessionMCPExposureCatalog},
+			{"claude-sonnet-5", " OFF ", SessionMCPExposureCatalog},
+			{"claude-sonnet-5", "auto", SessionMCPExposurePerSource},
+		} {
+			if got := p.SessionMCPExposureForLaunch(tc.model, tc.search); got != tc.want {
+				t.Errorf("model %q, search %q: got %q, want %q", tc.model, tc.search, got, tc.want)
+			}
+		}
+	})
+
+	for _, tc := range []struct{ name, provider, value, want string }{
+		{"Should reject an unknown mode", "codex", "lazy", `must be "per_source" or "catalog"`},
+		{"Should reject the Pi harness", "pi", "per_source", "per_source requires the claude or codex ACP bridge"},
+		{"Should reject a different ACP bridge", "opencode", "per_source", "per_source requires the claude or codex ACP bridge"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			home, err := ResolveHomePathsFrom(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := "providers." + tc.provider + ".session_mcp_exposure"
+			writeFile(t, home.ConfigFile, fmt.Sprintf("%s = %q\n", key, tc.value))
+			if _, err := LoadForHome(home, withoutDotEnv()); err == nil || !strings.Contains(err.Error(), key+": "+tc.want) {
+				t.Fatalf("load %s: %v, want %s", key, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestClaudeSessionMCPExposureEnvironment(t *testing.T) {
+	t.Run("Should honor the declared tool search reference before launch", func(t *testing.T) {
+		t.Setenv("TEST_CLAUDE_TOOL_SEARCH", "false")
+		p := BuiltinProviders()["claude"]
+		p.SessionEnv = SessionEnv{"ENABLE_TOOL_SEARCH": {Ref: "env:TEST_CLAUDE_TOOL_SEARCH", Required: true}}
+		if got := p.EffectiveSessionMCPExposure("claude-sonnet-5"); got != SessionMCPExposureCatalog {
+			t.Fatalf("exposure = %q, want catalog", got)
+		}
+	})
+}

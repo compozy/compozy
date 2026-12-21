@@ -154,7 +154,8 @@ type ProviderConfig struct {
 	// Enabled gates selection and new launches; nil means enabled (see EffectiveEnabled).
 	Enabled *bool `toml:"enabled,omitempty"`
 	// DisableACPClientFS leaves file operations to the provider's own tools.
-	DisableACPClientFS bool `toml:"-" json:"-" yaml:"-"`
+	DisableACPClientFS bool               `toml:"-" json:"-" yaml:"-"`
+	SessionMCPExposure SessionMCPExposure `toml:"session_mcp_exposure,omitempty"`
 	// SessionMCPTransport chooses how per-session stdio MCP servers reach the
 	// agent. "http" serves them through a loopback HTTP bridge for agents that
 	// accept only remote MCP servers over ACP; empty or "stdio" passes them as-is.

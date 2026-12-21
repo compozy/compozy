@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/shellwait"
+	"github.com/compozy/compozy/internal/subprocess"
 )
 
 // claudeDaemonOwnedBackgroundTools are Claude Code tools whose completion wakes
@@ -107,6 +108,13 @@ func claudeCodeSessionMeta(opts StartOpts) any {
 	}
 	env := make(map[string]string, len(claudeDaemonOwnedBackgroundEnv))
 	maps.Copy(env, claudeDaemonOwnedBackgroundEnv)
+	if perSourceSession(opts) {
+		const key = "ENABLE_TOOL_SEARCH"
+		_, declared := opts.ProviderConfig.SessionEnv[key]
+		if _, supplied := subprocess.LookupEnv(opts.Env, key); !declared && !supplied {
+			env[key] = "true"
+		}
+	}
 	claudeStartupModelEnv(opts, env)
 	if opts.ProviderConfig != nil && opts.ProviderConfig.AutoCompactWindow != nil {
 		env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(*opts.ProviderConfig.AutoCompactWindow)

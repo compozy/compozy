@@ -523,6 +523,7 @@ auth_status_command = "claude auth status"
 auth_login_command = "claude auth login"
 # Load Claude Code's own MCP servers in CompozyOS sessions: "load" (default) or "off".
 runtime_mcp = "load"
+session_mcp_exposure = "per_source"
 
 [providers.claude.models]
 # Pre-session catalog defaults consumed by the daemon-owned model catalog.
@@ -2003,6 +2004,7 @@ here with their own `command` to keep using them. See
 | `auth_status_command`   | string                      | empty.                                                                            | Shell-style command string.                                | Optional status probe run by `compozy provider auth status <provider>`.                                                                                                                                                                                                                                                                                   |
 | `auth_login_command`    | string                      | empty unless a built-in provider defines one.                                     | Shell-style command string.                                | Write-only login command executed locally by `compozy provider auth login <provider>`. Reads return only its safe login descriptor.                                                                                                                                                                                                                       |
 | `session_mcp`           | boolean                     | `true` unless a provider disables it.                                             | `true`, `false`.                                           | Enables CompozyOS session MCP injection for providers that support it.                                                                                                                                                                                                                                                                                    |
+| `session_mcp_exposure`  | string                      | `per_source` for `claude` and `codex`. `catalog` for other providers.             | `per_source`, `catalog`.                                   | Selects how the runtime receives session tools. Only the Claude and Codex ACP bridges accept `per_source`.                                                                                                                                                                                                                                                |
 | `session_mcp_transport` | string                      | `stdio` by default. `http` for `copilot` and hosted Claude tools on Windows.      | `stdio`, `http`.                                           | How per-session stdio MCP servers reach an ACP provider. `http` serves each on a loopback endpoint with a per-session bearer token; agents on MCP protocol versions before 2026-07-28 get no tool-list change notifications through it. Requires `harness = "acp"`.                                                                                       |
 | `runtime_mcp`           | string                      | `load`.                                                                           | `load`, `off`.                                             | Whether the runtime CLI loads its own MCP servers (from its own files) in CompozyOS sessions. `off` is accepted for `claude`, `copilot` and `qwen-code` only; other providers fail with `runtime_mcp_unsupported`. Applies live, on each session's next message. See [Runtime servers](/docs/mcp/runtime-servers#step-3-turn-a-runtimes-own-servers-off). |
 | `enabled`               | boolean                     | `true`.                                                                           | `true`, `false`.                                           | Set `false` to turn the provider off. Global and profile config only; workspace layers are rejected. Applies live. See [Turn off a provider](#turn-off-a-provider).                                                                                                                                                                                       |
@@ -2017,6 +2019,19 @@ and UDS likewise never expose the command, its arguments, or its resolved path.
 Instead, they expose a safe `login` descriptor: `configured`, `source = "auth_login_command"`, an
 executable basename, `presence` (`present`, `missing`, or `unknown`), and a `recommended_action` when
 recovery is needed (`install_cli`, `login`, `bind_secret`, `retry`, `inspect`, or `no_retry`).
+
+### Choose how a session receives MCP tools
+
+In `per_source` mode, each permitted MCP server has a separate endpoint. In `catalog` mode, the runtime receives one server, `compozy-hosted-tools`.
+Custom providers default to `catalog`. CompozyOS selects the mode at session startup and before each turn.
+A mode change reloads the runtime.
+
+Claude always uses `catalog` for Haiku models or when `ENABLE_TOOL_SEARCH` is `false`, `0`, or `off`.
+In `[providers.claude.session_env]`, use a reference such as `ENABLE_TOOL_SEARCH = "env:CLAUDE_SEARCH"`.
+In `per_source` mode, CompozyOS sets `ENABLE_TOOL_SEARCH=true` for Claude unless the session supplies the variable.
+
+In `per_source` mode, Codex receives `_meta.mcpStartupAwaitTimeoutMs = 10000` on `session/new`, `session/load`, and `session/resume`.
+The first turn waits up to 10 seconds for the servers.
 
 ### Turn off a provider
 

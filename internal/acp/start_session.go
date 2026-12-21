@@ -9,10 +9,26 @@ import (
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/providerexec"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 )
+
+const codexMCPStartupAwaitTimeoutMs = 10_000
+
+func perSourceSession(opts StartOpts) bool {
+	return !opts.InputOnly && !opts.Inspection && opts.ExecutionPolicyValue() != ExecutionPolicyTriage &&
+		opts.ProviderConfig != nil && opts.ProviderConfig.SessionMCPExposure == compozyconfig.SessionMCPExposurePerSource
+}
+
+func sessionStartupMeta(opts StartOpts) any {
+	if perSourceSession(opts) && providerexec.IsCodexAgentBridge(opts.Command) {
+		return map[string]any{"mcpStartupAwaitTimeoutMs": codexMCPStartupAwaitTimeoutMs}
+	}
+	return sessionSetupMeta(opts)
+}
 
 func (d *Driver) negotiateSession(ctx context.Context, process *AgentProcess, normalized StartOpts) error {
 	// The same session meta requests raw SDK task messages on every route.
@@ -48,7 +64,7 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 	}
 	d.logMCPServerShape(method, loadRequest.McpServers)
 	loadWireRequest := wireLoadSessionRequest{
-		Meta:           sessionSetupMeta(normalized),
+		Meta:           sessionStartupMeta(normalized),
 		Cwd:            loadRequest.Cwd,
 		McpServers:     loadRequest.McpServers,
 		AdditionalDirs: append([]string(nil), normalized.AdditionalDirs...),
@@ -95,7 +111,7 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 	}
 	d.logMCPServerShape(string(acpsdk.AgentMethodSessionNew), newRequest.McpServers)
 	newWireRequest := wireNewSessionRequest{
-		Meta:           sessionSetupMeta(normalized),
+		Meta:           sessionStartupMeta(normalized),
 		Cwd:            newRequest.Cwd,
 		McpServers:     newRequest.McpServers,
 		AdditionalDirs: append([]string(nil), normalized.AdditionalDirs...),

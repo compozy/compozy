@@ -153,6 +153,7 @@ type providerOverlay struct {
 	AuthACPMethod       *string                     `toml:"auth_acp_method"`
 	SessionMCP          *bool                       `toml:"session_mcp"`
 	Enabled             *bool                       `toml:"enabled"`
+	SessionMCPExposure  *SessionMCPExposure         `toml:"session_mcp_exposure"`
 	SessionMCPTransport *MCPServerTransport         `toml:"session_mcp_transport"`
 	CredentialSlots     []providerCredentialOverlay `toml:"credential_slots"`
 	MCPServers          []mcpServerOverlay          `toml:"mcp_servers"`

@@ -52,6 +52,25 @@ compozy mcp enable example --scope workspace --workspace my-project
 
 Use `--scope user` para o escopo Pessoal e `--scope profile --profile <profile>` para um perfil nomeado. Para um perfil de projeto, inclusive `default`, acrescente `--workspace <project>` ao seletor de perfil. Para um servidor de extensão, informe `--owner extension:<installed-name>` e o nome lógico do servidor. Se duas declarações tiverem o mesmo nome no escopo selecionado, use `--definition-source <path>` com o arquivo de origem indicado nas Configurações. Para declarações de agentes e skills, o daemon armazena a opção no estado local. Para configurações de workspace e declarações em arquivos auxiliares, o controle altera o arquivo de origem. A operação HTTP e UDS é `PUT /api/settings/mcp-servers/{name}/enabled`. Ela aceita os mesmos seletores de escopo, o parâmetro de consulta opcional `definition_source` e um corpo como `{"enabled":false}`. Você também pode definir `disabled = true` em uma declaração `[[mcp_servers]]` em `config.toml` ou `"disabled": true` em um objeto de servidor de `mcp.json`. Por padrão, o servidor fica ativo.
 
+## Como o runtime recebe as ferramentas
+
+O Claude e o Codex usam `per_source` por padrão. O servidor `compozy-hosted-tools` fornece ferramentas nativas, de extensões e dinâmicas.
+Cada servidor MCP que você ativou e que a política permite recebe um endpoint separado.
+O daemon aplica as mesmas regras de acesso e aprovação a todas as chamadas.
+
+Os outros provedores usam `catalog` por padrão. O Claude também usa esse modo com Haiku ou sem busca de ferramentas.
+O runtime recebe apenas o servidor `compozy-hosted-tools`. O agente usa `compozy__tool_search` para encontrar ferramentas fora da lista inicial.
+Quando a política permite, o agente chama essas ferramentas pelo ID canônico com `compozy__tool_call`.
+
+Se o modelo do Codex não tiver busca de ferramentas, use `catalog` para limitar a lista inicial.
+O último comando remove a configuração e restaura o modo herdado.
+
+```bash
+compozy config set providers.codex.session_mcp_exposure catalog
+compozy config get providers.codex.session_mcp_exposure
+compozy config unset providers.codex.session_mcp_exposure
+```
+
 ## Como consultar o que uma sessão pode usar
 
 Em todas as sessões com servidores MCP, o campo de mensagem tem o controle **Servidores MCP**, identificado pelo ícone de plugue no fim da barra de ferramentas. Passe o ponteiro sobre o ícone para saber quantos servidores estão disponíveis. Um ponto no canto superior indica que algum servidor precisa de atenção. Um ponto no canto inferior indica uma mudança prevista para a próxima mensagem. Abra o controle para ver os grupos a seguir.

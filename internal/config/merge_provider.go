@@ -62,6 +62,9 @@ func (o providerOverlay) applySessionMCP(dst *ProviderConfig) {
 	if o.SessionMCP != nil {
 		dst.SessionMCP = new(*o.SessionMCP)
 	}
+	if o.SessionMCPExposure != nil {
+		dst.SessionMCPExposure = *o.SessionMCPExposure
+	}
 	if o.SessionMCPTransport != nil {
 		dst.SessionMCPTransport = *o.SessionMCPTransport
 	}

@@ -92,6 +92,25 @@ scope selectors, an optional `definition_source` query parameter, and a body suc
 `config.toml`, or `"disabled": true` in an `mcp.json` server object. With no configured value,
 the server defaults to on.
 
+## How the runtime receives tools
+
+Claude and Codex default to `per_source`. The `compozy-hosted-tools` server provides native, extension, and dynamic tools.
+Each MCP server that you enable and that policy permits has a separate endpoint.
+The daemon applies the same access and approval rules to every call.
+
+Other providers default to `catalog`. Claude also uses this mode for Haiku or when tool search is off.
+The runtime receives only `compozy-hosted-tools`. The agent uses `compozy__tool_search` to find tools outside the initial list.
+When policy permits, the agent calls those tools by canonical ID with `compozy__tool_call`.
+
+If your Codex model lacks tool search, use `catalog` to limit the initial list.
+The last command removes the override and restores the inherited mode.
+
+```bash
+compozy config set providers.codex.session_mcp_exposure catalog
+compozy config get providers.codex.session_mcp_exposure
+compozy config unset providers.codex.session_mcp_exposure
+```
+
 ## Check what a session can use
 
 The composer of every session with MCP servers has an **MCP servers** control: the plug icon at the

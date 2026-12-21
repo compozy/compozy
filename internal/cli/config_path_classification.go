@@ -130,6 +130,7 @@ func isProviderMutationPath(path []string) bool {
 			"env_policy",
 			"home_policy",
 			"runtime_provider",
+			"session_mcp_exposure",
 			"transport",
 			"base_url",
 			"auth_status_command",
