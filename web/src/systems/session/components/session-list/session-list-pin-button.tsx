@@ -6,7 +6,7 @@ import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { isSubagentSession } from "../../lib/session-hierarchy";
-import { sessionIsInLater } from "../../lib/session-later-state";
+import { sessionIsInLater } from "../../lib/session-later";
 import { sessionMenuActions } from "../../lib/session-menu-actions";
 import type { SessionPayload } from "../../types";
 

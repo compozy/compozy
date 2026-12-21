@@ -25,7 +25,7 @@ import {
 } from "@compozy/ui/icons";
 
 import { isSubagentSession } from "@/systems/session/lib/session-hierarchy";
-import { sessionIsInLater } from "@/systems/session/lib/session-later-state";
+import { sessionIsInLater } from "@/systems/session/lib/session-later";
 import { sessionCanMakeTopLevel } from "@/systems/session/lib/session-reparent";
 import type { SessionPayload } from "@/systems/session/types";
 
