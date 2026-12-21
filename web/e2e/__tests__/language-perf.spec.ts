@@ -52,7 +52,7 @@ function installProbe({
   document.addEventListener(
     "click",
     event => {
-      if (event.target instanceof Element && event.target.closest('[role="menuitemradio"]')) {
+      if (event.target instanceof Element && event.target.closest('[role="option"]')) {
         probe.click = performance.now();
       }
     },
@@ -102,7 +102,7 @@ for (const choice of [
       const warm = await navigation(page, url, choice.label);
       expect(cold.scripts).toBeGreaterThan(0);
       await page.getByRole("button", { name: choice.label, exact: true }).click();
-      await page.getByRole("menuitemradio", { name: choice.option, exact: true }).click();
+      await page.getByRole("option", { name: choice.option, exact: true }).click();
       await expect(page.getByRole("button", { name: choice.target, exact: true })).toBeVisible();
       await page.waitForFunction(
         () => (Reflect.get(window, "__languagePerf") as Probe).translated !== null
