@@ -705,8 +705,14 @@ describe("ProviderDetailDialog managed adapter", () => {
 
   it("Should show the versions and follow an update until the daemon reports the new state", async () => {
     const user = userEvent.setup();
-    const { actions } = serveAdapter(managedAdapter, () => ({
-      ...managedAdapter,
+    const lastError = {
+      version: "1.3.0",
+      message: "the registry did not answer",
+      at: "2026-12-20T10:00:00Z",
+    };
+    const failedAdapter: ProviderAdapter = { ...managedAdapter, last_error: lastError };
+    const { actions } = serveAdapter(failedAdapter, () => ({
+      ...failedAdapter,
       state: "installing",
       can_update: false,
       can_roll_back: false,
@@ -719,6 +725,7 @@ describe("ProviderDetailDialog managed adapter", () => {
     );
     expect(section).toHaveTextContent("1.2.0");
     expect(section).toHaveTextContent("1.3.0");
+    expect(within(section).getByRole("alert")).toHaveTextContent("the registry did not answer");
 
     await user.click(within(section).getByRole("button", { name: "Update to 1.3.0" }));
 
@@ -726,6 +733,7 @@ describe("ProviderDetailDialog managed adapter", () => {
       expect(screen.getByTestId("provider-detail-adapter-state")).toHaveTextContent("Installing")
     );
     expect(actions).toEqual(["update"]);
+    expect(within(screen.getByTestId("provider-detail-adapter")).queryByRole("alert")).toBeNull();
     expect(screen.queryByTestId("provider-detail-adapter-update")).toBeNull();
     expect(screen.queryByTestId("provider-detail-adapter-rollback")).toBeNull();
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();

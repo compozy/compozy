@@ -49,7 +49,9 @@ function ManagedAdapter({ adapter, providerId }: { adapter: ProviderAdapter; pro
   const action = useProviderAdapterAction(providerId);
   const state = STATE_VIEW[adapter.state];
   const hint = adapterHint(adapter, locale);
-  const failure = action.error?.message ?? adapter.last_error?.message;
+  // The daemon keeps the last failure until the running install ends.
+  const lastError = adapter.state === "installing" ? undefined : adapter.last_error;
+  const failure = action.error?.message ?? lastError?.message;
   return (
     <section
       className="flex flex-col gap-2.5"
