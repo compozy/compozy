@@ -1,54 +1,87 @@
 package modelcatalog
 
 import (
+	"maps"
 	"strings"
 	"time"
 )
 
-// sharedDiscoverySource offers its last successful discovery to every execution context
-// that resolves to the same invocation, so one external probe can serve all of them.
+// sharedDiscoverySource offers its last successful discovery to every execution context of the
+// same profile and invocation, so one external probe can serve a profile and its workspaces.
 type sharedDiscoverySource interface {
-	SharedDiscovery(fingerprint string, now time.Time) (rows []ModelRow, observedAt time.Time, ok bool)
+	SharedDiscovery(
+		executionContext CatalogExecutionContext,
+		now time.Time,
+	) (rows []ModelRow, observedAt time.Time, ok bool)
 }
 
-// sharedLiveDiscovery is the single discovery result that a live source retains.
-type sharedLiveDiscovery struct {
+// sharedDiscoveryKey names the contexts that may exchange a discovery. The source itself owns
+// the environment, provider home, credential references and working directory of its probes.
+// The profile stays in the key because each profile can use another provider account.
+type sharedDiscoveryKey struct {
+	profileID   string
 	fingerprint string
-	observedAt  time.Time
-	rows        []ModelRow
+}
+
+type sharedLiveDiscovery struct {
+	observedAt time.Time
+	rows       []ModelRow
+}
+
+func newSharedDiscoveryKey(executionContext CatalogExecutionContext) (sharedDiscoveryKey, bool) {
+	key := sharedDiscoveryKey{
+		profileID:   strings.TrimSpace(executionContext.ProfileID),
+		fingerprint: strings.TrimSpace(executionContext.CommandFingerprint),
+	}
+	return key, key.profileID != "" && key.fingerprint != ""
 }
 
 // SharedDiscovery returns the last successful discovery while it is inside the source TTL.
 // The caller must record observedAt as the refresh time: the rows then expire one TTL after
 // the probe, not one TTL after the reuse.
-func (s *LiveProviderSource) SharedDiscovery(fingerprint string, now time.Time) ([]ModelRow, time.Time, bool) {
-	if s == nil {
+func (s *LiveProviderSource) SharedDiscovery(
+	executionContext CatalogExecutionContext,
+	now time.Time,
+) ([]ModelRow, time.Time, bool) {
+	key, valid := newSharedDiscoveryKey(executionContext)
+	if s == nil || !valid {
 		return nil, time.Time{}, false
 	}
 	s.providerMu.RLock()
 	defer s.providerMu.RUnlock()
-	shared := s.shared
-	if shared == nil || shared.fingerprint != strings.TrimSpace(fingerprint) ||
-		shared.observedAt.After(now) || !shared.observedAt.Add(s.TTL()).After(now) {
+	shared, ok := s.shared[key]
+	if !ok || shared.observedAt.After(now) || !shared.observedAt.Add(s.TTL()).After(now) {
 		return nil, time.Time{}, false
 	}
 	return cloneModelRows(shared.rows), shared.observedAt, true
 }
 
 // recordDiscovery keeps a successful result and drops the previous one after any failure.
-// A retained result is therefore always newer than the last failure of the source.
-func (s *LiveProviderSource) recordDiscovery(fingerprint string, observedAt time.Time, rows []ModelRow, err error) {
-	s.providerMu.Lock()
-	defer s.providerMu.Unlock()
-	if err != nil || fingerprint == "" || len(rows) == 0 {
-		s.shared = nil
+// A retained result is therefore always newer than the last failure for its key. Expired
+// results leave here, so the map holds at most one TTL of discoveries.
+func (s *LiveProviderSource) recordDiscovery(
+	executionContext CatalogExecutionContext,
+	observedAt time.Time,
+	rows []ModelRow,
+	err error,
+) {
+	key, valid := newSharedDiscoveryKey(executionContext)
+	if !valid {
 		return
 	}
-	s.shared = &sharedLiveDiscovery{
-		fingerprint: fingerprint,
-		observedAt:  observedAt,
-		rows:        cloneModelRows(rows),
+	s.providerMu.Lock()
+	defer s.providerMu.Unlock()
+	maps.DeleteFunc(s.shared, func(_ sharedDiscoveryKey, shared sharedLiveDiscovery) bool {
+		return !shared.observedAt.Add(s.TTL()).After(observedAt)
+	})
+	if err != nil || len(rows) == 0 {
+		delete(s.shared, key)
+		return
 	}
+	if s.shared == nil {
+		s.shared = make(map[sharedDiscoveryKey]sharedLiveDiscovery)
+	}
+	s.shared[key] = sharedLiveDiscovery{observedAt: observedAt, rows: cloneModelRows(rows)}
 }
 
 // sharedSourceRows returns a reusable discovery for one execution context.
@@ -61,5 +94,5 @@ func sharedSourceRows(
 	if !ok {
 		return nil, time.Time{}, false
 	}
-	return sharing.SharedDiscovery(executionContext.CommandFingerprint, now)
+	return sharing.SharedDiscovery(executionContext, now)
 }

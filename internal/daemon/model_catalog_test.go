@@ -2174,7 +2174,7 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		})
 	})
 
-	t.Run("Should serve every execution context from one live discovery", func(t *testing.T) {
+	t.Run("Should serve the execution contexts of one profile from one live discovery", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
@@ -2260,19 +2260,32 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 			t.Fatalf("discoveries for %d contexts = %d, want 1", len(scopes), got)
 		}
 
+		// Another profile can use another account, so it never reuses this discovery.
+		otherProfile := modelcatalog.CatalogExecutionContext{
+			Scope: modelcatalog.ExecutionScopeWorkspace, ProfileID: "other-profile", WorkspaceID: "workspace-a",
+		}
+		otherStart := start.Add(time.Minute)
+		status, err := refresh(otherProfile, otherStart, modelcatalog.RefreshOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := probe.callCount(); got != 2 || !status.LastRefresh.Equal(otherStart) {
+			t.Fatalf("other profile discoveries = %d, status = %#v, want its own discovery", got, status)
+		}
+
 		// The window ends one TTL after the discovery, also for the context that reused it last.
 		expired := start.Add(source.TTL())
 		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if got := probe.callCount(); got != 2 {
-			t.Fatalf("discoveries after the TTL = %d, want 2", got)
+		if got := probe.callCount(); got != 3 {
+			t.Fatalf("discoveries after the TTL = %d, want 3", got)
 		}
 		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{Force: true}); err != nil {
 			t.Fatal(err)
 		}
-		if got := probe.callCount(); got != 3 {
-			t.Fatalf("discoveries after a forced refresh = %d, want 3", got)
+		if got := probe.callCount(); got != 4 {
+			t.Fatalf("discoveries after a forced refresh = %d, want 4", got)
 		}
 
 		// A failure withdraws the earlier success, so no context reports it afterwards.
@@ -2280,12 +2293,12 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{Force: true}); err == nil {
 			t.Fatal("forced Refresh() error = nil, want the discovery failure")
 		}
-		status, err := refresh(scopes[0], expired, modelcatalog.RefreshOptions{})
+		status, err = refresh(scopes[0], expired, modelcatalog.RefreshOptions{})
 		if err == nil || status.RefreshState != modelcatalog.RefreshStateFailed {
 			t.Fatalf("Refresh() after failure = %#v, error = %v, want its own failed discovery", status, err)
 		}
-		if got := probe.callCount(); got != 5 {
-			t.Fatalf("discoveries after a failure = %d, want 5", got)
+		if got := probe.callCount(); got != 6 {
+			t.Fatalf("discoveries after a failure = %d, want 6", got)
 		}
 	})
 

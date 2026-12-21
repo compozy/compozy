@@ -243,10 +243,10 @@ type LiveProviderSource struct {
 	refreshTTL      time.Duration
 	workingDir      string
 
-	// providerMu guards the provider config and the last discovery it produced.
+	// providerMu guards the provider config and the discoveries it produced.
 	providerMu sync.RWMutex
 	provider   compozyconfig.ProviderConfig
-	shared     *sharedLiveDiscovery
+	shared     map[sharedDiscoveryKey]sharedLiveDiscovery
 }
 
 var _ Source = (*LiveProviderSource)(nil)
@@ -382,9 +382,8 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 		return nil, nil
 	}
 	now := defaultNow(opts.Now)
-	fingerprint := strings.TrimSpace(opts.ExecutionContext.CommandFingerprint)
-	rows, err := s.discover(ctx, fingerprint, now)
-	s.recordDiscovery(fingerprint, now, rows, err)
+	rows, err := s.discover(ctx, opts.ExecutionContext.CommandFingerprint, now)
+	s.recordDiscovery(opts.ExecutionContext, now, rows, err)
 	return rows, err
 }
 
