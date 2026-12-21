@@ -118,12 +118,18 @@ func collected(dir string, delay time.Duration) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	expiring, unkept := false, 0
+	single, expiring := inspectPacks(packs)
+	return single && (!expiring || time.Since(info.ModTime()) < delay), nil
+}
+
+// inspectPacks reports that no two packs can merge, and that a pack holds objects that expire.
+func inspectPacks(packs []os.DirEntry) (single, expiring bool) {
+	unkept := 0
 	for _, entry := range packs {
 		name := entry.Name()
 		switch {
 		case !strings.HasPrefix(name, "pack-"):
-			return false, nil
+			return false, false
 		case strings.HasSuffix(name, ".mtimes"):
 			// Git keeps recent unreachable objects in one cruft pack.
 			expiring = true
@@ -134,10 +140,7 @@ func collected(dir string, delay time.Duration) (bool, error) {
 			unkept--
 		}
 	}
-	if unkept > 1 {
-		return false, nil
-	}
-	return !expiring || time.Since(info.ModTime()) < delay, nil
+	return unkept <= 1, expiring
 }
 
 func hasRefs(dir string) (bool, error) {
