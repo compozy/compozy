@@ -14,7 +14,7 @@ import {
   invalidateSessionMutationQueries,
   useClearSessionConversation,
   useStopSession,
-  useSessionTranscriptThreadMessages,
+  useSessionTranscriptHasMessages,
   canPromptSession,
   isSessionRunning,
   isUserControllableSession,
@@ -54,8 +54,9 @@ export function useSessionPageControls(
   const queryClient = useQueryClient();
   const workspaceId = options.workspaceId ?? "";
   const getRuntimeSnapshot = options.getRuntimeSnapshot;
-  const messages = useAuiState(state => state.thread.messages);
-  const transcriptMessages = useSessionTranscriptThreadMessages();
+  // Only the presence of messages matters here: the arrays change on every streamed delta.
+  const hasLiveMessages = useAuiState(state => state.thread.messages.length > 0);
+  const hasTranscriptMessages = useSessionTranscriptHasMessages();
   const isRunning = useAuiState(state => state.thread.isRunning);
   const stopMutation = useStopSession();
   const unarchiveMutation = useUnarchiveSession();
@@ -127,7 +128,7 @@ export function useSessionPageControls(
     sessionControlsAvailability({
       controlsState,
       effectiveRunning,
-      hasConversationContent: messages.length > 0 || transcriptMessages.length > 0,
+      hasConversationContent: hasLiveMessages || hasTranscriptMessages,
       pending: { busyInputPending, isClearing, isUnarchiving },
       session,
       userControllable,
@@ -212,7 +213,6 @@ export function useSessionPageControls(
     isStopRetrying,
     isStopping,
     isUnarchiving,
-    messages,
     queueCap: busyInput.queueCap,
     queuedPrompts: busyInput.queuedPrompts,
     stopAttention,

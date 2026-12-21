@@ -30,6 +30,7 @@ import { modelCatalogKeys } from "@/systems/model-catalog";
 
 import { sessionStore } from "@/systems/session/stores/session-store";
 import {
+  useSessionTranscriptHasMessages,
   useSessionTranscriptThreadMessages,
   useSessionTranscriptThreadStatus,
 } from "@/systems/session/hooks/use-session-transcript-thread-messages";
@@ -355,6 +356,14 @@ const TranscriptMessagesSubscriptionProbe = vi.fn(function TranscriptMessagesSub
   return <output data-testid="transcript-messages-subscription-probe">{messages.length}</output>;
 });
 
+const TranscriptPresenceSubscriptionProbe = vi.fn(function TranscriptPresenceSubscriptionProbe() {
+  return (
+    <output data-testid="transcript-presence-subscription-probe">
+      {String(useSessionTranscriptHasMessages())}
+    </output>
+  );
+});
+
 const TranscriptStatusSubscriptionProbe = vi.fn(function TranscriptStatusSubscriptionProbe() {
   const status = useSessionTranscriptThreadStatus();
   return <output data-testid="transcript-status-subscription-probe">{status}</output>;
@@ -673,6 +682,7 @@ describe("SessionChatRuntimeProvider", () => {
     const nextMessages = toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2));
     TranscriptMessagesSubscriptionProbe.mockClear();
     TranscriptStatusSubscriptionProbe.mockClear();
+    TranscriptPresenceSubscriptionProbe.mockClear();
     const messageCommits = TranscriptMessagesSubscriptionProbe;
     const statusCommits = TranscriptStatusSubscriptionProbe;
     const retry = vi.fn();
@@ -691,6 +701,7 @@ describe("SessionChatRuntimeProvider", () => {
       const [children] = useState(() => (
         <>
           <TranscriptMessagesSubscriptionProbe />
+          <TranscriptPresenceSubscriptionProbe />
           <TranscriptStatusSubscriptionProbe />
         </>
       ));
@@ -758,6 +769,14 @@ describe("SessionChatRuntimeProvider", () => {
     );
     await waitFor(() => expect(messageCommits).toHaveBeenCalledTimes(2));
     expect(statusCommits).toHaveBeenCalledTimes(2);
+    // A caller that asks only whether messages exist wakes when that answer changes.
+    expect(TranscriptPresenceSubscriptionProbe).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <TranscriptSubscriptionHarness messages={[]} status="pending" hasOlder isFetchingOlder />
+    );
+    await waitFor(() => expect(TranscriptPresenceSubscriptionProbe).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("transcript-presence-subscription-probe")).toHaveTextContent("false");
   });
 
   // Invariant: a delta that only grows the live message keeps every thread-wide value the mounted

@@ -87,7 +87,7 @@ vi.mock("@/systems/session", async () => {
       routeHookMocks.sessionInputsEnabled.push(options.enabled);
       return routeHookMocks.sessionInputsQuery;
     },
-    useSessionTranscriptThreadMessages: () => routeHookMocks.transcriptMessages,
+    useSessionTranscriptHasMessages: () => routeHookMocks.transcriptMessages.length > 0,
     useStopSession: () => routeHookMocks.stopMutation,
   };
 });
