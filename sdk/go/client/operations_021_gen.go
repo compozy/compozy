@@ -404,6 +404,7 @@ type GetWorkspaceParams struct {
 	ID                      string  `url:"id"`
 	RegistrationOnly        *bool   `url:"registration_only"`
 	IncludeProfileProviders *bool   `url:"include_profile_providers"`
+	IncludeSessions         *bool   `url:"include_sessions"`
 	Profile                 *string `url:"profile"`
 	AllProfiles             *bool   `url:"all_profiles"`
 }
@@ -418,6 +419,9 @@ func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*
 	}
 	if params.IncludeProfileProviders != nil {
 		query.Set("include_profile_providers", strconv.FormatBool(*params.IncludeProfileProviders))
+	}
+	if params.IncludeSessions != nil {
+		query.Set("include_sessions", strconv.FormatBool(*params.IncludeSessions))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

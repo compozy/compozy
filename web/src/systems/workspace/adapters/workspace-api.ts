@@ -66,6 +66,8 @@ export async function fetchWorkspace(
     params: {
       path: { id: workspaceID },
       query: {
+        // Every web reader takes sessions from the session catalog; here they are megabytes.
+        include_sessions: false,
         ...(profile ? { profile } : {}),
         ...(includeProfileProviders ? { include_profile_providers: true } : {}),
       },
