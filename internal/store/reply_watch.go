@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -31,6 +32,9 @@ type DBTX interface {
 }
 
 const SessionReplySentEvent = "session_reply_sent"
+
+// ErrReplyAnswerGone retires a pending marker after a clear or rewind removed the answer.
+var ErrReplyAnswerGone = errors.New("store: the reply answer is no longer active")
 
 // SessionReplySent identifies the watched input and the assistant message selected for its reply.
 type SessionReplySent struct {

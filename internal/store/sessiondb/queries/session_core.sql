@@ -84,6 +84,16 @@ WHERE archived = 0
   AND sequence >= sqlc.arg(from_sequence)
   AND sequence <= sqlc.arg(to_sequence);
 
+-- name: ArchiveRewindSuffix :execrows
+-- A delayed marker belongs to the selected answer, even if its own sequence follows the cut.
+UPDATE events
+SET archived = 1
+WHERE archived = 0 AND sequence >= sqlc.arg(cut)
+  AND (type <> 'session_reply_sent' OR NOT EXISTS (
+    SELECT 1 FROM transcript_entries AS e
+    WHERE e.entry_key = events.transcript_entry_key AND e.start_sequence < sqlc.arg(cut)
+  ));
+
 -- name: ClearHookRuns :exec
 DELETE FROM hook_runs;
 
@@ -238,6 +248,7 @@ WHERE e.start_sequence < sqlc.arg(cut)
   AND EXISTS (
     SELECT 1 FROM events AS v
     WHERE v.transcript_entry_key = e.entry_key AND v.archived = 0 AND v.sequence >= sqlc.arg(cut)
+      AND v.type <> 'session_reply_sent'
   )
 ORDER BY e.start_sequence
 LIMIT 2;

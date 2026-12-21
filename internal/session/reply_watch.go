@@ -41,6 +41,7 @@ type replyWatchService struct {
 	store         store.ReplyWatchStore
 	manager       *Manager
 	sweepInterval time.Duration
+	markerTimeout time.Duration
 	recoveryGate  <-chan struct{}
 	markerAfter   atomic.Pointer[string]
 	// resuming holds senders with a reply-driven resume in flight; wakes joins those resumes on Close.
@@ -61,7 +62,9 @@ func NewReplyWatchService(
 	if db == nil || manager == nil {
 		return nil, errors.New("session: reply watches require store and manager")
 	}
-	service := &replyWatchService{store: db, manager: manager, sweepInterval: replyWatchSweepInterval}
+	service := &replyWatchService{
+		store: db, manager: manager, sweepInterval: replyWatchSweepInterval, markerTimeout: defaultLifecycleTimeout,
+	}
 	for _, opt := range opts {
 		opt(service)
 	}

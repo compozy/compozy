@@ -98,14 +98,21 @@ func (q *Queries) DeliverReplyWatch(ctx context.Context, arg DeliverReplyWatchPa
 	return result.RowsAffected()
 }
 
-const fireReplyWatch = `-- name: FireReplyWatch :execrows
+const fireReplyWatch = `-- name: FireReplyWatch :one
 UPDATE session_prompt_reply_watches
 SET state = 'fired', outcome = ?1, reply_text = ?2,
  reply_truncated = ?3, fired_at = ?4,
  turn_id = COALESCE(?5, turn_id),
  follow_up_after = ?6,
  interim_wait = ?7
-WHERE id = ?8 AND state = 'armed' AND follow_up_after = ?9
+WHERE session_prompt_reply_watches.id = ?8 AND session_prompt_reply_watches.state = 'armed'
+ AND follow_up_after = ?9
+RETURNING CAST(COALESCE((
+ SELECT CASE WHEN json_valid(a.origin_json) THEN json_extract(a.origin_json, '$.title_at_send') END
+ FROM session_prompt_admissions AS a WHERE a.id = session_prompt_reply_watches.admission_id
+   AND a.session_id = session_prompt_reply_watches.target_session_id
+   AND a.message_id = session_prompt_reply_watches.message_id
+), '') AS TEXT) AS title_at_send
 `
 
 type FireReplyWatchParams struct {
@@ -120,8 +127,8 @@ type FireReplyWatchParams struct {
 	ExpectedAfter  int64          `json:"expected_after"`
 }
 
-func (q *Queries) FireReplyWatch(ctx context.Context, arg FireReplyWatchParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, fireReplyWatch,
+func (q *Queries) FireReplyWatch(ctx context.Context, arg FireReplyWatchParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, fireReplyWatch,
 		arg.Outcome,
 		arg.ReplyText,
 		arg.ReplyTruncated,
@@ -132,10 +139,9 @@ func (q *Queries) FireReplyWatch(ctx context.Context, arg FireReplyWatchParams) 
 		arg.ID,
 		arg.ExpectedAfter,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const getReplyWatch = `-- name: GetReplyWatch :one

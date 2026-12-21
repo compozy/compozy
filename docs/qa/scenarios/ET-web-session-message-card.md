@@ -28,6 +28,8 @@ overlaps: RT-session-message-origin; RT-session-message-reply; ET-web-session-tr
 8. Check empty answers, failure summaries, dropped, expired and unknown outcomes. None can mark earlier text.
 9. Open a transcript from an earlier release. Check that the original messages have no new markers.
 10. Check both themes at 320 px and desktop width. Switch to Portuguese and check **Enviada para** and **Resposta parcial**.
+11. Rename A after the request. Check that the stored marker uses the title from the original request.
+12. Rewind B. Check that only retained answers keep their markers. Clear B and check that no old markers return.
 
 Use **SessionThreadMessages / Sent Replies** for the interim and final visual states.
 

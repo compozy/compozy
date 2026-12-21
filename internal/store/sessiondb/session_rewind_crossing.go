@@ -3,6 +3,7 @@ package sessiondb
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
@@ -20,7 +21,11 @@ func (s *SessionDB) archiveRewindRange(
 	if len(keys) > 1 {
 		return 0, store.ErrConversationRewindTargetInvalid
 	}
-	count, err := persistTranscriptArchive(ctx, queries, request)
+	count, err := queries.ArchiveRewindSuffix(ctx, request.FromSequence)
+	if err != nil {
+		return 0, fmt.Errorf("store: archive rewind suffix: %w", err)
+	}
+	count, err = finishTranscriptArchive(ctx, queries, request, count)
 	if err != nil || len(keys) == 0 {
 		return count, err
 	}
@@ -43,7 +48,12 @@ func (s *SessionDB) rebuildRewindAssistant(ctx context.Context, tx *store.WriteT
 	if err != nil {
 		return err
 	}
-	if len(events) == 0 || events[0].Sequence != identity.StartSequence || events[len(events)-1].Sequence >= cut {
+	if len(events) == 0 || events[0].Sequence != identity.StartSequence {
+		return store.ErrConversationRewindTargetInvalid
+	}
+	if slices.ContainsFunc(events, func(event store.SessionEvent) bool {
+		return event.Sequence >= cut && event.Type != store.SessionReplySentEvent
+	}) {
 		return store.ErrConversationRewindTargetInvalid
 	}
 	identity.UpdatedSequence = events[len(events)-1].Sequence

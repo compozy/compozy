@@ -304,6 +304,61 @@ func testSteerRewind(t *testing.T) {
 	}
 }
 
+func testRewindReplyMarkers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestSessionDB(t, "sess-reply-rewind")
+	var markers []store.SessionEvent
+	for _, turn := range []string{"first", "second", "cut"} {
+		recordRewindPrompt(t, db, turn, turn, "question")
+		answer := recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: turn, Text: turn})
+		recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: turn})
+		payload, err := json.Marshal(store.SessionReplySent{
+			AnswerID: answer.ID, TurnID: turn, WatchID: "watch-" + turn, SenderSessionID: "sender",
+			MessageID: turn, Outcome: store.ReplyOutcomeCompleted,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		markers = append(markers, store.SessionEvent{
+			ID: "marker-" + turn, TurnID: turn, Type: store.SessionReplySentEvent, Content: string(payload),
+			AgentName: "daemon", Timestamp: time.Now().UTC(),
+		})
+	}
+	for _, marker := range markers {
+		if _, inserted, err := db.AppendEventIfAbsent(ctx, marker); err != nil || !inserted {
+			t.Fatalf("append marker = %v, %v", inserted, err)
+		}
+	}
+	if _, err := db.RewindConversation(ctx, rewindRequest(t, db, "cut")); err != nil {
+		t.Fatal(err)
+	}
+	page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+	if err != nil || len(page.Entries) != 4 {
+		t.Fatalf("retained transcript = %+v, %v", page, err)
+	}
+	for i, marker := range markers[:2] {
+		replies := page.Entries[2*i+1].Message.SentReplies
+		if len(replies) != 1 || replies[0].TurnID != marker.TurnID {
+			t.Fatalf("retained marker for %s = %+v", marker.TurnID, replies)
+		}
+		if _, inserted, err := db.AppendEventIfAbsent(ctx, marker); err != nil || inserted {
+			t.Fatalf("retained marker replay = %v, %v", inserted, err)
+		}
+	}
+	for _, id := range []string{"marker-cut", "never-committed"} {
+		stale := markers[2]
+		stale.ID = id
+		if _, _, err := db.AppendEventIfAbsent(ctx, stale); !errors.Is(err, store.ErrReplyAnswerGone) {
+			t.Fatalf("discarded marker %s = %v", id, err)
+		}
+	}
+	active, err := db.Query(ctx, EventQuery{Type: store.SessionReplySentEvent, Archive: store.EventArchiveUnarchived})
+	if err != nil || len(active) != 2 {
+		t.Fatalf("active markers = %+v, %v", active, err)
+	}
+}
+
 func testRetainedToolOwner(t *testing.T) {
 	t.Parallel()
 	db := openTestSessionDB(t, "sess-reused-tool")

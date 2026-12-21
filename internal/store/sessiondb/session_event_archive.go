@@ -86,12 +86,6 @@ func archiveTranscriptRange(
 	if crossing != 0 {
 		return 0, errors.New("store: archive range cuts an incomplete transcript entry")
 	}
-	return persistTranscriptArchive(ctx, queries, request)
-}
-
-func persistTranscriptArchive(
-	ctx context.Context, queries *sqlcgen.Queries, request store.EventArchiveRequest,
-) (int64, error) {
 	count, err := queries.ArchiveEventRange(
 		ctx,
 		sqlcgen.ArchiveEventRangeParams{FromSequence: request.FromSequence, ToSequence: request.ToSequence},
@@ -99,6 +93,12 @@ func persistTranscriptArchive(
 	if err != nil {
 		return 0, fmt.Errorf("store: archive transcript range: %w", err)
 	}
+	return finishTranscriptArchive(ctx, queries, request, count)
+}
+
+func finishTranscriptArchive(
+	ctx context.Context, queries *sqlcgen.Queries, request store.EventArchiveRequest, count int64,
+) (int64, error) {
 	if count == 0 {
 		return 0, nil
 	}

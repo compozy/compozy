@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -222,18 +223,23 @@ func (g *SessionRepo) FireReplyWatch(ctx context.Context, id string, f store.Rep
 			}
 		}
 		at := store.FormatTimestamp(g.now())
-		n, err := q.FireReplyWatch(ctx, sqlcgen.FireReplyWatchParams{
+		title, err := q.FireReplyWatch(ctx, sqlcgen.FireReplyWatchParams{
 			ID: id, Outcome: replyNull(f.Outcome), ReplyText: replyNull(f.Text),
 			ReplyTruncated: subagentBool(f.Truncated), FiredAt: replyNull(at),
 			ResultTurnID: replyNull(f.TurnID), ExpectedAfter: f.ExpectedAfter,
 			NextAfter: max(f.ExpectedAfter, f.FollowUpAfter), InterimWait: replyNull(f.InterimWait),
 		})
-		fired = n == 1
-		if err != nil || !fired || f.Marker == nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		fired = err == nil
+		if err != nil || f.Marker == nil {
 			return err
 		}
 		// The ledger is a separate database. A new fire must not replace an uncommitted interim marker.
 		marker := *f.Marker
+		// Only the title shared with the original prompt can cross into the receiver's ledger.
+		marker.SenderTitle = diagnostics.Redact(title)
 		marker.Interim = f.InterimWait != ""
 		raw, err := json.Marshal(marker)
 		if err != nil {

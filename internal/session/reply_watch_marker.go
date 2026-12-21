@@ -6,10 +6,19 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
-	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 )
+
+// WithReplyWatchMarkerTimeout limits the time that one batch can spend on receiver ledgers.
+func WithReplyWatchMarkerTimeout(timeout time.Duration) ReplyWatchOption {
+	return func(s *replyWatchService) {
+		if timeout > 0 {
+			s.markerTimeout = timeout
+		}
+	}
+}
 
 func (s *replyWatchService) fireTurnReply(
 	ctx context.Context, w store.ReplyWatch, turn string, result TurnResult, waiting string,
@@ -18,17 +27,10 @@ func (s *replyWatchService) fireTurnReply(
 	if result.Outcome == store.ReplyOutcomeFailed && (result.Text == "" || w.FollowUpAfter == 0) {
 		f.Text = result.Error
 	} else if result.answerID != "" {
-		sender, err := s.manager.StoredStatus(ctx, w.SenderSessionID)
-		if errors.Is(err, ErrSessionNotFound) {
-			return s.abandon(ctx, w.ID, "sender_gone")
-		}
-		if err != nil {
-			return err
-		}
 		f.Marker = &store.SessionReplySent{
 			WatchID: w.ID, MessageID: w.MessageID, SenderSessionID: w.SenderSessionID,
-			SenderWorkspaceID: w.WorkspaceID, SenderTitle: diagnostics.Redact(sender.Name),
-			TurnID: turn, AnswerID: result.answerID, Outcome: result.Outcome,
+			SenderWorkspaceID: w.WorkspaceID,
+			TurnID:            turn, AnswerID: result.answerID, Outcome: result.Outcome,
 		}
 	}
 	if waiting != "" && result.Sequence > 0 {
@@ -41,7 +43,7 @@ func (s *replyWatchService) fireTurnReply(
 // retry every pending turn, including watches already delivered or abandoned.
 func (s *replyWatchService) drainReplyMarkers(ctx context.Context, watch string) {
 	// Share one deadline across the batch. Delivery keeps the caller's context.
-	ctx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.markerTimeout)
 	defer cancel()
 	markers, err := s.store.ListPendingReplyMarkers(ctx, watch)
 	if err != nil {
@@ -93,7 +95,7 @@ func (s *replyWatchService) appendReplyMarker(ctx context.Context, marker store.
 	if persisted.Sequence > 0 {
 		s.manager.publishSessionEventByID(ctx, marker.TargetSessionID, persisted)
 	}
-	if err != nil && !errors.Is(err, ErrSessionNotFound) {
+	if err != nil && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, store.ErrReplyAnswerGone) {
 		return err
 	}
 	return s.store.ClearReplyMarker(ctx, marker.WatchID, marker.TurnID)

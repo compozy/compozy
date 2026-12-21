@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -146,6 +147,13 @@ func (s *SessionDB) prepareTranscriptWrite(
 func (s *SessionDB) findIdenticalEvent(
 	ctx context.Context, db projectionDB, event store.SessionEvent,
 ) (store.SessionEvent, bool, error) {
+	// Check the answer in the same snapshot as the append. The commit fence
+	// repeats this check if another handle clears or rewinds the conversation.
+	if event.Type == store.SessionReplySentEvent {
+		if err := checkReplyAnswer(ctx, db, event); err != nil {
+			return store.SessionEvent{}, false, err
+		}
+	}
 	row, err := sqlcgen.New(db).GetEventByID(ctx, event.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.SessionEvent{}, false, nil
@@ -162,6 +170,21 @@ func (s *SessionDB) findIdenticalEvent(
 		return store.SessionEvent{}, false, fmt.Errorf("%w: %s", ErrEventIdentityCollision, event.ID)
 	}
 	return existing, true, nil
+}
+
+func checkReplyAnswer(ctx context.Context, db projectionDB, event store.SessionEvent) error {
+	var reply store.SessionReplySent
+	if err := json.Unmarshal([]byte(event.Content), &reply); err != nil {
+		return fmt.Errorf("store: decode reply marker: %w", err)
+	}
+	entry, found, err := (projectionSQLResolver{db: db}).ReplySourceEntryIdentity(ctx, reply.AnswerID)
+	if err != nil {
+		return err
+	}
+	if !found || entry.Kind != transcript.EntryKindAssistant || entry.TurnID != event.TurnID {
+		return store.ErrReplyAnswerGone
+	}
+	return nil
 }
 
 func (s *SessionDB) prepareTranscriptEntries(
