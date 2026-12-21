@@ -1,7 +1,6 @@
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
-import type { ReactNode } from "react";
 
 import {
   Alert,
@@ -106,34 +105,36 @@ function RowAction({
   );
 }
 
-function CompozyRow({
-  row,
-  onAction,
-  acting,
-  active,
-}: {
+interface CompozyRowProps {
   row: SessionMCPRowView;
   onAction?: MCPComposerRowActionHandler;
   acting: boolean;
   active: boolean;
-}) {
+}
+
+function CompozyRowSide({ row, onAction, acting }: Omit<CompozyRowProps, "active">) {
   const locale = useLocale();
   const { server, status, issue } = row;
-  let side: ReactNode = status.label ? <span className={SIDE_TEXT}>{status.label}</span> : null;
-  if (issue) {
-    side = <SessionMCPHostedIssueAction issue={issue} />;
-  } else if (row.state === "ready" && server) {
-    side = <span className={SIDE_TEXT}>{sessionMCPToolCount(server.tool_count, locale)}</span>;
-  } else if (row.state === "applies_next_message" || row.state === "waiting") {
-    side = (
+  if (issue) return <SessionMCPHostedIssueAction issue={issue} />;
+  if (row.state === "ready" && server) {
+    return <span className={SIDE_TEXT}>{sessionMCPToolCount(server.tool_count, locale)}</span>;
+  }
+  if (row.state === "applies_next_message" || row.state === "waiting") {
+    return (
       <span className="flex shrink-0 items-center gap-1.5 text-meta text-muted-foreground">
         <StatusDot tone="info" size="sm" />
         {status.label}
       </span>
     );
-  } else if (status.action && server && onAction) {
-    side = <RowAction row={server} action={status.action} disabled={acting} onAction={onAction} />;
   }
+  if (status.action && server && onAction) {
+    return <RowAction row={server} action={status.action} disabled={acting} onAction={onAction} />;
+  }
+  return status.label ? <span className={SIDE_TEXT}>{status.label}</span> : null;
+}
+
+function CompozyRow({ row, onAction, acting, active }: CompozyRowProps) {
+  const { server, status, issue } = row;
   return (
     <li
       className={cn(
@@ -151,7 +152,7 @@ function CompozyRow({
       {row.state === "off" && server?.reason ? (
         <span className="min-w-0 text-meta text-muted-foreground">{server.reason}</span>
       ) : null}
-      {side}
+      <CompozyRowSide row={row} onAction={onAction} acting={acting} />
       {row.overflow ? (
         <span className="basis-full text-meta text-muted-foreground wrap-anywhere">
           {row.overflow}
