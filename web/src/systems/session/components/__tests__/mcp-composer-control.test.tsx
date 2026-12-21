@@ -8,6 +8,7 @@ import { UIProvider } from "@compozy/ui";
 
 import { mcpPanelAnchor } from "@/systems/settings";
 
+import { primarySessionFixture } from "../../mocks/fixtures";
 import {
   sessionMCPAllReadyFixture,
   sessionMCPFailedFixture,
@@ -542,12 +543,10 @@ function renderHostedSession(data: SessionMCPResponse) {
   const read = vi.mocked(fetchSessionMCP).mockResolvedValueOnce(data);
   function composer(snapshot: SessionMCPResponse, revision: number) {
     const session = {
+      ...primarySessionFixture,
       id: data.session_id,
-      agent_name: "coder",
-      workspace_id: "ws_alpha",
-      state: "active",
       mcp_summary: { ...sessionMCPSummaryFixture(snapshot), hosted_revision: revision },
-    } as SessionPayload;
+    };
     return (
       <QueryClientProvider client={client}>
         <UIProvider>
