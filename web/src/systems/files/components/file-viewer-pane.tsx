@@ -100,6 +100,7 @@ function OpenFileView({
   root,
   path,
   line,
+  column,
   findSeed,
   onRevealInTree,
   onRefreshTree,
@@ -108,6 +109,7 @@ function OpenFileView({
   root: FilesRootRef;
   path: string;
   line?: number;
+  column?: number;
   findSeed?: ViewerFindSeed;
 } & Pick<FileViewerPaneProps, "onRevealInTree" | "onRefreshTree" | "onOpenFile">) {
   const locale = useLocale();
@@ -147,6 +149,7 @@ function OpenFileView({
         content={content}
         previewKind={truncated ? null : previewKind}
         line={line}
+        column={column}
         findSeed={findSeed}
         header={header}
         notices={
@@ -315,7 +318,7 @@ export function FileViewerPane({
   onRefreshTree,
   onOpenFile,
 }: FileViewerPaneProps) {
-  if (!target) return <FileViewerSelectState />;
+  if (!target || target.kind === "directory") return <FileViewerSelectState />;
   if (target.kind === "outside") {
     return (
       <FileViewerOutsideState
@@ -330,6 +333,7 @@ export function FileViewerPane({
       root={root}
       path={target.path}
       line={target.line}
+      column={target.column}
       findSeed={target.find}
       onRevealInTree={onRevealInTree}
       onRefreshTree={onRefreshTree}

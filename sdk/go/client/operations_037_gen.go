@@ -77,15 +77,16 @@ func (c *Client) ReadSessionPanel(ctx context.Context, params ReadSessionPanelPa
 
 // ReadTerminalParams carries the path, query, and header parameters.
 type ReadTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	View        *string `url:"view"`
-	MaxBytes    *int    `url:"max_bytes"`
-	Grep        *string `url:"grep"`
-	SinceSeq    *string `url:"since_seq"`
-	From        *int    `url:"from"`
-	To          *int    `url:"to"`
-	Profile     *string `url:"profile"`
+	WorkspaceID  string  `url:"workspace_id"`
+	ID           string  `url:"id"`
+	View         *string `url:"view"`
+	MaxBytes     *int    `url:"max_bytes"`
+	Grep         *string `url:"grep"`
+	SinceSeq     *string `url:"since_seq"`
+	From         *int    `url:"from"`
+	To           *int    `url:"to"`
+	IncludeModes *bool   `url:"include_modes"`
+	Profile      *string `url:"profile"`
 }
 
 // ReadTerminal Read bounded untrusted terminal output
@@ -111,6 +112,9 @@ func (c *Client) ReadTerminal(ctx context.Context, params ReadTerminalParams) (*
 	}
 	if params.To != nil {
 		query.Set("to", strconv.Itoa(*params.To))
+	}
+	if params.IncludeModes != nil {
+		query.Set("include_modes", strconv.FormatBool(*params.IncludeModes))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -441,10 +445,4 @@ func (c *Client) RegisterWindowManagerClient(ctx context.Context, params Registe
 		return nil, err
 	}
 	return &out, nil
-}
-
-// RejectAgentSkillReviewParams carries the path, query, and header parameters.
-type RejectAgentSkillReviewParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

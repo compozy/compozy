@@ -1,7 +1,9 @@
+import type { components } from "@compozy/client";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
-/** The ten `[terminal]` keys projected from `config.toml`. */
+/** Required daemon keys plus the optional emulator preferences. */
 export const TERMINAL_SETTINGS_KEYS = [
+  "appearance",
   "default_shell",
   "shell_integration",
   "scrollback_bytes",
@@ -17,6 +19,7 @@ export const TERMINAL_SETTINGS_KEYS = [
 export type TerminalSettingsKey = (typeof TERMINAL_SETTINGS_KEYS)[number];
 
 export interface TerminalSettingsConfig {
+  appearance?: components["schemas"]["SettingsTerminalAppearancePayload"];
   default_shell: string;
   shell_integration: boolean;
   scrollback_bytes: number;

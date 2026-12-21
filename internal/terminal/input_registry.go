@@ -95,6 +95,9 @@ func (r *inputRegistry) create(
 		result:    make(chan InputOutcome, 1),
 		expiresAt: now.Add(session.manager.inputRequestTTL),
 	}
+	if err := session.admitActivityStart(); err != nil {
+		return nil, err
+	}
 	r.pending[id] = pending
 	r.armExpiryLocked(pending, session.manager.inputRequestTTL)
 	return pending, nil

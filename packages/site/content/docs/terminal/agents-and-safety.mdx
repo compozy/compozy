@@ -17,18 +17,33 @@ shared operator access, durable command history, or recording.
 
 ## Terminal windows
 
-Every interactive terminal an agent opens — `compozy__terminal_open`, or `compozy__terminal_exec`
-with `visible: true` — appears as a Terminal window on the desktop without moving focus, so the
-operator can watch and interact with the work immediately while the agent stays attached. The window's Close action asks before terminating a running terminal and its work, then closes the
-managed window. Cancel preserves the process and window. An exited terminal closes directly; Stop
-ends the terminal while keeping its window open. Closing a tab group confirms all affected running
-terminals together. Failures keep the windows available for retry; saved history follows normal
-retention. Other attached viewers observe the same terminal exit.
+An agent can use `compozy__terminal_open` or `compozy__terminal_exec` with `visible: true`.
+The terminal appears in the catalog. Open it from Terminal or the session to share control.
+The desktop removes an agent terminal window on exit.
 
-Keyboard and window-menu close use the same confirmation. Native `compozy__window_close` and
-CLI/API window close remain view-only; detaching a stream or closing the browser also leaves work
-running. A closed managed window does not reopen automatically for the same terminal. Pipe terminals (yielded
-executions) stay in the catalog as read-only log panes instead.
+**Close** ends a shell without a warning when CompozyOS verifies an idle prompt.
+A command, a child process, a pending input request, or a recording requires confirmation.
+CompozyOS also asks when it cannot verify activity. **Cancel** keeps the terminal and window open.
+**Stop** ends the terminal and keeps its exit screen. An exited terminal closes without a warning.
+
+A group confirmation shows the total and lists the terminals that need confirmation.
+Closing ends those terminals and the idle shells in the group for every viewer.
+If activity changes in an idle shell, CompozyOS refuses its close and keeps the window available for another attempt.
+Saved history follows the usual retention policy.
+
+The keyboard shortcut and window menu use the same rules.
+Native `compozy__window_close` and CLI or API window commands close only the view.
+Detaching a stream or closing the browser also leaves work running.
+A closed managed window does not reopen automatically for the same terminal.
+Pipe terminals stay in the catalog as read-only log panes.
+
+For HTTP and UDS clients, `GET /api/workspaces/{workspace_id}/terminals/{id}/activity` reads one profile.
+It returns the activity state, reasons, revision, and the last reported working directory when available.
+To close only the same idle shell, send `signal: "HUP"` and `if_idle_revision` in the terminal DELETE body.
+A `409 terminal_activity_changed` response requires a new decision. Never retry without the condition.
+A new write, a resize, or a process that starts during the close can cause this conflict.
+On Unix, the conditional hangup does not escalate to a forced kill.
+If an older daemon refuses the condition, preserve the window. Existing explicit termination requests still work without a revision.
 
 ## Terminal toolset
 

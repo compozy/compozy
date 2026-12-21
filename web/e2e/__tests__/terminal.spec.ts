@@ -28,6 +28,7 @@ import {
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
 import { TERMINAL_SUBPROTOCOL } from "../../src/generated/terminal-wire";
+import type { TerminalActivity } from "../../src/systems/terminal";
 
 const execFileAsync = promisify(execFile);
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -284,6 +285,33 @@ async function terminalScreen(runtime: BrowserRuntime, workspaceId: string, term
   );
 }
 
+async function terminalActivity(runtime: BrowserRuntime, workspaceId: string, terminalId: string) {
+  const result = await runtime.requestJSON<{ activity: TerminalActivity }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/terminals/${encodeURIComponent(terminalId)}/activity?profile=default`
+  );
+  return result.activity;
+}
+
+async function startForegroundWork(
+  page: Page,
+  runtime: BrowserRuntime,
+  window: Locator,
+  workspaceId: string,
+  terminalId: string
+): Promise<void> {
+  const log = await interactiveTerminalLog(window);
+  await log.click();
+  // cat remains in the foreground until the operator stops this terminal.
+  await page.keyboard.type("cat");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => {
+      const { reasons } = await terminalActivity(runtime, workspaceId, terminalId);
+      return reasons.includes("foreground_process") || reasons.includes("subprocess");
+    })
+    .toBe(true);
+}
+
 async function interactiveTerminalLog(window: Locator): Promise<Locator> {
   const log = window.locator('[role="log"]:visible').last();
   await expect(log).toBeVisible();
@@ -303,14 +331,97 @@ function tabOfWindow(page: Page, windowId: string): Locator {
 }
 
 /**
- * Closes every unpinned tab of the active desktop from one tab's context menu: a single
- * close that covers several running terminals, so it confirms them together.
+ * Close every unpinned tab on this desktop with one decision for the affected work.
  */
 async function closeAllTabsFrom(page: Page, windowId: string): Promise<void> {
   await tabOfWindow(page, windowId).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Close", exact: true }).click();
   await page.getByRole("menuitem", { name: "All tabs", exact: true }).click();
 }
+
+test("E2E-020: an idle prompt closes without a dialog and a changed group stays open", async ({
+  appPage,
+  runtime,
+  browserArtifacts,
+}) => {
+  assertLaunchRuntime(runtime);
+  test.skip(process.platform === "win32", "This scenario needs Bash prompt integration.");
+  const workspace = await runtimeWorkspace(runtime);
+  await ensureProjectWorkspace(appPage, runtime);
+  const opened = await runTerminalCLI<TerminalEnvelope>(runtime.paths, [
+    "open",
+    "--workspace",
+    workspace.id,
+    "--shell",
+    "/bin/bash",
+    "--detach",
+    "-o",
+    "json",
+  ]);
+  const idleID = opened.terminal.id;
+  const base = `/api/workspaces/${encodeURIComponent(workspace.id)}/terminals/${idleID}`;
+  const idleState = async () => (await terminalActivity(runtime, workspace.id, idleID)).state;
+  await expect.poll(idleState).toBe("idle");
+  await openAppWindow(appPage, "Terminal", "terminal");
+  const first = focusedTerminalWindow(appPage);
+  expect(await visibleTerminalPaneID(first)).toBe(idleID);
+  const firstWindowID = await windowID(first);
+  const firstTab = tabOfWindow(appPage, firstWindowID);
+  const log = await interactiveTerminalLog(first);
+  await log.click();
+  await appPage.keyboard.press("Control+l");
+  await appPage.keyboard.press("ArrowDown");
+  await appPage.keyboard.press("Enter");
+  await expect.poll(idleState).toBe("idle");
+
+  await first.getByTestId("terminal-new").click();
+  const second = focusedTerminalWindow(appPage);
+  await expect(second.getByTestId(`terminal-pane-${idleID}`)).toBeHidden();
+  const busyID = await visibleTerminalPaneID(second);
+  const secondTab = tabOfWindow(appPage, await windowID(second));
+  await startForegroundWork(appPage, runtime, second, workspace.id, busyID);
+  await closeAllTabsFrom(appPage, firstWindowID);
+  const dialog = appPage.getByTestId("terminal-close-dialog");
+  await expect(dialog.getByRole("heading", { name: "Close 2 terminals?" })).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveCount(1);
+  await browserArtifacts.captureScreenshot("mixed-terminal-close", appPage);
+
+  // Start recording through the real API while the operator is deciding.
+  const recording = (action: "start" | "stop") =>
+    runtime.requestJSON(`${base}/recording?profile=default`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    });
+  await recording("start");
+  await dialog.getByRole("button", { name: "Terminate and close" }).click();
+  await expect(appPage.getByText("The terminal changed while closing. Try again.")).toBeVisible();
+  await expect(firstTab).toBeVisible();
+  await expect(secondTab).toBeVisible();
+  expect((await terminalActivity(runtime, workspace.id, idleID)).reasons).toContain("recording");
+  expect((await terminalActivity(runtime, workspace.id, busyID)).state).toBe("busy");
+
+  await recording("stop");
+  await firstTab.click();
+  await expect(first.getByTestId(`terminal-pane-${idleID}`)).toBeVisible();
+  await expect.poll(idleState).toBe("idle");
+  const closed = appPage.waitForResponse(
+    response =>
+      response.request().method() === "DELETE" && new URL(response.url()).pathname === base
+  );
+  await first.getByRole("button", { name: "Close window" }).click();
+  await expect(firstTab).toBeHidden();
+  await expect(dialog).toBeHidden();
+  const response = await closed;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON()).toMatchObject({
+    signal: "HUP",
+    if_idle_revision: expect.any(String),
+  });
+  await expect(secondTab).toBeVisible();
+  await second.getByRole("button", { name: "Close window" }).click();
+  await dialog.getByRole("button", { name: "Terminate and close" }).click();
+  await expect(secondTab).toBeHidden();
+});
 
 test("E2E-002: browser restores terminal tabs and confirms group termination", async ({
   appPage,
@@ -410,6 +521,7 @@ test("E2E-002: browser restores terminal tabs and confirms group termination", a
   // these two terminals before the daemon removes their windows.
   const restored = focusedTerminalWindow(appPage);
   await focusWindowThroughPalette(appPage, restored);
+  await startForegroundWork(appPage, runtime, restored, workspace.id, restoredID);
   // All projects is its own desktop (AP), so the close runs on the project's desktop.
   await closeAllTabsFrom(appPage, await windowID(restored));
   const confirmation = appPage.getByTestId("terminal-close-dialog");
@@ -533,7 +645,8 @@ for (const destination of ["global-project", "global-user", "user"] as const) {
       .poll(async () => (await terminalScreen(runtime, target, secondID)).content)
       .toContain("second-terminal-live");
     await expect(secondLog).toContainText("second-terminal-live");
-    // One close covers both terminal tabs, so it confirms them together.
+    await startForegroundWork(appPage, runtime, terminal, target, secondID);
+    // One close covers both tabs, including the foreground command.
     await closeAllTabsFrom(appPage, firstWindowID);
     const confirmation = appPage.getByTestId("terminal-close-dialog");
     await expect(confirmation).toBeVisible();
@@ -615,6 +728,7 @@ test("E2E-020: terminal window close preserves Stop and retries after disconnect
     .poll(async () => (await terminalScreen(runtime, workspace.id, terminalID)).content)
     .toContain("work-before-stop");
   await expect(terminal.getByTestId("terminal-close")).toHaveCount(0);
+  await startForegroundWork(appPage, runtime, terminal, workspace.id, terminalID);
 
   await terminal.getByRole("button", { name: "Close window" }).click();
   const confirmation = appPage.getByTestId("terminal-close-dialog");

@@ -225,6 +225,6 @@ export function terminalDisplayTitle(
 ): string {
   const title = terminal.title.trim();
   if (title) return title;
-  const shell = terminal.shell?.trim().split("/").pop();
+  const shell = terminal.shell?.trim().split(/[\\/]/).pop();
   return shell || m.terminal_terminal({}, { locale });
 }

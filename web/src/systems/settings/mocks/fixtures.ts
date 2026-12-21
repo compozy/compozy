@@ -20,23 +20,11 @@ import type {
   SettingsSkillSource,
   SettingsSkillSourceRoot,
   SettingsSkillsSection,
-  TerminalSettingsConfig,
 } from "@/systems/settings";
 import type { OperationResponse } from "@/lib/api-contract";
 import { storyAgentNames, storyWorkspacePaths } from "@/storybook/fintech-scenario";
 
-export const terminalSettingsFixture: TerminalSettingsConfig = {
-  default_shell: "",
-  shell_integration: true,
-  scrollback_bytes: 1_048_576,
-  detached_ttl: "24h",
-  exit_retention: "15m",
-  recording: false,
-  recording_retention_days: 30,
-  max_per_workspace: 8,
-  max_per_daemon: 32,
-  max_subscribers: 16,
-};
+import { terminalAppearanceFixture, terminalSettingsFixture } from "./terminal-settings-fixtures";
 
 export const settingsGeneralSectionFixture: SettingsGeneralSection = {
   section: "general",
@@ -58,7 +46,7 @@ export const settingsGeneralSectionFixture: SettingsGeneralSection = {
     redact: { enabled: true },
     session_timeout: "0s",
     idle_release_after: "30m0s",
-    terminal: terminalSettingsFixture,
+    terminal: { ...terminalSettingsFixture, appearance: terminalAppearanceFixture },
   },
   config_paths: {
     daemon_info: "/tmp/daemon.json",

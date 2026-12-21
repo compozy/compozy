@@ -86,15 +86,15 @@ func TestLinuxProcessTree(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 			proc := scopedProcFixture("101")
-			rows, err := readLinuxProcessTree(
+			rows, complete, err := readLinuxProcessTree(
 				t.Context(),
 				proc,
 				linuxClock{boot: 100, ticks: 100},
 				[]int{100},
 				[]int{200},
 			)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || !complete {
+				t.Fatalf("scoped scan complete = %v, error = %v", complete, err)
 			}
 			if got := scannedPIDs(rows); !slices.Equal(got, []int{100, 101, 102, 200}) {
 				t.Fatalf("PIDs = %v, want leader, child, grandchild and detached observation", got)
@@ -107,13 +107,34 @@ func TestLinuxProcessTree(t *testing.T) {
 	t.Run("Should find a surviving descendant when a listed sibling exits before its stat read", func(t *testing.T) {
 		t.Parallel()
 		proc := scopedProcFixture("103") // 103 disappeared and 101 was omitted from the children file.
-		rows, err := readLinuxProcessTree(t.Context(), proc, linuxClock{boot: 100, ticks: 100}, []int{100}, nil)
-		if err != nil {
-			t.Fatal(err)
+		rows, complete, err := readLinuxProcessTree(
+			t.Context(),
+			proc,
+			linuxClock{boot: 100, ticks: 100},
+			[]int{100},
+			nil,
+		)
+		if err != nil || !complete {
+			t.Fatalf("fallback scan complete = %v, error = %v", complete, err)
 		}
 		got := scannedPIDs(rows)
 		if !slices.Contains(got, 102) || slices.Contains(got, 103) {
 			t.Fatalf("PIDs = %v, want the surviving grandchild and no vanished process", got)
+		}
+	})
+	t.Run("Should report an incomplete fallback scan if a process cannot be read", func(t *testing.T) {
+		t.Parallel()
+		proc := scopedProcFixture("103")
+		proc.FS.(fstest.MapFS)["101/stat"] = &fstest.MapFile{Data: []byte("truncated")}
+		rows, complete, err := readLinuxProcessTree(
+			t.Context(),
+			proc,
+			linuxClock{boot: 100, ticks: 100},
+			[]int{100},
+			nil,
+		)
+		if err != nil || complete || !slices.Contains(scannedPIDs(rows), 100) {
+			t.Fatalf("partial fallback = %v, complete = %v, error = %v", scannedPIDs(rows), complete, err)
 		}
 	})
 }

@@ -1,3 +1,33 @@
+## Integrated terminal activity, recovery, and session drafts (PR #2394) — 2026-12-21
+
+- **User state (SD-013, L-040).** No SQLite, workspace file, recording, or saved layout migration.
+  Existing configurations inherit a blinking block cursor, 5,000 lines, and theme-dependent contrast.
+  Writes from older clients preserve the stored appearance. The Web form omits unsupported fields on older daemons.
+- **Public surfaces.** HTTP and UDS add `GET /api/workspaces/{workspace_id}/terminals/{id}/activity`.
+  The catalog retains `running` and `exited`. A verified prompt allows a conditional HUP with `if_idle_revision` in the DELETE body.
+  A conflicting revision or changed activity returns `409 terminal_activity_changed`. Never retry without the condition.
+  Screen reads accept `include_modes=true` and may return `mode_preamble` for that snapshot.
+  `GET /api/workspaces/{workspace_id}/terminals/journal/{command_id}/output` reads a sanitized live tail on demand.
+  The OpenAPI baseline additions, TypeScript and Go clients, Zod schemas, and Portuguese reference translations ship together.
+- **Tools, CLI, and extensions.** No native tool IDs, approval rules, extension permissions, or hook payloads change.
+  `compozy__window_close` removes a view. Explicit `compozy__terminal_close` and CLI termination remain available.
+  Prompt markers do not produce command rows or command hooks. The new reads grant no external app access.
+  The CLI config editor and General settings support `terminal.appearance.cursor_style`, `cursor_blink`, `scrollback_lines`, and `minimum_contrast_ratio`.
+  Appearance changes apply live. They do not change daemon byte limits or past recordings.
+- **Isolation.** The selected computer, workspace, and single profile own activity, snapshots, input, and command output.
+  A journal lookup matches the stored owner and command ID. The response is untrusted, uncached, and limited to 16 KiB.
+  A private marker suppresses the tail. The preview never copies a private answer or automatically sends a message.
+  Relative file links require a live directory inside the project or worktree. OSC 7, 8, and 52 and DCS remain filtered.
+- **Internal code.** The existing xterm adapter owns the pinned search addon, font size, and renderer lifetime.
+  The Web stream retains `flow: "drop"`. A bounded queue commits parsed output and recovers gaps with a screen snapshot.
+  The desktop preload routes trusted page zoom outside the terminal. The native View menu still changes page scale.
+  All internal consumers use the same handles and paths. No compatibility aliases or removal window are necessary.
+- **Web, skill, and QA.** The window distinguishes idle prompts from work, requests, recording, and unknown activity.
+  Search, safe paste, quoted drops, scoped links, recording, restart, and reviewed session quotes ship in English and Brazilian Portuguese.
+  The [official reference](../../skills/compozy/references/terminal.md) and both site languages describe these boundaries.
+  The [terminal journey](../qa/journeys/J-operate-integrated-terminal.md) and [journal journey](../qa/journeys/J-audit-terminal-work.md)
+  cover recovery and cancellation. The affected QA scenarios await a fresh run.
+
 ## Browser profiles and All Projects — 2026-12-20
 
 - **User state.** [ADR 0002](../adr/0002-browser-profile-scoped-cookies.md) records the reset and the wider Vault origin union.

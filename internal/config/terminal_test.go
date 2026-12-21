@@ -1,7 +1,7 @@
 package config
 
 // Suite: terminal configuration lifecycle.
-// Invariant: all ten settings default, overlay, validate, and clone through the owning config layer.
+// Invariant: all terminal settings default, overlay, validate, and clone through the owning config layer.
 // Boundary IN: TOML and runtime config copies. Boundary OUT: validated TerminalConfig values.
 
 import (
@@ -21,7 +21,8 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 		if got.DefaultShell != "" || !got.ShellIntegration || got.ScrollbackBytes != 1<<20 ||
 			got.DetachedTTL != 24*time.Hour || got.ExitRetention != 15*time.Minute || got.Recording ||
 			got.RecordingRetentionDays != 30 || got.MaxPerWorkspace != 8 || got.MaxPerDaemon != 32 ||
-			got.MaxSubscribers != 16 {
+			got.MaxSubscribers != 16 || got.Appearance.CursorStyle != "block" || !got.Appearance.CursorBlink ||
+			got.Appearance.ScrollbackLines != 5000 || got.Appearance.MinimumContrastRatio != 0 {
 			t.Fatalf("DefaultTerminalConfig() = %#v", got)
 		}
 		if err := got.Validate(); err != nil {
@@ -38,6 +39,21 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 				path string
 				edit func(*TerminalConfig)
 			}{
+				{
+					name: "Should reject an unsupported cursor",
+					path: "terminal.appearance.cursor_style",
+					edit: func(c *TerminalConfig) { c.Appearance.CursorStyle = "round" },
+				},
+				{
+					name: "Should reject unbounded local history",
+					path: "terminal.appearance.scrollback_lines",
+					edit: func(c *TerminalConfig) { c.Appearance.ScrollbackLines = 50001 },
+				},
+				{
+					name: "Should reject sub-unit contrast",
+					path: "terminal.appearance.minimum_contrast_ratio",
+					edit: func(c *TerminalConfig) { c.Appearance.MinimumContrastRatio = 0.5 },
+				},
 				{
 					name: "Should reject zero workspace cap",
 					path: "terminal.max_per_workspace",
@@ -110,9 +126,17 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 		config := DefaultWithHome(homePaths)
 		config.Terminal.MaxSubscribers = 9
 		path := filepath.Join(t.TempDir(), "workspace.toml")
-		writeFile(t, path, "[terminal]\ndetached_ttl = \"2h\"\n")
+		writeFile(
+			t,
+			path,
+			"[terminal]\ndetached_ttl = \"2h\"\n[terminal.appearance]\ncursor_blink = false\nminimum_contrast_ratio = 4.5\n",
+		)
 		if err := ApplyConfigOverlayFile(path, &config); err != nil {
 			t.Fatalf("ApplyConfigOverlayFile() error = %v", err)
+		}
+		if got := config.Terminal.Appearance; got.CursorBlink || got.MinimumContrastRatio != 4.5 ||
+			got.ScrollbackLines != 5000 || got.CursorStyle != "block" {
+			t.Fatalf("terminal appearance = %#v", got)
 		}
 		if config.Terminal.DetachedTTL != 2*time.Hour || config.Terminal.MaxSubscribers != 9 ||
 			config.Terminal.MaxPerWorkspace != 8 {

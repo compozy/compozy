@@ -12,39 +12,188 @@
 export const TERMINAL_RENDER_BUFFER_BYTES = 1024 * 1024;
 export const TERMINAL_RENDER_BUFFER_FRAMES = 1024;
 
+const WRITE_BUDGET = 8192;
+const ECHO_BYTES = 64;
+const WRITE_DEADLINE_MS = 8;
+
 type PendingOperation = {
   operation: (() => Promise<void>) | null;
   bytes: number;
+  frames: number;
 };
+
+type Paint = (data: Uint8Array, through: bigint, replayComplete: boolean) => Promise<void>;
+
+interface OutputBatch {
+  chunks: Uint8Array[];
+  bytes: number;
+  end: bigint;
+  complete: boolean;
+  paint: Paint;
+  fail: (error: unknown) => void;
+}
+
+function joinBatch(batch: OutputBatch): Uint8Array {
+  if (batch.chunks.length === 1) return batch.chunks[0]!;
+  const output = new Uint8Array(batch.bytes);
+  let offset = 0;
+  for (const chunk of batch.chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
 
 export class TerminalEmulatorQueue {
   private chain: Promise<void> = Promise.resolve();
   private readonly pending = new Set<PendingOperation>();
   private pendingBytes = 0;
+  private pendingFrames = 0;
+  private batch?: OutputBatch;
+  private deadline?: ReturnType<typeof setTimeout>;
+  private frame?: number;
+  private hidden = false;
+  private resume?: () => void;
 
   constructor(private readonly onOverflow: (through: bigint) => void) {}
 
-  /** Serializes mutations; overflowing byte writes discard queued work and request a snapshot. */
-  run(operation: () => Promise<void>, bytes = 0, through = 0n): Promise<void> {
+  setVisible(visible: boolean): void {
+    this.hidden = !visible;
+    if (visible) {
+      this.flush();
+      this.resume?.();
+      this.resume = undefined;
+    } else {
+      this.cancelSchedule();
+    }
+  }
+
+  /** Charge each frame against both limits even when it shares a parse callback. */
+  output(
+    seq: bigint,
+    data: Uint8Array,
+    complete: boolean,
+    paint: Paint,
+    fail: (error: unknown) => void
+  ): void {
     if (
-      bytes > 0 &&
-      (this.pendingBytes + bytes > TERMINAL_RENDER_BUFFER_BYTES ||
-        this.pending.size >= TERMINAL_RENDER_BUFFER_FRAMES)
+      this.batch &&
+      (this.batch.end !== seq || this.batch.bytes + data.byteLength > WRITE_BUDGET)
     ) {
-      // Keep the write already being parsed, but release queued byte buffers.
-      // Snapshot recovery is serialized after that write and replaces the loss.
-      for (const pending of this.pending) {
-        pending.operation = null;
-        this.pendingBytes -= pending.bytes;
-      }
-      this.pending.clear();
-      this.onOverflow(through);
+      this.flush();
+    }
+    const end = seq + BigInt(data.byteLength);
+    if (
+      this.exceedsLimit(
+        data.byteLength + (this.batch?.bytes ?? 0),
+        1 + (this.batch?.chunks.length ?? 0)
+      )
+    ) {
+      this.overflow(end);
+      return;
+    }
+    const batch: OutputBatch = (this.batch ??= {
+      chunks: [],
+      bytes: 0,
+      end,
+      complete,
+      paint,
+      fail,
+    });
+    batch.chunks.push(data);
+    batch.end = end;
+    batch.bytes += data.byteLength;
+    batch.complete = complete;
+    const echo = !this.hidden && this.pendingFrames === 0 && batch.bytes <= ECHO_BYTES;
+    if (echo || complete || batch.bytes >= WRITE_BUDGET) this.flush();
+    else if (!this.hidden && this.deadline === undefined) {
+      this.deadline = setTimeout(() => this.flush(), WRITE_DEADLINE_MS);
+      if (typeof requestAnimationFrame === "function")
+        this.frame = requestAnimationFrame(() => this.flush());
+    }
+  }
+
+  flush(): void {
+    const batch = this.batch;
+    if (!batch) return;
+    this.cancelSchedule();
+    this.batch = undefined;
+    void this.enqueue(
+      () => batch.paint(joinBatch(batch), batch.end, batch.complete),
+      batch.bytes,
+      batch.chunks.length
+    ).catch(batch.fail);
+  }
+
+  /** Resets, redaction markers and snapshot recovery never share a parse with output. */
+  run(operation: () => Promise<void>, bytes = 0, through = 0n): Promise<void> {
+    this.flush();
+    if (bytes > 0 && this.exceedsLimit(bytes, 1)) {
+      this.overflow(through);
       return Promise.resolve();
     }
-    const pending: PendingOperation = { operation, bytes };
+    return this.enqueue(operation, bytes, 1);
+  }
+
+  get busy(): boolean {
+    return Boolean(this.batch || this.pendingFrames);
+  }
+
+  drain(): Promise<void> {
+    this.flush();
+    return this.chain;
+  }
+
+  dispose(): void {
+    this.discard();
+    this.setVisible(true);
+  }
+
+  private cancelSchedule(): void {
+    if (this.deadline !== undefined) clearTimeout(this.deadline);
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+    this.deadline = undefined;
+    this.frame = undefined;
+  }
+
+  private exceedsLimit(bytes: number, frames: number): boolean {
+    return (
+      this.pendingBytes + bytes > TERMINAL_RENDER_BUFFER_BYTES ||
+      this.pendingFrames + frames > TERMINAL_RENDER_BUFFER_FRAMES
+    );
+  }
+
+  private overflow(through: bigint): void {
+    this.discard();
+    this.onOverflow(through);
+  }
+
+  private discard(): void {
+    this.cancelSchedule();
+    this.batch = undefined;
+    for (const pending of this.pending) {
+      pending.operation = null;
+      this.release(pending);
+    }
+    this.pending.clear();
+  }
+
+  private release(pending: PendingOperation): void {
+    this.pendingBytes -= pending.bytes;
+    this.pendingFrames -= pending.frames;
+  }
+
+  private enqueue(operation: () => Promise<void>, bytes: number, frames: number): Promise<void> {
+    const pending: PendingOperation = { operation, bytes, frames };
     this.pending.add(pending);
     this.pendingBytes += bytes;
+    this.pendingFrames += frames;
     const invoke = async () => {
+      if (this.hidden && pending.operation) {
+        await new Promise<void>(resolve => {
+          this.resume = resolve;
+        });
+      }
       this.pending.delete(pending);
       const work = pending.operation;
       pending.operation = null;
@@ -52,20 +201,11 @@ export class TerminalEmulatorQueue {
       try {
         await work();
       } finally {
-        this.pendingBytes -= bytes;
+        this.release(pending);
       }
     };
-    const next = this.chain.then(invoke, invoke);
-    // The queue survives a failed operation; the caller still sees the error.
-    this.chain = next.then(
-      () => undefined,
-      () => undefined
-    );
+    const next = this.chain.then(invoke);
+    this.chain = next.catch(() => undefined);
     return next;
-  }
-
-  /** Resolves once everything queued so far has finished. */
-  async drain(): Promise<void> {
-    await this.chain;
   }
 }

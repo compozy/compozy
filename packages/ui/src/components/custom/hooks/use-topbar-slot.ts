@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import type { StateGlyphState } from "../state-glyph";
 
 /** Parent crumb in a window-local drill-in trail (leaf is `crumb` / Topbar title). */
 export interface TopbarCrumb {
@@ -21,6 +22,8 @@ export interface TopbarSlotValue {
    * keeps its fixed name while the tab names the open document). Falls back to `crumb`.
    */
   tabLabel?: string;
+  /** A live signal stays visible when the window is behind another tab. */
+  tabSignal?: { state: StateGlyphState; label: string };
   /** Window-level controls at the head's start edge, before the host context and the title. */
   start?: React.ReactNode;
   /** Host context before the title, in place of the window's own. */
@@ -85,6 +88,8 @@ function isSameTopbarSlot(a: TopbarSlotValue | null, b: TopbarSlotValue | null):
     a.leading === b.leading &&
     a.crumb === b.crumb &&
     a.tabLabel === b.tabLabel &&
+    a.tabSignal?.state === b.tabSignal?.state &&
+    a.tabSignal?.label === b.tabSignal?.label &&
     a.context === b.context &&
     a.glyph === b.glyph &&
     a.glyphPresentation === b.glyphPresentation &&

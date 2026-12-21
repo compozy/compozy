@@ -166,6 +166,7 @@ export function TerminalInputRequestCard({
                   : m.terminal_your_answer({}, { locale })
               }
               autoComplete="off"
+              data-terminal-answer=""
               className={cn(request.redacted && "font-mono tracking-redacted")}
               data-testid={`terminal-input-request-field-${request.id}`}
               name={INPUT_FIELD_NAME}

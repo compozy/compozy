@@ -2,7 +2,9 @@ package terminal
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/compozy/compozy/internal/redact"
 )
@@ -20,6 +22,10 @@ func modelFacingText(text string) string {
 }
 
 func modelFacingOutput(input []byte) []byte {
+	return filterOutputControls(input, false)
+}
+
+func filterOutputControls(input []byte, stripAllOSC bool) []byte {
 	output := make([]byte, 0, len(input))
 	for offset := 0; offset < len(input); {
 		start, kind, prefix := controlStart(input[offset:])
@@ -31,13 +37,13 @@ func modelFacingOutput(input []byte) []byte {
 		offset += start
 		end, terminator := controlEnd(input[offset+prefix:], kind)
 		if end < 0 {
-			if kind == 'o' && !blockedModelOSC(input[offset+prefix:]) {
+			if !stripAllOSC && kind == 'o' && !blockedModelOSC(input[offset+prefix:]) {
 				output = append(output, input[offset:]...)
 			}
 			break
 		}
 		wholeEnd := offset + prefix + end + terminator
-		if kind == 'o' && !blockedModelOSC(input[offset+prefix:wholeEnd]) {
+		if !stripAllOSC && kind == 'o' && !blockedModelOSC(input[offset+prefix:wholeEnd]) {
 			output = append(output, input[offset:wholeEnd]...)
 		}
 		offset = wholeEnd
@@ -48,4 +54,31 @@ func modelFacingOutput(input []byte) []byte {
 func blockedModelOSC(content []byte) bool {
 	command, _, _ := bytes.Cut(content, []byte{';'})
 	return bytes.Equal(command, []byte("7")) || bytes.Equal(command, []byte("8"))
+}
+
+var outputCSI = regexp.MustCompile(`(?:\x1b\[|\x{009b})[0-?]*[ -/]*[@-~]`)
+
+// JournalOutputText returns plain, untrusted text for an explicit preview. Never
+// project a private marker, its length, or adjacent bytes into a session quote.
+func JournalOutputText(segments []OutputSegment) string {
+	for _, segment := range segments {
+		if segment.Kind != OutputSegmentBytes {
+			return ""
+		}
+	}
+	raw := RenderOutputSegments(BoundedOutputTail(segments))
+	plain := outputCSI.ReplaceAllString(string(filterOutputControls([]byte(raw), true)), "")
+	plain = strings.ReplaceAll(plain, "\r\n", "\n")
+	plain = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\r':
+			return '\n'
+		case r != '\n' && r != '\t' && unicode.Is(unicode.C, r):
+			return -1
+		default:
+			return r
+		}
+	}, plain)
+	clean := redact.String(string(redact.ExactBytes([]byte(plain))))
+	return validOutputTailSuffix(clean, MaximumOutputTailBytes)
 }

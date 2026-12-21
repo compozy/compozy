@@ -466,7 +466,7 @@
     "web_routes_apply_now": "Apply now",
     "web_routes_project_value": "project {value}",
     "web_routes_agent_value": "agent {value}",
-    "web_routes_changes_apply_to_the_next_open_or_attach": "Changes apply to the next open or attach.",
+    "web_routes_terminal_changes": "Appearance changes apply when you save. Shell settings apply to new terminals.",
     "web_routes_account": "Account",
     "web_routes_appearance": "Appearance",
     "web_routes_notifications": "Notifications",

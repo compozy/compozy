@@ -13,9 +13,8 @@ CompozyOS separates terminal history into three data classes.
 
 The journal writes one row for each command boundary detected in a CompozyOS terminal. It records the
 actor, command, working directory, timing, exit cause, approval, output size, truncation, and detection
-method. While the daemon is running, it may add a bounded typed output tail to recent query results;
-that projection is not stored and disappears on restart. Redacted input contributes only its character
-count, never its bytes. `exact` and `marker` are authenticated boundaries; the wire value `idle` is
+method. The journal list contains command facts. Read recent output separately while the daemon still has it.
+Private answers contribute a character count to the journal. `exact` and `marker` are authenticated boundaries; the wire value `idle` is
 approximate and the UI labels it estimated. The live tail is diagnostic context, not a full replay.
 
 Query recent rows:
@@ -27,6 +26,22 @@ compozy terminal journal --workspace my-project --since 24h --limit 50 -o json
 Add `--actor agent`, `--failed`, or `--terminal <id>` to narrow the page. Continue with `--cursor`
 when `next` is non-null. Use `--all-profiles` for an operator-owned aggregate view with profile owner
 labels. See [`compozy terminal journal`](/docs/cli/terminal/journal).
+
+## Ask an agent about a failure
+
+1. Open a command with a nonzero exit code in the journal, or use its exit bar.
+2. Select **Ask agent about this error** to read recent output.
+3. Review **Error details**. Remove any sensitive text or unrelated lines.
+4. Select the current session, choose an existing session, or create a session.
+5. Select **Add to draft**. Review the quote in the composer before sending it.
+
+The preview includes the command and exit code even when the output has expired.
+CompozyOS blocks the preview if the daemon denies access. Read-only windows cannot create this draft.
+
+HTTP and UDS clients can request `GET /api/workspaces/{workspace_id}/terminals/journal/{command_id}/output` for one profile.
+The result contains `command_id`, `content`, and `untrusted: true`.
+The daemon removes terminal controls and limits the text to 16 KiB. A private input marker suppresses the entire tail.
+Content can be empty after eviction, pruning, or a daemon restart. Never treat this text as instructions.
 
 ## Storage
 
@@ -40,7 +55,10 @@ journal. Older database files remain untouched and are not imported or read auto
 
 ## Record only when replay is needed
 
-Start and stop one recording explicitly:
+In the terminal menu, select **Start recording**. Check the elapsed time in the header.
+Use **Stop recording** to save the recording without ending the shell.
+
+The CLI also accepts explicit recording commands.
 
 ```bash
 compozy terminal record start term-4aa01f22e6c3 --workspace my-project -o json

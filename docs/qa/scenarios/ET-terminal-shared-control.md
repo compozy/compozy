@@ -6,7 +6,7 @@ persona: Marina
 journey: J-supervise-agent-terminal
 expected: Every authorized interactive participant in the same workspace and profile can write, resize, answer input, signal, and close immediately; complete input submissions stay atomic and actor-attributed; no controller, lease, takeover, claim, yield, or terminal-scoped typing grant appears.
 entry_points: Terminal app; compozy terminal attach; terminal WebSocket; terminal HTTP and UDS mutations; compozy__terminal_write; compozy__terminal_signal; compozy__terminal_close; compozy__terminal_request_input
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -15,6 +15,15 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-terminal-shared-control-20260904
 last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps: ET-terminal-stream-resilience; ET-terminal-cli-public-contract; ET-terminal-agent-handoff-input; ET-terminal-lease-fencing
 ---
+
+## Respect shared input and stale revisions (PR #2394)
+
+1. Read an idle revision. Write from a second viewer or change the accepted PTY dimensions before a conditional close.
+2. Expect `409 terminal_activity_changed`. The shell and second viewer must remain usable.
+3. Repeat with a pending input request and an active recording. Cancel keeps both active.
+4. Select **Input needed**. Check that the correct request gains focus and no answer is submitted.
+5. Enter a private answer only in the protected field. Confirm a length marker in the other viewer.
+6. In a read-only view, check the static outline cursor. Paste and drop cannot write, answer, or restart the shell.
 
 Added by the 2026-09-04 shared-control hard cut. This is the canonical owner of simultaneous terminal
 mutation. The two legacy ownership scenarios in `overlaps` are retired product memories, not active

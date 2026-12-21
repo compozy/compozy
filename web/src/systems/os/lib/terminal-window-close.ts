@@ -4,7 +4,7 @@ import { createAtom } from "@xstate/store";
 import { toast } from "@compozy/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import type { TerminalInfo } from "@/systems/terminal";
+import type { TerminalActivity, TerminalInfo } from "@/systems/terminal";
 import {
   GLOBAL_DESKTOP_WORKSPACE_ID,
   WINDOW_BINDING_SEARCH_KEY,
@@ -13,9 +13,126 @@ import {
 } from "@/systems/workspace";
 import type { WindowCloseGuard } from "./window-close-targets";
 
+type TerminalApi = typeof import("@/systems/terminal");
+
+interface CloseTarget {
+  computerId: ComputerId;
+  workspaceId: string;
+  terminal: TerminalInfo;
+}
+
+interface ObservedTarget extends CloseTarget {
+  // A daemon without the activity route always requires an explicit decision.
+  activity: TerminalActivity | null;
+}
+
 interface CloseConfirmation {
-  terminals: readonly TerminalInfo[];
+  total: number;
+  items: readonly {
+    key: string;
+    terminal: TerminalInfo;
+    reasons: TerminalActivity["reasons"];
+  }[];
   answer: (confirmed: boolean) => void;
+}
+
+function targetKey({ computerId, workspaceId, terminal }: CloseTarget): string {
+  return JSON.stringify([
+    computerId,
+    workspaceId,
+    terminal.id,
+    terminal.profile_id,
+    terminal.profile_name,
+    terminal.created_at,
+  ]);
+}
+
+function remoteArgs(computerId: ComputerId): [ComputerId?] {
+  return isRemoteComputerId(computerId) ? [computerId] : [];
+}
+
+function changedTerminal(): Error {
+  return new Error(
+    m.shell_commands_the_terminal_changed_while_closing_try_again({}, { locale: getLocale() })
+  );
+}
+
+async function observeTarget(
+  api: TerminalApi,
+  target: CloseTarget
+): Promise<ObservedTarget | null> {
+  const { computerId, workspaceId, terminal } = target;
+  try {
+    const activity = await api.fetchTerminalActivity(
+      workspaceId,
+      terminal.id,
+      { profile: terminal.profile_name },
+      AbortSignal.timeout(15000),
+      ...remoteArgs(computerId)
+    );
+    return { ...target, activity };
+  } catch (error) {
+    if (
+      (error instanceof api.TerminalApiError || error instanceof api.TerminalProtocolError) &&
+      [401, 403].includes(error.status)
+    )
+      throw error;
+    if (
+      error instanceof api.TerminalApiError &&
+      (error.domainCode === "terminal_not_found" || error.domainCode === "terminal_expired")
+    ) {
+      return null;
+    }
+    // An unavailable observation requires an explicit decision. A later
+    // recheck still requires a matching idle revision for every idle target.
+    if (error instanceof api.TerminalApiError || error instanceof api.TerminalProtocolError) {
+      if ([404, 405, 408, 429].includes(error.status) || error.status >= 500) {
+        return { ...target, activity: null };
+      }
+    } else if (
+      error instanceof TypeError ||
+      ((error instanceof Error || error instanceof DOMException) &&
+        ["TimeoutError", "NetworkError"].includes(error.name))
+    ) {
+      return { ...target, activity: null };
+    }
+    throw error;
+  }
+}
+
+async function terminateTarget(api: TerminalApi, target: ObservedTarget): Promise<void> {
+  const { computerId, workspaceId, terminal, activity } = target;
+  const termination = activity?.state === "idle" ? { ifIdleRevision: activity.revision } : "HUP";
+  try {
+    const exit = await api.closeTerminal(
+      workspaceId,
+      terminal.id,
+      { profile: terminal.profile_name },
+      termination,
+      AbortSignal.timeout(15000),
+      ...remoteArgs(computerId)
+    );
+    if (exit === null) {
+      throw new Error(
+        m.shell_commands_terminal_termination_was_not_confirmed_try_again(
+          {},
+          { locale: getLocale() }
+        )
+      );
+    }
+  } catch (error) {
+    if (error instanceof api.TerminalApiError && error.domainCode === "terminal_not_found") return;
+    if (
+      activity?.state === "idle" &&
+      (error instanceof api.TerminalApiError || error instanceof api.TerminalProtocolError)
+    ) {
+      if (error.status === 409) throw changedTerminal();
+      if ([400, 404, 405, 422, 501].includes(error.status)) {
+        throw new Error(m.shell_commands_terminal_idle_close_refused({}, { locale: getLocale() }));
+      }
+    }
+    throw error;
+  }
 }
 
 /** Tracks one launcher across workspace and destination-profile changes. */
@@ -37,6 +154,30 @@ export class TerminalWindowClose {
   /** Rejects a pending confirmation when its shell binding is replaced. */
   cancel(): void {
     this.confirmation.get()?.answer(false);
+  }
+
+  private confirm(observed: readonly ObservedTarget[]): Promise<boolean> {
+    const items = observed.flatMap<CloseConfirmation["items"][number]>(target => {
+      if (target.activity?.state === "idle") return [];
+      return [
+        {
+          key: targetKey(target),
+          terminal: target.terminal,
+          reasons: target.activity?.reasons ?? ["unverified"],
+        },
+      ];
+    });
+    if (items.length === 0) return Promise.resolve(true);
+    return new Promise(resolve => {
+      this.confirmation.set({
+        items,
+        total: observed.length,
+        answer: confirmed => {
+          this.confirmation.set(null);
+          resolve(confirmed);
+        },
+      });
+    });
   }
 
   /** Admits window removal only after every confirmed terminal close has settled successfully. */
@@ -103,105 +244,68 @@ export class TerminalWindowClose {
         if (scopes.size === 0) return true;
         // Keep the terminal bundle lazy until an operator actually closes one.
         const api = await import("@/systems/terminal");
-        const readTargets = async () =>
-          (
-            await Promise.all(
-              [...scopes.values()].map(async ({ computerId, workspaceId: target, ids }) =>
-                (
-                  await (isRemoteComputerId(computerId)
-                    ? api.fetchTerminals(
-                        target,
-                        { all_profiles: true },
-                        AbortSignal.timeout(15000),
-                        computerId
-                      )
-                    : api.fetchTerminals(
-                        target,
-                        { all_profiles: true },
-                        AbortSignal.timeout(15000)
-                      ))
-                ).flatMap(terminal =>
-                  ids.has(terminal.id) ? [{ computerId, workspaceId: target, terminal }] : []
-                )
-              )
-            )
-          ).flat();
-        const terminals = await readTargets();
+        const readTargets = async () => {
+          const groups = await Promise.all(
+            [...scopes.values()].map(async ({ computerId, workspaceId: target, ids }) => {
+              const terminals = await api.fetchTerminals(
+                target,
+                { all_profiles: true },
+                AbortSignal.timeout(15000),
+                ...remoteArgs(computerId)
+              );
+              return terminals.flatMap(terminal =>
+                ids.has(terminal.id) && terminal.state === "running"
+                  ? [{ computerId, workspaceId: target, terminal }]
+                  : []
+              );
+            })
+          );
+          return groups.flat();
+        };
+
+        const running = await readTargets();
         if (!isCurrent()) return false;
-        const running = terminals.filter(({ terminal }) => terminal.state === "running");
-        if (running.length > 0) {
-          const confirmed = await new Promise<boolean>(resolve => {
-            this.confirmation.set({
-              terminals: running.map(({ terminal }) => terminal),
-              answer: value => {
-                this.confirmation.set(null);
-                resolve(value);
-              },
-            });
-          });
-          if (!confirmed || !isCurrent()) return false;
-        }
-        // A terminal may exit while the question is open. Re-read rather than
-        // treating the dialog's captured status as daemon truth.
+        const observed = (
+          await Promise.all(running.map(target => observeTarget(api, target)))
+        ).filter(target => target !== null);
+        if (!isCurrent()) return false;
+        const confirmed = await this.confirm(observed);
+        if (!confirmed || !isCurrent()) return false;
+
+        // Reject a replaced terminal or profile before sending the first signal.
+        const captured = new Map(observed.map(target => [targetKey(target), target]));
         const current = await readTargets();
         if (!isCurrent()) return false;
-        const toClose = current.filter(({ terminal }) => terminal.state !== "exited");
-        // Validate the complete batch before starting any destructive request.
-        if (
-          toClose.some(
-            ({ computerId, terminal, workspaceId: target }) =>
-              !running.some(
-                item =>
-                  item.computerId === computerId &&
-                  item.terminal.id === terminal.id &&
-                  item.terminal.profile_name === terminal.profile_name &&
-                  item.workspaceId === target
-              )
-          )
-        ) {
-          throw new Error(
-            m.shell_commands_the_terminal_changed_while_closing_try_again(
-              {},
-              { locale: getLocale() }
-            )
-          );
-        }
-        // Keep close admission locked until every independent request settles,
-        // including after a partial failure, so a retry cannot overlap this batch.
-        const results = await Promise.allSettled(
-          toClose.map(async ({ computerId, terminal, workspaceId: target }) => {
-            try {
-              const exit = await (isRemoteComputerId(computerId)
-                ? api.closeTerminal(
-                    target,
-                    terminal.id,
-                    { profile: terminal.profile_name },
-                    "HUP",
-                    AbortSignal.timeout(15000),
-                    computerId
-                  )
-                : api.closeTerminal(
-                    target,
-                    terminal.id,
-                    { profile: terminal.profile_name },
-                    "HUP",
-                    AbortSignal.timeout(15000)
-                  ));
-              if (exit === null)
-                throw new Error(
-                  m.shell_commands_terminal_termination_was_not_confirmed_try_again(
-                    {},
-                    { locale: getLocale() }
-                  )
-                );
-            } catch (error) {
-              if (!(
-                error instanceof api.TerminalApiError && error.domainCode === "terminal_not_found"
-              )) {
-                throw error;
+        let toClose = current.map(target => {
+          const original = captured.get(targetKey(target));
+          if (!original) throw changedTerminal();
+          return original;
+        });
+
+        // A mixed group can spend minutes in the dialog. Recheck every idle
+        // member before the batch, then let each DELETE enforce its own revision.
+        if (toClose.length > 1 && observed.some(target => target.activity?.state !== "idle")) {
+          const checked = await Promise.all(
+            toClose.map(async target => {
+              if (target.activity?.state !== "idle") return target;
+              const latest = await observeTarget(api, target);
+              if (!latest) return null;
+              if (
+                latest.activity?.state !== "idle" ||
+                latest.activity.revision !== target.activity.revision
+              ) {
+                throw changedTerminal();
               }
-            }
-          })
+              return target;
+            })
+          );
+          toClose = checked.filter(target => target !== null);
+          if (!isCurrent()) return false;
+        }
+
+        // A retry cannot overlap any outstanding request, even after partial failure.
+        const results = await Promise.allSettled(
+          toClose.map(target => terminateTarget(api, target))
         );
         const workspaceTargets = new Set([...scopes.values()].map(entry => entry.workspaceId));
         await queryClient.invalidateQueries({

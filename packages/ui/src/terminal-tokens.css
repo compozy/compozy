@@ -45,6 +45,9 @@
   --terminal-fg: #ececec;
   --terminal-cursor: #3df2e0;
   --terminal-selection: rgba(47, 91, 255, 0.32);
+  --terminal-search-match: #493916;
+  --terminal-search-active: #23477a;
+  --terminal-search-border: var(--terminal-cursor);
   --terminal-ansi-0: #1b1b1b;
   --terminal-ansi-1: #f87171;
   --terminal-ansi-2: #34d399;

@@ -1,4 +1,5 @@
-import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +14,7 @@ import { destroyTerminalInstances, Topbar, TopbarSlotProvider } from "@compozy/u
 import {
   ANSWERED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
+  JOURNAL_FIXTURES,
   exitedTerminal,
   MAKE_GATE_TERMINAL,
   PASSWORD_REQUEST,
@@ -104,6 +106,335 @@ function renderWindow(overrides: Partial<TerminalWindowAppProps> = {}) {
 }
 
 describe("TerminalWindowApp — S1 states", () => {
+  it("Should surface live work without replacing the title and translate an input cue", async () => {
+    const previous = getLocalePreference();
+    const terminal = { ...PSQL_TERMINAL, cwd: "/work/atlas", title: "Local DB" };
+    vi.spyOn(terminalAPI, "fetchTerminalActivity").mockResolvedValue({
+      state: "busy",
+      reasons: ["foreground_process"],
+      revision: "shell.2",
+      command: "psql",
+      cwd: "/work/atlas/db",
+    });
+    const actions = stubWindowActions({ workspaceRoot: "/work/atlas" });
+    const view = renderWindow({ actions, terminals: [terminal] });
+    try {
+      expect(await screen.findByTestId("terminal-activity")).toHaveTextContent("psql");
+      expect(screen.getByTestId("terminal-directory")).toHaveTextContent("db");
+      expect(screen.getByTestId("terminal-header")).toHaveTextContent("Local DB");
+      view.rerender(
+        <TerminalWindowApp
+          actions={actions}
+          engineLoader={stubEngineLoader}
+          inputRequests={[{ ...PASSWORD_REQUEST, requested_at: new Date().toISOString() }]}
+          journal={null}
+          profile={TERMINAL_FIXTURE_PROFILE}
+          socketFactory={silentSocketFactory}
+          terminals={[terminal]}
+          viewerId={TERMINAL_FIXTURE_VIEWER}
+          workspaceId="ws-atlas"
+        />
+      );
+      expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Input needed");
+      await userEvent.click(screen.getByRole("button", { name: "Go to the input request" }));
+      const input = screen.getByTestId(`terminal-input-request-field-${PASSWORD_REQUEST.id}`);
+      expect(input).toHaveFocus();
+      expect(input).toHaveAttribute("type", "password");
+      expect(actions.onAnswerInputRequest).not.toHaveBeenCalled();
+      act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Entrada necessária");
+      expect(screen.getByTestId("terminal-directory")).toHaveAccessibleName(
+        "Pasta atual, /work/atlas/db"
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+
+  it("Should open an editable error preview on demand and stage only the reviewed draft", async () => {
+    const user = userEvent.setup();
+    const terminal = exitedTerminal({
+      cause: "exited",
+      code: 1,
+      signal: null,
+      at: "2026-08-25T12:52:00Z",
+    });
+    const failure = JOURNAL_FIXTURES.find(row => row.exit_code === 1);
+    if (!failure) throw new Error("Missing failed command fixture");
+    const journal = vi.spyOn(terminalAPI, "fetchTerminalJournal").mockResolvedValue({
+      entries: [{ ...failure, terminal_id: terminal.id }],
+      next: null,
+    });
+    const output = vi
+      .spyOn(terminalAPI, "fetchTerminalJournalOutput")
+      .mockResolvedValue("invalid path");
+    const { actions } = renderWindow({ terminals: [terminal] });
+    const button = await screen.findByRole("button", { name: "Ask agent about this error" });
+    expect(journal).not.toHaveBeenCalled();
+    expect(output).not.toHaveBeenCalled();
+    await user.click(button);
+    const preview = await screen.findByRole("textbox", { name: "Error details" });
+    expect(preview).toHaveValue(`${failure.command}\nExit code 1\ninvalid path`);
+    expect(output).toHaveBeenCalledWith(
+      "ws-atlas",
+      failure.command_id,
+      { profile: terminal.profile_name },
+      expect.anything(),
+      undefined
+    );
+    expect(actions.onSendSelection).not.toHaveBeenCalled();
+    await user.clear(preview);
+    await user.type(preview, "reviewed details");
+    await user.click(screen.getByRole("button", { name: "Add to draft" }));
+    expect(actions.onSendSelection).toHaveBeenCalledExactlyOnceWith(terminal.id, {
+      startLine: 1,
+      endLine: 1,
+      text: "reviewed details",
+    });
+    expect(actions.onCopySelection).not.toHaveBeenCalled();
+    expect(actions.onAnswerInputRequest).not.toHaveBeenCalled();
+  });
+
+  it("Should withhold the session handoff in a presentation view", async () => {
+    const terminal = exitedTerminal({
+      cause: "exited",
+      code: 1,
+      signal: null,
+      at: "2026-08-25T12:52:00Z",
+    });
+    renderWindow({ terminals: [terminal], readOnly: true });
+    const bar = within(await screen.findByTestId("terminal-exit-bar"));
+    expect(bar.queryByRole("button", { name: "Ask agent about this error" })).toBeNull();
+  });
+
+  it("Should acknowledge a background bell on focus and ignore replay bells", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const bell = vi.spyOn(renderer, "onBell");
+    engine.createTerminal = () => renderer;
+    const socket = recordingSocketFactory();
+    const actions = stubWindowActions({ focused: false });
+    const props: TerminalWindowAppProps = {
+      actions,
+      engineLoader: async () => engine,
+      inputRequests: [],
+      journal: null,
+      profile: TERMINAL_FIXTURE_PROFILE,
+      socketFactory: socket.factory,
+      terminals: [DEV_SERVER_TERMINAL],
+      viewerId: TERMINAL_FIXTURE_VIEWER,
+      workspaceId: "ws-atlas",
+    };
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const view = renderWindow(props);
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const ring = () =>
+      act(() => {
+        bell.mock.calls[0]![0]();
+      });
+    ring();
+    expect(screen.queryByTestId("terminal-activity")).toBeNull();
+    await socket.ready();
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    await waitFor(() => expect(screen.getByRole("log")).toHaveAttribute("data-readonly", "false"));
+    ring();
+    expect(screen.getByTestId("terminal-activity")).toHaveTextContent("Terminal bell");
+    view.rerender(<TerminalWindowApp {...props} actions={{ ...actions, focused: true }} />);
+    expect(screen.queryByTestId("terminal-activity")).toBeNull();
+    view.rerender(<TerminalWindowApp {...props} />);
+    expect(screen.queryByTestId("terminal-activity")).toBeNull();
+  });
+
+  it.each([
+    { cwd: "/work/feature/src", expected: "/work/feature/src", path: "src" },
+    { cwd: "/work/other", expected: "/work/feature", path: null },
+  ])(
+    "Should restart inside the original checkout after a cd to $cwd",
+    async ({ cwd, expected, path }) => {
+      const terminal = { ...SSH_STAGING_TERMINAL, cwd: "/work/feature", shell: "ssh" };
+      vi.spyOn(terminalAPI, "fetchTerminalActivity").mockResolvedValue({
+        state: "unknown",
+        reasons: ["unverified"],
+        revision: "shell.6",
+        cwd,
+      });
+      const actions = stubWindowActions({
+        workspaceRoot: "/work/atlas",
+        terminalWorktrees: [
+          { id: "wt-api", profile: terminal.profile_name, label: "feature", path: terminal.cwd },
+        ],
+        onOpenDirectory: vi.fn(),
+        onRestartTerminal: vi.fn(),
+      });
+      renderWindow({ actions, terminals: [terminal] });
+      await waitFor(() =>
+        expect(screen.getByTestId("terminal-directory")).toHaveAccessibleName(
+          `Current directory, ${cwd}`
+        )
+      );
+      const bar = within(screen.getByTestId("terminal-exit-bar"));
+      if (path) {
+        await userEvent.click(bar.getByRole("button", { name: "Open in Files" }));
+        expect(actions.onOpenDirectory).toHaveBeenCalledExactlyOnceWith({
+          worktreeId: "wt-api",
+          path,
+        });
+      } else {
+        expect(bar.queryByRole("button", { name: "Open in Files" })).toBeNull();
+      }
+      await userEvent.click(bar.getByRole("button", { name: "Restart shell" }));
+      expect(actions.onRestartTerminal).toHaveBeenCalledExactlyOnceWith({
+        terminalId: terminal.id,
+        worktreeId: "wt-api",
+        cwd: expected,
+      });
+    }
+  );
+
+  it("Should hold multiline paste for consent, restore focus and never submit a dropped path", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const paste = vi.spyOn(renderer, "paste");
+    const focus = vi.spyOn(renderer, "focus");
+    engine.createTerminal = () => renderer;
+    const socket = recordingSocketFactory();
+    renderWindow({
+      socketFactory: socket.factory,
+      terminals: [DEV_SERVER_TERMINAL],
+      engineLoader: async () => engine,
+    });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    await socket.ready();
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    await waitFor(() => expect(grid).toHaveAttribute("data-readonly", "false"));
+    const text = "pwd\r\necho ok";
+    const offer = () => fireEvent.paste(grid, { clipboardData: { getData: () => text } });
+    offer();
+    const prompt = await screen.findByRole("dialog");
+    expect(prompt).toHaveTextContent("2 lines");
+    const cancel = within(prompt).getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    await userEvent.click(cancel);
+    expect(paste).not.toHaveBeenCalled();
+    await waitFor(() => expect(focus).toHaveBeenCalled());
+    offer();
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Paste" })
+    );
+    expect(paste).toHaveBeenCalledExactlyOnceWith(text);
+    fireEvent.drop(grid, { dataTransfer: { files: [new File([""], "my notes.txt")] } });
+    expect(paste).toHaveBeenLastCalledWith("'my notes.txt'");
+    fireEvent.paste(grid, { clipboardData: { getData: () => "hello" } });
+    expect(paste).toHaveBeenLastCalledWith("hello");
+  });
+
+  it("Should block viewer paste, file drops and recording changes", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const paste = vi.spyOn(renderer, "paste");
+    engine.createTerminal = () => renderer;
+    renderWindow({
+      readOnly: true,
+      actions: stubWindowActions({ onStartRecording: vi.fn() }),
+      engineLoader: async () => engine,
+    });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    fireEvent.paste(grid, { clipboardData: { getData: () => "echo ok" } });
+    fireEvent.drop(grid, { dataTransfer: { files: [new File([""], "notes")] } });
+    expect(paste).not.toHaveBeenCalled();
+    fireEvent.contextMenu(grid);
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: "Start recording" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "New shell" })).toBeNull();
+  });
+
+  it("Should preserve TUI mouse reporting and offer Shift+right click for terminal actions", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    Object.assign(renderer.modes, { mouseTrackingMode: "vt200" });
+    renderer.getSelection = () => "test failed";
+    renderer.getSelectionPosition = () => ({ start: { x: 0, y: 3 }, end: { x: 11, y: 3 } });
+    engine.createTerminal = () => renderer;
+    const actions = stubWindowActions({ onStartRecording: vi.fn() });
+    renderWindow({ actions, engineLoader: async () => engine });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    fireEvent.contextMenu(grid, { button: 2 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.contextMenu(grid, { button: 2, shiftKey: true });
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getByRole("menuitem", { name: "Start recording" })).toBeInTheDocument();
+    await userEvent.click(menu.getByRole("menuitem", { name: "Quote selection in session" }));
+    expect(actions.onSendSelection).toHaveBeenCalledWith(DEV_SERVER_TERMINAL.id, {
+      startLine: 4,
+      endLine: 4,
+      text: "test failed",
+    });
+  });
+
+  it("Should search selected text incrementally, report invalid expressions and navigate both ways", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const search = engine.createSearchAddon();
+    const next = vi.spyOn(search, "findNext");
+    const previous = vi.spyOn(search, "findPrevious");
+    const clear = vi.spyOn(search, "clearDecorations");
+    renderer.getSelection = () => "build";
+    engine.createTerminal = () => renderer;
+    engine.createSearchAddon = () => search;
+    renderWindow({ engineLoader: async () => engine });
+    await waitForTerminalRenderer(DEV_SERVER_TERMINAL.id);
+    const grid = screen.getByRole("log", { name: DEV_SERVER_TERMINAL.title });
+    fireEvent.keyDown(grid, { key: "f", metaKey: true });
+    const field = screen.getByRole("searchbox", { name: "Find in terminal" });
+    expect(field).toHaveValue("build");
+    expect(field).toHaveFocus();
+    expect(next).toHaveBeenCalledWith("build", expect.objectContaining({ incremental: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+    next.mockImplementationOnce(() => {
+      throw new SyntaxError("invalid expression");
+    });
+    fireEvent.change(field, { target: { value: "[" } });
+    expect(screen.getByText("Invalid expression")).toBeVisible();
+    expect(clear).toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "test.*" } });
+    expect(screen.queryByText("Invalid expression")).toBeNull();
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(previous).toHaveBeenCalledWith("test.*", expect.objectContaining({ regex: true }));
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(next).toHaveBeenLastCalledWith("test.*", expect.objectContaining({ regex: true }));
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    renderer.getSelection = () => "many\nlines";
+    fireEvent.keyDown(grid, { key: "F", ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+  });
+
+  it("Should show unread output until the terminal returns to the bottom", async () => {
+    const engine = await stubEngineLoader();
+    const renderer = engine.createTerminal({});
+    const scroll = vi.spyOn(renderer, "scrollToBottom");
+    Object.assign(renderer.buffer.active, { baseY: 20, viewportY: 4 });
+    let parsed: () => void = vi.fn();
+    renderer.onWriteParsed = listener => {
+      parsed = () => listener();
+      return { dispose: vi.fn() };
+    };
+    engine.createTerminal = () => renderer;
+    renderWindow({ engineLoader: async () => engine });
+    await screen.findByRole("button", { name: "Scroll to bottom" });
+    parsed();
+    await userEvent.click(await screen.findByRole("button", { name: "Show new output" }));
+    expect(scroll).toHaveBeenCalledOnce();
+    Object.assign(renderer.buffer.active, { viewportY: 20 });
+    parsed();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Show new output" })).toBeNull()
+    );
+  });
+
   it("Should render a user-started terminal as an interactive shared surface", async () => {
     renderWindow();
 
@@ -734,6 +1065,7 @@ describe("TerminalWindowApp — S1 states", () => {
 
   it("Should show a recording as running, with the way to stop it", async () => {
     const view = renderWindow({
+      actions: stubWindowActions({ onStartRecording: vi.fn() }),
       recordings: { [DEV_SERVER_TERMINAL.id]: { elapsed: "02:14" } },
     });
 
@@ -741,6 +1073,8 @@ describe("TerminalWindowApp — S1 states", () => {
 
     expect(screen.getByTestId("terminal-recording-chip")).toHaveTextContent("Recording 02:14");
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    expect(view.actions.onStopRecording).toHaveBeenCalledExactlyOnceWith(DEV_SERVER_TERMINAL.id);
 
     view.rerender(
       <TerminalWindowApp
@@ -759,6 +1093,8 @@ describe("TerminalWindowApp — S1 states", () => {
     );
     expect(screen.queryByTestId("terminal-recording-chip")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop recording" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    expect(view.actions.onStartRecording).toHaveBeenCalledExactlyOnceWith(DEV_SERVER_TERMINAL.id);
 
     view.rerender(
       <TerminalWindowApp

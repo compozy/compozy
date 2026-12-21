@@ -35,6 +35,7 @@ var (
 	ErrInputRequiresHidden     = errors.New("terminal redacted input requires hidden input")
 	ErrWaitTimeout             = errors.New("terminal wait timeout")
 	ErrExited                  = errors.New("terminal exited")
+	ErrActivityChanged         = errors.New("terminal activity changed")
 	ErrExpired                 = errors.New("terminal expired")
 	ErrLimitReached            = errors.New("terminal limit reached")
 	ErrSubscriberLimit         = errors.New("terminal subscriber limit reached")
@@ -68,6 +69,7 @@ const (
 	ErrorCodeLimitReached               ErrorCode = "terminal_limit_reached"
 	ErrorCodeSubscriberLimitReached     ErrorCode = "subscriber_limit_reached"
 	ErrorCodeExited                     ErrorCode = "terminal_exited"
+	ErrorCodeActivityChanged            ErrorCode = "terminal_activity_changed"
 	ErrorCodeExpired                    ErrorCode = "terminal_expired"
 	ErrorCodeInteractiveUnavailable     ErrorCode = "terminal_interactive_unavailable"
 	ErrorCodeNotInteractive             ErrorCode = "terminal_not_interactive"
@@ -95,7 +97,7 @@ const (
 var errorCodeValues = [...]ErrorCode{
 	ErrorCodeNotFound, ErrorCodeProfileSelectionConflict, ErrorCodeProfileSessionConflict,
 	ErrorCodeRequiresWorkspace, ErrorCodeProfileArchived, ErrorCodeProfileUnavailable,
-	ErrorCodeLimitReached, ErrorCodeSubscriberLimitReached, ErrorCodeExited, ErrorCodeExpired,
+	ErrorCodeLimitReached, ErrorCodeSubscriberLimitReached, ErrorCodeExited, ErrorCodeActivityChanged, ErrorCodeExpired,
 	ErrorCodeInteractiveUnavailable, ErrorCodeNotInteractive, ErrorCodeInvalidCwd,
 	ErrorCodeTimeoutOutOfRange, ErrorCodeGenerationFenced, ErrorCodeApprovalRejected,
 	ErrorCodeTicketInvalid, ErrorCodeTicketExpired, ErrorCodeInputRequestNotFound,

@@ -3,12 +3,15 @@ import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Eye, FileText, GitBranch, TerminalSquare } from "@compozy/ui/icons";
 
-import { Pill, StateGlyph, type StateGlyphState, useTopbarSlot } from "@compozy/ui";
+import { Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
+import { terminalIndicator, terminalTabLabel } from "../lib/terminal-badge";
+import type { TerminalActivity } from "../lib/terminal-contract-schema";
 import { terminalDisplayTitle } from "../lib/terminal-copy";
-import type { TerminalNewWorktree } from "../lib/terminal-window-actions";
+import type { TerminalDirectoryActions, TerminalNewWorktree } from "../lib/terminal-window-actions";
 import type { TerminalInfo } from "../types";
 import { TerminalHeaderActions, TerminalWindowVerbs } from "./terminal-header-actions";
+import { TerminalActivityStatus, TerminalDirectoryMenu } from "./terminal-identity";
 
 export interface TerminalRecordingState {
   /** Elapsed capture time, already formatted as `m:ss`. */
@@ -17,6 +20,11 @@ export interface TerminalRecordingState {
 
 export interface TerminalHeaderProps {
   terminal: TerminalInfo;
+  activity?: TerminalActivity;
+  directory?: TerminalDirectoryActions;
+  needsInput?: boolean;
+  onFocusRequest?: () => void;
+  unreadBell?: boolean;
   recording?: TerminalRecordingState | null;
   /** How many terminals this project has, for the cap trail. */
   terminalCount?: number;
@@ -25,6 +33,7 @@ export interface TerminalHeaderProps {
   onStop?: () => void;
   onSignal?: () => void;
   onWait?: () => void;
+  onStartRecording?: () => void;
   onStopRecording?: () => void;
   /** The worktree this terminal runs in, by name; omitted for the project root. */
   worktree?: string;
@@ -60,21 +69,6 @@ function terminalCapCount(
   );
 }
 
-/**
- * The head's leading state mark, or null while the terminal is live. A live
- * shell is not activity — the process stays `running` for the terminal's whole
- * life, idle prompt included — so the head keeps the app glyph instead of an
- * animated mark that would claim work is happening. Once it ends, only a clean
- * exit earns the done check; a failing run stays neutral (information, not an
- * emergency — see `terminalExitCopy`), and a signal reads as stopped.
- */
-function terminalStateGlyph(terminal: TerminalInfo): StateGlyphState | null {
-  if (terminal.state === "running") return null;
-  if (terminal.exit?.cause === "signaled") return "stopped";
-  if (terminal.exit?.cause === "exited" && terminal.exit.code === 0) return "done";
-  return "idle";
-}
-
 /** Which status chips and action groups the head has for this terminal. */
 function terminalHeaderFlags({
   terminal,
@@ -83,17 +77,25 @@ function terminalHeaderFlags({
   onStop,
   onSignal,
   onWait,
+  onStartRecording,
   onStopRecording,
 }: Pick<
   TerminalHeaderProps,
-  "terminal" | "worktree" | "recording" | "onStop" | "onSignal" | "onWait" | "onStopRecording"
+  | "terminal"
+  | "worktree"
+  | "recording"
+  | "onStop"
+  | "onSignal"
+  | "onWait"
+  | "onStartRecording"
+  | "onStopRecording"
 >) {
   const isPipe = terminal.mode === "pipe";
   const showViewers = !isPipe && terminal.viewers > 1;
   const hasStatus = Boolean(recording) || isPipe || showViewers || Boolean(worktree);
   const hasTerminalActions = isPipe
     ? Boolean(onWait || onSignal)
-    : Boolean((recording && onStopRecording) || onStop);
+    : Boolean((recording ? onStopRecording : onStartRecording) || onStop);
   return { isPipe, showViewers, hasStatus, hasTerminalActions };
 }
 
@@ -169,12 +171,18 @@ function TerminalIdentityIcon({ isPipe }: { isPipe: boolean }) {
  */
 export function TerminalHeader({
   terminal,
+  activity,
+  directory,
+  needsInput = false,
+  onFocusRequest,
+  unreadBell = false,
   recording,
   terminalCount,
   limit,
   onStop,
   onSignal,
   onWait,
+  onStartRecording,
   onStopRecording,
   worktree,
   onNewTerminal,
@@ -193,9 +201,13 @@ export function TerminalHeader({
     onStop,
     onSignal,
     onWait,
+    onStartRecording,
     onStopRecording,
   });
-  const anyStatus = hasStatus || Boolean(statusExtra);
+  const indicator = terminalIndicator(terminal, activity, needsInput, unreadBell, locale);
+  const liveIndicator = indicator?.kind === "exit" ? undefined : indicator;
+  const context = directory ? <TerminalDirectoryMenu directory={directory} /> : undefined;
+  const anyStatus = hasStatus || Boolean(statusExtra) || Boolean(liveIndicator);
   // The raw terminal id lives in the journal detail; the head only shows the cap count.
   const identityCount = terminalCapCount(terminalCount, limit, locale) ?? undefined;
   // One hairline between groups, never a leading or doubled one: the OS head
@@ -208,6 +220,7 @@ export function TerminalHeader({
         leadingRule={chipsLeadActions}
         onSignal={onSignal}
         onStop={onStop}
+        onStartRecording={onStartRecording}
         onStopRecording={onStopRecording}
         onWait={onWait}
         recording={recording}
@@ -223,6 +236,9 @@ export function TerminalHeader({
   );
   const status = anyStatus ? (
     <>
+      {liveIndicator ? (
+        <TerminalActivityStatus indicator={liveIndicator} onFocusRequest={onFocusRequest} />
+      ) : null}
       {statusExtra}
       {hasStatus ? (
         <TerminalHeaderStatus
@@ -235,17 +251,19 @@ export function TerminalHeader({
       ) : null}
     </>
   ) : null;
-  const stateGlyph = terminalStateGlyph(terminal);
   useTopbarSlot(
     hostChrome
       ? {
-          ...(stateGlyph
+          ...(indicator?.kind === "exit"
             ? {
-                glyph: <StateGlyph size="sm" state={stateGlyph} />,
+                glyph: <StateGlyph size="sm" state={indicator.state} label={indicator.label} />,
                 glyphPresentation: "state" as const,
               }
             : {}),
           crumb: terminalDisplayTitle(terminal, locale),
+          tabLabel: terminalTabLabel(terminal, indicator, directory?.label, locale),
+          tabSignal: indicator,
+          context,
           count: identityCount,
           status,
           actions,
@@ -265,6 +283,7 @@ export function TerminalHeader({
         </span>
         {identityCount}
       </span>
+      {context}
       <span aria-hidden="true" className="min-w-2 flex-1" />
       <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
         {status}

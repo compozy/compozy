@@ -763,11 +763,13 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"DELETE /api/workspaces/:workspace_id/terminals/:id",
 			"GET /api/workspaces/:workspace_id/terminals",
 			"GET /api/workspaces/:workspace_id/terminals/:id",
+			"GET /api/workspaces/:workspace_id/terminals/:id/activity",
 			"GET /api/workspaces/:workspace_id/terminals/:id/read",
 			"GET /api/workspaces/:workspace_id/terminals/:id/stream",
 			"GET /api/workspaces/:workspace_id/terminals/artifacts/:id",
 			"GET /api/workspaces/:workspace_id/terminals/input-requests",
 			"GET /api/workspaces/:workspace_id/terminals/journal",
+			"GET /api/workspaces/:workspace_id/terminals/journal/:command_id/output",
 			"GET /api/workspaces/:workspace_id/terminals/recordings/:id",
 			"GET /api/workspaces/:workspace_id/terminals/stream",
 		}

@@ -5,15 +5,25 @@
 // Boundary IN: useLocalComputerSettings hook over computers-api adapters.
 // Boundary OUT: Backend daemon config persistence (covered by Go UT-100, UT-101, IT-090).
 
+import type { paths } from "@compozy/client";
+import type { Client } from "openapi-fetch";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { apiClient } from "@/lib/api-client";
-
 import * as computersApi from "../../adapters/computers-api";
 import { useLocalComputerSettings } from "../use-local-computer-settings";
+
+type SessionsRead = (
+  ...args: Parameters<Client<Pick<paths, "/api/sessions">>["GET"]>
+) => Promise<{ response: Response; data?: unknown; error?: unknown }>;
+
+const getSessions = vi.hoisted(() => vi.fn<SessionsRead>());
+vi.mock("@/lib/api-client", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, GET: getSessions } };
+});
 
 function createWrapper(queryClient: QueryClient) {
   return ({ children }: { children: ReactNode }) => (
@@ -23,18 +33,19 @@ function createWrapper(queryClient: QueryClient) {
 
 describe("useLocalComputerSettings (US-014, US-015)", () => {
   afterEach(() => {
+    getSessions.mockReset();
     vi.restoreAllMocks();
   });
 
   it("opens confirmation when local active sessions exist and patches /api/computers/local on confirm", async () => {
-    vi.spyOn(apiClient, "GET").mockResolvedValue({
+    getSessions.mockResolvedValue({
       data: {
         sessions: [],
         page: { total: 2, has_more: false, next_cursor: null },
       },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
     const patchLocalSpy = vi.spyOn(computersApi, "patchLocalComputer").mockResolvedValue({
       run_agents: false,
       load_balancing: false,
@@ -69,14 +80,14 @@ describe("useLocalComputerSettings (US-014, US-015)", () => {
   });
 
   it("patches load_balancing and weights on /api/computers/local and /api/computers/{id}", async () => {
-    vi.spyOn(apiClient, "GET").mockResolvedValue({
+    getSessions.mockResolvedValue({
       data: {
         sessions: [],
         page: { total: 0, has_more: false, next_cursor: null },
       },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
     const patchLocalSpy = vi.spyOn(computersApi, "patchLocalComputer").mockResolvedValue({
       run_agents: true,
       load_balancing: true,

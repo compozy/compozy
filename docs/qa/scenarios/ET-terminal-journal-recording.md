@@ -16,6 +16,17 @@ last_report: docs/qa/reports/2026-08-31-terminal-stabilization.md
 overlaps:
 ---
 
+## Review output for a failed command (PR #2394)
+
+1. Start recording from the menu. Check the elapsed time, close warning, and **Stop recording** action.
+2. Stop the recording without stopping the process. Verify playback from the matching journal row.
+3. Run two commands that fail with the same status and different output. Open the earlier entry.
+4. Confirm the list never requests command output. Select **Ask agent about this error**.
+5. Verify one request for that command ID. Only the selected command, status, and bounded tail appear.
+6. Cancel. Reopen the preview, edit the text, and add it to a draft. Verify the original journal row is unchanged.
+7. Repeat after the live tail expires. The command and status remain available. No current screen or recording replaces missing output.
+8. Confirm a successful command has no error action. Check both themes and locales in a narrow journal panel.
+
 reset 2026-08-31: the Journal opens from the window head's toggle (with a back affordance) — the journal tab no longer exists; the prior verdict predates that surface.
 Flagged by integrated-terminal task 06. Task 10 owns the real-user walk, evidence, and verdict.
 

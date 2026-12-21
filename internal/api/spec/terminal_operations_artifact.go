@@ -25,6 +25,23 @@ func terminalJournalOperation(transports []Transport, workspace ParameterSpec) O
 	)
 }
 
+func terminalJournalOutputOperation(transports []Transport, workspace ParameterSpec) OperationSpec {
+	return terminalOperation(
+		httpMethodGet,
+		terminalPath+"/journal/{command_id}/output",
+		"getTerminalJournalOutput",
+		"Read the sanitized output tail for one terminal command",
+		transports,
+		withProfileSelector(workspace, pathParam("command_id", "Terminal command id")),
+		nil,
+		[]ResponseSpec{
+			{Status: 200, Description: "OK", Body: contract.TerminalJournalOutputResponse{}},
+			terminalErrorResponse(404, "Terminal command not found"),
+			terminalErrorResponse(503, "Terminal journal unavailable"),
+		},
+	)
+}
+
 type terminalDownloadKind uint8
 
 const (

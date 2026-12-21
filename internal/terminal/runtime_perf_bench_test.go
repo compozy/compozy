@@ -104,3 +104,24 @@ func BenchmarkRuntimeTerminalReaders(b *testing.B) {
 		}
 	})
 }
+
+// Exercise the production tracker under sustained output and frequent TUI transitions.
+func BenchmarkRuntimeTerminalScreenModes(b *testing.B) {
+	for _, test := range []struct{ name, input string }{
+		{"Echo", "x"},
+		{"Build", strings.Repeat("ok  internal/terminal\r\n", 512)},
+		{"TUI", "\x1b[?1049;1003;1006;2004h\x1b[Hscreen\x1b[?1003;1006l"},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			ring := NewRing(1 << 20)
+			input := []byte(test.input)
+			b.ReportAllocs()
+			b.SetBytes(int64(len(input)))
+			for b.Loop() {
+				ring.SetModePreamble(input)
+				_, through := ring.Append(input)
+				ring.screenModesAt(through)
+			}
+		})
+	}
+}

@@ -7,6 +7,8 @@ import (
 	"errors"
 )
 
+const processScanSupported = false
+
 func scanProcesses(context.Context, bool, int) ([]ScannedProcess, bool, error) {
 	return []ScannedProcess{}, false, nil
 }

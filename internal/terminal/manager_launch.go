@@ -55,6 +55,7 @@ func (m *Service) launchTerminal(
 		launch.spec.Rows,
 		launch.titlePinned,
 	)
+	item.activity.integrated = launch.spec.ShellIntegration
 	processRecord, err := m.processRegistration(ctx, item, launch.spec)
 	if err != nil {
 		cleanupErr := cleanupUnregisteredProcess(ctx, proc)

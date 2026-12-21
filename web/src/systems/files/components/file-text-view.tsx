@@ -26,6 +26,7 @@ export interface FileTextViewProps {
   /** The file's rendered form; `null` when it has none or it is truncated (Source only). */
   previewKind: TextPreviewKind | null;
   line?: number;
+  column?: number;
   findSeed?: ViewerFindSeed;
   /** Builds the header for the current mode; the toggle shows when it receives a mode. */
   header: (mode?: FileViewerMode, onModeChange?: (mode: FileViewerMode) => void) => ReactNode;
@@ -80,6 +81,7 @@ export function FileTextView({
   content,
   previewKind,
   line,
+  column,
   findSeed,
   header,
   notices,
@@ -93,6 +95,8 @@ export function FileTextView({
     line,
     findSeed,
   });
+  // A diagnostic points at a single source column until the reader starts a search.
+  const location = !find.open && line && column ? [{ line, start: column - 1, end: column }] : null;
   const findBar = find.open ? (
     <ViewerFindBar find={find} truncated={content.truncated} onClose={closeFind} />
   ) : null;
@@ -110,8 +114,8 @@ export function FileTextView({
           {findBar}
         </>
       }
-      findMatches={find.matches}
-      activeFindMatch={find.active}
+      findMatches={location ?? find.matches}
+      activeFindMatch={location ? 0 : find.active}
       pastEndNotice={(requested, last) =>
         m.files_line_value_is_past_the_end_value2_lines(
           { value: requested.toLocaleString(locale), value2: last.toLocaleString(locale) },

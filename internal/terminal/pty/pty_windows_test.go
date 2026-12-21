@@ -339,6 +339,9 @@ func TestWindowsPTYHardening(t *testing.T) { // IT-038
 	t.Run("Should terminate a grandchild through the owning Job Object", func(t *testing.T) {
 		proc := startWindowsGrandchildTestProc(t, ModePTY)
 		childPID := readWindowsChildPID(t, proc)
+		if got := proc.(*windowsProc).ProcessActivity(t.Context()); !got.Verified || !got.Subprocess {
+			t.Errorf("activity = %+v, want a verified child", got)
+		}
 		childHandle, closeChildHandle := openLiveWindowsProcessHandle(t, childPID)
 		if err := proc.Kill(SignalKILL); err != nil {
 			t.Fatalf("Kill(KILL) error = %v", err)

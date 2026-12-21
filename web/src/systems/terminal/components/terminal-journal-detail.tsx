@@ -10,6 +10,7 @@ import { formatTerminalJournalClock } from "../lib/terminal-journal-clock";
 import { copyTerminalJournalCommand } from "../lib/terminal-journal-copy";
 import type { TerminalJournalEntry } from "../types";
 import { TerminalJournalConfidence } from "./terminal-journal-confidence";
+import { TerminalErrorHandoff } from "./terminal-error-handoff";
 import { TerminalJournalOutput } from "./terminal-journal-output";
 
 export interface TerminalJournalDetailProps {
@@ -90,7 +91,7 @@ export function TerminalJournalDetail({
         className="flex min-h-0 flex-1 flex-col overflow-y-auto wrap-anywhere focus-visible:shadow-focus-inset focus-visible:outline-none"
         data-testid="terminal-journal-detail"
         onKeyDown={event => {
-          if (event.key !== "Escape") return;
+          if (event.key !== "Escape" || !event.currentTarget.contains(event.target as Node)) return;
           event.stopPropagation();
           onClose();
         }}
@@ -134,6 +135,13 @@ export function TerminalJournalDetail({
         <TerminalJournalOutput outputBytes={entry.output_bytes} truncated={entry.truncated} />
 
         <div className="flex flex-wrap gap-1.75 px-4 pb-4.5">
+          <TerminalErrorHandoff
+            code={entry.exit_code}
+            profile={entry.profile_name}
+            terminalId={entry.terminal_id}
+            command={entry.command}
+            commandId={entry.command_id}
+          />
           <Button
             data-testid="terminal-journal-copy-command"
             onClick={() => {

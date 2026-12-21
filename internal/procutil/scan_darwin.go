@@ -15,6 +15,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const processScanSupported = true
+
 // Minimum age before caching a negative (non-Compozy) procargs2 observation so
 // freshly forked/exec'ing processes are never cached before settling.
 const darwinNegativeCacheMinAge = 2 * time.Second
@@ -168,19 +170,22 @@ func buildDarwinProcesses(rows []unix.KinfoProc, pgid int) []ScannedProcess {
 	commStr := string(commBuf)
 	for i, span := range spans {
 		result[i].Argv0 = commStr[span.off : span.off+span.length]
+		result[i].KernelName = result[i].Argv0
 	}
 	return result
 }
 
 func darwinProcess(row *unix.KinfoProc) ScannedProcess {
+	comm := unix.ByteSliceToString(row.Proc.P_comm[:])
 	return ScannedProcess{
-		PID:       int(row.Proc.P_pid),
-		PPID:      int(row.Eproc.Ppid),
-		PGID:      int(row.Eproc.Pgid),
-		StartedAt: time.Unix(row.Proc.P_starttime.Sec, int64(row.Proc.P_starttime.Usec)*1000).UTC(),
-		Argv0:     unix.ByteSliceToString(row.Proc.P_comm[:]),
-		Zombie:    row.Proc.P_stat == 5,
-		Ports:     []int{},
+		PID:        int(row.Proc.P_pid),
+		PPID:       int(row.Eproc.Ppid),
+		PGID:       int(row.Eproc.Pgid),
+		StartedAt:  time.Unix(row.Proc.P_starttime.Sec, int64(row.Proc.P_starttime.Usec)*1000).UTC(),
+		Argv0:      comm,
+		KernelName: comm,
+		Zombie:     row.Proc.P_stat == 5,
+		Ports:      []int{},
 	}
 }
 

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,23 +18,56 @@ const (
 	positiveValueMessage                  = "must be greater than zero"
 )
 
+// TerminalAppearanceConfig controls the emulator. Zero contrast follows the theme.
+type TerminalAppearanceConfig struct {
+	CursorStyle          string  `toml:"cursor_style"`
+	CursorBlink          bool    `toml:"cursor_blink"`
+	ScrollbackLines      int     `toml:"scrollback_lines"`
+	MinimumContrastRatio float64 `toml:"minimum_contrast_ratio"`
+}
+
+func (a TerminalAppearanceConfig) Validate() error {
+	switch a.CursorStyle {
+	case "block", "bar", "underline":
+	default:
+		return ValidationError{Path: "terminal.appearance.cursor_style", Message: "must be block, bar, or underline"}
+	}
+	if a.ScrollbackLines < 1000 || a.ScrollbackLines > 50000 {
+		return ValidationError{Path: "terminal.appearance.scrollback_lines", Message: "must be between 1000 and 50000"}
+	}
+	ratio := a.MinimumContrastRatio
+	if ratio != 0 && (math.IsNaN(ratio) || ratio < 1 || ratio > 21) {
+		return ValidationError{
+			Path:    "terminal.appearance.minimum_contrast_ratio",
+			Message: "must be zero or between 1 and 21",
+		}
+	}
+	return nil
+}
+
 // TerminalConfig controls terminal process, retention, and capacity policy.
 type TerminalConfig struct {
-	DefaultShell           string        `toml:"default_shell"`
-	ShellIntegration       bool          `toml:"shell_integration"`
-	ScrollbackBytes        int           `toml:"scrollback_bytes"`
-	DetachedTTL            time.Duration `toml:"detached_ttl"`
-	ExitRetention          time.Duration `toml:"exit_retention"`
-	Recording              bool          `toml:"recording"`
-	RecordingRetentionDays int           `toml:"recording_retention_days"`
-	MaxPerWorkspace        int           `toml:"max_per_workspace"`
-	MaxPerDaemon           int           `toml:"max_per_daemon"`
-	MaxSubscribers         int           `toml:"max_subscribers"`
+	Appearance             TerminalAppearanceConfig `toml:"appearance"`
+	DefaultShell           string                   `toml:"default_shell"`
+	ShellIntegration       bool                     `toml:"shell_integration"`
+	ScrollbackBytes        int                      `toml:"scrollback_bytes"`
+	DetachedTTL            time.Duration            `toml:"detached_ttl"`
+	ExitRetention          time.Duration            `toml:"exit_retention"`
+	Recording              bool                     `toml:"recording"`
+	RecordingRetentionDays int                      `toml:"recording_retention_days"`
+	MaxPerWorkspace        int                      `toml:"max_per_workspace"`
+	MaxPerDaemon           int                      `toml:"max_per_daemon"`
+	MaxSubscribers         int                      `toml:"max_subscribers"`
 }
 
 // DefaultTerminalConfig returns the built-in terminal policy.
 func DefaultTerminalConfig() TerminalConfig {
 	return TerminalConfig{
+		Appearance: TerminalAppearanceConfig{
+			CursorStyle:     "block",
+			CursorBlink:     true,
+			ScrollbackLines: 5000,
+		},
 		ShellIntegration:       true,
 		ScrollbackBytes:        DefaultTerminalScrollbackBytes,
 		DetachedTTL:            DefaultTerminalDetachedTTL,
@@ -71,7 +105,7 @@ func (c TerminalConfig) Validate() error {
 	if c.ExitRetention <= 0 {
 		return ValidationError{Path: "terminal.exit_retention", Message: positiveValueMessage}
 	}
-	return nil
+	return c.Appearance.Validate()
 }
 
 func validateTerminalShell(shell string) error {

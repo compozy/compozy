@@ -1,5 +1,6 @@
 import type { TerminalSelectionRange } from "@compozy/ui";
 
+import type { TerminalDirectoryTarget, TerminalFileTarget } from "./terminal-links";
 import type { TerminalInfo, TerminalInputRequest } from "../types";
 
 /** A ready worktree of the window's project: New can start a terminal in it. */
@@ -8,8 +9,24 @@ export interface TerminalNewWorktree {
   label: string;
 }
 
+/** Restart opens a fresh shell. A PTY's shell field can contain an agent's executable. */
+export interface TerminalRestart {
+  terminalId: string;
+  cwd: string;
+  worktreeId: string | null;
+}
+
+export interface TerminalDirectoryActions {
+  cwd: string;
+  label: string;
+  onCopy: () => void;
+  onOpen?: () => void;
+  onRestart?: () => void;
+}
+
 /** A ready worktree checkout of the window's project. The head names the one a terminal runs in. */
 export interface TerminalWorktreeCheckout {
+  id?: string;
   label: string;
   path: string;
   /** The profile that owns the worktree. */
@@ -77,6 +94,13 @@ export interface TerminalWindowActions {
    * names the one a terminal runs in, also when New offers no worktree.
    */
   terminalWorktrees?: readonly TerminalWorktreeCheckout[];
+  workspaceRoot?: string;
+  focused?: boolean;
+  visible?: boolean;
+  onRestartTerminal?: (source: TerminalRestart) => void;
+  onOpenDirectory?: (target: TerminalDirectoryTarget) => void;
+  onOpenFile?: (target: TerminalFileTarget) => void;
+  getDroppedFilePath?: (file: File) => string;
   /**
    * Closes a terminal from the limit dialog. Resolves `true` once the daemon
    * closed it and `false` when it refused, so a window waiting on that slot
@@ -87,6 +111,7 @@ export interface TerminalWindowActions {
   closePending?: boolean;
   onStop: (terminalId: string) => void;
   onWait: (terminalId: string) => void;
+  onStartRecording?: (terminalId: string) => void;
   onStopRecording?: (terminalId: string) => void;
   onAnswerInputRequest: (request: TerminalInputRequest, input: string) => void;
   onRejectInputRequest: (request: TerminalInputRequest) => void;

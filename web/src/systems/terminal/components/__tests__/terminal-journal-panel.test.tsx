@@ -7,6 +7,9 @@ import {
   terminalJournalFiltersFromChips,
 } from "../../lib/terminal-journal-filter-fields";
 import { shouldKeepTerminalJournalHost } from "../../lib/terminal-journal-host";
+import * as terminalAPI from "../../adapters/terminal-api";
+import { TerminalWindowHostContext } from "../../hooks/use-terminal-window-host";
+import { stubWindowActions } from "./terminal-window-harness";
 import { JOURNAL_FIXTURES } from "../../mocks/terminal-fixtures";
 import type { TerminalJournalEntry } from "../../types";
 import { TerminalJournalPanel } from "../terminal-journal-panel";
@@ -57,11 +60,72 @@ describe("TerminalJournalPanel", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       configurable: true,
       value: ORIGINAL_MATCH_MEDIA,
     });
+  });
+
+  function renderFailure() {
+    const entry = JOURNAL_FIXTURES.find(row => row.exit_code === 1);
+    if (!entry) throw new Error("Missing failed command fixture");
+    const actions = stubWindowActions({ hasActiveSession: false });
+    const host = { workspaceId: "ws-atlas", profile: entry.profile_name, actions };
+    render(
+      <TerminalWindowHostContext value={host}>
+        <TerminalJournalPanel
+          entries={[entry]}
+          selectedCommandId={entry.command_id}
+          chips={[]}
+          hasMore={false}
+          onFiltersChange={vi.fn()}
+          onLoadMore={vi.fn()}
+        />
+      </TerminalWindowHostContext>
+    );
+    return { actions, entry };
+  }
+
+  it.each(["existing", "new"])(
+    "Should offer the command and exit code for a %s session when the tail expired",
+    async target => {
+      const user = userEvent.setup();
+      const read = vi
+        .spyOn(terminalAPI, "fetchTerminalJournalOutput")
+        .mockRejectedValue(new terminalAPI.TerminalApiError("expired", 404, "terminal_not_found"));
+      const { actions, entry } = renderFailure();
+      expect(read).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Ask agent about this error" }));
+      const preview = await screen.findByRole("textbox", { name: "Error details" });
+      expect(preview).toHaveValue(`${entry.command}\nExit code 1`);
+      await user.selectOptions(screen.getByRole("combobox", { name: /Destination/ }), target);
+      await user.click(screen.getByRole("button", { name: "Add to draft" }));
+      const callback = target === "new" ? actions.onStartSession : actions.onChooseSession;
+      expect(callback).toHaveBeenCalledExactlyOnceWith(entry.terminal_id, {
+        text: `${entry.command}\nExit code 1`,
+        startLine: 1,
+        endLine: 2,
+      });
+      expect(actions.onSendSelection).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    new terminalAPI.TerminalApiError("denied", 403, "forbidden"),
+    new terminalAPI.TerminalProtocolError(401),
+  ])("Should refuse a denied read without staging or copying a draft (%s)", async error => {
+    const user = userEvent.setup();
+    vi.spyOn(terminalAPI, "fetchTerminalJournalOutput").mockRejectedValue(error);
+    const { actions } = renderFailure();
+    await user.click(screen.getByRole("button", { name: "Ask agent about this error" }));
+    expect(await screen.findByText("You do not have access to this command.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(actions.onCopySelection).not.toHaveBeenCalled();
+    expect(actions.onChooseSession).not.toHaveBeenCalled();
+    expect(actions.onStartSession).not.toHaveBeenCalled();
   });
 
   it("Should wait under the live toolbar instead of claiming an empty journal while rows load", () => {

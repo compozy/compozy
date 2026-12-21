@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	linuxProcRoot  = "/proc"
-	linuxPFKThread = 0x00200000 // PF_KTHREAD in Linux task flags.
+	processScanSupported = true
+	linuxProcRoot        = "/proc"
+	linuxPFKThread       = 0x00200000 // PF_KTHREAD in Linux task flags.
 )
 
 func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
@@ -26,8 +27,7 @@ func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedPr
 	if err != nil {
 		return nil, true, err
 	}
-	rows, _, err := readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
-	return rows, true, err
+	return readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 }
 
 func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
@@ -206,7 +206,7 @@ func readLinuxProcessStatByName(proc fs.FS, pidName string, pid int, clock linux
 		}
 		return ScannedProcess{}, fmt.Errorf("read stat for PID %d: %w", pid, err)
 	}
-	_, rest, ok := strings.CutLast(string(data), ")")
+	prefix, rest, ok := strings.CutLast(string(data), ")")
 	if !ok {
 		return ScannedProcess{}, errors.New("invalid process stat")
 	}
@@ -230,8 +230,10 @@ func readLinuxProcessStatByName(proc fs.FS, pidName string, pid int, clock linux
 	if err != nil {
 		return ScannedProcess{}, fmt.Errorf("parse start ticks for PID %d: %w", pid, err)
 	}
+	_, comm, _ := strings.Cut(prefix, "(")
 	return ScannedProcess{
 		PID:          pid,
+		KernelName:   strings.Clone(comm),
 		KernelToken:  clock.bootID + ":" + startField,
 		PPID:         ppid,
 		PGID:         pgid,

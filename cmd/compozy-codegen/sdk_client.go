@@ -39,6 +39,8 @@ func generateSDKClient() (sdkgo.Result, error) {
 	}
 	return sdkgo.GenerateClient(ops, sdkgo.ClientOptions{
 		PackageName: sdkClientPackage,
+		// The server validates presence on decode. Clients always encode the revision as a JSON string.
+		StringTypes: map[reflect.Type]bool{reflect.TypeFor[contract.TerminalIdleRevision](): true},
 		PromptOrigin: sdkgo.ClientPromptOrigin{
 			Type:          reflect.TypeFor[contract.PromptOriginMeta](),
 			ExtensionKind: acp.PromptOriginKindExtension,

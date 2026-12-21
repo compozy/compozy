@@ -16,7 +16,7 @@ import { lastOpenTarget } from "@/systems/os";
 
 import type { FilePathLinks } from "../hooks/use-file-path-links";
 import { useFilePathEditorOpen } from "../hooks/use-file-path-editor-open";
-import { detectFilePath, filePathBasename, type FilePathToken } from "../lib/file-path-links";
+import { detectFilePath, filePathBasename, type FilePathToken } from "@/lib/file-path-links";
 import { FilePathInsideLinkContext, FilePathLinksContext } from "../lib/file-path-links-context";
 
 // The path reads as a link: a dotted underline on hover and focus, with the focus ring.

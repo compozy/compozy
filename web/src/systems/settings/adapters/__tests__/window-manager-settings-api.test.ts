@@ -9,6 +9,8 @@
 // Boundary OUT: React Query cache and the settings shortcut surfaces.
 // Not duplicating: cmd-palette-api.test.ts (palette view/catalog transport).
 
+import type { paths } from "@compozy/client";
+import type { Client } from "openapi-fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
@@ -24,18 +26,19 @@ import {
 import { settingsReloadAppliedFixture } from "../../mocks/fixtures";
 import { settingsWindowManagerSectionFixture } from "../../mocks/window-manager-fixtures";
 
+type SettingsTransport<Method extends "GET" | "PATCH"> = (
+  ...args: Parameters<Client<Pick<paths, "/api/settings/window-manager">>[Method]>
+) => Promise<{ response: Response; data?: unknown; error?: unknown }>;
+
+const apiClient = vi.hoisted(() => ({
+  GET: vi.fn<SettingsTransport<"GET">>(),
+  PATCH: vi.fn<SettingsTransport<"PATCH">>(),
+}));
+
 vi.mock("@/lib/api-client", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
-  return {
-    ...actual,
-    apiClient: {
-      GET: vi.fn(),
-      PATCH: vi.fn(),
-    },
-  };
+  return { ...actual, apiClient };
 });
-
-import { apiClient } from "@/lib/api-client";
 
 /** Clone the wire fixture so malformed-response cases cannot leak into another test. */
 function sectionWire(): WindowManagerSettingsWire {
@@ -50,11 +53,11 @@ describe("window-manager settings API adapter", () => {
   it("Should reject a 200 that omits the required command list [RA0252]", async () => {
     const wire = sectionWire();
     delete (wire as { commands?: unknown }).commands;
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data: wire,
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await expect(
       fetchWindowManagerSettings({ workspaceId: "workspace:alpha" })
@@ -62,11 +65,11 @@ describe("window-manager settings API adapter", () => {
   });
 
   it("Should reject an empty 200 instead of inventing a section [RA0252]", async () => {
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data: undefined,
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await expect(fetchWindowManagerSettings({ workspaceId: "workspace:alpha" })).rejects.toThrow(
       /Unable to load window-management settings\.: empty response \(200\)/
@@ -74,7 +77,7 @@ describe("window-manager settings API adapter", () => {
   });
 
   it("Should keep daemon conflict code, owner, chord, and alias [RA0252]", async () => {
-    vi.mocked(apiClient.PATCH).mockResolvedValue({
+    apiClient.PATCH.mockResolvedValue({
       data: undefined,
       error: {
         error: "shortcut_conflict",
@@ -84,7 +87,7 @@ describe("window-manager settings API adapter", () => {
         alias: "ns",
       },
       response: new Response(null, { status: 409 }),
-    } as never);
+    });
 
     await expect(
       updateWindowManagerBindings({
@@ -103,7 +106,7 @@ describe("window-manager settings API adapter", () => {
   });
 
   it("Should drop blank conflict names and unknown mutation codes [RA0252]", async () => {
-    vi.mocked(apiClient.PATCH).mockResolvedValue({
+    apiClient.PATCH.mockResolvedValue({
       data: undefined,
       error: {
         error: "not_a_settings_code",
@@ -112,7 +115,7 @@ describe("window-manager settings API adapter", () => {
         alias: "  ",
       },
       response: new Response(null, { status: 500 }),
-    } as never);
+    });
 
     await expect(
       updateWindowManagerBindings({ workspaceId: "workspace:alpha", aliases: {} })
@@ -129,11 +132,11 @@ describe("window-manager settings API adapter", () => {
 
   it("Should encode trimmed workspace and client on the query [RA0252]", async () => {
     const wire = sectionWire();
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data: wire,
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     const section = await fetchWindowManagerSettings({
       workspaceId: "  workspace:alpha  ",
@@ -160,11 +163,11 @@ describe("window-manager settings API adapter", () => {
   });
 
   it("Should encode global scope when the workspace token is empty [RA0252]", async () => {
-    vi.mocked(apiClient.GET).mockResolvedValue({
+    apiClient.GET.mockResolvedValue({
       data: sectionWire(),
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await fetchWindowManagerSettings({ workspaceId: "   " });
 
@@ -178,11 +181,11 @@ describe("window-manager settings API adapter", () => {
 
   it("Should send complete maps and keep overwrite off the wire until asked [RA0252]", async () => {
     const wire = sectionWire();
-    vi.mocked(apiClient.PATCH).mockResolvedValue({
+    apiClient.PATCH.mockResolvedValue({
       data: { ...wire, apply: settingsReloadAppliedFixture },
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
 
     await updateWindowManagerBindings({
       workspaceId: "workspace:alpha",
@@ -231,10 +234,10 @@ describe("window-manager settings API adapter", () => {
     const wire = sectionWire();
     wire.config.shortcuts = { "window.close": ["meta+KeyW"] };
     const apply = { ...settingsReloadAppliedFixture, ...patch };
-    vi.mocked(apiClient.PATCH).mockResolvedValue({
+    apiClient.PATCH.mockResolvedValue({
       data: { ...wire, apply },
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
     const failure = await updateWindowManagerBindings({
       workspaceId: "workspace:alpha",
       shortcuts: { "window.close": ["meta+KeyW"] },
@@ -254,10 +257,10 @@ describe("window-manager settings API adapter", () => {
         next_action,
         warnings: ["Some shortcuts await application"],
       };
-      vi.mocked(apiClient.PATCH).mockResolvedValue({
+      apiClient.PATCH.mockResolvedValue({
         data: { ...wire, apply },
         response: new Response(null, { status: 200 }),
-      } as never);
+      });
       await expect(
         updateWindowManagerBindings({ workspaceId: null, aliases: {} })
       ).resolves.toEqual({ section: parseSettingsWindowManagerSection(wire), apply });
@@ -265,10 +268,10 @@ describe("window-manager settings API adapter", () => {
   );
 
   it("Should reject a successful HTTP response without a verifiable apply receipt", async () => {
-    vi.mocked(apiClient.PATCH).mockResolvedValue({
+    apiClient.PATCH.mockResolvedValue({
       data: sectionWire(),
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
     await expect(
       updateWindowManagerBindings({ workspaceId: null, aliases: {} })
     ).rejects.toBeInstanceOf(ZodError);
@@ -276,15 +279,15 @@ describe("window-manager settings API adapter", () => {
 
   it("Should parse section revision, forward expected_revision, and surface 409 settings_stale", async () => {
     const wire = { ...sectionWire(), revision: "sha256:wm-rev-1" };
-    vi.mocked(apiClient.GET).mockResolvedValueOnce({
+    apiClient.GET.mockResolvedValueOnce({
       data: wire,
       error: undefined,
       response: new Response(null, { status: 200 }),
-    } as never);
+    });
     const loaded = await fetchWindowManagerSettings({ workspaceId: "workspace:alpha" });
     expect(loaded.revision).toBe("sha256:wm-rev-1");
 
-    vi.mocked(apiClient.PATCH).mockResolvedValueOnce({
+    apiClient.PATCH.mockResolvedValueOnce({
       data: undefined,
       error: {
         code: "settings_stale",
@@ -292,7 +295,7 @@ describe("window-manager settings API adapter", () => {
         current_revision: "sha256:wm-rev-2",
       },
       response: new Response(null, { status: 409 }),
-    } as never);
+    });
 
     await expect(
       updateWindowManagerBindings({

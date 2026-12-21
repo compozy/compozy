@@ -8,7 +8,7 @@ import { runtimeIdentityOptions } from "@/systems/status";
 import { workspaceDetailOptions } from "@/systems/workspace";
 
 import { readFilePathResolutionBase } from "../lib/file-path-resolution-base";
-import type { FilePathToken } from "../lib/file-path-links";
+import type { FilePathToken } from "@/lib/file-path-links";
 import { openFilePathInViewer } from "../lib/file-path-viewer-route";
 import { sessionDetailOptions } from "../lib/query-options";
 import { sessionHasFileRoot } from "../lib/session-file-root";

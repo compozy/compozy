@@ -94,6 +94,8 @@ func (s *service) updateGeneralSection(
 	desired.Daemon.ReloadTimeouts = normalizeDaemonReloadTimeouts(desired.Daemon.ReloadTimeouts)
 	if desired.Terminal == (compozyconfig.TerminalConfig{}) {
 		desired.Terminal = cfg.Terminal
+	} else if desired.PreserveTerminalAppearance {
+		desired.Terminal.Appearance = cfg.Terminal.Appearance
 	}
 	changed := diffGeneralSettings(&cfg, desired)
 	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {

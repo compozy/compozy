@@ -11,6 +11,7 @@ interface SettingsNumberInputProps extends Omit<
 > {
   value: number;
   min?: number;
+  max?: number;
   resetRevision?: number;
   onValueChange: (value: number) => void;
   onValidityChange?: (message: string | null) => void;
@@ -19,6 +20,7 @@ interface SettingsNumberInputProps extends Omit<
 function validateIntegerInput(
   rawValue: string,
   min: number,
+  max: number | undefined,
   locale: Locale = getLocale()
 ): string | null {
   const trimmed = rawValue.trim();
@@ -39,6 +41,9 @@ function validateIntegerInput(
     return m.settings_forms_value_must_be_min_or_greater({ min }, { locale });
   }
 
+  if (max !== undefined && parsed > max) {
+    return m.settings_forms_value_must_be_max_or_less({ max }, { locale });
+  }
   return null;
 }
 
@@ -49,6 +54,7 @@ function SettingsNumberInput({ value, ...props }: SettingsNumberInputProps) {
 function SettingsNumberInputControl({
   value,
   min = 0,
+  max,
   resetRevision = 0,
   onValueChange,
   onValidityChange,
@@ -63,7 +69,7 @@ function SettingsNumberInputControl({
     setRawValue(String(value));
   }
 
-  const validationMessage = validateIntegerInput(rawValue, min, locale);
+  const validationMessage = validateIntegerInput(rawValue, min, max, locale);
 
   return (
     <Input
@@ -77,7 +83,7 @@ function SettingsNumberInputControl({
         const nextRawValue = event.target.value;
         setRawValue(nextRawValue);
 
-        const nextValidationMessage = validateIntegerInput(nextRawValue, min, locale);
+        const nextValidationMessage = validateIntegerInput(nextRawValue, min, max, locale);
         onValidityChange?.(nextValidationMessage);
         if (nextValidationMessage) {
           return;

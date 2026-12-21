@@ -28,6 +28,7 @@ type session struct {
 
 	mu                  sync.RWMutex
 	info                Info
+	activity            shellActivity
 	lastActivity        time.Time
 	revision            uint64
 	revisionReady       chan struct{}

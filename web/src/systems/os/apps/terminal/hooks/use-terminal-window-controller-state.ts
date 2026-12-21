@@ -295,18 +295,19 @@ function useTerminalWindowMutations(input: {
         )
       ),
   });
-  const stopRecording = useMutation({
-    mutationFn: (terminalId: string) =>
+  const recordingControl = useMutation({
+    networkMode: "always",
+    mutationFn: ({ terminalId, action }: { terminalId: string; action: "start" | "stop" }) =>
       isRemote
         ? controlTerminalRecording(
             workspaceId,
             terminalId,
-            "stop",
+            action,
             terminalSelector(terminalId),
             undefined,
             computerId
           )
-        : controlTerminalRecording(workspaceId, terminalId, "stop", terminalSelector(terminalId)),
+        : controlTerminalRecording(workspaceId, terminalId, action, terminalSelector(terminalId)),
     onSuccess: async recording => {
       queryClient.setQueryData<TerminalRecordingMap>(
         scopedTerminalKeys.recordings(catalogScope.key),
@@ -314,17 +315,19 @@ function useTerminalWindowMutations(input: {
       );
       await invalidateTerminalReads();
     },
-    onError: error =>
+    onError: (error, { action }) =>
       toast.error(
         formatTerminalMutationError(
           error,
-          m.shell_apps_failed_to_stop_recording({}, { locale }),
+          action === "start"
+            ? m.shell_apps_failed_to_start_recording({}, { locale })
+            : m.shell_apps_failed_to_stop_recording({}, { locale }),
           locale
         )
       ),
   });
 
-  return { answer, close, create, reject, stop, stopRecording, wait };
+  return { answer, close, create, reject, stop, recordingControl, wait };
 }
 
 /** Owns terminal creation, process controls, and retained journal state for one managed window. */

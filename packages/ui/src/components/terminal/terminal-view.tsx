@@ -8,6 +8,9 @@ import {
   type TerminalDimensions,
   type TerminalEngineLoader,
 } from "./terminal-engine";
+import type { TerminalLink, TerminalLinkProvider } from "./terminal-links";
+import { zoomTerminal, type TerminalCursorStyle } from "./terminal-appearance";
+import type { TerminalNavigationHandle } from "./terminal-navigation";
 import type { TerminalInstance } from "./terminal-registry";
 import type { TerminalRendererKind } from "./terminal-renderer";
 import { useTerminalInstance } from "./use-terminal-instance";
@@ -37,7 +40,7 @@ export interface TerminalSelectionRange {
 }
 
 /** The imperative surface a byte stream drives the view through. */
-export interface TerminalViewHandle {
+export interface TerminalViewHandle extends TerminalNavigationHandle {
   /**
    * Writes bytes and resolves once the emulator has *parsed* them. Callers that
    * return flow-control credit must wait for this, not for the socket read.
@@ -50,6 +53,9 @@ export interface TerminalViewHandle {
   /** Clears the screen and every mode, for a replay from a clean slate. */
   reset(): void;
   focus(): void;
+  resetZoom(): void;
+  paste(text: string): void;
+  getHoveredLink(): TerminalLink | null;
   getSelection(): string;
   getSelectionRange(): TerminalSelectionRange | null;
 }
@@ -65,11 +71,19 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   /** Suppresses local input. The authority over writing lives elsewhere. */
   readOnly?: boolean;
   screenReaderMode?: boolean;
+  /** The desktop can hide a tab while retaining its emulator. */
+  visible?: boolean;
   scrollbackLines?: number;
+  cursorStyle?: TerminalCursorStyle;
+  cursorBlink?: boolean;
+  /** Zero uses the theme default. */
+  minimumContrastRatio?: number;
   /** Replaces the emulator, for tests and playback harnesses. */
   engineLoader?: TerminalEngineLoader;
   handleRef?: React.Ref<TerminalViewHandle>;
+  linkProvider?: TerminalLinkProvider;
   onData?: (data: string) => void;
+  onBell?: () => void;
   onSelectionChange?: (selection: string) => void;
   /**
    * The host binds this keystroke to one of its commands from the terminal.
@@ -90,7 +104,7 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   onAttached?: () => void;
 }
 
-const DEFAULT_SCROLLBACK_LINES = 1000;
+const DEFAULT_SCROLLBACK_LINES = 5000;
 
 /**
  * A live byte-stream grid.
@@ -103,10 +117,16 @@ export function TerminalView({
   instanceId,
   readOnly = false,
   screenReaderMode = false,
+  visible = true,
   scrollbackLines = DEFAULT_SCROLLBACK_LINES,
+  cursorStyle = "block",
+  cursorBlink = true,
+  minimumContrastRatio = 0,
   engineLoader = loadTerminalEngine,
   handleRef,
+  linkProvider,
   onData,
+  onBell,
   onSelectionChange,
   isHostShortcut,
   onProposeDimensions,
@@ -117,13 +137,19 @@ export function TerminalView({
 }: TerminalViewProps) {
   const [renderer, setRenderer] = React.useState<TerminalRendererKind | null>(null);
   const pending = useTerminalPendingQueue(instanceId);
-  const { containerRef, instanceRef } = useTerminalInstance({
+  const { containerRef, instanceRef, navigation } = useTerminalInstance({
     instanceKey: instanceId,
+    visible,
     readOnly,
     screenReaderMode,
     scrollbackLines,
+    cursorStyle,
+    cursorBlink,
+    minimumContrastRatio,
     engineLoader,
+    linkProvider,
     onData: data => onData?.(data),
+    onBell,
     onSelectionChange: selection => onSelectionChange?.(selection),
     isHostShortcut: event => isHostShortcut?.(event) ?? false,
     onProposeDimensions: dimensions => onProposeDimensions?.(dimensions),
@@ -146,10 +172,11 @@ export function TerminalView({
     },
   });
 
-  React.useImperativeHandle(handleRef, () => createHandle(instanceRef, pending), [
-    instanceRef,
-    pending,
-  ]);
+  React.useImperativeHandle(
+    handleRef,
+    () => ({ ...createHandle(instanceRef, pending), ...navigation }),
+    [instanceRef, navigation, pending]
+  );
 
   React.useEffect(() => {
     const container = containerRef.current;
@@ -243,7 +270,7 @@ async function flushPendingOperations(
 function createHandle(
   instanceRef: React.RefObject<TerminalInstance | null>,
   pending: PendingQueue
-): TerminalViewHandle {
+): Omit<TerminalViewHandle, keyof TerminalNavigationHandle> {
   return {
     write: data => {
       const instance = instanceRef.current;
@@ -269,11 +296,19 @@ function createHandle(
       }
       instance.terminal.reset();
     },
+    resetZoom: () => {
+      if (instanceRef.current) zoomTerminal(instanceRef.current, 0);
+    },
     focus: () => {
       const instance = instanceRef.current;
       if (!instance || instance.terminal.options.disableStdin) return;
       instance.terminal.focus();
     },
+    paste: text => {
+      const terminal = instanceRef.current?.terminal;
+      if (terminal && !terminal.options.disableStdin && text) terminal.paste(text);
+    },
+    getHoveredLink: () => instanceRef.current?.hoveredLink ?? null,
     getSelection: () => instanceRef.current?.terminal.getSelection() ?? "",
     getSelectionRange: () => {
       const instance = instanceRef.current;

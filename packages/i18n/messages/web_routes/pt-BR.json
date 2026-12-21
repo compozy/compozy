@@ -466,7 +466,7 @@
     "web_routes_apply_now": "Aplicar agora",
     "web_routes_project_value": "projeto {value}",
     "web_routes_agent_value": "agente {value}",
-    "web_routes_changes_apply_to_the_next_open_or_attach": "As alterações entram em vigor na próxima abertura ou conexão.",
+    "web_routes_terminal_changes": "As mudanças de aparência entram em vigor ao salvar. As configurações de shell valem para novos terminais.",
     "web_routes_account": "Conta",
     "web_routes_appearance": "Aparência",
     "web_routes_notifications": "Notificações",

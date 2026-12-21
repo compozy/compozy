@@ -28,3 +28,32 @@ Limits are also explicit. Terminal count, viewer count, dimensions, frame size, 
 recording retention come from the daemon configuration. Hitting a limit returns a typed error such as
 `terminal_limit_reached` or `subscriber_limit_reached`; CompozyOS does not silently queue an
 interactive terminal.
+
+## Cursor, contrast, and scrollback
+
+Open **Settings → Terminal** to change these preferences. Save to apply them to open terminal windows.
+The default values in `config.toml` are as follows.
+
+```toml
+[terminal.appearance]
+cursor_style = "block"
+cursor_blink = true
+scrollback_lines = 5000
+minimum_contrast_ratio = 0.0
+```
+
+Choose `block`, `bar`, or `underline` for the cursor. A read-only view has a stationary outline cursor.
+The emulator keeps 1,000 to 50,000 lines. The daemon's `terminal.scrollback_bytes` limit is independent.
+Automatic contrast (`0`) uses a minimum of 4.5 in light themes and preserves the original colors in dark themes.
+Set a ratio from 1 to 21 to override the automatic value. A ratio of 1 preserves the original colors.
+
+## Reconnect to a full-screen program
+
+A hidden window can release its graphics resources. Its terminal continues to run.
+When the window returns, CompozyOS fits the grid again. If output was lost, it requests the current screen.
+Wait for recovery before typing. A screen refresh cannot restore lost scrollback.
+
+HTTP and UDS clients may request `GET /api/workspaces/{workspace_id}/terminals/{id}/read?view=screen&include_modes=true`.
+Apply the optional `mode_preamble` before the snapshot at its sequence, then apply only newer output.
+This restores modes such as the alternate screen, application cursor keys, mouse reporting, and bracketed paste.
+Do not forward terminal query replies during replay.

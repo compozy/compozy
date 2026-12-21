@@ -1,3 +1,6 @@
+// Private to the isolated product preload and its own WebContents.
+export const PRODUCT_ZOOM_CHANNEL = "product:page-zoom";
+
 export const MINIMUM_ZOOM_LEVEL = -3;
 export const MAXIMUM_ZOOM_LEVEL = 3;
 
@@ -34,4 +37,20 @@ export function zoomDirectionForInput(
   if (input.key === "+" || input.key === "=") return "in";
   if (input.key === "-") return "out";
   return null;
+}
+
+/** Let the grid handle its own zoom key. Only trusted input can change page scale. */
+export function pageZoomForKey(
+  event: Pick<
+    KeyboardEvent,
+    "key" | "ctrlKey" | "metaKey" | "isTrusted" | "isComposing" | "altKey"
+  >,
+  terminalFocused: boolean,
+  platform: NodeJS.Platform
+): ZoomDirection | null {
+  if (!event.isTrusted || event.isComposing || event.altKey || terminalFocused) return null;
+  return zoomDirectionForInput(
+    { type: "keyDown", key: event.key, control: event.ctrlKey, meta: event.metaKey },
+    platform
+  );
 }

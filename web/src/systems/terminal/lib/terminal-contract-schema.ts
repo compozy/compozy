@@ -4,6 +4,8 @@ import { z } from "zod";
 type TerminalListResponse =
   operations["listTerminals"]["responses"][200]["content"]["application/json"];
 type TerminalResponse = operations["getTerminal"]["responses"][200]["content"]["application/json"];
+type TerminalActivityResponse =
+  operations["getTerminalActivity"]["responses"][200]["content"]["application/json"];
 type TerminalExitResponse =
   operations["deleteTerminal"]["responses"][200]["content"]["application/json"];
 type TerminalAttachTicketResponse =
@@ -14,6 +16,8 @@ type TerminalInputAnswerResponse =
   operations["answerTerminalInputRequest"]["responses"][200]["content"]["application/json"];
 type TerminalInputRejectResponse =
   operations["rejectTerminalInputRequest"]["responses"][200]["content"]["application/json"];
+type TerminalJournalOutputResponse =
+  operations["getTerminalJournalOutput"]["responses"][200]["content"]["application/json"];
 type TerminalJournalResponse =
   operations["queryTerminalJournal"]["responses"][200]["content"]["application/json"];
 type TerminalRecordingResponse =
@@ -21,6 +25,7 @@ type TerminalRecordingResponse =
 type TerminalWaitResponse =
   operations["waitTerminal"]["responses"][200]["content"]["application/json"];
 
+export type TerminalActivity = TerminalActivityResponse["activity"];
 export type TerminalInfo = TerminalListResponse["terminals"][number];
 
 function closedGeneratedEnum<Generated extends string>() {
@@ -96,6 +101,7 @@ export const terminalErrorCodeSchema = closedGeneratedEnum<GeneratedTerminalErro
   "terminal_limit_reached",
   "subscriber_limit_reached",
   "terminal_exited",
+  "terminal_activity_changed",
   "terminal_expired",
   "terminal_interactive_unavailable",
   "terminal_not_interactive",
@@ -156,6 +162,31 @@ export const terminalInfoSchema: z.ZodType<TerminalInfo> = z.strictObject({
   exit: terminalExitSchema.nullable().optional(),
 });
 
+const terminalActivityReasonSchema = closedGeneratedEnum<TerminalActivity["reasons"][number]>()([
+  "foreground_process",
+  "subprocess",
+  "shell_command",
+  "pending_input",
+  "recording",
+  "unverified",
+]);
+
+export const terminalActivityResponseSchema: z.ZodType<TerminalActivityResponse> = z.strictObject({
+  activity: z
+    .strictObject({
+      state: closedGeneratedEnum<TerminalActivity["state"]>()(["idle", "busy", "unknown"]),
+      reasons: z.array(terminalActivityReasonSchema),
+      revision: z.string().regex(/\S/),
+      cwd: z.string().optional(),
+      command: z.string().optional(),
+    })
+    .refine(({ state, reasons }) => {
+      if (state === "idle") return reasons.length === 0;
+      if (state === "unknown") return reasons.includes("unverified");
+      return reasons.length > 0 && !reasons.includes("unverified");
+    }),
+});
+
 export const terminalListResponseSchema: z.ZodType<TerminalListResponse> = z.strictObject({
   terminals: z.array(terminalInfoSchema),
 });
@@ -177,6 +208,7 @@ const terminalSequenceSchema = z
   .refine(value => value <= 0xffff_ffff_ffff_ffffn, "sequence exceeds u64");
 
 export const terminalReadResponseSchema = z.strictObject({
+  mode_preamble: z.string().max(256).optional(),
   busy: z.boolean(),
   content: z.string(),
   seq: terminalSequenceSchema,
@@ -237,6 +269,13 @@ export const terminalInputRejectResponseSchema: z.ZodType<TerminalInputRejectRes
   z.strictObject({
     outcome: z.literal("rejected"),
   });
+export const terminalJournalOutputSchema: z.ZodType<TerminalJournalOutputResponse> = z.strictObject(
+  {
+    command_id: z.string().min(1),
+    content: z.string().max(16 * 1024),
+    untrusted: z.literal(true),
+  }
+);
 export const terminalJournalResponseSchema: z.ZodType<TerminalJournalResponse> = z.strictObject({
   entries: z.array(
     z.strictObject({

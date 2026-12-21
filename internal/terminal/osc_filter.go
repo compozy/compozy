@@ -199,6 +199,12 @@ func parseMarkerFact(content, nonce string) (MarkerFacts, bool) {
 	}
 	fact := MarkerFacts{Kind: parts[3]}
 	switch fact.Kind {
+	case "P":
+		cwd, err := url.PathUnescape(markerValues(parts[4:])["cwd"])
+		if err != nil || !strings.HasPrefix(cwd, "/") || !utf8.ValidString(cwd) || strings.ContainsRune(cwd, 0) {
+			return MarkerFacts{}, false
+		}
+		fact.Cwd = cwd
 	case "S":
 		values := markerValues(parts[4:])
 		command, commandErr := url.PathUnescape(values["cmd"])

@@ -1,6 +1,14 @@
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
-import { CircleStop, Ellipsis, FolderGit2, GitBranch, Plus, ScrollText } from "@compozy/ui/icons";
+import {
+  Circle,
+  CircleStop,
+  Ellipsis,
+  FolderGit2,
+  GitBranch,
+  Plus,
+  ScrollText,
+} from "@compozy/ui/icons";
 
 import {
   Button,
@@ -31,6 +39,7 @@ export function TerminalHeaderActions({
   onStop,
   onSignal,
   onWait,
+  onStartRecording,
   onStopRecording,
 }: TerminalHeaderActionsProps) {
   const locale = useLocale();
@@ -71,10 +80,32 @@ export function TerminalHeaderActions({
         <TooltipContent side="bottom">{m.terminal_stop({}, { locale })}</TooltipContent>
       </Tooltip>
     ) : null;
-  if (!quietAction) return null;
+  const start = !recording && onStartRecording;
+  if (!quietAction && !start) return null;
   return (
     <>
       {leadingRule ? <TerminalHeaderRule /> : null}
+      {start ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                aria-label={m.terminal_start_recording({}, { locale })}
+                data-testid="terminal-start-recording"
+                onClick={start}
+                size="icon-sm"
+                type="button"
+                variant="quiet"
+              />
+            }
+          >
+            <Circle aria-hidden="true" className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {m.terminal_start_recording({}, { locale })}
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
       {quietAction}
     </>
   );
@@ -252,5 +283,5 @@ function TerminalHeaderRule() {
 
 type TerminalHeaderActionsProps = Pick<
   TerminalHeaderProps,
-  "recording" | "onStop" | "onSignal" | "onWait" | "onStopRecording"
+  "recording" | "onStop" | "onSignal" | "onWait" | "onStartRecording" | "onStopRecording"
 > & { isPipe: boolean; leadingRule: boolean };

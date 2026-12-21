@@ -107,7 +107,7 @@ function TerminalSettingsLoaded({
 
   return (
     <SettingsPageFrame
-      description={m.web_routes_changes_apply_to_the_next_open_or_attach({}, { locale })}
+      description={m.web_routes_terminal_changes({}, { locale })}
       restart={restart}
       saveBar={
         <SettingsSaveBar

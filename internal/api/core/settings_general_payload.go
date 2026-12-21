@@ -102,6 +102,7 @@ func generalSettingsFromPayload(
 		return settingspkg.GeneralSettings{}, err
 	}
 	if terminalProvided {
+		value.PreserveTerminalAppearance = payload.Terminal.Appearance == nil
 		value.Terminal, err = terminalSettingsFromPayload(payload.Terminal)
 		if err != nil {
 			return settingspkg.GeneralSettings{}, err
@@ -162,7 +163,15 @@ func terminalSettingsFromPayload(payload contract.SettingsTerminalPayload) (comp
 			fmt.Errorf("general.config.terminal.exit_retention: %w", err),
 		)
 	}
+	appearance := compozyconfig.DefaultTerminalConfig().Appearance
+	if input := payload.Appearance; input != nil {
+		appearance = compozyconfig.TerminalAppearanceConfig{
+			CursorStyle: input.CursorStyle, CursorBlink: input.CursorBlink,
+			ScrollbackLines: input.ScrollbackLines, MinimumContrastRatio: input.MinimumContrastRatio,
+		}
+	}
 	return compozyconfig.TerminalConfig{
+		Appearance:             appearance,
 		DefaultShell:           strings.TrimSpace(payload.DefaultShell),
 		ShellIntegration:       payload.ShellIntegration,
 		ScrollbackBytes:        payload.ScrollbackBytes,
