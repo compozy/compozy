@@ -5,13 +5,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
+	"github.com/compozy/compozy/internal/vault"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -125,7 +128,10 @@ type AttentionRepo struct{ *repoBase }
 type ToolRuntimeRepo struct{ *repoBase }
 type SessionProcessRepo struct{ *repoBase }
 type SessionMonitorRepo struct{ *repoBase }
-type VaultRepo struct{ *repoBase }
+type VaultRepo struct {
+	*repoBase
+	keyProvider vault.KeyProvider
+}
 type ExtensionEnvRepo struct{ *repoBase }
 type ExtensionInputRepo struct{ *repoBase }
 type ExtensionMCPRepo struct{ *repoBase }
@@ -190,7 +196,10 @@ func (g *GlobalDB) initializeRepositories(config *openConfig) {
 	g.ToolRuntimeRepo = &ToolRuntimeRepo{repoBase: base}
 	g.SessionProcessRepo = &SessionProcessRepo{repoBase: base}
 	g.SessionMonitorRepo = &SessionMonitorRepo{repoBase: base}
-	g.VaultRepo = &VaultRepo{repoBase: base}
+	g.VaultRepo = &VaultRepo{
+		repoBase:    base,
+		keyProvider: compozyconfig.NewVaultKeyProvider(filepath.Dir(g.path), lookupVaultEnv),
+	}
 	g.ExtensionEnvRepo = &ExtensionEnvRepo{repoBase: base}
 	g.ExtensionInputs = &ExtensionInputRepo{repoBase: base}
 	g.ExtensionMCP = &ExtensionMCPRepo{repoBase: base}
