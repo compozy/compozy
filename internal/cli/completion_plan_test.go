@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"weak"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
@@ -293,4 +295,20 @@ func TestCompletionPlanWiring(t *testing.T) {
 			t.Error("loop execution result --format should register output format completion")
 		}
 	})
+}
+
+func TestNewRootCommandDoesNotRetainTreeInCompletionRegistry(t *testing.T) {
+	t.Parallel()
+
+	ref := func() weak.Pointer[cobra.Command] {
+		return weak.Make(newRootCommand(commandDeps{}))
+	}()
+
+	for range 10 {
+		runtime.GC()
+		if ref.Value() == nil {
+			return
+		}
+	}
+	t.Fatal("root *cobra.Command was retained after construction (likely via Cobra global flag completion registry)")
 }
