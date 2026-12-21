@@ -4440,6 +4440,7 @@ func TestSharedSessionStopOperation(t *testing.T) {
 
 type terminalCloseFailingRecorder struct {
 	EventRecorder
+	eventType          string
 	fail               *atomic.Bool
 	closeErr           error
 	terminal           bool
@@ -4478,7 +4479,11 @@ func (r *terminalCloseFailingRecorder) AppendEventIfAbsent(
 	ctx context.Context, event store.SessionEvent,
 ) (store.SessionEvent, bool, error) {
 	persisted, inserted, err := r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
-	r.terminal = err == nil && event.Type == EventTypeSessionStopped
+	eventType := r.eventType
+	if eventType == "" {
+		eventType = EventTypeSessionStopped
+	}
+	r.terminal = err == nil && event.Type == eventType
 	return persisted, inserted, err
 }
 

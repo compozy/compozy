@@ -76,6 +76,27 @@
                     ]
                 },
                 {
+                    "name": "ask-for-results",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "ask for the retry results"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "ask-for-results",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Can you confirm the retry test results?",
+                                "message_id": "msg-results",
+                                "idempotency_key": "msg-results-key",
+                                "notify_on_complete": true
+                            }
+                        }
+                    ]
+                },
+                {
                     "name": "ask-and-wait",
                     "match": {
                         "turn_source": "user",
@@ -160,6 +181,36 @@
                             "driver_control": {
                                 "action": "block_until_cancel"
                             }
+                        }
+                    ]
+                },
+                {
+                    "name": "wait-for-results",
+                    "match": { "user_text_contains": "confirm the retry test results" },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__monitor_create",
+                            "tool_call_id": "wait-for-tests",
+                            "raw_input": {
+                                "kind": "timer",
+                                "description": "Check the retry test results",
+                                "delay_seconds": 5
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "The retry tests are still running."
+                        }
+                    ]
+                },
+                {
+                    "name": "report-results",
+                    "match": { "turn_source": "synthetic" },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "All 12 retry tests passed."
                         }
                     ]
                 },

@@ -17,6 +17,19 @@ type SessionRepairResponse struct {
 	Repair SessionRepairPayload `json:"repair"`
 }
 
+// SessionReplySent is a daemon API value.
+type SessionReplySent struct {
+	WatchID           string `json:"watch_id"`
+	MessageID         string `json:"message_id"`
+	SenderSessionID   string `json:"sender_session_id"`
+	SenderWorkspaceID string `json:"sender_workspace_id"`
+	SenderTitle       string `json:"sender_title"`
+	TurnID            string `json:"turn_id"`
+	AnswerID          string `json:"answer_id"`
+	Outcome           string `json:"outcome"`
+	Interim           bool   `json:"interim"`
+}
+
 // SessionResponse is a daemon API value.
 type SessionResponse struct {
 	Session    SessionPayload `json:"session"`
@@ -435,11 +448,3 @@ type SettingsApplyResponse struct {
 
 // SettingsApplyTargetName is a daemon API value.
 type SettingsApplyTargetName string
-
-// SettingsAttentionPayload is a daemon API value.
-type SettingsAttentionPayload struct {
-	Toasts          bool     `json:"toasts"`
-	Sound           bool     `json:"sound"`
-	System          bool     `json:"system"`
-	MutedWorkspaces []string `json:"muted_workspaces"`
-}

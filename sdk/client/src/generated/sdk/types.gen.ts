@@ -11153,6 +11153,18 @@ export type SessionRepairResponse = {
   repair: SessionRepairPayload;
 };
 
+export type SessionReplySent = {
+  answer_id: string;
+  interim: boolean;
+  message_id: string;
+  outcome: string;
+  sender_session_id: string;
+  sender_title: string;
+  sender_workspace_id: string;
+  turn_id: string;
+  watch_id: string;
+};
+
 export type SessionResponse = {
   computer_id?: string;
   session: SessionPayload;
@@ -15161,6 +15173,7 @@ export type UIMessage = {
   metadata?: unknown;
   parts: Array<UIMessagePart>;
   role: string;
+  sent_replies?: Array<SessionReplySent>;
 };
 
 export type UIMessagePart = {

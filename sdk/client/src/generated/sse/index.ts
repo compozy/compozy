@@ -137,6 +137,7 @@ export type {
   SessionConsumerDegradedPayload,
   SessionEventPayload,
   SessionFailurePayload,
+  SessionReplySent,
   SessionUsageChangedPayload,
   SettingsLogTailEventPayload,
   StreamAccountData,

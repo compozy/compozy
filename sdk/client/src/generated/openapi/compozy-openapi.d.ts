@@ -21541,6 +21541,17 @@ export interface components {
     SessionRepairResponse: {
       repair: components["schemas"]["SessionRepairPayload"];
     };
+    SessionReplySent: {
+      answer_id: string;
+      interim: boolean;
+      message_id: string;
+      outcome: string;
+      sender_session_id: string;
+      sender_title: string;
+      sender_workspace_id: string;
+      turn_id: string;
+      watch_id: string;
+    };
     SessionResponse: {
       computer_id?: string;
       session: components["schemas"]["SessionPayload"];
@@ -25596,6 +25607,7 @@ export interface components {
       metadata?: unknown;
       parts: components["schemas"]["UIMessagePart"][];
       role: string;
+      sent_replies?: components["schemas"]["SessionReplySent"][];
     };
     UIMessagePart: {
       canonicalToolId?: string;

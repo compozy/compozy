@@ -20,7 +20,7 @@ func (m *Manager) appendDurableSessionEvent(
 ) (store.SessionEvent, bool, error) {
 	for attempt := range 2 {
 		persisted, inserted, err := m.appendDurableSessionEventAttempt(ctx, sessionID, event)
-		if err == nil || !errors.Is(err, store.ErrClosed) || attempt == 1 {
+		if inserted || err == nil || !errors.Is(err, store.ErrClosed) || attempt == 1 {
 			return persisted, inserted, err
 		}
 		if _, waitErr := m.waitForSessionFinalization(ctx, sessionID); waitErr != nil {
@@ -72,10 +72,8 @@ func (m *Manager) appendStoredSessionEvent(
 	}
 	persisted, inserted, appendErr := appendDurableSessionEventWithRecorder(ctx, recorder, event)
 	closeErr := recorder.Close(ctx)
-	if appendErr != nil || closeErr != nil {
-		return store.SessionEvent{}, false, errors.Join(appendErr, closeErr)
-	}
-	return persisted, inserted, nil
+	// Cleanup can fail after commit. Preserve the insertion result for one-time publication.
+	return persisted, inserted, errors.Join(appendErr, closeErr)
 }
 
 func appendDurableSessionEventWithRecorder(

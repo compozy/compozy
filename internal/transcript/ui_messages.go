@@ -37,10 +37,11 @@ var emptyJSONObject = json.RawMessage(`{}`)
 
 // UIMessage mirrors the AI SDK UIMessage wire shape used by the web client.
 type UIMessage struct {
-	ID       string          `json:"id"`
-	Role     string          `json:"role"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Parts    []UIMessagePart `json:"parts"`
+	SentReplies []store.SessionReplySent `json:"sent_replies,omitempty"`
+	ID          string                   `json:"id"`
+	Role        string                   `json:"role"`
+	Metadata    json.RawMessage          `json:"metadata,omitempty"`
+	Parts       []UIMessagePart          `json:"parts"`
 }
 
 // UIMessagePart mirrors the AI SDK UIMessage part wire shape used by the web client.
@@ -93,6 +94,7 @@ type UITokenUsagePayload struct {
 }
 
 type decodedStoredEvent struct {
+	sentReply *store.SessionReplySent
 	component *componentEvent
 	stored    store.SessionEvent
 	parsed    event
@@ -100,6 +102,7 @@ type decodedStoredEvent struct {
 }
 
 type uiMessageBuilder struct {
+	sentReplies      []store.SessionReplySent
 	logicalID        string
 	id               string
 	role             string
@@ -205,9 +208,10 @@ func (b *uiMessageBuilder) build(complete bool) *UIMessage {
 
 func (b *uiMessageBuilder) messageHeader() UIMessage {
 	return UIMessage{
-		ID:       b.id,
-		Role:     b.role,
-		Metadata: b.continuationMetadata(),
+		ID:          b.id,
+		Role:        b.role,
+		Metadata:    b.continuationMetadata(),
+		SentReplies: b.sentReplies,
 	}
 }
 
@@ -258,6 +262,12 @@ func cloneUIMessageParts(parts []UIMessagePart) []UIMessagePart {
 func applyDecodedEvent(builder *uiMessageBuilder, decoded *decodedStoredEvent) {
 	if builder.turnID == "" {
 		builder.turnID = strings.TrimSpace(decoded.parsed.TurnID)
+	}
+	if decoded.stored.Type == store.SessionReplySentEvent {
+		if decoded.sentReply != nil {
+			builder.sentReplies = append(builder.sentReplies, *decoded.sentReply)
+		}
+		return
 	}
 	if decoded.stored.Type == store.ComponentBlockEvent {
 		builder.upsertComponentPart(decoded.component)

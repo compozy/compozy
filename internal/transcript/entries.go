@@ -64,10 +64,11 @@ func cloneMarker(marker *Marker) *Marker {
 
 func cloneUIMessage(message UIMessage) UIMessage {
 	return UIMessage{
-		ID:       message.ID,
-		Role:     message.Role,
-		Metadata: cloneRawMessage(message.Metadata),
-		Parts:    cloneUIMessageParts(message.Parts),
+		SentReplies: append([]store.SessionReplySent(nil), message.SentReplies...),
+		ID:          message.ID,
+		Role:        message.Role,
+		Metadata:    cloneRawMessage(message.Metadata),
+		Parts:       cloneUIMessageParts(message.Parts),
 	}
 }
 

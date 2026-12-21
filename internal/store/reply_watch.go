@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -28,6 +29,30 @@ type DBTX interface {
 	PrepareContext(context.Context, string) (*sql.Stmt, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+const SessionReplySentEvent = "session_reply_sent"
+
+// ErrReplyAnswerGone retires a pending marker after a clear or rewind removed the answer.
+var ErrReplyAnswerGone = errors.New("store: the reply answer is no longer active")
+
+// SessionReplySent identifies the watched input and the assistant message selected for its reply.
+type SessionReplySent struct {
+	WatchID           string `json:"watch_id"`
+	MessageID         string `json:"message_id"`
+	SenderSessionID   string `json:"sender_session_id"`
+	SenderWorkspaceID string `json:"sender_workspace_id"`
+	SenderTitle       string `json:"sender_title"`
+	TurnID            string `json:"turn_id"`
+	AnswerID          string `json:"answer_id"`
+	Outcome           string `json:"outcome"`
+	Interim           bool   `json:"interim"`
+}
+
+// PendingReplyMarker survives delivery, rearming and sender removal until the ledger commits.
+type PendingReplyMarker struct {
+	WatchID, TurnID, TargetSessionID, Content string
+	FiredAt                                   time.Time
 }
 
 type ReplyWatch struct {
@@ -68,6 +93,7 @@ type ReplyWatchRegistration struct {
 }
 
 type ReplyWatchFire struct {
+	Marker        *SessionReplySent
 	Outcome       string
 	Text          string
 	Truncated     bool
@@ -108,6 +134,8 @@ type ReplyWatchStore interface {
 	ListPendingReplyWatchesByTarget(context.Context, string) ([]ReplyWatch, error)
 	BindReplyWatch(context.Context, string, string, string) error
 	FireReplyWatch(context.Context, string, ReplyWatchFire) (bool, error)
+	ListPendingReplyMarkers(context.Context, string) ([]PendingReplyMarker, error)
+	ClearReplyMarker(context.Context, string, string) error
 	// SupersedeReplyWatchFollowUps applies the newer watch's completed admission. An empty ID
 	// reapplies all completed admissions during recovery.
 	SupersedeReplyWatchFollowUps(context.Context, string) error

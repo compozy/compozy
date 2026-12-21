@@ -230,6 +230,18 @@ function messagesForValidation(messages: unknown, locale: Locale): unknown {
       }
       return normalized;
     });
+    // The AI SDK retains custom message fields only inside metadata.
+    if (message.role === "assistant" && Array.isArray(message.sent_replies)) {
+      mutated = true;
+      return {
+        ...message,
+        parts: normalizedParts,
+        metadata: {
+          ...(isRecord(message.metadata) ? message.metadata : {}),
+          sent_replies: message.sent_replies,
+        },
+      };
+    }
     if (!messageMutated) {
       return message;
     }

@@ -26,6 +26,19 @@ type projectionSQLResolver struct {
 	db projectionDB
 }
 
+func (r projectionSQLResolver) ReplySourceEntryIdentity(
+	ctx context.Context, id string,
+) (transcript.EntryIdentity, bool, error) {
+	key, err := sqlcgen.New(r.db).GetReplySourceEntryKey(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return transcript.EntryIdentity{}, false, nil
+	}
+	if err != nil {
+		return transcript.EntryIdentity{}, false, fmt.Errorf("store: query reply source entry: %w", err)
+	}
+	return r.EntryIdentity(ctx, key)
+}
+
 func (r projectionSQLResolver) ComponentClaimEntryIdentity(
 	ctx context.Context, blockID string,
 ) (transcript.EntryIdentity, bool, error) {

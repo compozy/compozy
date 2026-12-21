@@ -865,6 +865,9 @@ func TestGlobalDBReplyWatchMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		db := openGlobalDBForTest(t, path)
+		if pending, err := db.ListPendingReplyMarkers(ctx, ""); err != nil || len(pending) != 0 {
+			t.Fatalf("migration created reply markers: %+v, %v", pending, err)
+		}
 		for i, state := range states {
 			var rowID int
 			if err := db.DB().

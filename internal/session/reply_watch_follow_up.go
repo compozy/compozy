@@ -90,7 +90,7 @@ func (s *replyWatchService) replyAfterTargetStop(ctx context.Context, w store.Re
 	if turn != "" {
 		later, err := s.manager.replyTurnResult(ctx, w.TargetSessionID, turn, false)
 		s.logWatchError(ctx, w, err)
-		result.Text = later.Text
+		result.Text, result.answerID = later.Text, later.answerID
 	}
 	return s.fireTurnReply(ctx, w, turn, result, "")
 }

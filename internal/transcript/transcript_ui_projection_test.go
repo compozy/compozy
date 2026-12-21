@@ -1538,6 +1538,53 @@ func TestSubagentUIProjection(t *testing.T) {
 
 // Invariant: one authored send projects one updatable card with typed reply metadata; owner: transcript.
 func TestSessionMessageUIProjection(t *testing.T) {
+	t.Run(
+		"Should annotate only the selected answer after a split turn without interrupting the active turn",
+		func(t *testing.T) {
+			t.Parallel()
+			rows := []store.SessionEvent{
+				{ID: "earlier", TurnID: "turn", Sequence: 1, Type: acp.EventTypeAgentMessage, Content: "earlier text"},
+				{ID: "input", TurnID: "turn", Sequence: 2, Type: acp.EventTypeUserMessage, Content: "question"},
+				{ID: "answer", TurnID: "turn", Sequence: 3, Type: acp.EventTypeAgentMessage, Content: "the answer"},
+				{ID: "after", TurnID: "turn", Sequence: 4, Type: acp.EventTypeUserMessage, Content: "another input"},
+				{ID: "tail", TurnID: "turn", Sequence: 5, Type: acp.EventTypeThought, Content: "later thought"},
+				{ID: "live", TurnID: "next", Sequence: 6, Type: acp.EventTypeAgentMessage, Content: "live"},
+				{
+					ID:       "one",
+					TurnID:   "turn",
+					Sequence: 7,
+					Type:     store.SessionReplySentEvent,
+					Content:  `{"turn_id":"turn","answer_id":"answer","sender_session_id":"A","watch_id":"w1","sender_title":"sk-ant-api03-abcdefghijklmnopqrstuv"}`,
+				},
+				{
+					ID:       "two",
+					TurnID:   "turn",
+					Sequence: 8,
+					Type:     store.SessionReplySentEvent,
+					Content:  `{"turn_id":"turn","answer_id":"answer","sender_session_id":"B","watch_id":"w2","interim":true}`,
+				},
+				{ID: "end", TurnID: "next", Sequence: 9, Type: acp.EventTypeAgentMessage, Content: " text"},
+			}
+			messages, err := ToUIMessages(rows)
+			if err != nil || len(messages) != 6 {
+				t.Fatalf("messages = %+v, %v", messages, err)
+			}
+			for i, msg := range messages {
+				if i != 2 && len(msg.SentReplies) != 0 {
+					t.Fatalf("wrong message marked: %+v", msg)
+				}
+			}
+			replies := messages[2].SentReplies
+			if len(replies) > 0 && !strings.Contains(replies[0].SenderTitle, "[REDACTED]") {
+				t.Fatal("sender title did not use display redaction")
+			}
+			if UIMessageText(messages[2]) != "the answer" || len(replies) != 2 || replies[0].SenderSessionID != "A" ||
+				replies[1].SenderSessionID != "B" || !replies[1].Interim || UIMessageText(messages[5]) != "live text" {
+				t.Fatalf("wrong answer or active message: %+v", messages)
+			}
+		},
+	)
+
 	t.Run("Should resolve hosted envelopes only with consistent identity", func(t *testing.T) {
 		t.Parallel()
 		const canonical = "mcp__compozy-hosted-tools__compozy__session_prompt"

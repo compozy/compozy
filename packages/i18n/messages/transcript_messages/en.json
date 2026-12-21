@@ -42,6 +42,7 @@
     "transcript_messages_open_title": "Open {title}",
     "transcript_messages_message_from": "Message from",
     "transcript_messages_sending_to": "Sending to",
+    "transcript_messages_interim_reply": "Interim reply",
     "transcript_messages_sent_to": "Sent to",
     "transcript_messages_could_not_send_to": "Could not send to"
 }

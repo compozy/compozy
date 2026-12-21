@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -40,7 +41,9 @@ type replyWatchService struct {
 	store         store.ReplyWatchStore
 	manager       *Manager
 	sweepInterval time.Duration
+	markerTimeout time.Duration
 	recoveryGate  <-chan struct{}
+	markerAfter   atomic.Pointer[string]
 	// resuming holds senders with a reply-driven resume in flight; wakes joins those resumes on Close.
 	// closed (under lifecycleMu) stops admitting new resumes once shutdown begins.
 	resuming    sync.Map
@@ -59,7 +62,9 @@ func NewReplyWatchService(
 	if db == nil || manager == nil {
 		return nil, errors.New("session: reply watches require store and manager")
 	}
-	service := &replyWatchService{store: db, manager: manager, sweepInterval: replyWatchSweepInterval}
+	service := &replyWatchService{
+		store: db, manager: manager, sweepInterval: replyWatchSweepInterval, markerTimeout: defaultLifecycleTimeout,
+	}
 	for _, opt := range opts {
 		opt(service)
 	}
@@ -265,20 +270,6 @@ func (s *replyWatchService) reconcileConsumedTurn(
 	return s.fireTurnReply(ctx, w, turn, result, waiting)
 }
 
-func (s *replyWatchService) fireTurnReply(
-	ctx context.Context, w store.ReplyWatch, turn string, result TurnResult, waiting string,
-) error {
-	answer := result.Text
-	if result.Outcome == store.ReplyOutcomeFailed && (answer == "" || w.FollowUpAfter == 0) {
-		answer = result.Error
-	}
-	f := store.ReplyWatchFire{Outcome: result.Outcome, Text: answer, TurnID: turn}
-	if waiting != "" && result.Sequence > 0 {
-		f.FollowUpAfter, f.InterimWait = result.Sequence, waiting
-	}
-	return s.fireResult(ctx, w, f)
-}
-
 func replyQueuedForConsumption(inputs []store.SessionInputQueueEntry) bool {
 	for i := range inputs {
 		input := &inputs[i]
@@ -345,6 +336,9 @@ func (s *replyWatchService) fireResult(ctx context.Context, w store.ReplyWatch, 
 	s.settleGrace.Delete(w.ID)
 	s.manager.logger.InfoContext(ctx, "reply_watch.fired",
 		"id", w.ID, "outcome", result.Outcome, "truncated", result.Truncated)
+	if result.Marker != nil {
+		s.drainReplyMarkers(ctx, w.ID)
+	}
 	return s.Deliver(ctx, w.ID)
 }
 
@@ -423,6 +417,7 @@ func (s *replyWatchService) ListForSender(ctx context.Context, workspace, sender
 	return slices.DeleteFunc(rows, func(w store.ReplyWatch) bool { return w.WorkspaceID != "" }), nil
 }
 func (s *replyWatchService) Recover(ctx context.Context) error {
+	s.drainReplyMarkers(ctx, "")
 	if err := s.store.SupersedeReplyWatchFollowUps(ctx, ""); err != nil {
 		return err
 	}

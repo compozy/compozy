@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SettingsAttentionPayload is a daemon API value.
+type SettingsAttentionPayload struct {
+	Toasts          bool     `json:"toasts"`
+	Sound           bool     `json:"sound"`
+	System          bool     `json:"system"`
+	MutedWorkspaces []string `json:"muted_workspaces"`
+}
+
 // SettingsAttentionResponse is a daemon API value.
 type SettingsAttentionResponse struct {
 	Section         SettingsSectionName        `json:"section"`

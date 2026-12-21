@@ -2820,6 +2820,14 @@ type SessionReplacement struct {
 	ChildSessionID  string `json:"child_session_id"`
 }
 
+type SessionReplyMarker struct {
+	WatchID         string `json:"watch_id"`
+	TurnID          string `json:"turn_id"`
+	TargetSessionID string `json:"target_session_id"`
+	FiredAt         string `json:"fired_at"`
+	Content         string `json:"content"`
+}
+
 type SessionSubagent struct {
 	ID                     string         `json:"id"`
 	WorkspaceID            string         `json:"workspace_id"`

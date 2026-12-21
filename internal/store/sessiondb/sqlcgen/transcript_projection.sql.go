@@ -95,6 +95,18 @@ func (q *Queries) GetLatestAssistantTranscriptIdentity(ctx context.Context, arg 
 	return i, err
 }
 
+const getReplySourceEntryKey = `-- name: GetReplySourceEntryKey :one
+SELECT transcript_entry_key FROM events
+WHERE id = ?1 AND archived = 0 AND type IN ('agent_message', 'thought')
+`
+
+func (q *Queries) GetReplySourceEntryKey(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getReplySourceEntryKey, id)
+	var transcript_entry_key string
+	err := row.Scan(&transcript_entry_key)
+	return transcript_entry_key, err
+}
+
 const getTranscriptEntryIdentity = `-- name: GetTranscriptEntryIdentity :one
 SELECT entry_key, kind, logical_id, turn_id, base_message_id,
        COALESCE(message_id, '') AS message_id,

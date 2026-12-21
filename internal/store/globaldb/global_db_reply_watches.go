@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -221,16 +222,62 @@ func (g *SessionRepo) FireReplyWatch(ctx context.Context, id string, f store.Rep
 				f.FollowUpAfter, f.InterimWait = 0, ""
 			}
 		}
-		n, err := q.FireReplyWatch(ctx, sqlcgen.FireReplyWatchParams{
+		at := store.FormatTimestamp(g.now())
+		title, err := q.FireReplyWatch(ctx, sqlcgen.FireReplyWatchParams{
 			ID: id, Outcome: replyNull(f.Outcome), ReplyText: replyNull(f.Text),
-			ReplyTruncated: subagentBool(f.Truncated), FiredAt: replyNull(store.FormatTimestamp(g.now())),
+			ReplyTruncated: subagentBool(f.Truncated), FiredAt: replyNull(at),
 			ResultTurnID: replyNull(f.TurnID), ExpectedAfter: f.ExpectedAfter,
 			NextAfter: max(f.ExpectedAfter, f.FollowUpAfter), InterimWait: replyNull(f.InterimWait),
 		})
-		fired = n == 1
-		return err
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		fired = err == nil
+		if err != nil || f.Marker == nil {
+			return err
+		}
+		// The ledger is a separate database. A new fire must not replace an uncommitted interim marker.
+		marker := *f.Marker
+		// Only the title shared with the original prompt can cross into the receiver's ledger.
+		marker.SenderTitle = diagnostics.Redact(title)
+		marker.Interim = f.InterimWait != ""
+		raw, err := json.Marshal(marker)
+		if err != nil {
+			return err
+		}
+		return q.QueueReplyMarker(ctx, sqlcgen.QueueReplyMarkerParams{
+			WatchID: id, TurnID: f.TurnID, FiredAt: at, Content: string(raw),
+		})
 	})
 	return fired && err == nil, err
+}
+
+func (g *SessionRepo) ListPendingReplyMarkers(ctx context.Context, watch string) ([]store.PendingReplyMarker, error) {
+	if err := g.checkReady(ctx, "list pending reply markers"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListPendingReplyMarkers(ctx, watch)
+	if err != nil {
+		return nil, fmt.Errorf("store: list pending reply markers: %w", err)
+	}
+	markers := make([]store.PendingReplyMarker, 0, len(rows))
+	for _, row := range rows {
+		at, err := store.ParseTimestamp(row.FiredAt)
+		if err != nil {
+			return nil, err
+		}
+		markers = append(markers, store.PendingReplyMarker{
+			WatchID: row.WatchID, TargetSessionID: row.TargetSessionID,
+			TurnID: row.TurnID, FiredAt: at, Content: row.Content,
+		})
+	}
+	return markers, nil
+}
+
+func (g *SessionRepo) ClearReplyMarker(ctx context.Context, id, turn string) error {
+	return g.executeWriteQuery(ctx, "globaldb.ClearReplyMarker", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.ClearReplyMarker(ctx, sqlcgen.ClearReplyMarkerParams{WatchID: id, TurnID: turn})
+	})
 }
 
 func (g *SessionRepo) AbandonReplyWatch(ctx context.Context, id, reason string) (bool, error) {

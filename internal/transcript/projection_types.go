@@ -155,6 +155,7 @@ type ProjectionResolver interface {
 	EntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	ToolEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	LatestAssistantIdentity(context.Context, string) (EntryIdentity, bool, error)
+	ReplySourceEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	ComponentClaimEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 }
 
