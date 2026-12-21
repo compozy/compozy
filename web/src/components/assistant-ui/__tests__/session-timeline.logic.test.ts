@@ -167,7 +167,7 @@ describe("session timeline derivation", () => {
     if (initial?.kind !== "work") throw new Error("expected mixed work");
     expect(initial.entries).toEqual(parts);
     expect(initial.summary).toMatchObject({ entryCount: 2, failedCount: 1 });
-    expect(initial.summary?.label).toBe("2 tools · 2 thoughts · 1 running · thinking");
+    expect(initial.summary?.label).toBe("Read 2 files · 2 thoughts · 1 running · thinking");
     expect(initial.active).toBe(true);
     const settledParts = parts.map(part =>
       part.kind === "tool" ? { ...part, status: "settled" as const } : { ...part, state: "done" }
@@ -219,7 +219,7 @@ describe("session timeline derivation", () => {
     const rows = deriveSessionRows(parts);
     expect(rows.map(row => row.kind)).toEqual(["work", "work", "work", "data", "work", "work"]);
     expect(rows[1]).toMatchObject({ summary: null, entries: [parts[2]] });
-    expect(rows[4]).toMatchObject({ summary: { label: "1 tool · 1 thought · 1 stopped" } });
+    expect(rows[4]).toMatchObject({ summary: { label: "Read file-4.ts · 1 thought · 1 stopped" } });
     expect(
       rows.flatMap<SessionTimelinePart>(row =>
         row.kind === "work" ? row.entries : row.kind === "data" ? row.parts : []
@@ -478,7 +478,7 @@ describe("session timeline derivation", () => {
     if (first?.kind !== "work" || last?.kind !== "work") throw new Error("expected work rows");
     // Reasoning is an entry, never an extra tool in the summary.
     expect(first.summary?.label).toBe("Read 2 files");
-    expect(last.summary?.label).toBe("1 tool · 1 thought");
+    expect(last.summary?.label).toBe("Read file-3.ts · 1 thought");
     expect(last.summary?.entryCount).toBe(1);
     expect(last.entries.map(entry => entry.id)).toEqual(["reason-break", "tool-3"]);
   });
@@ -739,7 +739,7 @@ describe("session timeline derivation", () => {
     // Fixed presentation order regardless of call order; the two same-path
     // Reads count as one distinct file.
     expect(workRow.summary?.label).toBe(
-      "Ran 1 command · Edited b.ts · Read a.ts · Searched once · Used 2 tools"
+      "Ran 1 command · Edited b.ts · Read a.ts · Searched once · 1 MCP call · Used 1 tool"
     );
   });
 
@@ -1178,7 +1178,7 @@ describe("session timeline derivation", () => {
       expect(foldRow.rows.map(row => row.kind)).toEqual(["work"]);
       expect(foldRow.rows[0]).toMatchObject({
         active: false,
-        summary: { label: "1 tool · 1 thought · 1 stopped" },
+        summary: { label: "Read file-1.ts · 1 thought · 1 stopped" },
         expanded: false,
         entries: [{ kind: "reasoning" }, { kind: "tool", status: "interrupted", state }],
       });
@@ -2243,7 +2243,7 @@ describe("allowed permission receipts", () => {
       {
         kind: "work",
         entries: [first, approval, second],
-        summary: { entryCount: 2, label: "2 tools · 2 running" },
+        summary: { entryCount: 2, label: "Read 2 files · 2 running" },
         active: true,
       },
     ]);
@@ -2320,7 +2320,8 @@ describe("allowed permission receipts", () => {
         kind: "work",
         active: true,
         summary: { entryCount: 2 },
-        entries: [{ kind: "tool" }, { kind: "data" }, { kind: "tool" }],
+        entries: [{ kind: "tool" }, { kind: "tool" }],
+        audit: [{ data: { request_id: "35", resolved_by } }],
       });
     }
   );
@@ -2396,6 +2397,35 @@ describe("allowed permission receipts", () => {
     expect(sessionRowEqual(bare, approved)).toBe(false);
     expect(sessionRowEqual(approved, always)).toBe(false);
     expect(sessionRowEqual(approved, approved)).toBe(true);
+  });
+
+  it("matches the provider id in the same turn and collects independent grants once", () => {
+    const grant = {
+      ...permission("grant", "tool-call-2"),
+      data: {
+        type: "permission",
+        request_id: "grant",
+        tool_call_id: "tool-call-2",
+        provider_tool_call_id: "tool-call-1",
+        decision: "allow-once",
+        resolved_by: "policy",
+      },
+    };
+    const orphan = {
+      ...grant,
+      id: "orphan",
+      data: { ...grant.data, request_id: "orphan", provider_tool_call_id: "unlinked" },
+    };
+    const rows = workRows(
+      deriveSessionRows([tool(1, { turnId: "older" }), tool(1), tool(2), grant, orphan])
+    );
+    expect(rows[0]?.approvals).toBeUndefined();
+    expect(rows[1]?.approvals?.get("tool-call-1")).toEqual([grant]);
+    expect(rows[1]?.approvals?.has("tool-call-2")).toBe(false);
+    expect(rows[1]?.audit).toEqual([orphan]);
+    expect(deriveSessionRows([orphan])).toMatchObject([
+      { kind: "work", entries: [], audit: [orphan] },
+    ]);
   });
 
   it("Should reserve height for a receipt the row shows", () => {
@@ -2572,4 +2602,45 @@ describe("transcript component cards", () => {
       estimateMessageSize(content())
     );
   });
+});
+
+it("counts distinct visible files and separates nonexecution outcomes in mixed work", () => {
+  const parts: SessionTimelinePart[] = [
+    tool(1, { toolVisibility: "internal", toolCategory: "read" }),
+    tool(2, { toolVisibility: "internal", toolCategory: "read", toolOutcome: "failed" }),
+    tool(3, { args: { file_path: "/tmp/file-2.ts" } }),
+    tool(4, { toolOutcome: "declined", isError: true }),
+    tool(5, { toolOutcome: "timed_out", isError: true }),
+    tool(6, { toolOutcome: "canceled", isError: true }),
+    { kind: "reasoning", text: "why", turnId: "turn-1", id: "thought" },
+  ];
+  for (const locale of ["en", "pt-BR"] as const) {
+    const [row] = deriveSessionRows(parts, {}, locale);
+    expect(row).toMatchObject({
+      kind: "work",
+      summary: {
+        label: locale === "en" ? "Read 4 files · 1 thought" : "Leu 4 arquivos · 1 raciocínio",
+        entryCount: 5,
+        failedCount: 1,
+        declinedCount: 1,
+        timedOutCount: 1,
+        canceledCount: 1,
+      },
+    });
+  }
+});
+it("compares the presentation by value and refreshes a metadata-only live change", () => {
+  const row = (label: string) =>
+    deriveSessionRows(
+      [
+        tool(1, {
+          status: "running",
+          result: undefined,
+          toolPresentation: { source: "descriptor", label },
+        }),
+      ],
+      { activeTurnId: "turn-1" }
+    )[0]!;
+  expect(sessionRowEqual(row("Inspect"), row("Inspect"))).toBe(true);
+  expect(sessionRowEqual(row("Inspect"), row("Review"))).toBe(false);
 });

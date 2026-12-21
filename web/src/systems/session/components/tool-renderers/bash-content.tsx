@@ -1,3 +1,7 @@
+import * as tools from "@compozy/i18n/messages/transcript_tools";
+import { CopyIconButton, ToolCallRow } from "@compozy/ui";
+import { toolExitCode } from "../../lib/tool-exit-code";
+import { leadingCdDir } from "../../lib/tool-shell-intent";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -35,6 +39,51 @@ function formatBashOutput(result: NonNullable<UIMessage["toolResult"]>): string 
  * block or ring.
  */
 export function BashContent({ message }: { message: UIMessage }) {
+  const locale = useLocale();
+  const command = message.toolInput?.command;
+  const code = toolExitCode(message);
+  const cwd =
+    message.toolInput?.cwd ??
+    message.toolInput?.working_directory ??
+    message.toolInput?.Cwd ??
+    (typeof command === "string" ? leadingCdDir(command) : null);
+  return (
+    <div className="min-w-0 overflow-hidden rounded-lg border border-line-soft bg-code-bg">
+      <div className="flex items-center gap-2 border-b border-line-soft bg-surface-2 px-2.5 py-1.5">
+        <span className="text-transcript-caption">
+          {tools.transcript_tools_command({}, { locale })}
+        </span>
+        {typeof cwd === "string" ? (
+          <ToolCallRow.Badge mono>
+            <span title={cwd} className="truncate">
+              <span className="sr-only">
+                {tools.transcript_tools_working_directory({}, { locale })}{" "}
+              </span>
+              {cwd}
+            </span>
+          </ToolCallRow.Badge>
+        ) : null}
+        {code !== undefined ? (
+          <ToolCallRow.Badge mono tone={code ? "destructive" : "neutral"}>
+            {tools.transcript_tools_exit_code({ code }, { locale })}
+          </ToolCallRow.Badge>
+        ) : null}
+        {typeof command === "string" ? (
+          <CopyIconButton
+            className="ml-auto"
+            value={command}
+            copyLabel={tools.transcript_tools_copy_command({}, { locale })}
+          />
+        ) : null}
+      </div>
+      <div className="px-3 py-2">
+        <CommandOutput message={message} />
+      </div>
+    </div>
+  );
+}
+
+function CommandOutput({ message }: { message: UIMessage }) {
   const command = message.toolInput?.command;
   const result = message.toolResult;
   const [expanded, setExpanded] = useState(false);

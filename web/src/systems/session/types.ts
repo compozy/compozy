@@ -298,7 +298,9 @@ export interface PromptDeliveryPayload {
   }> | null;
 }
 
-export interface AgentEventPayload {
+export interface AgentEventPayload extends ToolMetadata {
+  provider_tool_call_id?: string;
+  original_denial_actor?: string;
   type: string;
   session_id?: string;
   turn_id?: string;
@@ -388,7 +390,21 @@ export interface UIMessageDiff {
   removals?: number;
 }
 
-export interface UIMessage {
+export interface ToolMetadata {
+  canonicalToolId?: string;
+  toolCategory?: string;
+  toolKind?: string;
+  mcpServer?: string;
+  mcpTool?: string;
+  toolTarget?: string;
+  toolVisibility?: string;
+  toolOutcome?: string;
+  parentToolCallId?: string;
+  toolIdentityStrength?: number;
+  toolPresentation?: { source: string; label?: string; preview?: string };
+}
+
+export interface UIMessage extends ToolMetadata {
   id: string;
   role: UIMessageRole;
   content: string;

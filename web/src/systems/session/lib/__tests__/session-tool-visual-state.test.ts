@@ -69,7 +69,7 @@ describe("tool visual state", () => {
     expect(liveToolLabel("Task", { description: "review the diff" }).text).toBe(
       "Running agent review the diff"
     );
-    expect(liveToolLabel("mcp__linear__list_issues").text).toBe("Running list issues (Linear)");
+    expect(liveToolLabel("mcp__linear__list_issues").text).toBe("Using list issues");
     expect(parallelToolLabel(3)).toBe("Running 3 tools…");
   });
 });

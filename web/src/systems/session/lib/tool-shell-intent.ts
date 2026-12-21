@@ -160,3 +160,9 @@ export function inferShellIntent(rawCommand: string): ShellIntent | null {
   if (!first || !rest.every(isTrimStage)) return null;
   return intentForStage(first);
 }
+
+/** Keep a multiline script's opening quote balanced on the collapsed row. */
+export function commandPreview(command: string) {
+  const line = stripLeadingCd(command).split(/\r?\n/u)[0] ?? "";
+  return line.replace(/(^|\s)(["'])\s*$/u, "$1$2…$2");
+}

@@ -1,3 +1,5 @@
+import type { ToolMetadata } from "../types";
+import { toolArguments, toolIdentity } from "./tool-identity";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 // One line per tool call: a verb in the sans ink and the object it acted on
@@ -21,7 +23,7 @@ import {
 
 import { compactSessionSummary } from "./session-summary";
 import type { SessionToolKind } from "./session-tool-visual-state";
-import { inferShellIntent, stripLeadingCd } from "./tool-shell-intent";
+import { inferShellIntent, commandPreview } from "./tool-shell-intent";
 import {
   getToolCompactSummary,
   getToolIcon,
@@ -50,7 +52,7 @@ export interface ToolDisplay {
   icon: LucideIcon;
 }
 
-export interface ToolDisplayInput {
+export interface ToolDisplayInput extends ToolMetadata {
   toolName: string;
   toolTitle?: string;
   args?: Record<string, unknown>;
@@ -221,18 +223,21 @@ function commandDisplay(command: string, tense: ToolDisplayTense, locale: Locale
     case "search":
       return display("search", VERBS(locale).search, tense, Search, intent.target);
     default:
-      return display(
-        "command",
-        VERBS(locale).run,
-        tense,
-        Terminal,
-        firstLine(stripLeadingCd(command))
-      );
+      return display("command", VERBS(locale).run, tense, Terminal, commandPreview(command));
   }
 }
 
 function filePath(args: Record<string, unknown>): string | undefined {
-  return stringArg(args, "file_path", "filePath", "notebook_path");
+  return stringArg(
+    args,
+    "file_path",
+    "filePath",
+    "notebook_path",
+    "path",
+    "Path",
+    "AbsolutePath",
+    "TargetFile"
+  );
 }
 
 /** The kind a catalogued tool name carries, or `null` when the name says nothing. */
@@ -244,13 +249,39 @@ function registeredDisplay(
 ): ToolDisplay | null {
   switch (name) {
     case "Bash": {
-      const command = stringArg(args, "command");
+      const command = stringArg(args, "command", "cmd", "CommandLine");
       return command
         ? commandDisplay(command, tense, locale)
         : display("command", VERBS(locale).run, tense, Terminal, undefined);
     }
     case "Read":
       return display("read", VERBS(locale).read, tense, FileText, filePath(args), "file");
+    case "Delete":
+      return display(
+        "edit",
+        {
+          active: m.transcript_tools_deleting({}, { locale }),
+          past: m.transcript_tools_deleted({}, { locale }),
+        },
+        tense,
+        FileEdit,
+        filePath(args),
+        "file"
+      );
+    case "Move":
+      return display(
+        "edit",
+        {
+          active: m.transcript_tools_moving({}, { locale }),
+          past: m.transcript_tools_moved({}, { locale }),
+        },
+        tense,
+        FileEdit,
+        [stringArg(args, "source", "from") ?? filePath(args), stringArg(args, "destination", "to")]
+          .filter(Boolean)
+          .join(" → "),
+        "file"
+      );
     case "Write":
       return display("edit", VERBS(locale).write, tense, FileEdit, filePath(args), "file");
     case "Edit":
@@ -338,7 +369,7 @@ function labelledDisplay(
 }
 
 /** Resolves the row's verb, object, kind, and glyph for one tool call. */
-export function resolveToolDisplay(
+function legacyDisplay(
   { toolName, toolTitle, args = {} }: ToolDisplayInput,
   tense: ToolDisplayTense,
   locale: Locale = getLocale()
@@ -377,4 +408,78 @@ export function resolveToolDisplay(
 /** The full one-line sentence for titles, live status, and accessible names. */
 export function toolDisplaySentence(value: ToolDisplay): string {
   return value.target ? `${value.verb} ${value.target}` : value.verb;
+}
+
+const imperative = new Map(
+  Object.entries({
+    Bash: m.transcript_tools_run_declined,
+    Read: m.transcript_tools_read_declined,
+    Write: m.transcript_tools_write_declined,
+    Edit: m.transcript_tools_edit_declined,
+    Delete: m.transcript_tools_delete_declined,
+    Move: m.transcript_tools_move_declined,
+    Glob: m.transcript_tools_find_declined,
+    Grep: m.transcript_tools_search_declined,
+    WebSearch: m.transcript_tools_search_the_web_declined,
+    WebFetch: m.transcript_tools_fetch_declined,
+    Agent: m.transcript_tools_run_agent_declined,
+    Skill: m.transcript_tools_load_skill_declined,
+  })
+);
+
+export function resolveToolDisplay(
+  input: ToolDisplayInput,
+  tense: ToolDisplayTense,
+  locale: Locale = getLocale()
+): ToolDisplay {
+  const name = toolIdentity(input);
+  const args = toolArguments(input.args);
+  const native = name.startsWith("compozy__");
+  const external =
+    !native && (input.toolCategory === "mcp" || input.mcpServer || /^(mcp|ext)__/u.test(name));
+  const declined = input.toolOutcome === "declined" || input.toolOutcome === "timed_out";
+  const presentation = input.toolPresentation;
+  const target = input.toolTarget || presentation?.preview;
+  const command = stringArg(args, "command", "cmd", "CommandLine");
+  const base =
+    native || external
+      ? labelledDisplay(name, args, tense, locale)
+      : legacyDisplay(
+          {
+            toolName: name,
+            args: name === "Bash" && !command && target ? { ...args, command: target } : args,
+            toolTitle: input.toolTitle,
+          },
+          tense,
+          locale
+        );
+  if (external) {
+    const readable = humanizeToolId(input.mcpTool ?? name.replace(/^mcp__.+?__|^ext__/u, ""));
+    base.verb = (
+      declined
+        ? m.transcript_tools_use_name_declined
+        : tense === "active"
+          ? m.transcript_tools_using_name
+          : m.transcript_tools_used_name
+    )({ name: readable }, { locale });
+  } else if (declined) {
+    base.verb = imperative.get(name)?.({}, { locale }) ?? getToolLabel(name, "declined", locale);
+  }
+  if (presentation?.source === "descriptor" && presentation.label) base.verb = presentation.label;
+  if (target && !(name === "Bash" && base.kind !== "command" && (!command || target === command))) {
+    const file = ["Read", "Edit", "Write", "Delete", "Move", "NotebookEdit"].includes(name);
+    const shown =
+      file && name !== "Move"
+        ? compactPath(target)
+        : base.kind === "command"
+          ? commandPreview(target)
+          : firstLine(target);
+    return {
+      ...base,
+      target: compactSessionSummary(shown, TARGET_LIMIT),
+      fullTarget: target,
+      targetKind: file ? "file" : "code",
+    };
+  }
+  return base;
 }

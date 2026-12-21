@@ -115,7 +115,8 @@ export function permissionReceiptCopy(
   permission: PermissionRequest,
   decision: PermissionDecision,
   actor: PermissionDecisionActor = "unknown",
-  locale: Locale
+  locale: Locale,
+  paired = false
 ): PermissionReceiptCopy {
   switch (decision) {
     case "allow-once":
@@ -128,6 +129,18 @@ export function permissionReceiptCopy(
   }
   const tone: PermissionReceiptTone = isAllowDecision(decision) ? "allowed" : "rejected";
   const lead = decisionLead(decision, actor, locale);
+  if (paired)
+    return {
+      tone,
+      prefix: lead,
+      join: "",
+      subject: null,
+      suffix: isAlwaysDecision(decision)
+        ? getAlwaysScope({}, { locale })
+        : isAllowDecision(decision)
+          ? m.transcript_status_once({}, { locale })
+          : "",
+    };
   const terminal = terminalPermissionDescriptor(permission);
   if (terminal?.kind === "exec" && terminal.subject) {
     return { tone, ...execReceipt(terminal.subject, decision, lead, locale) };
@@ -268,9 +281,11 @@ const EXPIRED_LEAD = (locale: Locale): Record<PermissionExpiredCause, string> =>
 export function permissionExpiredReceiptCopy(
   permission: PermissionRequest,
   cause: PermissionExpiredCause,
-  locale: Locale
+  locale: Locale,
+  paired = false
 ): PermissionExpiredReceiptCopy {
   const lead = EXPIRED_LEAD(locale)[cause];
+  if (paired) return { prefix: lead, subject: null, suffix: "" };
   const terminal = terminalPermissionDescriptor(permission);
   if (terminal?.kind === "exec" && terminal.subject) {
     return {

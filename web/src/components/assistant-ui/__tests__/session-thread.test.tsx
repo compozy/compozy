@@ -2193,7 +2193,9 @@ describe("SessionThread transcript states", () => {
       for (const piece of pieces.slice(1)) expect(piece).not.toHaveClass("pt-1");
       expect(pieces.at(-1)).toHaveClass("pb-transcript-turn-gap");
       // The trailing whitespace-only thought is not a second thought.
-      expect(pieces.at(-1)).toHaveTextContent("5 tools · 1 thought · 1 running");
+      expect(pieces.at(-1)).toHaveTextContent(
+        "Ran 3 commands · Read subagent status 2 times · 1 thought · 1 running"
+      );
     }
   );
 
@@ -4755,9 +4757,7 @@ describe("SessionThread transcript states", () => {
       row.querySelector('[data-slot="tool-call-row-status"]')?.getAttribute("aria-label")
     ).toBe("Failed");
     expect(within(row).getByTestId("tool-call-state-word")).toHaveTextContent("failed");
-    expect(row.querySelector('[data-slot="tool-call-row-preview"]')).toHaveTextContent(
-      "terminal/create denied before writing workspace marker"
-    );
+    expect(row.querySelector('[data-slot="tool-call-row-preview"]')).toHaveTextContent("deploy");
     await user.click(row.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
     expect(row.querySelector('[data-slot="tool-call-row-error"]')).toHaveTextContent(
       "terminal/create denied before writing workspace marker"
@@ -6319,7 +6319,7 @@ describe("SessionThread transcript states", () => {
 
       const view = render(tree(initialMessages));
       const initialButton = await screen.findByRole("button", {
-        name: mixed ? "5 tools · 1 thought · thinking" : "Read 5 files",
+        name: mixed ? "Read 5 files · 1 thought · thinking" : "Read 5 files",
       });
       initialButton.focus();
       await user.click(initialButton);
@@ -6335,7 +6335,7 @@ describe("SessionThread transcript states", () => {
       view.rerender(tree(grownMessages));
 
       const grownButton = await screen.findByRole("button", {
-        name: mixed ? "6 tools · 1 thought" : "Read 6 files",
+        name: mixed ? "Read 6 files · 1 thought" : "Read 6 files",
       });
       expect(screen.getAllByTestId("tool-call-row")).toHaveLength(6);
       expect(
@@ -13159,3 +13159,36 @@ describe("useThreadScrollResume", () => {
     expect(viewport.scrollTop).toBe(100);
   });
 });
+
+it.each(["dynamic-tool", "tool-Read"])(
+  "updates the accessible sentence on a mounted %s metadata change",
+  async type => {
+    const messages = (toolTarget: string) =>
+      toReadonlyThreadMessages([
+        {
+          id: "live",
+          role: "assistant",
+          parts: [
+            {
+              type,
+              toolName: "Read",
+              toolCallId: "same",
+              state: "input-available",
+              input: {},
+              canonicalToolId: "Read",
+              toolTarget,
+            },
+          ],
+        },
+      ] as unknown as SessionMessage[]);
+    const view = renderThreadState({
+      status: "success",
+      messages: messages("first.ts"),
+      isSessionRunning: true,
+    });
+    const label = await screen.findByTestId("live-tool-label");
+    expect(label).toHaveAccessibleName("Reading first.ts");
+    view.rerenderWith({ messages: messages("second.ts") });
+    await waitFor(() => expect(label).toHaveAccessibleName("Reading second.ts"));
+  }
+);

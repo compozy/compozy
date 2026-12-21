@@ -120,7 +120,7 @@ export function getToolIcon(toolName: string, toolInput?: Record<string, unknown
 
 // --- Tool Labels ---
 
-export type ToolLabelTense = "active" | "past" | "failure";
+export type ToolLabelTense = "active" | "past" | "failure" | "declined";
 
 const REGISTERED_TOOL_NAMES = new Set(Object.keys(TOOL_LABELS));
 
@@ -152,7 +152,7 @@ export function resolveRegisteredToolName(toolName: string): string {
   const canonical = canonicalCompozyToolName(
     trimmed.replace(/^mcp\.compozy-hosted-tools\.(?=compozy__)/u, "")
   );
-  if (REGISTERED_TOOL_NAMES.has(canonical)) {
+  if (canonical.startsWith(COMPOZY_NATIVE_PREFIX) || REGISTERED_TOOL_NAMES.has(canonical)) {
     return canonical;
   }
   return trimmed;
@@ -204,8 +204,23 @@ export function getToolLabel(
   tense: ToolLabelTense,
   locale: Locale = getLocale()
 ): string {
-  const labels = TOOL_LABELS[toolName];
-  if (labels) return labels[tense]({}, { locale });
+  const resolved = resolveRegisteredToolName(toolName);
+  const aliases: Record<string, string> = {
+    compozy__session_spawn: "compozy__session_create",
+    compozy__browser_open: "compozy__browser_navigate",
+    compozy__browser_get: "compozy__browser_snapshot",
+    compozy__browser_screenshot: "compozy__browser_save_screenshot",
+    compozy__clarify: "AskUserQuestion",
+    compozy__todo_write: "compozy__plan_update",
+    compozy__swarm_member_add: "compozy__swarm_add_member",
+    compozy__automation_triggers_create: "compozy__automation_jobs_create",
+    compozy__automation_triggers_list: "compozy__automation_jobs_list",
+    compozy__automation_triggers_update: "compozy__automation_jobs_update",
+    compozy__automation_triggers_delete: "compozy__automation_jobs_delete",
+  };
+  const key = Object.hasOwn(aliases, resolved) ? aliases[resolved]! : resolved;
+  const labels = isRegisteredToolName(key) ? TOOL_LABELS[key] : undefined;
+  if (labels) return (labels[tense] ?? labels.failure)({}, { locale });
 
   const heading = toolHeadingName(toolName);
   // Fallback for unknown tools: a readable name, never the raw id.
@@ -213,9 +228,13 @@ export function getToolLabel(
     heading === "tool" ? m.transcript_tools_generic_tool({}, { locale }) : humanizeToolId(heading);
   switch (tense) {
     case "active":
+      if (resolved.startsWith(COMPOZY_NATIVE_PREFIX))
+        return m.transcript_tools_using_name({ name }, { locale });
       return m.transcript_tools_running_name({ name }, { locale });
     case "past":
       return m.transcript_tools_used_name({ name }, { locale });
+    case "declined":
+      return m.transcript_tools_use_name_declined({ name }, { locale });
     case "failure":
       return m.transcript_tools_use_name({ name }, { locale });
   }

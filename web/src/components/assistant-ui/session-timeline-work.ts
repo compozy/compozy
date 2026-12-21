@@ -2,7 +2,7 @@
 // disclosure; tool-only activity keeps the existing live/settled presentation.
 
 import { type Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/web_chat";
+import { toolIdentity } from "@/systems/session/lib/tool-identity";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 
 import {
@@ -11,7 +11,7 @@ import {
   reasoningRowFromCluster,
 } from "./session-timeline.logic";
 import { workGroupId } from "./session-timeline-group-identity";
-import { summarizeToolGroup } from "./session-timeline-summary";
+import { isInternalRead, summarizeToolGroup } from "./session-timeline-summary";
 import type {
   DeriveSessionRowsOptions,
   SessionLiveToolRow,
@@ -51,7 +51,7 @@ function splitAroundLiveRow(entries: SessionWorkEntry[]) {
   const after: SessionWorkEntry[] = [];
   for (const entry of entries) {
     if (entry.kind === "reasoning") return null;
-    if (entry.kind === "tool" && entry.status === "running") {
+    if (entry.kind === "tool" && entry.status === "running" && !isInternalRead(entry)) {
       // A receipt between parallel calls needs the ordered work disclosure.
       if (after.length) return null;
       running.push(entry);
@@ -108,35 +108,10 @@ export function workRowsFromCluster(
     } else {
       const groupId = workGroupId(segment, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
-      const running = tools.filter(tool => tool.status === "running").length;
-      const stopped = tools.filter(tool => tool.status === "interrupted").length;
-      const thinking = reasoning.some(part => isStreamingState(part.state));
-      const label = [
-        (tools.length === 1 ? m.web_chat_tools_one : m.web_chat_tools_many)(
-          { count: tools.length.toLocaleString(locale) },
-          { locale }
-        ),
-        ...(reasoning.length
-          ? [
-              (reasoning.length === 1 ? m.web_chat_thoughts_one : m.web_chat_thoughts_many)(
-                { count: reasoning.length.toLocaleString(locale) },
-                { locale }
-              ),
-            ]
-          : []),
-        ...(running ? [m.web_chat_running_running({ running }, { locale })] : []),
-        ...(thinking ? [m.web_chat_thinking({}, { locale })] : []),
-        ...(stopped ? [m.web_chat_stopped_stopped({ stopped }, { locale })] : []),
-      ].join(" · ");
       rows.push(
         settledWorkRow(
           segment,
-          {
-            label,
-            parts: [],
-            entryCount: tools.length,
-            failedCount: tools.filter(tool => tool.isError).length,
-          },
+          summarizeToolGroup(tools, locale, reasoning),
           groupId,
           options,
           live
@@ -146,7 +121,7 @@ export function workRowsFromCluster(
     segment = [];
   };
   for (const entry of entries) {
-    if (entry.kind === "tool" && isDeliberateTerminalTool(entry.toolName)) {
+    if (entry.kind === "tool" && isDeliberateTerminalTool(toolIdentity(entry))) {
       flush();
       const groupId = workGroupId([entry], { ...options, usedGroupIds });
       usedGroupIds.add(groupId);

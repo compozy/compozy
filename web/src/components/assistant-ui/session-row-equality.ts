@@ -1,3 +1,4 @@
+import { toolMetadataEqual } from "@/systems/session/lib/message-part-metadata";
 // Semantic row equality for the memoized timeline renderer. Fresh derivations
 // may allocate new row objects; this comparator keeps unchanged row subtrees
 // from rendering again without feeding derived data back into React state.
@@ -50,6 +51,7 @@ export function sessionRowEqual(a: SessionRow, b: SessionRow): boolean {
     case "data": {
       const other = b as SessionDataRow;
       return (
+        a.pairedPermission === other.pairedPermission &&
         a.count === other.count &&
         a.timestamp === other.timestamp &&
         dataPartsEqual(a.parts, other.parts)
@@ -68,6 +70,7 @@ export function sessionRowEqual(a: SessionRow, b: SessionRow): boolean {
         (a.summary?.label ?? null) === (other.summary?.label ?? null) &&
         (a.summary?.failedCount ?? 0) === (other.summary?.failedCount ?? 0) &&
         workEntriesEqual(a.entries, other.entries) &&
+        dataPartsEqual(a.audit ?? [], other.audit ?? []) &&
         partMapsEqual(a.approvals, other.approvals) &&
         partMapsEqual(a.components, other.components)
       );
@@ -102,6 +105,7 @@ export function sessionRowEqual(a: SessionRow, b: SessionRow): boolean {
       const other = b as SessionSentMessageRow;
       return (
         dataPartsEqual([a.part], [other.part]) &&
+        toolMetadataEqual(a.toolPart ?? {}, other.toolPart ?? {}) &&
         a.toolPart?.args === other.toolPart?.args &&
         a.toolPart?.status === other.toolPart?.status &&
         a.toolPart?.state === other.toolPart?.state &&
@@ -144,6 +148,9 @@ function nestedPartsEqual(
       if (part.kind === "tool") {
         const tool = peer as typeof part;
         return (
+          toolMetadataEqual(part, tool) &&
+          part.toolName === tool.toolName &&
+          part.toolTitle === tool.toolTitle &&
           part.status === tool.status &&
           part.result === tool.result &&
           part.isError === tool.isError
@@ -238,6 +245,7 @@ function workEntriesEqual(a: readonly SessionWorkEntry[], b: readonly SessionWor
     }
     return (
       other.kind === "tool" &&
+      toolMetadataEqual(tool, other) &&
       tool.toolCallId === other.toolCallId &&
       tool.toolName === other.toolName &&
       tool.toolTitle === other.toolTitle &&

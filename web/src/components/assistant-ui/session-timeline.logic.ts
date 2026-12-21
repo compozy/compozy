@@ -150,7 +150,7 @@ export function deriveSessionRows(
         options,
         locale
       ),
-      allowed.approvals
+      allowed
     ),
     cards.components
   );

@@ -1,4 +1,9 @@
-import { cn } from "@compozy/ui";
+import { Fragment, useId, useState, type ReactNode } from "react";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_chat";
+import { FolderLock, ShieldCheck } from "@compozy/ui/icons";
+import { isInternalRead } from "./session-timeline-summary";
+import { cn, TranscriptDisclosure } from "@compozy/ui";
 
 import {
   ComponentBlockRow,
@@ -10,7 +15,7 @@ import {
   useOptionalSessionNavigationTarget,
   useRevealHold,
 } from "./hooks/session-navigation-target-context";
-import { isCompozyPermissionData } from "./session-timeline-permissions";
+import { isAutomaticApproval, isCompozyPermissionData } from "./session-timeline-permissions";
 import { toolComponentOf } from "./session-timeline-components";
 import { toolMessageFromPart } from "./session-timeline-tool-message";
 import {
@@ -20,13 +25,20 @@ import {
   type SessionWorkApprovals,
   type SessionWorkComponents,
   type SessionWorkEntry,
+  type SessionWorkRow,
 } from "./session-timeline.logic";
 
-function SessionWorkApprovalReceipt({ part }: { part: SessionTimelineDataPart }) {
+export function SessionWorkApprovalReceipt({
+  part,
+  paired,
+}: {
+  part: SessionTimelineDataPart;
+  paired?: boolean;
+}) {
   if (!isCompozyPermissionData(part.data)) return null;
   return (
     <div data-part-index={part.partIndex} className="min-w-0">
-      <PermissionDataPart data={part.data} />
+      <PermissionDataPart data={part.data} paired={paired} />
     </div>
   );
 }
@@ -93,9 +105,16 @@ export function SessionWorkEntryView({
       />
     );
   }
+  const automatic: SessionTimelineDataPart[] = [];
+  const manual: SessionTimelineDataPart[] = [];
+  for (const part of approvals?.get(entry.toolCallId) ?? []) {
+    if (isAutomaticApproval(part)) automatic.push(part);
+    else manual.push(part);
+  }
   return (
     <>
       <SessionToolCallRow
+        permissions={automatic}
         message={toolMessageFromPart(entry)}
         partIndex={entry.partIndex}
         turnSettled={!active}
@@ -108,12 +127,124 @@ export function SessionWorkEntryView({
           ? { revealField: navigation.reveal.field }
           : {})}
       />
-      {approvals?.get(entry.toolCallId)?.map(part => (
-        <SessionWorkApprovalReceipt key={part.id} part={part} />
+      {manual.map(part => (
+        <SessionWorkApprovalReceipt key={part.id} part={part} paired />
       ))}
       {components?.get(entry.toolCallId)?.map(part => (
         <SessionWorkComponent key={part.id} part={part} />
       ))}
+    </>
+  );
+}
+
+const railStep = "session-rail-step min-w-0 before:left-[13px]! after:left-[13px]!";
+
+function WorkDisclosure({
+  audit,
+  label,
+  children,
+}: {
+  audit: boolean;
+  label: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div data-testid={audit ? "turn-permissions-audit" : "internal-reads-disclosure"}>
+      <TranscriptDisclosure
+        expanded={open}
+        onToggle={() => setOpen(!open)}
+        aria-controls={open ? id : undefined}
+        className="min-h-6 py-0.5 text-transcript-meta text-subtle"
+        label={label}
+        icon={
+          audit ? (
+            <ShieldCheck aria-hidden="true" className="size-3.5 text-success" />
+          ) : (
+            <FolderLock aria-hidden="true" className="size-3.5 text-subtle" />
+          )
+        }
+      />
+      {open ? (
+        <div id={id} className="session-rail flex min-w-0 flex-col">
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function SessionWorkEntries({
+  row,
+  turnFailed,
+  onRail = false,
+}: {
+  row: SessionWorkRow;
+  turnFailed: boolean;
+  onRail?: boolean;
+}) {
+  const locale = useLocale();
+  const internal = row.entries.filter(entry => entry.kind === "tool" && isInternalRead(entry));
+  const audit = row.audit ?? [];
+  const renderEntry = (entry: SessionWorkEntry, branch: boolean) => {
+    const content = (
+      <SessionWorkEntryView
+        entry={entry}
+        approvals={row.approvals}
+        components={row.components}
+        disclosed={branch}
+        onRail={branch}
+        active={row.active}
+        turnFailed={turnFailed}
+      />
+    );
+    const key = entry.kind + ":" + entry.id;
+    return branch ? (
+      <div key={key} className={railStep}>
+        {content}
+      </div>
+    ) : (
+      <Fragment key={key}>{content}</Fragment>
+    );
+  };
+  return (
+    <>
+      {row.entries.map(entry =>
+        entry.kind === "tool" && isInternalRead(entry) ? null : renderEntry(entry, onRail)
+      )}
+      {internal.length ? (
+        <div className={onRail ? railStep : undefined}>
+          <WorkDisclosure
+            audit={false}
+            label={(internal.length === 1
+              ? m.web_chat_internal_reads_one
+              : m.web_chat_internal_reads_many)(
+              { count: internal.length.toLocaleString(locale) },
+              { locale }
+            )}
+          >
+            {internal.map(entry => renderEntry(entry, true))}
+          </WorkDisclosure>
+        </div>
+      ) : null}
+      {audit.length ? (
+        <div className={onRail ? railStep : undefined}>
+          <WorkDisclosure
+            audit
+            label={m.web_chat_turn_permissions_audit(
+              { count: audit.length.toLocaleString(locale) },
+              { locale }
+            )}
+          >
+            {audit.map(part => (
+              <div key={part.id} className={railStep}>
+                <SessionWorkApprovalReceipt part={part} />
+              </div>
+            ))}
+          </WorkDisclosure>
+        </div>
+      ) : null}
     </>
   );
 }

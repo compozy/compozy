@@ -20,6 +20,9 @@ const compozyEventDataSchema = z.looseObject({
   action: z.string().optional(),
   resource: z.string().optional(),
   decision: z.string().optional(),
+  resolved_by: z.string().optional(),
+  provider_tool_call_id: z.string().optional(),
+  original_denial_actor: z.string().optional(),
   error: z.string().optional(),
   usage: z
     .object({
@@ -259,7 +262,7 @@ function restoreOriginalToolParts(
     let mutated = false;
     const restoredParts = parts.map((part, partIndex) => {
       const originalPart = originalParts[partIndex];
-      if (!isToolPart(originalPart)) {
+      if (!isToolPart(originalPart) && !isDynamicToolPart(originalPart)) {
         return part;
       }
       mutated = true;
@@ -375,8 +378,7 @@ async function validateMessages(messages: unknown): Promise<SessionMessage[]> {
     messages: validationMessages,
     dataSchemas: dataSchemasForMessages(validationMessages),
   });
-  const withMetadata = reattachPartMetadata(validated, capturedMetadata);
-  return restoreOriginalToolParts(withMetadata, messages);
+  return reattachPartMetadata(restoreOriginalToolParts(validated, messages), capturedMetadata);
 }
 
 /**

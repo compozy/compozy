@@ -1,3 +1,4 @@
+import type { ToolMetadata } from "../types";
 export type SessionTimelinePart =
   | SessionTimelineTextPart
   | SessionTimelineReasoningPart
@@ -26,7 +27,7 @@ export interface SessionTimelineReasoningPart extends SessionTimelineBasePart {
   text: string;
 }
 
-export interface SessionTimelineToolPart extends SessionTimelineBasePart {
+export interface SessionTimelineToolPart extends SessionTimelineBasePart, ToolMetadata {
   kind: "tool";
   toolCallId: string;
   toolName: string;

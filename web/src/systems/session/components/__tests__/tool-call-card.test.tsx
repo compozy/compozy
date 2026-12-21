@@ -302,7 +302,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       />
     );
     expect(queryToolName()).toHaveTextContent("Tried to send a message");
-    expect(queryPreview()).toHaveTextContent("The session is archived.");
+    expect(queryPreview()).toHaveTextContent("Ship the notes");
     expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
   });
 
@@ -380,7 +380,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
     expect(queryStatusIndicator()).toHaveAttribute("aria-label", "Failed");
     expect(queryToolName()).toHaveTextContent(/^Read$/);
-    expect(queryPreview()).toHaveTextContent("Tool call failed");
+    expect(queryPreview()).toHaveTextContent("/src/main.ts");
   });
 
   // Completion is the resting state: success carries no glyph, the verb and
@@ -426,7 +426,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryStatusIndicator()).toBeNull();
   });
 
-  it("Should map a runtime error to failed with a neutral heading and the error-first-line preview", async () => {
+  it("Should map a runtime error to failed with a neutral heading and the original target", async () => {
     const user = userEvent.setup();
     // Danger only when the failure ended the turn (ADR-009).
     render(
@@ -442,11 +442,11 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(indicator?.getAttribute("class")).toContain("text-destructive");
     expect(screen.getByRole("img", { name: "Error" })).toBe(indicator);
     // The verb keeps its tense and the row text never turns danger — the ×
-    // glyph plus the error-first-line preview carry the failure.
+    // glyph plus the original target carry the failure.
     expect(queryToolName()).toHaveTextContent(/^Read$/);
     expect(queryToolName()?.className).not.toContain("text-destructive");
     expect(document.querySelector('[data-slot="tool-call-row-preview"]')).toHaveTextContent(
-      "not found"
+      "/src/main.ts"
     );
     // Failed rows stay collapsed; expanding reveals the error detail.
     expect(document.querySelector('[data-slot="tool-call-row-error"]')).toBeNull();
@@ -478,7 +478,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(headingEl).toHaveTextContent(/^Ran$/);
     expect(headingEl?.className).not.toContain("text-destructive");
     expect(headingEl?.className).toContain("text-subtle");
-    expect(queryPreview()).toHaveTextContent("bash: deploy: command not found");
+    expect(queryPreview()).toHaveTextContent(/^deploy$/);
   });
 
   // COPY.md "Subagent Terms": the subagent family names a failed attempt ("Tried to …");
@@ -507,19 +507,19 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryToolName()).toHaveTextContent("Read subagent status");
   });
 
-  it("Should render a non-empty generic failure preview when the runtime supplies no error body", async () => {
+  it("Should preserve the path and show a generic error in details when the runtime supplies no error body", async () => {
     const user = userEvent.setup();
     render(<SessionToolCallRow message={makeToolMessage({ toolError: true })} />);
 
     expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
-    expect(queryPreview()).toHaveTextContent("Tool call failed");
+    expect(queryPreview()).toHaveTextContent("/src/main.ts");
     await user.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
     expect(document.querySelector('[data-slot="tool-call-row-error"]')).toHaveTextContent(
       "Tool call failed"
     );
   });
 
-  it("Should use stderr as the failure preview for a non-Bash tool", () => {
+  it("Should keep stderr out of the file preview", () => {
     render(
       <SessionToolCallRow
         message={makeToolMessage({
@@ -530,7 +530,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       />
     );
 
-    expect(queryPreview()).toHaveTextContent("read denied workspace is read-only");
+    expect(queryPreview()).toHaveTextContent("/src/main.ts");
   });
 
   // ADR-009: the call that was running when the operator stopped the turn reads
@@ -829,7 +829,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryBody()).toHaveTextContent("const oldValue = false;");
   });
 
-  it("Should keep MCP and dynamic tools on the generic output renderer", () => {
+  it("Should show structured MCP parameters and results", () => {
     render(
       <SessionToolCallRow
         message={makeToolMessage({
@@ -843,12 +843,11 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     const rowTrigger = document.querySelector<HTMLElement>('[data-slot="tool-call-row-trigger"]');
     fireEvent.click(rowTrigger as HTMLElement);
 
-    expect(queryToolName()).toHaveTextContent(/^Used$/);
-    expect(queryPreview()).toHaveTextContent("resolve library id (Context7)");
-    expect(queryPreview()).not.toHaveTextContent("mcp__context7");
+    expect(queryToolName()).toHaveTextContent("Used resolve library id");
+    expect(queryRoot()?.querySelector('[data-slot="pill"]')).toHaveTextContent("context7");
     // Input and output each sit under their own label — never the input under "Output".
     expect(document.querySelector('[data-slot="tool-call-row-input"]')).toHaveTextContent(
-      '"libraryName": "react"'
+      "libraryNamereact"
     );
     expect(document.querySelector('[data-slot="tool-call-row-output"]')).toHaveTextContent(
       "/websites/react_dev"
@@ -1138,4 +1137,46 @@ it("Should show a title-only unknown tool in full when find reveals its title", 
   );
   expect(screen.getByLabelText("Tool title").textContent).toBe(title);
   expect(queryToolName()).toHaveTextContent("Used tool");
+});
+
+it("keeps the failed command on the rail and displays the full script in the inspector", () => {
+  const command = 'python3 -c "\nprint(42)"';
+  render(
+    <SessionToolCallRow
+      onRail
+      message={makeToolMessage({
+        toolName: "Terminal",
+        canonicalToolId: "Bash",
+        toolOutcome: "failed",
+        toolInput: { command },
+        toolResult: { stderr: "bad script", rawOutput: { exit_code: 1 } },
+      })}
+    />
+  );
+  expect(queryPreview()).toHaveTextContent('python3 -c "…"');
+  expect(queryRoot()?.querySelector('[data-slot="pill"]')).toHaveTextContent("exit 1");
+  expect(queryRoot()?.querySelector('[data-family="execute"]')).toBeInTheDocument();
+  expect(screen.queryByText("bad script")).toBeNull();
+  fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]')!);
+  expect(screen.getByTestId("bash-command")).toHaveTextContent("print(42)");
+  expect(screen.getByTestId("bash-stderr")).toHaveTextContent("bad script");
+  fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+  expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent("exit_code");
+});
+it.each(["declined", "timed_out"])("renders just one %s badge", toolOutcome => {
+  render(
+    <SessionToolCallRow
+      message={makeToolMessage({
+        toolName: "Bash",
+        toolInput: { command: "deploy" },
+        toolOutcome,
+        toolError: true,
+      })}
+    />
+  );
+  expect(queryToolName()).toHaveTextContent(/^Run$/);
+  expect(
+    queryRoot()?.querySelectorAll('[data-slot="pill"][data-status="' + toolOutcome + '"]')
+  ).toHaveLength(1);
+  expect(screen.queryByTestId("tool-call-state-word")).toBeNull();
 });

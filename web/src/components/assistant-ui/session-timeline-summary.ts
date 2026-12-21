@@ -13,13 +13,13 @@ import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { resolveToolDisplay } from "@/systems/session/lib/tool-display";
 import { leadingCdDir } from "@/systems/session/lib/tool-shell-intent";
-import {
-  getToolLabel,
-  isSubagentToolName,
-  resolveRegisteredToolName,
-} from "@/systems/session/lib/tool-labels";
+import { getToolLabel, isSubagentToolName } from "@/systems/session/lib/tool-labels";
 
-import type { SessionTimelineToolPart } from "./session-timeline.logic";
+import { toolIdentity } from "@/systems/session/lib/tool-identity";
+import type {
+  SessionTimelineToolPart,
+  SessionTimelineReasoningPart,
+} from "./session-timeline.logic";
 
 /** A single tool row collapses into nothing useful; only runs of 2+ fold. */
 export const MIN_COLLAPSIBLE_TOOL_GROUP_SIZE = 2;
@@ -27,6 +27,12 @@ export const MIN_COLLAPSIBLE_TOOL_GROUP_SIZE = 2;
 export type SessionToolSummaryCategory =
   | "command"
   | "edit"
+  | "write"
+  | "delete"
+  | "move"
+  | "fetch"
+  | "mcp"
+  | "task"
   | "read"
   | "list"
   | "search"
@@ -46,15 +52,24 @@ export interface SessionToolGroupSummary {
   entryCount: number;
   /** Absorbed failures inside the group; the row appends "· N failed" in the same ink. */
   failedCount: number;
+  declinedCount?: number;
+  timedOutCount?: number;
+  canceledCount?: number;
 }
 
 /** Fixed presentation order: Ran → Edited → Read → Listed → Searched → subagent tools → Used. */
 const CATEGORY_ORDER: readonly SessionToolSummaryCategory[] = [
   "command",
   "edit",
+  "write",
+  "delete",
+  "move",
   "read",
   "list",
   "search",
+  "fetch",
+  "mcp",
+  "task",
   "subagent",
   "tool",
 ];
@@ -65,24 +80,61 @@ const CATEGORY_ORDER: readonly SessionToolSummaryCategory[] = [
  * turn, and deliberate terminal blocks are their own surface. A settled call
  * that failed still counts: the agent kept going, so the group says so.
  */
+export function isInternalRead(part: SessionTimelineToolPart) {
+  return (
+    part.toolVisibility === "internal" &&
+    part.toolCategory === "read" &&
+    !part.isError &&
+    (!part.toolOutcome || part.toolOutcome === "success")
+  );
+}
+
 export function isSummarizableToolPart(part: SessionTimelineToolPart): boolean {
-  return part.status === "settled" && !isDeliberateTerminalTool(part.toolName);
+  return (
+    part.status === "settled" &&
+    !isInternalRead(part) &&
+    !isDeliberateTerminalTool(toolIdentity(part))
+  );
 }
 
 /** A settled call whose result was an error the turn absorbed (ADR-009 "absorbed failure"). */
 export function isAbsorbedToolFailure(part: SessionTimelineToolPart): boolean {
-  return part.status === "settled" && part.isError === true;
+  return (
+    part.status === "settled" &&
+    (part.toolOutcome ? part.toolOutcome === "failed" : part.isError === true)
+  );
 }
 
 export function classifyToolSummaryCategory(
   part: SessionTimelineToolPart,
   locale: Locale
 ): SessionToolSummaryCategory {
-  const name = resolveRegisteredToolName(part.toolName);
-  if (isSubagentToolName(name)) return "subagent";
+  const name = toolIdentity(part);
+  if (isSubagentToolName(name) || part.toolCategory === "subagent" || part.toolCategory === "agent")
+    return "subagent";
+  if (name === "TodoWrite" || name === "compozy__plan_update") return "task";
+  switch (part.toolCategory) {
+    case "read":
+    case "write":
+    case "delete":
+    case "move":
+    case "edit":
+    case "search":
+    case "fetch":
+    case "task":
+      return part.toolCategory;
+    case "web":
+      return "fetch";
+    case "mcp":
+      return name.startsWith("compozy__") ? "tool" : "mcp";
+  }
+  if (name === "Write" || name === "Delete" || name === "Move")
+    return name === "Write" ? "write" : name === "Delete" ? "delete" : "move";
+  if (name === "WebFetch") return "fetch";
+  if (name.startsWith("mcp__") || (part.mcpServer && !name.startsWith("compozy__"))) return "mcp";
   // The same kind the row shows: a title-named shell tool counts as a command,
   // a `cat`/`rg` command as the read or search it performs.
-  const display = resolveToolDisplay({ toolName: part.toolName, args: part.args }, "past", locale);
+  const display = resolveToolDisplay(part, "past", locale);
   switch (display.kind) {
     case "command":
       return "command";
@@ -104,7 +156,7 @@ export function classifyToolSummaryCategory(
 // `package.json` read in two directories stays two files. Entries with no file
 // info count as one unit each so the total never under-reports work.
 function entryFileKeys(part: SessionTimelineToolPart, locale: Locale): string[] {
-  const display = resolveToolDisplay({ toolName: part.toolName, args: part.args }, "past", locale);
+  const display = resolveToolDisplay(part, "past", locale);
   const raw = display.targetKind === "file" ? display.fullTarget : undefined;
   if (typeof raw !== "string") return [];
   const trimmed = raw.trim();
@@ -131,6 +183,36 @@ function summaryPartLabel(
       );
     case "read":
       return (count === 1 ? m.web_chat_read_one : m.web_chat_read_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
+    case "write":
+      return (count === 1 ? m.web_chat_write_one : m.web_chat_write_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
+    case "delete":
+      return (count === 1 ? m.web_chat_delete_one : m.web_chat_delete_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
+    case "move":
+      return (count === 1 ? m.web_chat_move_one : m.web_chat_move_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
+    case "fetch":
+      return (count === 1 ? m.web_chat_fetch_one : m.web_chat_fetch_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
+    case "mcp":
+      return (count === 1 ? m.web_chat_mcp_one : m.web_chat_mcp_many)(
+        { count: count.toLocaleString(locale) },
+        { locale }
+      );
+    case "task":
+      return (count === 1 ? m.web_chat_task_one : m.web_chat_task_many)(
         { count: count.toLocaleString(locale) },
         { locale }
       );
@@ -197,10 +279,13 @@ function singleFileLabel(
  */
 export function summarizeToolGroup(
   entries: readonly SessionTimelineToolPart[],
-  locale = getLocale()
+  locale = getLocale(),
+  thoughts?: readonly SessionTimelineReasoningPart[]
 ): SessionToolGroupSummary | null {
-  const summarizable = entries.filter(isSummarizableToolPart);
-  if (summarizable.length < MIN_COLLAPSIBLE_TOOL_GROUP_SIZE) {
+  const summarizable = entries.filter(part =>
+    thoughts ? !isInternalRead(part) : isSummarizableToolPart(part)
+  );
+  if (summarizable.length + (thoughts?.length ?? 0) < MIN_COLLAPSIBLE_TOOL_GROUP_SIZE) {
     return null;
   }
 
@@ -209,7 +294,14 @@ export function summarizeToolGroup(
 
   for (const part of summarizable) {
     const category = classifyToolSummaryCategory(part, locale);
-    if (category === "edit" || category === "read" || category === "list") {
+    if (
+      category === "edit" ||
+      category === "read" ||
+      category === "list" ||
+      category === "write" ||
+      category === "delete" ||
+      category === "move"
+    ) {
       const fileKeys = entryFileKeys(part, locale);
       if (fileKeys.length === 0) {
         countByCategory.set(category, (countByCategory.get(category) ?? 0) + 1);
@@ -233,7 +325,18 @@ export function summarizeToolGroup(
   }
 
   const parts = CATEGORY_ORDER.flatMap(category => {
-    if (category === "subagent") return subagentSummaryParts(summarizable, locale);
+    if (category === "subagent") {
+      const named = subagentSummaryParts(summarizable, locale);
+      const remaining =
+        (countByCategory.get(category) ?? 0) - named.reduce((n, p) => n + p.count, 0);
+      if (remaining)
+        named.push({
+          category,
+          count: remaining,
+          label: summaryPartLabel(category, remaining, locale),
+        });
+      return named;
+    }
     const count = countByCategory.get(category) ?? 0;
     if (count === 0) return [];
     const label =
@@ -242,8 +345,29 @@ export function summarizeToolGroup(
     return [{ category, count, label }];
   });
 
+  const labels = parts.map(part => part.label);
+  if (thoughts) {
+    if (thoughts.length)
+      labels.push(
+        (thoughts.length === 1 ? m.web_chat_thoughts_one : m.web_chat_thoughts_many)(
+          { count: thoughts.length.toLocaleString(locale) },
+          { locale }
+        )
+      );
+    const running = summarizable.filter(tool => tool.status === "running").length;
+    const stopped = summarizable.filter(
+      tool => tool.status === "interrupted" && tool.toolOutcome !== "canceled"
+    ).length;
+    if (running) labels.push(m.web_chat_running_running({ running }, { locale }));
+    if (thoughts.some(part => part.state === "running" || part.state === "streaming"))
+      labels.push(m.web_chat_thinking({}, { locale }));
+    if (stopped) labels.push(m.web_chat_stopped_stopped({ stopped }, { locale }));
+  }
   return {
-    label: joinSummaryLabels(parts.map(part => part.label)),
+    label: joinSummaryLabels(labels),
+    declinedCount: summarizable.filter(part => part.toolOutcome === "declined").length,
+    timedOutCount: summarizable.filter(part => part.toolOutcome === "timed_out").length,
+    canceledCount: summarizable.filter(part => part.toolOutcome === "canceled").length,
     parts,
     entryCount: summarizable.length,
     failedCount: summarizable.filter(isAbsorbedToolFailure).length,
@@ -261,7 +385,7 @@ function subagentSummaryParts(
 ): SessionToolGroupSummaryPart[] {
   const byTool = new Map<string, { count: number; succeeded: number }>();
   for (const part of parts) {
-    const name = resolveRegisteredToolName(part.toolName);
+    const name = toolIdentity(part);
     if (!isSubagentToolName(name)) continue;
     const entry = byTool.get(name) ?? { count: 0, succeeded: 0 };
     entry.count += 1;

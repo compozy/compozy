@@ -1,3 +1,5 @@
+import { toReadonlyThreadMessages } from "../../lib/session-thread-repository";
+import { toTimelineParts } from "../../lib/timeline-message-parts";
 import { fetchSessionTranscriptOutline, searchSessionTranscript } from "../session-navigation-api";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -2412,6 +2414,66 @@ describe("fetchSessionTranscript", () => {
       },
     ],
   };
+
+  it.each(["dynamic-tool", "tool-Read"])(
+    "restores %s metadata through reload and thread projection",
+    async type => {
+      const identity = {
+        canonicalToolId: "Read",
+        toolCategory: "read",
+        toolKind: "read",
+        toolIdentityStrength: 4,
+        mcpServer: "files",
+        mcpTool: "read",
+        parentToolCallId: "parent",
+        toolPresentation: { source: "curated", preview: "path" },
+      };
+      const lifecycle = { toolOutcome: "success", toolVisibility: "internal" };
+      const part = {
+        type,
+        toolName: "Read",
+        toolCallId: "call",
+        state: "output-available",
+        input: {},
+        output: "done",
+        toolTarget: "path",
+        callProviderMetadata: { compozy: { ...identity, toolTarget: "stale" } },
+        resultProviderMetadata: { compozy: lifecycle },
+      };
+      const data = {
+        type: "permission",
+        request_id: "p",
+        resolved_by: "rule",
+        provider_tool_call_id: "call",
+        original_denial_actor: "operator",
+        decision: "allow-once",
+      };
+      mockJsonResponse({
+        ...mockTranscript,
+        entries: [
+          {
+            sequence: 1,
+            start_sequence: 1,
+            message: {
+              id: "a",
+              role: "assistant",
+              parts: [part, { type: "data-compozy-permission", data }],
+            },
+          },
+        ],
+      });
+      const result = await fetchSessionTranscript(WORKSPACE_ID, "sess-001", { limit: 2 });
+      const message = result.entries[0]!.message;
+      const expected = { ...identity, ...lifecycle, toolTarget: "path" };
+      expect(message.parts[0]).toMatchObject({ ...expected, type });
+      expect(message.parts[1]).toMatchObject({ data });
+      expect(toTimelineParts(toReadonlyThreadMessages([message])[0]!)[0]).toMatchObject({
+        ...expected,
+        kind: "tool",
+        toolName: "Read",
+      });
+    }
+  );
 
   it("preserves transcript fences, page metadata, and stable entry sequences", async () => {
     mockJsonResponse(mockTranscript);
