@@ -380,8 +380,9 @@ func (e ClarifyEvent) Validate() error {
 	if strings.TrimSpace(e.Request.RequestID) == "" || strings.TrimSpace(e.Request.SessionID) == "" {
 		return errors.New("tools: clarification event request and session IDs are required")
 	}
-	if strings.TrimSpace(e.Request.WorkspaceID) == "" || strings.TrimSpace(e.Request.AgentName) == "" {
-		return errors.New("tools: clarification event workspace and agent are required")
+	// An empty WorkspaceID is the User scope, not a missing value.
+	if strings.TrimSpace(e.Request.AgentName) == "" {
+		return errors.New("tools: clarification event agent is required")
 	}
 	// A zero Deadline selects an unbounded wait.
 	if e.At.IsZero() || e.Request.AskedAt.IsZero() {

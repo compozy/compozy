@@ -410,9 +410,6 @@ func normalizeClarifyScope(scope toolspkg.Scope) (toolspkg.Scope, error) {
 	if err != nil {
 		return toolspkg.Scope{}, err
 	}
-	if normalized.WorkspaceID == "" {
-		return toolspkg.Scope{}, errors.New("daemon: clarification workspace ID is required")
-	}
 	if normalized.AgentName == "" {
 		return toolspkg.Scope{}, errors.New("daemon: clarification agent name is required")
 	}
@@ -440,7 +437,9 @@ func clarifyScopeMatches(scope toolspkg.Scope, pending toolspkg.ClarifyPending, 
 	if scope.ProfileID != "" && strings.TrimSpace(scope.ProfileID) != strings.TrimSpace(profileID) {
 		return false
 	}
-	if scope.WorkspaceID != "" && scope.WorkspaceID != pending.WorkspaceID {
+	// An empty WorkspaceID is the User scope, so it must match exactly rather
+	// than act as a wildcard over project questions.
+	if scope.WorkspaceID != pending.WorkspaceID {
 		return false
 	}
 	return scope.AgentName == "" || scope.AgentName == pending.AgentName

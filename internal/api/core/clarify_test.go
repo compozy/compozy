@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -196,6 +197,62 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 		}
 	})
 
+	t.Run("Should list and answer a User-scope session with the User scope", func(t *testing.T) {
+		t.Parallel()
+
+		broker := &clarifyBrokerStub{}
+		engine := newClarifyCoreRouter(broker)
+		list := performClarifyCoreRequest(
+			t, engine, http.MethodGet, "/api/workspaces/@user/sessions/session-user/clarifications", nil,
+		)
+		if list.Code != http.StatusOK {
+			t.Fatalf("list status = %d, want %d; body=%s", list.Code, http.StatusOK, list.Body.String())
+		}
+		answer := performClarifyCoreRequest(
+			t,
+			engine,
+			http.MethodPost,
+			"/api/workspaces/@user/sessions/session-user/clarifications/request-one/answer",
+			[]byte(`{"choice_index":0}`),
+		)
+		if answer.Code != http.StatusOK {
+			t.Fatalf("answer status = %d, want %d; body=%s", answer.Code, http.StatusOK, answer.Body.String())
+		}
+		want := toolspkg.Scope{SessionID: "session-user", AgentName: "coder", Operator: true}
+		if broker.pendingScope != want || broker.answerScope != want {
+			t.Fatalf("broker scopes = %#v / %#v, want User scope %#v", broker.pendingScope, broker.answerScope, want)
+		}
+	})
+
+	for _, path := range []string{
+		"/api/workspaces/ws-one/sessions/session-user/clarifications",
+		"/api/workspaces/@user/sessions/session-one/clarifications",
+	} {
+		t.Run("Should reject a cross-scope route "+path, func(t *testing.T) {
+			t.Parallel()
+
+			broker := &clarifyBrokerStub{}
+			engine := newClarifyCoreRouter(broker)
+			for _, request := range []struct {
+				method string
+				path   string
+				body   []byte
+			}{
+				{method: http.MethodGet, path: path},
+				{method: http.MethodPost, path: path + "/request-one/answer", body: []byte(`{"choice_index":0}`)},
+			} {
+				response := performClarifyCoreRequest(t, engine, request.method, request.path, request.body)
+				if response.Code != http.StatusNotFound {
+					t.Fatalf("%s %s status = %d, want %d; body=%s",
+						request.method, request.path, response.Code, http.StatusNotFound, response.Body.String())
+				}
+			}
+			if broker.pendingCalls != 0 || broker.requestID != "" {
+				t.Fatalf("broker consulted across scopes: pending=%d answer=%q", broker.pendingCalls, broker.requestID)
+			}
+		})
+	}
+
 	t.Run("Should reject unknown and ambiguous answer fields", func(t *testing.T) {
 		t.Parallel()
 
@@ -300,6 +357,9 @@ func newClarifyCoreRouter(broker *clarifyBrokerStub) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	manager := sessionManagerStub{
 		status: func(_ context.Context, id string) (*session.Info, error) {
+			if id == "session-user" {
+				return &session.Info{ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder"}, nil
+			}
 			return &session.Info{ID: id, WorkspaceID: "ws-one", AgentName: "coder"}, nil
 		},
 	}
