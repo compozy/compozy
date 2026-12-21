@@ -1305,6 +1305,21 @@ func TestInstanceRotationAdmissionGuard(t *testing.T) {
 }
 
 func TestCheckInHostedLaunch(t *testing.T) {
+	for _, provider := range []string{"codex", "agy", "claude"} {
+		t.Run("Should launch the catalog for "+provider+" [UT-048 UT-085]", func(t *testing.T) {
+			t.Parallel()
+			manager := Manager{hostedMCP: &recordingHostedMCPLauncher{}}
+			opts := acp.StartOpts{ProviderName: provider, MCPServers: []compozyconfig.MCPServer{{Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "fixture"}}}}
+			if provider == "claude" {
+				opts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
+			}
+			servers := manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
+			if len(servers) != 1 || !slices.Contains(servers[0].Args, "--catalog") {
+				t.Fatal("missing catalog flag")
+			}
+		})
+	}
+
 	for _, tc := range []struct {
 		name                                   string
 		disabled, providerOff, launcherMissing bool

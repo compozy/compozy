@@ -335,6 +335,26 @@ func testHarnessContextIntegrationResolverStableAcrossResume(t *testing.T) {
 }
 
 func TestHarnessContextIntegrationScopesToolGuidanceForInternalCallers(t *testing.T) {
+	t.Run("Should mention only a listed router [UT-086]", func(t *testing.T) {
+		t.Parallel()
+		for _, hidden := range []bool{false, true} {
+			policy := toolspkg.DefaultPolicyInputs()
+			if hidden {
+				deny, err := toolspkg.ParseToolPattern("compozy__tool_call")
+				if err != nil {
+					t.Fatal(err)
+				}
+				policy.DenyTools = []toolspkg.ToolPattern{deny}
+			}
+			registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Config: compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})}, policy)
+			overlay := compozyRuntimePromptOverlay{state: &bootState{toolRegistry: registry}}
+			prompt, err := overlay.Apply(t.Context(), session.StartupPromptContext{Provider: "codex", SessionID: "catalog"}, "")
+			if err != nil || strings.Contains(prompt, "run through compozy__tool_call") == hidden || strings.Contains(prompt, "Subagents can run without") {
+				t.Fatalf("hidden=%t, error=%v", hidden, err)
+			}
+		}
+	})
+
 	for _, skillsEnabled := range []bool{true, false} {
 		t.Run(
 			fmt.Sprintf(

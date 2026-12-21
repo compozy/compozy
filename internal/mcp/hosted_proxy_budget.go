@@ -19,45 +19,10 @@ const (
 	hostedPendingDiscoveryLimit = 512
 )
 
-// hostedCoreBuiltinTools lists the essential CompozyOS native tools always exposed eagerly
-// when DeferBuiltins is enabled for hosts with tight tool budgets (e.g., native Antigravity).
-// Remaining compozy__* tools are deferred behind compozy__tool_search / compozy__tool_info
-// and registered dynamically via notifications/tools/list_changed.
-var hostedCoreBuiltinTools = map[tools.ToolID]struct{}{
-	tools.ToolIDToolSearch:           {},
-	tools.ToolIDToolInfo:             {},
-	"compozy__tool_artifact_read":    {},
-	"compozy__subagent_capabilities": {},
-	"compozy__subagent_delegate":     {},
-	"compozy__subagent_status":       {},
-	"compozy__subagent_cancel":       {},
-	"compozy__skill_list":            {},
-	"compozy__skill_view":            {},
-	"compozy__monitor_create":        {},
-	"compozy__monitor_list":          {},
-	"compozy__monitor_cancel":        {},
-	"compozy__terminal_exec":         {},
-	"compozy__terminal_list":         {},
-	"compozy__terminal_read":         {},
-	"compozy__session_status":        {},
-	"compozy__session_list":          {},
-	"compozy__session_create":        {},
-	"compozy__session_prompt":        {},
-	"compozy__session_history":       {},
-	"compozy__clarify":               {},
-	"compozy__notify":                {},
-	"compozy__worktree_create":       {},
-	"compozy__worktree_list":         {},
-}
-
-func isHostedCoreBuiltinTool(id tools.ToolID) bool {
-	_, ok := hostedCoreBuiltinTools[id]
-	return ok
-}
-
 type hostedDiscovery func(context.Context, []tools.ToolID) int
 
 type hostedListing struct {
+	catalog   bool
 	views     []tools.ToolView
 	directory string
 	discover  hostedDiscovery
@@ -81,7 +46,6 @@ func (c *hostedProxyCatalog) applyBudgetedListing(
 	}
 	deferred := make(map[tools.ToolID]*tools.ToolView)
 	servers := make(map[string]int)
-	deferredBuiltins := 0
 	listing := hostedListing{
 		views: make([]tools.ToolView, 0, len(views)),
 		discover: func(ctx context.Context, ids []tools.ToolID) int {
@@ -103,15 +67,10 @@ func (c *hostedProxyCatalog) applyBudgetedListing(
 				servers[name] = count
 				continue
 			}
-			if c.deferBuiltins && d.Source.Kind == tools.SourceBuiltin && !isHostedCoreBuiltinTool(d.ID) {
-				deferred[d.ID] = view
-				deferredBuiltins++
-				continue
-			}
 		}
 		listing.views = append(listing.views, *view)
 	}
-	listing.directory = hostedDirectoryText(servers, deferredBuiltins)
+	listing.directory = hostedServerDirectory(servers)
 	if c.search != nil && c.catalog.Digest != "" && digest != c.catalog.Digest &&
 		(len(c.deferred) > 0 || len(deferred) > 0) {
 		// A change to hidden tools can leave the visible list identical but still needs a new receipt.
@@ -119,7 +78,7 @@ func (c *hostedProxyCatalog) applyBudgetedListing(
 	}
 	next := reconcileHostedListing(server, client, bindID, previous, listing)
 	c.trackListingRevision(previous, next)
-	c.listed, c.deferred, c.deferredBuiltins, c.directory = next, deferred, deferredBuiltins, servers
+	c.listed, c.deferred, c.directory = next, deferred, servers
 }
 
 func (c *hostedProxyCatalog) trackListingRevision(previous, next map[string]string) {
@@ -144,23 +103,6 @@ func (c *hostedProxyCatalog) trackListingRevision(previous, next map[string]stri
 
 func hostedToolActivatable(view *tools.ToolView) bool {
 	return view.Decision.Callable && view.Availability.Executable
-}
-
-func hostedDirectoryText(servers map[string]int, deferredBuiltins int) string {
-	if len(servers) == 0 && deferredBuiltins <= 0 {
-		return ""
-	}
-	var directory strings.Builder
-	if deferredBuiltins > 0 {
-		fmt.Fprintf(
-			&directory,
-			"\n\nCompozyOS native tools (%d deferred). Search with compozy__tool_search "+
-				"or inspect with compozy__tool_info to register callable matches.",
-			deferredBuiltins,
-		)
-	}
-	directory.WriteString(hostedServerDirectory(servers))
-	return directory.String()
 }
 
 func hostedServerDirectory(servers map[string]int) string {
@@ -213,7 +155,7 @@ func (c *hostedProxyCatalog) activate(
 	added := false
 	for _, id := range ids[:min(len(ids), tools.CatalogDiscoveryLimit)] {
 		name := id.String()
-		allowed := strings.HasPrefix(name, "mcp__") || (c.deferBuiltins && strings.HasPrefix(name, "compozy__"))
+		allowed := strings.HasPrefix(name, "mcp__")
 		if !allowed || slices.Contains(wait, id) {
 			continue
 		}
@@ -242,7 +184,7 @@ func (c *hostedProxyCatalog) activate(
 	if added {
 		if c.pruneDirectory() {
 			search := hostedMCPTool(*c.search)
-			search.Description += hostedDirectoryText(c.directory, c.deferredBuiltins)
+			search.Description += hostedServerDirectory(c.directory)
 			c.listed[search.Name] = registerHostedTool(
 				server, client, bindID, *c.search, &search, c.listed[search.Name],
 				func(ctx context.Context, ids []tools.ToolID) int {
@@ -259,22 +201,15 @@ func (c *hostedProxyCatalog) activate(
 
 func (c *hostedProxyCatalog) pruneDirectory() bool {
 	remaining := make(map[string]struct{}, len(c.directory))
-	remainingBuiltins := 0
 	for _, view := range c.deferred {
-		if view.Descriptor.Source.Kind == tools.SourceBuiltin {
-			remainingBuiltins++
-			continue
-		}
 		remaining[view.Descriptor.Source.RawServerName] = struct{}{}
 	}
 	before := len(c.directory)
-	beforeBuiltins := c.deferredBuiltins
-	c.deferredBuiltins = remainingBuiltins
 	maps.DeleteFunc(c.directory, func(name string, _ int) bool {
 		_, deferred := remaining[name]
 		return !deferred
 	})
-	return len(c.directory) != before || c.deferredBuiltins != beforeBuiltins
+	return len(c.directory) != before
 }
 
 func (c *hostedProxyCatalog) queuePending(id tools.ToolID, now time.Time) {

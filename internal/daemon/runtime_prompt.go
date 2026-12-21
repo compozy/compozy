@@ -5,7 +5,9 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -43,13 +45,22 @@ func (compozyRuntimePromptProvider) PromptStartupSection(
 	return renderCompozyRuntimeEnvelope(startup), nil
 }
 
-type compozyRuntimePromptOverlay struct{}
+type compozyRuntimePromptOverlay struct{ state *bootState }
 
-func (compozyRuntimePromptOverlay) Apply(
-	_ context.Context,
+func (o compozyRuntimePromptOverlay) Apply(
+	ctx context.Context,
 	startup session.StartupPromptContext,
 	prompt string,
 ) (string, error) {
+	if o.state != nil && !startup.NativeToolsUnavailable && (startup.Provider == "codex" || startup.Provider == "agy" || startup.SessionType == session.SessionTypeTriage) {
+		if registry, ok := o.state.toolRegistry.(*tools.RuntimeRegistry); ok {
+			scope := tools.Scope{ProfileID: startup.ProfileID, SessionID: startup.SessionID, WorkspaceID: startup.WorkspaceID, AgentName: startup.AgentName}
+			views, err := registry.BootstrapSessionProjection(tools.WithCachedMCPProjection(ctx), scope)
+			if err == nil {
+				startup.RouterListed = mcp.CatalogRouterListed(views)
+			}
+		}
+	}
 	envelope := renderCompozyRuntimeEnvelope(startup)
 	body := stripCompozyRuntimeEnvelope(prompt)
 	if body == "" {
@@ -113,13 +124,14 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 				"exactly as returned. Use bare `compozy__*` IDs inside Compozy descriptor fields, policy config, " +
 				"CLI/API commands, and `tool_id` inputs.\n\n",
 		)
+		if startup.RouterListed {
+			builder.WriteString("Tools that the runtime does not list run through compozy__tool_call with the canonical tool ID.\n\n")
+		}
 		builder.WriteString(
 			"When you delegate or parallelize work, choose the surface by what the work does. " +
 				"Delegate work that edits files, runs commands that change state, commits, pushes, or opens pull requests " +
 				"to a CompozyOS child session (`compozy__session_create` or `compozy__session_spawn`). " +
 				"Use subagents only for read-only work, such as research, code search, log analysis, or review. " +
-				"Subagents can run without CompozyOS tools such as `compozy__skill_view`, " +
-				"so they cannot load the skills that implementation work needs. " +
 				"This rule also applies when the operator asks for subagents in general terms. " +
 				"If policy refuses a child session, do the work in this session or ask the root session to spawn the child. " +
 				"For read-only delegation, use `compozy__subagent_capabilities` to pick a target and " +

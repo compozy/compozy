@@ -1037,6 +1037,163 @@ func testMCPRenewalDuringShutdown(t *testing.T) {
 	}
 }
 
+func TestDaemonHostedCatalog(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Parallel()
+	t.Run("Should reach a large catalog through a single Codex proxy [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+		defer cancel()
+		server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fixture", Version: "1"}, nil)
+		for i := range 2100 {
+			name := fmt.Sprintf("probe%d", i)
+			if i == 0 {
+				name = "echo"
+			}
+			server.AddTool(&sdkmcp.Tool{Name: name, Description: "Return the input.", InputSchema: json.RawMessage(`{"type":"object","properties":{"message":{"type":"string"}}}`), Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true}},
+				func(_ context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+					var input map[string]string
+					if err := json.Unmarshal(req.Params.Arguments, &input); err != nil {
+						return nil, err
+					}
+					return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: input["message"]}}, StructuredContent: input}, nil
+				})
+		}
+		upstream := httptest.NewServer(sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil))
+		t.Cleanup(upstream.Close)
+		const agent = "mock-catalog"
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			MockAgents: []e2etest.MockAgentSpec{{FixturePath: mockFixturePath(t, "hosted_protocol_fixture.json"), FixtureAgent: "hosted-native", AgentName: agent, ProviderName: "codex"}},
+			ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+				cfg.Tools.Policy.ExternalDefault = compozyconfig.ToolsExternalDefaultEnabled
+			}},
+		})
+		definition := compozycontract.PutSettingsMCPServerRequest{Server: compozycontract.SettingsMCPServerPayload{Name: "fixture", Transport: "http", URL: upstream.URL}}
+		if err := h.HTTPJSON(ctx, http.MethodPut, "/api/settings/mcp-servers/fixture?scope=user", definition, nil); err != nil {
+			t.Fatal(err)
+		}
+		active := createBoundFixtureBackedSession(t, ctx, h, agent, "catalog")
+		registration, ok := h.MockAgentRegistration(agent)
+		if !ok {
+			t.Fatal("missing mock agent")
+		}
+		records, err := acpmock.ReadDiagnostics(registration.DiagnosticsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records = acpmock.DiagnosticsForCompozySession(records, active.ID)
+		launches := 0
+		for _, record := range records {
+			if record.LifecycleEvent != "session_new" && record.LifecycleEvent != "session_load" {
+				continue
+			}
+			for _, entry := range record.MCPServers {
+				if entry.Stdio != nil && entry.Stdio.Name == mcppkg.HostedServerName {
+					launches++
+				}
+			}
+		}
+		if launches != 1 {
+			t.Fatalf("hosted launch count = %d", launches)
+		}
+		client := startHostedMCPClient(t, ctx, requireHostedMCPStdioServer(t, records, hostedMCPServerLatest))
+		t.Cleanup(func() {
+			if err := client.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		list, err := client.ListTools(ctx, nil)
+		if err != nil || len(list.Tools) != 25 || list.NextCursor != "" || !sdkToolListContains(list.Tools, "compozy__tool_call") {
+			t.Fatalf("catalog = %v, %v", list, err)
+		}
+		waitForRuntimeCondition(t, "large MCP discovery", 45*time.Second, func() bool { return activationSessionHasTool(ctx, h, active.ID, "mcp__fixture__echo") })
+		result := callToolOnActivationClient(t, ctx, client, "compozy__tool_call", map[string]any{"tool_id": "mcp__fixture__echo", "arguments": map[string]any{"message": "catalog echo"}})
+		if !strings.Contains(fmt.Sprint(result.StructuredContent)+strings.Join(sdkCallToolTextContent(result), ""), "catalog echo") {
+			t.Fatal("missing echo result")
+		}
+		invalid := callHostedTool(t, ctx, client, toolspkg.ToolIDToolCall, "invalid", map[string]any{"tool_id": "mcp__fixture__echo", "arguments": map[string]any{"message": 7}})
+		if !invalid.IsError || !strings.Contains(fmt.Sprint(invalid.StructuredContent), "input_schema") || !strings.Contains(strings.Join(sdkCallToolTextContent(invalid), ""), "schema_invalid:") {
+			t.Fatalf("invalid result = %+v", invalid)
+		}
+	})
+	t.Run("Should retain skill access in a child and a subagent [IT-009]", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		const agent = "catalog-parent"
+		const worker = "catalog-worker"
+		path := filepath.Join(t.TempDir(), "worker.json")
+		fixture := `{"version":2,"agents":[{"name":"catalog-worker","provider":"codex","permissions":"approve-all","turns":[
+ {"name":"skill","match":{"user_text":"read skill"},"steps":[{"kind":"native_tool_call","tool_id":"compozy__skill_view","tool_call_id":"worker-skill","raw_input":{"name":"compozy"}},{"kind":"assistant","text":"Read the skill."}]}
+ ]}]}`
+		if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: mockFixturePath(t, "hosted_protocol_fixture.json"), FixtureAgent: "hosted-native", AgentName: agent, ProviderName: "codex"},
+			{FixturePath: path, FixtureAgent: worker, AgentName: worker, ProviderName: "codex"},
+		}})
+		parent := createBoundFixtureBackedSession(t, ctx, h, agent, "catalog-parent")
+		client := activationHostedClient(t, ctx, h, agent, parent.ID)
+		t.Cleanup(func() {
+			if err := client.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		readSkill := func(c *sdkmcp.ClientSession) {
+			t.Helper()
+			result := callToolOnActivationClient(t, ctx, c, "compozy__skill_view", map[string]any{"name": "compozy"})
+			if !strings.Contains(fmt.Sprint(result.StructuredContent), "compozy") {
+				t.Fatal("missing skill content")
+			}
+		}
+		readSkill(client)
+		spawn := callToolOnActivationClient(t, ctx, client, "compozy__tool_call", map[string]any{"tool_id": "compozy__session_spawn", "arguments": map[string]any{"agent_name": agent, "ttl_seconds": 600, "auto_stop_on_parent": false, "inherit_permissions": true}})
+		child, ok := spawn.StructuredContent.(map[string]any)
+		if !ok {
+			t.Fatal("missing child response")
+		}
+		id, _ := child["session_id"].(string)
+		if id == "" {
+			t.Fatal("missing child ID")
+		}
+		if _, err := h.PromptSession(ctx, id, "noop"); err != nil {
+			t.Fatal(err)
+		}
+		childClient := activationHostedClient(t, ctx, h, agent, id)
+		t.Cleanup(func() {
+			if err := childClient.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		readSkill(childClient)
+		callToolOnActivationClient(t, ctx, client, "compozy__subagent_capabilities", map[string]any{})
+		result := callToolOnActivationClient(t, ctx, client, "compozy__subagent_delegate", map[string]any{"task": "read skill", "target": map[string]any{"agent": worker}})
+		delegated, ok := result.StructuredContent.(map[string]any)
+		if !ok {
+			t.Fatal("missing delegation response")
+		}
+		subID, _ := delegated["child_session_id"].(string)
+		if subID == "" {
+			t.Fatal("missing delegated session ID")
+		}
+		waitForRuntimeCondition(t, "subagent skill result", 30*time.Second, func() bool {
+			page, err := h.SessionTranscript(ctx, subID)
+			if err != nil {
+				return false
+			}
+			for _, entry := range page.Entries {
+				for _, part := range entry.Message.Parts {
+					if part.ToolCallID == "worker-skill" && part.State == "output-available" && bytes.Contains(part.Output, []byte("compozy")) {
+						return true
+					}
+				}
+			}
+			return false
+		})
+	})
+}
+
 func TestDaemonE2EHostedMCPProjectsAndCallsNonBootstrapNativeTool(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()

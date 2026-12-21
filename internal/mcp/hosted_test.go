@@ -1023,8 +1023,62 @@ func TestHostedServiceValidatesPeerAndBinaryFailClosed(t *testing.T) {
 	})
 }
 
+type hostedRouterRenderer struct{ request ToolComponentRequest }
+
+func (r *hostedRouterRenderer) RenderForTool(_ context.Context, req ToolComponentRequest) {
+	r.request = req
+}
+
 func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resolve routed terminals and extension turns before dispatch [UT-054]", func(t *testing.T) {
+		t.Parallel()
+		executable := hostedTestExecutable(t, "compozy")
+		peer := hostedTestPeer(executable)
+		registry := &hostedRegistryStub{views: []tools.ToolView{hostedRouterView(t), hostedToolView(tools.ToolIDTerminalExec), hostedToolView("ext__fixture__open")}}
+		service := newHostedTestService(t, executable, registry, time.Now)
+		renderer := &hostedRouterRenderer{}
+		service.componentRenderer = renderer
+		service.activeTurnID = func(context.Context, string, string, int64) string { return "turn" }
+		bind := hostedTestBind(t, service, "session", peer)
+		if err := service.BindRun(t.Context(), "session", "run", 1); err != nil {
+			t.Fatal(err)
+		}
+		request := HostedCallRequest{BindID: bind.BindID, ToolName: tools.ToolIDToolCall.String(), Input: []byte(`{"tool_id":"compozy__terminal_exec"}`)}
+		proxy := newHostedProxyClientStub(bind)
+		proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
+			return service.Call(t.Context(), req, peer)
+		}
+		session := startHostedBudgetProxy(t, proxy, HostedProxyOptions{Catalog: true}, nil)
+		terminal := &mcpsdk.CallToolParams{Name: request.ToolName, Arguments: request.Input}
+		if result, err := session.CallTool(t.Context(), terminal); err != nil || result.IsError {
+			t.Fatalf("active terminal = %v, %v", result, err)
+		}
+		_, call := registry.lastCall(t)
+		if call.ToolID != tools.ToolIDTerminalExec || call.RunID != "run" || call.RoutedBy != tools.ToolIDToolCall {
+			t.Fatal("wrong terminal target")
+		}
+		registry.mu.Lock()
+		registry.result = tools.ToolResult{Structured: []byte(`{}`), Component: &tools.ToolComponentBinding{Extension: "fixture", Component: "panel"}}
+		registry.mu.Unlock()
+		extension := request
+		extension.Input = []byte(`{"tool_id":"ext__fixture__open"}`)
+		response, err := service.Call(t.Context(), extension, peer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.AfterResponse(func() {})
+		if renderer.request.ToolID != "ext__fixture__open" || renderer.request.TurnID != "turn" {
+			t.Fatalf("render = %+v", renderer.request)
+		}
+		service.ReleaseRun("session", "run", 1)
+		if result, err := session.CallTool(t.Context(), terminal); err != nil || !result.IsError {
+			t.Fatalf("released terminal = %v, %v", result, err)
+		}
+		if _, err := service.Call(t.Context(), request, peer); !errors.Is(err, ErrHostedRunRequired) {
+			t.Fatalf("released call = %v", err)
+		}
+	})
 
 	for _, outcome := range []string{"active", "released", "different run", "different generation", "revoked", "canceled", "aborted"} {
 		t.Run("Should revalidate the resumed terminal bind "+outcome, func(t *testing.T) {

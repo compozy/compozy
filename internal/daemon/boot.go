@@ -386,7 +386,7 @@ func (d *Daemon) bootHarnessPromptRuntime(
 			)...,
 		),
 	)
-	state.startupOverlay = compozyRuntimePromptOverlay{}
+	state.startupOverlay = compozyRuntimePromptOverlay{state: state}
 	skillsCatalogAugmenter := newSkillsCatalogAugmenterState(
 		state.skillsRegistry,
 		func() session.AgentResolver {

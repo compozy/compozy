@@ -1567,7 +1567,7 @@ func TestPiBridgeStartupFailures(t *testing.T) {
 			t.Fatal("inline command bypassed bridge")
 		}
 	})
-	t.Run("Should persist a typed startup warning before the first prompt exists", func(t *testing.T) {
+	t.Run("Should keep the session available after a Pi bridge warning [UT-081]", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		session := createSession(t, h)
@@ -1582,6 +1582,9 @@ func TestPiBridgeStartupFailures(t *testing.T) {
 		}
 		events, err := session.recorderHandle().
 			Query(t.Context(), store.EventQuery{Type: acp.EventTypeRuntimeWarning, Limit: 10})
+		if _, statusErr := h.manager.Status(t.Context(), session.ID); statusErr != nil {
+			t.Fatal(statusErr)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

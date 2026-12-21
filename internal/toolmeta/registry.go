@@ -16,9 +16,8 @@ const HostedBindNonceFlag = "--bind-nonce"
 // HostedToolListThresholdFlag carries the daemon-selected listing budget to the private proxy command.
 const HostedToolListThresholdFlag = "--tool-list-threshold"
 
-// HostedDeferBuiltinsFlag instructs the private proxy to expose only the curated core
-// builtin tools eagerly and defer remaining compozy__* tools behind compozy__tool_search.
-const HostedDeferBuiltinsFlag = "--defer-builtins"
+// HostedCatalogFlag selects the fixed tool catalog on the private proxy.
+const HostedCatalogFlag = "--catalog"
 
 // NativeEntry returns curated progress metadata for Compozy's native tool namespace.
 func NativeEntry(toolID string) (Entry, bool) {

@@ -318,6 +318,28 @@ func (r *flushSignalRecorder) awaitFlush(t *testing.T, label string) {
 
 func TestHostedMCPJSONToolErrors(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain a routed schema and safe discovery guidance [UT-055]", func(t *testing.T) {
+		t.Parallel()
+		router, service, peer := newHostedMCPRouteTestHarnessWithRegistry(t, newApprovalRequiredHostedMCPToolRegistry(t))
+		bind := launchAndBindHostedMCP(t, service, peer, "sess-routed")
+		for _, id := range []string{"compozy__hosted_approval", "mcp__fixture__missing"} {
+			body := fmt.Sprintf(`{"bind_id":%q,"tool_name":"compozy__tool_call","input":{"tool_id":%q,"arguments":{"extra":1}}}`, bind.BindID, id)
+			recorder := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/internal/hosted-mcp/tools/call", strings.NewReader(body))
+			router.ServeHTTP(recorder, req.WithContext(mcppkg.ContextWithPeerInfo(req.Context(), peer, nil)))
+			payload := decodeHostedMCPToolError(t, recorder).Error
+			if payload.ToolID.String() != id {
+				t.Fatalf("target = %s", payload.ToolID)
+			}
+			if id == "compozy__hosted_approval" {
+				if recorder.Code != http.StatusBadRequest || payload.Code != toolspkg.ErrorCodeInvalidInput || !slices.Contains(payload.ReasonCodes, toolspkg.ReasonSchemaInvalid) || !strings.Contains(string(payload.InputSchema), "additionalProperties") {
+					t.Fatalf("schema error = %d %+v", recorder.Code, payload)
+				}
+			} else if recorder.Code != http.StatusNotFound || !strings.HasSuffix(payload.Message, "Call compozy__tool_search to find the tool ID.") {
+				t.Fatalf("missing = %d %+v", recorder.Code, payload)
+			}
+		}
+	})
 
 	for _, tc := range []struct {
 		name    string

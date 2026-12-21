@@ -1892,6 +1892,17 @@ func TestUnixSocketClientToolMethodsReturnStructuredErrors(t *testing.T) {
 
 func TestUnixSocketClientHostedMCPMethods(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the inner input schema in the hosted UDS client [UT-055]", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"), hostedMCPCallTimeout: time.Second, streamClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return newHTTPResponse(http.StatusBadRequest, `{"error":{"code":"tool_invalid_input","tool_id":"mcp__fixture__echo","message":"invalid tool request","reason_codes":["schema_invalid"],"input_schema":{"type":"object"}}}`), nil
+		})}}
+		_, err := client.CallHostedMCP(t.Context(), mcppkg.HostedCallRequest{BindID: "bind", ToolName: "compozy__tool_call", Input: []byte(`{"tool_id":"mcp__fixture__echo"}`)})
+		failure, ok := errors.AsType[*toolAPIError](err)
+		if !ok || string(failure.Response().Error.InputSchema) != `{"type":"object"}` {
+			t.Fatalf("schema error = %v", err)
+		}
+	})
 
 	t.Run("Should fetch a complete large catalog after a projection notification", func(t *testing.T) {
 		t.Parallel()
