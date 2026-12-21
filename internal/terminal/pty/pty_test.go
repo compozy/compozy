@@ -129,6 +129,9 @@ func TestUnixPTYHardening(t *testing.T) {
 			Mode: ModePTY, Cols: 80, Rows: 24,
 		})
 		defer stopTestProc(t, proc)
+		if err := proc.(*unixProc).reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "child-ready"); err != nil {
 			t.Fatal(err)
 		}
@@ -793,19 +796,36 @@ func TestShellIntegrationContract(t *testing.T) {
 				}, MarkerNonce: "first", ShellIntegration: true, Mode: ModePTY, Cols: 80, Rows: 24,
 			})
 			defer stopTestProc(t, proc)
+			if err := proc.(*unixProc).reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			reader := bufio.NewReader(proc.Reader())
+			var output strings.Builder
+			for {
+				chunk, readErr := reader.ReadString('\\')
+				output.WriteString(chunk)
+				if readErr != nil {
+					t.Fatalf("first prompt: %v, output = %q", readErr, output.String())
+				}
+				if strings.Contains(chunk, "7113;v1;first;P;cwd=") {
+					break
+				}
+			}
+			if strings.Contains(output.String(), "7113;v1;first;S;cmd=") {
+				t.Fatalf("startup hook emitted a command: %q", output.String())
+			}
 			if _, err := proc.Write([]byte("cd next\nexit\n")); err != nil {
 				t.Fatal(err)
 			}
-			output, err := io.ReadAll(proc.Reader())
+			rest, err := io.ReadAll(reader)
 			if err != nil {
 				t.Fatal(err)
 			}
-			text := string(output)
-			initial := strings.Index(text, "7113;v1;first;P;cwd=")
+			text := string(rest)
 			start := strings.Index(text, "7113;v1;first;S;cmd=")
 			last := strings.LastIndex(text, "7113;v1;first;P;cwd=")
-			if initial < 0 || start <= initial || last <= start || !strings.Contains(text[last:], "next\x1b\\") {
-				t.Fatalf("missing initial or updated prompt: %q", text)
+			if start < 0 || last <= start || !strings.Contains(text[last:], "next\x1b\\") {
+				t.Fatalf("missing updated prompt: %q", text)
 			}
 		})
 	}
@@ -828,6 +848,9 @@ fi
 			ShellIntegration: true, Mode: ModePTY, Cols: 80, Rows: 24,
 		})
 		defer stopTestProc(t, proc)
+		if err := proc.(*unixProc).reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := proc.Write([]byte("false\n\nexit\n")); err != nil {
 			t.Fatal(err)
 		}

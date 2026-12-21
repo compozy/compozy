@@ -214,6 +214,7 @@
     "shell_commands_the_terminal_is_still_opening_try_closing_it": "The terminal is still opening. Try closing it again when it is ready.",
     "shell_commands_select_the_terminals_workspace_before_closing_it": "Select the terminal's workspace before closing it.",
     "shell_commands_the_terminal_changed_while_closing_try_again": "The terminal changed while closing. Try again.",
+    "shell_commands_terminal_idle_close_refused": "The daemon could not confirm an idle prompt. Try closing the terminal again.",
     "shell_commands_terminal_termination_was_not_confirmed_try_again": "Terminal termination was not confirmed. Try again.",
     "shell_commands_could_not_close_terminal": "Could not close terminal",
     "shell_commands_try_closing_the_window_again": "Try closing the window again.",

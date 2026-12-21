@@ -152,11 +152,16 @@ export const CloseRunningTerminals: Story = {
     const [controller] = useState(() => {
       const close = new TerminalWindowClose();
       close.confirmation.set({
-        terminals: Array.from({ length: 10 }, (_, index) => ({
-          ...TERMINAL_FIXTURES[0]!,
-          id: `terminal-${index}`,
-          title: `workspace/build-and-release/worker-${index + 1}`,
-          profile_name: index % 2 ? "staging" : "work",
+        total: 10,
+        items: Array.from({ length: 10 }, (_, index) => ({
+          key: `terminal-${index}`,
+          terminal: {
+            ...TERMINAL_FIXTURES[0]!,
+            id: `terminal-${index}`,
+            title: `workspace/build-and-release/worker-${index + 1}`,
+            profile_name: index % 2 ? "staging" : "work",
+          },
+          reasons: index % 2 ? ["recording"] : ["foreground_process"],
         })),
         answer: () => close.confirmation.set(null),
       });
@@ -172,6 +177,8 @@ export const CloseRunningTerminals: Story = {
       dialog.getByRole("heading", { name: "Close 10 running terminals?" })
     ).toBeVisible();
     await expect(dialog.getAllByRole("listitem")).toHaveLength(10);
+    await expect(dialog.getAllByText("Foreground process running")).toHaveLength(5);
+    await expect(dialog.getAllByText("Recording in progress")).toHaveLength(5);
     await expect(dialog.getByRole("button", { name: "Terminate and close" })).toBeVisible();
     const cancel = dialog.getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(cancel).toHaveFocus());

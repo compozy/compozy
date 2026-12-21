@@ -3,6 +3,7 @@
 
 export {
   TerminalApiError,
+  TerminalProtocolError,
   answerTerminalInputRequest,
   closeTerminal,
   controlTerminalRecording,

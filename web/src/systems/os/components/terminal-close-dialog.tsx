@@ -12,14 +12,38 @@ import {
   DialogTitle,
   ScrollArea,
 } from "@compozy/ui";
+import type { TerminalActivity } from "@/systems/terminal";
 import type { TerminalWindowClose } from "../lib/terminal-window-close";
+
+function activityLabel(
+  reason: TerminalActivity["reasons"][number],
+  locale: ReturnType<typeof useLocale>
+) {
+  switch (reason) {
+    case "foreground_process":
+      return m.shell_terminal_foreground_process({}, { locale });
+    case "subprocess":
+      return m.shell_terminal_subprocess({}, { locale });
+    case "shell_command":
+      return m.shell_terminal_command_in_progress({}, { locale });
+    case "pending_input":
+      return m.shell_terminal_pending_input({}, { locale });
+    case "recording":
+      return m.shell_terminal_recording_in_progress({}, { locale });
+    case "unverified":
+      return m.shell_terminal_activity_unverified({}, { locale });
+  }
+}
 
 /** Confirms process termination for the captured close scope, with Cancel focused first. */
 export function TerminalCloseDialog({ controller }: { controller: TerminalWindowClose }) {
   const locale = useLocale();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmation = useAtom(controller.confirmation);
-  const terminalCount = confirmation?.terminals.length ?? 0;
+  const total = confirmation?.total ?? 0;
+  const mixed = total > (confirmation?.items.length ?? 0);
+  const terminalCount = new Intl.NumberFormat(locale).format(total);
+  const labels = new Intl.ListFormat(locale, { type: "unit", style: "short" });
   return (
     <Dialog
       open={confirmation !== null}
@@ -34,12 +58,16 @@ export function TerminalCloseDialog({ controller }: { controller: TerminalWindow
       >
         <DialogHeader>
           <DialogTitle>
-            {terminalCount > 1
-              ? m.shell_close_running_terminals({ terminalCount }, { locale })
-              : m.shell_close_running_terminal({}, { locale })}
+            {mixed
+              ? m.shell_close_terminal_group({ terminalCount }, { locale })
+              : total > 1
+                ? m.shell_close_running_terminals({ terminalCount }, { locale })
+                : m.shell_close_running_terminal({}, { locale })}
           </DialogTitle>
           <DialogDescription>
-            {m.shell_closing_terminates_these_terminals_and_their_running_work({}, { locale })}
+            {mixed
+              ? m.shell_close_terminal_group_description({}, { locale })
+              : m.shell_closing_terminates_these_terminals_and_their_running_work({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <ScrollArea
@@ -47,19 +75,32 @@ export function TerminalCloseDialog({ controller }: { controller: TerminalWindow
           viewportClassName="h-auto max-h-[35dvh] focus-visible:shadow-focus-inset"
         >
           <ul
-            aria-label={m.shell_running_terminals({}, { locale })}
+            aria-label={
+              mixed
+                ? m.shell_terminals_needing_confirmation({}, { locale })
+                : m.shell_running_terminals({}, { locale })
+            }
             className="divide-y divide-line-soft px-3"
           >
-            {confirmation?.terminals.map(terminal => (
-              <li
-                key={terminal.id}
-                className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 py-2"
-              >
-                <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg">
-                  {terminal.title}
-                </span>
-                <span className="ms-auto min-w-0 wrap-anywhere font-mono text-eyebrow text-subtle">
-                  {terminal.profile_name}
+            {confirmation?.items.map(({ key, terminal, reasons }) => (
+              <li key={key} className="flex min-w-0 flex-col gap-1 py-2">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg">
+                    {terminal.title || terminal.shell || terminal.id}
+                  </span>
+                  <span className="ms-auto min-w-0 wrap-anywhere font-mono text-eyebrow text-subtle">
+                    {terminal.profile_name}
+                  </span>
+                </div>
+                <span className="wrap-anywhere text-small-body text-subtle">
+                  {labels.format(
+                    reasons
+                      .filter(
+                        reason =>
+                          reason !== "shell_command" || !reasons.includes("foreground_process")
+                      )
+                      .map(reason => activityLabel(reason, locale))
+                  )}
                 </span>
               </li>
             ))}

@@ -214,6 +214,7 @@
     "shell_commands_the_terminal_is_still_opening_try_closing_it": "O terminal ainda está abrindo. Tente fechá-lo quando estiver pronto.",
     "shell_commands_select_the_terminals_workspace_before_closing_it": "Selecione o projeto do terminal antes de fechá-lo.",
     "shell_commands_the_terminal_changed_while_closing_try_again": "O terminal mudou durante o fechamento. Tente novamente.",
+    "shell_commands_terminal_idle_close_refused": "O daemon não conseguiu confirmar que o terminal estava ocioso. Tente fechar o terminal novamente.",
     "shell_commands_terminal_termination_was_not_confirmed_try_again": "Não foi possível confirmar o encerramento do terminal. Tente novamente.",
     "shell_commands_could_not_close_terminal": "Não foi possível fechar o terminal",
     "shell_commands_try_closing_the_window_again": "Tente fechar a janela novamente.",

@@ -27,7 +27,7 @@ Walk:
 2. From the head, open the Journal; confirm the head shows the Journal crumb with a back affordance, and back returns to the same terminal with its scroll intact.
 3. Use the head's New terminal; confirm a second terminal opens as a new tab right after the current one on the desktop tab bar and that tab bar is the only tab strip visible.
 4. Use the dock's right-click Open in split; confirm another terminal opens in a split beside the focused terminal, each window with its own head, without touching the existing terminals.
-5. Use Stop and confirm the window stays on the exit bar. Close it with the window's Close control without a running warning. A running terminal instead asks for confirmation; there is no redundant Close terminal header action.
+5. Use Stop and confirm the window stays on the exit bar. Close it with the window's Close control without a running warning. Close a verified idle shell without a warning. Run `cat` in another terminal and check the confirmation. The header has no duplicate Close action.
 
 2026-09-30 queued adoption acceptance: seed eight running terminals, open Terminal from the dock,
 and immediately use New terminal while the adopted terminal's route is settling. The deliberate
