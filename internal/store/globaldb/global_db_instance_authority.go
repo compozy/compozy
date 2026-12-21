@@ -20,6 +20,18 @@ func (r *InstanceRepo) InstanceCaller(ctx context.Context, sessionID string) (ag
 	return caller, err
 }
 
+// OriginatingInstanceID returns the instance that owns the session lineage, without its policy.
+func (r *InstanceRepo) OriginatingInstanceID(ctx context.Context, sessionID string) (string, error) {
+	if err := r.checkReady(ctx, "resolve originating instance"); err != nil {
+		return "", err
+	}
+	id, err := r.readQueries.GetOriginatingInstanceID(ctx, sessionID)
+	if err != nil {
+		return "", fmt.Errorf("store: read originating instance of session %q: %w", sessionID, err)
+	}
+	return id, nil
+}
+
 // MCPProjectionCaller returns the policy and the row it was decoded from.
 func (r *InstanceRepo) MCPProjectionCaller(
 	ctx context.Context, sessionID string,
@@ -161,15 +173,7 @@ func (r *SessionRepo) SessionLineageInstanceID(ctx context.Context, sessionID st
 	if err := r.checkReady(ctx, "resolve session instance lineage"); err != nil {
 		return "", err
 	}
-	row, err := r.readQueries.GetInstanceCaller(ctx, sessionID)
-	if err != nil {
-		return "", err
-	}
-	id, ok := row.OriginatingInstanceID.(string)
-	if !ok {
-		return "", errors.New("store: invalid originating instance")
-	}
-	return id, nil
+	return r.readQueries.GetOriginatingInstanceID(ctx, sessionID)
 }
 
 // RequireInstanceSessionActive is the dispatch boundary for direct Loop-owned prompts.
@@ -183,13 +187,9 @@ func (r *SessionRepo) RequireInstanceSessionActive(ctx context.Context, sessionI
 }
 
 func requireInstanceSessionActive(ctx context.Context, q *sqlcgen.Queries, sessionID string) error {
-	caller, err := q.GetInstanceCaller(ctx, sessionID)
+	id, err := q.GetOriginatingInstanceID(ctx, sessionID)
 	if err != nil {
 		return err
-	}
-	id, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return errors.New("store: invalid originating instance")
 	}
 	if id == "" {
 		return nil

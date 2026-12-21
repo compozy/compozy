@@ -30,6 +30,8 @@ type ProjectionState struct {
 
 type CallerReader interface {
 	InstanceCaller(context.Context, string) (Caller, error)
+	// OriginatingInstanceID resolves the same lineage as InstanceCaller, without the policy.
+	OriginatingInstanceID(context.Context, string) (string, error)
 }
 
 type Authority struct{ Callers CallerReader }

@@ -1773,6 +1773,17 @@ func TestBaseHandlersListSessionsErrorBranches(t *testing.T) {
 	}
 }
 
+// lineageOnlyCallers refuses the policy read that a catalog event does not need.
+type lineageOnlyCallers struct{ instanceID string }
+
+func (lineageOnlyCallers) InstanceCaller(context.Context, string) (agentinstance.Caller, error) {
+	return agentinstance.Caller{}, errors.New("unexpected caller policy read")
+}
+
+func (c lineageOnlyCallers) OriginatingInstanceID(context.Context, string) (string, error) {
+	return c.instanceID, nil
+}
+
 func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 	t.Parallel()
 
@@ -1865,6 +1876,46 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should resolve a session event to its instance without reading the caller policy", func(t *testing.T) {
+		t.Parallel()
+		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "stream.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+			AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := make(chan session.CatalogEvent, 1)
+		events <- session.CatalogEvent{Sequence: 1, SessionID: "descendant", ProfileID: store.DefaultProfileID}
+		close(events)
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{
+			SubscribeCatalogFn: func(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+				return events, func() {}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+			Store:     db.Instances(),
+			Authority: agentinstance.Authority{Callers: lineageOnlyCallers{instanceID: instance.ID}},
+		}
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(
+			t.Context(), "GET", "/sessions/catalog-stream?all_workspaces=true", nil,
+		))
+		body := response.Body.String()
+		if response.Code != 200 || strings.Count(body, "event: agent_instance.updated\n") != 1 ||
+			!strings.Contains(body, instance.ID) {
+			t.Fatalf("stream %d: %s", response.Code, body)
+		}
+	})
 
 	t.Run("Should upgrade a scoped resumable stream and release its subscription on disconnect", func(t *testing.T) {
 		t.Parallel()

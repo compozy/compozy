@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +141,24 @@ func BenchmarkRuntimeOverviewPoll(b *testing.B) {
 		hooks, err := db.CountHookDispatchesSince(ctx, query)
 		if err != nil || events != rows || hooks.Runs != rows/4 {
 			b.Fatalf("events=%d hooks=%+v error=%v", events, hooks, err)
+		}
+	}
+}
+
+// The prompt gate and each catalog event resolve the owning instance of one session.
+func BenchmarkRuntimeSessionLineage(b *testing.B) {
+	ctx := b.Context()
+	db := runtimeCatalogFixture(b)
+	policy := `{"tools":["` + strings.Repeat("x", 8192) + `"]}`
+	if _, err := db.db.ExecContext(ctx,
+		"UPDATE sessions SET permission_policy_json = ? WHERE id = 'perf-session-0000'", policy,
+	); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if id, err := db.SessionLineageInstanceID(ctx, "perf-session-0000"); err != nil || id != "" {
+			b.Fatalf("lineage=%q error=%v", id, err)
 		}
 	}
 }
