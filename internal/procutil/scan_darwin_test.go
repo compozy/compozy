@@ -2,6 +2,7 @@ package procutil
 
 import (
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,6 +95,37 @@ func TestDarwinNegativeArgsCache(t *testing.T) {
 		_, hits, size = cache.snapshotMatch([]unix.KinfoProc{other}, int(uid))
 		if hits != 1 || size != 1 {
 			t.Fatalf("after prune snapshotMatch hits=%d size=%d, want 1/1", hits, size)
+		}
+	})
+
+	t.Run("Should walk each process table without state from the table before it", func(t *testing.T) {
+		t.Parallel()
+
+		table := func(links ...[2]int32) []unix.KinfoProc {
+			rows := make([]unix.KinfoProc, 0, len(links))
+			for _, link := range links {
+				row := makeRow(link[0], 1700000000, 0, "proc", 501)
+				row.Eproc.Ppid = link[1]
+				rows = append(rows, row)
+			}
+			return rows
+		}
+		for _, tc := range []struct {
+			rows []unix.KinfoProc
+			want []int
+		}{
+			// The longer first table leaves matches, positions, and PID 13 behind for the next walks.
+			{rows: table([2]int32{10, 1}, [2]int32{11, 10}, [2]int32{12, 11}, [2]int32{13, 10}), want: []int{10, 11, 12, 13}},
+			{rows: table([2]int32{12, 13}, [2]int32{11, 1}, [2]int32{10, 1}), want: []int{10}},
+			{rows: table([2]int32{11, 1}), want: []int{}},
+		} {
+			got := make([]int, 0, len(tc.want))
+			for _, process := range filterDarwinDescendants(tc.rows, []int{10}, nil) {
+				got = append(got, process.PID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("descendants of 10 = %v, want %v", got, tc.want)
+			}
 		}
 	})
 
