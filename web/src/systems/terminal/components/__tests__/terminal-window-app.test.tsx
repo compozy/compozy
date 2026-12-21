@@ -331,10 +331,14 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(field).toHaveFocus();
     expect(next).toHaveBeenCalledWith("build", expect.objectContaining({ incremental: true }));
     await userEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+    next.mockImplementationOnce(() => {
+      throw new SyntaxError("invalid expression");
+    });
     fireEvent.change(field, { target: { value: "[" } });
     expect(screen.getByText("Invalid expression")).toBeVisible();
     expect(clear).toHaveBeenCalled();
     fireEvent.change(field, { target: { value: "test.*" } });
+    expect(screen.queryByText("Invalid expression")).toBeNull();
     fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
     expect(previous).toHaveBeenCalledWith("test.*", expect.objectContaining({ regex: true }));
     fireEvent.keyDown(field, { key: "Enter" });

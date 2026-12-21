@@ -33,7 +33,8 @@ export function quoteTerminalPath(path: string, shell: string): string | null {
     .at(-1)
     ?.toLowerCase()
     .replace(/\.exe$/, "");
-  if (name === "powershell" || name === "pwsh") return "'" + path.replaceAll("'", "''") + "'";
+  if (name === "powershell" || name === "pwsh")
+    return "'" + path.replace(/['\u2018\u2019\u201a\u201b]/gu, quote => quote + quote) + "'";
   if (name === "cmd") {
     // CMD expands variables even inside double quotes. Reject ambiguous names.
     return /["%!]/.test(path) ? null : '"' + path + '"';

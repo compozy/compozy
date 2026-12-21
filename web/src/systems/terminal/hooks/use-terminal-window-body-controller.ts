@@ -89,16 +89,20 @@ export function useTerminalWindowBodyController({
     root && openFile
       ? {
           root,
-          cwd: directory.cwd,
+          cwd: activity?.cwd,
           open(target, source) {
-            if (!running) {
+            if (!running || terminalFileTarget(source, root)) {
               openFile(target);
               return;
             }
             // A shell can change directories between hover and click.
             void queryClient.fetchQuery(activityOptions).then(
               current => {
-                const destination = terminalFileTarget(source, root, current.cwd || terminal.cwd);
+                if (!current.cwd) {
+                  toast.error(m.terminal_cwd_unavailable({}, { locale }));
+                  return;
+                }
+                const destination = terminalFileTarget(source, root, current.cwd);
                 if (destination) openFile(destination);
                 else toast.error(m.terminal_file_outside_project({}, { locale }));
               },

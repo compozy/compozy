@@ -482,5 +482,3 @@ export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-cre
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
 export * from "./transcript-components";
 export * from "./labels";
-
-export { detectFilePath, resolveRootRelative } from "./lib/file-path-links";

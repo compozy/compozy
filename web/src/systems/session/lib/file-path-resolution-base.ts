@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import { workspaceDetailOptions, worktreesListOptions } from "@/systems/workspace";
 
-import type { FilePathBase } from "./file-path-links";
+import type { FilePathBase } from "@/lib/file-path-links";
 import { sessionKeys } from "./query-keys";
 import { sessionDetailOptions } from "./query-options";
 import type { SessionPayload } from "../types";

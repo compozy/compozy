@@ -152,10 +152,10 @@ export function TerminalPane({
                 ? "invisible px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
                 : "px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
             }
-            {...(engineLoader ? { engineLoader } : {})}
+            engineLoader={engineLoader}
             handleRef={handleRef}
             instanceId={instanceId}
-            {...(isHostShortcut ? { isHostShortcut } : {})}
+            isHostShortcut={isHostShortcut}
             onData={attachment.sendInput}
             onBell={pane?.inputEnabled ? onBell : undefined}
             onProposeDimensions={dimensions => {
@@ -206,23 +206,42 @@ export function TerminalPane({
         onViewJournal={onViewJournal}
         pane={pane}
       />
-      {display.exit ? (
-        <TerminalExitBar
-          directory={directory}
-          exit={display.exit}
-          retentionNote={terminalRetentionNote(
-            terminal,
-            exitRetentionMs,
-            display.retentionNow,
-            locale
-          )}
-          terminal={terminal}
-        />
-      ) : display.showSizeVote && display.settledCols !== null && display.settledRows !== null ? (
-        <TerminalSizeVoteBar cols={display.settledCols} rows={display.settledRows} />
-      ) : null}
+      <TerminalPaneFooter
+        display={display}
+        directory={directory}
+        exitRetentionMs={exitRetentionMs}
+        terminal={terminal}
+      />
     </div>
   );
+}
+
+function TerminalPaneFooter({
+  display,
+  directory,
+  terminal,
+  exitRetentionMs,
+}: Pick<TerminalPaneProps, "directory" | "terminal" | "exitRetentionMs"> & {
+  display: ReturnType<typeof useTerminalPaneStatus>;
+}) {
+  const locale = useLocale();
+  if (display.exit)
+    return (
+      <TerminalExitBar
+        directory={directory}
+        exit={display.exit}
+        retentionNote={terminalRetentionNote(
+          terminal,
+          exitRetentionMs,
+          display.retentionNow,
+          locale
+        )}
+        terminal={terminal}
+      />
+    );
+  if (!display.showSizeVote || display.settledCols === null || display.settledRows === null)
+    return null;
+  return <TerminalSizeVoteBar cols={display.settledCols} rows={display.settledRows} />;
 }
 
 function TerminalPaneConnectionOverlay({

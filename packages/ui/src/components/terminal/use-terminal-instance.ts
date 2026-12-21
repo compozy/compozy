@@ -128,6 +128,7 @@ export function useTerminalInstance(options: UseTerminalInstanceOptions): {
       const unsubscribe = addTerminalInstanceListener(instance, {
         onData: emitData,
         onBell: emitBell,
+        clearSearch: navigation.handle.clearSearch,
         onSelectionChange: emitSelectionChange,
         isHostShortcut: readHostShortcut,
         onRendererChange: emitRendererChange,

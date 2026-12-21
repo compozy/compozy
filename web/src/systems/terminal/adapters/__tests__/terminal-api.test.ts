@@ -1,3 +1,4 @@
+import { terminalActivityRetryInterval } from "../../lib/query-options";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -574,5 +575,23 @@ describe("terminalStreamPath", () => {
     ).toBe(
       "/api/workspaces/ws%2Fatlas/terminals/term%2Fone/stream?ticket=ticket%2Fone&mode=write&flow=ack&cols=120&rows=40&after_seq=512"
     );
+  });
+});
+
+describe("terminal activity recovery", () => {
+  it.each([
+    new TypeError("network"),
+    new TerminalProtocolError(502),
+    new TerminalApiError("busy", 503, "service_unavailable"),
+  ])("Should retry transient %s with a capped interval", error => {
+    expect(terminalActivityRetryInterval(error, 1)).toBe(5000);
+    expect(terminalActivityRetryInterval(error, 2)).toBe(10000);
+    expect(terminalActivityRetryInterval(error, 40)).toBe(30000);
+  });
+  it.each([401, 403, 404, 405, 501])("Should stop polling for status %i", status => {
+    expect(terminalActivityRetryInterval(new TerminalProtocolError(status), 1)).toBe(false);
+  });
+  it.each(["terminal_expired", "terminal_not_found"])("Should stop polling for %s", code => {
+    expect(terminalActivityRetryInterval(new TerminalApiError("gone", 410, code), 1)).toBe(false);
   });
 });

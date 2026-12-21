@@ -157,6 +157,20 @@ describe("TerminalView", () => {
     expect(scroll).toHaveBeenCalledWith(-1);
     ref.current!.clearSearch();
     expect(clear).toHaveBeenCalledOnce();
+    find.mockImplementationOnce(() => {
+      throw new SyntaxError("invalid expression");
+    });
+    expect(ref.current!.findNext("[", { regex: true })).toBe(false);
+    expect(results).toHaveBeenLastCalledWith(expect.objectContaining({ invalidRegex: true }));
+    ref.current!.findNext("ready", { regex: true });
+    publish({ resultIndex: 0, resultCount: 1 });
+    expect(results).toHaveBeenLastCalledWith({ current: 1, total: 1, limited: false });
+    clear.mockClear();
+    terminal.acceptKeyEvent(
+      new KeyboardEvent("keydown", { key: "K", ctrlKey: true, shiftKey: true })
+    );
+    expect(clear).toHaveBeenCalledOnce();
+    expect(results).toHaveBeenLastCalledWith({ current: null, total: 0, limited: false });
     unsubscribe();
     view.unmount();
     expect(dispose).toHaveBeenCalledOnce();
@@ -988,15 +1002,16 @@ describe("TerminalView", () => {
     );
     await waitFor(() => expect(register).toHaveBeenCalledOnce());
     const provider = register.mock.calls[0]![0];
-    provider.provideLinks(2, links => {
-      const link = links![0]!;
-      expect(link.text).toBe("https://a.co");
-      expect(link.range).toEqual({ start: { x: 4, y: 1 }, end: { x: 7, y: 2 } });
-      link.activate(new MouseEvent("click"), link.text);
-      expect(activate).not.toHaveBeenCalled();
-      link.activate(new MouseEvent("click", { ctrlKey: true }), link.text);
-      expect(activate).toHaveBeenCalledOnce();
-    });
+    const provided = vi.fn<Parameters<typeof provider.provideLinks>[1]>();
+    provider.provideLinks(2, provided);
+    expect(provided).toHaveBeenCalledOnce();
+    const link = provided.mock.calls[0]![0]![0]!;
+    expect(link.text).toBe("https://a.co");
+    expect(link.range).toEqual({ start: { x: 4, y: 1 }, end: { x: 7, y: 2 } });
+    link.activate(new MouseEvent("click"), link.text);
+    expect(activate).not.toHaveBeenCalled();
+    link.activate(new MouseEvent("click", { ctrlKey: true }), link.text);
+    expect(activate).toHaveBeenCalledOnce();
     view.unmount();
     expect(release).toHaveBeenCalledOnce();
   });

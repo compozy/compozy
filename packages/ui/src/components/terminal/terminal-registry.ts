@@ -27,6 +27,7 @@ import type { TerminalRendererBinding, TerminalRendererKind } from "./terminal-r
 export interface TerminalInstanceListener {
   onData(data: string): void;
   onBell(): void;
+  clearSearch(): void;
   onSelectionChange(selection: string): void;
   /** The host binds this keystroke, so the emulator releases it instead of sending it. */
   isHostShortcut(event: KeyboardEvent): boolean;
@@ -94,6 +95,12 @@ export function notifyTerminalInstance(
   for (const listener of Array.from(instance.listeners)) {
     notify(listener);
   }
+}
+
+/** Invalidate decorations on every attached view before deleting their buffer lines. */
+export function clearTerminalScrollback(instance: TerminalInstance): void {
+  notifyTerminalInstance(instance, listener => listener.clearSearch());
+  instance.terminal.clear();
 }
 
 /**

@@ -141,7 +141,7 @@ export function isShortcutEligible(
   if (apple && surface !== "none" && isOptionTyping(event)) return false;
   if (surface === "text") return !isNativeTextChord(event, apple);
   if (surface === "terminal" && isShellControlChord(event)) {
-    return apple && !["KeyC", "KeyD", "KeyL", "KeyR", "KeyW"].includes(event.code);
+    return apple && !["c", "d", "l", "r", "w"].includes(event.key.toLowerCase());
   }
   return true;
 }

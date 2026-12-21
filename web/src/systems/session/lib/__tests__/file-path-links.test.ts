@@ -10,7 +10,7 @@ import {
   resolveFilePath,
   resolveRootRelative,
   type FilePathToken,
-} from "../file-path-links";
+} from "@/lib/file-path-links";
 
 describe("detectFilePath", () => {
   // UT-030. Invariant: only whole-token path grammar qualifies, keeping `:line[:col]`.

@@ -1,5 +1,5 @@
 /**
- * File-path tokens in assistant markdown (spec #1167 Business Rules 2–3).
+ * File-path tokens in terminal output and assistant markdown (spec #1167 Business Rules 2–3).
  *
  * Detection is lexical only: rendering never touches the filesystem, and the
  * desktop shell owns every security decision about the resolved path.
@@ -228,18 +228,15 @@ export function resolveRootRelative(
 ): RootRelativeResolution {
   const windows = options.windows ?? false;
   const outside = { inside: false as const, path: token.path };
-  const root = slashed(
-    withoutTrailingSeparator(normalizeLexically(base.root.trim(), windows)),
-    windows
-  );
+  const root = slashed(withoutTrailingSeparator(normalizeLexically(base.root, windows)), windows);
   if (root === "" || (!root.startsWith("/") && !WINDOWS_DRIVE.test(root))) return outside;
   let absolute: string;
   if (token.path.startsWith("~/")) {
-    const home = base.home?.trim();
+    const home = base.home;
     if (!home) return outside;
     absolute = `${home}/${token.path.slice(2)}`;
   } else if (token.relative) {
-    absolute = `${base.workingDir?.trim() || root}/${token.path}`;
+    absolute = `${base.workingDir || root}/${token.path}`;
   } else {
     absolute = token.path;
   }

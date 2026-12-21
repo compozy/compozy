@@ -296,6 +296,7 @@ function useTerminalWindowMutations(input: {
       ),
   });
   const recordingControl = useMutation({
+    networkMode: "always",
     mutationFn: ({ terminalId, action }: { terminalId: string; action: "start" | "stop" }) =>
       isRemote
         ? controlTerminalRecording(

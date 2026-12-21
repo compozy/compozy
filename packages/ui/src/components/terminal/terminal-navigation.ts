@@ -1,7 +1,7 @@
 import type { ISearchOptions } from "@xterm/addon-search";
 import type { Terminal } from "@xterm/xterm";
 
-import type { TerminalInstance } from "./terminal-registry";
+import { clearTerminalScrollback, type TerminalInstance } from "./terminal-registry";
 
 export interface TerminalSearchOptions {
   caseSensitive?: boolean;
@@ -15,6 +15,7 @@ export interface TerminalSearchResult {
   current: number | null;
   total: number;
   limited: boolean;
+  invalidRegex?: boolean;
 }
 
 export interface TerminalScrollPosition {
@@ -94,7 +95,7 @@ export function createTerminalNavigation() {
   let stopObserving: (() => void) | undefined;
   const results = new Set<(result: TerminalSearchResult) => void>();
   const scroll = new Set<(position: TerminalScrollPosition) => void>();
-  let query: { term: string; options: TerminalSearchOptions } | undefined;
+  let query: { term: string; options: TerminalSearchOptions; invalid?: boolean } | undefined;
 
   function observeScroll() {
     const view = instance?.host.ownerDocument.defaultView;
@@ -117,6 +118,7 @@ export function createTerminalNavigation() {
     term: string,
     options: TerminalSearchOptions = {}
   ) {
+    if (query?.invalid) clearSearch();
     if (!term) {
       clearSearch();
       return false;
@@ -131,10 +133,22 @@ export function createTerminalNavigation() {
     }
     query = { term, options };
     if (!instance) return false;
-    return instance.search[direction](term, {
-      ...options,
-      decorations: searchColors(instance.host),
-    });
+    try {
+      return instance.search[direction](term, {
+        ...options,
+        decorations: searchColors(instance.host),
+      });
+    } catch (error) {
+      if (!options.regex || !(error instanceof SyntaxError)) throw error;
+      query.invalid = true;
+      // The addon owns regex parsing. Drop its cached term before the next output frame.
+      instance.search.clearDecorations();
+      instance.terminal.clearSelection();
+      for (const listener of results) {
+        listener({ current: null, total: 0, limited: false, invalidRegex: true });
+      }
+      return false;
+    }
   }
 
   const handle: TerminalNavigationHandle = {
@@ -164,8 +178,8 @@ export function createTerminalNavigation() {
     scrollPages: pages => instance?.terminal.scrollPages(pages),
     selectAll: () => instance?.terminal.selectAll(),
     clear() {
-      clearSearch();
-      instance?.terminal.clear();
+      if (instance) clearTerminalScrollback(instance);
+      else clearSearch();
     },
     isMouseTracking: () => !!instance && instance.terminal.modes.mouseTrackingMode !== "none",
   };

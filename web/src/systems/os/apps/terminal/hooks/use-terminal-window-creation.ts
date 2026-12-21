@@ -70,6 +70,7 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
     },
   });
   const mutation = useMutation({
+    networkMode: "always",
     mutationKey: terminalWindowCreateKey(scope.windowId),
     mutationFn: (input: TerminalWindowCreation) => {
       const remote = isRemoteComputerId(input.computerId);

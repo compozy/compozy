@@ -32,7 +32,8 @@ describe("terminal links", () => {
   });
 
   it("Should keep punctuation outside links and open only explicit HTTP destinations", () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
     try {
       const line =
         "See (https://example.org/a(b)). http://localhost:3000/ javascript:bad() file:///tmp/test.ts";
@@ -52,7 +53,7 @@ describe("terminal links", () => {
         terminalLinks("https://user:pwd@host/ ftp://host/path https://bad\\host", "en")
       ).toHaveLength(0);
     } finally {
-      open.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 
@@ -75,6 +76,25 @@ describe("terminal links", () => {
     expect(terminalFileTarget("x.ts:0:3", root, root.root)).toBeNull();
   });
 
+  it("Should require the live directory only for relative file locations", () => {
+    const open = vi.fn();
+    const links = terminalLinks("./relative.ts:8 /work/atlas/root.ts:4 https://example.org", "en", {
+      root,
+      open,
+    });
+    expect(links).toHaveLength(2);
+    links[0]!.open();
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ path: "root.ts", line: 4 }),
+      "/work/atlas/root.ts:4"
+    );
+    expect(terminalFileTarget("./relative.ts:8", root, "/work/outside")).toBeNull();
+    expect(terminalFileTarget("./relative.ts:8", root, "/work/atlas/ src ")).toMatchObject({
+      path: " src /relative.ts",
+      line: 8,
+    });
+  });
+
   it("Should keep the worktree and profile and recognize a Windows drive", () => {
     const checkout = { id: "wt-a", label: "API", profile: "work", path: "C:\\work\\feature" };
     const project = { workspaceRoot: "C:\\work\\project", terminalWorktrees: [checkout] };
@@ -91,7 +111,10 @@ describe("terminal links", () => {
 describe("terminal input boundaries", () => {
   it("Should quote a drop for the destination shell without appending a newline", () => {
     expect(quoteTerminalPath("a b'c", "/bin/zsh")).toBe("'a b'\\''c'");
-    expect(quoteTerminalPath("a'b", "pwsh.exe")).toBe("'a''b'");
+    for (const quote of ["'", "‘", "’", "‚", "‛"]) {
+      expect(quoteTerminalPath("a" + quote + "b", "pwsh.exe")).toBe("'a" + quote + quote + "b'");
+      expect(quoteTerminalPath("a" + quote + "b", "powershell")).toBe("'a" + quote + quote + "b'");
+    }
     expect(quoteTerminalPath("a'b", "fish")).toBe("'a\\'b'");
     expect(quoteTerminalPath("a & b", "C:\\Windows\\cmd.exe")).toBe('"a & b"');
     expect(quoteTerminalPath("%TEMP%", "cmd.exe")).toBeNull();

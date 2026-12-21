@@ -73,15 +73,26 @@ async function observeTarget(
     return { ...target, activity };
   } catch (error) {
     if (
+      (error instanceof api.TerminalApiError || error instanceof api.TerminalProtocolError) &&
+      [401, 403].includes(error.status)
+    )
+      throw error;
+    if (
       error instanceof api.TerminalApiError &&
       (error.domainCode === "terminal_not_found" || error.domainCode === "terminal_expired")
     ) {
       return null;
     }
-    // Older daemons can send an unstructured 404 for an unknown route.
-    if (
-      (error instanceof api.TerminalApiError || error instanceof api.TerminalProtocolError) &&
-      [404, 405, 501].includes(error.status)
+    // An unavailable observation requires an explicit decision. A later
+    // recheck still requires a matching idle revision for every idle target.
+    if (error instanceof api.TerminalApiError || error instanceof api.TerminalProtocolError) {
+      if ([404, 405, 408, 429].includes(error.status) || error.status >= 500) {
+        return { ...target, activity: null };
+      }
+    } else if (
+      error instanceof TypeError ||
+      ((error instanceof Error || error instanceof DOMException) &&
+        ["TimeoutError", "NetworkError"].includes(error.name))
     ) {
       return { ...target, activity: null };
     }

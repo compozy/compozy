@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import type { TerminalLink } from "@compozy/ui";
-import { detectFilePath, resolveRootRelative } from "@/systems/session";
+import { detectFilePath, resolveRootRelative } from "@/lib/file-path-links";
 import type { TerminalInfo } from "../types";
 import type { TerminalWindowActions } from "./terminal-window-actions";
 
@@ -87,11 +87,12 @@ export function terminalFileRoot(
 export function terminalFileTarget(
   text: string,
   root: TerminalFileRoot,
-  cwd: string
+  cwd?: string
 ): TerminalFileTarget | null {
   if (UNSAFE_TEXT.test(text) || (!root.windows && text.includes("\\"))) return null;
   const token = detectFilePath(text, "inline_code", root);
   if (!token || token.path.replace(WINDOWS_ROOT, "").includes(":")) return null;
+  if (token.relative && (!cwd || !terminalDirectoryTarget(root, cwd))) return null;
   const resolved = resolveRootRelative(token, { root: root.root, workingDir: cwd }, root);
   if (!resolved.inside || resolved.path.includes("\\")) return null;
   return {
@@ -133,7 +134,7 @@ function trimPunctuation(raw: string) {
 
 export interface TerminalFileLinks {
   root: TerminalFileRoot;
-  cwd: string;
+  cwd?: string;
   open(target: TerminalFileTarget, source: string): void;
 }
 

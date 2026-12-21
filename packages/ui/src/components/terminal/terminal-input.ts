@@ -1,5 +1,5 @@
 import { isApplePlatform, terminalKeyAction, terminalReleasesKey } from "./terminal-key-policy";
-import type { TerminalInstance } from "./terminal-registry";
+import { clearTerminalScrollback, type TerminalInstance } from "./terminal-registry";
 
 const SHELL_INPUT = {
   begin: "\x01",
@@ -47,7 +47,7 @@ export function bindTerminalKeyboard(instance: TerminalInstance) {
         terminal.selectAll();
         break;
       case "clear":
-        terminal.clear();
+        clearTerminalScrollback(instance);
         break;
       case "newline":
         if (!terminal.options.disableStdin) terminal.paste("\n");

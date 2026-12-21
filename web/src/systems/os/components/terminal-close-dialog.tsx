@@ -49,6 +49,18 @@ function activityLabel(
   }
 }
 
+function activityLabels(
+  reasons: readonly TerminalActivity["reasons"][number][],
+  locale: ReturnType<typeof useLocale>
+) {
+  const result: string[] = [];
+  const foreground = reasons.includes("foreground_process");
+  for (const reason of reasons) {
+    if (reason !== "shell_command" || !foreground) result.push(activityLabel(reason, locale));
+  }
+  return result;
+}
+
 /** Confirms process termination for the captured close scope, with Cancel focused first. */
 export function TerminalCloseDialog({ controller }: { controller: TerminalWindowClose }) {
   const locale = useLocale();
@@ -107,14 +119,7 @@ export function TerminalCloseDialog({ controller }: { controller: TerminalWindow
                   </span>
                 </div>
                 <span className="wrap-anywhere text-small-body text-subtle">
-                  {labels.format(
-                    reasons
-                      .filter(
-                        reason =>
-                          reason !== "shell_command" || !reasons.includes("foreground_process")
-                      )
-                      .map(reason => activityLabel(reason, locale))
-                  )}
+                  {labels.format(activityLabels(reasons, locale))}
                 </span>
               </li>
             ))}

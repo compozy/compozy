@@ -19,15 +19,6 @@ import { useTerminalSearchResults } from "../hooks/use-terminal-search";
 
 type HandleRef = RefObject<TerminalViewHandle | null>;
 
-function validRegex(query: string) {
-  try {
-    RegExp(query);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function countLabel(result: TerminalSearchResult | null, locale: Locale) {
   if (!result) return "";
   if (!result.total) return m.terminal_find_no_matches({}, { locale });
@@ -50,12 +41,12 @@ export function TerminalSearch({
   const [query, setQuery] = useState(initialQuery);
   const [options, setOptions] = useState<TerminalSearchOptions>({});
   const result = useTerminalSearchResults(handleRef, inputRef);
-  const invalid = options.regex && !validRegex(query);
+  const invalid = Boolean(query && options.regex && result?.invalidRegex);
 
   useEffect(() => {
-    if (!query || invalid) handleRef.current?.clearSearch();
+    if (!query) handleRef.current?.clearSearch();
     else handleRef.current?.findNext(query, { ...options, incremental: true });
-  }, [handleRef, query, options, invalid]);
+  }, [handleRef, query, options]);
 
   function step(previous: boolean) {
     if (!query || invalid) return;

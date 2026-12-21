@@ -1,6 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import {
+  TerminalApiError,
+  TerminalProtocolError,
   fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminalJournal,
@@ -25,10 +27,30 @@ export {
  * scope lives in exactly one place and no surface can quietly read unscoped.
  */
 
+/** Stop requests for a lost scope or route. A transport failure can recover in place. */
+export function terminalActivityRetryInterval(error: unknown, failures: number): number | false {
+  if (
+    error instanceof TerminalApiError &&
+    (error.domainCode === "terminal_not_found" || error.domainCode === "terminal_expired")
+  )
+    return false;
+  if (
+    (error instanceof TerminalApiError || error instanceof TerminalProtocolError) &&
+    [401, 403, 404, 405, 501].includes(error.status)
+  )
+    return false;
+  return Math.min(30_000, 5000 * 2 ** Math.min(3, Math.max(0, failures - 1)));
+}
+
 /** Display only. Closing always obtains a fresh revision outside the query cache. */
-export function terminalActivityQuery(scope: TerminalProfileQueryScope, terminalId: string) {
+export function terminalActivityQuery(
+  scope: TerminalProfileQueryScope,
+  terminalId: string,
+  retained = false
+) {
+  const key = terminalKeys.forComputer(scope.computerId).activity(scope.key, terminalId);
   return queryOptions({
-    queryKey: terminalKeys.forComputer(scope.computerId).activity(scope.key, terminalId),
+    queryKey: retained ? ([...key, "retained"] as const) : key,
     queryFn: ({ signal }) =>
       fetchTerminalActivity(
         scope.key.workspaceId,
@@ -38,9 +60,12 @@ export function terminalActivityQuery(scope: TerminalProfileQueryScope, terminal
         scope.computerId
       ),
     retry: false,
-    staleTime: 0,
+    staleTime: retained ? Infinity : 0,
     refetchInterval: query => {
-      if (query.state.status === "error") return false;
+      if (retained) return false;
+      if (query.state.status === "error") {
+        return terminalActivityRetryInterval(query.state.error, query.state.errorUpdateCount);
+      }
       const reasons = query.state.data?.reasons;
       return reasons?.some(reason => reason === "foreground_process" || reason === "shell_command")
         ? 1500

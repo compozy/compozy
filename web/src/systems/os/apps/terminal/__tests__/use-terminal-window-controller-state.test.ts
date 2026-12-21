@@ -628,8 +628,26 @@ describe("terminal window close lifecycle", () => {
     }
   );
 
-  it("Should require explicit confirmation on a daemon without the activity route", async () => {
-    vi.mocked(fetchTerminalActivity).mockRejectedValue(new TerminalProtocolError(404));
+  it.each([401, 403])(
+    "Should stop without confirmation when inspection returns %i",
+    async status => {
+      vi.mocked(fetchTerminalActivity).mockRejectedValue(
+        new TerminalApiError("denied", status, "forbidden")
+      );
+      const { controller, guard } = setup();
+      await expect(guard([terminalWindow], () => true)).resolves.toBe(false);
+      expect(controller.confirmation.get()).toBeNull();
+      expect(closeTerminal).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    new TerminalProtocolError(404),
+    new TypeError("network"),
+    new DOMException("timeout", "TimeoutError"),
+    new TerminalApiError("unavailable", 503, "service_unavailable"),
+  ])("Should require explicit confirmation when activity is unavailable (%s)", async error => {
+    vi.mocked(fetchTerminalActivity).mockRejectedValue(error);
     const { controller, guard } = setup();
     const result = guard([terminalWindow], () => true);
     await waitFor(() =>
@@ -645,6 +663,20 @@ describe("terminal window close lifecycle", () => {
       "HUP",
       expect.any(AbortSignal)
     );
+  });
+
+  it("Should refuse a mixed group if the idle recheck times out", async () => {
+    const { controller, guard } = setup();
+    vi.mocked(fetchTerminals).mockResolvedValue([DEV_SERVER_TERMINAL, second]);
+    vi.mocked(fetchTerminalActivity)
+      .mockResolvedValueOnce({ state: "busy", reasons: ["recording"], revision: "busy.1" })
+      .mockResolvedValueOnce(idle)
+      .mockRejectedValueOnce(new TypeError("network"));
+    const result = guard(mixedGroup, () => true);
+    await waitFor(() => expect(controller.confirmation.get()?.total).toBe(2));
+    controller.confirmation.get()?.answer(true);
+    await expect(result).resolves.toBe(false);
+    expect(closeTerminal).not.toHaveBeenCalled();
   });
 
   it("Should refuse a replacement with the same ID and profile but a later creation time", async () => {
