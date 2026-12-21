@@ -353,8 +353,9 @@ func TestSessionIdentityInfoMatchesInfo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			full, identity := tc.session.Info(), tc.session.identityInfo()
-			if got, want := hookSessionContextFromInfo(identity), hookSessionContextFromInfo(full); !reflect.DeepEqual(got, want) {
-				t.Fatalf("identity hook context = %#v, want %#v", got, want)
+			gotHook, wantHook := hookSessionContextFromInfo(identity), hookSessionContextFromInfo(full)
+			if !reflect.DeepEqual(gotHook, wantHook) {
+				t.Fatalf("identity hook context = %#v, want %#v", gotHook, wantHook)
 			}
 			got := sessionCatalogEventFromInfo(CatalogEventUpserted, identity)
 			if want := sessionCatalogEventFromInfo(CatalogEventUpserted, full); !reflect.DeepEqual(got, want) {
