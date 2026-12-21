@@ -141,27 +141,6 @@ func BenchmarkSessionMCPServerCounts(b *testing.B) {
 }
 
 func BenchmarkSessionMCPSummaryIdleTick(b *testing.B) {
-	b.Run("Unchanged", func(b *testing.B) { benchmarkSessionMCPSummaryTick(b, nil) })
-	// Claude Code rewrites its state file every few seconds while its servers stay the same.
-	b.Run("UnrelatedRuntimeState", func(b *testing.B) {
-		history := strings.Repeat(`{"display":"prompt","pastedContents":{}},`, 4000)
-		benchmarkSessionMCPSummaryTick(b, func(home string, tick int) {
-			state := fmt.Sprintf(
-				`{"numStartups":%d,"history":[%s{}],"mcpServers":{"alpha":{"command":"echo"}}}`, tick, history,
-			)
-			path := filepath.Join(home, ".claude.json")
-			if err := os.WriteFile(path, []byte(state), 0o600); err != nil {
-				b.Fatal(err)
-			}
-			settled := time.Now().Add(-time.Minute)
-			if err := os.Chtimes(path, settled, settled); err != nil {
-				b.Fatal(err)
-			}
-		})
-	})
-}
-
-func benchmarkSessionMCPSummaryTick(b *testing.B, rewrite func(home string, tick int)) {
 	const toolsPerServer = 403
 	executor := &sessionMCPExecutorStub{descriptors: make([]toolspkg.MCPToolDescriptor, toolsPerServer)}
 	for i := range executor.descriptors {
@@ -177,10 +156,6 @@ func benchmarkSessionMCPSummaryTick(b *testing.B, rewrite func(home string, tick
 	benchmarkManager := &inventorySessionMCPManager{
 		sessionMCPManagerStub: manager, inventory: inventory, root: root,
 	}
-	if rewrite != nil {
-		benchmarkManager.home = root
-		rewrite(root, 0)
-	}
 	for i := range 22 {
 		manager.boundIDs = append(manager.boundIDs, fmt.Sprintf("sess-%d", i))
 	}
@@ -191,12 +166,7 @@ func benchmarkSessionMCPSummaryTick(b *testing.B, rewrite func(home string, tick
 		}
 	}
 	b.ReportAllocs()
-	for tick := 1; b.Loop(); tick++ {
-		if rewrite != nil {
-			b.StopTimer()
-			rewrite(root, tick)
-			b.StartTimer()
-		}
+	for b.Loop() {
 		now = now.Add(model.summaryIdleTTL())
 		inventory.Poll(b.Context())
 		if err := model.refresh(b.Context()); err != nil {

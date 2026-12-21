@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 	"weak"
@@ -422,26 +421,4 @@ func TestEncodeSnapshotSharesOnlyIdenticalSnapshots(t *testing.T) {
 	}
 	encode(HostedProjectionResponse{Digest: full.Digest})
 	runtime.KeepAlive(held)
-}
-
-func BenchmarkHostedSnapshotEncodeFleet(b *testing.B) {
-	const sessions = 37
-	views := make([]tools.ToolView, 1139)
-	for i := range views {
-		views[i] = hostedToolView(tools.ToolID(fmt.Sprintf("compozy__tool_%04d", i)))
-		views[i].Descriptor.InputSchema = json.RawMessage(
-			`{"type":"object","properties":{"value":{"type":"string","description":"` +
-				strings.Repeat("x", 3000) + `"}}}`,
-		)
-	}
-	response := new(hostedProjectionDigestMemo).snapshot(views)
-	service := new(HostedService)
-	b.ReportAllocs()
-	for b.Loop() {
-		for range sessions {
-			if _, err := service.EncodeSnapshot(response); err != nil {
-				b.Fatal(err)
-			}
-		}
-	}
 }

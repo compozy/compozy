@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/tools"
@@ -80,6 +82,75 @@ func BenchmarkRuntimeHostedProjection(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Every projection observation fingerprints the extension listing of its scope, changed or not.
+func BenchmarkRuntimeExtensionObservation(b *testing.B) {
+	extension := hostedExtensionProvider{availability: make(map[tools.ToolID]tools.Availability)}
+	schema := json.RawMessage(`{"type":"object","description":"` + strings.Repeat("x", 1500) + `"}`)
+	for i := range 60 {
+		view := hostedToolView(tools.ToolID(fmt.Sprintf("ext__notes__tool_%02d", i)))
+		view.Descriptor.InputSchema = schema
+		view.Descriptor.Source = tools.SourceRef{Kind: tools.SourceExtension, Owner: "notes"}
+		view.Descriptor.Backend = tools.BackendRef{
+			Kind: tools.BackendExtensionHost, ExtensionID: "notes", Handler: "run",
+		}
+		extension.descriptors = append(extension.descriptors, view.Descriptor)
+		extension.availability[view.Descriptor.ID] = tools.Available()
+	}
+	registry, err := tools.NewRegistry(tools.WithProviders(extension))
+	if err != nil {
+		b.Fatal(err)
+	}
+	expected, err := registry.ExternalProjectionFingerprint(b.Context(), tools.Scope{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		fingerprint, err := registry.ExternalProjectionFingerprint(b.Context(), tools.Scope{})
+		if err != nil || fingerprint != expected {
+			b.Fatalf("unchanged listing fingerprint = %q, want %q: %v", fingerprint, expected, err)
+		}
+	}
+}
+
+// One bridge process per session retains its registered tools for its whole life.
+func BenchmarkRuntimeHostedProxyRetention(b *testing.B) {
+	resolver := hostedPolicyResolver(func(context.Context, tools.Scope) (tools.PolicyInputs, error) {
+		inputs := tools.DefaultPolicyInputs()
+		inputs.ExternalDefault = tools.ExternalDefaultEnabled
+		return inputs, nil
+	})
+	registry := runtimeHostedRegistry(b, 309, 806, resolver)
+	record := &hostedBindRecord{
+		bindID: "bench-bind", sessionID: "bench-session", workspaceID: "bench-workspace",
+		profileID: "bench-profile", digestMemo: new(hostedProjectionDigestMemo),
+	}
+	projection, err := buildHostedProjection(registry.FreshReadContext(b.Context()), registry, record)
+	if err != nil {
+		b.Fatal(err)
+	}
+	live := func() uint64 {
+		var stats runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&stats)
+		return stats.HeapAlloc
+	}
+	var retained float64
+	b.ReportAllocs()
+	for b.Loop() {
+		before := live()
+		server, catalog := newHostedProxyTestServer(), newHostedProxyCatalog(HostedProxyOptions{})
+		catalog.apply(server, &hostedProxyClientStub{}, record.bindID, projection)
+		if after := live(); after > before {
+			retained += float64(after - before)
+		}
+		runtime.KeepAlive(catalog)
+		hostedServerToolFingerprints.Delete(server)
+	}
+	b.ReportMetric(retained/float64(b.N), "retained-B")
 }
 
 const runtimeHostedServers = 8

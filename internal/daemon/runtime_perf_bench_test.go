@@ -2,19 +2,23 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -216,6 +220,84 @@ func BenchmarkRuntimeNativeSkillFilter(b *testing.B) {
 			if filter(&rows[i]) {
 				b.Fatal("native winner was injected")
 			}
+		}
+	}
+}
+
+// runtimeMCPStateManager gives every session the same runtime home, as sessions of one user have.
+type runtimeMCPStateManager struct {
+	*sessionMCPManagerStub
+	inventory *runtimeMCPInventory
+	home      string
+}
+
+func (m *runtimeMCPStateManager) MCPReadSnapshot(
+	ctx context.Context, id string, catalog toolspkg.AdvertisedCatalog,
+) (session.MCPRuntimeSnapshot, error) {
+	inventory, err := m.inventory.List(ctx, runtimemcp.Request{
+		Runtime: "claude",
+		Context: runtimemcp.ReadContext{Home: m.home, SystemRoot: m.home, CWD: filepath.Join(m.home, id)},
+	})
+	if err != nil {
+		return session.MCPRuntimeSnapshot{}, err
+	}
+	result, err := m.sessionMCPManagerStub.MCPReadSnapshot(ctx, id, catalog)
+	if len(inventory.Runtimes) != 0 {
+		result.Inventory = inventory.Runtimes[0]
+	}
+	return result, err
+}
+
+// Claude Code rewrites its state file every few seconds while its servers stay the same.
+// One operation is the poll and the summary pass of 22 sessions after such a rewrite.
+func BenchmarkRuntimeMCPUnrelatedState(b *testing.B) {
+	const toolCount = 403
+	executor := &sessionMCPExecutorStub{descriptors: make([]toolspkg.MCPToolDescriptor, toolCount)}
+	for i := range executor.descriptors {
+		executor.descriptors[i] = toolspkg.MCPToolDescriptor{
+			RawName: fmt.Sprintf("tool_%03d", i), ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object"}`),
+		}
+	}
+	model, manager, _, _ := newSessionMCPReadFixtureWithExecutor(b, executor, 2*toolCount)
+	now := time.Now()
+	inventory := newTestRuntimeMCPInventory(b)
+	inventory.now = func() time.Time { return now }
+	home := b.TempDir()
+	path := filepath.Join(home, ".claude.json")
+	history := strings.Repeat(`{"display":"prompt","pastedContents":{}},`, 4000)
+	rewrite := func(tick int) {
+		state := fmt.Sprintf(
+			`{"numStartups":%d,"history":[%s{}],"mcpServers":{"alpha":{"command":"echo"}}}`, tick, history,
+		)
+		if err := os.WriteFile(path, []byte(state), 0o600); err != nil {
+			b.Fatal(err)
+		}
+		// The watcher normally reads a rewrite after some time, not in the same clock tick.
+		settled := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(path, settled, settled); err != nil {
+			b.Fatal(err)
+		}
+	}
+	rewrite(0)
+	for i := range 22 {
+		manager.boundIDs = append(manager.boundIDs, fmt.Sprintf("sess-%d", i))
+	}
+	model.state.sessions = &runtimeMCPStateManager{sessionMCPManagerStub: manager, inventory: inventory, home: home}
+	model.state.runtimeMCPInventory = inventory
+	for range 2 {
+		if err := model.refresh(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for tick := 1; b.Loop(); tick++ {
+		b.StopTimer()
+		rewrite(tick)
+		b.StartTimer()
+		now = now.Add(model.summaryIdleTTL())
+		inventory.Poll(b.Context())
+		if err := model.refresh(b.Context()); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

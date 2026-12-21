@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -3468,7 +3467,6 @@ type inventorySessionMCPManager struct {
 	*sessionMCPManagerStub
 	inventory *runtimeMCPInventory
 	root      string
-	home      string // Shared by every session when set.
 }
 
 func (m *inventorySessionMCPManager) MCPReadSnapshot(
@@ -3477,7 +3475,7 @@ func (m *inventorySessionMCPManager) MCPReadSnapshot(
 	inventory, err := m.inventory.List(ctx, runtimemcp.Request{
 		Runtime: "claude",
 		Context: runtimemcp.ReadContext{
-			Home:       cmp.Or(m.home, filepath.Join(m.root, id)),
+			Home:       filepath.Join(m.root, id),
 			SystemRoot: m.root,
 			CWD:        filepath.Join(m.root, id),
 		},
