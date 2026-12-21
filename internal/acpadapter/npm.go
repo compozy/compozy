@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
@@ -27,7 +28,7 @@ const (
 type npmClient interface {
 	// install fills node_modules of dir. A locked install follows the lockfile exactly.
 	install(ctx context.Context, dir string, req installRequest) error
-	releases(ctx context.Context, pkg string) ([]release, error)
+	releases(ctx context.Context, pkg string) (catalog, error)
 	deprecated(ctx context.Context, pkg, version string) (bool, error)
 }
 
@@ -44,11 +45,13 @@ type npmCLI struct {
 }
 
 func (n npmCLI) install(ctx context.Context, dir string, req installRequest) error {
-	args := []string{"install"}
+	// The cached document of the package can be older than the requested version.
+	// A lockfile names each file by its hash, so only a locked install trusts the cache.
+	args := []string{"install", "--prefer-online"}
 	if req.locked {
-		args = []string{"ci"}
+		args = []string{"ci", "--prefer-offline"}
 	}
-	args = append(args, "--no-audit", "--no-fund", "--prefer-offline", "--loglevel=error")
+	args = append(args, "--no-audit", "--no-fund", "--loglevel=error")
 	if req.omitOptional {
 		args = append(args, "--omit=optional")
 	}
@@ -56,25 +59,29 @@ func (n npmCLI) install(ctx context.Context, dir string, req installRequest) err
 	return err
 }
 
-func (n npmCLI) releases(ctx context.Context, pkg string) ([]release, error) {
-	data, err := n.view(ctx, pkg, "versions", "time")
+func (n npmCLI) releases(ctx context.Context, pkg string) (catalog, error) {
+	data, err := n.view(ctx, pkg, "versions", "time", "dist-tags")
 	if err != nil {
-		return nil, err
+		return catalog{}, err
 	}
 	var document struct {
 		Versions stringList        `json:"versions"`
 		Time     map[string]string `json:"time"`
+		Tags     map[string]string `json:"dist-tags"`
 	}
 	if err := json.Unmarshal(data, &document); err != nil {
-		return nil, fmt.Errorf("acpadapter: decode npm releases: %w", err)
+		return catalog{}, fmt.Errorf("acpadapter: decode npm releases: %w", err)
 	}
-	found := make([]release, 0, len(document.Versions))
+	found := catalog{latest: document.Tags["latest"]}
+	if _, err := semver.StrictNewVersion(found.latest); err != nil {
+		return catalog{}, fmt.Errorf("acpadapter: npm returned no usable latest version: %w", err)
+	}
 	for _, version := range document.Versions {
 		published, err := time.Parse(time.RFC3339, document.Time[version])
 		if err != nil {
 			continue
 		}
-		found = append(found, release{version: version, publishedAt: published})
+		found.releases = append(found.releases, release{version: version, publishedAt: published})
 	}
 	return found, nil
 }

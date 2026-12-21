@@ -48,7 +48,8 @@ func (m *Manager) Status(id string) (Status, bool) {
 		status.LastError = &failure
 	}
 	idle := u.run == nil
-	if status.Available == "" && status.Installed != "" && newer(status.Baseline, status.Installed) {
+	if status.Available == "" && status.Installed != "" && newer(status.Baseline, status.Installed) &&
+		u.rec.allowed(status.Baseline) {
 		if _, blocked := u.rec.Blocked[status.Baseline]; !blocked {
 			status.Available = status.Baseline
 		}

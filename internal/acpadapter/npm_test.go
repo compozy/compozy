@@ -20,7 +20,7 @@ func TestNPMRegistryAnswers(t *testing.T) {
 	}
 	// npm prints a bare string when a list or an object has only one value.
 	answers := map[string]string{
-		"pi-acp":       `{"versions":["1.0.0","1.1.0"],"time":{"created":"2026-01-01T00:00:00Z","1.0.0":"2026-01-01T00:00:00Z","1.1.0":"bad"}}`,
+		"pi-acp":       `{"versions":["1.0.0","1.1.0"],"time":{"created":"2026-01-01T00:00:00Z","1.0.0":"2026-01-01T00:00:00Z","1.1.0":"bad"},"dist-tags":{"latest":"1.0.0"}}`,
 		"pi-acp@1.0.0": `"1.0.0"`,
 		"pi-acp@1.1.0": `{"version":"1.1.0","deprecated":"use 1.2.0"}`,
 		"pi-acp@1.2.0": `"1.1.0"`,
@@ -46,7 +46,7 @@ func TestNPMRegistryAnswers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("releases() error = %v", err)
 		}
-		if len(releases) != 1 || releases[0].version != "1.0.0" {
+		if releases.latest != "1.0.0" || len(releases.releases) != 1 || releases.releases[0].version != "1.0.0" {
 			t.Fatalf("releases() = %v, want only 1.0.0", releases)
 		}
 	})
@@ -63,6 +63,31 @@ func TestNPMRegistryAnswers(t *testing.T) {
 		t.Parallel()
 		if _, err := client.deprecated(t.Context(), "pi-acp", "1.2.0"); err == nil {
 			t.Fatal("deprecated() accepted another version")
+		}
+	})
+	t.Run("Should trust the npm cache only for a locked install", func(t *testing.T) {
+		t.Parallel()
+		bin, dir := t.TempDir(), t.TempDir()
+		script := "#!/bin/sh\necho \"$@\" > arguments\n"
+		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		client := client
+		client.environment = func() []string { return []string{"PATH=" + bin} }
+		for want, req := range map[string]installRequest{
+			"ci --prefer-offline ":     {locked: true},
+			"install --prefer-online ": {},
+		} {
+			if err := client.install(t.Context(), dir, req); err != nil {
+				t.Fatalf("install() error = %v", err)
+			}
+			arguments, err := os.ReadFile(filepath.Join(dir, "arguments"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(arguments); !strings.HasPrefix(got, want) || strings.Count(got, "--prefer") != 1 {
+				t.Errorf("npm arguments = %q, want %q first", got, want)
+			}
 		}
 	})
 	t.Run("Should report an npm failure", func(t *testing.T) {

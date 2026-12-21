@@ -20,6 +20,7 @@ func TestCandidates(t *testing.T) {
 		name     string
 		rec      record
 		releases []release
+		latest   string
 		baseline string
 		minAge   time.Duration
 		want     []string
@@ -75,11 +76,54 @@ func TestCandidates(t *testing.T) {
 			rec:  record{Active: "1.1.0", Rejected: "1.2.0"}, releases: daily, baseline: "1.0.0", minAge: day,
 			want: []string{"1.3.0"},
 		},
+		{
+			name: "Should offer the latest tag when it is old enough",
+			rec:  record{Active: "1.1.0"}, releases: daily, latest: "1.3.0", baseline: "1.0.0", minAge: day,
+			want: []string{"1.3.0", "1.2.0"},
+		},
+		{
+			name: "Should offer an older release while the latest tag is too young",
+			rec:  record{Active: "1.1.0"}, releases: daily, latest: "1.4.0", baseline: "1.0.0", minAge: day,
+			want: []string{"1.3.0", "1.2.0"},
+		},
+		{
+			name: "Should never pass the latest tag",
+			rec:  record{Active: "1.1.0"}, releases: daily, latest: "1.2.0", baseline: "1.5.0",
+			want: []string{"1.2.0"},
+		},
+		{
+			name: "Should not return to a withdrawn baseline without a registry answer",
+			rec:  record{Active: "1.2.0", Latest: "1.2.0"}, baseline: "1.3.0", minAge: day,
+		},
+		{
+			name: "Should follow the latest tag when the author withdraws the active version",
+			rec:  record{Active: "1.3.0"}, releases: []release{at("1.3.0", 2*day), at("1.2.1", time.Hour)},
+			latest: "1.2.1", baseline: "1.3.0", minAge: day,
+			want: []string{"1.2.1"},
+		},
+		{
+			name: "Should keep the active version when the older latest tag is blocked",
+			rec:  record{Active: "1.3.0", Blocked: map[string]Failure{"1.2.0": {}}}, releases: daily,
+			latest: "1.2.0", baseline: "1.0.0", minAge: day,
+		},
+		{
+			name: "Should keep the hold of the user when the author withdraws the active version",
+			rec:  record{Active: "1.3.0", Rejected: "1.4.0"}, releases: daily,
+			latest: "1.2.0", baseline: "1.0.0", minAge: day,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.rec.candidates(tc.releases, tc.baseline, now, tc.minAge); !slices.Equal(got, tc.want) {
+			if got := tc.rec.candidates(
+				catalog{tc.latest, tc.releases},
+				tc.baseline,
+				now,
+				tc.minAge,
+			); !slices.Equal(
+				got,
+				tc.want,
+			) {
 				t.Fatalf("candidates() = %v, want %v", got, tc.want)
 			}
 		})

@@ -1,6 +1,7 @@
 package acpadapter
 
 import (
+	"slices"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
@@ -15,6 +16,12 @@ const maxAttempts = 2
 type release struct {
 	version     string
 	publishedAt time.Time
+}
+
+// catalog is one answer of the registry for a package.
+type catalog struct {
+	latest   string
+	releases []release
 }
 
 func newer(candidate, current string) bool {
@@ -35,19 +42,38 @@ func (r record) floor() string {
 	return r.Active
 }
 
+// allowed reports whether the author still recommends this version or an older one.
+func (r record) allowed(version string) bool {
+	return r.Latest == "" || !newer(version, r.Latest)
+}
+
 // candidates returns the releases that can replace the active version, newest first.
-func (r record) candidates(releases []release, baseline string, now time.Time, minAge time.Duration) []string {
-	floor := r.floor()
-	var found []string
-	add := func(version string) {
+// An empty catalog means that the registry gave no answer in this pass.
+func (r record) candidates(found catalog, baseline string, now time.Time, minAge time.Duration) []string {
+	usable := func(version string) bool {
 		_, blocked := r.Blocked[version]
 		// An automatic update stops after two attempts. A user can still ask for one.
-		exhausted := minAge > 0 && r.Attempts[version] >= maxAttempts
-		if blocked || exhausted || !newer(version, floor) {
+		return !blocked && (minAge == 0 || r.Attempts[version] < maxAttempts)
+	}
+	if found.latest != "" {
+		r.Latest = found.latest
+		// An author withdraws a release when the tag moves back. npx follows the tag
+		// at once, so the minimum age does not apply. The hold of a user has priority.
+		if r.Active != "" && r.Rejected == "" && newer(r.Active, found.latest) {
+			if !usable(found.latest) {
+				return nil
+			}
+			return []string{found.latest}
+		}
+	}
+	floor := r.floor()
+	var versions []string
+	add := func(version string) {
+		if !usable(version) || !r.allowed(version) || !newer(version, floor) {
 			return
 		}
-		at := len(found)
-		for i, other := range found {
+		at := len(versions)
+		for i, other := range versions {
 			if other == version {
 				return
 			}
@@ -56,15 +82,15 @@ func (r record) candidates(releases []release, baseline string, now time.Time, m
 				break
 			}
 		}
-		found = append(found[:at], append([]string{version}, found[at:]...)...)
+		versions = slices.Insert(versions, at, version)
 	}
 	add(baseline)
-	for _, item := range releases {
+	for _, item := range found.releases {
 		if !item.publishedAt.IsZero() && now.Sub(item.publishedAt) >= minAge {
 			add(item.version)
 		}
 	}
-	return found
+	return versions
 }
 
 // supportsNode reports whether the package accepts this Node version. An unknown

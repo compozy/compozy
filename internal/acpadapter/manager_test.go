@@ -33,6 +33,7 @@ type fakeNPM struct {
 	failures   map[string]error
 	engines    map[string]string
 	published  []release
+	latest     string
 	unlisted   map[string]bool
 	offline    bool
 	omitEntry  bool
@@ -92,14 +93,14 @@ func (f *fakeNPM) install(ctx context.Context, dir string, req installRequest) e
 	return nil
 }
 
-func (f *fakeNPM) releases(context.Context, string) ([]release, error) {
+func (f *fakeNPM) releases(context.Context, string) (catalog, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
 	if f.offline {
-		return nil, errOffline
+		return catalog{}, errOffline
 	}
-	return slices.Clone(f.published), nil
+	return catalog{latest: f.latest, releases: slices.Clone(f.published)}, nil
 }
 
 func (f *fakeNPM) deprecated(_ context.Context, _, version string) (bool, error) {
@@ -213,6 +214,7 @@ func (f *fixture) publish(version string, age time.Duration) {
 	f.npm.mu.Lock()
 	defer f.npm.mu.Unlock()
 	f.npm.published = append(f.npm.published, release{version: version, publishedAt: f.now().Add(-age)})
+	f.npm.latest = version
 }
 
 // check makes the next background pass due and runs it.
@@ -523,6 +525,36 @@ func TestUpdates(t *testing.T) {
 		f.publish(testLatest, 48*time.Hour)
 		f.check()
 		f.start(t, testNext)
+	})
+
+	t.Run("Should follow an author who withdraws the active version", func(t *testing.T) {
+		t.Parallel()
+		f := installed(t, &fakeNPM{})
+		f.publish(testNext, 48*time.Hour)
+		f.publish(testLatest, 48*time.Hour)
+		f.check()
+		f.start(t, testLatest)
+		f.npm.latest = testNext
+		f.check()
+		f.start(t, testNext)
+		f.check()
+		f.start(t, testNext)
+	})
+
+	t.Run("Should keep a short failure without credentials", func(t *testing.T) {
+		t.Parallel()
+		secret := "ghp_" + strings.Repeat("a1B2", 9)
+		cause := errors.New(strings.Repeat("output ", 100) + "token=" + secret + " code ETARGET")
+		f := newFixture(t, t.TempDir(), &fakeNPM{})
+		f.npm.failures = map[string]error{f.baseline: cause}
+		if _, err := f.Acquire(t.Context(), testAdapter, Request{}); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("Acquire() error = %v, want ErrUnavailable", err)
+		}
+		failure := f.status(t).LastError
+		if failure == nil || strings.Contains(failure.Message, secret) ||
+			!strings.HasSuffix(failure.Message, "code ETARGET") || len(failure.Message) > failureTextLimit+len("…") {
+			t.Fatalf("LastError = %+v, want the redacted end of the output", failure)
+		}
 	})
 
 	t.Run("Should keep the active version when the registry is offline", func(t *testing.T) {

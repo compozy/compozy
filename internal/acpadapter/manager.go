@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
@@ -23,6 +24,7 @@ const (
 	handshakeTimeout    = 2 * time.Minute
 	firstInstallBackoff = 5 * time.Minute
 	backgroundNiceness  = 10
+	failureTextLimit    = 300
 )
 
 var (
@@ -257,11 +259,12 @@ func (m *Manager) fail(u *unit, version string, cause error) error {
 	}))
 }
 
-// failureMessage keeps public state short. The log has the complete cause.
+// failureMessage makes the public text of a failure. The cause can include the
+// output of npm, of an install script, or of the adapter. The end has the reason.
 func failureMessage(err error) string {
-	text := strings.Join(strings.Fields(err.Error()), " ")
-	if len(text) > 300 {
-		text = strings.ToValidUTF8(text[:300], "") + "…"
+	text := strings.Join(strings.Fields(redact.String(err.Error())), " ")
+	if cut := len(text) - failureTextLimit; cut > 0 {
+		text = "…" + strings.ToValidUTF8(text[cut:], "")
 	}
 	return text
 }

@@ -75,7 +75,7 @@ func (m *Manager) maintain(u *unit) time.Duration {
 	}
 	due := !m.now().Before(last.Add(checkInterval))
 	_, damaged := u.receipt(active)
-	baseline := m.autoUpdate.Load() && len(u.rec.candidates(nil, u.adapter.Baseline, m.now(), releaseMinAge)) > 0
+	baseline := m.autoUpdate.Load() && len(u.rec.candidates(catalog{}, u.adapter.Baseline, m.now(), releaseMinAge)) > 0
 	if !due && damaged == nil && !baseline {
 		u.mu.Unlock()
 		return last.Add(checkInterval).Sub(m.now())
@@ -86,17 +86,17 @@ func (m *Manager) maintain(u *unit) time.Duration {
 				return m.fail(u, active, err)
 			}
 		}
-		var releases []release
+		var found catalog
 		if due {
 			var err error
-			if releases, err = m.refresh(ctx, u); err != nil && !baseline {
+			if found, err = m.refresh(ctx, u); err != nil && !baseline {
 				return err
 			}
 		}
 		if !m.autoUpdate.Load() {
 			return nil
 		}
-		return m.advance(ctx, u, releases, releaseMinAge)
+		return m.advance(ctx, u, found, releaseMinAge)
 	})
 	u.mu.Unlock()
 	if op != nil {
@@ -108,10 +108,10 @@ func (m *Manager) maintain(u *unit) time.Duration {
 }
 
 // refresh reads the registry and records the newest usable release.
-func (m *Manager) refresh(ctx context.Context, u *unit) ([]release, error) {
+func (m *Manager) refresh(ctx context.Context, u *unit) (catalog, error) {
 	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
-	releases, err := m.npm.releases(ctx, u.adapter.Package)
+	found, err := m.npm.releases(ctx, u.adapter.Package)
 	available := ""
 	if err == nil {
 		u.mu.Lock()
@@ -119,13 +119,13 @@ func (m *Manager) refresh(ctx context.Context, u *unit) ([]release, error) {
 		u.mu.Unlock()
 		// A rollback holds back the automatic update, not the information.
 		rec.Rejected = ""
-		available, err = m.newest(ctx, u, rec, releases, 0)
+		available, err = m.newest(ctx, u, rec, found, 0)
 	}
 	if err != nil {
 		err = fmt.Errorf("%w: %w", ErrRegistry, err)
 	}
 	if m.lifetime.Err() != nil {
-		return nil, errors.Join(err, m.lifetime.Err())
+		return catalog{}, errors.Join(err, m.lifetime.Err())
 	}
 	writeErr := m.updateRecord(u, func(r *record) {
 		r.LastCheckAt = m.now().UTC()
@@ -133,7 +133,7 @@ func (m *Manager) refresh(ctx context.Context, u *unit) ([]release, error) {
 			r.LastError = &Failure{Message: failureMessage(err), At: r.LastCheckAt}
 			return
 		}
-		r.Available = available
+		r.Available, r.Latest = available, found.latest
 		if r.LastError != nil && r.LastError.Version == "" {
 			r.LastError = nil
 		}
@@ -141,14 +141,14 @@ func (m *Manager) refresh(ctx context.Context, u *unit) ([]release, error) {
 	if err != nil {
 		m.logger.Warn("acpadapter: check for updates failed", "adapter", u.adapter.ID, "error", err)
 	}
-	return releases, errors.Join(err, writeErr)
+	return found, errors.Join(err, writeErr)
 }
 
 // newest returns the newest candidate that its author did not deprecate.
 func (m *Manager) newest(
-	ctx context.Context, u *unit, rec record, releases []release, minAge time.Duration,
+	ctx context.Context, u *unit, rec record, found catalog, minAge time.Duration,
 ) (string, error) {
-	for i, version := range rec.candidates(releases, u.adapter.Baseline, m.now(), minAge) {
+	for i, version := range rec.candidates(found, u.adapter.Baseline, m.now(), minAge) {
 		if version == u.adapter.Baseline {
 			return version, nil
 		}
@@ -167,7 +167,7 @@ func (m *Manager) newest(
 }
 
 // advance installs, verifies, and activates the newest candidate.
-func (m *Manager) advance(ctx context.Context, u *unit, releases []release, minAge time.Duration) error {
+func (m *Manager) advance(ctx context.Context, u *unit, found catalog, minAge time.Duration) error {
 	u.mu.Lock()
 	rec := u.rec.clone()
 	if minAge == 0 {
@@ -175,7 +175,7 @@ func (m *Manager) advance(ctx context.Context, u *unit, releases []release, minA
 		rec.Rejected = ""
 	}
 	u.mu.Unlock()
-	target, err := m.newest(ctx, u, rec, releases, minAge)
+	target, err := m.newest(ctx, u, rec, found, minAge)
 	if err != nil {
 		return m.fail(u, "", err)
 	}
@@ -273,12 +273,12 @@ func (m *Manager) Update(id string) error {
 		return nil
 	}
 	op := m.beginLocked(u, true, func(ctx context.Context) error {
-		releases, err := m.refresh(ctx, u)
+		found, err := m.refresh(ctx, u)
 		if err != nil {
 			return err
 		}
 		defer m.clean(u, true)
-		return m.advance(ctx, u, releases, 0)
+		return m.advance(ctx, u, found, 0)
 	})
 	if op == nil {
 		return ErrUnavailable

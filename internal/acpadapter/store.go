@@ -53,8 +53,10 @@ type record struct {
 	Active   string `json:"active,omitempty"`
 	Previous string `json:"previous,omitempty"`
 	// Rejected holds back the version that the user rolled back.
-	Rejected    string             `json:"rejected,omitempty"`
-	Available   string             `json:"available,omitempty"`
+	Rejected  string `json:"rejected,omitempty"`
+	Available string `json:"available,omitempty"`
+	// Latest is the last known npm tag. Automatic updates never select a newer version.
+	Latest      string             `json:"latest,omitempty"`
 	Blocked     map[string]Failure `json:"blocked,omitempty"`
 	Attempts    map[string]int     `json:"attempts,omitempty"`
 	LastCheckAt time.Time          `json:"last_check_at,omitzero"`
