@@ -51,6 +51,14 @@ func decodeStoredCanonicalPayload(raw []byte) (canonicalEventPayload, bool, erro
 }
 
 func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
+	return decodeStoredEventWith(storedEvent, nil)
+}
+
+// decodeStoredEventWith lets a caller drop canonical fields that it does not read, because
+// redaction of large tool payloads dominates the decode. A nil prepare keeps every field.
+func decodeStoredEventWith(
+	storedEvent store.SessionEvent, prepare func(*canonicalEventPayload),
+) *decodedStoredEvent {
 	if storedEvent.Type == store.SessionReplySentEvent {
 		return decodeSentReply(storedEvent)
 	}
@@ -60,6 +68,9 @@ func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
 	trimmed := strings.TrimSpace(storedEvent.Content)
 	if trimmed != "" {
 		if payload, hasLegacyToolCallID, err := decodeStoredCanonicalPayload([]byte(trimmed)); err == nil {
+			if prepare != nil {
+				prepare(&payload)
+			}
 			agent := agentEventFromCanonicalPayload(&payload)
 			if payload.Schema == CanonicalSchema &&
 				payload.Type != events.TranscriptMarkerCreated &&
@@ -217,7 +228,11 @@ func (d *decodedStoredEvent) dataPayload() json.RawMessage {
 }
 
 // AssignedToolEvent decodes upgrade events with the same legacy ID and update rules as the projector.
+// The event carries routing and permission facts only. It omits the tool output and the raw payload.
 func AssignedToolEvent(stored store.SessionEvent) (acp.AgentEvent, bool) {
-	decoded := decodeStoredEvent(stored)
+	decoded := decodeStoredEventWith(stored, func(payload *canonicalEventPayload) {
+		payload.Text, payload.AuthoredText = "", ""
+		payload.ToolResult, payload.Raw = nil, nil
+	})
 	return decoded.agent, decoded.parsed.Type == acp.EventTypeToolCall && followsToolRoute(decoded)
 }
