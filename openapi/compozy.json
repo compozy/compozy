@@ -47332,6 +47332,19 @@
           },
           "runtime": {
             "$ref": "#/components/schemas/SettingsUpdateRuntimePayload"
+          },
+          "runtime_restart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeRestartPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [

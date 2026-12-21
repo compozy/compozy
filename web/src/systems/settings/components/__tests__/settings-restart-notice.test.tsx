@@ -126,20 +126,18 @@ describe("SettingsRestartNotice", () => {
     expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
 
     act(() => {
-      queryClient.setQueryData(statusKeys.current(), {
-        ...statusFixture,
-        daemon: { ...statusFixture.daemon, runtime_restart: { replacement_available: true } },
-      });
+      queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
     });
     expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
 
+    const displaced = { runtime_restart: { replacement_available: true } };
     act(() => {
-      queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
+      queryClient.setQueryData(updateKey, { ...settingsUpdateStatusFixture, ...displaced });
     });
     expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
 
     act(() => {
-      queryClient.setQueryData(updateKey, settingsUpdateApplyingFixture);
+      queryClient.setQueryData(updateKey, { ...settingsUpdateApplyingFixture, ...displaced });
     });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
@@ -150,6 +148,7 @@ describe("SettingsRestartNotice", () => {
     act(() => {
       queryClient.setQueryData(updateKey, {
         ...settingsUpdateApplyingFixture,
+        ...displaced,
         operation: { ...active, phase: "restarting", holder: null },
       });
     });
@@ -163,6 +162,27 @@ describe("SettingsRestartNotice", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
     );
+  });
+
+  it("Should watch for a displaced executable every 10 s without the full status read", async () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient();
+      vi.mocked(getSettingsUpdate).mockReset().mockResolvedValue(settingsUpdateStatusFixture);
+      const { unmount } = render(
+        <QueryClientProvider client={queryClient}>
+          <RuntimeRestartNoticeHost />
+        </QueryClientProvider>
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(getSettingsUpdate).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(getSettingsUpdate).toHaveBeenCalledTimes(2);
+      expect(queryClient.getQueryCache().find({ queryKey: statusKeys.current() })).toBeUndefined();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
