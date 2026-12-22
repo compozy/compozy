@@ -1,8 +1,8 @@
 package speccycle
 
 import (
+	"math"
 	"strconv"
-	"strings"
 
 	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 	"gopkg.in/yaml.v3"
@@ -126,60 +126,45 @@ func validateOverviewValues(content string, base int, problems *OverviewValidati
 	visit(&root)
 }
 
-func validateOverviewReferences(
-	page *overview.Page,
-	sections map[string]bool,
-	source string,
-	problems *OverviewValidationError,
-) {
-	lineOf := func(key, value string) int {
-		for i, line := range strings.Split(source, "\n") {
-			if strings.Contains(line, key+":") && strings.Contains(line, value) {
-				return i + 1
-			}
-		}
-		return 1
+func validateOverviewComponent(kind, content string, base int, problems *OverviewValidationError) {
+	var document yaml.Node
+	if yaml.Unmarshal([]byte(content), &document) != nil || len(document.Content) != 1 {
+		return
 	}
-	slices := make(map[string]int)
-	for i, slice := range page.Facts.Slices {
-		slices[slice.ID] = i
+	root := document.Content[0]
+	if root.Kind != yaml.SequenceNode {
+		return
 	}
-	check := func(block overview.Block) {
-		for _, confirm := range block.Confirm {
-			if !sections[confirm.Section] {
-				problems.add(lineOf("section", confirm.Section), "Unknown confirm.section: "+confirm.Section)
-			}
-		}
-		for _, label := range block.Delivery {
-			index, ok := slices[label.Slice]
-			if !ok {
-				problems.add(lineOf("slice", label.Slice), "Unknown delivery.slice: "+label.Slice)
-			} else {
-				page.Facts.Slices[index].Label = label.Label
-				page.Facts.Slices[index].Milestone = label.Milestone
-			}
-		}
-		if strip := block.Strip; strip != nil {
-			count := len(strip.Items)
-			if strip.Marker != nil && (strip.Marker.After < 1 || strip.Marker.After > count) {
-				problems.add(
-					lineOf("after", strconv.Itoa(strip.Marker.After)),
-					"Strip marker position exceeds its items",
-				)
-			}
-			if arrow := strip.Arrow; arrow != nil &&
-				(arrow.From < 1 || arrow.From > count || arrow.To < 0 || arrow.To > count || (arrow.To == 0 && strip.Marker == nil)) {
-				problems.add(lineOf("from", strconv.Itoa(arrow.From)), "Strip arrow position does not resolve")
-			}
-		}
+	if kind == "tabs" && len(root.Content) > 8 {
+		problems.add(base+root.Line-1, "Use at most 8 tabs")
 	}
-	for _, block := range page.Lead {
-		check(block)
+	if kind != "limits" {
+		return
 	}
-	for _, group := range page.Groups {
-		for _, section := range group.Sections {
-			for _, block := range section.Blocks {
-				check(block)
+	for _, item := range root.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		values := make(map[string]*yaml.Node)
+		for i := 0; i+1 < len(item.Content); i += 2 {
+			values[item.Content[i].Value] = item.Content[i+1]
+		}
+		value, exists := values["value"]
+		if !exists || value.Tag == "!!null" {
+			problems.add(base+item.Line-1, "Set value for each limit")
+			continue
+		}
+		var number float64
+		if err := value.Decode(&number); err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+			problems.add(base+value.Line-1, "Use a finite number for value")
+			continue
+		}
+		minimum, maximum := values["min"], values["max"]
+		if minimum != nil && maximum != nil {
+			lo, e1 := strconv.ParseFloat(minimum.Value, 64)
+			hi, e2 := strconv.ParseFloat(maximum.Value, 64)
+			if e1 == nil && e2 == nil && (number < lo || number > hi) {
+				problems.add(base+value.Line-1, "Keep value between min and max")
 			}
 		}
 	}

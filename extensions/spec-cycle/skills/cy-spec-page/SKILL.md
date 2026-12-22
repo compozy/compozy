@@ -20,6 +20,8 @@ Read `references/overview-format.md` before you write. It gives the page shape, 
 
 When the tool reports a stale summary, it names the spec files that changed after the text was last written or reviewed. Read those changes. If they change something on the page, update `_overview.md` and render again. If they change nothing on the page, render again with `summary_reviewed: true`.
 
+When `_overview.html` exists but its stamp is not valid, the tool writes nothing and reports an error. Compare the summary with the spec files. Update `_overview.md` if necessary. Then render again with `summary_reviewed: true`.
+
 When a later spec change edits the spec files, update the page and render again.
 
 When the tool is not available, say so in one sentence and continue with the spec. Do not write HTML yourself.

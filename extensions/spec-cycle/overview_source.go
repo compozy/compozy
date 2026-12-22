@@ -59,3 +59,31 @@ func overviewFenceBounds(fence *ast.FencedCodeBlock, data []byte) (int, int) {
 	}
 	return start, len(data)
 }
+
+func overviewEmptyHeadingBounds(data []byte, cursor int) (int, int) {
+	var fence byte
+	width := 0
+	for cursor < len(data) {
+		end := overviewLineEnd(data, cursor)
+		line := strings.TrimSpace(string(data[cursor:end]))
+		if len(line) > 0 && (line[0] == '`' || line[0] == '~') {
+			count := 0
+			for count < len(line) && line[count] == line[0] {
+				count++
+			}
+			if count >= 3 {
+				if fence == 0 {
+					fence = line[0]
+					width = count
+				} else if fence == line[0] && count >= width && strings.TrimSpace(line[count:]) == "" {
+					fence = 0
+				}
+			}
+		}
+		if fence == 0 && len(line) > 0 && len(line) <= 6 && strings.Trim(line, "#") == "" {
+			return cursor, end
+		}
+		cursor = end
+	}
+	return cursor, cursor
+}

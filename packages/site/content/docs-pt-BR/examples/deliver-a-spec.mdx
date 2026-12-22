@@ -158,7 +158,7 @@ Uma spec tem muitos arquivos longos. Antes de aprovar, leia `_overview.html` no 
 - O agent escreve `_overview.md` com a skill `cy-spec-page`, no idioma da sua conversa. A ferramenta `ext__spec_cycle__render_overview` confere o texto e grava o HTML. Contagens, slices, testes e a lista de decisões vêm dos arquivos da spec.
 - Os arquivos da spec continuam sendo a referência. A página só ajuda na leitura. Cada seção tem links para o texto da spec que ela explica.
 - **O que confirmar** lista pontos que o agent quer que você confira. Eles são a leitura do agent, não um texto da spec.
-- Quando um arquivo da spec muda depois do texto da página, a página mostra um aviso âmbar com os arquivos alterados. Peça ao agent para atualizar a página.
+- A página é um arquivo estático. Quando um arquivo da spec muda depois do texto da página, a próxima geração da página adiciona um aviso âmbar com os arquivos alterados. Peça ao agent para atualizar a página e gerá-la de novo.
 
 Para uma spec que já existe, peça a qualquer sessão: `Use cy-spec-page to make the page for .compozy/tasks/billing-export`.
 

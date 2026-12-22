@@ -34,6 +34,8 @@ type partPlan struct {
 	Dependencies           []string
 	Tests                  string
 	TestsKnown             bool
+	TestsPresent           bool
+	TestsUnknown           bool
 }
 
 type partRun struct {
@@ -95,8 +97,7 @@ func parsePlan(data string) ([]partPlan, bool) {
 				if plan[i].ID == id {
 					for j, name := range header {
 						if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
-							plan[i].Tests += " " + fields[j]
-							plan[i].TestsKnown = true
+							addPlanTests(&plan[i], fields[j])
 						}
 					}
 				}
@@ -111,11 +112,10 @@ func parsePlan(data string) ([]partPlan, bool) {
 		part := partPlan{ID: id, Layer: clip(layer), Title: clip(title), Refs: clip(column("Spec refs"))}
 		for j, name := range header {
 			if strings.Contains(strings.ToLower(name), "test") && j < len(fields) {
-				part.Tests += " " + fields[j]
-				part.TestsKnown = true
+				addPlanTests(&part, fields[j])
 			}
 		}
-		if !part.TestsKnown && len(overviewIDs(column("Spec refs"))) > 0 {
+		if !part.TestsPresent && len(overviewIDs(column("Spec refs"))) > 0 {
 			part.Tests = column("Spec refs")
 			counts := overviewTestCount(overviewIDs(part.Tests))
 			part.TestsKnown = counts.Unit+counts.Integration+counts.EndToEnd > 0
@@ -142,11 +142,13 @@ func parsePlanDependencies(value string) ([]string, bool) {
 		parts := planDependencyRange.FindStringSubmatch(token)
 		first, firstErr := strconv.Atoi(parts[1])
 		last, lastErr := strconv.Atoi(parts[2])
-		if firstErr != nil || lastErr != nil || first < 1 || last < first || last-first >= maxParts {
+		if len(parts[1]) > 10 || len(parts[2]) > 10 || firstErr != nil || lastErr != nil || first < 1 || last < first ||
+			last-first >= maxParts {
 			return token
 		}
 		var expanded []string
-		for i := first; i <= last; i++ {
+		for offset := 0; offset < last-first+1; offset++ {
+			i := first + offset
 			expanded = append(expanded, "S"+strconv.Itoa(i))
 		}
 		return strings.Join(expanded, ",")

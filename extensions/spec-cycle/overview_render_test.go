@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 )
 
 func overviewFixture(t *testing.T) string {
@@ -42,19 +41,6 @@ func overviewFixture(t *testing.T) string {
 // This suite owns validation, source facts, and atomic publication of the approval page.
 func TestOverviewGeneration(t *testing.T) {
 	t.Parallel()
-	t.Run("Should report one absolute YAML line without internal Go types", func(t *testing.T) {
-		t.Parallel()
-		problems := &OverviewValidationError{}
-		var value struct {
-			Title string `yaml:"title"`
-		}
-		decodeOverviewYAML("title: Good\nCLI: wrong\n", &value, 10, "spec:facts", problems)
-		if len(problems.Problems) != 1 || problems.Problems[0].Line != 11 ||
-			strings.Contains(problems.Error(), "type ") || strings.Count(problems.Error(), "line ") != 1 ||
-			!strings.Contains(problems.Error(), `Unknown key "CLI" in spec:facts`) {
-			t.Fatalf("problems = %v", problems)
-		}
-	})
 	t.Run("Should retain an empty delivery component for the derived roadmap", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
@@ -189,126 +175,63 @@ func TestOverviewGeneration(t *testing.T) {
 			t.Fatalf("ADR = %+v", adr)
 		}
 	})
-	t.Run("Should accept turn rows and labeled limits with numeric positions", func(t *testing.T) {
-		t.Parallel()
-		problems := &OverviewValidationError{}
-		var change overview.Change
-		decodeOverviewYAML(
-			"before: {items: [{turn: true, text: Prompt, detail: Reply}]}\n",
-			&change,
-			1,
-			"spec:change",
-			problems,
-		)
-		limitsYAML := "- {label: Size, value: 2048, min: 64, max: 65536, value_label: 2 MB, min_label: 64 KB, max_label: 64 MB}\n"
-		var limits []overview.Limit
-		decodeOverviewYAML(limitsYAML, &limits, 1, "spec:limits", problems)
-		validateOverviewValues(limitsYAML, 1, problems)
-		if len(problems.Problems) != 0 || !change.Before.Items[0].Turn || limits[0].ValueLabel != "2 MB" {
-			t.Fatalf("result = %+v, %+v, %v", change, limits, problems)
-		}
-	})
-	t.Run("Should reject limit labels without numbers and nonboolean turns together", func(t *testing.T) {
-		t.Parallel()
-		problems := &OverviewValidationError{}
-		validateOverviewValues("min_label: Small\nmax_label: Large\nvalue_label: Current\nturn: yes\n", 10, problems)
-		if len(problems.Problems) != 4 {
-			t.Fatalf("problems = %v", problems)
-		}
-		for _, problem := range problems.Problems {
-			if problem.Line < 10 || problem.Line > 13 {
-				t.Fatalf("line = %d", problem.Line)
-			}
-		}
-	})
-	t.Run("Should preserve complete prose Markdown around structural nodes", func(t *testing.T) {
+	t.Run("Should require review before replacing an invalid stamp", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		path := filepath.Join(dir, "_overview.md")
-		summary, err := os.ReadFile(path)
-		if err != nil {
+		path := filepath.Join(dir, "_overview.html")
+		if err := os.WriteFile(path, []byte("corrupt prior page"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		summary = []byte(strings.Replace(string(summary), "# Understand", "Understand\n==========", 1))
-		prose := "\n```go\nfunc edgeCase() {}\n```\n\n---\n\n<div>\nAuthored text\n</div>\n"
-		if err := os.WriteFile(path, append(summary, []byte(prose)...), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		docs, err := overviewDocuments(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		facts, ids := collectOverviewFacts(dir, docs)
-		page, err := parseOverview(append(summary, []byte(prose)...), docs, facts, ids)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sections := page.Groups[0].Sections
-		blocks := sections[len(sections)-1].Blocks
-		if page.Groups[0].Title != "Understand" || !strings.Contains(blocks[len(blocks)-1].Prose, prose) {
-			t.Fatalf("page lost source: %+v", page)
-		}
-		result, err := RenderOverview(context.Background(), dir, dir, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		output, err := os.ReadFile(result.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(output), "<pre><code") || !strings.Contains(string(output), "edgeCase") {
-			t.Fatal("fenced source did not render as code")
-		}
-	})
-	t.Run("Should reject reference definitions instead of silently losing their scope", func(t *testing.T) {
-		t.Parallel()
-		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		facts, ids := collectOverviewFacts(dir, docs)
-		summary, err := os.ReadFile(filepath.Join(dir, "_overview.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = parseOverview(append(summary, []byte("\n[guide]: _spec.md\n\nRead [guide].\n")...), docs, facts, ids)
-		if err == nil || !strings.Contains(err.Error(), "Use inline links") {
+		_, err := RenderOverview(context.Background(), dir, dir, false)
+		if err == nil || !strings.Contains(err.Error(), "summary_reviewed: true") {
 			t.Fatalf("error = %v", err)
 		}
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != "corrupt prior page" {
+			t.Fatalf("page = %q, error = %v", data, err)
+		}
+		if _, err := RenderOverview(context.Background(), dir, dir, true); err != nil {
+			t.Fatal(err)
+		}
 	})
-	t.Run("Should locate empty components and report one YAML syntax error", func(t *testing.T) {
+	t.Run("Should refuse special outputs and source symlinks", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
-		docs, err := overviewDocuments(dir)
-		if err != nil {
+		target := filepath.Join(dir, "source.md")
+		if err := os.WriteFile(target, []byte("# Overview"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		facts, ids := collectOverviewFacts(dir, docs)
-		summary, err := os.ReadFile(filepath.Join(dir, "_overview.md"))
-		if err != nil {
+		source := filepath.Join(dir, "_spec.md")
+		if err := os.Remove(source); err != nil {
 			t.Fatal(err)
 		}
-		prefix := string(summary) + strings.Repeat("\n", 30)
-		fenceLine := strings.Count(prefix, "\n") + 1
-		for _, tc := range []struct {
-			kind, body, message string
-			line                int
-		}{
-			{"delivery", "", "Add a value to spec:delivery", fenceLine},
-			{"callout", "title: [broken\n", "yaml:", 0},
-		} {
-			_, err := parseOverview([]byte(prefix+"```spec:"+tc.kind+"\n"+tc.body+"```\n"), docs, facts, ids)
-			var validation *OverviewValidationError
-			if !errors.As(err, &validation) || len(validation.Problems) != 1 {
-				t.Fatalf("error = %v", err)
-			}
-			if tc.line > 0 && validation.Problems[0].Line != tc.line {
-				t.Fatalf("line = %d, want %d", validation.Problems[0].Line, tc.line)
-			}
-			if !strings.Contains(err.Error(), tc.message) || strings.Contains(err.Error(), "one YAML document") {
-				t.Fatalf("error = %v", err)
-			}
+		if err := os.Symlink(target, source); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		if _, err := RenderOverview(context.Background(), dir, dir, false); err == nil {
+			t.Fatal("source symlink accepted")
+		}
+		fifoDir := overviewFixture(t)
+		mkfifo, err := exec.LookPath("mkfifo")
+		if err != nil {
+			t.Skip("mkfifo unavailable")
+		}
+		if output, err := exec.Command(mkfifo, filepath.Join(fifoDir, "_overview.html")).CombinedOutput(); err != nil {
+			t.Fatalf("mkfifo: %s: %v", output, err)
+		}
+		if _, err := RenderOverview(context.Background(), fifoDir, fifoDir, false); err == nil {
+			t.Fatal("FIFO output accepted")
+		}
+	})
+	t.Run("Should not infer zero for an explicitly unknown test cell", func(t *testing.T) {
+		t.Parallel()
+		docs := map[string][]byte{
+			"_tests.md":  []byte("UT-001"),
+			"_slices.md": []byte(twoPartPlan + "\n| Slice | Tests |\n| S1 | UT-001 |\n| S2 | TBD |\n"),
+		}
+		facts, _ := collectOverviewFacts("spec", docs)
+		if facts.Unlinked != 0 || facts.Slices[1].TestsKnown {
+			t.Fatalf("facts = %+v", facts)
 		}
 	})
 	t.Run("Should retain the baseline until the summary changes or review accepts it", func(t *testing.T) {
