@@ -1758,6 +1758,51 @@ test("E2E-015 E2E-025: cold-start deep links and CLI paths preserve the validati
   }
 });
 
+test("E2E-015: an app link keeps an open Browser page loaded", async ({ launchDesktop }) => {
+  const desktop = await launchDesktop();
+  const product = await desktop.product();
+  await completeOnboarding(product);
+  const workspace = await ensureProjectWorkspaceID(desktop, product);
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end("<title>Kept page</title><h1>Kept page</h1>");
+  });
+  await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
+  try {
+    await desktop.cli(["app", "open", `/browser?workspace=${workspace}`]);
+    const address = appWindow(product, "browser").getByRole("combobox", {
+      name: "Address",
+      exact: true,
+    });
+    await address.fill(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    await address.press("Enter");
+    const guest = product.locator("[data-browser-guest] webview");
+    const page = async () =>
+      await guest.evaluate(async node => {
+        const view = node as Electron.WebviewTag;
+        return (await view.executeJavaScript("[document.title, performance.timeOrigin]")) as [
+          string,
+          number,
+        ];
+      });
+    // The guest rejects a script until its first page is ready.
+    await expect
+      .poll(async () => (await page().catch(() => [""]))[0], { timeout: 30_000 })
+      .toBe("Kept page");
+    const loaded = await page();
+    const opened = new URL(product.url());
+
+    await desktop.cli(["app", "open", "/settings/general"]);
+    await expect(product.getByTestId("settings-shell")).toBeVisible();
+    await desktop.cli(["app", "open", `${opened.pathname}${opened.search}`]);
+    await expect(guest).toBeInViewport();
+    expect(await page()).toEqual(loaded);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("Terminal E2E-013: packaged shell preserves terminal input, accelerators, refit, and IME", async ({
   launchDesktop,
 }) => {
