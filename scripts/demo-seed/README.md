@@ -49,6 +49,45 @@ Flags: `--compozy` (default `bin/compozy`), `--mock-driver` (default `bin/acpmoc
 
 Set `COMPOZY_CLOUD_URL` to run the daemon against another cloud. The staging demo computer (`infra/demo-computer`) uses it.
 
+## Record a product demo clip
+
+Run `make demo-seed`, then `make demo-live`, with a `DEMO_HOME` and `DEMO_PORT` that no other session uses.
+The `product-demo` skill in `pedronauck/skills` covers the script, camera motion and render checks.
+
+- Record the final take in the first 15 minutes of live mode. The mock sends messages again over time.
+  A conversation showed a second copy of its lines after about 30 minutes, and six copies after about 90 minutes.
+- Browser probes leave tabs and open panels in the daemon's layout. Seed the home again before the final take.
+- Each new seed changes the workspace and live session ids. Open sessions through the sidebar. Do not hardcode a route.
+- Give the window its full size. A narrow window wraps the Loop run detail word by word.
+- A running Loop run page shows progress bars and live state. It is a strong end frame.
+
+Hide the mock toasts for a clean shot:
+
+```js
+await page.addStyleTag({
+  content: '[data-sonner-toaster],section[aria-label^="Notifications"]{display:none!important}',
+});
+```
+
+These targets worked on 2026-11-09. Confirm them with a browser probe before you write a script:
+
+| Element              | Target                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| Live session row     | `role=button` with a name that matches `Session badge: running <title>`             |
+| Subagents toggle     | `role=button[name="2 subagents"] >> nth=0`                                          |
+| Always-on avatar     | `role=button[name="Infra Drift · platform-infra · Needs you"]`                      |
+| Project row          | `role=button[name="platform-infra 9"]`                                              |
+| Folder               | `role=button[name="Queue cutover 4"]`                                               |
+| Subagent in the list | `role=button[name="Open Drain the old queue · claude · Opus 5 · Code implementer"]` |
+| Drawer divider       | `role=separator[name="Resize drawer"]`                                              |
+| Close drawer         | `role=button[name="Close drawer"]`                                                  |
+| Top bar              | `role=button[name="Command palette"]`                                               |
+| Dock                 | `role=button[name="Loops"]` in the `Dock` navigation                                |
+
+A `text=` target on a session row lands on a child that the row covers. Use the role target.
+
+Screens worth showing: `/`, `/loop-runs`, `/loop-runs/loopr_northstar_settlement_audit`, `/loops/market-rollout-review/editor`, `/sessions` and `/agents/product-lead/sessions/sess_northstar_launch_decision`.
+
 ## Record the Brazil Pix incident
 
 Northstar Pay suspended its Brazil canary after a timeout spike. Six specialists help the operator decide whether to reopen one route.
