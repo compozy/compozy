@@ -138,5 +138,10 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 			facts.Unlinked++
 		}
 	}
+	if facts.TestsKnown && facts.PlanOK && facts.Unlinked == 0 {
+		for i := range facts.Slices {
+			facts.Slices[i].TestsKnown = true
+		}
+	}
 	return facts, all
 }
