@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { createDeferred } from "@/test/event-recorder";
@@ -5,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { BrowserPageContext } from "../../hooks/use-browser-page-events";
+import { useBrowserTabCommands } from "../../hooks/use-browser-tab-commands";
 import { useBrowserTabStream } from "../../hooks/use-browser-tab-stream";
+import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
+import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import {
   BrowserWireClient,
   type BrowserWireEvent,
@@ -51,6 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   client.close();
+  browserTabViewStore.trigger.scopeEvicted();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -276,6 +281,84 @@ describe("BrowserWireClient", () => {
     await attach(1);
     expect(page.connect).toHaveBeenLastCalledWith(expect.objectContaining({ connected: true }));
     unmount();
+  });
+  describe("after Reopen in this window", () => {
+    const scope = { workspaceId: "one", computerId: "local" };
+    const requests = () => vi.mocked(browserApi.attachTicket).mock.calls.map(call => call[2]);
+    const operate = { mode: "operate" };
+    const takeover = { mode: "operate", takeover: true };
+
+    function reopenPage() {
+      const tab = browserTabFixture({ tab_id: "tab", life: 2 });
+      vi.spyOn(browserApi, "reopenTab").mockResolvedValue(tab);
+      const queries = new QueryClient();
+      const { result } = renderHook(() => useBrowserTabCommands(scope), {
+        wrapper: ({ children }: PropsWithChildren) =>
+          createElement(QueryClientProvider, { client: queries }, children),
+      });
+      return act(() => result.current.reopenTab("tab"));
+    }
+    async function showPage(life = 2) {
+      const view = renderHook(() =>
+        useBrowserTabStream({
+          scope,
+          tabId: "tab",
+          life,
+          readOnly: false,
+          visible: true,
+          onFrame: vi.fn(),
+          onEvent: vi.fn(),
+        })
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      return view;
+    }
+    async function attach(index: number) {
+      await act(async () => {
+        TestSocket.sockets[index]?.onopen?.();
+        TestSocket.sockets[index]?.receive(onScreenFeatures);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    }
+
+    it("takes the page from another window only until the first stream is attached", async () => {
+      await reopenPage();
+      // The view can mount again before its stream is attached.
+      (await showPage()).unmount();
+      const first = await showPage();
+      expect(requests()).toEqual([takeover, takeover]);
+      await attach(1);
+      act(() => TestSocket.sockets[1]?.close());
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      first.unmount();
+      const next = await showPage();
+      expect(requests().slice(2)).toEqual([operate, operate]);
+      next.unmount();
+    });
+
+    it("takes the page back once when another window attached first", async () => {
+      vi.mocked(browserApi.attachTicket).mockRejectedValueOnce(
+        new BrowserApiError("Tab in use.", 409, "browser_tab_shown_elsewhere")
+      );
+      const { result, unmount } = await showPage();
+      expect(result.current.state).toBe("elsewhere");
+      await reopenPage();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(requests()).toEqual([operate, takeover]);
+      await attach(0);
+      act(() => TestSocket.sockets[0]?.close(1000, "browser_tab_shown_elsewhere"));
+      await act(() => vi.advanceTimersByTimeAsync(30000));
+      expect(result.current.state).toBe("elsewhere");
+      expect(requests()).toHaveLength(2);
+      unmount();
+    });
+
+    it("does not take the page in another life of the tab", async () => {
+      await reopenPage();
+      const { unmount } = await showPage(3);
+      expect(requests()).toEqual([operate]);
+      unmount();
+    });
   });
   it("keeps a measured pane paused until the first control, even after a visibility change", async () => {
     const wake = wakeSources();

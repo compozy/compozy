@@ -93,6 +93,7 @@ export function useDesktopPage({
   useBrowserTabStream({
     scope,
     tabId: id,
+    life: tab.life,
     enabled: visible && documentVisible && !tab.control.draining,
     readOnly: true,
     paused: true,
