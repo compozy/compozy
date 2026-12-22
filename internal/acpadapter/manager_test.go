@@ -580,7 +580,7 @@ func TestUpdates(t *testing.T) {
 			"Should survive an offline registry": errOffline,
 			"Should survive a timeout":           context.DeadlineExceeded,
 			"Should respect the minimum release age of the user": errors.New(
-				"npm error notarget No matching version found for pi-acp@1.0.0 with a date before 12/14/2026.",
+				"npm error notarget No matching version found for pi-acp@1.0.0 with a date before 12/14/2026",
 			),
 		} {
 			t.Run(name, func(t *testing.T) {
