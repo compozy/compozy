@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
@@ -45,6 +46,69 @@ func TestBrowserCommands(t *testing.T) {
 		stdout, _, err := executeRootCommand(t, deps, "browser", "list", "--workspace", "@user", "-o", "json")
 		if err != nil || !strings.Contains(stdout, "brw_user") {
 			t.Fatalf("browser list = %q, %v", stdout, err)
+		}
+	})
+	t.Run("Should order all Browser pages for people and keep the JSON cursor", func(t *testing.T) {
+		t.Parallel()
+		const first = `{"tabs":[
+			{"tab_id":"brw_a","group":{"order":2},"position":1},
+			{"tab_id":"brw_b","group":{"order":1},"position":2},
+			{"tab_id":"brw_c","group":{"order":1},"position":1}
+		],"next_cursor":"brw_c"}`
+		const second = `{"tabs":[
+			{"tab_id":"brw_d","pinned":true,"group":{"order":2},"position":3},
+			{"tab_id":"brw_e","group":{"order":1},"position":2},
+			{"tab_id":"brw_f","group":{"key":"operator","order":1},"position":9}
+		],"next_cursor":""}`
+		for _, mode := range []OutputFormat{OutputHuman, OutputJSON} {
+			calls := 0
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/api/profiles":
+						return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+					case "/api/profiles/selection":
+						return newHTTPResponse(http.StatusOK, `[]`), nil
+					case "/api/workspaces/@user/browsers":
+						q := r.URL.Query()
+						if q.Get("session_id") != "team" || q.Get("limit") != "3" {
+							t.Fatal(q)
+						}
+						calls++
+						if calls == 1 && q.Get("cursor") == "brw_0" {
+							return newHTTPResponse(http.StatusOK, first), nil
+						}
+						if calls == 2 && q.Get("cursor") == "brw_c" {
+							return newHTTPResponse(http.StatusOK, second), nil
+						}
+					}
+					t.Fatalf("Unexpected request %s", r.URL)
+					return nil, nil
+				})},
+			}
+			out, _, err := executeRootCommand(t, newTestDeps(t, client), "browser", "list", "--workspace", "@user",
+				"--session", "team", "--limit", "3", "--cursor", "brw_0", "-o", string(mode))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == OutputJSON {
+				var page browser.TabPage
+				if json.Unmarshal([]byte(out), &page) != nil || calls != 1 || page.NextCursor != "brw_c" ||
+					len(page.Tabs) != 3 || page.Tabs[0].TabID != "brw_a" || page.Tabs[2].TabID != "brw_c" {
+					t.Fatal(out)
+				}
+				continue
+			}
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			if calls != 2 || len(lines) != 7 {
+				t.Fatal(out)
+			}
+			for i, id := range []string{"brw_d", "brw_f", "brw_c", "brw_b", "brw_e", "brw_a"} {
+				if !strings.HasPrefix(strings.TrimSpace(lines[i+1]), id) {
+					t.Fatal(out)
+				}
+			}
 		}
 	})
 	t.Run("Should list profiles without a workspace and warn about the old flag", func(t *testing.T) {
@@ -300,7 +364,7 @@ func TestBrowserLanguage(t *testing.T) {
 		raw := json.RawMessage(
 			`{"tabs":[{"tab_id":"a","group":{"label":"Checkout"},"state":"dormant","url":"https://example.test/awake"}]}`,
 		)
-		if err := browserOperationOutput(cmd, cliListVerb, raw); err != nil {
+		if err := browserListOutput(cmd, nil, "", nil, raw); err != nil {
 			t.Fatal(err)
 		}
 		for _, text := range []string{"ABA", "GRUPO", "em suspensão", "Checkout", "https://example.test/awake"} {
