@@ -1,12 +1,13 @@
 import type { BrowserTab } from "../types";
 
-/** Strip order: pinned tabs, then each group, then the place in the group. */
+/** Strip order: pinned tabs, then each group, then the place in the group, then the tab ID. */
 export function orderBrowserTabs(tabs: readonly BrowserTab[]): BrowserTab[] {
   return [...tabs].sort(
     (a, b) =>
       Number(b.pinned) - Number(a.pinned) ||
       a.group.order - b.group.order ||
-      a.position - b.position
+      a.position - b.position ||
+      (a.tab_id < b.tab_id ? -1 : Number(a.tab_id > b.tab_id))
   );
 }
 

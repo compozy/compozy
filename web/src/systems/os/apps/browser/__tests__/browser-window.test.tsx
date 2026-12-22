@@ -900,6 +900,21 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("goes to the next page of the strip when pages share a position", async () => {
+    const { position } = first;
+    const { current } = await openPages([
+      first,
+      { ...second, tab_id: "brw_3", position },
+      { ...second, position },
+    ]);
+    act(() => current().onCloseTabs?.([first]));
+    expect(harness.navigate).toHaveBeenLastCalledWith(
+      "browser",
+      { pathname: "/browser/brw_2", search: home },
+      "replace"
+    );
+  });
+
   it("closes a sleeping page in the moment after its selection", async () => {
     const asleep: BrowserTab = { ...second, state: "dormant" };
     const { closeTab, pages, current } = await openPages([first, asleep]);
