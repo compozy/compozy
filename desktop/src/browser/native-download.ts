@@ -131,7 +131,7 @@ interface DownloadTarget {
   /** The operator did not cause this file, so it waits until the operator saves it. */
   keep: boolean;
   /** The private page of a file. A file that waits goes away with it. */
-  privatePage?: WebContents;
+  privatePage?: WebContents | undefined;
 }
 
 export function saveBrowserDownload(

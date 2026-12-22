@@ -1428,5 +1428,6 @@
     "Workspace identifier": "Identificador do workspace",
     "Adapter status after the action": "Status do adapter após a ação",
     "The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed": "O provider não tem um adapter gerenciado, outra operação do adapter está em andamento ou nenhuma versão anterior está instalada",
-    "npm registry check failed": "Falha na consulta ao registry npm"
+    "npm registry check failed": "Falha na consulta ao registry npm",
+    "A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page.": "Uma aba do app de desktop pode retornar com o estado dormant se nenhuma janela puder exibi-la ou se o operador a abrir em segundo plano. Selecione a aba para carregar a página."
 }

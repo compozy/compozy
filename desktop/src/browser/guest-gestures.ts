@@ -7,7 +7,7 @@ type Report = (gesture: { gesture_id: string; document: string; foreground: bool
 
 export interface PageCause {
   cause: "operator" | "agent" | "unknown";
-  gesture_id?: string;
+  gesture_id?: string | undefined;
 }
 
 interface Gesture extends PageCause {

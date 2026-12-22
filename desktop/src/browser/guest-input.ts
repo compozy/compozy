@@ -45,9 +45,9 @@ function legacyPress(input: Electron.Input): LegacyBrowserPress | undefined {
 export interface DeliveredInput {
   typed: boolean;
   /** Set for a press. A link opens in the background with Control, Command or the middle button. */
-  press?: { foreground: boolean };
+  press?: { foreground: boolean } | undefined;
   /** A key that the page gets before the shell. */
-  offered?: BrowserPress;
+  offered?: BrowserPress | undefined;
 }
 
 interface GuestInputHost {
@@ -78,7 +78,7 @@ function dragging(mouse: Electron.MouseInputEvent): boolean {
 
 // Keep both halves of a press while a takeover releases the previous writer's keys.
 export class GuestInput {
-  readonly #pending: { input: Input; delivers?: DeliveredInput }[] = [];
+  readonly #pending: { input: Input; delivers: DeliveredInput | undefined }[] = [];
   readonly #host: GuestInputHost;
   #replaying = false;
   constructor(guest: WebContents, host: GuestInputHost) {
