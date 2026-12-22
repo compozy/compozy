@@ -143,6 +143,10 @@ async function closeBrowserTabs(
 }
 
 function restored(client: QueryClient, scope: BrowserScope, tab: BrowserTab) {
+  browserTabViewStore.trigger.tabReopened({
+    key: browserTabKey(scope, tab.tab_id),
+    life: tab.life,
+  });
   // The answer of a closed tab is not true of the tab that returned.
   client.removeQueries({ queryKey: browserKeys.tab(tabOwner(scope, tab), tab.tab_id) });
   void refreshBrowserCatalog(client, scope);
