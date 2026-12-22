@@ -15,7 +15,6 @@ type indexEntry struct {
 	offset     int
 	executable bool
 	regular    bool
-	gitlink    bool
 	objectID   [sha1.Size]byte
 	path       string
 }
@@ -56,7 +55,7 @@ func parseIndexFiles(raw []byte) ([]indexEntry, error) {
 		mode := binary.BigEndian.Uint32(raw[offset+24 : offset+28])
 		entry := indexEntry{
 			offset: offset, executable: mode == 0o100755, path: name,
-			regular: mode == 0o100644 || mode == 0o100755, gitlink: mode == 0o160000,
+			regular: mode == 0o100644 || mode == 0o100755,
 		}
 		copy(entry.objectID[:], raw[offset+40:offset+60])
 		entries = append(entries, entry)

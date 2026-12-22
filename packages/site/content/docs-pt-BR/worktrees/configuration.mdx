@@ -121,6 +121,7 @@ Cada checkout filho criado a partir do commit do chamador grava um evento INFO e
 | `object_format`          | O repositório não usa objetos SHA-1.                                           |
 | `line_endings`           | `core.autocrlf` é `true` ou `core.eol` é `crlf`.                               |
 | `index_version`          | O novo checkout não usa um índice Git versão 2 compatível.                     |
+| `path_collision` | Dois caminhos nomeiam o mesmo arquivo ou diretório neste volume. O Git grava todos os arquivos. |
 | `clone_failed`           | Nenhum arquivo foi compartilhado, então o Git gravou todos.                    |
 
 Esses motivos não são erros. O checkout fica completo em todos os casos.

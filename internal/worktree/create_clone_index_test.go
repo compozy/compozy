@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -14,6 +15,39 @@ import (
 
 func TestCloneIndex(t *testing.T) {
 	t.Parallel()
+	t.Run("Should clear only accepted entries with an unaccepted hard link", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+			t.Skip("file identity requires Unix")
+		}
+		root := t.TempDir()
+		raw := makeCloneIndexFixture("accepted", "alias", "independent")
+		entries, err := parseIndexFiles(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"accepted", "independent"} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Link(filepath.Join(root, "accepted"), filepath.Join(root, "alias")); err != nil {
+			t.Fatal(err)
+		}
+		stat := indexStat{ctimeSec: 1, ctimeNsec: 2, mtimeSec: 3, mtimeNsec: 4,
+			dev: 5, ino: 6, uid: 7, gid: 8, size: 9}
+		recordIndexStat(raw, entries[0], stat)
+		recordIndexStat(raw, entries[2], stat)
+		want := append([]byte(nil), raw...)
+		recordIndexStat(want, entries[0], indexStat{})
+		if count := clearCloneCollisions(root, entries, []bool{true, false, true}, raw); count != 1 {
+			t.Fatalf("accepted count = %d, want 1", count)
+		}
+		if !bytes.Equal(raw, want) {
+			t.Fatal("collision changed unexpected index fields")
+		}
+	})
+
 	t.Run("Should record real index stat fields without changing Git content", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
@@ -98,8 +132,7 @@ func TestCloneIndex(t *testing.T) {
 			t.Fatalf("entries=%v error=%v", entries, err)
 		}
 		if !entries[0].regular || entries[1].regular || entries[2].regular ||
-			entries[1].path != "link" || entries[2].path != "module" ||
-			entries[0].gitlink || entries[1].gitlink || !entries[2].gitlink {
+			entries[1].path != "link" || entries[2].path != "module" {
 			t.Fatalf("entries=%v", entries)
 		}
 	})

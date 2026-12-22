@@ -3983,8 +3983,7 @@ func writeCloneFixture(t *testing.T, root, path, content string, mode os.FileMod
 
 func assertCloneTrees(t *testing.T, f *realGitFixture, left, right string) {
 	t.Helper()
-	paths := strings.Split(f.git(left, "ls-files", "-z"), "\x00")
-	for _, path := range paths {
+	for path := range strings.SplitSeq(f.git(left, "ls-files", "-z"), "\x00") {
 		if path == "" {
 			continue
 		}
@@ -4344,7 +4343,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			t.Fatal(status)
 		}
 		preserved := 0
-		for _, path := range strings.Split(f.git(cloned.Path, "ls-files", "-z"), "\x00") {
+		for path := range strings.SplitSeq(f.git(cloned.Path, "ls-files", "-z"), "\x00") {
 			if path == "" {
 				continue
 			}

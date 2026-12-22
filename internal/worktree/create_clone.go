@@ -313,6 +313,10 @@ func (s *Service) cloneAndRecord(
 		}
 		return result, ctx.Err()
 	}
+	if clonePathsCollide(target, entries) {
+		result.Reason = "path_collision"
+		return result, ctx.Err()
+	}
 	excluded, err := s.cloneExclusions(ctx, target)
 	if err != nil {
 		return result, ctx.Err()

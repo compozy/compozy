@@ -149,10 +149,7 @@ func createCloneParents(ctx context.Context, target string, entries []indexEntry
 		if ctx.Err() != nil {
 			return
 		}
-		parent := filepath.Join(target, filepath.FromSlash(entry.path))
-		if !entry.gitlink {
-			parent = filepath.Dir(parent)
-		}
+		parent := filepath.Dir(filepath.Join(target, filepath.FromSlash(entry.path)))
 		if parent == last {
 			continue
 		}
