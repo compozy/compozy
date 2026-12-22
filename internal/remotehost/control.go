@@ -16,6 +16,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/version"
 )
 
 const (
@@ -133,7 +134,12 @@ func (c *controlLink) authenticate(ctx context.Context, socket *websocket.Conn) 
 		return errors.New("invalid computer control challenge")
 	}
 	signature := remoteproto.SignComputerChallenge(c.key, c.cloud.Origin(), c.id, challenge.Nonce)
-	auth := remoteproto.ComputerAuthentication{Signature: signature, BrowserScopes: true}
+	auth := remoteproto.ComputerAuthentication{
+		Signature:     signature,
+		BrowserScopes: true,
+		Version:       version.Current().Version,
+		Capabilities:  controlCapabilities(),
+	}
 	if old := c.sessions.Snapshot(); old.Linked && !old.HasBrowserScopes() {
 		auth.LegacySnapshotEpoch = old.SecurityEpoch
 	}
@@ -183,6 +189,9 @@ func (c *controlLink) writeReports(ctx context.Context, socket *websocket.Conn) 
 			ping, cancel := context.WithTimeout(ctx, controlWrite)
 			err = socket.Ping(ping)
 			cancel()
+			if err == nil && c.connected.Load() {
+				c.sessions.ConfirmAccess()
+			}
 		case report := <-c.outgoing:
 			err = writeControl(ctx, socket, report)
 		case <-c.minted:
@@ -339,6 +348,12 @@ func (c *controlLink) finishSecurity(
 		return errControlUnlinked
 	}
 	return sendControl(ctx, socket, remoteproto.ControlAck, snapshot.SecurityEpoch, ack)
+}
+
+// controlCapabilities lists what this computer enforces. The cloud issues mobile grants
+// only to a computer that reported CapabilityMobileGate on its current link.
+func controlCapabilities() []string {
+	return []string{remoteproto.CapabilityMobileGate}
 }
 
 func readControl(ctx context.Context, socket *websocket.Conn) (remoteproto.ControlMessage, error) {

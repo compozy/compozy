@@ -22,13 +22,22 @@ type RemoteHostService interface {
 	Devices(context.Context) ([]remotehost.Device, error)
 	PatchDevice(context.Context, remoteproto.DeviceID, remotehost.DevicePatch) (remotehost.Device, error)
 	RevokeDevice(context.Context, remoteproto.DeviceID) error
+	PushStatus(context.Context) remoteproto.PushStatus
+	// SendTestPush sends a test notification to one phone, or to every eligible phone when device is empty.
+	SendTestPush(ctx context.Context, device remoteproto.DeviceID) (remoteproto.PushTestResult, error)
 }
 
-var _ RemoteHostService = (*remotehost.Host)(nil)
+// RemoteStatusPayload adds the phone notification status to a remote access status.
+func RemoteStatusPayload(
+	ctx context.Context, service RemoteHostService, status remotehost.Status,
+) contract.RemoteStatusResponse {
+	status.Push = new(service.PushStatus(ctx))
+	return contract.RemoteStatusResponse(status)
+}
 
 func (h *BaseHandlers) RemoteStatus(c *gin.Context) {
 	if h.remoteReady(c) {
-		c.JSON(http.StatusOK, contract.RemoteStatusResponse(h.Remote.Status()))
+		c.JSON(http.StatusOK, RemoteStatusPayload(c.Request.Context(), h.Remote, h.Remote.Status()))
 	}
 }
 
@@ -38,7 +47,21 @@ func (h *BaseHandlers) PatchRemoteStatus(c *gin.Context) {
 		return
 	}
 	result, err := h.Remote.Patch(c.Request.Context(), remotehost.Patch(input))
-	remoteResult(c, http.StatusOK, contract.RemoteStatusResponse(result), err)
+	if err != nil {
+		RespondRemoteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, RemoteStatusPayload(c.Request.Context(), h.Remote, result))
+}
+
+// SendRemoteTestPush accepts an empty body, which selects every eligible phone.
+func (h *BaseHandlers) SendRemoteTestPush(c *gin.Context) {
+	var input contract.RemotePushTestRequest
+	if !h.remoteReady(c) || (c.Request.ContentLength != 0 && !decodeRemoteRequest(c, &input)) {
+		return
+	}
+	result, err := h.Remote.SendTestPush(c.Request.Context(), input.DeviceID)
+	remoteResult(c, http.StatusOK, contract.RemotePushTestResponse(result), err)
 }
 
 func (h *BaseHandlers) LinkRemote(c *gin.Context) {
@@ -155,6 +178,7 @@ func RespondRemoteError(c *gin.Context, err error) {
 	failure := remotehost.DescribeError(err)
 	c.AbortWithStatusJSON(failure.Status, contract.ErrorPayload{
 		Error: failure.Message, Code: failure.Code, Details: failure.Details,
+		Field:     failure.Details["field"],
 		Retryable: failure.Status == http.StatusServiceUnavailable,
 	})
 }
@@ -162,7 +186,8 @@ func RespondRemoteError(c *gin.Context, err error) {
 func remoteRequestError(ctx context.Context, err error) error {
 	cause := context.Cause(ctx)
 	if errors.Is(cause, remotehost.ErrDeviceRevoked) || errors.Is(cause, remotehost.ErrEntitlement) ||
-		errors.Is(cause, remotehost.ErrPlanRequired) || errors.Is(cause, remotehost.ErrSessionExpired) {
+		errors.Is(cause, remotehost.ErrPlanRequired) || errors.Is(cause, remotehost.ErrSessionExpired) ||
+		errors.Is(cause, remotehost.ErrAccessUnconfirmed) {
 		return cause
 	}
 	return err

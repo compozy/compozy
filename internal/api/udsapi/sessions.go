@@ -1,6 +1,7 @@
 package udsapi
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 
@@ -45,11 +46,19 @@ func (h *Handlers) approveSession(c *gin.Context) {
 		return
 	}
 
+	resolvedBy, resolvedAt := h.InteractionResolution(
+		c.Request.Context(),
+		sessionID,
+		cmp.Or(result.InteractionID, result.RequestID, approve.RequestID),
+		result.Outcome,
+	)
 	c.JSON(http.StatusOK, contract.SessionApprovalResponse{
 		Outcome:          result.Outcome,
 		InteractionID:    result.InteractionID,
 		RequestID:        result.RequestID,
 		Decision:         result.Decision,
 		ResolvedDecision: result.ResolvedDecision,
+		ResolvedBy:       resolvedBy,
+		ResolvedAt:       resolvedAt,
 	})
 }

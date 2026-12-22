@@ -79,4 +79,92 @@ func TestPlan(t *testing.T) {
 			t.Fatalf("expired complimentary plan = %+v", expired)
 		}
 	})
+
+	t.Run("Should entitle every Pro source (UT-021)", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+		end := now.Add(30 * 24 * time.Hour)
+		for _, tt := range []struct {
+			name   string
+			row    Subscription
+			manage string
+		}{
+			{
+				name:   "Should entitle an active Stripe subscription",
+				row:    Subscription{Source: SourceStripe, PriceID: "monthly", Status: "active", CurrentPeriodEnd: end},
+				manage: remoteproto.SubscriptionManageStripePortal,
+			},
+			{
+				name: "Should entitle an active App Store subscription",
+				row: Subscription{Source: SourceApple, Status: StoreActive, StoreStatus: StoreActive,
+					CurrentPeriodEnd: end, Interval: "month"},
+				manage: remoteproto.SubscriptionManageStore,
+			},
+			{
+				name: "Should entitle a Google Play subscription in grace",
+				row: Subscription{Source: SourceGooglePlay, Status: StoreGrace, StoreStatus: StoreGrace,
+					CurrentPeriodEnd: end, Interval: "year"},
+				manage: remoteproto.SubscriptionManageStore,
+			},
+			{
+				name:   "Should entitle a complimentary grant",
+				row:    Subscription{Source: SourceComplimentary, Status: "active", EndsAt: end},
+				manage: remoteproto.SubscriptionManageNone,
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				if !tt.row.Entitled("monthly", "yearly", now) {
+					t.Fatalf("Entitled(%+v) = false", tt.row)
+				}
+				status := BillingStatus([]Subscription{tt.row}, "monthly", "yearly", now)
+				view := status.AccountSubscription()
+				if status.Plan != Pro || view == nil || view.Source != tt.row.Source || view.Manage != tt.manage {
+					t.Fatalf("billing status = %+v, subscription = %+v", status, view)
+				}
+			})
+		}
+	})
+
+	t.Run("Should end store access at the period end and refuse hosted routes on Free (UT-023)", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+		end := now.Add(time.Hour)
+		retry := Subscription{Source: SourceGooglePlay, Status: StoreBillingRetry, StoreStatus: StoreBillingRetry,
+			CurrentPeriodEnd: end}
+		if !retry.Entitled("", "", now) {
+			t.Fatal("billing_retry with the store entitlement active was not entitled")
+		}
+		canceled := Subscription{Source: SourceGooglePlay, Status: StoreCancelled, StoreStatus: StoreCancelled,
+			CurrentPeriodEnd: end, CancelAtPeriodEnd: true}
+		if !canceled.Entitled("", "", end.Add(-time.Second)) {
+			t.Fatal("canceled store subscription lost access before current_period_end")
+		}
+		if canceled.Entitled("", "", end) {
+			t.Fatal("canceled store subscription kept access at current_period_end")
+		}
+		for _, status := range []string{StoreExpired, StorePaused, StoreRefunded} {
+			row := Subscription{Source: SourceGooglePlay, Status: status, StoreStatus: status, CurrentPeriodEnd: end}
+			if row.Entitled("", "", now) {
+				t.Fatalf("store status %s was entitled", status)
+			}
+		}
+		lapsed := BillingStatus([]Subscription{canceled}, "monthly", "yearly", end)
+		if lapsed.Plan != Free || lapsed.AccountSubscription() != nil {
+			t.Fatalf("lapsed store plan = %+v", lapsed)
+		}
+		if slices.Contains(GrantRoutes(lapsed.Plan), remoteproto.RouteCloud) {
+			t.Fatal("Free plan still grants hosted routes")
+		}
+	})
+
+	t.Run("Should keep a sandbox-blocked store row without Pro (UT-024)", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+		row := Subscription{Source: SourceApple, Status: StatusSandboxBlocked, StoreStatus: StoreActive,
+			StoreEnvironment: StoreSandbox, CurrentPeriodEnd: now.Add(time.Hour)}
+		if row.Entitled("", "", now) || ActiveStoreSource([]Subscription{row}, now) != "" {
+			t.Fatal("a sandbox-blocked store row was entitled")
+		}
+	})
 }

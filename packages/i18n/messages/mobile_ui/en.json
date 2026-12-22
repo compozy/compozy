@@ -1,0 +1,20 @@
+{
+    "mobile_ui_copied": "Copied",
+    "mobile_ui_copy_code": "Copy code",
+    "mobile_ui_clear_search": "Clear search",
+    "mobile_ui_lines_added_one": "{count} line added",
+    "mobile_ui_lines_added_other": "{count} lines added",
+    "mobile_ui_lines_removed_one": "{count} line removed",
+    "mobile_ui_lines_removed_other": "{count} lines removed",
+    "mobile_ui_label": "Label {name}",
+    "mobile_ui_pull_request_open": "Pull request {number}, open",
+    "mobile_ui_pull_request_draft": "Pull request {number}, draft",
+    "mobile_ui_pull_request_merged": "Pull request {number}, merged",
+    "mobile_ui_pull_request_closed": "Pull request {number}, closed",
+    "mobile_ui_face_working": "Working",
+    "mobile_ui_face_needs_you": "Needs you",
+    "mobile_ui_face_failed": "Failed",
+    "mobile_ui_face_paused": "Paused",
+    "mobile_ui_face_idle": "Idle",
+    "mobile_ui_face_starting": "Starting"
+}

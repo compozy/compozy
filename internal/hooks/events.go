@@ -57,7 +57,7 @@ func (f HookEventFamily) Validate() error {
 		HookEventFamilySpawn,
 		HookEventFamilyWindowManager,
 		HookEventFamilyWorktree,
-		HookEventFamilyBrowser, HookEventFamilyTerminal:
+		HookEventFamilyBrowser, HookEventFamilyTerminal, HookEventFamilyRemote:
 		return nil
 	default:
 		return fmt.Errorf("hooks: invalid hook event family %q", f)

@@ -1,0 +1,203 @@
+import type { PromptSendMode } from "@compozy/client-core";
+import * as m from "@compozy/i18n/messages/mobile_composer";
+import { useLocale } from "@compozy/i18n/react";
+import * as Crypto from "expo-crypto";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Alert } from "react-native";
+
+import { useDataSource } from "@/data/data-source-context";
+import { sessionRuntimeProjection } from "@/data/session-runtime";
+import type { SessionRef } from "@/data/sessions";
+
+import type { SessionSnapshot, SessionStore } from "../session-store";
+import type { ComposerProps, ImageSource } from "./composer";
+import { MAX_IMAGES } from "./composer-notice";
+import { canSendDraft, ComposerStore } from "./composer-store";
+import { contextPercent } from "./context-usage";
+import { createDraftStorage } from "./draft-storage";
+import { pickFromLibrary, takePhoto } from "./pick-image";
+import { discardImage, prepareImage } from "./prepare-image";
+import { isQueueFull, type QueueAction, type QueuedPrompt } from "./queued-prompts";
+import { sendModeChoices } from "./send-feedback";
+import { commandToken } from "./slash-commands";
+
+export interface SessionComposerInput {
+  session: SessionRef;
+  store: SessionStore;
+  snapshot: SessionSnapshot;
+  computerName: string;
+}
+
+export interface SessionComposer {
+  props: Omit<ComposerProps, "bottomInset">;
+  /** Puts a part of the transcript with the next message. */
+  onQuote(text: string): void;
+}
+
+/**
+ * The composer of one open session. The draft lives here and not in the component, so it stays
+ * while a permission or a question takes the place of the composer.
+ */
+export function useSessionComposer({
+  session,
+  store,
+  snapshot,
+  computerName,
+}: SessionComposerInput): SessionComposer {
+  const locale = useLocale();
+  const { sessions, storage } = useDataSource();
+  const router = useRouter();
+  const [composer] = useState(
+    () =>
+      new ComposerStore({
+        prepare: prepareImage,
+        upload: image => sessions.uploadImage(session, image),
+        discard: discardImage,
+        createId: () => Crypto.randomUUID(),
+        drafts: createDraftStorage(storage, session),
+      })
+  );
+  const draft = useSyncExternalStore(composer.subscribe, composer.getSnapshot);
+  const { summary, entries, queued, stopping, feedback } = snapshot;
+  const context = useMemo(() => contextPercent(entries), [entries]);
+  const turnRunning = summary?.turn_running ?? false;
+  const runtime = sessionRuntimeProjection(summary?.runtime);
+
+  // A stopped session has no stream, and that is not a lost connection.
+  const reachable = summary?.state === "stopped" || snapshot.stream.connection === "live";
+
+  useEffect(() => () => composer.dispose(), [composer]);
+  // The runtime sheet closes over this screen with another selection.
+  useFocusEffect(store.refresh);
+
+  const attach = useCallback(
+    async (source: ImageSource) => {
+      composer.setNotice(null);
+      const room = MAX_IMAGES - composer.getSnapshot().images.length;
+      try {
+        const result =
+          source === "camera" ? await takePhoto() : await pickFromLibrary(Math.max(1, room));
+        if (result.kind === "camera_denied") composer.setNotice("camera_denied");
+        if (result.kind === "picked") composer.addImages(result.images);
+      } catch {
+        composer.setNotice("unreadable");
+      }
+    },
+    [composer]
+  );
+
+  const saveEdit = useCallback(
+    async (entryId: string, text: string) => {
+      composer.setSaving(true);
+      const outcome = await store.queueActions.replace(entryId, text);
+      composer.setSaving(false);
+      // The user can start another edit during the save.
+      if (composer.getSnapshot().editing?.entryId !== entryId) return;
+      if (outcome === "saved") composer.endEdit();
+      if (outcome === "gone") composer.releaseEdit();
+    },
+    [composer, store]
+  );
+
+  const send = useCallback(
+    (choice?: PromptSendMode) => {
+      const { editing, text } = composer.getSnapshot();
+      if (editing) {
+        if (!editing.saving) void saveEdit(editing.entryId, text.trim());
+        return;
+      }
+      const taken = composer.take();
+      if (!taken) return;
+      // The end of a turn that stops cannot take guidance, so the message waits for it.
+      const mode = choice ?? (store.getSnapshot().stopping ? "queue" : undefined);
+      store.send(taken, { mode, takeBack: composer.restore });
+    },
+    [composer, saveEdit, store]
+  );
+
+  const queueAction = useCallback(
+    (action: QueueAction, { entryId, text }: QueuedPrompt) => {
+      if (entryId === null) return;
+      if (action === "edit") composer.startEdit(entryId, text);
+      if (action === "steer") {
+        const turnId = store.getSnapshot().summary?.activity?.turn_id;
+        void store.queueActions.steer(entryId, text, turnId || undefined);
+      }
+      if (action === "remove") {
+        if (composer.getSnapshot().editing?.entryId === entryId) composer.endEdit();
+        void store.queueActions.remove(entryId);
+      }
+    },
+    [composer, store]
+  );
+
+  const stop = useCallback(() => {
+    Alert.alert(
+      m.mobile_composer_stop_title({}, { locale }),
+      m.mobile_composer_stop_body({}, { locale }),
+      [
+        { text: m.mobile_composer_cancel({}, { locale }), style: "cancel" },
+        {
+          text: m.mobile_composer_stop({}, { locale }),
+          style: "destructive",
+          onPress: async () => {
+            if (!(await store.cancelTurn())) {
+              composer.setNotice({ kind: "stop_failed", computerName });
+            }
+          },
+        },
+      ]
+    );
+  }, [composer, computerName, locale, store]);
+
+  const openRuntime = () =>
+    router.push({
+      pathname: "/session-runtime",
+      params: {
+        computer: session.computerId,
+        workspace: session.workspaceId,
+        session: session.sessionId,
+      },
+    });
+
+  return {
+    onQuote: composer.setQuote,
+    props: {
+      text: draft.text,
+      quote: draft.quote,
+      images: draft.images,
+      notice: draft.notice,
+      feedback,
+      queued: reachable ? queued : queued.map(prompt => ({ ...prompt, actions: [] })),
+      canSend: canSendDraft(draft),
+      turnRunning,
+      stopping,
+      workingSince: turnRunning ? (summary?.activity?.turn_started_at ?? null) : null,
+      canSteer: turnRunning && !stopping,
+      editing: draft.editing !== null,
+      sendChoices:
+        turnRunning && !draft.editing
+          ? sendModeChoices({ stopping, queueFull: isQueueFull(queued, summary?.queue?.cap) })
+          : [],
+      commands: summary?.available_commands ?? [],
+      // A saved selection takes effect with the next message, so it is what the user sends to.
+      runtime: runtime.next ?? runtime.current ?? null,
+      contextPercent: context,
+      onChangeText: text => {
+        composer.setText(text);
+        store.clearFeedback();
+      },
+      onPickCommand: command => composer.setText(`${commandToken(command)} `),
+      onOpenRuntime: summary && reachable ? openRuntime : undefined,
+      onQueueAction: queueAction,
+      onCancelEdit: composer.endEdit,
+      onRemoveQuote: () => composer.setQuote(null),
+      onAttach: source => void attach(source),
+      onRemoveImage: composer.removeImage,
+      onRetryImage: composer.retryImage,
+      onSend: send,
+      onStop: stop,
+    },
+  };
+}

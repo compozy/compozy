@@ -64,15 +64,16 @@ func (q *Queries) SetAdminHostedRouteCap(ctx context.Context, id string, routeCa
 	return n != 0, err
 }
 
+// RevokeAdminDeviceSession returns the device of the revoked session, or ErrNotFound without an active session.
 func (q *Queries) RevokeAdminDeviceSession(
 	ctx context.Context,
 	accountID, sessionID string,
 	now time.Time,
-) (bool, error) {
-	n, err := q.generated.RevokeAdminDeviceSession(ctx, sqlcgen.RevokeAdminDeviceSessionParams{
+) (remoteproto.DeviceID, error) {
+	device, err := q.generated.RevokeAdminDeviceSession(ctx, sqlcgen.RevokeAdminDeviceSessionParams{
 		AccountID: accountID, SessionID: sessionID, At: timestamp(now),
 	})
-	return n != 0, err
+	return remoteproto.DeviceID(device), err
 }
 
 func (q *Queries) DetachAdminIdentity(ctx context.Context, accountID, provider, subject string) (bool, error) {

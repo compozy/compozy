@@ -326,6 +326,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"listRemoteDevices",
 			"patchRemoteDevice",
 			"revokeRemoteDevice",
+			"testRemotePush",
 			"getBrowserStatus",
 			"startBrowserSession",
 			"endBrowserSession",

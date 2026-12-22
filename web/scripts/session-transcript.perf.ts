@@ -1,6 +1,5 @@
+import { applyTranscriptDelta, flattenTranscriptEntries } from "@compozy/client-core";
 import {
-  applyTranscriptDelta,
-  flattenTranscriptEntries,
   flattenTranscriptMessages,
   type SessionTranscriptData,
 } from "../src/systems/session/lib/session-transcript-query";

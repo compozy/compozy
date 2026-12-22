@@ -1,4 +1,4 @@
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
+import { isAgentEventPayload } from "@compozy/client-core";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 
 interface QueueTraceMessage {

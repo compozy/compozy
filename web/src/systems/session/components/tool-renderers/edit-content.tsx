@@ -1,5 +1,6 @@
+import { alignLines, splitLines } from "@compozy/client-core";
+
 import { readEditToolInput } from "../../lib/tool-edit-diff";
-import { alignLines, splitLines } from "../../lib/tool-diff-stat";
 import type { UIMessage } from "../../types";
 import { GenericContent } from "./generic-content";
 import { ToolDiffBody } from "./tool-diff-body";

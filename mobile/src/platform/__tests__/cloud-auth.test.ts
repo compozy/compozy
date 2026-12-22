@@ -1,0 +1,140 @@
+import type { NativeSessionState, SessionChangeEvent } from "compozy-bridge";
+
+import { createMemoryStore } from "@/data/key-value-store";
+
+import { createCloudAuth, type CloudAuthDeps } from "../auth/cloud-auth";
+
+const SIGNED_IN: NativeSessionState = {
+  signedIn: true,
+  deviceId: "dev_01",
+  accountId: "acc_01",
+  account: { id: "acc_01", email: "maya@example.com", plan: "free", subscription: null },
+};
+
+const nativeError = (code: string) => Object.assign(new Error("Native failure."), { code });
+
+function setup(overrides: Partial<CloudAuthDeps> = {}) {
+  let emit: (event: SessionChangeEvent) => void = () => undefined;
+  const calls: string[] = [];
+  const deps = {
+    provider: { signIn: jest.fn(async () => ({ type: "cancel" as const })) },
+    getSession: jest.fn(async () => SIGNED_IN),
+    signOut: jest.fn(async () => {
+      calls.push("signOut");
+      return { revoked: true };
+    }),
+    onSessionChange: (listener: typeof emit) => {
+      emit = listener;
+    },
+    cloudFetch: jest.fn(async () => new Response("{}", { status: 503 })),
+    store: createMemoryStore(),
+    openStore: jest.fn(async () => undefined),
+    nextForeground: jest.fn(async () => undefined),
+    deleteLocalData: jest.fn(() => {
+      calls.push("deleteLocalData");
+    }),
+    ...overrides,
+  } satisfies CloudAuthDeps;
+  const change = (event: SessionChangeEvent) => emit(event);
+  return { auth: createCloudAuth(deps), deps, calls, change };
+}
+
+describe("restore and refresh", () => {
+  test("US-001.AC-4: a relaunch opens without a cloud call and keeps the last known plan", async () => {
+    const store = createMemoryStore();
+    const answer = JSON.stringify({ plan: "pro", provider: "github", email: "maya@example.com" });
+    const first = setup({ store, cloudFetch: async () => new Response(answer, { status: 200 }) });
+    await expect(first.auth.restore()).resolves.toMatchObject({ plan: "free", provider: null });
+    await expect(first.auth.refresh()).resolves.toMatchObject({ plan: "pro", provider: "github" });
+
+    const relaunched = setup({ store });
+    await expect(relaunched.auth.restore()).resolves.toEqual({
+      accountId: "acc_01",
+      deviceId: "dev_01",
+      email: "maya@example.com",
+      plan: "pro",
+      provider: "github",
+    });
+    expect(relaunched.deps.cloudFetch).not.toHaveBeenCalled();
+    // The cloud does not answer: the app keeps what it has.
+    await expect(relaunched.auth.refresh()).resolves.toBeNull();
+  });
+
+  test("a restart before the first unlock waits for the user, and does not sign out", async () => {
+    const getSession = jest.fn(async () => SIGNED_IN);
+    getSession.mockRejectedValueOnce(nativeError("credentials_locked"));
+    const { auth, deps } = setup({ getSession });
+    await expect(auth.restore()).resolves.toMatchObject({ deviceId: "dev_01" });
+    expect(deps.nextForeground).toHaveBeenCalledTimes(1);
+    expect(deps.openStore).toHaveBeenCalledTimes(2);
+  });
+
+  test("the account answer of an ended session is dropped", async () => {
+    const { auth } = setup({
+      cloudFetch: async () => {
+        await auth.signOut();
+        return new Response(JSON.stringify({ plan: "pro" }), { status: 200 });
+      },
+    });
+    await auth.restore();
+    await expect(auth.refresh()).resolves.toBeNull();
+  });
+});
+
+describe("sign-in", () => {
+  test("keeps the chosen provider, because the enrollment answer does not name it", async () => {
+    const { id, email } = { id: "acc_02", email: "leo@example.com" };
+    const { auth } = setup({
+      provider: {
+        signIn: async () => ({
+          type: "enrolled",
+          deviceId: "dev_02",
+          account: { id, email, plan: "pro", subscription: null },
+        }),
+      },
+    });
+    await expect(auth.signIn("google")).resolves.toEqual({
+      kind: "signed_in",
+      session: { accountId: id, deviceId: "dev_02", email, plan: "pro", provider: "google" },
+    });
+  });
+
+  test.each([
+    ["cloud_unreachable", "offline"],
+    ["account_suspended", "account_suspended"],
+    ["rate_limited", "rate_limited"],
+    ["invalid_grant", "unknown"],
+  ])("maps the error %s to %s (UT-041)", async (code, error) => {
+    const { auth } = setup({ provider: { signIn: () => Promise.reject(nativeError(code)) } });
+    await expect(auth.signIn("google")).resolves.toEqual({ kind: "error", error });
+  });
+});
+
+describe("sign-out (UT-053)", () => {
+  test("revokes through native code first, then deletes local data", async () => {
+    const { auth, calls } = setup();
+    await expect(auth.signOut()).resolves.toEqual({ revoked: true });
+    expect(calls).toEqual(["signOut", "deleteLocalData"]);
+  });
+
+  test.each([
+    ["the revoke fails", async () => ({ revoked: false })],
+    ["native code fails", () => Promise.reject(nativeError("keychain_failed"))],
+  ])("still deletes local data when %s", async (_name, signOut) => {
+    const { auth, deps } = setup({ signOut });
+    await expect(auth.signOut()).resolves.toEqual({ revoked: false });
+    expect(deps.deleteLocalData).toHaveBeenCalledTimes(1);
+  });
+
+  test("US-007.AC-2: a remote revocation deletes local data and tells the app", async () => {
+    const { auth, deps, change } = setup();
+    const onRevoked = jest.fn();
+    auth.onRevoked(onRevoked);
+    await auth.restore();
+    change({ signedIn: false, reason: "signed_out" });
+    expect(onRevoked).not.toHaveBeenCalled();
+    change({ signedIn: false, reason: "revoked" });
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+    expect(deps.deleteLocalData).toHaveBeenCalledTimes(1);
+  });
+});

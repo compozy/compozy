@@ -4,7 +4,7 @@
 SELECT id, state, security_epoch FROM accounts WHERE id = $1;
 
 -- name: ControlDevice :one
-SELECT id, name, kind, admin, last_seen_at
+SELECT id, name, kind, admin, last_seen_at, platform, model, last_fresh_auth_at
 FROM devices
 WHERE account_id = $1 AND id = $2 AND revoked_at IS NULL;
 
@@ -17,7 +17,7 @@ SELECT EXISTS (
 ) AS active;
 
 -- name: ListControlDevices :many
-SELECT id, name, kind, admin, last_seen_at
+SELECT id, name, kind, admin, last_seen_at, platform, model, last_fresh_auth_at
 FROM devices AS device
 WHERE account_id = $1 AND revoked_at IS NULL AND EXISTS (
     SELECT 1 FROM device_keys WHERE device_id = device.id AND state = 'active'
@@ -25,7 +25,7 @@ WHERE account_id = $1 AND revoked_at IS NULL AND EXISTS (
 ORDER BY lower(name), id;
 
 -- name: UpdateControlDevice :exec
-UPDATE devices SET name = $3, admin = $4 WHERE account_id = $1 AND id = $2;
+UPDATE devices SET name = $3, admin = $4 WHERE account_id = $1 AND id = $2 AND (NOT $4 OR kind <> 'mobile');
 
 -- name: ControlDeviceScopes :many
 SELECT computer_id, scopes FROM device_scopes
@@ -56,7 +56,7 @@ UPDATE slot_reservations SET released_at = $3
 WHERE account_id = $1 AND device_id = $2 AND consumed_at IS NULL AND released_at IS NULL;
 
 -- name: ControlSnapshotDevices :many
-SELECT device.id, device.admin, array_agg(key.jkt ORDER BY key.jkt)::text[] AS jkts,
+SELECT device.id, device.admin, device.kind, array_agg(key.jkt ORDER BY key.jkt)::text[] AS jkts,
     (global_scope.device_id IS NOT NULL)::boolean AS has_global_scopes, global_scope.scopes AS global_scopes,
     (local_scope.device_id IS NOT NULL)::boolean AS has_local_scopes, local_scope.scopes AS local_scopes
 FROM devices AS device

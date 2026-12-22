@@ -1,0 +1,10 @@
+# E2E runs answer prompts and add sessions. A restart puts the demo states back. It runs
+# before the nightly E2E workflow (mobile/.eas/workflows/e2e-nightly.yml).
+[Unit]
+Description=Daily restart of the CompozyOS staging demo computer
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 UTC
+
+[Install]
+WantedBy=timers.target

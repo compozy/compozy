@@ -19,6 +19,17 @@ import (
 // RemoteRequestContext admits a device through the same scope checks as the remote router.
 func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Context {
 	t.Helper()
+	return remoteRequestContext(t, remoteproto.DeviceKindDesktop, scopes...)
+}
+
+// MobileRemoteRequestContext admits a phone, so the mobile operation gate applies.
+func MobileRemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Context {
+	t.Helper()
+	return remoteRequestContext(t, remoteproto.DeviceKindMobile, scopes...)
+}
+
+func remoteRequestContext(t *testing.T, kind remoteproto.DeviceKind, scopes ...remoteproto.Scope) context.Context {
+	t.Helper()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -37,7 +48,9 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 	const deviceID = "dev_member"
 	_, err = sessions.ApplySnapshot(ctx, remoteproto.SecuritySnapshot{
 		AccountID: identity.AccountID, SecurityEpoch: 7, Linked: true,
-		Devices: []remoteproto.SnapshotDevice{{DeviceID: deviceID, JKTs: []string{jkt}, Scopes: scopes}},
+		Devices: []remoteproto.SnapshotDevice{{
+			DeviceID: deviceID, JKTs: []string{jkt}, Kind: kind, Scopes: scopes,
+		}},
 	})
 	must(err)
 	must(sessions.ApplyLease(ctx, remoteproto.EntitlementLease{

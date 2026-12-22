@@ -15,11 +15,14 @@ import (
 
 func planSubscription(s sqlcgen.Subscription) plan.Subscription {
 	return plan.Subscription{
-		ID: s.ID, AccountID: s.AccountID, Source: s.Source, Status: s.Status, PriceID: s.PriceID.String,
+		ID: s.ID, AccountID: s.AccountID.String, Source: s.Source, Status: s.Status, PriceID: s.PriceID.String,
 		Interval: s.Interval.String, CustomerID: s.StripeCustomerID.String,
 		CurrentPeriodEnd: s.CurrentPeriodEnd.Time, CancelAtPeriodEnd: s.CancelAtPeriodEnd,
 		LastPaymentAt: s.LastPaymentAt.Time, EndsAt: s.EndsAt.Time,
 		LastInvoiceID: s.LastInvoiceID.String, RefundablePayment: s.RefundablePayment,
+		StoreProductID: s.StoreProductID.String, StoreTransactionID: s.StoreOriginalTransactionID.String,
+		StoreEnvironment: s.StoreEnvironment.String, StoreStatus: s.StoreStatus.String,
+		RevenueCatSyncedAt: s.RevenuecatSyncedAt.Time,
 	}
 }
 

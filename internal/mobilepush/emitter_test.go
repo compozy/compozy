@@ -1,0 +1,601 @@
+package mobilepush_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/mobilepush"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
+)
+
+const (
+	pushComputer  remoteproto.ComputerID = "cmp_studio"
+	pushSession                          = "sess-1"
+	pushRequest                          = "int-1"
+	secretCommand                        = "rm -rf ./build && make release"
+)
+
+// durableSessions is the committed session state that survives an emitter restart.
+type durableSessions struct {
+	mu           sync.Mutex
+	sessions     map[string]store.SessionInfo
+	interactions []store.PendingInteraction
+	changes      chan string
+}
+
+func newDurableSessions() *durableSessions {
+	return &durableSessions{
+		sessions: map[string]store.SessionInfo{
+			pushSession: {ID: pushSession, WorkspaceID: "ws-1", Name: "Fix login"},
+			"sess-2":    {ID: "sess-2", WorkspaceID: "ws-1", Name: "Other work"},
+		},
+		changes: make(chan string, 16),
+	}
+}
+
+func (d *durableSessions) RecentSessionIDs(context.Context, time.Time) ([]string, error) {
+	return []string{pushSession, "sess-2"}, nil
+}
+
+func (d *durableSessions) Session(_ context.Context, id string) (store.SessionInfo, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	info, ok := d.sessions[id]
+	return info, ok, nil
+}
+
+func (d *durableSessions) Interactions(
+	_ context.Context, sessionID string, _ time.Time,
+) ([]store.PendingInteraction, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(d.interactions), func(item store.PendingInteraction) bool {
+		return item.SessionID != sessionID
+	}), nil
+}
+
+// ask commits a permission request without a live change.
+func (d *durableSessions) ask(sessionID, id string, at time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.interactions = append(d.interactions, store.PendingInteraction{
+		InteractionID: id, SessionID: sessionID, Kind: store.PendingInteractionKindPermission,
+		Title: secretCommand, Status: store.PendingInteractionStatusPending, CreatedAt: at,
+	})
+}
+
+func (d *durableSessions) settle(id, status string, at time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for index := range d.interactions {
+		if d.interactions[index].InteractionID != id {
+			continue
+		}
+		d.interactions[index].Status = status
+		if status != store.PendingInteractionStatusOrphaned {
+			d.interactions[index].ResolvedAt = &at
+		}
+	}
+}
+
+// finish commits a settled turn that nobody has seen, without a live change.
+func (d *durableSessions) finish(sessionID, profileID string, revision int64, at time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	info := d.sessions[sessionID]
+	info.ProfileID = profileID
+	info.Attention = &store.SessionAttention{
+		LastSettledRevision: revision, LastSeenRevision: revision - 1, AttentionChangedAt: &at,
+	}
+	d.sessions[sessionID] = info
+}
+
+func (d *durableSessions) source() mobilepush.Source {
+	return mobilepush.NewStoreSource(d, func(ctx context.Context) (<-chan string, error) {
+		out := make(chan string)
+		go func() {
+			defer close(out)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case id := <-d.changes:
+					select {
+					case out <- id:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}()
+		return out, nil
+	}, time.Now, nil)
+}
+
+type pushPhones struct {
+	mu         sync.Mutex
+	recipients []mobilepush.Recipient
+	names      map[remoteproto.DeviceID]string
+	err        error
+}
+
+func (p *pushPhones) Identity() (remoteproto.ComputerID, string) { return pushComputer, "Studio" }
+
+func (p *pushPhones) Recipients(context.Context, time.Time) ([]mobilepush.Recipient, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.recipients), p.err
+}
+
+func (p *pushPhones) Phones(context.Context) (map[remoteproto.DeviceID]string, error) {
+	return p.names, nil
+}
+
+func (p *pushPhones) routeOff(off bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.err = nil
+	if off {
+		p.err = mobilepush.ErrRouteOff
+	}
+}
+
+type sentPush struct {
+	remoteproto.PushRelayRequest
+	at time.Time
+}
+
+// relayRecorder is the cloud boundary. It records every request, including the ones that fail.
+type relayRecorder struct {
+	mu       sync.Mutex
+	sent     []sentPush
+	failure  error
+	outcomes []remoteproto.PushDeviceOutcome
+}
+
+func (r *relayRecorder) Send(
+	_ context.Context, request remoteproto.PushRelayRequest,
+) (remoteproto.PushRelayResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sent = append(r.sent, sentPush{PushRelayRequest: request, at: time.Now()})
+	if r.failure != nil {
+		return remoteproto.PushRelayResult{}, r.failure
+	}
+	var result remoteproto.PushRelayResult
+	for _, envelope := range request.Envelopes {
+		result.Results = append(result.Results, remoteproto.PushDeviceResult{
+			DeviceID: envelope.DeviceID, State: remoteproto.PushStateQueued,
+		})
+	}
+	return result, nil
+}
+
+func (r *relayRecorder) Outcome(_ context.Context, eventID string) (remoteproto.PushOutcome, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return remoteproto.PushOutcome{EventID: eventID, Results: slices.Clone(r.outcomes)}, nil
+}
+
+func (r *relayRecorder) fail(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failure = err
+}
+
+func (r *relayRecorder) requests() []sentPush {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.sent)
+}
+
+type pushObservations struct {
+	mu    sync.Mutex
+	items []mobilepush.Observation
+}
+
+func (o *pushObservations) add(_ context.Context, item mobilepush.Observation) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.items = append(o.items, item)
+}
+
+func (o *pushObservations) all() []mobilepush.Observation {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.items)
+}
+
+type pushFixture struct {
+	state    *durableSessions
+	phones   *pushPhones
+	relay    *relayRecorder
+	observed *pushObservations
+	settings config.RemotePushConfig
+}
+
+func newPushFixture() *pushFixture {
+	return &pushFixture{
+		state:  newDurableSessions(),
+		phones: &pushPhones{recipients: []mobilepush.Recipient{{DeviceID: "dev_phone"}}},
+		relay:  &relayRecorder{}, observed: &pushObservations{},
+		settings: config.DefaultRemoteConfig().Push,
+	}
+}
+
+func (f *pushFixture) emitter() *mobilepush.Emitter {
+	return mobilepush.NewEmitter(mobilepush.Options{
+		Source: f.state.source(), Eligibility: f.phones, Relay: f.relay, Config: f.settings,
+		Observe: f.observed.add, Now: time.Now,
+	})
+}
+
+// run starts one daemon lifetime. The returned function ends it and joins its goroutines.
+func (f *pushFixture) run(t *testing.T) (*mobilepush.Emitter, func()) {
+	t.Helper()
+	emitter := f.emitter()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- emitter.Run(ctx) }()
+	stop := sync.OnceFunc(func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("Run() = %v, want context canceled", err)
+		}
+	})
+	t.Cleanup(stop)
+	synctest.Wait()
+	return emitter, stop
+}
+
+// commit announces a session change the way the daemon does: with the session ID only.
+func (f *pushFixture) commit(sessionID string) {
+	f.state.changes <- sessionID
+	synctest.Wait()
+}
+
+func wantEventID(kind, source string) string {
+	sum := sha256.Sum256([]byte(string(pushComputer) + "\x00" + kind + "\x00" + source))
+	return hex.EncodeToString(sum[:])
+}
+
+// Invariant: every committed transition reaches the relay under one stable event ID, and an answer withdraws
+// its own alert. Owning layer: mobilepush Emitter over the durable session source.
+func TestEmitterTransitions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should send one alert per request and one resolution for its answer", func(t *testing.T) {
+		t.Parallel()
+		// UT-070, UT-077.
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.run(t)
+			created := time.Now()
+			f.state.ask(pushSession, pushRequest, created)
+			time.Sleep(2 * time.Second)
+			f.commit(pushSession)
+			f.commit(pushSession)
+
+			sent := f.relay.requests()
+			if len(sent) != 1 {
+				t.Fatalf("relay requests after two reloads = %d, want 1", len(sent))
+			}
+			alert := sent[0]
+			if alert.Kind != "needs_you" || alert.EventID != wantEventID("needs_you", pushRequest) ||
+				alert.Seq != created.UnixMilli() || alert.RequestID != pushRequest ||
+				alert.SessionID != pushSession || alert.WorkspaceID != "ws-1" {
+				t.Fatalf("alert = %+v", alert.PushRelayRequest)
+			}
+
+			answered := time.Now()
+			f.state.settle(pushRequest, store.PendingInteractionStatusResolved, answered)
+			f.commit(pushSession)
+			sent = f.relay.requests()
+			if len(sent) != 2 {
+				t.Fatalf("relay requests after the answer = %d, want 2", len(sent))
+			}
+			resolved := sent[1]
+			if resolved.Kind != "resolved" || resolved.EventID != wantEventID("resolved", pushRequest) ||
+				resolved.Seq != answered.UnixMilli() || resolved.RequestID != alert.RequestID ||
+				resolved.GroupKey != alert.GroupKey {
+				t.Fatalf("resolution = %+v, want the request and group of %+v",
+					resolved.PushRelayRequest, alert.PushRelayRequest)
+			}
+			if want := []remoteproto.PushEnvelope{{DeviceID: "dev_phone"}}; !slices.Equal(resolved.Envelopes, want) {
+				t.Fatalf("resolution envelopes = %+v, want no text", resolved.Envelopes)
+			}
+		})
+	})
+
+	t.Run("Should mute a second alert of the session inside 30 seconds only", func(t *testing.T) {
+		t.Parallel()
+		// UT-072.
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.run(t)
+			for _, step := range []struct {
+				after       time.Duration
+				session, id string
+			}{
+				{0, pushSession, "int-a"},
+				{10 * time.Second, pushSession, "int-b"},
+				{0, "sess-2", "int-other"},
+				{31 * time.Second, pushSession, "int-c"},
+			} {
+				time.Sleep(step.after)
+				f.state.ask(step.session, step.id, time.Now())
+				f.commit(step.session)
+			}
+			sent := f.relay.requests()
+			if len(sent) != 4 {
+				t.Fatalf("relay requests = %d, want 4", len(sent))
+			}
+			for index, silent := range []bool{false, true, false, false} {
+				if sent[index].Silent != silent {
+					t.Fatalf("alert %s silent = %t, want %t", sent[index].RequestID, sent[index].Silent, silent)
+				}
+			}
+			first, second, other, third := sent[0], sent[1], sent[2], sent[3]
+			if first.GroupKey != second.GroupKey || first.GroupKey != third.GroupKey ||
+				first.GroupKey == other.GroupKey {
+				t.Fatalf("group keys = %q %q %q %q", first.GroupKey, second.GroupKey, other.GroupKey, third.GroupKey)
+			}
+			if first.Seq >= second.Seq || second.Seq >= third.Seq {
+				t.Fatalf("sequences = %d %d %d, want increasing", first.Seq, second.Seq, third.Seq)
+			}
+		})
+	})
+
+	t.Run("Should send only the requests of a session outside the default profile", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			settled := time.Now()
+			f.state.finish(pushSession, "profile-work", 1, settled)
+			f.state.finish("sess-2", store.DefaultProfileID, 1, settled)
+			time.Sleep(time.Minute)
+			f.run(t)
+			sent := f.relay.requests()
+			if len(sent) != 1 || sent[0].Kind != "finished" || sent[0].SessionID != "sess-2" {
+				t.Fatalf("replayed requests = %+v, want only the finished turn of the default profile", sent)
+			}
+
+			f.state.finish(pushSession, "profile-work", 2, time.Now())
+			f.commit(pushSession)
+			f.state.finish("sess-2", store.DefaultProfileID, 2, time.Now())
+			f.commit("sess-2")
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			sent = f.relay.requests()
+			if len(sent) != 3 || sent[1].Kind != "finished" || sent[1].SessionID != "sess-2" ||
+				sent[2].Kind != "needs_you" || sent[2].SessionID != pushSession {
+				t.Fatalf("requests = %+v, want the live finished turn of the default profile and the request", sent)
+			}
+		})
+	})
+}
+
+// Invariant: a send survives a cloud outage or a restart for 10 minutes and never changes its event ID.
+// Owning layer: mobilepush Emitter retry queue and replay.
+func TestEmitterRecovery(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should double the retry wait from 5 seconds and drop the event at 10 minutes", func(t *testing.T) {
+		t.Parallel()
+		// UT-073.
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			emitter, _ := f.run(t)
+			start := time.Now()
+			f.state.ask(pushSession, pushRequest, start)
+			f.commit(pushSession)
+			time.Sleep(9 * time.Minute)
+			if status := emitter.Status(t.Context()); status.Backlog != 1 || status.LastError == nil ||
+				status.LastError.Code != "cloud_unreachable" {
+				t.Fatalf("status during the outage = %+v", status)
+			}
+			if reported := f.observed.all(); len(reported) != 0 {
+				t.Fatalf("observations before the deadline = %+v", reported)
+			}
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+
+			var offsets []time.Duration
+			for _, request := range f.relay.requests() {
+				offsets = append(offsets, request.at.Sub(start))
+				if request.EventID != wantEventID("needs_you", pushRequest) {
+					t.Fatalf("retry changed the event ID to %q", request.EventID)
+				}
+			}
+			want := []time.Duration{
+				0, 5 * time.Second, 15 * time.Second, 35 * time.Second, 75 * time.Second, 155 * time.Second,
+				315 * time.Second,
+			}
+			if !slices.Equal(offsets, want) {
+				t.Fatalf("attempts at %v, want %v", offsets, want)
+			}
+			if status := emitter.Status(t.Context()); status.Backlog != 0 {
+				t.Fatalf("backlog after the deadline = %d, want 0", status.Backlog)
+			}
+			reported := f.observed.all()
+			if len(reported) != 1 || reported[0].State != mobilepush.ObservationFailed ||
+				reported[0].Reason != "cloud_unreachable" {
+				t.Fatalf("observations = %+v, want one failure", reported)
+			}
+		})
+	})
+
+	t.Run("Should repeat the same event after a lost acknowledgement and a restart", func(t *testing.T) {
+		t.Parallel()
+		// UT-073. A restart orphans the request, and the operator can still answer it.
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.relay.fail(&mobilepush.RelayError{Err: errors.New("connection reset")})
+			_, stop := f.run(t)
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			stop()
+			f.state.settle(pushRequest, store.PendingInteractionStatusOrphaned, time.Now())
+			f.relay.fail(nil)
+			time.Sleep(time.Minute)
+			f.run(t)
+
+			sent := f.relay.requests()
+			if len(sent) != 2 || sent[0].EventID != sent[1].EventID || sent[0].Seq != sent[1].Seq {
+				t.Fatalf("requests across the restart = %+v, want the same event twice", sent)
+			}
+		})
+	})
+
+	t.Run("Should replay only the transitions of the last 10 minutes", func(t *testing.T) {
+		t.Parallel()
+		// UT-073.
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			now := time.Now()
+			f.state.ask(pushSession, "int-old", now.Add(-11*time.Minute))
+			f.state.ask(pushSession, "int-answered-long-ago", now.Add(-20*time.Minute))
+			f.state.settle("int-answered-long-ago", store.PendingInteractionStatusResolved, now.Add(-15*time.Minute))
+			f.state.ask(pushSession, "int-answered", now.Add(-12*time.Minute))
+			f.state.settle("int-answered", store.PendingInteractionStatusResolved, now.Add(-time.Minute))
+			f.run(t)
+
+			sent := f.relay.requests()
+			if len(sent) != 1 || sent[0].EventID != wantEventID("resolved", "int-answered") {
+				t.Fatalf("replayed requests = %+v, want only the recent resolution", sent)
+			}
+		})
+	})
+
+	t.Run("Should drop a refused event without a retry", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusForbidden, Code: "computer_not_owned"})
+			f.run(t)
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			reported := f.observed.all()
+			if len(f.relay.requests()) != 1 || len(reported) != 1 || reported[0].Reason != "computer_not_owned" {
+				t.Fatalf("requests = %d, observations = %+v", len(f.relay.requests()), reported)
+			}
+		})
+	})
+
+	t.Run("Should not send an alert that was answered during an outage", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			f.run(t)
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			time.Sleep(time.Second)
+			f.state.settle(pushRequest, store.PendingInteractionStatusResolved, time.Now())
+			f.relay.fail(nil)
+			f.commit(pushSession)
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			sent := f.relay.requests()
+			if len(sent) != 2 || sent[0].Kind != "needs_you" || sent[1].Kind != "resolved" {
+				t.Fatalf("requests = %+v, want one failed alert and its resolution", sent)
+			}
+		})
+	})
+
+	t.Run("Should hold an event in silence until the phone route opens", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.phones.routeOff(true)
+			emitter, _ := f.run(t)
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			status := emitter.Status(t.Context())
+			if len(f.relay.requests()) != 0 || status.Backlog != 0 || status.LastError != nil {
+				t.Fatalf("requests = %d, status = %+v", len(f.relay.requests()), status)
+			}
+			f.phones.routeOff(false)
+			time.Sleep(5 * time.Second)
+			synctest.Wait()
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].RequestID != pushRequest {
+				t.Fatalf("requests after the route opened = %+v", sent)
+			}
+		})
+	})
+}
+
+// Invariant: only a turn the operator must act on or has not seen alerts a phone.
+// Owning layer: the durable session projection.
+func TestSessionEvents(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	from := now.Add(-mobilepush.ReplayWindow)
+	settled := store.SessionInfo{ID: pushSession, Attention: &store.SessionAttention{
+		LastSettledRevision: 4, LastSeenRevision: 3, AttentionChangedAt: &now,
+	}}
+	request := store.PendingInteraction{
+		InteractionID: pushRequest, SessionID: pushSession, Kind: store.PendingInteractionKindClarify,
+		Status: store.PendingInteractionStatusPending, CreatedAt: now,
+	}
+	for _, tt := range []struct {
+		name   string
+		change func(info *store.SessionInfo, request *store.PendingInteraction)
+		ask    bool
+		want   []mobilepush.Kind
+	}{
+		{name: "Should report an unseen settled turn", want: []mobilepush.Kind{mobilepush.KindFinished}},
+		{name: "Should report the request and not the turn that waits for it", ask: true,
+			want: []mobilepush.Kind{mobilepush.KindNeedsYou}},
+		{name: "Should skip a seen turn", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			info.Attention.LastSeenRevision = 4
+		}},
+		{name: "Should skip the turn of a subagent", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			info.Lineage = &store.SessionLineage{ParentSessionID: "sess-parent"}
+		}},
+		{name: "Should skip an archived session", ask: true,
+			change: func(info *store.SessionInfo, _ *store.PendingInteraction) { info.ArchivedAt = &now }},
+		{name: "Should skip a question that does not block the turn", ask: true,
+			change: func(_ *store.SessionInfo, request *store.PendingInteraction) {
+				request.Payload.Mode = "nonblocking"
+			}, want: []mobilepush.Kind{mobilepush.KindFinished}},
+		{name: "Should skip the answer of a question that does not block the turn", ask: true,
+			change: func(_ *store.SessionInfo, request *store.PendingInteraction) {
+				request.Payload.Mode = "nonblocking"
+				request.Status, request.ResolvedAt = store.PendingInteractionStatusResolved, &now
+			}, want: []mobilepush.Kind{mobilepush.KindFinished}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			info, item := settled, request
+			info.Attention = store.CloneSessionAttention(settled.Attention)
+			if tt.change != nil {
+				tt.change(&info, &item)
+			}
+			var interactions []store.PendingInteraction
+			if tt.ask {
+				interactions = append(interactions, item)
+			}
+			var kinds []mobilepush.Kind
+			for _, event := range mobilepush.SessionEvents(info, interactions, from) {
+				kinds = append(kinds, event.Kind)
+			}
+			if !slices.Equal(kinds, tt.want) {
+				t.Fatalf("events = %v, want %v", kinds, tt.want)
+			}
+		})
+	}
+}

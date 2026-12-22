@@ -1,10 +1,10 @@
+import type { AgentEventPayload } from "@compozy/client-core";
 import { Marker, MarkerMeta } from "@compozy/ui";
 
 import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 
 import type { SteerMarkerView } from "../lib/steer-marker";
 import { useSteerProvenance } from "../hooks/use-steer-provenance";
-import type { AgentEventPayload } from "../types";
 
 /**
  * The legacy steer line: one quiet marker row when the daemon's marker names

@@ -217,6 +217,16 @@ func IsUnrestrictedACPOption(provider, optionID, valueID string) bool {
 	}
 }
 
+// IsPermissionACPOption reports ACP options whose value decides what the provider may do without approval.
+func IsPermissionACPOption(optionID string) bool {
+	switch strings.ToLower(strings.TrimSpace(optionID)) {
+	case "mode", CopilotAllowAllOptionID:
+		return true
+	default:
+		return false
+	}
+}
+
 // HasUnrestrictedACPOption reports whether any selection bypasses the provider's approvals.
 func HasUnrestrictedACPOption(provider string, options []ACPOptionSelection) bool {
 	return slices.ContainsFunc(options, func(option ACPOptionSelection) bool {

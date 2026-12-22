@@ -1,0 +1,277 @@
+import {
+  fixtureCompactionTranscript,
+  fixtureMovedTranscript,
+  fixtureReceiptsTranscript,
+  fixtureSessionMessagesTranscript,
+  fixtureSteeredTranscript,
+  fixtureStoppedTranscript,
+} from "@/data/fixture-transcript-events";
+import {
+  agentMessage,
+  fixtureChangesTranscript,
+  fixtureTranscript,
+  fixtureWorkingTranscript,
+  textPart,
+  userMessage,
+} from "@/data/fixture-transcripts";
+import type { TranscriptMessagePart } from "@/data/sessions";
+
+import { transcriptRows } from "../transcript-model";
+import { isLiveRow, newsKeys, unreadCount, type TranscriptRow } from "../transcript-rows";
+
+const event = (data: Record<string, unknown>): TranscriptMessagePart => ({
+  type: "data-compozy-event",
+  data,
+});
+
+const todo = (id: string, first: string, second: string): TranscriptMessagePart => ({
+  type: "dynamic-tool",
+  toolCallId: id,
+  toolName: "TodoWrite",
+  input: {
+    todos: [
+      { content: "Add the table", status: first },
+      { content: "Add the alert", status: second },
+    ],
+  },
+});
+
+const command = (id: string, parentToolCallId?: string): TranscriptMessagePart => ({
+  type: "dynamic-tool",
+  toolCallId: id,
+  toolName: "Bash",
+  toolKind: "execute",
+  input: { command: "make build" },
+  parentToolCallId,
+});
+
+const kindsOf = (rows: readonly TranscriptRow[]) => rows.map(({ kind }) => kind);
+
+/** The rows of one kind, with the fields of that kind. */
+function only<Kind extends TranscriptRow["kind"]>(rows: readonly TranscriptRow[], kind: Kind) {
+  return rows.filter((row): row is Extract<TranscriptRow, { kind: Kind }> => row.kind === kind);
+}
+
+function rowsOf(parts: TranscriptMessagePart[], computerName?: string) {
+  return transcriptRows(
+    fixtureTranscript([agentMessage("msg_1", parts)]),
+    false,
+    "en",
+    computerName
+  );
+}
+
+describe("transcriptRows", () => {
+  it("shows one plan with the newest state of its steps while the turn runs", () => {
+    const rows = transcriptRows(
+      fixtureTranscript([
+        agentMessage("msg_1", [
+          todo("tool_1", "in_progress", "pending"),
+          textPart("The table is ready."),
+          todo("tool_2", "completed", "in_progress"),
+        ]),
+      ]),
+      true,
+      "en"
+    );
+
+    expect(kindsOf(rows)).toEqual(["plan", "text"]);
+    expect(rows[0]).toMatchObject({
+      steps: [
+        { text: "Add the table", state: "done" },
+        { text: "Add the alert", state: "active" },
+      ],
+    });
+  });
+
+  it("keeps the calls of a subagent behind the call that started it", () => {
+    const rows = rowsOf([command("tool_1"), command("tool_2", "tool_1")]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      kind: "tool",
+      tool: { id: "tool_1", children: [expect.objectContaining({ id: "tool_2" })] },
+    });
+  });
+
+  it("hides a message that CompozyOS wrote to wake the agent", () => {
+    const wake = userMessage("msg_2", "A worker finished.");
+    const rows = transcriptRows(
+      fixtureTranscript([
+        userMessage("msg_1", "Start two workers."),
+        { ...wake, metadata: { synthetic: { kind: "subagent_result" } } },
+      ]),
+      false,
+      "en"
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "user", text: "Start two workers." });
+  });
+
+  it.each(["transcript_marker.prompt_cancel", "transcript_marker.prompt_interrupted"])(
+    "says that the turn stopped for %s (US-015.AC-1)",
+    kind => {
+      const rows = rowsOf([event({ type: "marker", marker: { kind, summary: "Canceled" } })]);
+
+      expect(rows).toEqual([
+        expect.objectContaining({ kind: "turn-end", text: "You stopped this response" }),
+      ]);
+    }
+  );
+
+  it("says where to sign in when the provider needs it (US-016.EC-2)", () => {
+    const parts = [
+      event({
+        type: "error",
+        error: "Claude is not signed in.",
+        provider_error: { code: "provider_auth_required" },
+      }),
+    ];
+
+    expect(rowsOf(parts, "Mac Studio")).toEqual([
+      expect.objectContaining({
+        tone: "error",
+        text: "Claude is not signed in.\nSign in on Mac Studio.",
+      }),
+    ]);
+  });
+
+  it("puts the work of a finished turn behind one line and keeps its answer and files", () => {
+    const rows = transcriptRows(fixtureChangesTranscript, false, "en");
+
+    expect(kindsOf(rows)).toEqual(["user", "fold", "text", "changes", "actions"]);
+    expect(only(rows, "fold")[0]?.label).toBe(
+      "Worked for 4m 12s · Ran 3 commands · Edited 3 files · Read totals.go"
+    );
+    expect(only(transcriptRows(fixtureChangesTranscript, false, "pt-BR"), "fold")[0]).toMatchObject(
+      {
+        // The key keeps an open line open when the language changes.
+        key: only(rows, "fold")[0]?.key,
+        label: "Trabalhou por 4min 12s · Executou 3 comandos · Editou 3 arquivos · Leu totals.go",
+      }
+    );
+    expect(only(rows, "changes")[0]?.files).toEqual([
+      { path: "report/totals.go", additions: 2, deletions: 2 },
+      { path: "report/totals_test.go", additions: 4, deletions: 0 },
+      { path: "docs/spei.md", additions: 1, deletions: 1 },
+    ]);
+  });
+
+  it("counts the lines of a new file, and gives no size for an edit that does not say it", () => {
+    const edit = (id: string, input: Record<string, unknown>): TranscriptMessagePart => ({
+      type: "dynamic-tool",
+      toolCallId: id,
+      toolName: "Write",
+      toolKind: "edit",
+      state: "output-available",
+      output: { stdout: "ok" },
+      input,
+    });
+    const rows = rowsOf([
+      edit("tool_1", { file_path: "a.sql", content: "one\ntwo" }),
+      edit("tool_2", { file_path: "b.sql", changes: 3 }),
+      textPart("Done."),
+    ]);
+
+    expect(only(rows, "changes")[0]?.files).toEqual([
+      { path: "a.sql", additions: 2, deletions: 0 },
+      { path: "b.sql", additions: 0, deletions: 0, partial: true },
+    ]);
+  });
+
+  it("keeps the work of a running turn open, with the call that runs last", () => {
+    const rows = transcriptRows(fixtureWorkingTranscript, true, "en");
+    const running = rows.slice(rows.findLastIndex(({ kind }) => kind === "user"));
+
+    expect(only(running, "fold")).toEqual([]);
+    expect(only(running, "subagents")[0]).toMatchObject({ label: "2 agents running", live: true });
+    expect(running.at(-1)).toMatchObject({ kind: "tool", tool: { state: "running" } });
+    expect(isLiveRow(running.at(-1)!)).toBe(true);
+  });
+
+  it("says how long a stopped turn ran and which call did not end", () => {
+    const rows = transcriptRows(fixtureStoppedTranscript, false, "en");
+
+    expect(only(rows, "work")[0]?.label).toBe("Ran 2 commands · 1 stopped");
+    expect(only(rows, "turn-end")[0]?.text).toBe("You stopped after 1m 12s");
+  });
+
+  it("puts the fate of a steer below its own message, and not in the turn", () => {
+    const rows = transcriptRows(fixtureSteeredTranscript, false, "en");
+
+    expect(only(rows, "user").map(({ steer }) => steer && [steer.kind, steer.superseded])).toEqual([
+      null,
+      ["steer", true],
+      ["steer", false],
+    ]);
+    expect(only(rows, "notice")).toEqual([]);
+  });
+
+  it("names the sender of a message that the user did not write", () => {
+    const rows = only(
+      transcriptRows(fixtureSessionMessagesTranscript, false, "en"),
+      "session-message"
+    );
+
+    expect(rows.map(({ direction, facts }) => [direction, facts])).toEqual([
+      ["received", ["Reply requested"]],
+      ["sent", ["Replied"]],
+      ["sent", ["Waiting for reply"]],
+      ["reply", ["Completed"]],
+      ["automated", ["nightly-import"]],
+    ]);
+  });
+
+  it("keeps the facts of a move out of the words of the user", () => {
+    const rows = transcriptRows(fixtureMovedTranscript, false, "en");
+
+    expect(only(rows, "divider")[0]?.text).toBe(
+      "Session moved · Studio MacBook Pro → Build server"
+    );
+    expect(only(rows, "user").at(-1)?.text).toBe("Run the full suite here.");
+  });
+
+  it("changes the line of a compaction in place of a new turn", () => {
+    const rows = only(transcriptRows(fixtureCompactionTranscript, false, "en"), "divider");
+
+    expect(rows.map(({ tone, busy }) => [tone, busy])).toEqual([
+      ["default", false],
+      ["error", false],
+      ["default", true],
+    ]);
+    expect(rows[0]?.detail).toContain("keep early refunds");
+  });
+
+  it("keeps what the user refused and answered", () => {
+    const rows = transcriptRows(fixtureReceiptsTranscript, false, "en");
+
+    expect(only(rows, "receipt")[0]).toMatchObject({
+      allowed: false,
+      text: expect.stringContaining("Not allowed by you"),
+    });
+    expect(only(rows, "answer")[0]?.items).toEqual([
+      expect.objectContaining({ answer: "The three smallest partners" }),
+    ]);
+  });
+});
+
+describe("unreadCount", () => {
+  const page = (...ids: string[]) =>
+    ids.map(id => agentMessage(id, [command(`tool_${id}`), textPart(`Answer ${id}`)]));
+  const rowsOfPage = (...ids: string[]) =>
+    transcriptRows(fixtureTranscript(page(...ids)), false, "en");
+
+  it("counts what the agent said after the reader left the end, and not its calls", () => {
+    const seen = new Set(newsKeys(rowsOfPage("msg_1", "msg_2")));
+
+    expect(unreadCount(rowsOfPage("msg_1", "msg_2"), seen)).toBe(0);
+    expect(unreadCount(rowsOfPage("msg_1", "msg_2", "msg_3", "msg_4"), seen)).toBe(2);
+  });
+
+  it("does not count an older page", () => {
+    const seen = new Set(newsKeys(rowsOfPage("msg_1")));
+
+    expect(unreadCount(rowsOfPage("msg_0", "msg_1"), seen)).toBe(0);
+  });
+});

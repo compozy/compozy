@@ -36,6 +36,9 @@ import (
 const remoteFixtureEmail = "remote-lab@example.test"
 const remoteFixtureStream = "/api/terminals/test/stream"
 
+// remoteFixtureSessionStream is a stream that sessions:operate admits, so a phone can open it.
+const remoteFixtureSessionStream = "/api/workspaces/test/sessions/test/stream"
+
 type remoteHostLab struct {
 	test    authFixture
 	paths   config.HomePaths
@@ -45,6 +48,17 @@ type remoteHostLab struct {
 	host    *remotehost.Host
 	owner   remoteTestDevice
 	member  remoteTestDevice
+}
+
+// labRemoteHost serves the host without the daemon emitter, so phones get no notification.
+type labRemoteHost struct{ *remotehost.Host }
+
+func (labRemoteHost) PushStatus(context.Context) remoteproto.PushStatus {
+	return remoteproto.PushStatus{}
+}
+
+func (labRemoteHost) SendTestPush(context.Context, remoteproto.DeviceID) (remoteproto.PushTestResult, error) {
+	return remoteproto.PushTestResult{}, errors.ErrUnsupported
 }
 
 func newRemoteHostLab(t *testing.T, f authFixture, home string) *remoteHostLab {
@@ -177,7 +191,7 @@ func (l *remoteHostLab) startUDS(t *testing.T) {
 		udsapi.WithSessionManager(manager),
 		udsapi.WithObserver(observer),
 		udsapi.WithWorkspaceResolver(workspaces),
-		udsapi.WithRemoteHost(l.host),
+		udsapi.WithRemoteHost(labRemoteHost{Host: l.host}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -230,9 +244,12 @@ func remoteScopeFixture(closed *atomic.Bool) http.Handler {
 			p, _ := remotehost.PrincipalFromContext(c.Request.Context())
 			c.JSON(http.StatusOK, p.Scopes)
 		})
-		routes.Group(remoteFixtureStream, remoteproto.ScopeTerminal).GET("", func(c *gin.Context) {
-			serveTerminalFixture(c, closed)
-		})
+		for path, scope := range map[string]remoteproto.Scope{
+			remoteFixtureStream:        remoteproto.ScopeTerminal,
+			remoteFixtureSessionStream: remoteproto.ScopeSessions,
+		} {
+			routes.Group(path, scope).GET("", func(c *gin.Context) { serveTerminalFixture(c, closed) })
+		}
 	})
 }
 
@@ -259,12 +276,20 @@ func openRemoteTerminal(
 	t *testing.T, l *remoteHostLab, tunnel *remotetest.Tunnel, device remoteTestDevice, mint remoteproto.MintResponse,
 ) *websocket.Conn {
 	t.Helper()
-	socket := tunnel.OpenStream(t, l.input(t, http.MethodGet, remoteFixtureStream, nil, device, mint))
+	return openRemoteStream(t, l, tunnel, remoteFixtureStream, device, mint)
+}
+
+func openRemoteStream(
+	t *testing.T, l *remoteHostLab, tunnel *remotetest.Tunnel, path string, device remoteTestDevice,
+	mint remoteproto.MintResponse,
+) *websocket.Conn {
+	t.Helper()
+	socket := tunnel.OpenStream(t, l.input(t, http.MethodGet, path, nil, device, mint))
 	if err := socket.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, frame, err := socket.ReadMessage(); err != nil || string(frame) != "ready" {
-		t.Fatalf("remote terminal did not start: %v", err)
+		t.Fatalf("remote stream %s did not start: %v", path, err)
 	}
 	return socket
 }

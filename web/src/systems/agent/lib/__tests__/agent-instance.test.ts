@@ -1,10 +1,10 @@
+import { agentAvatarAppearance, humanizeAgentSlug } from "@compozy/client-core/identity";
 import { describe, expect, it } from "vitest";
 
 import { agentInstanceFixture } from "../../mocks/instance-fixtures";
-import { humanizeAgentSlug, resolveAgentIdentity } from "../agent-identity";
+import { resolveAgentIdentity } from "../agent-identity";
 import { agentFromOrphanInstance, isOrphanAgent } from "../agent-instance-wire";
 import {
-  agentAvatarAppearance,
   agentInstanceAvatarState,
   agentInstanceCapacity,
   agentNextWakeLine,

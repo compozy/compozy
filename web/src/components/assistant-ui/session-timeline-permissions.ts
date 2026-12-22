@@ -2,17 +2,17 @@
 // so a later interaction lookup can add attribution without moving the receipt.
 
 import {
+  type CompozyPermissionData,
   isAgentEventPayload,
   normalizePermissionDecision,
   toPermissionRequest,
-} from "@/systems/session/lib/message-parts";
+} from "@compozy/client-core";
 import type {
   SessionTimelineDataPart,
   SessionTimelinePart,
   SessionTimelineToolPart,
 } from "@/systems/session/lib/session-timeline-parts";
 import { canonicalCompozyToolName } from "@/systems/session/lib/session-terminal-tools";
-import type { CompozyPermissionData } from "@/systems/session/types";
 
 import type {
   SessionGroupReceipt,

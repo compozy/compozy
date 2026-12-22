@@ -260,6 +260,9 @@ type DevServerInfo struct {
 // DeviceID is a daemon API value.
 type DeviceID string
 
+// DeviceKind is a daemon API value.
+type DeviceKind string
+
 // Diagnostic is a daemon API value.
 type Diagnostic struct {
 	Code    string `json:"code"`

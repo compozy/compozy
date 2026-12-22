@@ -24,6 +24,7 @@ type RemoteConfig struct {
 	Direct                RemoteDirectConfig     `toml:"direct"`
 	CloudRoute            RemoteCloudRouteConfig `toml:"cloud_route"`
 	Ingress               RemoteIngressConfig    `toml:"ingress"`
+	Push                  RemotePushConfig       `toml:"push"`
 }
 
 type RemoteDirectConfig struct {
@@ -39,9 +40,31 @@ type RemoteIngressConfig struct {
 	PublicURL string `toml:"public_url"`
 }
 
+// Push preview modes decide how much session text the encrypted phone notification carries.
+const (
+	PushPreviewFull  = "full"
+	PushPreviewTitle = "title"
+	PushPreviewNone  = "none"
+)
+
+type RemotePushConfig struct {
+	Enabled bool   `toml:"enabled"`
+	Preview string `toml:"preview"`
+}
+
+func (p RemotePushConfig) Validate() error {
+	switch p.Preview {
+	case PushPreviewFull, PushPreviewTitle, PushPreviewNone:
+		return nil
+	default:
+		return ValidationError{Path: "remote.push.preview", Message: "must be one of full, title, none"}
+	}
+}
+
 func DefaultRemoteConfig() RemoteConfig {
 	return RemoteConfig{Listener: DefaultRemoteListener, HostedListener: DefaultHostedListener,
-		MaxScopes: remoteproto.DefaultScopes(true)}
+		MaxScopes: remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, true),
+		Push:      RemotePushConfig{Enabled: true, Preview: PushPreviewFull}}
 }
 
 func (r RemoteConfig) Clone() RemoteConfig {
@@ -51,6 +74,12 @@ func (r RemoteConfig) Clone() RemoteConfig {
 }
 
 func (r RemoteConfig) Validate() error {
+	// A zero section belongs to a config that never loaded [remote], like the empty listeners below.
+	if r.Push != (RemotePushConfig{}) {
+		if err := r.Push.Validate(); err != nil {
+			return err
+		}
+	}
 	if r.Listener == "" && r.HostedListener == "" && !r.Enabled {
 		return nil
 	}
@@ -129,6 +158,10 @@ type remoteOverlay struct {
 	Ingress struct {
 		PublicURL *string `toml:"public_url"`
 	} `toml:"ingress"`
+	Push struct {
+		Enabled *bool   `toml:"enabled"`
+		Preview *string `toml:"preview"`
+	} `toml:"push"`
 }
 
 func (o remoteOverlay) Apply(dst *RemoteConfig) {
@@ -141,4 +174,6 @@ func (o remoteOverlay) Apply(dst *RemoteConfig) {
 	applyOptional(o.Direct.Addresses, &dst.Direct.Addresses)
 	applyOptional(o.CloudRoute.Enabled, &dst.CloudRoute.Enabled)
 	applyOptional(o.Ingress.PublicURL, &dst.Ingress.PublicURL)
+	applyOptional(o.Push.Enabled, &dst.Push.Enabled)
+	applyOptional(o.Push.Preview, &dst.Push.Preview)
 }

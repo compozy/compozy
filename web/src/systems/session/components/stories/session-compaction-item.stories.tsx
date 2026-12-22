@@ -1,9 +1,9 @@
+import type { SessionCompactionItemData } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
-import type { SessionCompactionItemData } from "../../types";
 import { SessionCompactionItem } from "../session-compaction-item";
 
 const STARTED_AT = "2026-10-08T14:02:11Z";

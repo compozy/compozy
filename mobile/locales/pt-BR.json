@@ -1,0 +1,6 @@
+{
+    "ios": {
+        "NSCameraUsageDescription": "Tire uma foto para anexar a um prompt da sessão.",
+        "NSFaceIDUsageDescription": "O CompozyOS usa o Face ID para desbloquear o app e confirmar suas respostas."
+    }
+}

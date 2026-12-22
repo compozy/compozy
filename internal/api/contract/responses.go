@@ -1,6 +1,10 @@
 package contract
 
-import "github.com/compozy/compozy/internal/remoteproto"
+import (
+	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
+)
 
 // SessionsResponse wraps the shared session list payload.
 type SessionsResponse struct {
@@ -56,6 +60,9 @@ type SessionApprovalResponse struct {
 	RequestID        string `json:"request_id"`
 	Decision         string `json:"decision"`
 	ResolvedDecision string `json:"resolved_decision,omitempty"`
+	// ResolvedBy names the actor whose answer won, such as device:<id> or operator.
+	ResolvedBy string     `json:"resolved_by,omitempty"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
 // AgentsResponse wraps the shared agent list payload.

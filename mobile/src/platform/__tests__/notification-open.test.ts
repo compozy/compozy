@@ -1,0 +1,72 @@
+import { createMemoryStore } from "@/data/key-value-store";
+
+import {
+  PendingOpens,
+  readNotificationLink,
+  readNotificationOpen,
+} from "../notifications/notification-open";
+
+const FIELDS = {
+  event_id: "evt_1",
+  kind: "needs_you",
+  computer_id: "cmp_1",
+  workspace_id: "ws_1",
+  session_id: "sess-1",
+  request_id: "int-01JFA3M9K7TR",
+};
+const CARD = {
+  kind: "needs_you",
+  computerId: "cmp_1",
+  workspaceId: "ws_1",
+  sessionId: "sess-1",
+  requestId: "int-01JFA3M9K7TR",
+};
+
+describe("the target of a notification (US-020.AC-2)", () => {
+  it("Should name the exact card, and the transcript of a finished turn", () => {
+    expect(readNotificationOpen(FIELDS)).toEqual({ eventId: "evt_1", target: CARD });
+    expect(readNotificationOpen({ ...FIELDS, kind: "finished" })?.target).toEqual({
+      kind: "finished",
+      computerId: "cmp_1",
+      workspaceId: "ws_1",
+      sessionId: "sess-1",
+    });
+  });
+
+  it("Should read the same target from the Android link", () => {
+    const query = new URLSearchParams(FIELDS).toString();
+    expect(readNotificationLink(`compozy://notification?${query}`)?.target).toEqual(CARD);
+    expect(readNotificationLink(`compozy://sessions?${query}`)).toBeNull();
+  });
+
+  it.each([
+    ["a path in an ID", { session_id: "../../v1/devices" }],
+    ["a query in an ID", { request_id: "int-1?decision=allow" }],
+    ["a missing workspace", { workspace_id: undefined }],
+    ["a missing request", { request_id: undefined }],
+    ["an unknown kind", { kind: "approve" }],
+    ["a long ID", { computer_id: "c".repeat(129) }],
+  ])("Should open no screen for %s", (_name, patch) => {
+    expect(readNotificationOpen({ ...FIELDS, ...patch })).toEqual({
+      eventId: "evt_1",
+      target: null,
+    });
+  });
+});
+
+describe("PendingOpens", () => {
+  it("Should give a tap once, also when Android starts the app with the same link again", () => {
+    const store = createMemoryStore();
+    const first = new PendingOpens(store);
+    first.receive(readNotificationOpen(FIELDS));
+    expect(first.hasPending()).toBe(true);
+    expect(first.take()).toEqual(CARD);
+    expect(first.take()).toBeNull();
+
+    const relaunched = new PendingOpens(store);
+    relaunched.receive(readNotificationOpen(FIELDS));
+    expect(relaunched.take()).toBeNull();
+    relaunched.receive(readNotificationOpen({ ...FIELDS, event_id: "evt_2" }));
+    expect(relaunched.take()).toEqual(CARD);
+  });
+});

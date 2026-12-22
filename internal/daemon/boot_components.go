@@ -150,6 +150,7 @@ func (d *Daemon) servingBootSteps(
 		},
 		{name: "recoverBootMonitors", run: func() error { return recoverBootMonitors(ctx, state) }},
 		{name: "recoverBootSessionMoves", run: func() error { return recoverBootSessionMoves(ctx, state, cleanup) }},
+		{name: "startMobilePush", run: func() error { return startMobilePush(ctx, state, cleanup) }},
 		{name: "recoverBootReplyWatches", run: func() error { return recoverBootReplyWatches(ctx, state) }},
 		{name: "bootFinalize", run: func() error { return d.bootFinalize(ctx, state) }},
 		{name: "bootLoopActivation", run: func() error { return bootLoopActivation(ctx, state) }},

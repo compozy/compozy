@@ -7,6 +7,60 @@ import (
 	"time"
 )
 
+// SourceProfile is a daemon API value.
+type SourceProfile struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	CookieCount int    `json:"cookie_count"`
+}
+
+// SourceStatus is a daemon API value.
+type SourceStatus struct {
+	Source string       `json:"source"`
+	Status SourceHealth `json:"status"`
+	Reason string       `json:"reason,omitempty"`
+}
+
+// SpawnBudgetPayload is a daemon API value.
+type SpawnBudgetPayload struct {
+	MaxChildren           int   `json:"max_children"`
+	MaxDepth              int   `json:"max_depth"`
+	TTLSeconds            int64 `json:"ttl_seconds"`
+	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
+}
+
+// SpawnNewWorktreeRequest is a daemon API value.
+type SpawnNewWorktreeRequest struct {
+	Name    string `json:"name,omitempty"`
+	BaseRef string `json:"base_ref,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+}
+
+// SpawnPermissionPolicyPayload is a daemon API value.
+type SpawnPermissionPolicyPayload struct {
+	Tools          []string `json:"tools"`
+	Skills         []string `json:"skills"`
+	MCPServers     []string `json:"mcp_servers"`
+	WorkspacePaths []string `json:"workspace_paths"`
+}
+
+// SpawnPermissionRequestPayload is a daemon API value.
+type SpawnPermissionRequestPayload struct {
+	Tools          []string `json:"tools,omitzero"`
+	Skills         []string `json:"skills,omitzero"`
+	MCPServers     []string `json:"mcp_servers,omitzero"`
+	WorkspacePaths []string `json:"workspace_paths,omitzero"`
+}
+
+// SpawnPromptPayload is a daemon API value.
+type SpawnPromptPayload struct {
+	MessageID       string `json:"message_id"`
+	Status          string `json:"status"`
+	ReplyWatchID    string `json:"reply_watch_id,omitempty"`
+	ReplyWatchState string `json:"reply_watch_state,omitempty"`
+	Error           string `json:"error,omitempty"`
+}
+
 // SpawnWorktreePayload is a daemon API value.
 type SpawnWorktreePayload struct {
 	ID      string `json:"id"`
@@ -386,65 +440,4 @@ type TabPage struct {
 	PendingLogins int           `json:"pending_logins,omitempty"`
 	Tabs          []TabSnapshot `json:"tabs"`
 	NextCursor    string        `json:"next_cursor"`
-}
-
-// TabSnapshot is a daemon API value.
-type TabSnapshot struct {
-	WorkspaceID         string        `json:"workspace_id,omitempty"`
-	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
-	NavigationID        uint64        `json:"navigation_id,omitempty"`
-	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
-	State               TabState      `json:"state,omitempty"`
-	CanGoBack           bool          `json:"can_go_back,omitempty"`
-	CanGoForward        bool          `json:"can_go_forward,omitempty"`
-	Loading             bool          `json:"loading,omitempty"`
-	LoadError           *TabLoadError `json:"load_error,omitempty"`
-	FaviconURL          string        `json:"favicon_url,omitempty"`
-	Scale               float64       `json:"scale,omitempty"`
-	LastActivityAt      time.Time     `json:"last_activity_at,omitzero"`
-	Origin              *TabOrigin    `json:"origin,omitempty"`
-	RuntimeReason       string        `json:"runtime_reason,omitempty"`
-	Viewer              *TabViewer    `json:"viewer,omitempty"`
-	Zoom                float64       `json:"zoom,omitempty"`
-	ColorScheme         string        `json:"color_scheme,omitempty"`
-	TabID               string        `json:"tab_id"`
-	BrowserProfile      string        `json:"browser_profile"`
-	URL                 string        `json:"url"`
-	Title               string        `json:"title"`
-	Runtime             RuntimeKind   `json:"runtime"`
-	Viewport            Viewport      `json:"viewport"`
-	Control             ControlState  `json:"control"`
-	VaultTainted        bool          `json:"vault_tainted"`
-	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
-	PendingDialog       *Dialog       `json:"pending_dialog"`
-}
-
-// TabState is a daemon API value.
-type TabState string
-
-// TabViewer is a daemon API value.
-type TabViewer struct {
-	CanDrive bool `json:"can_drive"`
-	Driving  bool `json:"driving"`
-	CanClose bool `json:"can_close"`
-}
-
-// TargetKind is a daemon API value.
-type TargetKind string
-
-// TerminalActivityPayload is a daemon API value.
-type TerminalActivityPayload struct {
-	State    TerminalActivityState    `json:"state"`
-	Reasons  []TerminalActivityReason `json:"reasons"`
-	Revision string                   `json:"revision"`
-	Cwd      string                   `json:"cwd,omitempty"`
-	Command  string                   `json:"command,omitempty"`
-}
-
-// TerminalActivityReason is a daemon API value.
-type TerminalActivityReason string
-
-// TerminalActivityResponse is a daemon API value.
-type TerminalActivityResponse struct {
-	Activity TerminalActivityPayload `json:"activity"`
 }

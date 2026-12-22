@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -53,6 +54,11 @@ type Config struct {
 	HostedDomain     string
 	MonthlyPriceID   string
 	AnnualPriceID    string
+	// MobileRedirectURIs are the app redirect URIs that may receive mobile sign-in codes.
+	MobileRedirectURIs []string
+	Logger             *slog.Logger
+	// Mailer sends the GitHub re-authentication email code.
+	Mailer Mailer
 }
 
 type TurnstileVerifier interface {
@@ -114,6 +120,9 @@ func New(
 		return nil, err
 	}
 	cfg.EncryptionKey = nil
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
 	return &Service{
 		db: db, issuer: issuer, signer: signer, access: access, proofs: remoteproto.NewDPoPVerifier(),
 		seal: seal, refreshSeal: refreshSeal, refreshNonceKey: nonceKey, signInRateKey: rateKey,
@@ -130,7 +139,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 }
 
 func SupportedProvider(provider string) bool {
-	return provider == Google || provider == GitHub
+	return provider == Google || provider == GitHub || provider == Apple
 }
 
 func Secret() string {

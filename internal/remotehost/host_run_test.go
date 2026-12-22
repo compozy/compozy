@@ -1,10 +1,12 @@
 package remotehost
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -124,6 +126,62 @@ func TestHostRunTickExpiryIdleGating(t *testing.T) {
 		hasLive, leaseExpired = run.expiryWorkPending()
 		if hasLive || !leaseExpired {
 			t.Fatalf("expired lease expiryWorkPending = (%t, %t), want (false, true)", hasLive, leaseExpired)
+		}
+	})
+}
+
+// Invariant: each period of stale phone access writes one warning, and a computer with no phone
+// writes none. Owning layer: remotehost hostRun background ticker.
+func TestHostRunWarnsUnconfirmedAccess(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	setup := func(kind remoteproto.DeviceKind) (*Host, *hostRun, *time.Time, *bytes.Buffer) {
+		now := started
+		var output bytes.Buffer
+		run := &hostRun{startedAt: started, sessions: &Sessions{
+			now: func() time.Time { return now },
+			admission: admissionState{snapshot: remoteproto.SecuritySnapshot{
+				Devices: []remoteproto.SnapshotDevice{{DeviceID: "dev_one", Kind: kind}},
+			}},
+		}}
+		host := &Host{opts: HostOptions{Logger: slog.New(slog.NewTextHandler(&output, nil))}}
+		return host, run, &now, &output
+	}
+	const message = "remotehost: mobile access unconfirmed"
+
+	t.Run("Should warn once in each stale period", func(t *testing.T) {
+		t.Parallel()
+		host, run, now, output := setup(remoteproto.DeviceKindMobile)
+		host.tickExpiry(run)
+		if output.Len() != 0 {
+			t.Fatalf("startup log = %q, want none inside the freshness window", output.String())
+		}
+		*now = started.Add(MobileFreshness + time.Second)
+		host.tickExpiry(run)
+		host.tickExpiry(run)
+		if got := strings.Count(output.String(), message); got != 1 {
+			t.Fatalf("warnings = %d, want 1; log=%s", got, output.String())
+		}
+		if !strings.Contains(output.String(), "snapshot_age=5m1s") {
+			t.Fatalf("log = %q, want the confirmation age", output.String())
+		}
+		run.sessions.ConfirmAccess()
+		host.tickExpiry(run)
+		*now = now.Add(MobileFreshness + time.Second)
+		host.tickExpiry(run)
+		if got := strings.Count(output.String(), message); got != 2 {
+			t.Fatalf("warnings after a second stale period = %d, want 2", got)
+		}
+	})
+
+	t.Run("Should stay quiet without a phone", func(t *testing.T) {
+		t.Parallel()
+		host, run, now, output := setup(remoteproto.DeviceKindDesktop)
+		*now = started.Add(time.Hour)
+		host.tickExpiry(run)
+		if output.Len() != 0 {
+			t.Fatalf("log = %q, want none", output.String())
 		}
 	})
 }

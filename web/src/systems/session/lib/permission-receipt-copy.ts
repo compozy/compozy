@@ -1,3 +1,4 @@
+import { type PermissionRequest, primaryPermissionSubject } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 /**
@@ -19,9 +20,7 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 import { terminalPermissionDetail } from "@/systems/terminal/parts";
 
 import type { PermissionDecision } from "../adapters/session-api";
-import type { PermissionRequest } from "../types";
 import type { PermissionDecisionActor } from "./session-pending-interactions";
-import { primaryPermissionSubject } from "./permission-subject";
 
 export type PermissionReceiptTone = "allowed" | "rejected";
 

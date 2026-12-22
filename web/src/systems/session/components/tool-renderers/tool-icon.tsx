@@ -1,3 +1,4 @@
+import type { ToolMetadata } from "@compozy/client-core";
 import { cn } from "@compozy/ui";
 import {
   AppWindow,
@@ -31,7 +32,6 @@ import {
 import { GithubLogo, GoogleLogo, LinearLogo, SlackLogo, VercelLogo } from "@compozy/ui/logos";
 
 import { toolIdentity, mcpServerName } from "../../lib/tool-identity";
-import type { ToolMetadata } from "../../types";
 import type { SessionToolKind } from "../../lib/session-tool-visual-state";
 const iconWell = "flex size-5 shrink-0 items-center justify-center rounded-[5px]";
 const cool = "bg-brand-tint text-brand-strong";

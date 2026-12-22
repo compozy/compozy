@@ -22,10 +22,24 @@ const attributes = new Set([
   "loadingText",
   "errorMessage",
   "helperText",
+  "accessibilityLabel",
+  "accessibilityHint",
+  "headerTitle",
+  "headerBackTitle",
+]);
+// Screen options of React Navigation. `title` and `placeholder` need the options object as context.
+const screenOptions = new Set(["options", "screenOptions"]);
+const screenText = new Set(["title", "placeholder"]);
+const nativeText = new Set([
+  "accessibilityLabel",
+  "accessibilityHint",
+  "headerTitle",
+  "headerBackTitle",
+  "cancelButtonText",
 ]);
 const excludedElements = new Set(["code", "pre", "kbd", "script", "style"]);
 const technical =
-  /^(?:https?:\/\/\S+|[\w.-]+@\S+|(?:\.{0,2}\/|~\/|[a-zA-Z]:\\)\S*|#\S+|[\w-]+\.[\w.-]+|\w+(?:[_:/][\w.-]+)+|sess-[a-f\d]+|ACP|API|CLI|HTTP|HTTPS|JSON|JSON-RPC|MCP|OAuth|SSH|UDS|URL|CompozyOS|GitHub|GitLab|OpenAI|macOS|Windows|Linux)$/;
+  /^(?:https?:\/\/\S+|[\w.-]+@\S+|(?:\.{0,2}\/|~\/|[a-zA-Z]:\\)\S*|#\S+|[\w-]+\.[\w.-]+|\w+(?:[_:/][\w.-]+)+|sess-[a-f\d]+|ACP|API|CLI|HTTP|HTTPS|JSON|JSON-RPC|MCP|OAuth|SSH|UDS|URL|CompozyOS|Compozy Pro|GitHub|GitLab|OpenAI|macOS|Windows|Linux)$/;
 const descriptorKeys = new Set([
   "id",
   "key",
@@ -70,6 +84,8 @@ export function copyFindings(path, source) {
   if (errors.length) throw new Error(`Cannot parse ${path}: ${errors[0].message}`);
   const findings = [];
   const toastOptions = new Set();
+  const screenObjects = new Set();
+  const alertButtons = new Set();
   const exemptions = comments.filter(comment => /\bi18n-keep:\s+\S+/.test(comment.value));
   function inspect(node, kind) {
     visibleLiterals(node, (token, raw) => {
@@ -97,8 +113,19 @@ export function copyFindings(path, source) {
     },
     JSXAttribute(node) {
       if (attributes.has(node.name.name)) inspect(node.value, node.name.name);
+      if (screenOptions.has(node.name.name)) screenObjects.add(node.value?.expression);
     },
     ObjectExpression(node) {
+      for (const property of node.properties) {
+        const key = propertyName(property);
+        if (key === "headerSearchBarOptions") screenObjects.add(property.value);
+        if (
+          nativeText.has(key) ||
+          (screenObjects.has(node) && screenText.has(key)) ||
+          (alertButtons.has(node) && key === "text")
+        )
+          inspect(property.value, key);
+      }
       const notification = toastOptions.has(node);
       if (
         !notification &&
@@ -107,6 +134,8 @@ export function copyFindings(path, source) {
         return;
       for (const property of node.properties) {
         const key = propertyName(property);
+        // The loop above read the title of a screen.
+        if (screenObjects.has(node) && screenText.has(key)) continue;
         if (key === "title" || key === "label" || (notification && key === "description")) {
           inspect(property.value, key);
         }
@@ -123,8 +152,14 @@ export function copyFindings(path, source) {
           if (arg.type === "ObjectExpression") toastOptions.add(arg);
         }
       }
+      const [first, second, third] = node.arguments;
+      if (callee.type === "MemberExpression" && callee.object.name === "Alert") {
+        inspect(first, "alert");
+        inspect(second, "alert");
+        for (const button of third?.type === "ArrayExpression" ? third.elements : [])
+          if (button?.type === "ObjectExpression") alertButtons.add(button);
+      }
       if (callee.type !== "Identifier") return;
-      const [first, second] = node.arguments;
       if (callee.name === "notifyUser" && first?.type === "ObjectExpression") {
         for (const property of first.properties) {
           if (propertyName(property) === "message") inspect(property.value, "message");

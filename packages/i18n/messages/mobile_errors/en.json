@@ -1,0 +1,11 @@
+{
+    "mobile_errors_try_again": "Try again.",
+    "mobile_errors_computer_no_answer": "The computer didn't answer. Try again.",
+    "mobile_errors_update_computer": "Update CompozyOS on the computer, then try again.",
+    "mobile_errors_session_gone": "This session is no longer on the computer.",
+    "mobile_errors_labels_changed": "The labels changed on the computer. Try again.",
+    "mobile_errors_cant_open_store": "Can't open the store",
+    "mobile_errors_open_subscriptions": "Open your subscriptions in the store app.",
+    "mobile_errors_contact_support": "Contact support",
+    "mobile_errors_write_to": "Write to {email}."
+}

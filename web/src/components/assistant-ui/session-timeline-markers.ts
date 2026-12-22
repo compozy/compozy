@@ -5,9 +5,8 @@
 // show both lines). The key is the event type plus the marker/failure kind string
 // so only same-kind neighbors merge.
 
-import { CLARIFY_EVENT_TYPE } from "@/systems/session/lib/clarify-event";
+import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 
 import type { SessionTimelineDataPart } from "./session-timeline.logic";
 

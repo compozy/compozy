@@ -1,3 +1,4 @@
+import { alignLines, splitLines } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
@@ -21,7 +22,6 @@ import {
 } from "@compozy/ui";
 
 import { ToolDiffBody } from "@/systems/session/components/tool-renderers/tool-diff-body";
-import { alignLines, splitLines } from "@/systems/session/lib/tool-diff-stat";
 
 import { hasInvisibleCharacters, skillMarkdownRead } from "../../lib/agent-skill-markdown-read";
 import {

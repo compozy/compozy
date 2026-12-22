@@ -47,6 +47,14 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	compozyBinary := flags.String("compozy", "bin/compozy", "compozy binary for --live")
 	mockDriver := flags.String("mock-driver", "bin/acpmock-driver", "acpmock driver binary for --live")
 	webDist := flags.String("web-dist", "web/dist", "built web bundle for --live")
+	liveSwarmOn := flags.Bool(
+		"live-swarm",
+		true,
+		"start the Swarm walkthrough in --live; its team also asks a question",
+	)
+	liveRearmDelay := flags.Duration(
+		"live-rearm-delay", 0, "how long an answered --live state stays ended before it starts again",
+	)
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("demo seed: parse flags: %w", err)
 	}
@@ -60,6 +68,9 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	if *port < 0 || *port > 65535 || (*live && *port != 0) {
 		return errors.New("demo seed: use --recording-port with an offline seed and a port from 1 to 65535")
 	}
+	if *liveRearmDelay < 0 {
+		return errors.New("demo seed: --live-rearm-delay must not be negative")
+	}
 	paths, err := config.ResolveHomePathsFrom(*homeDir)
 	if err != nil {
 		return fmt.Errorf("demo seed: resolve home: %w", err)
@@ -70,6 +81,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		if err != nil {
 			return err
 		}
+		options.swarm, options.rearmDelay = *liveSwarmOn, *liveRearmDelay
 		return runLive(ctx, options, stdout)
 	}
 	lock, err := daemon.AcquireLock(paths.DaemonLock, os.Getpid())

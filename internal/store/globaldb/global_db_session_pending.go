@@ -149,7 +149,8 @@ func transitionPendingInteraction(
 		return store.SessionAttentionCommit{}, err
 	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
-		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:")) {
+		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:") ||
+			strings.HasPrefix(normalized.ResolvedBy, "device:")) {
 		if err := resetLineageUnattended(
 			ctx,
 			sqlcgen.New(exec),

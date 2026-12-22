@@ -1,3 +1,8 @@
+import {
+  interactionBlocksAgent,
+  pendingInteractions,
+  type PermissionRequest,
+} from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 /**
@@ -15,60 +20,10 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 // catalog stream, which a payload read (and every view that renders one) must not load.
 import { terminalAttentionReason } from "@/systems/terminal/lib/terminal-permission-copy";
 
-import type {
-  PermissionRequest,
-  SessionInteractionRecord,
-  SessionPayload,
-  SessionPendingInteraction,
-} from "../types";
-
-const PENDING_STATUSES: ReadonlySet<string> = new Set(["pending", "orphaned"]);
+import type { SessionInteractionRecord, SessionPayload } from "../types";
 
 /** Daemon resolution written when boot reconciliation expires a pre-crash decision. */
 export const RESTART_EXPIRED_RESOLUTION = "failed-by-restart";
-
-export function pendingInteractions(session: SessionPayload): SessionPendingInteraction[] {
-  return (session.pending_interactions ?? []).filter(interaction =>
-    PENDING_STATUSES.has(interaction.status)
-  );
-}
-
-/**
- * A pending permission row as the dock's request. Decisions go to the session and request that
- * asked, so any surface that shows another session's ask answers it in place.
- */
-export function pendingInteractionPermission(ask: SessionPendingInteraction): PermissionRequest {
-  return {
-    requestId: ask.provider_request_id,
-    ...(ask.tool_id ? { toolId: ask.tool_id } : {}),
-    toolName: ask.tool_id || ask.title || "unknown",
-    toolInput: {},
-    action: "",
-    resource: "",
-    supportedDecisions: ask.decisions,
-    turnId: ask.turn_id,
-  };
-}
-
-/**
- * The ask stops the agent until the operator decides: every permission, and a question unless the
- * agent asked it as `nonblocking` and keeps working meanwhile.
- */
-export function interactionBlocksAgent(interaction: SessionPendingInteraction): boolean {
-  return interaction.kind !== "clarify" || interaction.mode !== "nonblocking";
-}
-
-/** A blocking question waits: the agent is stopped on it, so nothing reads as working. */
-export function blockingQuestionPending(
-  session: Pick<SessionPayload, "pending_interactions">
-): boolean {
-  return (session.pending_interactions ?? []).some(
-    interaction =>
-      PENDING_STATUSES.has(interaction.status) &&
-      interaction.kind === "clarify" &&
-      interactionBlocksAgent(interaction)
-  );
-}
 
 function countOfKind(session: SessionPayload, kind: string): number {
   return pendingInteractions(session).filter(

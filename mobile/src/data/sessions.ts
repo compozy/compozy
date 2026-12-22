@@ -1,0 +1,195 @@
+import type { components } from "@compozy/client";
+import type {
+  PromptAttachmentRef,
+  PromptSend,
+  SendPromptResult,
+  SessionStreamCursor,
+  TranscriptEntry,
+  TranscriptPageResponse,
+} from "@compozy/client-core";
+import type { AgentAppearance } from "@compozy/client-core/identity";
+
+import type { ComputerApiError } from "./api-error";
+import type { SessionActionsApi } from "./session-actions";
+import type { SessionSummary } from "./session-summary";
+
+type Schemas = components["schemas"];
+
+export type SessionPayload = Schemas["SessionPayload"];
+export type QueuedInput = Schemas["SessionInputPayload"];
+
+/** One transcript message. Its parts carry the text, tool calls, files, and events of a turn. */
+export type TranscriptMessage = Schemas["UIMessage"];
+export type TranscriptMessagePart = Schemas["UIMessagePart"];
+export type TranscriptPageData = TranscriptPageResponse<TranscriptMessage>;
+
+/** Names one session. Every session route of a computer needs the workspace too. */
+export interface SessionRef {
+  computerId: string;
+  workspaceId: string;
+  sessionId: string;
+}
+
+export type { SessionSummary };
+
+export interface SessionListPage {
+  sessions: SessionSummary[];
+  /** Parents of the listed sessions that are not on this page. They give the rows their thread. */
+  ancestors?: SessionSummary[];
+  nextCursor: string | null;
+}
+
+/** What a list read selects on the computer. Every given field must match. */
+export interface SessionListQuery {
+  /** Part of a title, agent, provider, branch, or pull request number. */
+  text?: string;
+  workspaceIds?: readonly string[];
+  labelIds?: readonly string[];
+  providers?: readonly string[];
+}
+
+export interface SessionListOptions {
+  cursor?: string | null;
+  limit?: number;
+  /** Reads only the sessions with an open permission request or question, subagents included. */
+  waiting?: boolean;
+  /** Reads only the pinned sessions. */
+  pinned?: boolean;
+  query?: SessionListQuery;
+}
+
+/** The last known rows of one computer. The phone shows them while the computer is offline. */
+export interface CachedSessionList {
+  computerId: string;
+  sessions: SessionSummary[];
+  /** ISO time of the read. */
+  savedAt: string;
+}
+
+export interface SessionProjectOption {
+  id: string;
+  name: string;
+}
+
+export interface SessionAgentOption {
+  name: string;
+  displayName: string;
+  /** Null when the computer sends no face. The name then makes one. */
+  appearance: AgentAppearance | null;
+  /** The runtime that a new session of this agent starts with. */
+  provider: string | null;
+  model: string | null;
+  reasoningEffort: string | null;
+  isDefault: boolean;
+}
+
+/** What one computer offers for a new session. The last used project comes first. */
+export interface SessionOptions {
+  projects: SessionProjectOption[];
+  agents: SessionAgentOption[];
+}
+
+export interface NewSessionInput {
+  workspaceId: string;
+  agentName: string;
+}
+
+/** A JPEG file on the phone, ready to upload. */
+export interface PreparedImage {
+  uri: string;
+  name: string;
+  mimeType: "image/jpeg";
+  bytes: number;
+  width: number;
+  height: number;
+}
+
+/** An image of a session, as `expo-image` reads it. */
+export interface AttachmentImage {
+  uri: string;
+}
+
+/** One frame of the transcript stream. `cursor` is the sequence of the event, 0 without one. */
+export type TranscriptFrame =
+  | {
+      kind: "snapshot";
+      cursor: number;
+      snapshot: Omit<Schemas["TranscriptSnapshotPayload"], "entries"> & {
+        entries: TranscriptEntry<TranscriptMessage>[];
+      };
+    }
+  | {
+      kind: "delta";
+      cursor: number;
+      delta: Omit<Schemas["TranscriptDeltaPayload"], "entries"> & {
+        entries: TranscriptEntry<TranscriptMessage>[];
+      };
+    };
+
+export interface StreamHandlers<Event> {
+  onEvent(event: Event): void;
+  /** The connection dropped or the computer refused. The source can still reconnect by itself. */
+  onError(error: ComputerApiError): void;
+  /** The source stopped. Always the last callback, except after `close()`. */
+  onClose(): void;
+}
+
+export interface StreamHandle {
+  close(): void;
+}
+
+/**
+ * Sessions of the user's computers (US-012 to US-016). Every method talks to one computer and
+ * throws `ComputerApiError`. `createComputerSessionsApi` implements it over a transport; the
+ * fixtures implement it in memory.
+ */
+export interface SessionsApi extends SessionActionsApi {
+  /**
+   * One page of a computer's sessions: needs-you and working sessions first, then the newest.
+   * Automation runs stay out, as in the desktop list. A text search finds them.
+   */
+  list(computerId: string, options?: SessionListOptions): Promise<SessionListPage>;
+  /** Reports that some session of the computer changed. The event has no data: read the list again. */
+  watchList(computerId: string, handlers: StreamHandlers<void>): StreamHandle;
+  /** The encrypted list cache (Business Rule 35). Sign-out deletes it with the rest of the cache. */
+  readCache(): Promise<CachedSessionList[]>;
+  writeCache(lists: CachedSessionList[]): Promise<void>;
+
+  get(ref: SessionRef): Promise<SessionSummary>;
+  /** Clears the "done" and "failed" marks of a session the user opened. */
+  markSeen(ref: SessionRef): Promise<void>;
+  /** Stops the session and its running turn. A new message starts it again. */
+  stop(ref: SessionRef): Promise<void>;
+
+  /** One page of the transcript: the newest, or the one before `beforeSequence`. */
+  transcript(
+    ref: SessionRef,
+    options?: { beforeSequence?: number; limit?: number }
+  ): Promise<TranscriptPageData>;
+  /** Opens the live transcript. `cursor` is `transcriptStreamCursor` of the applied pages. */
+  openTranscript(
+    ref: SessionRef,
+    cursor: SessionStreamCursor,
+    handlers: StreamHandlers<TranscriptFrame>
+  ): StreamHandle;
+
+  /** Sends a prompt. The same `PromptSend` can go twice: its key makes the repeat harmless. */
+  sendPrompt(ref: SessionRef, send: PromptSend): Promise<SendPromptResult>;
+  /** Prompts that wait for the running turn to end, in order. */
+  queuedPrompts(ref: SessionRef): Promise<QueuedInput[]>;
+  /** Stops the running turn ("Stop"). The session stays open. */
+  cancelTurn(ref: SessionRef): Promise<void>;
+
+  uploadImage(ref: SessionRef, image: PreparedImage): Promise<PromptAttachmentRef>;
+  /** Reads an image of the session as a local or `data:` URI. */
+  attachmentImage(ref: SessionRef, attachmentId: string): Promise<AttachmentImage>;
+
+  /**
+   * Projects and agents for a new session (`GET /api/mobile/session-options`). With a workspace the
+   * agents are its own over the global ones, and only those can start a session there. Without one
+   * they are the global agents.
+   */
+  options(computerId: string, workspaceId?: string): Promise<SessionOptions>;
+  /** Creates a session with the project's and the agent's defaults. The prompt goes after it. */
+  create(computerId: string, input: NewSessionInput): Promise<SessionSummary>;
+}

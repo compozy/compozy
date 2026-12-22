@@ -1,3 +1,4 @@
+import type { ClarifyEventView } from "@compozy/client-core";
 import { useState } from "react";
 
 import { Eyebrow, PageContent } from "@compozy/ui";
@@ -20,7 +21,6 @@ import {
   EMPTY_QUESTIONNAIRE_DRAFT,
   sessionQuestionnaireStore,
 } from "@/systems/session/stores/session-questionnaire-store";
-import type { ClarifyEventView } from "@/systems/session/lib/clarify-event";
 import type { ClarificationPending } from "@/systems/session/types";
 import { ClarificationReceipt } from "@/systems/session/components/clarification-receipt";
 import { SessionQuestionnaireDockView } from "@/systems/session/components/session-questionnaire-dock";

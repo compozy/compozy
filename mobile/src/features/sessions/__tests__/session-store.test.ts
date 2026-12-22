@@ -1,0 +1,402 @@
+import type { PromptSend, SendPromptResult, SessionStreamCursor } from "@compozy/client-core";
+import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
+
+import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
+import { fixtureStudioSessions } from "@/data/fixture-sessions";
+import {
+  agentMessage,
+  fixtureTranscript,
+  textPart,
+  userMessage,
+  type FixtureEntry,
+} from "@/data/fixture-transcripts";
+import type {
+  QueuedInput,
+  SessionsApi,
+  SessionSummary,
+  StreamHandlers,
+  TranscriptFrame,
+} from "@/data/sessions";
+
+import { sessionScreenModel } from "../session-screen-state";
+import { SessionStore } from "../session-store";
+
+const REF = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_replay" };
+const FENCE = { epoch: 1, generation: 1 };
+const RUNNING = fixtureStudioSessions.find(({ id }) => id === REF.sessionId)!;
+const HISTORY = fixtureTranscript([
+  userMessage("msg_1", "Find the lost events."),
+  agentMessage("msg_2", [textPart("I look at the archive.")]),
+]);
+
+const appListeners = new Set<(status: AppStateStatus) => void>();
+
+interface Opened {
+  cursor: SessionStreamCursor;
+  handlers: StreamHandlers<TranscriptFrame>;
+}
+
+function setup() {
+  const computer = {
+    summary: RUNNING as SessionSummary | null,
+    queue: [] as QueuedInput[],
+    entries: HISTORY,
+    send: async (_send: PromptSend): Promise<Partial<SendPromptResult>> => ({}),
+  };
+  const streams: Opened[] = [];
+  const sent: PromptSend[] = [];
+  const api: Partial<SessionsApi> = {
+    async get() {
+      if (!computer.summary) throw new ComputerApiError({ status: 404, code: "session_not_found" });
+      return computer.summary;
+    },
+    queuedPrompts: async () => computer.queue,
+    markSeen: async () => undefined,
+    watchList: () => ({ close: () => undefined }),
+    transcript: async () => ({
+      ...FENCE,
+      entries: computer.entries,
+      has_older: false,
+      limit: 80,
+      max_sequence: computer.entries.at(-1)!.sequence,
+    }),
+    openTranscript: (_ref, cursor, handlers) => {
+      streams.push({ cursor, handlers });
+      return { close: () => undefined };
+    },
+    async sendPrompt(_ref, send) {
+      sent.push(send);
+      const result = await computer.send(send);
+      return { idempotency_key: send.idempotencyKey, ...result } as SendPromptResult;
+    },
+  };
+  let id = 0;
+  const store = new SessionStore(REF, {
+    api: api as SessionsApi,
+    createId: () => `id_${++id}`,
+    discardImage: () => undefined,
+  });
+  const stop = store.subscribe(() => undefined);
+  return { store, stop, computer, api, streams, sent };
+}
+
+function delta(...entries: FixtureEntry[]): TranscriptFrame {
+  const cursor = entries.at(-1)!.sequence;
+  return {
+    kind: "delta",
+    cursor,
+    delta: {
+      ...FENCE,
+      cursor,
+      entries,
+      has_more: false,
+      max_sequence: cursor,
+      session_id: REF.sessionId,
+    },
+  };
+}
+
+const answer = (sequence: number, text: string): FixtureEntry => ({
+  message: agentMessage("msg_2", [textPart(text)]),
+  sequence,
+  start_sequence: 20,
+});
+
+const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+const texts = (store: SessionStore) => {
+  const { state } = sessionScreenModel(store.getSnapshot(), "en");
+  if (state.status !== "ready") return state.status;
+  return state.rows.flatMap(row => ("text" in row ? [row.text] : []));
+};
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  appListeners.clear();
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+    appListeners.add(listener);
+    return { remove: () => appListeners.delete(listener) } as unknown as NativeEventSubscription;
+  });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe("SessionStore transcript (US-013)", () => {
+  it("Should resume from the last applied event and repeat no row", async () => {
+    const { store, stop, streams } = setup();
+    await advance(0);
+    expect(streams[0]!.cursor).toEqual({ ...FENCE, afterSequence: 20 });
+    streams[0]!.handlers.onEvent(delta(answer(21, "The archive is in order.")));
+
+    streams[0]!.handlers.onError(new ComputerApiError({ status: 0 }));
+    streams[0]!.handlers.onClose();
+    expect(sessionScreenModel(store.getSnapshot(), "en").state).toMatchObject({
+      connection: "reconnecting",
+    });
+    await advance(1_000);
+    expect(streams[1]!.cursor).toEqual({ ...FENCE, afterSequence: 21 });
+
+    streams[1]!.handlers.onEvent(
+      delta(answer(22, "The archive is in order. The importer is not."))
+    );
+    expect(texts(store)).toEqual([
+      "Find the lost events.",
+      "The archive is in order. The importer is not.",
+    ]);
+    expect(sessionScreenModel(store.getSnapshot(), "en").state).toMatchObject({
+      connection: "live",
+    });
+    stop();
+  });
+
+  it("Should read the transcript again when a frame belongs to another history", async () => {
+    const { store, stop, computer, streams } = setup();
+    await advance(0);
+    computer.entries = fixtureTranscript([userMessage("msg_9", "Start again.")]);
+    const frame = delta(answer(30, "Other history"));
+    if (frame.kind === "delta") frame.delta.generation = 2;
+    streams[0]!.handlers.onEvent(frame);
+    await advance(0);
+
+    expect(texts(store)).toEqual(["Start again."]);
+    stop();
+  });
+
+  it("Should report a session that no longer exists", async () => {
+    const { store, stop, computer, streams } = setup();
+    await advance(0);
+    computer.summary = null;
+    streams[0]!.handlers.onError(new ComputerApiError({ status: 0, code: "session_not_found" }));
+    await advance(0);
+
+    expect(texts(store)).toBe("gone");
+    stop();
+  });
+
+  it("Should not report a session that the user archives or deletes here", async () => {
+    const { store, stop, computer } = setup();
+    await advance(0);
+    store.setLeaving(true);
+    computer.summary = null;
+    store.refresh();
+    await advance(0);
+    expect(texts(store)).not.toBe("gone");
+
+    // The action failed or the user stopped it, so the screen follows the computer again.
+    store.setLeaving(false);
+    store.refresh();
+    await advance(0);
+    expect(texts(store)).toBe("gone");
+    stop();
+  });
+});
+
+describe("SessionStore prompts (US-014)", () => {
+  const DRAFT = { text: "Continue", attachments: [], imageUris: [] };
+  const outgoing = (store: SessionStore) =>
+    store.getSnapshot().outgoing.map(({ text, status }) => ({ text, status }));
+  const queued = (store: SessionStore) => store.getSnapshot().queued.map(({ preview }) => preview);
+
+  it("Should keep a failed prompt and retry it with the same identity", async () => {
+    const { store, stop, computer, sent } = setup();
+    await advance(0);
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 0 });
+    };
+    store.send(DRAFT);
+    await advance(0);
+    expect(outgoing(store)).toEqual([{ text: "Continue", status: "failed" }]);
+
+    computer.send = async () => ({ disposition: "direct" });
+    store.retryPrompt(sent[0]!.messageId);
+    await advance(0);
+    expect(sent.map(send => send.idempotencyKey)).toEqual([
+      sent[0]!.idempotencyKey,
+      sent[0]!.idempotencyKey,
+    ]);
+    stop();
+  });
+
+  it("Should deliver a prompt again after the app returns from the background", async () => {
+    const { store, stop, computer, sent } = setup();
+    await advance(0);
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 0, code: SUSPENDED_CODE });
+    };
+    store.send(DRAFT);
+    await advance(0);
+    expect(outgoing(store)).toEqual([{ text: "Continue", status: "sending" }]);
+
+    computer.send = async () => ({ disposition: "direct" });
+    for (const listener of appListeners) listener("active");
+    await advance(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    stop();
+  });
+
+  it("Should show a queued prompt once above the field, until the transcript has it", async () => {
+    const { store, stop, computer, streams } = setup();
+    await advance(0);
+    let messageId = "";
+    computer.send = async send => {
+      messageId = send.messageId;
+      computer.queue = [
+        { id: "input_1", message_id: send.messageId, text: send.text } as QueuedInput,
+      ];
+      return { disposition: "queued", queue_position: 1 };
+    };
+    store.send(DRAFT);
+    await advance(0);
+    expect(outgoing(store)).toEqual([]);
+    expect(queued(store)).toEqual(["Continue"]);
+
+    streams[0]!.handlers.onEvent(
+      delta({ message: userMessage(messageId, "Continue"), sequence: 30, start_sequence: 30 })
+    );
+    expect(outgoing(store)).toEqual([]);
+    expect(queued(store)).toEqual([]);
+    expect(texts(store)).toContain("Continue");
+    stop();
+  });
+
+  it("Should keep a just queued prompt when the read of the queue fails", async () => {
+    const { store, stop, computer, api } = setup();
+    await advance(0);
+    api.queuedPrompts = async () => {
+      throw new ComputerApiError({ status: 0 });
+    };
+    computer.send = async () => ({ disposition: "queued", queue_position: 1 });
+    store.send(DRAFT);
+    await advance(10_000);
+    expect(queued(store)).toEqual(["Continue"]);
+    stop();
+  });
+
+  it("Should drop a steered prompt that someone removed from the queue", async () => {
+    const { store, stop, computer } = setup();
+    await advance(0);
+    computer.send = async send => {
+      computer.queue = [
+        { id: "input_1", message_id: send.messageId, text: send.text } as QueuedInput,
+      ];
+      return { disposition: "steering", steer_delivery: "pending_boundary" };
+    };
+    store.send(DRAFT, { mode: "steer" });
+    await advance(0);
+    expect(queued(store)).toEqual(["Continue"]);
+
+    computer.queue = [];
+    await advance(10_000);
+    expect(queued(store)).toEqual([]);
+    expect(outgoing(store)).toEqual([]);
+    stop();
+  });
+
+  it("Should send the chosen mode and report the result for a short time", async () => {
+    const { store, stop, computer, sent } = setup();
+    await advance(0);
+    computer.send = async () => ({ disposition: "interrupting" });
+    store.send(DRAFT, { mode: "interrupt" });
+    await advance(0);
+    expect(sent[0]!.mode).toBe("interrupt");
+    expect(store.getSnapshot().feedback).toMatchObject({ kind: "interrupting" });
+
+    await advance(6_000);
+    expect(store.getSnapshot().feedback).toBeNull();
+    stop();
+  });
+
+  it("Should give a refused draft back to the field and keep the reason", async () => {
+    const { store, stop, computer } = setup();
+    await advance(0);
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 409, code: "queue_full" });
+    };
+    const takeBack = jest.fn(() => true);
+    store.send(DRAFT, { mode: "queue", takeBack });
+    await advance(60_000);
+    expect(takeBack).toHaveBeenCalledWith(DRAFT);
+    expect(outgoing(store)).toEqual([]);
+    expect(store.getSnapshot().feedback).toMatchObject({ kind: "refused", lead: "not_queued" });
+    stop();
+  });
+
+  it("Should keep a refused prompt with its retry when the field has another draft", async () => {
+    const { store, stop, computer } = setup();
+    await advance(0);
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 409, code: "queue_full" });
+    };
+    store.send(DRAFT, { takeBack: () => false });
+    await advance(0);
+    expect(outgoing(store)).toEqual([{ text: "Continue", status: "failed" }]);
+    stop();
+  });
+
+  it("Should leave no row for a command that the computer runs itself", async () => {
+    const { store, stop, computer } = setup();
+    await advance(0);
+    computer.send = async () => ({ delivery: "none" });
+    store.send({ ...DRAFT, text: "/goal Ship the importer" });
+    await advance(0);
+    expect(outgoing(store)).toEqual([]);
+    stop();
+  });
+});
+
+describe("SessionStore queue actions", () => {
+  const ENTRY = {
+    id: "input_1",
+    message_id: "msg_9",
+    text: "Then the docs",
+    status: "queued",
+    mode: "queue",
+  } as QueuedInput;
+
+  async function withQueue() {
+    const setupResult = setup();
+    setupResult.computer.queue = [ENTRY];
+    await advance(0);
+    return setupResult;
+  }
+
+  it("Should hide a removed message at once and keep it hidden during the next reads", async () => {
+    const { store, stop, computer, api } = await withQueue();
+    let confirm = () => undefined as void;
+    const removeQueued = jest.fn(() => new Promise<void>(resolve => (confirm = resolve)));
+    api.removeQueued = removeQueued;
+
+    void store.queueActions.remove("input_1");
+    expect(removeQueued).toHaveBeenCalledWith(REF, "input_1");
+    store.refresh();
+    await advance(0);
+    expect(store.getSnapshot().queued).toEqual([]);
+
+    computer.queue = [];
+    confirm();
+    await advance(0);
+    expect(store.getSnapshot().queued).toEqual([]);
+    stop();
+  });
+
+  it("Should put a message back and say why when the computer refuses", async () => {
+    const { store, stop, api } = await withQueue();
+    api.removeQueued = () => Promise.reject(new ComputerApiError({ status: 0 }));
+    await store.queueActions.remove("input_1");
+    expect(store.getSnapshot()).toMatchObject({
+      queued: [{ entryId: "input_1", actions: ["edit", "steer", "remove"] }],
+      feedback: { kind: "refused", lead: "not_removed", rest: "no_answer" },
+    });
+
+    api.replaceQueued = () => Promise.reject(new ComputerApiError({ status: 404 }));
+    await expect(store.queueActions.replace("input_1", "New text")).resolves.toBe("gone");
+    expect(store.getSnapshot().feedback).toMatchObject({
+      lead: "not_saved",
+      rest: "left_queue",
+    });
+    stop();
+  });
+});

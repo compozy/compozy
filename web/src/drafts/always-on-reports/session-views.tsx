@@ -1,4 +1,5 @@
 /** The main session window, with every report, relayed approval and rotation state. */
+import type { PermissionRequest } from "@compozy/client-core";
 import { protoHref } from "@protohq/cli";
 import {
   Archive,
@@ -27,7 +28,6 @@ import {
 } from "@compozy/ui";
 
 import { PermissionDockView } from "@/systems/session/components/permission-dock-view";
-import type { PermissionRequest } from "@/systems/session/types";
 import { terminalPermissionDetail } from "@/systems/terminal/lib/terminal-permission";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";

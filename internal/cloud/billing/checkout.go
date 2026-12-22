@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"errors"
 
-	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -34,8 +33,8 @@ func (s *Service) Checkout(ctx context.Context, accountID string, target Target,
 			if err != nil {
 				return err
 			}
-			if s.status(subscriptions, s.cfg.Now()).Plan == plan.Pro {
-				return ErrAlreadyPro
+			if err := s.refuseSecondPurchase(ctx, q, accountID, subscriptions); err != nil {
+				return err
 			}
 			unrecordedSubscription, err = s.closePreviousCheckouts(ctx, q, accountID)
 			if err != nil || unrecordedSubscription != "" {

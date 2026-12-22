@@ -1,0 +1,82 @@
+# E2E-004 (US-013, US-014, US-015): a running turn streams, stops, and accepts the next prompt. A
+# reply that arrives while the app is away shows one time. A photo goes with a prompt.
+# The flow starts its own session, because iOS and Android share one demo computer and a stop on a
+# shared session would end the turn of the other platform.
+appId: ${MAESTRO_APP_ID}
+name: E2E-004 session transcript
+tags:
+  - ios
+  - android
+---
+- addMedia:
+    - "../../src/data/fixture-assets/error-rate-chart.png"
+- runFlow: ../subflows/fresh-start.yml
+- runFlow: ../subflows/sign-in.yml
+
+# The mock agent writes one message, then works until somebody stops it.
+- runFlow:
+    file: ../subflows/start-session.yml
+    env:
+      PROMPT: "Rerun the October dispute backtest one partition at a time."
+- extendedWaitUntil:
+    visible: "Running the Brazil partition first.*"
+    timeout: 45000
+
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 20000
+- tapOn: "Stop"
+- assertVisible: "Stop this turn\\?"
+# The composer has a button with the same label.
+- tapOn:
+    text: "Stop"
+    rightOf: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Stop"
+    timeout: 30000
+
+# The reply can arrive while the app is away for 60 seconds. It must show one time.
+- tapOn: "Message"
+- inputText: "continue"
+- tapOn: "Send"
+- pressKey: Home
+# Maestro has no wait step. This text never shows, so the step waits the full time.
+- extendedWaitUntil:
+    visible: "e2e-004 waits here"
+    timeout: 60000
+    optional: true
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "On it\\."
+    timeout: 30000
+- assertNotVisible:
+    text: "On it\\."
+    index: 1
+- assertNotVisible:
+    text: "continue"
+    index: 1
+
+- tapOn: "Attach an image"
+- tapOn: "Choose photos"
+# The label of a photo in the system picker: iOS first, then Android.
+- extendedWaitUntil:
+    visible: "Photo, .*|Photo taken .*"
+    timeout: 20000
+- tapOn:
+    text: "Photo, .*|Photo taken .*"
+    index: 0
+- tapOn: "Add.*|Done"
+- extendedWaitUntil:
+    visible: "Attached image"
+    timeout: 45000
+- tapOn: "Message"
+- inputText: "what is this?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Image, .*"
+    timeout: 45000
+- assertVisible: "what is this\\?"
+
+- runFlow: ../subflows/leave-session.yml
+- runFlow: ../subflows/sign-out.yml

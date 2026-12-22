@@ -36,6 +36,8 @@
     "account_delete_your_compozyos_account": "Excluir sua conta do CompozyOS?",
     "account_desktop": "Aplicativo para desktop",
     "account_browser": "Navegador",
+    "account_phone": "Celular",
+    "account_phone_model": "Celular · {model}",
     "account_only_a_device_trusted_for_admin_can_do": "Só um dispositivo com permissão de administrador pode fazer isso.",
     "account_revoking_a_device_closes_its_live_sessions_on": "Ao revogar um dispositivo, todas as sessões dele nos computadores conectados são encerradas em segundos.",
     "account_only_a_device_trusted_for_admin_can_change": "Só um dispositivo com permissão de administrador pode alterar essa permissão, renomear ou revogar outros dispositivos.",
@@ -373,5 +375,10 @@
     "account_one_second": " segundo.",
     "account_needs_pro_single": "{used} em uso · 1 precisa do Pro",
     "account_grace_single": "O computador usado mais recentemente continua conectado por LAN e SSH. Os endereços das rotas hospedadas ficam reservados por mais 1 dia para você voltar a assinar sem adicionar os computadores de novo.",
-    "account_service_unavailable": "O serviço de conta está indisponível."
+    "account_service_unavailable": "O serviço de conta está indisponível.",
+    "account_compozy_pro_through_store_renews": "Compozy Pro via {store} · Renovação em {renews_label}. Gerencie nas assinaturas da loja {store}.",
+    "account_compozy_pro_through_store_ends": "Compozy Pro via {store} · Termina em {ends_label}. Depois, 1 computador continuará ativo no plano grátis.",
+    "account_compozy_pro_through_store": "Compozy Pro via {store}. Gerencie nas assinaturas da loja {store}.",
+    "account_your_store_subscription_stays_active": "Sua assinatura via {store} continua ativa.",
+    "account_cancel_the_store_subscription_to_stop_payments": "Excluir a conta não cancela essa assinatura. Para parar os pagamentos, cancele nas assinaturas da loja {store}."
 }

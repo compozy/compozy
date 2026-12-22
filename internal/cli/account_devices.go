@@ -92,7 +92,7 @@ func accountDeviceTable(deps commandDeps, devices []remoteproto.AccountDevice) (
 			"%s\t%s\t%s\t%s\t%s\n",
 			device.ID,
 			name,
-			humanLabel(device.Kind),
+			accountDeviceKindLabel(device.Kind),
 			admin,
 			seen,
 		); err != nil {
@@ -103,4 +103,12 @@ func accountDeviceTable(deps commandDeps, devices []remoteproto.AccountDevice) (
 		return "", err
 	}
 	return strings.TrimSuffix(output.String(), "\n"), nil
+}
+
+// accountDeviceKindLabel names a device kind for people. A mobile device reads as Phone.
+func accountDeviceKindLabel(kind string) string {
+	if remoteproto.DeviceKind(kind) == remoteproto.DeviceKindMobile {
+		return humanLabel("Phone")
+	}
+	return humanLabel(kind)
 }

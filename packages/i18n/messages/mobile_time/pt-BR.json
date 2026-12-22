@@ -1,0 +1,21 @@
+{
+    "mobile_time_now": "agora",
+    "mobile_time_short_minutes": "{count} min",
+    "mobile_time_short_hours": "{count} h",
+    "mobile_time_short_days": "{count} d",
+    "mobile_time_short_weeks": "{count} sem",
+    "mobile_time_short_months_one": "{count} mês",
+    "mobile_time_short_months_other": "{count} meses",
+    "mobile_time_short_years_one": "{count} ano",
+    "mobile_time_short_years_other": "{count} anos",
+    "mobile_time_just_now": "agora mesmo",
+    "mobile_time_minutes_ago": "há {count} min",
+    "mobile_time_hours_ago": "há {count} h",
+    "mobile_time_yesterday": "ontem",
+    "mobile_time_days_ago": "há {count} dias",
+    "mobile_time_elapsed_seconds": "{seconds}s",
+    "mobile_time_elapsed_minutes": "{minutes}min",
+    "mobile_time_elapsed_minutes_seconds": "{minutes}min {seconds}s",
+    "mobile_time_elapsed_hours": "{hours}h",
+    "mobile_time_elapsed_hours_minutes": "{hours}h {minutes}min"
+}

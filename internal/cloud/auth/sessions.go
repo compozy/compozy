@@ -45,6 +45,7 @@ type DevicePrincipal struct {
 	JKT       string
 	Admin     bool
 	SessionID string `json:"-"`
+	Kind      remoteproto.DeviceKind
 }
 
 func (s *Service) AuthenticateDevice(r *http.Request) (DevicePrincipal, error) {
@@ -88,6 +89,7 @@ func (s *Service) AuthenticateDevice(r *http.Request) (DevicePrincipal, error) {
 		JKT:       session.JKT,
 		Admin:     session.Admin,
 		SessionID: session.ID,
+		Kind:      remoteproto.DeviceKind(session.DeviceKind),
 	}, nil
 }
 
@@ -246,6 +248,9 @@ func (s *Service) Logout(ctx context.Context, proof DeviceProof) error {
 		if err := q.RevokeDeviceSessions(ctx, d.DeviceID, now); err != nil {
 			return err
 		}
+		if err := q.SignOutDevicePush(ctx, d.AccountID, remoteproto.DeviceID(d.DeviceID), now); err != nil {
+			return err
+		}
 		return sessionEvent(ctx, q, d, "device_session_signed_out", now)
 	})
 	if f, ok := errors.AsType[*Failure](err); ok && f.Reason == errAccountSuspended.Code {
@@ -346,6 +351,9 @@ func (s *Service) retryRefresh(
 func revokeReusedRefresh(ctx context.Context, q *store.Queries, d store.AuthDeviceSession, now time.Time) error {
 	if err := q.RevokeDeviceSessions(ctx, d.DeviceID, now); err != nil {
 		return fmt.Errorf("revoke device sessions after refresh reuse: %w", err)
+	}
+	if err := q.SignOutDevicePush(ctx, d.AccountID, remoteproto.DeviceID(d.DeviceID), now); err != nil {
+		return fmt.Errorf("delete push rows after refresh reuse: %w", err)
 	}
 	if err := q.AppendSecurityEvent(ctx, store.SecurityEvent{
 		AccountID: d.AccountID, Actor: accountActorPrefix + d.DeviceID, At: now, Type: "device_session_revoked",

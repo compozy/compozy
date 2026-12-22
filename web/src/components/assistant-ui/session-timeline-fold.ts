@@ -8,16 +8,15 @@
 // errors) never fold. This is a pure view over the `SessionRow` list produced by
 // the base derivation.
 
+import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { formatDuration } from "@compozy/ui";
 
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import {
   isSessionErrorEvent,
   isFileMutationUnverifiedEvent,
 } from "@/systems/session/lib/runtime-activity-notice";
-import { CLARIFY_EVENT_TYPE } from "@/systems/session/lib/clarify-event";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { aggregateChangedFiles } from "./session-timeline-changed-files";

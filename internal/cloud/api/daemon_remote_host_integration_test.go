@@ -157,6 +157,17 @@ func TestDaemonRemoteApprovalDecisions(t *testing.T) {
 		awaitAccountApprovalResult(t, events, id, "approved")
 		mintRemote(t, tunnel, waiting, fetchRemoteGrant(t, f, waiting, computer), f.clock.Now())
 
+		// IT-008. The same approval gates a phone.
+		phone, epoch := enrollRemotePhone(t, f, email, "phone-waiting-for-approval")
+		testutil.Eventually(t, "host applies the phone enrollment", 5*time.Second, func() bool {
+			return readRemoteHostSnapshot(t, host).SecurityEpoch >= epoch
+		})
+		phoneApproval := pendingDeviceApproval(t, f, tunnel, phone, computer)
+		waitAccountApproval(t, admin, phoneApproval, func(a remoteproto.AccountApproval) bool { return a.CanDecide })
+		decideAccountApproval(t, admin, phoneApproval, true)
+		awaitAccountApprovalResult(t, events, phoneApproval, "approved")
+		mintRemote(t, tunnel, phone, fetchRemoteGrant(t, f, phone, computer), f.clock.Now())
+
 		denied := enrollRemoteDevice(t, f, email, "waiting-for-denial")
 		denialID := pendingDeviceApproval(t, f, tunnel, denied, computer)
 		waitAccountApproval(t, admin, denialID, func(a remoteproto.AccountApproval) bool { return a.CanDecide })
@@ -370,6 +381,25 @@ func enrollRemoteDevice(t *testing.T, f authFixture, email, installation string)
 	input.InstallationID = installation
 	result := f.enroll(t, token, key, input)
 	return remoteTestDevice{key, result.AccessToken, result.DeviceID, token.AccountID}
+}
+
+// enrollRemotePhone turns an enrolled device into a phone and advances the security epoch, so
+// a computer that applied the returned epoch knows the device kind.
+func enrollRemotePhone(t *testing.T, f authFixture, email, installation string) (remoteTestDevice, uint64) {
+	t.Helper()
+	phone := enrollRemoteDevice(t, f, email, installation)
+	f.db.Exec(t, "UPDATE %s.devices SET kind = 'mobile', admin = false WHERE id = $1", phone.id)
+	var epoch uint64
+	if err := f.replica.App.Store.Transaction(t.Context(), func(q *cloudstore.Queries) error {
+		var err error
+		epoch, err = q.AdvanceSecurity(t.Context(), cloudstore.ControlEvent{
+			Type: remoteproto.ControlSnapshot, AccountID: phone.account,
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return phone, epoch
 }
 
 func fetchRemoteGrant(t *testing.T, f authFixture, device remoteTestDevice, computer remoteproto.ComputerID) string {

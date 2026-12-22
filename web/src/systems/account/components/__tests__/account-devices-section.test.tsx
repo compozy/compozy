@@ -1,7 +1,8 @@
-// Suite: Settings → Account → Devices rename action
+// Suite: Settings → Account → Devices rows
 // Invariant: Every device row, including This device, shows Rename. A device trusted for admin
 //            may rename any device; any other device may rename only itself, and other rows
-//            keep Rename disabled behind the admin-only title.
+//            keep Rename disabled behind the admin-only title. A phone row reads as Phone,
+//            with its hardware model when the account knows it.
 // Boundary IN: AccountDevicesSection.
 // Boundary OUT: Rename dialog validation (settings-rename-dialog suite) and the PATCH mutation
 //               (use-account-device-mutations suite).
@@ -35,6 +36,22 @@ function renameButtonFor(deviceId: string) {
   if (!row) throw new Error(`missing row ${deviceId}`);
   return within(row).getByRole("button", { name: "Rename" });
 }
+
+describe("AccountDevicesSection kind label", () => {
+  it("names a phone with its model, or as Phone without one", () => {
+    const base = ACCOUNT_DEVICES.find(device => !device.thisDevice)!;
+    renderSection(
+      [
+        { ...base, id: "dev_phone_model", kind: "mobile", model: "iPhone 17 Pro" },
+        { ...base, id: "dev_phone_plain", kind: "mobile", model: undefined },
+      ],
+      true
+    );
+
+    expect(screen.getByText("Phone · iPhone 17 Pro")).toBeInTheDocument();
+    expect(screen.getByText("Phone")).toBeInTheDocument();
+  });
+});
 
 describe("AccountDevicesSection rename", () => {
   it("lets a device trusted for admin rename every device, including this device", async () => {

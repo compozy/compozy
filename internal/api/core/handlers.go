@@ -63,6 +63,9 @@ func (h *BaseHandlers) CreateSession(c *gin.Context) {
 		h.respondError(c, statusForCreateSessionValidationError(err), err)
 		return
 	}
+	if !h.admitMobileCreateSession(c, req) {
+		return
+	}
 	selected, ok := h.placeSessionCreation(c, &req)
 	if ok {
 		h.createLocalSession(c, req, selected)

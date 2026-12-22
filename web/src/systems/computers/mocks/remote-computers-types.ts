@@ -27,6 +27,8 @@ export interface AccountTokenFixture {
   lastUsedLabel: string | null;
 }
 
+export type AccountSubscriptionSource = "stripe" | "complimentary" | "apple" | "google_play";
+
 export interface AccountStateFixture {
   signedIn: boolean;
   accountId: string;
@@ -50,9 +52,9 @@ export interface AccountStateFixture {
   cancelAtPeriodEnd: boolean;
   renewsAt: string | null;
   endsAt: string | null;
-  /** Subscription billing source from `/api/account` (`stripe` or `complimentary`). */
-  subscriptionSource?: "stripe" | "complimentary" | null;
-  /** Billing interval (`year` or `month`) when subscribed through Stripe. */
+  /** Subscription billing source from `/api/account`. */
+  subscriptionSource?: AccountSubscriptionSource | null;
+  /** Billing interval (`year` or `month`) of a paid subscription. */
   subscriptionInterval?: "year" | "month" | null;
   /** ISO deadline for an automatic full refund on deletion (14 days from eligible payment). */
   refundEligibleUntil?: string | null;
@@ -62,7 +64,7 @@ export interface AccountStateFixture {
   hostedRouteGraceDaysLeft: number | null;
 }
 
-export type DeviceKind = "desktop" | "browser" | "cli";
+export type DeviceKind = "desktop" | "browser" | "cli" | "mobile";
 
 export type RemoteScope =
   | "sessions:operate"
@@ -150,6 +152,8 @@ export interface AccountDeviceFixture {
   id: string;
   name: string;
   kind: DeviceKind;
+  /** Hardware model reported by a phone, such as "iPhone 17 Pro". */
+  model?: string;
   admin: boolean;
   thisDevice: boolean;
   lastSeenAt: string;

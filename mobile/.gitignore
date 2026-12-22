@@ -1,0 +1,14 @@
+.expo/
+/ios/
+/android/
+dist/
+web-build/
+expo-env.d.ts
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+.rnstorybook/storybook.requires.ts

@@ -1,3 +1,4 @@
+import type { PermissionRequest } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
@@ -26,7 +27,6 @@ import type { terminalPermissionDetail } from "@/systems/terminal/lib/terminal-p
 import { SESSION_FOCUS_TARGET } from "../lib/session-focus-target";
 import { getToolIcon, resolveRegisteredToolName, toolAskPhrase } from "../lib/tool-labels";
 import type { PermissionDecision } from "../adapters/session-api";
-import type { PermissionRequest } from "../types";
 
 export interface PermissionDockViewProps {
   agentName: string;

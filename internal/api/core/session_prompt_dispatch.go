@@ -56,6 +56,9 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 	if !ok {
 		return nil, false
 	}
+	if !h.admitMobilePromptAttachments(c, sessionID, input.Attachments) {
+		return nil, false
+	}
 	caller, err := h.PromptCallerForWorkspace(c, c.Param("workspace_id"))
 	if err != nil {
 		h.respondError(c, http.StatusForbidden, err)

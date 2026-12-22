@@ -211,6 +211,38 @@ func (c *Client) GetMarketplaceSections(ctx context.Context, params GetMarketpla
 	return &out, nil
 }
 
+// GetMobileRuntimeOptions List the providers and models a phone can select for a session
+func (c *Client) GetMobileRuntimeOptions(ctx context.Context) (*MobileRuntimeOptionsResponse, error) {
+	path := "/api/mobile/runtime-options"
+	var out MobileRuntimeOptionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetMobileSessionOptionsParams carries the path, query, and header parameters.
+type GetMobileSessionOptionsParams struct {
+	WorkspaceID *string `url:"workspace_id"`
+}
+
+// GetMobileSessionOptions List the workspaces and agents a phone can pick for a new session
+func (c *Client) GetMobileSessionOptions(ctx context.Context, params GetMobileSessionOptionsParams) (*MobileSessionOptionsResponse, error) {
+	path := "/api/mobile/session-options"
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MobileSessionOptionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetObserveOverviewParams carries the path, query, and header parameters.
 type GetObserveOverviewParams struct {
 	AllWorkspaces  *bool   `url:"all_workspaces"`
@@ -405,45 +437,4 @@ func (c *Client) GetPermissionRollup(ctx context.Context, params GetPermissionRo
 // GetProfileParams carries the path, query, and header parameters.
 type GetProfileParams struct {
 	Name string `url:"name"`
-}
-
-// GetProfile Get a profile
-func (c *Client) GetProfile(ctx context.Context, params GetProfileParams) (*Profile, error) {
-	path := "/api/profiles/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	var out Profile
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetProfileSelectionsParams carries the path, query, and header parameters.
-type GetProfileSelectionsParams struct {
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-}
-
-// GetProfileSelectionsFrame preserves each response payload; select its variant using the event name or HTTP status.
-type GetProfileSelectionsFrame struct {
-	Raw        json.RawMessage
-	StatusCode int `json:"-"`
-}
-
-var _ json.Unmarshaler = (*GetProfileSelectionsFrame)(nil)
-
-var _ json.Marshaler = GetProfileSelectionsFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *GetProfileSelectionsFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
-}
-
-// MarshalJSON returns the original event payload.
-func (f GetProfileSelectionsFrame) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.Raw)
-}
-
-func (f *GetProfileSelectionsFrame) setResponseStatus(status int) {
-	f.StatusCode = status
 }

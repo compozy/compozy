@@ -1,11 +1,10 @@
+import { clarifyAnsweredItems, type ClarifyEventView } from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Check, ChevronDown, ChevronUp, Clock, RotateCcw, X } from "@compozy/ui/icons";
 
 import { Button, Receipt } from "@compozy/ui";
-
-import { clarifyAnsweredItems, type ClarifyEventView } from "@/systems/session/lib/clarify-event";
 
 export interface ClarificationReceiptProps {
   view: ClarifyEventView;

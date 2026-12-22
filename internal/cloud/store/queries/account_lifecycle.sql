@@ -35,15 +35,18 @@ SET retry_at = sqlc.arg(lease_until)
 FROM accounts AS a
 WHERE job.account_id = sqlc.arg(account_id) AND job.retry_at <= sqlc.arg(as_of)
   AND a.id = job.account_id
-RETURNING job.step, job.locale, a.email;
+RETURNING job.step, job.locale, job.store_cleanup_done, a.email;
 
 -- name: LockClaimedAccountDeletion :one
 SELECT step FROM account_deletion_jobs
 WHERE account_id = sqlc.arg(account_id) AND retry_at = sqlc.arg(lease_until) FOR UPDATE;
 
 -- name: AdvanceAccountDeletion :exec
-UPDATE account_deletion_jobs SET step = step + 1, retry_at = sqlc.arg(as_of)
+UPDATE account_deletion_jobs SET step = sqlc.arg(next_step)::smallint, retry_at = sqlc.arg(as_of)
 WHERE account_id = sqlc.arg(account_id);
+
+-- name: MarkAccountStoreCleanupDone :exec
+UPDATE account_deletion_jobs SET store_cleanup_done = true WHERE account_id = $1;
 
 -- name: RetryAccountDeletion :exec
 UPDATE account_deletion_jobs SET retry_at = sqlc.arg(retry_at)

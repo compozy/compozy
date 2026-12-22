@@ -1,3 +1,4 @@
+import { reconcileAdmittedPrompt } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
@@ -52,10 +53,7 @@ import { loopsKeys } from "@/systems/loops";
 import { fetchSessionTranscript } from "../adapters/session-api";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { sessionTranscriptOptions } from "../lib/session-transcript-options";
-import {
-  reconcileAdmittedPrompt,
-  type SessionTranscriptData,
-} from "../lib/session-transcript-query";
+import { type SessionTranscriptData } from "../lib/session-transcript-query";
 
 type QueryClient = ReturnType<typeof useQueryClient>;
 

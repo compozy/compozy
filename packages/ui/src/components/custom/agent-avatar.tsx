@@ -1,5 +1,20 @@
 "use client";
 
+import {
+  BARE_SYMBOL_GROWTH,
+  BODY_FILL,
+  EMOJI_SCALE,
+  FALLBACK_SYMBOL_COLOR,
+  ICON_SCALE,
+  agentAvatarHue,
+  agentAvatarTones,
+  identityColorsFor,
+  identityInkOn,
+  identitySurfaceFor,
+  identitySurfaceRgb,
+  type AgentAvatarAppearance,
+  type AgentAvatarState,
+} from "@compozy/client-core/identity";
 import { useLocale } from "@compozy/i18n/react";
 
 import { Blobatar } from "@blobatar/react";
@@ -7,19 +22,8 @@ import "blobatar/motion.css";
 import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
 
-import {
-  agentAvatarStateLabels,
-  type AgentAvatarAppearance,
-  type AgentAvatarState,
-} from "../../lib/agent-avatar";
-import { agentAvatarHue, agentAvatarTones } from "../../lib/agent-avatar-tones";
+import { agentAvatarStateLabels } from "../../lib/agent-avatar";
 import { AGENT_AVATAR_POSE, staticAgentAvatarUri } from "../../lib/agent-avatar-uri";
-import {
-  identityColorsFor,
-  identityInkOn,
-  identitySurfaceFor,
-  identitySurfaceRgb,
-} from "../../lib/identity-palette";
 import { cn } from "../../lib/utils";
 import { useDocumentTheme } from "./hooks/use-document-theme";
 import { KindIcon } from "./kind-icon";
@@ -36,14 +40,6 @@ const DOT: Partial<Record<AgentAvatarState, StatusDotTone>> = {
   starting: "faint",
 };
 
-const FALLBACK_SYMBOL_COLOR = "#7c5cff";
-/** Share of the box a symbol fills on its plate; standing alone, it grows by `BARE_SYMBOL_GROWTH`. */
-const ICON_SCALE = 0.56;
-const EMOJI_SCALE = 0.6;
-const BARE_SYMBOL_GROWTH = 1.4;
-
-/** The body sits inside the library's 100-unit frame, so the mark is drawn past the box to fill it. */
-const BODY_FILL = 1.34;
 const BADGE_MIN_SIZE = 24;
 const NEEDS_YOU_MAX_PX = 18;
 

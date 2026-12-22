@@ -269,7 +269,8 @@ func statusForSessionValidationError(err error) (int, bool) {
 		return http.StatusUnprocessableEntity, true
 	case errors.Is(err, session.ErrInvalidCommand):
 		return http.StatusBadRequest, true
-	case errors.Is(err, session.ErrCommandIngressForbidden):
+	case errors.Is(err, session.ErrCommandIngressForbidden),
+		errors.Is(err, session.ErrRuntimeSelectionWidensPermissions):
 		return http.StatusForbidden, true
 	default:
 		return 0, false

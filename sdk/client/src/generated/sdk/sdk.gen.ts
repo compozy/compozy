@@ -834,6 +834,12 @@ import type {
   GetMarketplaceSectionsData,
   GetMarketplaceSectionsErrors,
   GetMarketplaceSectionsResponses,
+  GetMobileRuntimeOptionsData,
+  GetMobileRuntimeOptionsErrors,
+  GetMobileRuntimeOptionsResponses,
+  GetMobileSessionOptionsData,
+  GetMobileSessionOptionsErrors,
+  GetMobileSessionOptionsResponses,
   GetObserveOverviewData,
   GetObserveOverviewErrors,
   GetObserveOverviewResponses,
@@ -931,6 +937,9 @@ import type {
   GetSessionInheritedTranscriptData,
   GetSessionInheritedTranscriptErrors,
   GetSessionInheritedTranscriptResponses,
+  GetSessionInteractionData,
+  GetSessionInteractionErrors,
+  GetSessionInteractionResponses,
   GetSessionLabelsData,
   GetSessionLabelsErrors,
   GetSessionLabelsResponses,
@@ -1975,6 +1984,9 @@ import type {
   TerminateSessionProcessesData,
   TerminateSessionProcessesErrors,
   TerminateSessionProcessesResponses,
+  TestRemotePushData,
+  TestRemotePushErrors,
+  TestRemotePushResponses,
   TranscribeVoiceData,
   TranscribeVoiceErrors,
   TranscribeVoiceResponses,
@@ -11798,553 +11810,53 @@ export class migrationNotices extends HeyApiClient {
   }
 }
 
-export class providers extends HeyApiClient {
-  /**
-   * List provider model catalog entries across providers
-   */
-  public listProviderModels<ThrowOnError extends boolean = true>(
-    options?: Options<ListProviderModelsData, ThrowOnError>
-  ): RequestResult<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListProviderModelsResponses,
-      ListProviderModelsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/models",
-      ...options,
-    });
-  }
-
-  /**
-   * Refresh provider model catalog sources across providers
-   */
-  public refreshProviderModels<ThrowOnError extends boolean = true>(
-    options?: Options<RefreshProviderModelsData, ThrowOnError>
-  ): RequestResult<
-    RefreshProviderModelsResponses,
-    RefreshProviderModelsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).post<
-      RefreshProviderModelsResponses,
-      RefreshProviderModelsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/models/refresh",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * List provider model catalog entries for one provider
-   */
-  public listProviderModelsByProvider<ThrowOnError extends boolean = true>(
-    options: Options<ListProviderModelsByProviderData, ThrowOnError>
-  ): RequestResult<
-    ListProviderModelsByProviderResponses,
-    ListProviderModelsByProviderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListProviderModelsByProviderResponses,
-      ListProviderModelsByProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models",
-      ...options,
-    });
-  }
-
-  /**
-   * Curate one provider model through the live settings lifecycle
-   */
-  public curateProviderModel<ThrowOnError extends boolean = true>(
-    options: Options<CurateProviderModelData, ThrowOnError>
-  ): RequestResult<CurateProviderModelResponses, CurateProviderModelErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CurateProviderModelResponses,
-      CurateProviderModelErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models/curate",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Refresh provider model catalog sources for one provider
-   */
-  public refreshProviderModelsByProvider<ThrowOnError extends boolean = true>(
-    options: Options<RefreshProviderModelsByProviderData, ThrowOnError>
-  ): RequestResult<
-    RefreshProviderModelsByProviderResponses,
-    RefreshProviderModelsByProviderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      RefreshProviderModelsByProviderResponses,
-      RefreshProviderModelsByProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models/refresh",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List provider model catalog source status for one provider
-   */
-  public getProviderModelStatusByProvider<ThrowOnError extends boolean = true>(
-    options: Options<GetProviderModelStatusByProviderData, ThrowOnError>
-  ): RequestResult<
-    GetProviderModelStatusByProviderResponses,
-    GetProviderModelStatusByProviderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetProviderModelStatusByProviderResponses,
-      GetProviderModelStatusByProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models/status",
-      ...options,
-    });
-  }
-
-  /**
-   * List provider model catalog source status across providers
-   */
-  public getProviderModelStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetProviderModelStatusData, ThrowOnError>
-  ): RequestResult<
-    GetProviderModelStatusResponses,
-    GetProviderModelStatusErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetProviderModelStatusResponses,
-      GetProviderModelStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/sources/status",
-      ...options,
-    });
-  }
-
-  /**
-   * Read cached provider usage (experimental)
-   *
-   * @stability experimental
-   */
-  public listProviderUsage<ThrowOnError extends boolean = true>(
-    options?: Options<ListProviderUsageData, ThrowOnError>
-  ): RequestResult<ListProviderUsageResponses, ListProviderUsageErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListProviderUsageResponses,
-      ListProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/provider-usage",
-      ...options,
-    });
-  }
-
-  /**
-   * Read cached provider usage (experimental)
-   *
-   * @stability experimental
-   */
-  public getProviderUsage<ThrowOnError extends boolean = true>(
-    options: Options<GetProviderUsageData, ThrowOnError>
-  ): RequestResult<GetProviderUsageResponses, GetProviderUsageErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetProviderUsageResponses,
-      GetProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/provider-usage/providers/{provider_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Refresh provider usage (experimental)
-   *
-   * @stability experimental
-   */
-  public refreshProviderUsage<ThrowOnError extends boolean = true>(
-    options?: Options<RefreshProviderUsageData, ThrowOnError>
-  ): RequestResult<
-    RefreshProviderUsageResponses,
-    RefreshProviderUsageErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).post<
-      RefreshProviderUsageResponses,
-      RefreshProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/provider-usage/refresh",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * List providers and declared auth status
-   */
-  public listProviders<ThrowOnError extends boolean = true>(
-    options?: Options<ListProvidersData, ThrowOnError>
-  ): RequestResult<ListProvidersResponses, ListProvidersErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListProvidersResponses,
-      ListProvidersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers",
-      ...options,
-    });
-  }
-
-  /**
-   * Get one provider and declared auth status
-   */
-  public getProvider<ThrowOnError extends boolean = true>(
-    options: Options<GetProviderData, ThrowOnError>
-  ): RequestResult<GetProviderResponses, GetProviderErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetProviderResponses,
-      GetProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers/{provider_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Read the npm registry for a newer adapter release without an install
-   */
-  public checkProviderAdapter<ThrowOnError extends boolean = true>(
-    options: Options<CheckProviderAdapterData, ThrowOnError>
-  ): RequestResult<
-    CheckProviderAdapterResponses,
-    CheckProviderAdapterErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      CheckProviderAdapterResponses,
-      CheckProviderAdapterErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers/{provider_id}/adapter/check",
-      ...options,
-    });
-  }
-
-  /**
-   * Use the previous adapter version for new sessions
-   */
-  public rollbackProviderAdapter<ThrowOnError extends boolean = true>(
-    options: Options<RollbackProviderAdapterData, ThrowOnError>
-  ): RequestResult<
-    RollbackProviderAdapterResponses,
-    RollbackProviderAdapterErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      RollbackProviderAdapterResponses,
-      RollbackProviderAdapterErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers/{provider_id}/adapter/rollback",
-      ...options,
-    });
-  }
-
-  /**
-   * Start an install of the newest adapter release for new sessions
-   */
-  public updateProviderAdapter<ThrowOnError extends boolean = true>(
-    options: Options<UpdateProviderAdapterData, ThrowOnError>
-  ): RequestResult<
-    UpdateProviderAdapterResponses,
-    UpdateProviderAdapterErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      UpdateProviderAdapterResponses,
-      UpdateProviderAdapterErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers/{provider_id}/adapter/update",
-      ...options,
-    });
-  }
-
-  /**
-   * Run a non-interactive provider auth status probe
-   */
-  public probeProviderAuth<ThrowOnError extends boolean = true>(
-    options: Options<ProbeProviderAuthData, ThrowOnError>
-  ): RequestResult<ProbeProviderAuthResponses, ProbeProviderAuthErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ProbeProviderAuthResponses,
-      ProbeProviderAuthErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers/{provider_id}/auth/probe",
-      ...options,
-    });
-  }
-}
-
-export class notifications extends HeyApiClient {
-  /**
-   * List unread operator notifications across all workspaces and source profiles
-   */
-  public listAttentionNotifications<ThrowOnError extends boolean = true>(
-    options?: Options<ListAttentionNotificationsData, ThrowOnError>
-  ): RequestResult<
-    ListAttentionNotificationsResponses,
-    ListAttentionNotificationsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListAttentionNotificationsResponses,
-      ListAttentionNotificationsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/notifications/attention",
-      ...options,
-    });
-  }
-
-  /**
-   * Acknowledge an exact notification snapshot
-   */
-  public acknowledgeAttentionNotifications<ThrowOnError extends boolean = true>(
-    options: Options<AcknowledgeAttentionNotificationsData, ThrowOnError>
-  ): RequestResult<
-    AcknowledgeAttentionNotificationsResponses,
-    AcknowledgeAttentionNotificationsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      AcknowledgeAttentionNotificationsResponses,
-      AcknowledgeAttentionNotificationsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/notifications/attention/acknowledge",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-}
-
-export class observe extends HeyApiClient {
-  /**
-   * Get the observer-backed home overview
-   */
-  public getObserveOverview<ThrowOnError extends boolean = true>(
-    options?: Options<GetObserveOverviewData, ThrowOnError>
-  ): RequestResult<GetObserveOverviewResponses, GetObserveOverviewErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetObserveOverviewResponses,
-      GetObserveOverviewErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/observe/overview",
-      ...options,
-    });
-  }
-
-  /**
-   * List the newest permission decisions with their initiators
-   */
-  public listPermissionEntries<ThrowOnError extends boolean = true>(
-    options?: Options<ListPermissionEntriesData, ThrowOnError>
-  ): RequestResult<
-    ListPermissionEntriesResponses,
-    ListPermissionEntriesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListPermissionEntriesResponses,
-      ListPermissionEntriesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/permissions",
-      ...options,
-    });
-  }
-
-  /**
-   * Read daily permission totals by agent and decision
-   */
-  public getPermissionRollup<ThrowOnError extends boolean = true>(
-    options?: Options<GetPermissionRollupData, ThrowOnError>
-  ): RequestResult<GetPermissionRollupResponses, GetPermissionRollupErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetPermissionRollupResponses,
-      GetPermissionRollupErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/permissions/rollup",
-      ...options,
-    });
-  }
-}
-
-export class onboarding extends HeyApiClient {
-  /**
-   * Clear the onboarding completion flag
-   */
-  public resetOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<ResetOnboardingData, ThrowOnError>
-  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).delete<
-      ResetOnboardingResponses,
-      ResetOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the first-run onboarding completion status
-   */
-  public getOnboardingStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetOnboardingStatusData, ThrowOnError>
-  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetOnboardingStatusResponses,
-      GetOnboardingStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Mark first-run onboarding as completed
-   */
-  public completeOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<CompleteOnboardingData, ThrowOnError>
-  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      CompleteOnboardingResponses,
-      CompleteOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding/complete",
-      ...options,
-    });
-  }
-}
-
-export class openai extends HeyApiClient {
-  /**
-   * List provider models using the OpenAI-compatible model shape
-   */
-  public listOpenAIModels<ThrowOnError extends boolean = true>(
-    options?: Options<ListOpenAIModelsData, ThrowOnError>
-  ): RequestResult<ListOpenAIModelsResponses, ListOpenAIModelsErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListOpenAIModelsResponses,
-      ListOpenAIModelsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/openai/v1/models",
-      ...options,
-    });
-  }
-}
-
 export class sessions extends HeyApiClient {
+  /**
+   * List the providers and models a phone can select for a session
+   */
+  public getMobileRuntimeOptions<ThrowOnError extends boolean = true>(
+    options?: Options<GetMobileRuntimeOptionsData, ThrowOnError>
+  ): RequestResult<
+    GetMobileRuntimeOptionsResponses,
+    GetMobileRuntimeOptionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetMobileRuntimeOptionsResponses,
+      GetMobileRuntimeOptionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/mobile/runtime-options",
+      ...options,
+    });
+  }
+
+  /**
+   * List the workspaces and agents a phone can pick for a new session
+   */
+  public getMobileSessionOptions<ThrowOnError extends boolean = true>(
+    options?: Options<GetMobileSessionOptionsData, ThrowOnError>
+  ): RequestResult<
+    GetMobileSessionOptionsResponses,
+    GetMobileSessionOptionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetMobileSessionOptionsResponses,
+      GetMobileSessionOptionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/mobile/session-options",
+      ...options,
+    });
+  }
+
   /**
    * List processes grouped by session, including left-running processes
    */
@@ -14638,6 +14150,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Get the stored outcome of one session interaction
+   */
+  public getSessionInteraction<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionInteractionData, ThrowOnError>
+  ): RequestResult<
+    GetSessionInteractionResponses,
+    GetSessionInteractionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionInteractionResponses,
+      GetSessionInteractionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}",
+      ...options,
+    });
+  }
+
+  /**
    * Read root assignments
    */
   public getSessionLabels<ThrowOnError extends boolean = true>(
@@ -16143,6 +15678,552 @@ export class sessions extends HeyApiClient {
   }
 }
 
+export class providers extends HeyApiClient {
+  /**
+   * List provider model catalog entries across providers
+   */
+  public listProviderModels<ThrowOnError extends boolean = true>(
+    options?: Options<ListProviderModelsData, ThrowOnError>
+  ): RequestResult<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListProviderModelsResponses,
+      ListProviderModelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/models",
+      ...options,
+    });
+  }
+
+  /**
+   * Refresh provider model catalog sources across providers
+   */
+  public refreshProviderModels<ThrowOnError extends boolean = true>(
+    options?: Options<RefreshProviderModelsData, ThrowOnError>
+  ): RequestResult<
+    RefreshProviderModelsResponses,
+    RefreshProviderModelsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      RefreshProviderModelsResponses,
+      RefreshProviderModelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/models/refresh",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * List provider model catalog entries for one provider
+   */
+  public listProviderModelsByProvider<ThrowOnError extends boolean = true>(
+    options: Options<ListProviderModelsByProviderData, ThrowOnError>
+  ): RequestResult<
+    ListProviderModelsByProviderResponses,
+    ListProviderModelsByProviderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListProviderModelsByProviderResponses,
+      ListProviderModelsByProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models",
+      ...options,
+    });
+  }
+
+  /**
+   * Curate one provider model through the live settings lifecycle
+   */
+  public curateProviderModel<ThrowOnError extends boolean = true>(
+    options: Options<CurateProviderModelData, ThrowOnError>
+  ): RequestResult<CurateProviderModelResponses, CurateProviderModelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CurateProviderModelResponses,
+      CurateProviderModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models/curate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Refresh provider model catalog sources for one provider
+   */
+  public refreshProviderModelsByProvider<ThrowOnError extends boolean = true>(
+    options: Options<RefreshProviderModelsByProviderData, ThrowOnError>
+  ): RequestResult<
+    RefreshProviderModelsByProviderResponses,
+    RefreshProviderModelsByProviderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RefreshProviderModelsByProviderResponses,
+      RefreshProviderModelsByProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models/refresh",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List provider model catalog source status for one provider
+   */
+  public getProviderModelStatusByProvider<ThrowOnError extends boolean = true>(
+    options: Options<GetProviderModelStatusByProviderData, ThrowOnError>
+  ): RequestResult<
+    GetProviderModelStatusByProviderResponses,
+    GetProviderModelStatusByProviderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetProviderModelStatusByProviderResponses,
+      GetProviderModelStatusByProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models/status",
+      ...options,
+    });
+  }
+
+  /**
+   * List provider model catalog source status across providers
+   */
+  public getProviderModelStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetProviderModelStatusData, ThrowOnError>
+  ): RequestResult<
+    GetProviderModelStatusResponses,
+    GetProviderModelStatusErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetProviderModelStatusResponses,
+      GetProviderModelStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/sources/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Read cached provider usage (experimental)
+   *
+   * @stability experimental
+   */
+  public listProviderUsage<ThrowOnError extends boolean = true>(
+    options?: Options<ListProviderUsageData, ThrowOnError>
+  ): RequestResult<ListProviderUsageResponses, ListProviderUsageErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListProviderUsageResponses,
+      ListProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-usage",
+      ...options,
+    });
+  }
+
+  /**
+   * Read cached provider usage (experimental)
+   *
+   * @stability experimental
+   */
+  public getProviderUsage<ThrowOnError extends boolean = true>(
+    options: Options<GetProviderUsageData, ThrowOnError>
+  ): RequestResult<GetProviderUsageResponses, GetProviderUsageErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetProviderUsageResponses,
+      GetProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-usage/providers/{provider_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Refresh provider usage (experimental)
+   *
+   * @stability experimental
+   */
+  public refreshProviderUsage<ThrowOnError extends boolean = true>(
+    options?: Options<RefreshProviderUsageData, ThrowOnError>
+  ): RequestResult<
+    RefreshProviderUsageResponses,
+    RefreshProviderUsageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      RefreshProviderUsageResponses,
+      RefreshProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-usage/refresh",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * List providers and declared auth status
+   */
+  public listProviders<ThrowOnError extends boolean = true>(
+    options?: Options<ListProvidersData, ThrowOnError>
+  ): RequestResult<ListProvidersResponses, ListProvidersErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListProvidersResponses,
+      ListProvidersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers",
+      ...options,
+    });
+  }
+
+  /**
+   * Get one provider and declared auth status
+   */
+  public getProvider<ThrowOnError extends boolean = true>(
+    options: Options<GetProviderData, ThrowOnError>
+  ): RequestResult<GetProviderResponses, GetProviderErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetProviderResponses,
+      GetProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the npm registry for a newer adapter release without an install
+   */
+  public checkProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<CheckProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    CheckProviderAdapterResponses,
+    CheckProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CheckProviderAdapterResponses,
+      CheckProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/check",
+      ...options,
+    });
+  }
+
+  /**
+   * Use the previous adapter version for new sessions
+   */
+  public rollbackProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<RollbackProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    RollbackProviderAdapterResponses,
+    RollbackProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RollbackProviderAdapterResponses,
+      RollbackProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/rollback",
+      ...options,
+    });
+  }
+
+  /**
+   * Start an install of the newest adapter release for new sessions
+   */
+  public updateProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<UpdateProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    UpdateProviderAdapterResponses,
+    UpdateProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UpdateProviderAdapterResponses,
+      UpdateProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/update",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a non-interactive provider auth status probe
+   */
+  public probeProviderAuth<ThrowOnError extends boolean = true>(
+    options: Options<ProbeProviderAuthData, ThrowOnError>
+  ): RequestResult<ProbeProviderAuthResponses, ProbeProviderAuthErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ProbeProviderAuthResponses,
+      ProbeProviderAuthErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/auth/probe",
+      ...options,
+    });
+  }
+}
+
+export class notifications extends HeyApiClient {
+  /**
+   * List unread operator notifications across all workspaces and source profiles
+   */
+  public listAttentionNotifications<ThrowOnError extends boolean = true>(
+    options?: Options<ListAttentionNotificationsData, ThrowOnError>
+  ): RequestResult<
+    ListAttentionNotificationsResponses,
+    ListAttentionNotificationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAttentionNotificationsResponses,
+      ListAttentionNotificationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/notifications/attention",
+      ...options,
+    });
+  }
+
+  /**
+   * Acknowledge an exact notification snapshot
+   */
+  public acknowledgeAttentionNotifications<ThrowOnError extends boolean = true>(
+    options: Options<AcknowledgeAttentionNotificationsData, ThrowOnError>
+  ): RequestResult<
+    AcknowledgeAttentionNotificationsResponses,
+    AcknowledgeAttentionNotificationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AcknowledgeAttentionNotificationsResponses,
+      AcknowledgeAttentionNotificationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/notifications/attention/acknowledge",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+}
+
+export class observe extends HeyApiClient {
+  /**
+   * Get the observer-backed home overview
+   */
+  public getObserveOverview<ThrowOnError extends boolean = true>(
+    options?: Options<GetObserveOverviewData, ThrowOnError>
+  ): RequestResult<GetObserveOverviewResponses, GetObserveOverviewErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetObserveOverviewResponses,
+      GetObserveOverviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/observe/overview",
+      ...options,
+    });
+  }
+
+  /**
+   * List the newest permission decisions with their initiators
+   */
+  public listPermissionEntries<ThrowOnError extends boolean = true>(
+    options?: Options<ListPermissionEntriesData, ThrowOnError>
+  ): RequestResult<
+    ListPermissionEntriesResponses,
+    ListPermissionEntriesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListPermissionEntriesResponses,
+      ListPermissionEntriesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/permissions",
+      ...options,
+    });
+  }
+
+  /**
+   * Read daily permission totals by agent and decision
+   */
+  public getPermissionRollup<ThrowOnError extends boolean = true>(
+    options?: Options<GetPermissionRollupData, ThrowOnError>
+  ): RequestResult<GetPermissionRollupResponses, GetPermissionRollupErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetPermissionRollupResponses,
+      GetPermissionRollupErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/permissions/rollup",
+      ...options,
+    });
+  }
+}
+
+export class onboarding extends HeyApiClient {
+  /**
+   * Clear the onboarding completion flag
+   */
+  public resetOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<ResetOnboardingData, ThrowOnError>
+  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).delete<
+      ResetOnboardingResponses,
+      ResetOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the first-run onboarding completion status
+   */
+  public getOnboardingStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetOnboardingStatusData, ThrowOnError>
+  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetOnboardingStatusResponses,
+      GetOnboardingStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Mark first-run onboarding as completed
+   */
+  public completeOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<CompleteOnboardingData, ThrowOnError>
+  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      CompleteOnboardingResponses,
+      CompleteOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding/complete",
+      ...options,
+    });
+  }
+}
+
+export class openai extends HeyApiClient {
+  /**
+   * List provider models using the OpenAI-compatible model shape
+   */
+  public listOpenAIModels<ThrowOnError extends boolean = true>(
+    options?: Options<ListOpenAIModelsData, ThrowOnError>
+  ): RequestResult<ListOpenAIModelsResponses, ListOpenAIModelsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListOpenAIModelsResponses,
+      ListOpenAIModelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/openai/v1/models",
+      ...options,
+    });
+  }
+}
+
 export class profiles extends HeyApiClient {
   /**
    * List profiles
@@ -16604,6 +16685,28 @@ export class remote extends HeyApiClient {
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Send a test notification to the phones of this account
+   */
+  public testRemotePush<ThrowOnError extends boolean = true>(
+    options?: Options<TestRemotePushData, ThrowOnError>
+  ): RequestResult<TestRemotePushResponses, TestRemotePushErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      TestRemotePushResponses,
+      TestRemotePushErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/push/test",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
       },
     });
   }
@@ -17986,6 +18089,11 @@ export class Compozy extends HeyApiClient {
     return (this._migrationNotices ??= new migrationNotices({ client: this.client }));
   }
 
+  private _sessions?: sessions;
+  get sessions(): sessions {
+    return (this._sessions ??= new sessions({ client: this.client }));
+  }
+
   private _providers?: providers;
   get providers(): providers {
     return (this._providers ??= new providers({ client: this.client }));
@@ -18009,11 +18117,6 @@ export class Compozy extends HeyApiClient {
   private _openai?: openai;
   get openai(): openai {
     return (this._openai ??= new openai({ client: this.client }));
-  }
-
-  private _sessions?: sessions;
-  get sessions(): sessions {
-    return (this._sessions ??= new sessions({ client: this.client }));
   }
 
   private _profiles?: profiles;

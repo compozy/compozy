@@ -79,6 +79,7 @@ func newAuthFixtureWithTime(
 	oauth, err := auth.NewOAuth(
 		auth.OAuthClient{ID: googleClient, Secret: "google-secret"},
 		auth.OAuthClient{ID: "github-client", Secret: "github-secret"}, auth.WithOAuthEndpoints(endpoints),
+		auth.WithApple(provider.AppleConfig()),
 	)
 	if err != nil {
 		t.Fatal(err)

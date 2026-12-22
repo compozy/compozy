@@ -1,0 +1,240 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/cloudclient"
+	"github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/mobilepush"
+	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+)
+
+const mobilePushReplayLimit = 500
+
+type mobilePushStore interface {
+	ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error)
+	RecentAttentionSessionIDs(context.Context, time.Time, int) ([]string, error)
+	ListSessionInteractionsSince(context.Context, string, time.Time) ([]store.PendingInteraction, error)
+}
+
+// mobilePushReader reads the durable session state that phone notifications replay.
+type mobilePushReader struct{ store mobilePushStore }
+
+func (r mobilePushReader) RecentSessionIDs(ctx context.Context, since time.Time) ([]string, error) {
+	return r.store.RecentAttentionSessionIDs(ctx, since, mobilePushReplayLimit)
+}
+
+func (r mobilePushReader) Session(ctx context.Context, id string) (store.SessionInfo, bool, error) {
+	sessions, err := r.store.ListSessions(ctx, store.SessionListQuery{
+		ID: id, ReadScope: store.ReadScope{AllProfiles: true}, Archive: store.SessionArchiveInclude, Limit: 1,
+	})
+	if err != nil || len(sessions) == 0 {
+		return store.SessionInfo{}, false, err
+	}
+	return sessions[0], true, nil
+}
+
+func (r mobilePushReader) Interactions(
+	ctx context.Context, sessionID string, since time.Time,
+) ([]store.PendingInteraction, error) {
+	return r.store.ListSessionInteractionsSince(ctx, sessionID, since)
+}
+
+type mobilePushCatalog interface {
+	SubscribeSessionCatalogEvents(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error)
+}
+
+// mobilePushChanges forwards the ID of each changed session. The catalog wakes on every committed row change,
+// so a computer without phones skips the reload. The first change after a phone appears closes the stream, and
+// the source then replays the window that holds the skipped changes.
+func mobilePushChanges(catalog mobilePushCatalog, host *remotehost.Host) mobilepush.Changes {
+	return func(ctx context.Context) (<-chan string, error) {
+		events, cancel, err := catalog.SubscribeSessionCatalogEvents(ctx, session.CatalogScope{
+			ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, ExcludeOperatorNotifications: true,
+		})
+		if err != nil {
+			return nil, err
+		}
+		changes := make(chan string)
+		go func() {
+			defer close(changes)
+			defer cancel()
+			skipped := false
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case event, open := <-events:
+					if !open {
+						return
+					}
+					if event.Name != session.CatalogEventNameChanged || event.Kind != session.CatalogEventUpserted ||
+						event.SessionID == "" {
+						continue
+					}
+					if !host.HasPushPhones() {
+						skipped = true
+						continue
+					}
+					if skipped {
+						return
+					}
+					select {
+					case changes <- event.SessionID:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}()
+		return changes, nil
+	}
+}
+
+// mobilePushHost adapts the remote host to the recipient and relay contracts of the emitter.
+type mobilePushHost struct{ host *remotehost.Host }
+
+func (h mobilePushHost) Identity() (remoteproto.ComputerID, string) { return h.host.PushIdentity() }
+
+func (h mobilePushHost) Recipients(ctx context.Context, now time.Time) ([]mobilepush.Recipient, error) {
+	admitted, err := h.host.PushRecipients(ctx, now)
+	if errors.Is(err, remotehost.ErrPushRouteOff) {
+		return nil, mobilepush.ErrRouteOff
+	}
+	if err != nil {
+		return nil, err
+	}
+	recipients := make([]mobilepush.Recipient, 0, len(admitted))
+	for _, phone := range admitted {
+		recipients = append(recipients, mobilepush.Recipient{DeviceID: phone.DeviceID, PushKey: phone.PushKey})
+	}
+	return recipients, nil
+}
+
+func (h mobilePushHost) Phones(ctx context.Context) (map[remoteproto.DeviceID]string, error) {
+	return h.host.PushPhones(ctx)
+}
+
+func (h mobilePushHost) Send(
+	ctx context.Context, request remoteproto.PushRelayRequest,
+) (remoteproto.PushRelayResult, error) {
+	result, err := h.host.RelayPush(ctx, request)
+	return result, mobilePushRelayError(err)
+}
+
+func (h mobilePushHost) Outcome(ctx context.Context, eventID string) (remoteproto.PushOutcome, error) {
+	outcome, err := h.host.PushOutcome(ctx, eventID)
+	return outcome, mobilePushRelayError(err)
+}
+
+func mobilePushRelayError(err error) error {
+	if errors.Is(err, remotehost.ErrNotLinked) {
+		return mobilepush.ErrRouteOff
+	}
+	if failure, ok := errors.AsType[*cloudclient.Failure](err); ok {
+		return &mobilepush.RelayError{Status: failure.Status, Code: failure.Code, Err: err}
+	}
+	return err
+}
+
+// remoteHostService adds phone notifications to the remote host operations of every surface.
+type remoteHostService struct {
+	*remotehost.Host
+	push *mobilepush.Emitter
+}
+
+var _ core.RemoteHostService = remoteHostService{}
+
+func (s remoteHostService) PushStatus(ctx context.Context) remoteproto.PushStatus {
+	return s.push.Status(ctx)
+}
+
+func (s remoteHostService) SendTestPush(
+	ctx context.Context, device remoteproto.DeviceID,
+) (remoteproto.PushTestResult, error) {
+	result, err := s.push.SendTest(ctx, device)
+	if failure, ok := errors.AsType[*mobilepush.Error](err); ok {
+		return result, &remotehost.Failure{Status: failure.Status, Code: failure.Code, Message: failure.Message}
+	}
+	return result, err
+}
+
+func (d *Daemon) newMobilePush(
+	state *bootState,
+	host *remotehost.Host,
+	settings config.RemotePushConfig,
+) *mobilepush.Emitter {
+	adapter := mobilePushHost{host: host}
+	options := mobilepush.Options{
+		Eligibility: adapter, Relay: adapter, Config: settings, Now: d.now, Logger: state.logger,
+		Observe: func(ctx context.Context, observation mobilepush.Observation) {
+			d.observeMobilePush(ctx, state, observation)
+		},
+	}
+	reader, readable := state.registry.(mobilePushStore)
+	catalog, live := state.sessions.(mobilePushCatalog)
+	if readable && live {
+		options.Source = mobilepush.NewStoreSource(
+			mobilePushReader{store: reader}, mobilePushChanges(catalog, host), d.now, state.logger,
+		)
+	}
+	return mobilepush.NewEmitter(options)
+}
+
+func (d *Daemon) observeMobilePush(ctx context.Context, state *bootState, observation mobilepush.Observation) {
+	if state.notifier == nil {
+		return
+	}
+	payload := hookspkg.RemotePushPayload{
+		PayloadBase: hookspkg.PayloadBase{Timestamp: d.now().UTC()},
+		EventID:     observation.EventID, Kind: string(observation.Kind), SessionID: observation.SessionID,
+		DeviceCount: observation.DeviceCount, State: observation.State, Reason: observation.Reason,
+	}
+	dispatch := state.notifier.DispatchRemotePushSent
+	if observation.State == mobilepush.ObservationFailed {
+		dispatch = state.notifier.DispatchRemotePushFailed
+	}
+	if _, err := dispatch(ctx, payload); err != nil && ctx.Err() == nil {
+		state.logger.WarnContext(
+			ctx,
+			"daemon: push hook dispatch failed",
+			"event_id",
+			observation.EventID,
+			"error",
+			err,
+		)
+	}
+}
+
+// startMobilePush runs after session recovery, so the replay reads settled interactions.
+func startMobilePush(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
+	emitter := state.runtimeWorkers.push
+	if emitter == nil || !emitter.HasSource() {
+		return nil
+	}
+	workerCtx, cancel := context.WithCancel(ctx)
+	worker := newOwnedWorkerGroup(cancel)
+	state.runtimeWorkers.pushWorker = worker
+	cleanup.add(func(ctx context.Context) error { return stopOwnedWorker(ctx, mobilePushWorkerLabel, worker) })
+	finish, ok := worker.Begin()
+	if !ok {
+		return fmt.Errorf("daemon: start %s: %w", mobilePushWorkerLabel, context.Canceled)
+	}
+	go func() {
+		defer finish()
+		if err := emitter.Run(workerCtx); err != nil && !errors.Is(err, context.Canceled) {
+			state.logger.WarnContext(workerCtx, "daemon: phone notifications stopped", "error", err)
+		}
+	}()
+	return nil
+}
+
+const mobilePushWorkerLabel = "phone notifications"

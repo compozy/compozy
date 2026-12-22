@@ -1,0 +1,65 @@
+# E2E-006 (US-017, US-018, US-019): the demo computer holds one permission request and one question.
+# "Needs you" counts both. The flow allows the first one time and answers the second. Then nothing
+# waits. It is iOS only: the nightly workflow runs both platforms at the same time on one demo
+# computer, and only the first answer counts.
+appId: ${MAESTRO_APP_ID}
+name: E2E-006 needs you
+tags:
+  - ios
+---
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: enroll
+- runFlow: ../subflows/fresh-start.yml
+- runFlow: ../subflows/sign-in.yml
+
+# The demo computer creates an answered request again after 3 minutes (compozy-demo.service). An
+# earlier run can have answered both, so the wait is longer than that.
+- tapOn: "Needs you.*"
+- extendedWaitUntil:
+    visible: "Pause the Mexico canary"
+    timeout: 300000
+- extendedWaitUntil:
+    visible: "2( items?)?"
+    timeout: 300000
+
+# The first answer after a sign-in needs a Face ID match (US-008.AC-2).
+- scrollUntilVisible:
+    element: "Allow once"
+    centerElement: true
+- tapOn: "Allow once"
+# iOS asks one time for the Face ID permission.
+- tapOn:
+    text: "OK|Allow"
+    optional: true
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: match
+- extendedWaitUntil:
+    visible: "Allowed once.*"
+    timeout: 30000
+
+# This check asks for Face ID again only when more than 1 minute passed. An extra match does nothing.
+- scrollUntilVisible:
+    element: "Below the amount, with a sticky copy button"
+    centerElement: true
+- tapOn: "Below the amount, with a sticky copy button"
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: match
+- extendedWaitUntil:
+    visible: "Answered.*"
+    timeout: 30000
+
+# The answered cards leave when the screen closes. The badge is hidden at 0.
+- tapOn: "Computers"
+- assertNotVisible: "[12]( items?)?"
+- tapOn: "Needs you.*"
+- extendedWaitUntil:
+    visible: "Nothing needs you\\."
+    timeout: 20000
+
+- runFlow: ../subflows/sign-out.yml

@@ -193,6 +193,9 @@ func (q *Queries) applyRestoreRevocation(ctx context.Context, event ArchivedEven
 			return false, errors.New("archived device-session revocation lacks its target")
 		}
 		_, err := q.RevokeAdminDeviceSession(ctx, event.AccountID, session, event.At)
+		if errors.Is(err, ErrNotFound) {
+			err = nil
+		}
 		return true, err
 	case "identity_detached":
 		provider := restoredDetail[string](event, "provider")
@@ -381,10 +384,15 @@ func (q *Queries) invalidateRestoreCredentials(ctx context.Context, point, at ti
 	for _, apply := range []func(context.Context, pgtype.Timestamptz) error{
 		q.generated.RevokeRestoreDeviceSessions, q.generated.RevokeRestoreWebSessions,
 		q.generated.RetireRestoredEnrollmentCredentials, q.generated.RetireRestoredBrowserCredentials,
+		q.generated.DropRestoredPushAlerts,
 	} {
 		if err := apply(ctx, revokedAt); err != nil {
 			return err
 		}
+	}
+	// Every device session ended, so no phone can use its registration. The epochs already advanced above.
+	if err := q.generated.DeleteRestoredPushRegistrations(ctx); err != nil {
+		return err
 	}
 	if err := q.generated.RetireRestoredGrantCredentials(ctx); err != nil {
 		return err

@@ -108,7 +108,7 @@ func (q *Queries) ExtendPendingBrowserKey(ctx context.Context, arg ExtendPending
 }
 
 const findBoundBrowserDevice = `-- name: FindBoundBrowserDevice :one
-SELECT id, account_id, name, kind, installation_id, browser_binding_sha256, admin, revoked_at, last_seen_at FROM devices WHERE browser_binding_sha256 = $1 AND account_id = $2 AND kind = 'browser'
+SELECT id, account_id, name, kind, installation_id, browser_binding_sha256, admin, revoked_at, last_seen_at, platform, model, last_fresh_auth_at FROM devices WHERE browser_binding_sha256 = $1 AND account_id = $2 AND kind = 'browser'
 `
 
 type FindBoundBrowserDeviceParams struct {
@@ -129,6 +129,9 @@ func (q *Queries) FindBoundBrowserDevice(ctx context.Context, arg FindBoundBrows
 		&i.Admin,
 		&i.RevokedAt,
 		&i.LastSeenAt,
+		&i.Platform,
+		&i.Model,
+		&i.LastFreshAuthAt,
 	)
 	return i, err
 }

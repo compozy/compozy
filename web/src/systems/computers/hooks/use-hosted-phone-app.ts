@@ -1,3 +1,4 @@
+import { pendingInteractions } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
@@ -9,7 +10,6 @@ import { toast } from "@compozy/ui";
 import {
   approveSession,
   useSessionTitleOf,
-  pendingInteractions,
   sessionKeys,
   sessionsListOptions,
   useSessionCatalogStreams,

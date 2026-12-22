@@ -14,6 +14,8 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
 	api.POST("/workspaces/:workspace_id/checkpoints/recover", handlers.RecoverCheckoutRewind)
 	registerSessionProcessRoutes(api, handlers)
+	api.GET("/mobile/session-options", handlers.GetMobileSessionOptions)
+	api.GET("/mobile/runtime-options", handlers.GetMobileRuntimeOptions)
 	sessions := api.Group("/sessions")
 	{
 		sessions.GET("", handlers.ListSessions)
@@ -55,6 +57,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.POST("/:session_id/presence", handlers.SessionPresence)
 		workspaceSessions.GET("/:session_id/interactions", handlers.ListSessionInteractions)
 		workspaceSessions.GET("/:session_id/pending-interactions", handlers.ListSessionInteractions)
+		workspaceSessions.GET("/:session_id/interactions/:request_id", handlers.GetSessionInteraction)
 		workspaceSessions.GET("/:session_id/inspect", handlers.InspectSession)
 		registerSessionLifecycleRoutes(workspaceSessions, handlers)
 		workspaceSessions.POST("/:session_id/move", handlers.MoveSession)

@@ -1,7 +1,6 @@
+import { type AgentEventPayload, parseClarifyEvent } from "@compozy/client-core";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
-import { parseClarifyEvent } from "../lib/clarify-event";
 import { interactionExpiredByRestart } from "../lib/session-pending-interactions";
-import type { AgentEventPayload } from "../types";
 import { ClarificationReceipt } from "./clarification-receipt";
 
 export interface ClarificationDataPartProps {

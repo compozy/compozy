@@ -11,7 +11,7 @@ import {
   contrastRatio,
   parseHexColor,
   type Rgb,
-} from "../lib/contrast";
+} from "@compozy/client-core/identity";
 import { THEMES, readToken, type Theme } from "./token-source";
 
 // Token contract for rendered Markdown, read from the same constants the prose components render with.

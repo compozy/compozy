@@ -22,7 +22,7 @@ function resolveGlyph({
   iconKind,
   deviceKind,
 }: Pick<ComputerPlatformIconProps, "platform" | "iconKind" | "deviceKind">) {
-  if (deviceKind === "browser") return Smartphone;
+  if (deviceKind === "browser" || deviceKind === "mobile") return Smartphone;
   if (deviceKind === "cli") return Terminal;
   if (deviceKind === "desktop") return Laptop;
 

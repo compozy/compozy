@@ -1,12 +1,11 @@
+import { sessionTitleNamesAgent, type SessionAgentLabelOf } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import type { TopbarSlotValue } from "@compozy/ui";
 
 import {
   getSessionDisplayTitle,
-  sessionTitleNamesAgent,
   useSessionAgentLabelOf,
-  type SessionAgentLabelOf,
   type SessionPayload,
 } from "@/systems/session";
 

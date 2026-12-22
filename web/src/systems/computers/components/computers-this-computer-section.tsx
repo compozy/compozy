@@ -18,6 +18,7 @@ import {
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { LocalDeviceRow } from "./local-device-row";
 import { KeyFingerprint } from "./key-fingerprint";
+import { PhoneAppRow } from "./phone-app-row";
 import { ThisComputerNameRow } from "./this-computer-name-row";
 
 export interface ComputersThisComputerSectionProps {
@@ -189,6 +190,7 @@ export function ComputersThisComputerSection({
     item => item.state === "pending" || item.state === "delivering"
   );
   const runAgentsDisabled = !hasRemoteComputers && local.localRunAgents;
+  const acceptsPhones = account.plan === "pro" && local.hostedRouteEnabled;
 
   return (
     <SettingsGroup
@@ -252,6 +254,8 @@ export function ComputersThisComputerSection({
             onToggleHostedRoute={onToggleHostedRoute}
             onUpgrade={onUpgrade}
           />
+
+          {acceptsPhones ? <PhoneAppRow /> : null}
 
           <SettingRow
             className="pl-8"

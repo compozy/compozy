@@ -43,7 +43,7 @@ classify() {
       echo "backend web desktop"
       return
       ;;
-    packages/i18n/* | packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/ui/src/lib/agent-avatar-tones.ts | packages/brand/public/brand/*)
+    packages/i18n/* | packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/client-core/src/identity/agent-avatar-tones.ts | packages/brand/public/brand/*)
       # Shared UI tokens, avatar tones, and brand boot assets read by desktop/scripts and window-theme tests.
       echo "web desktop"
       return
@@ -69,7 +69,7 @@ classify() {
       return
       ;;
     vitest.config.ts | knip.json | README.md | \
-      web/* | packages/* | scripts/* | sdk/* | lint-plugins/* | catalog/icons/* | docs/release/*)
+      web/* | mobile/* | packages/* | scripts/* | sdk/* | lint-plugins/* | catalog/icons/* | docs/release/*)
       echo "web"
       return
       ;;
@@ -172,15 +172,18 @@ openapi/compozy.yaml|backend web
 Makefile|backend desktop
 desktop/src/main.ts|desktop
 web/src/app.tsx|web
+mobile/src/app/index.tsx|web
+mobile/locales/pt-BR.json|web
 packages/site/app/page.tsx|web
 packages/i18n/messages/runtime_language/en.json|web desktop
+packages/i18n/messages/mobile_list/pt-BR.json|web desktop
 packages/i18n/messages/native_panel/pt-BR.json|backend web desktop
 packages/i18n/src/locale-registry.json|backend web desktop
 packages/i18n/native.go|backend web desktop
 packages/ui/src/index.ts|web
 packages/ui/src/tokens.css|web desktop
 packages/ui/src/tokens-light.css|web desktop
-packages/ui/src/lib/agent-avatar-tones.ts|web desktop
+packages/client-core/src/identity/agent-avatar-tones.ts|web desktop
 packages/brand/public/brand/png/compozy-symbol-192.png|web desktop
 packages/brand/public/brand/visuals/horizon-1280.jpg|web desktop
 packages/brand/src/routes/index.tsx|web
@@ -280,6 +283,12 @@ for path in ("web/src/features/new-feature.tsx", "packages/i18n/messages/runtime
     selection = module.select([path])
     assert {"compozy-web", "@compozy/i18n", "@compozy/lint-plugins"} <= set(selection)
     assert {"lint", "web"} <= {lane["lane"] for lane in module.frontend_lanes(selection)}
+# The phone reads the same catalogs, and the guards of its text run with every new screen.
+for path in ("mobile/src/app/index.tsx", "packages/i18n/messages/mobile_list/pt-BR.json"):
+    selection = module.select([path])
+    assert {"@compozy/mobile", "@compozy/i18n", "@compozy/lint-plugins"} <= set(selection)
+    assert {"lint", "web"} <= {lane["lane"] for lane in module.frontend_lanes(selection)}
+assert "compozy-web" not in module.select(["mobile/src/app/index.tsx"])
 assert "@compozy/site" not in module.select(["web/src/features/new-feature.tsx"])
 assert "@compozy/site" in module.select(["internal/config/config.go"])
 assert "@compozy/lint-plugins" in module.select(["packages/ui/src/primitives.ts"])

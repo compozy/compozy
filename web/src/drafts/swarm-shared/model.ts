@@ -3,7 +3,7 @@
  * Mirrors `.compozy/tasks/swarm/_uiux.md`; v1 block shapes live in `./block-model.ts`
  * and signal mappings live in `./signals.ts`.
  */
-import type { PermissionRequest } from "@/systems/session/types";
+import type { PermissionRequest } from "@compozy/client-core";
 
 export type { PanelActionSpec, PanelBlock, PanelBlockBase, PanelTextSpan } from "./block-model";
 export {

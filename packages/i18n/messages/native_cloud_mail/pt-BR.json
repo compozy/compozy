@@ -12,5 +12,11 @@
     "native_cloud_mail_sign_in_subject": "Novo login no CompozyOS em {device} ({location})",
     "native_cloud_mail_sign_in_body": "Um dispositivo acessou sua conta do CompozyOS. Se não foi você, entre novamente para revogar o acesso desse dispositivo.\n{link}",
     "native_cloud_mail_deletion_subject": "Sua conta do CompozyOS foi excluída",
-    "native_cloud_mail_deletion_body": "Sua conta do CompozyOS foi excluída. Suas sessões e seus projetos locais continuam nos seus computadores."
+    "native_cloud_mail_deletion_body": "Sua conta do CompozyOS foi excluída. Suas sessões e seus projetos locais continuam nos seus computadores.",
+    "native_cloud_mail_reauth_code_subject": "Seu código de confirmação do CompozyOS",
+    "native_cloud_mail_reauth_code_body": "Seu código de confirmação é {code}. Digite-o no app do CompozyOS em até 10 minutos. Se você não pediu este código, ignore este e-mail.",
+    "native_cloud_mail_store_overlap_refund_subject": "Sua assinatura web do Compozy Pro foi cancelada",
+    "native_cloud_mail_store_overlap_refund_body": "Agora você tem o Compozy Pro pela loja {store}. Cancelamos sua assinatura web para você não pagar duas vezes e reembolsamos a parte não usada do último pagamento. O reembolso pode levar alguns dias úteis para aparecer.",
+    "native_cloud_mail_store_overlap_notice_subject": "Você tem duas assinaturas do Compozy Pro",
+    "native_cloud_mail_store_overlap_notice_body": "Você paga o Compozy Pro em duas lojas: {kept} e {other}. O Compozy usa a assinatura da loja {kept}. Para não pagar duas vezes, cancele a assinatura da loja {other} nas configurações de assinatura dessa loja."
 }

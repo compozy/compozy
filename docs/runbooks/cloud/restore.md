@@ -16,7 +16,7 @@ Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environ
    compozy-cloud restore finalize --restore-point "$restore_point"
    ```
 
-   The finalizer bumps every account's security epoch by 1,000, revokes device and web sessions and invalidates pending sign-in credentials. It removes account-token installations with post-point activity, reapplies archived revocations and deletion tombstones, replays Stripe and sweeps Cloudflare. Retry a failed attempt with the same point and cutoff. The epoch change is recorded transactionally and applies once.
+   The finalizer bumps every account's security epoch by 1,000, revokes device and web sessions and invalidates pending sign-in credentials. It removes account-token installations with post-point activity, reapplies archived revocations and deletion tombstones, replays Stripe and sweeps Cloudflare. Retry a failed attempt with the same point and cutoff. The epoch change is recorded transactionally and applies once. The finalizer also deletes every push registration, so phones get alerts again after the next sign-in.
 5. Set the deploy environment's `COMPOZY_CLOUD_EXPECTED_RESTORE_POINT` to the chosen point. Point both pooled and direct Neon bindings at the restored branch and deploy the verified release while ingress is held. The service verifies the completion receipt before opening its listener. Remove the maintenance gate after readiness and a test computer reconnect confirm the new epoch. Resume backup jobs against the restored branch and record a fresh security log receipt.
 
 Use an R2 dump within Stripe's 30-day event history window. Keep the failed database and receipts available for incident review under the normal retention policy.

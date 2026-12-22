@@ -62,7 +62,6 @@ export {
   fetchSessionInheritedTranscript,
   fetchSessionTranscript,
 } from "./session-transcript-api";
-export type { SessionStreamCursor } from "./session-transcript-api";
 export {
   AUTHORITATIVE_REWIND_REFUSAL_CODES,
   isAuthoritativeRewindRefusal,

@@ -48,6 +48,10 @@ type stripeInvoice struct {
 	} `json:"status_transitions"`
 	Lines struct {
 		Data []struct {
+			Period struct {
+				Start int64 `json:"start"`
+				End   int64 `json:"end"`
+			} `json:"period"`
 			Pricing struct {
 				Details struct {
 					Price string `json:"price"`

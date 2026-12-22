@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: FSL-1.1-MIT
+#
+# Fixture OpenID Connect provider for staging and mobile E2E. Never bind it to a production host.
+# docs/runbooks/cloud/mobile-e2e-staging.md holds the deploy steps and the secrets.
+
+name = "compozy-fixture-oidc-staging"
+main = "src/fixture-oidc.ts"
+compatibility_date = "2026-07-30"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "fixture-oidc.staging.cloud.compozy.com", custom_domain = true }]
+
+[vars]
+FIXTURE_OIDC_CLIENT_ID = "compozy-staging-fixture"
+FIXTURE_OIDC_REDIRECT_URI = "https://staging.cloud.compozy.com/v1/auth/callback/google"
+FIXTURE_OIDC_EMAIL_DOMAIN = "e2e.compozy.com"

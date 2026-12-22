@@ -31,7 +31,6 @@ export {
   maskedAttentionNote,
   pendingClarifyCount,
   pendingInteractionReason,
-  pendingInteractions,
   pendingPermissionCount,
   RESTART_EXPIRED_RESOLUTION,
 } from "./lib/session-pending-interactions";

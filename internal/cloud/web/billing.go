@@ -138,7 +138,7 @@ func (p billingPages) upgrade(w http.ResponseWriter, r *http.Request) {
 	page.Email = session.Email
 	switch {
 	case errors.Is(err, auth.ErrWebSession):
-		page.Providers, page.SiteKey = providerButtons(""), p.auth.TurnstileSiteKey()
+		page.Providers, page.SiteKey = providerButtons("", p.auth.AppleEnabled()), p.auth.TurnstileSiteKey()
 		p.render(w, r, page, nil)
 	case err != nil:
 		p.render(w, r, page, err)
@@ -166,16 +166,19 @@ func (p billingPages) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := purchasePage(target)
-	page.CSRF, page.Providers, page.SiteKey = cookie, providerButtons(""), p.auth.TurnstileSiteKey()
+	page.CSRF, page.SiteKey = cookie, p.auth.TurnstileSiteKey()
+	page.Providers = providerButtons("", p.auth.AppleEnabled())
 	if err := p.auth.VerifyBrowser(r, r.PostForm.Get("cf-turnstile-response"), auth.BrowserAction); err != nil {
 		p.render(w, r, page, err)
 		return
 	}
-	next, err := p.auth.BeginPurchaseOAuth(r.Context(), r.PostForm.Get("provider"), cookie, target.URL())
+	provider := r.PostForm.Get("provider")
+	next, err := p.auth.BeginPurchaseOAuth(r.Context(), provider, cookie, target.URL())
 	if err != nil {
 		p.render(w, r, page, err)
 		return
 	}
+	bindAppleCallback(w, provider, cookie)
 	setPageHeaders(w)
 	// #nosec G710 -- OAuth chooses its configured provider endpoint.
 	http.Redirect(w, r, next, http.StatusSeeOther)
@@ -267,9 +270,14 @@ func (p billingPages) openStripe(
 	} else {
 		next, err = p.billing.Checkout(ctx, accountID, page.Target, p.webAccess(r, accountID))
 	}
-	if errors.Is(err, billing.ErrAlreadyPro) || errors.Is(err, auth.ErrWebSession) {
+	storePending := storePurchasePending(err)
+	if (errors.Is(err, billing.ErrAlreadyPro) && !storePending) || errors.Is(err, auth.ErrWebSession) {
 		redirectPurchase(w, r, page.Target)
 		return
+	}
+	if storePending {
+		// The account is not Pro yet, so the upgrade page would only show the same button again.
+		page.RetryURL = page.Target.URL()
 	}
 	if err == nil {
 		page.Redirecting, page.ShowPlans, page.NextURL = true, false, next
@@ -280,6 +288,11 @@ func (p billingPages) openStripe(
 		}
 	}
 	p.render(w, r, page, err)
+}
+
+func storePurchasePending(err error) bool {
+	failure, ok := errors.AsType[*billing.Failure](err)
+	return ok && failure.Source == billing.SourceStorePending
 }
 
 func (p billingPages) success(w http.ResponseWriter, r *http.Request) {
@@ -381,10 +394,14 @@ func purchaseError(page *billingPage, err error) int {
 	page.Code, page.Title = billing.ErrUnavailable.Code, page.Locale.Text("native_cloud_unavailable")
 	page.ShowPlans = false
 	if failure, ok := errors.AsType[*billing.Failure](err); ok {
+		code := failure.Code
+		if storePurchasePending(failure) {
+			code = billing.SourceStorePending
+		}
 		status, page.Code, page.Title = failure.Status, failure.Code, cloudFailure(
 			page.Locale,
 			"billing",
-			failure.Code,
+			code,
 			failure.Message,
 		)
 	}

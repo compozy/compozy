@@ -1,7 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionPayload } from "../types";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 /** Lineage kinds that carry a visible origin; spawn/provenance/recovery stay silent. */
 export type SessionOriginKind = "continue" | "fork";

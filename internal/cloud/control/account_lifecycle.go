@@ -29,8 +29,8 @@ func (s *Service) DeleteAccount(
 		ctx,
 		principal,
 		func(q *store.Queries, a store.ControlAccount, device store.ControlDevice) error {
-			if !device.Admin {
-				return errAdminRequired
+			if err := admitMobileDeletion(device, s.config.Now()); err != nil {
+				return err
 			}
 			account, err := q.LockAuthAccount(ctx, a.ID)
 			if err != nil {
@@ -71,8 +71,10 @@ func (s *Service) startAccountDeletion(
 		return remoteproto.AccountDeleteResponse{}, 0, err
 	}
 	result := remoteproto.AccountDeleteResponse{State: accountDeleting, Refund: "none"}
+	// A store keeps billing the owner. Compozy cannot cancel or refund it (Decision D5).
+	result.StoreSubscriptionActive = plan.ActiveStoreSource(subs, now)
 	for _, sub := range subs {
-		if sub.Entitled(s.config.MonthlyPrice, s.config.AnnualPrice, now) {
+		if !sub.IsStore() && sub.Entitled(s.config.MonthlyPrice, s.config.AnnualPrice, now) {
 			result.SubscriptionCancelled = true
 			if now.Before(sub.RefundEligibleUntil()) {
 				result.Refund = "full"

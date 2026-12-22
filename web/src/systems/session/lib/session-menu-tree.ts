@@ -1,3 +1,4 @@
+import type { SessionAgentLabelOf } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
@@ -20,7 +21,7 @@ import {
   type SessionMenuAlwaysOn,
 } from "./session-menu-always-on";
 import type { SessionCopyKind } from "./session-copy";
-import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
+import { getSessionDisplayTitle } from "./session-display-title";
 import {
   isSettledSubagentSession,
   isSubagentSession,

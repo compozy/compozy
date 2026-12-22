@@ -4,6 +4,22 @@ package client
 
 import "time"
 
+// AgentMCPServerJSON is a daemon API value.
+type AgentMCPServerJSON struct {
+	ReadOnlyTools   []string                          `json:"read_only_tools,omitempty"`
+	Reference       bool                              `json:"reference,omitzero"`
+	BrokenReference bool                              `json:"broken_reference,omitzero"`
+	SecretHeaders   map[string]string                 `json:"secret_headers,omitempty"`
+	Name            string                            `json:"name"`
+	Transport       string                            `json:"transport,omitempty"`
+	Command         string                            `json:"command,omitempty"`
+	Args            []string                          `json:"args,omitempty"`
+	Env             map[string]string                 `json:"env,omitempty"`
+	SecretEnv       map[string]string                 `json:"secret_env,omitempty"`
+	URL             string                            `json:"url,omitempty"`
+	Auth            *SettingsMCPAuthConfigViewPayload `json:"auth,omitzero"`
+}
+
 // AgentMePayload is a daemon API value.
 type AgentMePayload struct {
 	Self                  AgentIdentityPayload           `json:"self"`
@@ -428,23 +444,4 @@ type AgentSoulRollbackByPathRequest struct {
 	RevisionID     string `json:"revision_id"`
 	ExpectedDigest string `json:"expected_digest"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
-
-// AgentSoulSectionPayload is a daemon API value.
-type AgentSoulSectionPayload struct {
-	Enabled          bool                     `json:"enabled"`
-	Present          bool                     `json:"present"`
-	Active           bool                     `json:"active"`
-	Valid            bool                     `json:"valid"`
-	ValidationStatus AuthoredValidationStatus `json:"validation_status,omitempty"`
-	SnapshotID       string                   `json:"snapshot_id,omitempty"`
-	Digest           string                   `json:"digest,omitempty"`
-	ConfigDigest     string                   `json:"config_digest,omitempty"`
-	SourcePath       string                   `json:"source_path,omitempty"`
-	Role             string                   `json:"role,omitempty"`
-	Tone             []string                 `json:"tone"`
-	Principles       []string                 `json:"principles"`
-	Truncated        bool                     `json:"truncated,omitempty"`
-	MaxBytes         int64                    `json:"max_bytes,omitempty"`
-	MaxBodyBytes     int64                    `json:"max_body_bytes,omitempty"`
 }

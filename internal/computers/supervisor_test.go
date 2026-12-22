@@ -233,9 +233,7 @@ func TestRouteSelection(t *testing.T) {
 			}
 			for drop, want := range []remoteproto.RouteKind{remoteproto.RouteSSH, test.want} {
 				previous := link
-				if err := previous.mux.Close(); err != nil {
-					t.Fatal(err)
-				}
+				previous.Close()
 				if drop == 1 && want == remoteproto.RouteSSH {
 					testutil.Eventually(t, "computer offline after the second drop", 5*time.Second, func() bool {
 						view, err := registry.Get(t.Context(), probeComputer)

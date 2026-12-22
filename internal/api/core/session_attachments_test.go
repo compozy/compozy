@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -144,6 +145,33 @@ func TestSessionAttachmentHandlers(t *testing.T) {
 		if !strings.Contains(response.Body.String(), "allowed types are") ||
 			!strings.Contains(response.Body.String(), attachmentspkg.MIMETextPlain) {
 			t.Fatalf("unsupported MIME body = %q, want the configured allowed types", response.Body.String())
+		}
+	})
+
+	t.Run("Should refuse a phone upload that is not an image before storage", func(t *testing.T) {
+		t.Parallel()
+		stored := false
+		fixture := newSessionAttachmentFixture(
+			t, func(ctx context.Context, _ string, write func(context.Context) error) error {
+				stored = true
+				return write(ctx)
+			},
+		)
+		phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		request := newMultipartAttachmentRequest(
+			t,
+			http.MethodPost,
+			"/api/workspaces/workspace/sessions/sess-1/attachments",
+			"photo.jpg",
+			[]byte("plain text"),
+		).WithContext(phone)
+		response := serveSessionAttachmentRequest(t, fixture.Engine, request)
+		if response.Code != http.StatusForbidden ||
+			!strings.Contains(response.Body.String(), "attachment_type_not_allowed_for_device_kind") {
+			t.Fatalf("phone upload = %d %s, want 403", response.Code, response.Body.String())
+		}
+		if stored {
+			t.Fatal("phone upload reached attachment storage")
 		}
 	})
 

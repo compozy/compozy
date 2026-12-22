@@ -3,13 +3,16 @@
 package billing
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
@@ -25,9 +28,17 @@ const (
 type Config struct {
 	Metrics                   *observe.Metrics
 	Stripe                    *Stripe
+	RevenueCat                *RevenueCat
+	Mailer                    Mailer
+	Logger                    *slog.Logger
 	Issuer, HostedDomain      string
 	MonthlyPrice, AnnualPrice string
 	Now                       func() time.Time
+}
+
+// Mailer sends one owner email per idempotency key. *email.Resend implements it.
+type Mailer interface {
+	Send(ctx context.Context, key string, message email.Message) error
 }
 
 type Service struct {
@@ -36,37 +47,52 @@ type Service struct {
 }
 
 func New(db *store.Store, cfg Config) *Service {
+	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
 	return &Service{db: db, cfg: cfg}
 }
 
 type Failure struct {
 	Status        int
 	Code, Message string
+	// Source names the Pro source of an already_pro refusal: stripe, complimentary, apple,
+	// google_play, or store_pending while a store purchase intent is open.
+	Source string
+}
+
+func newFailure(status int, code, message string) *Failure {
+	return &Failure{Status: status, Code: code, Message: message}
 }
 
 func (f *Failure) Error() string { return f.Code }
 
+// Is matches failures by status and code, so a refusal that carries a source still matches
+// the shared sentinel, for example ErrAlreadyPro.
+func (f *Failure) Is(target error) bool {
+	t, ok := target.(*Failure)
+	return ok && t.Status == f.Status && t.Code == f.Code
+}
+
 var (
-	ErrInvalidRequest = &Failure{http.StatusBadRequest, "invalid_request", "Choose a monthly or annual checkout."}
-	ErrAlreadyPro     = &Failure{http.StatusConflict, "already_pro", "You're already on Pro."}
-	ErrUnavailable    = &Failure{http.StatusServiceUnavailable, "cloud_unavailable",
-		"Compozy Cloud is temporarily unavailable."}
-	ErrUnauthorized     = &Failure{http.StatusUnauthorized, "unauthorized", "Sign in to manage billing."}
-	ErrPaymentPending   = &Failure{http.StatusAccepted, "checkout_pending", "We're confirming your payment."}
-	errComputerNotOwned = &Failure{
+	ErrInvalidRequest = newFailure(http.StatusBadRequest, "invalid_request", "Choose a monthly or annual checkout.")
+	ErrAlreadyPro     = newFailure(http.StatusConflict, "already_pro", "You're already on Pro.")
+	ErrUnavailable    = newFailure(http.StatusServiceUnavailable, "cloud_unavailable",
+		"Compozy Cloud is temporarily unavailable.")
+	ErrUnauthorized     = newFailure(http.StatusUnauthorized, "unauthorized", "Sign in to manage billing.")
+	ErrPaymentPending   = newFailure(http.StatusAccepted, "checkout_pending", "We're confirming your payment.")
+	errComputerNotOwned = newFailure(
 		http.StatusForbidden,
 		"computer_not_owned",
 		"This computer belongs to another account.",
-	}
-	errNoSubscription = &Failure{
+	)
+	errNoSubscription = newFailure(
 		http.StatusConflict,
 		"billing_subscription_missing",
 		"There is no Stripe subscription to manage.",
-	}
-	errSuspended = &Failure{http.StatusForbidden, "account_suspended",
-		"This account is suspended. Contact support@compozy.com."}
-	errDeleting = &Failure{http.StatusConflict, "account_deleting",
-		"Your account is being deleted. Try again in a few minutes."}
+	)
+	errSuspended = newFailure(http.StatusForbidden, "account_suspended",
+		"This account is suspended. Contact support@compozy.com.")
+	errDeleting = newFailure(http.StatusConflict, "account_deleting",
+		"Your account is being deleted. Try again in a few minutes.")
 )
 
 const (

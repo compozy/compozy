@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/tools/builtin"
 )
@@ -59,7 +60,7 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimits(
 			maxAPIRequestBodyBytes,
 			uploadRouteBodyLimits(handlers.Config.Session),
-		))
+		), mobileOperationGate())
 		api := routes.router.Group("/api", handlers.WorkspaceReferenceGuard)
 		operator := operatorRouteGroups{router: api, remote: true}
 		registerOperatorRoutes(operator, handlers)
@@ -99,7 +100,12 @@ func remoteOperatorBoundary(browser bool) gin.HandlerFunc {
 		// act as its authenticated device, including over an unbridged tunnel.
 		c.Request.Header.Del(agentidentity.HeaderSessionID)
 		c.Request.Header.Del(agentidentity.HeaderAgent)
-		c.Request = c.Request.WithContext(toolspkg.WithoutComputerForwarding(c.Request.Context()))
+		ctx := toolspkg.WithoutComputerForwarding(c.Request.Context())
+		if principal, remote := remotehost.PrincipalFromContext(ctx); remote {
+			// Interaction answers from a remote device record "device:<id>" as the resolver.
+			ctx = session.WithActingDevice(ctx, string(principal.DeviceID))
+		}
+		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}
 }
@@ -126,7 +132,7 @@ func (r operatorRouteGroups) toolInvoke(privileged, handler gin.HandlerFunc) {
 func RequireScope(scope remoteproto.Scope) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		p, _ := remotehost.PrincipalFromContext(c.Request.Context())
-		if err := remotehost.CheckScope(p, scope); err != nil {
+		if err := remotehost.CheckScope(p, requiredRemoteScope(c, scope)); err != nil {
 			core.RespondRemoteError(c, err)
 			return
 		}

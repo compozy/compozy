@@ -75,6 +75,19 @@ type Ref struct {
 	With   json.RawMessage `json:"with,omitempty"`
 }
 
+type RemotePushObservationPatch struct{}
+
+type RemotePushPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	EventID     string    `json:"event_id"`
+	Kind        string    `json:"kind"`
+	SessionID   string    `json:"session_id"`
+	DeviceCount int       `json:"device_count"`
+	State       string    `json:"state"`
+	Reason      string    `json:"reason,omitempty"`
+}
+
 type RemoteprotoScope string
 
 type ReplyWatchPayload struct {
@@ -131,13 +144,4 @@ type ResourceRecord struct {
 type ResourceScope struct {
 	Kind ResourceScopeKind `json:"kind"`
 	ID   string            `json:"id,omitempty"`
-}
-
-type ResourceScopeKind string
-
-type ResourceSnapshotRecord struct {
-	Kind  ResourceKind    `json:"kind"`
-	ID    string          `json:"id"`
-	Scope ResourceScope   `json:"scope"`
-	Spec  json.RawMessage `json:"spec"`
 }

@@ -71,6 +71,7 @@ func (s *Sessions) BeginRequest(
 		return nil, nil, err
 	}
 	principal.epoch = s.admission.snapshot.SecurityEpoch
+	principal.Kind = s.admission.deviceKind(session.DeviceID)
 	// #nosec G118 -- the registered request owns cancel until release or revocation.
 	request, cancel := context.WithCancelCause(ctx)
 	live := &liveRequest{principal: principal, session: session, cancel: cancel}
@@ -266,6 +267,9 @@ func streamClose(err error) (int, string) {
 	}
 	if errors.Is(err, ErrSessionExpired) {
 		return 4401, ErrSessionExpired.Code
+	}
+	if errors.Is(err, ErrAccessUnconfirmed) {
+		return 4503, ErrAccessUnconfirmed.Code
 	}
 	return 4503, "device_revoked"
 }

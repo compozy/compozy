@@ -2,7 +2,8 @@
 // Invariant: Active Pro never blocks account deletion; AccountDeleteProBlock and
 //            AccountDeleteDialog render the remaining period and refund line derived from
 //            refund_eligible_until (or complimentary Pro copy) and label confirm "Delete account
-//            and cancel Pro".
+//            and cancel Pro". A store subscription outlives the account, so the dialog never says
+//            that deletion cancels it.
 // Boundary IN: AccountDeleteProBlock, AccountDeleteDialog, AccountDeleteSection,
 //              describeDeleteAccountProImpact.
 // Boundary OUT: Cloud deletion job and Stripe cancellation (covered by Go UT-121 / UT-136).
@@ -105,6 +106,37 @@ describe("AccountDeleteProBlock & AccountDeleteDialog (S12 / US-028 AC-4)", () =
     expect(proBlock).toHaveTextContent("Your complimentary Pro ends now.");
     expect(screen.queryByRole("link", { name: /Refund policy/i })).not.toBeInTheDocument();
   });
+
+  it.each([
+    { source: "apple", store: "App Store" },
+    { source: "google_play", store: "Google Play" },
+  ] as const)(
+    "says the $store subscription continues after the account is deleted",
+    ({ source, store }) => {
+      render(
+        <AccountDeleteDialog
+          email="pedro@example.com"
+          linkedComputersCount={1}
+          onClose={vi.fn()}
+          onConfirm={vi.fn()}
+          open
+          subscription={{
+            source,
+            interval: "year",
+            currentPeriodEnd: "2027-03-01T00:00:00Z",
+            refundEligibleUntil: null,
+          }}
+        />
+      );
+
+      const proBlock = screen.getByTestId("account-delete-pro-block");
+      expect(proBlock).toHaveTextContent(`Your ${store} subscription stays active.`);
+      expect(proBlock).toHaveTextContent(`cancel it in your ${store} subscriptions.`);
+      expect(proBlock).not.toHaveTextContent("Refunds cover 14 days");
+      expect(screen.queryByRole("link", { name: /Refund policy/i })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete account" })).toBeInTheDocument();
+    }
+  );
 
   it("keeps Delete account available on Pro for admin devices and hides it on non-admin devices", () => {
     const onDelete = vi.fn();

@@ -29,19 +29,37 @@ type OAuthClient struct {
 type OAuthEndpoints struct {
 	GoogleAuthorize, GoogleToken, GoogleJWKS               string
 	GitHubAuthorize, GitHubToken, GitHubUser, GitHubEmails string
+	AppleAuthorize, AppleToken, AppleJWKS, AppleRevoke     string
 }
 
 type OAuth struct {
 	google, github OAuthClient
+	apple          *AppleConfig
 	endpoints      OAuthEndpoints
 	http           *http.Client
-	googleKeys     googleKeyCache
+	googleKeys     rsaKeyCache
+	appleKeys      rsaKeyCache
 }
 
 type OAuthOption func(*OAuth)
 
 func WithOAuthEndpoints(endpoints OAuthEndpoints) OAuthOption {
 	return func(o *OAuth) { o.endpoints = endpoints }
+}
+
+// GoogleEndpoints replace the Google endpoints with a fixture OIDC server outside production.
+// The issuer claim of its identity tokens stays https://accounts.google.com.
+type GoogleEndpoints struct {
+	Authorize, Token, JWKS string
+}
+
+// WithGoogleEndpoints sets the Google endpoints of a non-production cloud.
+func WithGoogleEndpoints(endpoints GoogleEndpoints) OAuthOption {
+	return func(o *OAuth) {
+		o.endpoints.GoogleAuthorize = endpoints.Authorize
+		o.endpoints.GoogleToken = endpoints.Token
+		o.endpoints.GoogleJWKS = endpoints.JWKS
+	}
 }
 
 func NewOAuth(google, github OAuthClient, options ...OAuthOption) (*OAuth, error) {
@@ -59,6 +77,10 @@ func NewOAuth(google, github OAuthClient, options ...OAuthOption) (*OAuth, error
 			GitHubToken:     "https://github.com/login/oauth/access_token",
 			GitHubUser:      "https://api.github.com/user",
 			GitHubEmails:    "https://api.github.com/user/emails",
+			AppleAuthorize:  appleIssuer + "/auth/authorize",
+			AppleToken:      appleIssuer + "/auth/token",
+			AppleJWKS:       appleIssuer + "/auth/keys",
+			AppleRevoke:     appleIssuer + "/auth/revoke",
 		},
 		http: &http.Client{Timeout: 5 * time.Second, CheckRedirect: refuseRedirect},
 	}
@@ -72,7 +94,11 @@ func refuseRedirect(_ *http.Request, _ []*http.Request) error { return http.ErrU
 
 func (s *Service) OAuthFormOrigins() []string {
 	var origins []string
-	for _, endpoint := range []string{s.oauth.endpoints.GoogleAuthorize, s.oauth.endpoints.GitHubAuthorize} {
+	endpoints := []string{s.oauth.endpoints.GoogleAuthorize, s.oauth.endpoints.GitHubAuthorize}
+	if s.AppleEnabled() {
+		endpoints = append(endpoints, s.oauth.endpoints.AppleAuthorize)
+	}
+	for _, endpoint := range endpoints {
 		parsed, err := url.Parse(endpoint)
 		if err == nil && parsed.Host != "" && parsed.User == nil &&
 			(parsed.Scheme == "https" || parsed.Scheme == "http") {
@@ -83,6 +109,9 @@ func (s *Service) OAuthFormOrigins() []string {
 }
 
 func (o *OAuth) authorize(issuer, provider, state, verifier, nonce string, fresh bool) string {
+	if provider == Apple {
+		return o.appleAuthorize(issuer, state, nonce)
+	}
 	client, endpoint, scope := o.github, o.endpoints.GitHubAuthorize, "user:email"
 	if provider == Google {
 		client, endpoint, scope = o.google, o.endpoints.GoogleAuthorize, "openid email profile"
@@ -109,9 +138,26 @@ type providerTokens struct {
 	AccessToken string `json:"access_token"`
 }
 
+// providerResult is a verified identity with the facts that only some providers prove.
+type providerResult struct {
+	Identity store.VerifiedIdentity
+	// LoginTime is the provider-proved login time. It is zero when the provider does not prove it.
+	LoginTime time.Time
+	// Credential is a provider refresh token to revoke at account deletion.
+	Credential *providerCredential
+}
+
 func (o *OAuth) exchange(
-	ctx context.Context, issuer string, attempt store.OAuthAttempt, code, verifier string, now time.Time,
-) (store.VerifiedIdentity, error) {
+	ctx context.Context,
+	issuer string,
+	attempt store.OAuthAttempt,
+	code, verifier string,
+	apple AppleForm,
+	now time.Time,
+) (providerResult, error) {
+	if attempt.Provider == Apple {
+		return o.appleWebIdentity(ctx, issuer, attempt, code, apple, now)
+	}
 	client, endpoint := o.github, o.endpoints.GitHubToken
 	if attempt.Provider == Google {
 		client, endpoint = o.google, o.endpoints.GoogleToken
@@ -128,15 +174,25 @@ func (o *OAuth) exchange(
 	}
 	var tokens providerTokens
 	if err := o.request(ctx, endpoint, "", form, &tokens); err != nil {
-		return store.VerifiedIdentity{}, err
+		return providerResult{}, err
 	}
 	if attempt.Provider == Google {
 		return o.googleIdentity(ctx, tokens.IDToken, attempt, now)
 	}
-	return o.githubIdentity(ctx, tokens.AccessToken)
+	identity, err := o.githubIdentity(ctx, tokens.AccessToken)
+	return providerResult{Identity: identity}, err
 }
 
 func (o *OAuth) request(ctx context.Context, endpoint, access string, form url.Values, value any) error {
+	status, data, err := o.send(ctx, endpoint, access, form)
+	if err != nil || status != http.StatusOK || json.Unmarshal(data, value) != nil {
+		return errProvider
+	}
+	return nil
+}
+
+// send makes one provider request and returns its status and bounded body.
+func (o *OAuth) send(ctx context.Context, endpoint, access string, form url.Values) (int, []byte, error) {
 	method := http.MethodGet
 	var body io.Reader
 	if form != nil {
@@ -144,7 +200,7 @@ func (o *OAuth) request(ctx context.Context, endpoint, access string, form url.V
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return errProvider
+		return 0, nil, errProvider
 	}
 	req.Header.Set("Accept", "application/json")
 	if form != nil {
@@ -155,17 +211,14 @@ func (o *OAuth) request(ctx context.Context, endpoint, access string, form url.V
 	}
 	res, err := o.http.Do(req)
 	if err != nil {
-		return errProvider
+		return 0, nil, errProvider
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return errProvider
-	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxProviderResponse+1))
-	if err != nil || len(data) > maxProviderResponse || json.Unmarshal(data, value) != nil {
-		return errProvider
+	if err != nil || len(data) > maxProviderResponse {
+		return 0, nil, errProvider
 	}
-	return nil
+	return res.StatusCode, data, nil
 }
 
 func (o *OAuth) githubIdentity(ctx context.Context, access string) (store.VerifiedIdentity, error) {

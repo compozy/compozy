@@ -39,10 +39,10 @@ func runRemoteDevices(cmd *cobra.Command, client remoteCommandClient, _ []string
 	return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 		var output strings.Builder
 		table := tabwriter.NewWriter(&output, 0, 4, 2, ' ', 0)
-		_, _ = fmt.Fprintln(table, humanLabel("DEVICE\tID\tSCOPES\tLAST SEEN"))
+		_, _ = fmt.Fprintln(table, humanLabel("DEVICE\tID\tKIND\tSCOPES\tLAST SEEN"))
 		for _, device := range result.Devices {
-			_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\n",
-				device.Name, device.ID, scopeSummary(device), lastSeenSummary(device.LastSeenAt))
+			_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n",
+				device.Name, device.ID, device.Kind, scopeSummary(device), lastSeenSummary(device.LastSeenAt))
 		}
 		if err := table.Flush(); err != nil {
 			return "", err
@@ -52,7 +52,7 @@ func runRemoteDevices(cmd *cobra.Command, client remoteCommandClient, _ []string
 }
 
 func scopeSummary(device contract.RemoteDeviceResponse) string {
-	all := remoteproto.DefaultScopes(device.Admin)
+	all := remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, device.Admin)
 	if len(device.Scopes) == len(all) && !slices.ContainsFunc(all, func(scope remoteproto.Scope) bool {
 		return !slices.Contains(device.Scopes, scope)
 	}) {

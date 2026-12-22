@@ -38,7 +38,7 @@ function formatRelativeLabel(
 }
 
 function normalizeRemoteDeviceKind(kind: string | undefined, name: string): DeviceKind {
-  if (kind === "browser" || kind === "cli" || kind === "desktop") return kind;
+  if (kind === "browser" || kind === "cli" || kind === "desktop" || kind === "mobile") return kind;
   const lower = name.toLowerCase();
   if (
     lower.includes("browser") ||
@@ -69,7 +69,9 @@ export function toRemoteDeviceView(
   return {
     id: device.id,
     name,
-    kind: normalizeRemoteDeviceKind(accountDevice?.kind, name),
+    // The computer reads the kind from its security snapshot; the account list is the fallback.
+    kind: normalizeRemoteDeviceKind(device.kind || accountDevice?.kind, name),
+    model: device.model?.trim() || accountDevice?.model?.trim() || undefined,
     admin: device.admin,
     thisDevice: Boolean(currentDeviceId && device.id === currentDeviceId),
     lastSeenAt: device.last_seen_at ?? "",

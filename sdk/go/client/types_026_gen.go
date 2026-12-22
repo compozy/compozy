@@ -7,6 +7,54 @@ import (
 	"time"
 )
 
+// SessionDerivationPayload is a daemon API value.
+type SessionDerivationPayload struct {
+	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
+	Kind                  LineageKind `json:"kind"`
+	SourceSessionID       string      `json:"source_session_id"`
+	ReplaceSource         bool        `json:"replace_source,omitempty"`
+	Seed                  string      `json:"seed"`
+	NativeState           string      `json:"native_state,omitempty"`
+	NativeForkError       string      `json:"native_fork_error,omitempty"`
+	FirstPrompt           string      `json:"first_prompt"`
+	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
+	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
+	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
+	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
+}
+
+// SessionDeriveCutPayload is a daemon API value.
+type SessionDeriveCutPayload struct {
+	MessageID   string `json:"message_id"`
+	TurnID      string `json:"turn_id"`
+	TurnSettled bool   `json:"turn_settled"`
+}
+
+// SessionDerivePreviewResponse is a daemon API value.
+type SessionDerivePreviewResponse struct {
+	Branch                  string                   `json:"branch,omitempty"`
+	CodeSource              string                   `json:"code_source,omitempty"`
+	ForkedFromMoved         bool                     `json:"forked_from_moved,omitzero"`
+	UncommittedUnavailable  *bool                    `json:"uncommitted_unavailable,omitzero"`
+	MoveNote                string                   `json:"move_note,omitempty"`
+	MessageCount            int                      `json:"message_count"`
+	SourceMessageCount      int                      `json:"source_message_count"`
+	ReplayBytes             int                      `json:"replay_bytes"`
+	Truncated               bool                     `json:"truncated"`
+	OmittedCount            int                      `json:"omitted_count"`
+	SourceTurnInProgress    bool                     `json:"source_turn_in_progress"`
+	NativeForkPossible      bool                     `json:"native_fork_possible"`
+	NativeForkRefusalReason string                   `json:"native_fork_refusal_reason,omitempty"`
+	Cut                     *SessionDeriveCutPayload `json:"cut,omitzero"`
+	Transcript              SessionTranscriptFences  `json:"transcript"`
+}
+
+// SessionDeriveResponse is a daemon API value.
+type SessionDeriveResponse struct {
+	Session *SessionPayload       `json:"session,omitzero"`
+	Derived SessionDerivedPayload `json:"derived"`
+}
+
 // SessionDerivedPayload is a daemon API value.
 type SessionDerivedPayload struct {
 	Branch                 string `json:"branch,omitempty"`
@@ -380,63 +428,19 @@ type SessionInstanceSummary struct {
 	DailyBudgetExceeded      bool       `json:"daily_budget_exceeded"`
 }
 
+// SessionInteractionOutcomeResponse is a daemon API value.
+type SessionInteractionOutcomeResponse struct {
+	RequestID  string                     `json:"request_id"`
+	Kind       string                     `json:"kind"`
+	Status     string                     `json:"status"`
+	Request    *PendingInteractionPayload `json:"request,omitempty"`
+	Decision   string                     `json:"decision,omitempty"`
+	Answer     string                     `json:"answer,omitempty"`
+	ResolvedBy string                     `json:"resolved_by,omitempty"`
+	ResolvedAt *time.Time                 `json:"resolved_at,omitempty"`
+}
+
 // SessionInteractionsResponse is a daemon API value.
 type SessionInteractionsResponse struct {
 	Interactions []PendingInteractionPayload `json:"interactions"`
-}
-
-// SessionLabel is a daemon API value.
-type SessionLabel struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	NameKey  string  `json:"name_key"`
-	Color    string  `json:"color"`
-	GroupID  *string `json:"group_id"`
-	Position int     `json:"position"`
-	Archived bool    `json:"archived"`
-}
-
-// SessionLabelBucket is a daemon API value.
-type SessionLabelBucket struct {
-	LabelID       *string       `json:"label_id"`
-	Total         int           `json:"total"`
-	ArchivedLabel *SessionLabel `json:"archived_label,omitzero"`
-}
-
-// SessionLabelCatalog is a daemon API value.
-type SessionLabelCatalog struct {
-	Revision string              `json:"revision"`
-	Groups   []SessionLabelGroup `json:"groups"`
-	Labels   []SessionLabel      `json:"labels"`
-	Page     *SessionLabelPage   `json:"page,omitzero"`
-}
-
-// SessionLabelEdit is a daemon API value.
-// SessionLabelEdit preserves its custom JSON wire representation.
-type SessionLabelEdit = json.RawMessage
-
-// SessionLabelGroup is a daemon API value.
-type SessionLabelGroup struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	NameKey  string `json:"name_key"`
-	Mode     string `json:"mode"`
-	Position int    `json:"position"`
-}
-
-// SessionLabelPage is a daemon API value.
-type SessionLabelPage struct {
-	Limit      int    `json:"limit"`
-	HasMore    bool   `json:"has_more"`
-	NextCursor string `json:"next_cursor,omitzero"`
-}
-
-// SessionLabelResult is a daemon API value.
-type SessionLabelResult struct {
-	Revision  string             `json:"revision"`
-	Label     *SessionLabel      `json:"label,omitzero"`
-	Group     *SessionLabelGroup `json:"group,omitzero"`
-	LabelIDs  []string           `json:"label_ids,omitzero"`
-	GroupIDs  []string           `json:"group_ids,omitzero"`
-	Ungrouped *int               `json:"ungrouped,omitzero"`
 }

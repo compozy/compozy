@@ -1,9 +1,12 @@
+import {
+  permissionDecisionOptions,
+  permissionSubject,
+  type PermissionRequest,
+} from "@compozy/client-core";
 import { useEffect, useEffectEvent } from "react";
 
 import type { PermissionDecision } from "../adapters/session-api";
 import { isEditableTarget } from "../lib/editable-target";
-import { permissionDecisionOptions, permissionSubject } from "../lib/pending-permissions";
-import type { PermissionRequest } from "../types";
 import { useSessionPermissionDecision } from "./use-session-permission-decision";
 
 // Fixed key map per the ACP decision contract: 1 allow-once · 2 allow-always ·

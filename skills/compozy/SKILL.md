@@ -38,7 +38,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Extension code, manifests, permissions, SDK declarations and palette contributions: references/extension-authoring.md; references/extensions.md.
 - Discover, read and develop session panels: references/session-panels.md.
 - Config keys/defaults/scopes/apply lifecycle, including `runtime_mcp` and `external_default`; Automations and suggestions: references/configuration.md.
-- For Remote Computers cloud readiness, verification keys and sign-in policy, read references/computers.md.
+- For Remote Computers cloud readiness, verification keys, sign-in policy, phones, and push notifications, read references/computers.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.
 - Operator profile selection and lifecycle: references/profiles.md.
 - External apps, TypeScript/Go clients and app tokens: references/app-sdk.md.

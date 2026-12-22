@@ -38,6 +38,7 @@ func (q *Queries) DevicePopulation(ctx context.Context, accountID string) (enrol
 
 type AuthDevice struct {
 	ID, AccountID, Name, Kind, InstallationID string
+	Platform, Model                           string
 	BrowserBinding                            []byte
 	Admin                                     bool
 }
@@ -46,7 +47,7 @@ func (q *Queries) CreateAuthDevice(ctx context.Context, d AuthDevice, now time.T
 	err := q.generated.InsertAuthDevice(ctx, sqlcgen.InsertAuthDeviceParams{
 		ID: d.ID, AccountID: d.AccountID, Name: d.Name, Kind: d.Kind,
 		InstallationID: authText(d.InstallationID), BrowserBindingSha256: d.BrowserBinding,
-		Admin: d.Admin, LastSeenAt: timestamp(now),
+		Admin: d.Admin, LastSeenAt: timestamp(now), Platform: authText(d.Platform), Model: authText(d.Model),
 	})
 	if err != nil {
 		return err
@@ -98,9 +99,9 @@ func (q *Queries) AdvanceDeviceActivity(ctx context.Context, deviceID string, no
 
 type AuthDeviceSession struct {
 	ID, AccountID, DeviceID, JKT, Provider string
-	AccountState, KeyState                 string
+	AccountState, KeyState, DeviceKind     string
 	RefreshHash                            []byte
-	RotatedAt                              time.Time
+	RotatedAt, FreshAuthAt                 time.Time
 	SecurityEpoch                          int64
 	Revoked, DeviceRevoked, Admin          bool
 }
@@ -112,6 +113,7 @@ func (q *Queries) ReadDeviceSession(ctx context.Context, id, accountID string) (
 		AccountState: r.AccountState, KeyState: r.KeyState, RefreshHash: r.RefreshTokenSha256,
 		RotatedAt: r.RotatedAt.Time, SecurityEpoch: r.SecurityEpoch,
 		Revoked: r.RevokedAt.Valid, DeviceRevoked: r.DeviceRevokedAt.Valid, Admin: r.Admin,
+		DeviceKind: r.DeviceKind, FreshAuthAt: r.LastFreshAuthAt.Time,
 	}, authLookupError(err)
 }
 

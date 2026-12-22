@@ -1,4 +1,5 @@
-import { isAgentEventPayload, isProviderErrorEvent } from "@/systems/session";
+import { isAgentEventPayload } from "@compozy/client-core";
+import { isProviderErrorEvent } from "@/systems/session";
 
 function textField(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];

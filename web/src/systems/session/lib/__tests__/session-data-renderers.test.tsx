@@ -1,13 +1,10 @@
+import type { AgentEventPayload, CompozyPermissionData } from "@compozy/client-core";
 import { expiredInteractionsByRequest } from "../session-pending-interactions";
 import { render, screen } from "@testing-library/react";
 import { type ComponentProps } from "react";
 import { describe, expect, it } from "vitest";
 
-import type {
-  AgentEventPayload,
-  CompozyPermissionData,
-  SessionInteractionRecord,
-} from "../../types";
+import type { SessionInteractionRecord } from "../../types";
 import { CompozyEventDataRenderer, CompozyPermissionDataRenderer } from "../session-data-renderers";
 import { SessionRuntimeRenderProvider } from "../session-runtime-render-context";
 

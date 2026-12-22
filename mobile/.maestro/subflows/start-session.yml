@@ -1,0 +1,17 @@
+# Starts a session on the demo computer from the Sessions tab and waits for its screen. The mock
+# agent of the demo computer answers PROMPT (scripts/demo-seed/live_fixture.go).
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn: "New session"
+- extendedWaitUntil:
+    visible: "Start session"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: ".*, loading"
+    timeout: 20000
+- tapOn: "Prompt"
+- inputText: ${PROMPT}
+- tapOn: "Start session"
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 45000

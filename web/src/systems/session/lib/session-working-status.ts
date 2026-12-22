@@ -1,3 +1,4 @@
+import { blockingQuestionPending, interactionBlocksAgent } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // The one status line under the transcript (S3 / ADR-006 rule 3 / US-027):
@@ -12,10 +13,6 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 import { isSubagentLive } from "../components/subagents/subagent-format";
 import type { SubagentView } from "../components/subagents/types";
 import type { SessionPayload } from "../types";
-import {
-  blockingQuestionPending,
-  interactionBlocksAgent,
-} from "@/systems/session/lib/session-pending-interactions";
 import { formatQuietDuration, formatQuietDurationWords } from "./session-quiet-warning";
 
 /** Live "Working for Xs" ladder: seconds under a minute, then `Xm Ys`, then `Xh Ym`. */

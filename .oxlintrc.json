@@ -289,6 +289,34 @@
             }
         },
         {
+            "files": ["packages/client-core/src/**/*.ts"],
+            "rules": {
+                "no-restricted-imports": [
+                    "error",
+                    {
+                        "patterns": [
+                            {
+                                "group": [
+                                    "react",
+                                    "react/*",
+                                    "react-dom",
+                                    "react-dom/*",
+                                    "react-native",
+                                    "react-native/*",
+                                    "@compozy/ui",
+                                    "@compozy/ui/*",
+                                    "@compozy/i18n",
+                                    "@compozy/i18n/*",
+                                    "@tanstack/*"
+                                ],
+                                "message": "@compozy/client-core is pure session logic shared by web and mobile: it imports no React, DOM-bound, or React Native module (_spec.md Architectural Boundaries)."
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
             "files": ["packages/ui/src/**/*.{ts,tsx}"],
             "rules": {
                 "no-restricted-imports": [
@@ -421,6 +449,8 @@
         "**/routeTree.gen.ts",
         "**/.output/**",
         ".compozy/tasks/**",
-        "docs/design/**"
+        "docs/design/**",
+        "mobile/uniwind-types.d.ts",
+        "mobile/.rnstorybook/storybook.requires.ts"
     ]
 }

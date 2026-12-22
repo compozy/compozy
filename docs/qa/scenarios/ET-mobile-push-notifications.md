@@ -1,0 +1,91 @@
+---
+id: ET-mobile-push-notifications
+area: ET
+title: Receive end-to-end encrypted needs-you notifications on real phones
+persona: Iris
+journey: J-operate-from-phone
+expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
+entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you and Finished
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: ET-mobile-push-status-test; ET-mobile-needs-you-answers
+---
+
+Preconditions:
+
+- An iPhone on iOS 17.4 or later and an Android phone on API 26 or later, each with a biometric
+  enrolled. Install the release candidate from TestFlight (iOS) and Play internal testing (Android).
+- A Compozy Pro account and a computer on the release under test with the hosted route on
+  (`compozy remote status --json` shows `cloud_route.state: ready`).
+- A source of permission requests and questions, and the other recipes that this walk names: see
+  [Shared walk setup](../journeys/J-operate-from-phone.md#shared-walk-setup).
+
+Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator path):
+
+1. On each phone, allow notifications after sign-in. On the computer, `compozy remote status --json`
+   shows `push.recipients` equal to the phone count and `unattested: 0`.
+2. Lock both phones. Trigger a permission request. Within 15 seconds each phone shows "{computer} ·
+   {session title}" and "Wants to run: …". On staging, use the recipe "Read push rows". The rows
+   hold routing IDs and states, and no title or body. IT-016 checks each byte that the cloud and
+   APNs receive.
+3. Tap the notification. App lock asks for biometrics. The app opens the exact permission card.
+   Swipe the app away from the app switcher and repeat: the cold start opens the same card. Do not
+   use Android **Force stop**. Android then blocks push until the next launch.
+4. Trigger three requests in one session within 30 seconds. One notification updates in place. The
+   second and third make no sound or vibration.
+5. Trigger requests in two sessions, then answer one on the desktop. Only that session's
+   notification disappears (best effort when the OS wakes the app). Tap a stale notification:
+   "Already answered on the computer".
+6. Keep the same session open in the foreground and trigger a request. No banner shows.
+7. In **Settings → Notifications**, turn **Finished** on. A finished turn of the default
+   profile notifies. A finished turn of another profile does not, but its requests do. Turn **Needs
+   you** off: requests stop notifying. Mute one computer: its notifications stop and
+   `compozy remote push test` reports `dropped` with `computer_muted`.
+8. Set `remote.push.preview = "title"`: the body is "Needs your answer". Set `"none"`: the text reads
+   "CompozyOS: a session needs you" without the computer name.
+9. On staging, clear one phone's attestation: `UPDATE push_registrations SET push_attestation = NULL
+   WHERE device_id = '<phone device id>';`. Restart the computer's daemon so that it reads a new
+   snapshot. That phone shows "{computer} needs you", the tap still opens the card, and `push.unattested` is 1. IT-029
+   covers a forged key.
+10. Use the recipe "Cut the control link", trigger a request, and restore the link after 5 minutes.
+    The queued notification arrives. Repeat and keep it cut for more than 10 minutes: the
+    notification is dropped and the item still shows in Needs you.
+11. Turn system notification permission off. Settings shows "Notifications are off for CompozyOS"
+    with **Open Settings**.
+12. On Android, confirm the channels "Needs you" (high importance) and "Finished" (default).
+13. Restart each phone and unlock it one time. Do not open the app. Lock the phone and wait one
+    minute, then trigger a request. The decrypted text shows: the push key is readable after the
+    first unlock.
+14. Restart each phone and do not unlock it. Trigger a request. iOS shows the generic text or
+    nothing, and Android shows nothing. No phone shows the title of the session. Unlock the phone
+    and trigger one more request: its decrypted text shows.
+15. Sign out and sign in again on the same phone. Do not reinstall the app. Trigger a request. The
+    decrypted text shows, and `compozy remote status --json` shows `unattested: 0`. The platform
+    token can be the same, so this proves the new registration and the new push key.
+16. Leave the app for 2 minutes, then answer a request on the desktop while its notification shows.
+    Wait 10 minutes and open the app. App lock asks for biometrics, also when the push started the
+    app in the background.
+17. Tap a request notification while a transcript is open, and one while the account sheet is open.
+    The card opens with **Needs you** behind it. **Back** shows the queue.
+18. Attach each phone to Console.app or `adb logcat` during steps 2 and 5. No line holds the
+    payload, the title, the body, the token, or the key.
+19. Keep each phone in English and select Portuguese in the app. Close the app from the app switcher.
+    Repeat steps 8, 9, and 12, and run `compozy remote push test`. The phones show "Aguarda sua
+    resposta", "CompozyOS: uma sessão precisa de você", "{computer} precisa de você", and "{computer} ·
+    Notificação de teste". Android names the channels "Precisa de você" and "Turno concluído". The
+    session title and the request do not change. Then select **System** in the app: the next
+    notification is in English. Do this step on the Play build: the store bundle can hold only the
+    languages of the phone.
+
+QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
+needs a TestFlight build and a Play internal testing build from the release candidate, the staging
+or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
+app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+Slice S8 added steps 13–18 on the same day. They need real phones: a simulator has no Secure
+Enclave, no locked state after a restart, and no reliable background wake.
+Step 19 came on 2026-12-22 with the Portuguese texts. Not walked.

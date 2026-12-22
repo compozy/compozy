@@ -139,7 +139,7 @@ describe("Remote folders (T-F11), multi-computer Pinned (T-F12), ownership and c
       act(() => {
         setPeers({ ...studio, status: "offline" }, { ...other, status: "offline" });
       });
-      await waitFor(() => expect(result.current.remoteSessions[0]?.offline).toBe(true));
+      await waitFor(() => expect(result.current.remoteSessions[0]?.stale).toBe(true));
       expect(result.current.remoteSessions.map(row => row.computerId)).toEqual([other.id]);
       act(() => {
         setPeers(studio, other);

@@ -1,3 +1,4 @@
+import { sessionTitleNamesAgent, type SessionAgentLabelOf } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript_messages";
@@ -7,11 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "@/systems/session/adapters/session-api-errors";
 import { sessionDetailOptions, sessionOwnerOptions } from "@/systems/session/lib/query-options";
-import {
-  getSessionDisplayTitle,
-  sessionTitleNamesAgent,
-  type SessionAgentLabelOf,
-} from "@/systems/session/lib/session-display-title";
+import { getSessionDisplayTitle } from "@/systems/session/lib/session-display-title";
 import { useSessionAgentLabelOf } from "@/systems/session/hooks/use-session-display-title";
 import { useAgentInstances } from "@/systems/agent";
 import { useWorkspace } from "@/systems/workspace";

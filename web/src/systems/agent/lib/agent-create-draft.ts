@@ -1,3 +1,4 @@
+import { agentAvatarAppearance } from "@compozy/client-core/identity";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { isReasoningEffort, type ReasoningEffort, type RuntimeSpeed } from "@/lib/api-contract";
@@ -8,7 +9,7 @@ import { joinAgentCategorySegments } from "./agent-category";
 import { normalizeRuntimeSpeed, runtimeACPSelections } from "./agent-effective-runtime";
 import { agentCreateAppearance, agentCreateSlug, appearancePayload } from "./agent-create-identity";
 import { validateToolPatternList, validateToolsetList } from "./agent-create-tool-patterns";
-import { agentAvatarAppearance, GLOBAL_SCOPE } from "./agent-instance";
+import { GLOBAL_SCOPE } from "./agent-instance";
 import { isAgentPermissionLevel } from "./agent-permissions";
 import type { AgentPayload, CreateAgentParams, DuplicateAgentParams } from "../types";
 import {

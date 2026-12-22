@@ -1,6 +1,5 @@
+import type { MergeSessionComputer } from "@compozy/client-core";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-
-import type { MergeSessionComputer } from "./merge-sessions";
 
 export interface MergeableAutomationJob {
   readonly id: string;

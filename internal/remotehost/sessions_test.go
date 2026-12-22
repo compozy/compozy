@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -94,7 +95,8 @@ func newSessionFixtureWithStore(
 		fixture.keys[id] = key
 		admin := id != "dev_member"
 		fixture.snapshot.Devices = append(fixture.snapshot.Devices, remoteproto.SnapshotDevice{
-			DeviceID: id, JKTs: []string{jkt}, Admin: admin, Scopes: remoteproto.DefaultScopes(admin),
+			DeviceID: id, JKTs: []string{jkt}, Kind: remoteproto.DeviceKindDesktop, Admin: admin,
+			Scopes: remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, admin),
 		})
 	}
 	fixture.restart(t, approval)
@@ -977,5 +979,225 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 
 		remoteOK(t, f.sessions.RevokeAll(t.Context(), ""))
 		remoteErrorIs(t, f.commitSweep(detachedAdmin), remotehost.ErrDeviceRevoked)
+	})
+}
+
+// Invariant: a phone stays admitted only while the control link confirmed access in the last
+// five minutes; pings and current snapshots advance the confirmation, a restart clears it, and
+// a desktop ignores it (Safety Invariant 7).
+// Owning layer: remotehost Sessions admission (freshness gate).
+func TestRemoteSessionFreshness(t *testing.T) {
+	t.Parallel()
+
+	phoneFixture := func(t *testing.T) (*sessionFixture, remotehost.MintResult) {
+		t.Helper()
+		f := newSessionFixture(t, false, nil)
+		f.snapshot.SecurityEpoch++
+		f.snapshot.Devices[1].Kind = remoteproto.DeviceKindMobile
+		f.snapshot.Devices[1].Scopes = []remoteproto.Scope{remoteproto.ScopeSessions}
+		_, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
+		remoteOK(t, err)
+		f.lease(t, 1)
+		mint, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		return f, mint
+	}
+
+	t.Run("Should admit a phone at 4 min 59 s and refuse it at 5 min 1 s", func(t *testing.T) {
+		t.Parallel()
+		// UT-012.
+		f, mint := phoneFixture(t)
+		principal, err := f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+		remoteEqual(t, remoteproto.DeviceKindMobile, principal.Kind)
+		f.clock.Advance(4*time.Minute + 59*time.Second)
+		_, err = f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+		f.clock.Advance(2 * time.Second)
+		_, err = f.authenticate(t, "dev_member", mint)
+		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
+		_, err = f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
+	})
+
+	t.Run("Should advance the confirmation on a ping with no snapshot change", func(t *testing.T) {
+		t.Parallel()
+		// UT-012.
+		f, mint := phoneFixture(t)
+		epoch := f.sessions.Snapshot().SecurityEpoch
+		f.clock.Advance(4 * time.Minute)
+		f.sessions.ConfirmAccess()
+		f.clock.Advance(4 * time.Minute)
+		_, err := f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+		remoteEqual(t, epoch, f.sessions.Snapshot().SecurityEpoch)
+	})
+
+	t.Run("Should advance the confirmation on an equal-epoch reconnect", func(t *testing.T) {
+		t.Parallel()
+		// UT-012.
+		f, mint := phoneFixture(t)
+		f.clock.Advance(5*time.Minute + time.Second)
+		_, err := f.authenticate(t, "dev_member", mint)
+		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
+		changed, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
+		remoteOK(t, err)
+		remoteEqual(t, false, changed)
+		_, err = f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+	})
+
+	t.Run("Should clear the confirmation on restart until the link is ready", func(t *testing.T) {
+		t.Parallel()
+		// UT-012.
+		f, _ := phoneFixture(t)
+		remoteEqual(t, false, f.sessions.AccessConfirmedAt().IsZero())
+		f.restart(t, false)
+		remoteEqual(t, true, f.sessions.AccessConfirmedAt().IsZero())
+		_, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
+		remoteOK(t, err)
+		remoteEqual(t, f.clock.Now(), f.sessions.AccessConfirmedAt())
+	})
+
+	t.Run("Should report a local revoke over a stale confirmation", func(t *testing.T) {
+		t.Parallel()
+		// UT-012.
+		f, mint := phoneFixture(t)
+		_, err := f.sessions.RevokeDevice(t.Context(), "dev_member")
+		remoteOK(t, err)
+		f.clock.Advance(5*time.Minute + time.Second)
+		_, err = f.authenticate(t, "dev_member", mint)
+		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
+	})
+
+	t.Run("Should admit a desktop at any confirmation age", func(t *testing.T) {
+		t.Parallel()
+		// UT-012.
+		f, _ := phoneFixture(t)
+		mint, err := f.sessions.Mint(t.Context(), f.input(t, "dev_admin", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		f.clock.Advance(10 * time.Minute)
+		principal, err := f.authenticate(t, "dev_admin", mint)
+		remoteOK(t, err)
+		remoteEqual(t, remoteproto.DeviceKindDesktop, principal.Kind)
+	})
+}
+
+// Invariant: a computer that stored a snapshot without device kinds takes them from the snapshot of
+// the same epoch, keeps them across a restart and a newer epoch without kinds, and never widens
+// access (Safety Invariant 3).
+// Owning layer: remotehost Sessions security state.
+func TestRemoteSessionDeviceKindUpgrade(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should take the missing kinds at the applied epoch and keep them after a restart", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		setKinds := func(kinds ...remoteproto.DeviceKind) {
+			for i, kind := range kinds {
+				f.snapshot.Devices[i].Kind = kind
+			}
+		}
+		apply := func(snapshot remoteproto.SecuritySnapshot, want bool) {
+			t.Helper()
+			changed, err := f.sessions.ApplySnapshot(t.Context(), snapshot)
+			remoteOK(t, err)
+			remoteEqual(t, want, changed)
+		}
+		kind := func(id remoteproto.DeviceID, mint remotehost.MintResult) remoteproto.DeviceKind {
+			t.Helper()
+			principal, err := f.authenticate(t, id, mint)
+			remoteOK(t, err)
+			return principal.Kind
+		}
+		f.lease(t, 1)
+		desktop, err := f.sessions.Mint(t.Context(), f.input(t, "dev_admin", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		phone, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+
+		// A released computer stored this snapshot without kinds. Until the link is ready, no device
+		// has a lease, and a device with no kind stays a phone.
+		f.snapshot.SecurityEpoch++
+		setKinds("", "", "")
+		remoteOK(t, f.db.WriteRemote(t.Context(), func(ctx context.Context, tx remotehost.Tx) error {
+			return tx.SaveSnapshot(ctx, f.snapshot, f.clock.Now())
+		}))
+		f.restart(t, false)
+		_, err = f.authenticate(t, "dev_admin", desktop)
+		remoteErrorIs(t, err, remotehost.ErrEntitlement)
+		f.lease(t, 2)
+		_, err = f.authenticate(t, "dev_admin", desktop)
+		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
+		apply(f.snapshot, false)
+		remoteEqual(t, remoteproto.DeviceKindMobile, kind("dev_admin", desktop))
+		live := f.beginMutation(t, "dev_admin", remoteproto.ScopeSessions)
+
+		setKinds(remoteproto.DeviceKindDesktop, remoteproto.DeviceKindMobile, remoteproto.DeviceKindDesktop)
+		older := f.snapshot
+		older.SecurityEpoch--
+		apply(older, false)
+		remoteEqual(t, remoteproto.DeviceKindMobile, kind("dev_admin", desktop))
+		same := f.snapshot
+		same.Devices = append(slices.Clone(f.snapshot.Devices), remoteproto.SnapshotDevice{
+			DeviceID: "dev_new",
+			Kind:     remoteproto.DeviceKindDesktop,
+			Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
+		})
+		apply(same, true)
+		remoteEqual(t, f.snapshot, f.sessions.Snapshot())
+		remoteEqual(t, remoteproto.DeviceKindDesktop, kind("dev_admin", desktop))
+		remoteEqual(t, remoteproto.DeviceKindMobile, kind("dev_member", phone))
+		remoteOK(t, context.Cause(live))
+		remoteOK(t, f.commitSweep(live))
+
+		f.restart(t, false)
+		remoteEqual(t, f.snapshot, f.sessions.Snapshot())
+		f.lease(t, 3)
+		remoteEqual(t, remoteproto.DeviceKindDesktop, kind("dev_admin", desktop))
+		_, err = f.authenticate(t, "dev_member", phone)
+		remoteErrorIs(t, err, remotehost.ErrAccessUnconfirmed)
+	})
+
+	t.Run("Should keep the stored kinds when a newer epoch has none", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		admin, member, unknown := f.snapshot.Devices[0], f.snapshot.Devices[1], f.snapshot.Devices[2]
+		member.Kind = remoteproto.DeviceKindMobile
+		apply := func(devices ...remoteproto.SnapshotDevice) {
+			t.Helper()
+			f.snapshot.SecurityEpoch++
+			f.snapshot.Devices = devices
+			changed, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
+			remoteOK(t, err)
+			remoteEqual(t, true, changed)
+		}
+		apply(admin, member)
+		f.restart(t, false)
+
+		kindless := []remoteproto.SnapshotDevice{admin, member, unknown}
+		for i := range kindless {
+			kindless[i].Kind = ""
+		}
+		kindless[0].Admin = false
+		apply(kindless...)
+		want := f.snapshot
+		want.Devices = slices.Clone(kindless)
+		want.Devices[0].Kind, want.Devices[1].Kind = remoteproto.DeviceKindDesktop, remoteproto.DeviceKindMobile
+		remoteEqual(t, want, f.sessions.Snapshot())
+		f.lease(t, 1)
+		for id, kind := range map[remoteproto.DeviceID]remoteproto.DeviceKind{
+			"dev_admin":       remoteproto.DeviceKindDesktop,
+			"dev_member":      remoteproto.DeviceKindMobile,
+			"dev_other_admin": remoteproto.DeviceKindMobile,
+		} {
+			mint, err := f.sessions.Mint(t.Context(), f.input(t, id, remoteproto.ScopeSessions))
+			remoteOK(t, err)
+			principal, err := f.authenticate(t, id, mint)
+			remoteOK(t, err)
+			remoteEqual(t, kind, principal.Kind)
+		}
+		f.restart(t, false)
+		remoteEqual(t, want, f.sessions.Snapshot())
 	})
 }

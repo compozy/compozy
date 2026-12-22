@@ -1,0 +1,228 @@
+import type { InteractionAnswerResult } from "@compozy/client-core";
+
+import { ComputerApiError } from "@/data/api-error";
+import { createFixtureNeedsYou } from "@/data/fixture-needs-you";
+import { fixtureSession } from "@/data/fixtures";
+import {
+  CONNECTING_COMPUTER_STATUS,
+  type NeedsYouApi,
+  type NeedsYouComputer,
+} from "@/data/needs-you";
+import {
+  fixtureHome,
+  fixtureRequests,
+  fixtureStudio,
+  needsYouComputer,
+} from "@/data/needs-you-fixtures";
+
+import {
+  MOVED_CARDS_GUARD_MS,
+  NeedsYouStore,
+  findEntry,
+  type NeedsYouEntry,
+} from "../needs-you-store";
+
+const pass = async () => true;
+const { command, choices } = fixtureRequests;
+const twoRequests = [needsYouComputer(fixtureStudio, command, choices)];
+
+/** A loaded store over in-memory computers. `patch` replaces calls of the computer. */
+async function loadedStore(
+  computers: NeedsYouComputer[] = twoRequests,
+  patch: Partial<NeedsYouApi> = {}
+) {
+  let time = 1_000_000;
+  const api: NeedsYouApi = {
+    ...createFixtureNeedsYou(computers, { deviceId: fixtureSession.deviceId, latencyMs: 0 }),
+    ...patch,
+  };
+  const store = new NeedsYouStore({ api, selfDeviceId: fixtureSession.deviceId, now: () => time });
+  await store.load();
+  return {
+    store,
+    wait: (ms: number) => {
+      time += ms;
+    },
+  };
+}
+
+function entryAt(store: NeedsYouStore, index: number): NeedsYouEntry {
+  const entry = store.getSnapshot().entries[index];
+  if (!entry) throw new Error(`The queue has no request ${index}.`);
+  return entry;
+}
+
+const refuse = (status: number, code: string) => async (): Promise<InteractionAnswerResult> => {
+  throw new ComputerApiError({ status, code });
+};
+
+describe("NeedsYouStore", () => {
+  it("Should count the waiting requests down to 0 as the user answers (US-017.AC-2)", async () => {
+    const { store, wait } = await loadedStore([...twoRequests, needsYouComputer(fixtureHome)]);
+    expect(store.getSnapshot().count).toBe(2);
+    expect(store.getSnapshot().offlineComputers).toEqual([
+      { id: fixtureHome.id, name: fixtureHome.name },
+    ]);
+
+    await store.decide(entryAt(store, 0), "allow-once", pass);
+    expect(store.getSnapshot().count).toBe(1);
+    // The answered card stays, so the next card does not move under the finger.
+    expect(store.getSnapshot().entries).toHaveLength(2);
+
+    wait(MOVED_CARDS_GUARD_MS);
+    const phase = await store.answer(entryAt(store, 1), { choiceIndex: 0 }, pass);
+    expect(phase).toMatchObject({ kind: "settled", answer: "Above the amount" });
+    expect(store.getSnapshot().count).toBe(0);
+
+    store.dismissSettled();
+    expect(store.getSnapshot().entries).toHaveLength(0);
+  });
+
+  it("Should send one decision for a double tap (US-018.EC-3)", async () => {
+    const approve = jest.fn(async () => ({ outcome: "applied", decision: "allow-once" }));
+    const { store } = await loadedStore(twoRequests, { approve });
+    const entry = entryAt(store, 0);
+    await Promise.all([
+      store.decide(entry, "allow-once", pass),
+      store.decide(entry, "reject-once", pass),
+    ]);
+    // A tap right after the outcome was meant for the card before it changed.
+    await store.decide(entryAt(store, 1), "allow-once", pass);
+
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(approve).toHaveBeenCalledWith(
+      expect.objectContaining({ computerId: fixtureStudio.id, workspaceId: "ws_northstar" }),
+      { request_id: "req_command", turn_id: "turn_command", decision: "allow-once" }
+    );
+  });
+
+  it("Should send nothing when the user cancels the biometric check (US-008.AC-2)", async () => {
+    const approve = jest.fn();
+    const { store } = await loadedStore(twoRequests, { approve });
+    await store.decide(entryAt(store, 0), "allow-once", async () => false);
+
+    expect(approve).not.toHaveBeenCalled();
+    expect(entryAt(store, 0).phase).toEqual({ kind: "idle", problem: null });
+    expect(store.getSnapshot().count).toBe(2);
+  });
+
+  it("Should name the device that answered first (US-018.EC-1)", async () => {
+    const { store } = await loadedStore(twoRequests, {
+      approve: refuse(409, "interaction_conflict"),
+      read: async () => ({
+        computerName: fixtureStudio.name,
+        session: null,
+        interaction: null,
+        permission: null,
+        read: {
+          kind: "permission",
+          status: "resolved",
+          decision: "reject-once",
+          resolved_by: "device:dev_01JF8Z6X2N4Q",
+        },
+      }),
+    });
+    const phase = await store.decide(entryAt(store, 0), "allow-once", pass);
+
+    expect(phase).toMatchObject({
+      kind: "settled",
+      answer: null,
+      state: {
+        kind: "already-answered",
+        decision: "reject-once",
+        resolvedBy: { deviceName: "Maya's MacBook" },
+      },
+    });
+  });
+
+  it.each([
+    ["the session queue is full", async () => ({ outcome: "queue-full" }), "queue-full"],
+    ["the computer is unreachable", refuse(0, "network"), "unreachable"],
+    ["access is not confirmed", refuse(0, "access_unconfirmed"), "access-unconfirmed"],
+    ["the app went to the background", refuse(0, "suspended"), null],
+  ])("Should keep the request answerable when %s", async (_name, approve, problem) => {
+    const { store } = await loadedStore(twoRequests, { approve });
+    await store.decide(entryAt(store, 0), "allow-once", pass);
+
+    expect(entryAt(store, 0).phase).toEqual({ kind: "idle", problem });
+    expect(store.getSnapshot().count).toBe(2);
+  });
+
+  it("Should keep the written answer until the computer accepts it", async () => {
+    const answer = jest
+      .fn<Promise<InteractionAnswerResult>, []>()
+      .mockRejectedValueOnce(new ComputerApiError({ status: 0 }))
+      .mockResolvedValueOnce({ outcome: "applied" });
+    const { store } = await loadedStore(twoRequests, { answer });
+    store.setDraft(entryAt(store, 1), "Next to the amount");
+
+    await store.answer(entryAt(store, 1), { text: "Next to the amount" }, pass);
+    expect(entryAt(store, 1)).toMatchObject({
+      phase: { kind: "idle", problem: "unreachable" },
+      draft: "Next to the amount",
+    });
+
+    await store.answer(entryAt(store, 1), { text: "Next to the amount" }, pass);
+    expect(entryAt(store, 1)).toMatchObject({ phase: { kind: "settled" }, draft: "" });
+  });
+
+  it("Should keep a failed answer on the screen while its computer is offline", async () => {
+    const offline = {
+      ...needsYouComputer(fixtureStudio),
+      computer: { ...fixtureStudio, status: "offline" },
+    };
+    const list = jest
+      .fn<Promise<NeedsYouComputer[]>, []>()
+      .mockResolvedValueOnce(twoRequests)
+      .mockResolvedValueOnce([offline])
+      .mockResolvedValueOnce([needsYouComputer(fixtureStudio)]);
+    const { store } = await loadedStore(twoRequests, { list, approve: refuse(0, "network") });
+    await store.decide(entryAt(store, 0), "allow-once", pass);
+    await store.load();
+    expect(store.getSnapshot().entries).toHaveLength(1);
+    expect(entryAt(store, 0).phase).toEqual({ kind: "idle", problem: "unreachable" });
+
+    // The computer is back and no longer lists the request.
+    await store.load();
+    expect(store.getSnapshot().entries).toHaveLength(0);
+  });
+
+  it("Should not say that nothing waits before the first connection", async () => {
+    const connecting = {
+      computer: { ...fixtureStudio, status: CONNECTING_COMPUTER_STATUS },
+      interactions: [],
+    };
+    const list = jest
+      .fn<Promise<NeedsYouComputer[]>, []>()
+      .mockResolvedValueOnce([connecting])
+      .mockResolvedValue(twoRequests);
+    const { store } = await loadedStore(twoRequests, { list });
+    expect(store.getSnapshot().status).toBe("loading");
+
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", count: 2 });
+  });
+
+  it("Should find a request by the interaction ID of a notification (US-020.AC-2)", async () => {
+    const { store } = await loadedStore();
+    const { interaction } = command;
+    const target = {
+      computerId: fixtureStudio.id,
+      workspaceId: "ws_northstar",
+      sessionId: interaction.session_id,
+      requestId: interaction.interaction_id,
+    };
+    expect(findEntry(store.getSnapshot(), target)?.item.interaction).toBe(interaction);
+  });
+
+  it("Should keep the last requests and mark them as old when a load fails", async () => {
+    const list = jest
+      .fn<Promise<NeedsYouComputer[]>, []>()
+      .mockResolvedValueOnce(twoRequests)
+      .mockRejectedValueOnce(new ComputerApiError({ status: 0 }));
+    const { store } = await loadedStore(twoRequests, { list });
+    await store.reload();
+
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", stale: true, count: 2 });
+  });
+});

@@ -5,9 +5,21 @@ description: Buy Pro, manage recurring payments, and find the refund window for 
 
 ## Buy Pro
 
-Open [Get Compozy Pro](https://cloud.compozy.com/billing/upgrade) and continue with Google or GitHub. Choose annual billing at USD 79.99 per year or monthly billing at USD 9.99 per month. Stripe calculates applicable taxes and accepts promotion codes at checkout. After paying, sign in to CompozyOS with the same account.
+Open [Get Compozy Pro](https://cloud.compozy.com/billing/upgrade) and continue with Apple, Google, or GitHub. Choose annual billing at USD 79.99 per year or monthly billing at USD 9.99 per month. Stripe calculates applicable taxes and accepts promotion codes at checkout. After paying, sign in to CompozyOS with the same account.
 
 From a signed-in installation, `compozy account upgrade --annual` opens annual checkout. Omit `--annual` for monthly billing.
+
+## Buy Pro on your phone
+
+In the [CompozyOS phone app](/docs/computers/phone-app), buy Pro with the App Store or Google Play.
+The store bills the subscription and sets the price in your country. Pro from any source works on
+every device of the account. You cannot start a Stripe checkout while a store subscription is active,
+or for 15 minutes after a store purchase starts. If a store subscription and a Stripe subscription become active together, the store
+subscription stays. Compozy Cloud cancels the Stripe subscription at once with a prorated refund and
+sends you an email.
+
+Manage and cancel a store subscription in the App Store or Google Play settings. The store handles its
+refunds. Account deletion does not cancel a store subscription. Cancel it in the store.
 
 ## Change your plan or payment method
 

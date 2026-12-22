@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -194,6 +194,9 @@ describe("This computer → Devices approvals & Hosted route (U1)", () => {
       body: { approve: true },
     });
 
+    // The phone app line waits for phone access.
+    expect(screen.queryByText("Get the CompozyOS app")).not.toBeInTheDocument();
+
     // Toggle Hosted route ON and verify Hosted route ready + hostname renders.
     await user.click(screen.getByRole("switch", { name: "Hosted route" }));
     await waitFor(() =>
@@ -203,5 +206,10 @@ describe("This computer → Devices approvals & Hosted route (U1)", () => {
     );
     await expect(screen.findByText("Hosted route ready")).resolves.toBeVisible();
     expect(screen.getByText("studio.compozy.run")).toBeInTheDocument();
+    const phoneApp = screen.getByRole("group", { name: "Get the CompozyOS app" });
+    expect(within(phoneApp).getByRole("link", { name: "Google Play" })).toHaveAttribute(
+      "href",
+      "https://play.google.com/store/apps/details?id=com.compozy.app"
+    );
   });
 });

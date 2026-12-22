@@ -1,10 +1,13 @@
+import {
+  type AgentEventPayload,
+  type CompozyPermissionData,
+  isClarifyEventData,
+} from "@compozy/client-core";
 import type { DataMessagePartProps } from "@assistant-ui/react";
 
 import { ClarificationDataPart } from "../components/clarification-data-part";
 import { PermissionDataPart } from "../components/permission-data-part";
 import { RuntimeActivityNotice } from "../components/runtime-activity-notice";
-import { isClarifyEventData } from "./clarify-event";
-import type { AgentEventPayload, CompozyPermissionData } from "../types";
 
 export function CompozyPermissionDataRenderer({
   data,

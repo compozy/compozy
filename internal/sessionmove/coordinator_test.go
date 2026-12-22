@@ -42,12 +42,12 @@ func (b *testBridge) List(context.Context) ([]computers.View, error) {
 		{
 			ID: "cmp_A", Name: "Source",
 			Status: computers.Connected,
-			Scopes: remoteproto.DefaultScopes(false),
+			Scopes: remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, false),
 		},
 		{
 			ID: "cmp_B", Name: "Target",
 			Status: computers.Connected,
-			Scopes: remoteproto.DefaultScopes(false),
+			Scopes: remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, false),
 		},
 	}, nil
 }

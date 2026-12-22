@@ -6,6 +6,7 @@ func supplementalOperationSpecs() []OperationSpec {
 	specs := sessionCatalogOperations()
 	specs = append(specs, toolApprovalGrantOperationSpecs()...)
 	specs = append(specs, automationSuggestionOperationSpecs()...)
+	specs = append(specs, mobileSessionOperations()...)
 	return append(specs, clarifyOperationSpecs()...)
 }
 

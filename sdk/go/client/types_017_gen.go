@@ -22,6 +22,51 @@ type MigrationSummary struct {
 // MissingPolicy is a daemon API value.
 type MissingPolicy string
 
+// MobileAgentOption is a daemon API value.
+type MobileAgentOption struct {
+	Name            string         `json:"name"`
+	DisplayName     string         `json:"display_name"`
+	Appearance      map[string]any `json:"appearance,omitempty"`
+	Provider        string         `json:"provider,omitempty"`
+	Model           string         `json:"model,omitempty"`
+	ReasoningEffort Effort         `json:"reasoning_effort,omitempty"`
+	Default         bool           `json:"default"`
+}
+
+// MobileRuntimeModelOption is a daemon API value.
+type MobileRuntimeModelOption struct {
+	ID                     string   `json:"id"`
+	DisplayName            string   `json:"display_name"`
+	ReasoningEfforts       []Effort `json:"reasoning_efforts"`
+	DefaultReasoningEffort Effort   `json:"default_reasoning_effort,omitempty"`
+	Speeds                 []Speed  `json:"speeds"`
+}
+
+// MobileRuntimeOptionsResponse is a daemon API value.
+type MobileRuntimeOptionsResponse struct {
+	Providers []MobileRuntimeProviderOption `json:"providers"`
+}
+
+// MobileRuntimeProviderOption is a daemon API value.
+type MobileRuntimeProviderOption struct {
+	ID          string                     `json:"id"`
+	DisplayName string                     `json:"display_name"`
+	Models      []MobileRuntimeModelOption `json:"models"`
+}
+
+// MobileSessionOptionsResponse is a daemon API value.
+type MobileSessionOptionsResponse struct {
+	Workspaces []MobileWorkspaceOption `json:"workspaces"`
+	Agents     []MobileAgentOption     `json:"agents"`
+}
+
+// MobileWorkspaceOption is a daemon API value.
+type MobileWorkspaceOption struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+}
+
 // ModelCatalogCostPayload is a daemon API value.
 type ModelCatalogCostPayload struct {
 	InputPerMillion      *float64 `json:"input_per_million,omitempty"`
@@ -399,40 +444,4 @@ type OTelSignalStatusPayload struct {
 	LastExportAt   time.Time `json:"last_export_at,omitzero"`
 	LastErrorClass string    `json:"last_error_class,omitempty"`
 	FailedExports  int64     `json:"failed_exports"`
-}
-
-// OTelStatusPayload is a daemon API value.
-type OTelStatusPayload struct {
-	State              string                  `json:"state"`
-	Protocol           string                  `json:"protocol,omitempty"`
-	EndpointHost       string                  `json:"endpoint_host,omitempty"`
-	SampleRatio        float64                 `json:"sample_ratio"`
-	ForwardToProviders bool                    `json:"forward_to_providers"`
-	Traces             OTelSignalStatusPayload `json:"traces"`
-	Metrics            OTelSignalStatusPayload `json:"metrics"`
-	DroppedSpans       int64                   `json:"dropped_spans"`
-}
-
-// ObserveFailureHealthPayload is a daemon API value.
-type ObserveFailureHealthPayload struct {
-	Status string                        `json:"status"`
-	Total  int                           `json:"total"`
-	ByKind map[FailureKind]int           `json:"by_kind,omitempty"`
-	Recent []SessionFailureHealthPayload `json:"recent,omitempty"`
-}
-
-// ObserveHealthPayload is a daemon API value.
-type ObserveHealthPayload struct {
-	Status             string                          `json:"status"`
-	UptimeSeconds      int64                           `json:"uptime_seconds"`
-	ActiveSessions     int                             `json:"active_sessions"`
-	ActiveAgents       int                             `json:"active_agents"`
-	GlobalDBSizeBytes  int64                           `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64                           `json:"session_db_size_bytes"`
-	Persistence        ObservePersistenceHealthPayload `json:"persistence"`
-	Retention          ObserveRetentionHealthPayload   `json:"retention"`
-	Failures           ObserveFailureHealthPayload     `json:"failures"`
-	AgentProbes        []AgentProbeHealthPayload       `json:"agent_probes,omitempty"`
-	Activities         []SessionActivityHealthPayload  `json:"activities,omitempty"`
-	Version            string                          `json:"version"`
 }

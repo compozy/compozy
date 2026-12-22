@@ -1,6 +1,6 @@
+import type { PermissionRequest } from "@compozy/client-core";
 import type {
   OperatorNotificationEventPayload,
-  PermissionRequest,
   SessionApprovalResponse,
   SessionAttentionEventPayload,
   SessionCatalogEventPayload,

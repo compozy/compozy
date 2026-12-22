@@ -1,6 +1,6 @@
+import type { AgentEventPayload, CompozyPermissionData } from "@compozy/client-core";
 import { makeAssistantDataUI } from "@assistant-ui/react";
 
-import type { AgentEventPayload, CompozyPermissionData } from "../types";
 import { CompozyEventDataRenderer, CompozyPermissionDataRenderer } from "./session-data-renderers";
 
 export const CompozyPermissionDataUI = makeAssistantDataUI<CompozyPermissionData>({

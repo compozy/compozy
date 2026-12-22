@@ -1,0 +1,294 @@
+import type { components } from "@compozy/client";
+import {
+  OFFLINE_COMPUTER_STATUS,
+  PERMISSION_INTERACTION_KIND,
+  derivePendingPermissions,
+  interactionBlocksAgent,
+  needsYouItemKey,
+  pendingInteractions,
+  type InteractionAnswerResult,
+  type PendingInteraction,
+  type PermissionRequest,
+} from "@compozy/client-core";
+
+import type { AccountApi } from "@/data/account";
+import { ComputerApiError, isSuspended, toComputerApiError } from "@/data/api-error";
+import { jsonPost, sessionPath, type ComputerCalls } from "@/data/computer-calls";
+import type { ComputersApi } from "@/data/data-source";
+import {
+  CONNECTING_COMPUTER_STATUS,
+  type NeedsYouApi,
+  type NeedsYouComputer,
+  type RequestRecord,
+  type RequestTarget,
+} from "@/data/needs-you";
+import type { SessionRef, SessionsApi, SessionSummary, StreamHandle } from "@/data/sessions";
+import type { ComputerSnapshot } from "@/data/types";
+import { deriveComputerStatus } from "@/features/computers/computer-status";
+import { computerListAccess } from "@/features/sessions/list/session-list-model";
+
+type Schemas = components["schemas"];
+
+/** While a change stream is down, this read keeps US-017.EC-1: a change shows within 5 seconds. */
+export const WATCH_FALLBACK_MS = 4_000;
+/** One turn can change a session many times in a second. One report covers them. */
+const CHANGE_DELAY_MS = 300;
+/** The age at which a load reads the computers of the account again. */
+const COMPUTERS_MAX_AGE_MS = 8_000;
+const SESSION_LIMIT = 100;
+/** After this time, a computer that does not answer stops holding back the others. */
+const READ_LIMIT_MS = 10_000;
+
+export interface ComputerNeedsYouDeps {
+  computers: Pick<ComputersApi, "list" | "onChange">;
+  sessions: Pick<SessionsApi, "list" | "watchList" | "get" | "transcript">;
+  calls: ComputerCalls;
+  account: Pick<AccountApi, "devices">;
+}
+
+/** What `watch` holds. It ends with the last watcher, so an account never sees older computers. */
+interface Watch {
+  snapshots: ComputerSnapshot[];
+  readAt: number;
+  streams: Map<string, StreamHandle>;
+}
+
+/** Rejects when the read takes too long. */
+async function withinLimit<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new ComputerApiError({ status: 0 })), READ_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([read, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The pending requests of the account's computers, over the session calls (US-017 to US-019). */
+export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouApi {
+  const { computers, sessions, calls } = deps;
+  const watchers = new Set<() => void>();
+  /** A request never changes, so its transcript is read once. */
+  const permissions = new Map<string, PermissionRequest>();
+  let active: Watch | null = null;
+  let endWatch: () => void = () => undefined;
+
+  async function readComputers(): Promise<ComputerSnapshot[]> {
+    const watch = active;
+    if (watch && Date.now() - watch.readAt < COMPUTERS_MAX_AGE_MS) return watch.snapshots;
+    const snapshots = await computers.list().catch(cause => {
+      throw toComputerApiError(cause);
+    });
+    if (watch && watch === active) {
+      watch.snapshots = snapshots;
+      watch.readAt = Date.now();
+      syncStreams(watch);
+    }
+    return snapshots;
+  }
+
+  /** The exact command or file change. Null when the newest transcript page does not have it. */
+  async function permissionOf(
+    ref: SessionRef,
+    interaction: PendingInteraction
+  ): Promise<PermissionRequest | null> {
+    if (interaction.kind !== PERMISSION_INTERACTION_KIND) return null;
+    const key = needsYouItemKey(ref.computerId, interaction);
+    const known = permissions.get(key);
+    if (known) return known;
+    try {
+      const { entries } = await withinLimit(sessions.transcript(ref));
+      const request = derivePendingPermissions(
+        entries.map(({ message }) => ({ content: message.parts }))
+      ).find(({ requestId }) => requestId === interaction.provider_request_id);
+      if (request) permissions.set(key, request);
+      return request ?? null;
+    } catch (cause) {
+      if (isSuspended(cause)) throw cause;
+      // The card says that the details are not available. The next load reads them again.
+      return null;
+    }
+  }
+
+  async function waitingSessions(computerId: string): Promise<SessionSummary[]> {
+    const rows = new Map<string, SessionSummary>();
+    let cursor: string | null = null;
+    do {
+      const page = await sessions.list(computerId, { cursor, limit: SESSION_LIMIT, waiting: true });
+      for (const session of page.sessions) rows.set(session.id, session);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return [...rows.values()];
+  }
+
+  async function readComputer({ computer }: ComputerSnapshot): Promise<NeedsYouComputer> {
+    const { id, name } = computer;
+    try {
+      const rows = await withinLimit(waitingSessions(id));
+      const requests = new Map<string, PermissionRequest>();
+      const waiting = rows.flatMap(session =>
+        // The agent does not wait for the other questions. They show in the session only.
+        pendingInteractions(session)
+          .filter(interactionBlocksAgent)
+          .map(interaction => ({ session, interaction }))
+      );
+      await Promise.all(
+        waiting.map(async ({ session, interaction }) => {
+          const ref = {
+            computerId: id,
+            workspaceId: session.workspace_id,
+            sessionId: interaction.session_id,
+          };
+          const request = await permissionOf(ref, interaction);
+          if (request) requests.set(interaction.provider_request_id, request);
+        })
+      );
+      return {
+        computer: { id, name, status: "online" },
+        interactions: waiting.map(({ interaction }) => interaction),
+        sessions: new Map(rows.map(session => [session.id, session])),
+        permissions: requests,
+      };
+    } catch (cause) {
+      if (isSuspended(cause)) throw cause;
+      // The other computers still show their requests.
+      return unread(computer, OFFLINE_COMPUTER_STATUS);
+    }
+  }
+
+  function unread({ id, name }: ComputerSnapshot["computer"], status: string): NeedsYouComputer {
+    return { computer: { id, name, status }, interactions: [] };
+  }
+
+  // Changes
+
+  function syncStreams(watch: Watch) {
+    const live = new Set(
+      watch.snapshots
+        .filter(snapshot => computerListAccess(snapshot) === "live")
+        .map(({ computer }) => computer.id)
+    );
+    for (const [id, stream] of watch.streams) {
+      if (live.has(id)) continue;
+      watch.streams.delete(id);
+      stream.close();
+    }
+    for (const id of live) if (!watch.streams.has(id)) openStream(watch, id);
+  }
+
+  function openStream(watch: Watch, computerId: string) {
+    const drop = () => {
+      if (watch.streams.get(computerId) !== handle) return;
+      watch.streams.delete(computerId);
+      handle.close();
+    };
+    const handle: StreamHandle = sessions.watchList(computerId, {
+      onEvent: changed,
+      // The stream reports nothing while it is down, so the timer reads and opens a new one.
+      onError: error => {
+        if (!isSuspended(error)) drop();
+      },
+      onClose: drop,
+    });
+    watch.streams.set(computerId, handle);
+  }
+
+  let changeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function changed() {
+    changeTimer ??= setTimeout(() => {
+      changeTimer = null;
+      for (const watcher of watchers) watcher();
+    }, CHANGE_DELAY_MS);
+  }
+
+  function startWatch() {
+    const watch: Watch = { snapshots: [], readAt: Number.NEGATIVE_INFINITY, streams: new Map() };
+    active = watch;
+    const stopChanges = computers.onChange(snapshots => {
+      watch.snapshots = snapshots;
+      watch.readAt = Date.now();
+      syncStreams(watch);
+      changed();
+    });
+    const timer = setInterval(() => {
+      const before = watch.streams.size;
+      syncStreams(watch);
+      if (watch.streams.size !== before) changed();
+    }, WATCH_FALLBACK_MS);
+    endWatch = () => {
+      active = null;
+      stopChanges();
+      clearInterval(timer);
+      if (changeTimer) clearTimeout(changeTimer);
+      changeTimer = null;
+      for (const stream of watch.streams.values()) stream.close();
+      watch.streams.clear();
+      permissions.clear();
+    };
+  }
+
+  const send = (target: RequestTarget, path: string, body: unknown) =>
+    calls.read<InteractionAnswerResult>(
+      target.computerId,
+      `${sessionPath(target)}${path}`,
+      jsonPost(body)
+    );
+
+  /** Empty when the list has no such computer. The view then says "your computer". */
+  async function computerName(computerId: string): Promise<string> {
+    const snapshots = await readComputers().catch(() => []);
+    const found = snapshots.find(({ computer }) => computer.id === computerId);
+    return found?.computer.name ?? "";
+  }
+
+  return {
+    async list() {
+      const snapshots = await readComputers();
+      const read = await Promise.all(
+        snapshots.map(snapshot => {
+          const access = computerListAccess(snapshot);
+          if (access === "live") return readComputer(snapshot);
+          if (access === "last_known") return unread(snapshot.computer, OFFLINE_COMPUTER_STATUS);
+          // A computer that refuses this phone is not offline, and the Computers tab says why.
+          return deriveComputerStatus(snapshot) === CONNECTING_COMPUTER_STATUS
+            ? unread(snapshot.computer, CONNECTING_COMPUTER_STATUS)
+            : null;
+        })
+      );
+      return read.filter(entry => entry !== null);
+    },
+
+    watch(onChange) {
+      watchers.add(onChange);
+      if (watchers.size === 1) startWatch();
+      return () => {
+        if (watchers.delete(onChange) && watchers.size === 0) endWatch();
+      };
+    },
+
+    approve: (target, body) => send(target, "/approve", body),
+    answer: (target, body) =>
+      send(target, `/clarifications/${encodeURIComponent(target.requestId)}/answer`, body),
+
+    async read(target): Promise<RequestRecord> {
+      const path = `${sessionPath(target)}/interactions/${encodeURIComponent(target.requestId)}`;
+      const [read, session, name] = await Promise.all([
+        calls.read<Schemas["SessionInteractionOutcomeResponse"]>(target.computerId, path),
+        // The request matters more than the title of its session.
+        sessions.get(target).catch(() => null),
+        computerName(target.computerId),
+      ]);
+      const interaction = read.request ?? null;
+      const permission = interaction && (await permissionOf(target, interaction));
+      return { read, computerName: name, session, interaction, permission };
+    },
+
+    async deviceNames() {
+      const devices = await deps.account.devices();
+      return new Map(devices.map(device => [device.id, device.name]));
+    },
+  };
+}

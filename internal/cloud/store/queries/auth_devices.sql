@@ -6,17 +6,16 @@ FROM device_keys k JOIN devices d ON d.id = k.device_id WHERE k.jkt = $1;
 
 -- name: AuthDevicePopulation :one
 SELECT
-    count(*) FILTER (WHERE kind <> 'browser' OR EXISTS (
-        SELECT 1 FROM device_keys k WHERE k.device_id = d.id AND k.activated_at IS NOT NULL
-    )) AS enrolled,
-    count(*) FILTER (WHERE admin AND revoked_at IS NULL AND EXISTS (
+    count(*) FILTER (WHERE kind IN ('desktop', 'cli')) AS enrolled,
+    count(*) FILTER (WHERE admin AND kind <> 'mobile' AND revoked_at IS NULL AND EXISTS (
         SELECT 1 FROM device_keys k WHERE k.device_id = d.id AND k.state = 'active'
     )) AS admins
 FROM devices d WHERE account_id = $1;
 
 -- name: InsertAuthDevice :exec
-INSERT INTO devices (id, account_id, name, kind, installation_id, browser_binding_sha256, admin, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO devices (
+    id, account_id, name, kind, installation_id, browser_binding_sha256, admin, last_seen_at, platform, model
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(platform), sqlc.narg(model));
 
 -- name: InsertAuthDeviceKey :execrows
 INSERT INTO device_keys (jkt, device_id, public_jwk, origin, state, pending_expires_at, created_at, activated_at)
@@ -24,7 +23,7 @@ VALUES ($1, $2, sqlc.arg(public_jwk)::text::jsonb, $3, $4, $5, $6, $7)
 ON CONFLICT DO NOTHING;
 
 -- name: PromoteRecoveredAdmin :exec
-UPDATE devices SET admin = true WHERE id = $1 AND revoked_at IS NULL;
+UPDATE devices SET admin = true WHERE id = $1 AND revoked_at IS NULL AND kind IN ('desktop', 'cli');
 
 -- name: AdvanceAuthDeviceActivity :one
 UPDATE devices SET last_seen_at = greatest(last_seen_at, sqlc.arg(as_of)) WHERE id = $1
@@ -38,7 +37,8 @@ INSERT INTO device_sessions (id, account_id, device_id, jkt, refresh_token_sha25
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 
 -- name: ReadAuthDeviceSession :one
-SELECT s.*, a.state AS account_state, a.security_epoch, d.admin, d.revoked_at AS device_revoked_at, k.state AS key_state
+SELECT s.*, a.state AS account_state, a.security_epoch, d.admin, d.revoked_at AS device_revoked_at, k.state AS key_state,
+    d.kind AS device_kind, d.last_fresh_auth_at
 FROM device_sessions s
 JOIN accounts a ON a.id = s.account_id
 JOIN devices d ON d.id = s.device_id AND d.account_id = s.account_id

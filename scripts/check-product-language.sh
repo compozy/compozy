@@ -247,7 +247,7 @@ rule_c_allowed() {
   case "$1" in
     web/src/systems/theme/__tests__/theme-runtime.test.ts) return 0 ;;
     web/src/systems/os/apps/settings/__tests__/appearance-settings-pane.test.tsx) return 0 ;;
-    packages/ui/src/lib/identity-palette.ts | packages/ui/src/lib/__tests__/identity-palette.test.ts) return 0 ;;
+    packages/client-core/src/identity/identity-palette.ts | packages/ui/src/lib/__tests__/identity-palette.test.ts) return 0 ;;
     packages/site/lib/__tests__/opengraph-image.test.tsx | packages/ui/src/components/custom/__tests__/logo.test.tsx) return 0 ;;
   esac
   return 1

@@ -12,3 +12,4 @@ Production serves `https://cloud.compozy.com` from Neon `main` and uses live Str
 - [Respond to tunnel exhaustion](tunnel-exhaustion.md)
 - [Suspend an account, handle abuse or reply to a privacy request](suspension-abuse.md)
 - [Temporarily enable sign-in grace](gate-grace.md)
+- [Set up the mobile E2E staging stack](mobile-e2e-staging.md)

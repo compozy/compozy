@@ -1,0 +1,190 @@
+import { ComputerApiError } from "@/data/api-error";
+import { createComputerCalls } from "@/data/computer-calls";
+import { fixtureQuestion, fixtureStudioSessions } from "@/data/fixture-sessions";
+import { fixturePermissionTranscript } from "@/data/fixture-transcripts";
+import { fixtureComputersByStatus } from "@/data/fixtures";
+import type { StreamHandlers, TranscriptPageData } from "@/data/sessions";
+import type { ComputerSnapshot } from "@/data/types";
+
+import {
+  WATCH_FALLBACK_MS,
+  createComputerNeedsYouApi,
+  type ComputerNeedsYouDeps,
+} from "../needs-you/computer-needs-you";
+
+const { online, offline, connecting, notAllowed } = fixtureComputersByStatus;
+const waiting = fixtureStudioSessions.filter(session => session.pending_interactions.length > 0);
+const TARGET = {
+  computerId: online.computer.id,
+  workspaceId: "ws/platform",
+  sessionId: "ses_ledger_v2",
+  requestId: fixtureQuestion.provider_request_id,
+};
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+function setup(snapshots: ComputerSnapshot[] = [online]) {
+  const streams: { id: string; handlers: StreamHandlers<void>; close: jest.Mock }[] = [];
+  const list = jest.fn(async (_id: string, _options?: object) => ({
+    sessions: waiting,
+    nextCursor: null as string | null,
+  }));
+  const transcript = jest.fn(
+    async () => ({ entries: fixturePermissionTranscript }) as unknown as TranscriptPageData
+  );
+  const respond = jest.fn(async (_path: string, _init?: RequestInit) => json({}));
+  const deps: ComputerNeedsYouDeps = {
+    computers: { list: async () => snapshots, onChange: () => () => undefined },
+    sessions: {
+      list,
+      transcript,
+      get: async () => waiting[1]!,
+      watchList: (id, handlers) => {
+        const close = jest.fn();
+        streams.push({ id, handlers, close });
+        return { close };
+      },
+    },
+    calls: createComputerCalls(() => respond as unknown as typeof fetch),
+    account: {
+      devices: async () => [
+        {
+          id: "dev_mac",
+          name: "Maya's MacBook",
+          kind: "desktop",
+          lastSeenAt: "",
+          thisDevice: false,
+          platform: null,
+          model: null,
+        },
+      ],
+    },
+  };
+  return { api: createComputerNeedsYouApi(deps), list, transcript, respond, streams };
+}
+
+describe("createComputerNeedsYouApi", () => {
+  it("Should read each request with its session and its exact tool input (US-017.AC-1)", async () => {
+    const { api, list } = setup();
+    const [studio] = await api.list();
+
+    expect(list).toHaveBeenCalledWith(
+      online.computer.id,
+      expect.objectContaining({ waiting: true })
+    );
+    expect(studio?.interactions).toHaveLength(2);
+    expect(studio?.sessions?.get("ses_ledger_v2")?.name).toBe(
+      "Cut settlement reads over to ledger v2"
+    );
+    expect(studio?.permissions?.get("perm_01JFREFUND")?.toolInput).toHaveProperty("command");
+  });
+
+  it("Should leave out a question that does not stop the agent", async () => {
+    const { api, list } = setup();
+    const question = { ...fixtureQuestion, mode: "nonblocking" };
+    list.mockResolvedValue({
+      sessions: [{ ...waiting[1]!, pending_interactions: [question] }],
+      nextCursor: null,
+    });
+    expect((await api.list())[0]?.interactions).toEqual([]);
+  });
+
+  it("Should report each computer by what the phone knows about it", async () => {
+    const { api } = setup([online, offline, connecting, notAllowed]);
+    const statuses = (await api.list()).map(({ computer }) => [computer.id, computer.status]);
+    expect(statuses).toEqual([
+      [online.computer.id, "online"],
+      [offline.computer.id, "offline"],
+      [connecting.computer.id, "connecting"],
+    ]);
+  });
+
+  it("Should keep the other computers when one does not answer", async () => {
+    const second = { ...online, computer: { ...online.computer, id: "cmp_second" } };
+    const { api, list } = setup([online, second]);
+    list.mockRejectedValueOnce(new ComputerApiError({ status: 0 }));
+    const read = await api.list();
+    expect(read.map(({ computer }) => computer.status)).toEqual(["offline", "online"]);
+    expect(read[1]?.interactions).toHaveLength(2);
+  });
+
+  it("Should send only the fields that a phone may send", async () => {
+    const { api, respond } = setup();
+    const base = "/api/workspaces/ws%2Fplatform/sessions/ses_ledger_v2";
+    respond.mockImplementation(async () => json({ outcome: "applied" }));
+
+    const decision = { request_id: "perm_1", turn_id: "turn_1", decision: "allow-once" };
+    await api.approve(TARGET, decision);
+    await expect(api.answer(TARGET, { choice_index: 1 })).resolves.toEqual({ outcome: "applied" });
+
+    expect(
+      respond.mock.calls.map(([path, init]) => [path, JSON.parse(String(init?.body))])
+    ).toEqual([
+      [`${base}/approve`, decision],
+      [`${base}/clarifications/${TARGET.requestId}/answer`, { choice_index: 1 }],
+    ]);
+  });
+
+  it("Should reject with the code of the computer", async () => {
+    const { api, respond } = setup();
+    respond.mockResolvedValue(json({ code: "access_unconfirmed" }, 503));
+    const refused = api.answer(TARGET, { text: "Yes" });
+    await expect(refused).rejects.toMatchObject({ status: 503, code: "access_unconfirmed" });
+  });
+
+  it("Should read one request by its ID with its session and computer (US-018.EC-1)", async () => {
+    const { api, respond } = setup();
+    respond.mockResolvedValue(
+      json({
+        request_id: TARGET.requestId,
+        kind: "clarify",
+        status: "pending",
+        request: fixtureQuestion,
+      })
+    );
+    await expect(api.read(TARGET)).resolves.toMatchObject({
+      computerName: online.computer.name,
+      session: { id: "ses_ledger_v2" },
+      interaction: { title: fixtureQuestion.title },
+      permission: null,
+    });
+    expect((await api.deviceNames()).get("dev_mac")).toBe("Maya's MacBook");
+  });
+
+  describe("watch", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("Should report a change within 5 seconds, also after the stream drops (US-017.EC-1)", async () => {
+      const { api, streams, transcript } = setup([online, offline]);
+      const onChange = jest.fn();
+      const stop = api.watch(onChange);
+      await api.list();
+      expect(streams.map(({ id }) => id)).toEqual([online.computer.id]);
+
+      // Many events of one turn give one report.
+      streams[0]!.handlers.onEvent();
+      streams[0]!.handlers.onEvent();
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(onChange).toHaveBeenCalledTimes(1);
+
+      streams[0]!.handlers.onError(new ComputerApiError({ status: 0 }));
+      await jest.advanceTimersByTimeAsync(WATCH_FALLBACK_MS + 500);
+      expect(streams).toHaveLength(2);
+      expect(onChange).toHaveBeenCalledTimes(2);
+
+      // The request did not change, so its transcript is not read again.
+      await api.list();
+      expect(transcript).toHaveBeenCalledTimes(1);
+
+      stop();
+      expect(streams[1]!.close).toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(WATCH_FALLBACK_MS);
+      expect(streams).toHaveLength(2);
+    });
+  });
+});

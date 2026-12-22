@@ -1,56 +1,42 @@
 package computers
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"crypto"
-	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
-	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/hashicorp/yamux"
-
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteclient"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
 
 const (
-	tunnelHTTPOrigin  = routeHTTPScheme + "://" + remoteproto.TunnelHost
-	tunnelProofOrigin = "https://" + remoteproto.TunnelHost
+	tunnelHTTPOrigin  = remoteclient.TunnelHTTPOrigin
+	tunnelProofOrigin = remoteclient.TunnelProofOrigin
 	healthInterval    = 2 * time.Second
-	headerTimeout     = 6 * time.Second
+	headerTimeout     = remoteclient.DefaultHeaderTimeout
 	// patientHeaderTimeout covers the longest accepted transcription plus upload and reply time.
 	// It also covers a prompt that starts the agent runtime before the remote daemon answers.
 	patientHeaderTimeout = config.MaxSessionVoiceTimeout + 15*time.Second
-	tunnelTimeout        = 2500 * time.Millisecond
-	tunnelIOTimeout      = 3 * time.Second
+	tunnelTimeout        = remoteclient.DefaultDialTimeout
 	policyCloseDrain     = 1500 * time.Millisecond
 	maxTunnelResponse    = 64 << 10
 )
 
+// tunnel adds the controller's transport policy to a shared remoteclient tunnel.
 type tunnel struct {
-	mux           *yamux.Session
-	socket        *websocket.Conn
+	*remoteclient.Tunnel
 	transport     *http.Transport
 	moveTransport *http.Transport
 	// patient serves the few routes whose reply waits on slow work; see WaitsForWork.
 	patient *http.Transport
-	once    sync.Once
 }
 
 type connection struct {
@@ -85,106 +71,25 @@ func routeClient(kind remoteproto.RouteKind) *http.Client {
 func fetchDescriptor(
 	ctx context.Context, origin *url.URL, client *http.Client,
 ) (remoteproto.Descriptor, error) {
-	descriptor, err := remoteproto.FetchDescriptor(ctx, origin, client)
-	switch {
-	case errors.Is(err, remoteproto.ErrDescriptorPlanRequired):
-		return remoteproto.Descriptor{}, ErrPlanRequired
-	case errors.Is(err, remoteproto.ErrDescriptorTLS):
-		return remoteproto.Descriptor{}, ErrHostedTLS
-	case err != nil:
-		return remoteproto.Descriptor{}, ErrOffline
-	default:
-		return descriptor, nil
-	}
+	return remoteclient.FetchDescriptor(ctx, origin, client)
 }
 
+// dialTunnel opens the shared tunnel and adds the controller transports.
+// ctx bounds the tunnel life; the remoteclient dial timeout bounds the handshake.
 func dialTunnel(
-	ctx context.Context, origin *url.URL, client *http.Client, pin string, now time.Time,
+	ctx context.Context, origin *url.URL, client *http.Client,
+	computer remoteproto.ComputerID, pin string, now func() time.Time,
 ) (*tunnel, error) {
-	dial, cancel := context.WithTimeout(ctx, tunnelTimeout)
-	defer cancel()
-	target := origin.JoinPath(remoteproto.TunnelPath)
-	socket, response, err := websocket.Dial(dial, target.String(), &websocket.DialOptions{
-		HTTPClient: client, CompressionMode: websocket.CompressionDisabled,
-	})
+	dialer := remoteclient.Dialer{HTTP: client, Now: now, DialTimeout: tunnelTimeout, HeaderTimeout: headerTimeout}
+	shared, err := dialer.DialTunnel(ctx, origin, computer, pin)
 	if err != nil {
-		if response != nil && response.Body != nil {
-			planRequired := planRequiredResponse(response)
-			if closeErr := response.Body.Close(); closeErr != nil {
-				slog.DebugContext(ctx, "Could not close remote tunnel refusal", "error", closeErr)
-			}
-			if planRequired {
-				return nil, ErrPlanRequired
-			}
-		}
-		return nil, ErrOffline
+		return nil, err
 	}
-	transport := websocket.NetConn(ctx, socket, websocket.MessageBinary)
-	// #nosec G402 -- the replacement verifier requires the pinned private root and server name.
-	inner := tls.Client(transport, &tls.Config{
-		MinVersion: tls.VersionTLS13, InsecureSkipVerify: true,
-		VerifyConnection: func(state tls.ConnectionState) error { return verifyTunnelRoot(state, pin, now) },
-	})
-	if err := inner.HandshakeContext(dial); err != nil {
-		return nil, errors.Join(err, socket.CloseNow())
-	}
-	return multiplexTunnel(inner, socket)
-}
-
-func planRequiredResponse(response *http.Response) bool {
-	if response.StatusCode != http.StatusPaymentRequired {
-		return false
-	}
-	var failure struct {
-		Code string `json:"code"`
-	}
-	return json.UnmarshalRead(io.LimitReader(response.Body, maxTunnelResponse), &failure) == nil &&
-		failure.Code == CodePlanRequired
-}
-
-func verifyTunnelRoot(state tls.ConnectionState, pin string, now time.Time) error {
-	if len(state.PeerCertificates) != 2 {
-		return ErrPinMismatch
-	}
-	root := state.PeerCertificates[1]
-	hash := sha256.Sum256(root.Raw)
-	if !root.IsCA || hex.EncodeToString(hash[:]) != pin {
-		return ErrPinMismatch
-	}
-	roots := x509.NewCertPool()
-	roots.AddCert(root)
-	_, err := state.PeerCertificates[0].Verify(x509.VerifyOptions{
-		Roots: roots, DNSName: remoteproto.TunnelHost, CurrentTime: now,
-	})
-	if err != nil {
-		return ErrPinMismatch
-	}
-	return nil
-}
-
-func multiplexTunnel(inner net.Conn, socket *websocket.Conn) (*tunnel, error) {
-	options := yamux.DefaultConfig()
-	options.LogOutput = io.Discard
-	options.KeepAliveInterval = tunnelIOTimeout
-	options.ConnectionWriteTimeout = tunnelIOTimeout
-	options.StreamOpenTimeout = tunnelIOTimeout
-	options.StreamCloseTimeout = tunnelIOTimeout
-	mux, err := yamux.Client(inner, options)
-	if err != nil {
-		return nil, errors.Join(err, socket.CloseNow())
-	}
-	transport, patient := tunnelTransports(func(ctx context.Context, _, _ string) (net.Conn, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		return mux.Open()
-	}, headerTimeout, patientHeaderTimeout)
+	transport, patient := tunnelTransports(shared.DialContext, headerTimeout, patientHeaderTimeout)
 	// Move peers have a controller-owned deadline that includes the target setup allowance.
 	moveTransport := transport.Clone()
 	moveTransport.ResponseHeaderTimeout = 0
-	return &tunnel{
-		mux: mux, socket: socket, transport: transport, moveTransport: moveTransport, patient: patient,
-	}, nil
+	return &tunnel{Tunnel: shared, transport: transport, moveTransport: moveTransport, patient: patient}, nil
 }
 
 // tunnelTransports returns the bridge transport and a twin that waits longer for response headers.
@@ -213,17 +118,10 @@ func (t *tunnel) transportFor(req *http.Request) *http.Transport {
 }
 
 func (t *tunnel) close() {
-	t.once.Do(func() {
-		if err := t.socket.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
-			slog.Debug("Could not close the remote tunnel WebSocket", "error", err)
-		}
-		if err := t.mux.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			slog.Debug("Could not close the remote tunnel multiplexer", "error", err)
-		}
-		t.transport.CloseIdleConnections()
-		t.moveTransport.CloseIdleConnections()
-		t.patient.CloseIdleConnections()
-	})
+	t.Close()
+	t.transport.CloseIdleConnections()
+	t.moveTransport.CloseIdleConnections()
+	t.patient.CloseIdleConnections()
 }
 
 func (c *connection) drainPolicyClose(ctx context.Context, failure error) {
@@ -232,7 +130,7 @@ func (c *connection) drainPolicyClose(ctx context.Context, failure error) {
 	default:
 		return
 	}
-	if c.mux.NumStreams() == 0 {
+	if c.NumStreams() == 0 {
 		return
 	}
 	// The host sends policy close frames on separate streams from the health response.
@@ -240,57 +138,8 @@ func (c *connection) drainPolicyClose(ctx context.Context, failure error) {
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-	case <-c.mux.CloseChan():
+	case <-c.CloseChan():
 	case <-timer.C:
-	}
-}
-
-func (t *tunnel) mint(
-	ctx context.Context, grant string, key crypto.Signer, now time.Time,
-) (remoteproto.MintResponse, error) {
-	proof, err := remoteproto.BuildDPoP(key, http.MethodPost, tunnelProofOrigin+remoteproto.SessionPath, "", now)
-	if err != nil {
-		return remoteproto.MintResponse{}, err
-	}
-	body, err := json.Marshal(remoteproto.MintRequest{Grant: grant, DPoP: proof})
-	if err != nil {
-		return remoteproto.MintResponse{}, err
-	}
-	request, err := http.NewRequestWithContext(
-		ctx, http.MethodPost, tunnelHTTPOrigin+remoteproto.SessionPath, bytes.NewReader(body),
-	)
-	if err != nil {
-		return remoteproto.MintResponse{}, err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	response, err := t.transport.RoundTrip(request)
-	if err != nil {
-		return remoteproto.MintResponse{}, ErrOffline
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusCreated {
-		return remoteproto.MintResponse{}, remoteFailure(response)
-	}
-	var session remoteproto.MintResponse
-	if err := json.UnmarshalRead(io.LimitReader(response.Body, maxTunnelResponse), &session); err != nil ||
-		session.Credential == "" || session.ExpiresAt <= now.Unix() {
-		return remoteproto.MintResponse{}, ErrOffline
-	}
-	return session, nil
-}
-
-func remoteFailure(response *http.Response) error {
-	var failure struct {
-		Code    string            `json:"code"`
-		Message string            `json:"error"`
-		Details map[string]string `json:"details"`
-	}
-	if err := json.UnmarshalRead(io.LimitReader(response.Body, maxTunnelResponse), &failure); err != nil {
-		return ErrOffline
-	}
-	return &Failure{
-		Status: response.StatusCode, Code: cmp.Or(failure.Code, ErrOffline.Code),
-		Message: cmp.Or(failure.Message, ErrOffline.Message), Details: failure.Details,
 	}
 }
 
@@ -299,15 +148,7 @@ func (c *connection) authenticate(req *http.Request, now time.Time) error {
 	if !now.Before(auth.expiresAt) {
 		return ErrSessionExpired
 	}
-	proof, err := remoteproto.BuildTunnelDPoP(
-		auth.key, c.descriptor.ComputerID, req.Method, req.URL.EscapedPath(), auth.credential, now,
-	)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "CompozyRemote "+auth.credential)
-	req.Header.Set("DPoP", proof)
-	return nil
+	return remoteclient.Authorize(req, c.descriptor.ComputerID, auth.credential, auth.key, now)
 }
 
 func (c *connection) check(ctx context.Context, now time.Time) routeDrop {
@@ -329,7 +170,12 @@ func (c *connection) check(ctx context.Context, now time.Time) routeDrop {
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
-		return routeDrop{err: remoteFailure(response), cause: "health_check_http_" + strconv.Itoa(response.StatusCode)}
+		return routeDrop{
+			err: remoteclient.ResponseFailure(
+				response,
+			),
+			cause: "health_check_http_" + strconv.Itoa(response.StatusCode),
+		}
 	}
 	return routeDrop{}
 }

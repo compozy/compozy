@@ -45,9 +45,16 @@ func (s *Service) AdminRevokeSession(
 ) (int64, error) {
 	return s.adminAccountChange(ctx, accountID, operatorEmail, "device_session_revoked",
 		map[string]any{"session_id": sessionID}, func(q *store.Queries) (bool, error) {
-			updated, err := q.RevokeAdminDeviceSession(ctx, accountID, sessionID, s.config.Now())
-			if err != nil || !updated {
-				return updated, err
+			now := s.config.Now()
+			device, err := q.RevokeAdminDeviceSession(ctx, accountID, sessionID, now)
+			if errors.Is(err, store.ErrNotFound) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			if err := q.SignOutDevicePush(ctx, accountID, device, now); err != nil {
+				return false, err
 			}
 			return true, q.NotifyControlEvent(ctx, store.ControlEvent{
 				Type: remoteproto.ControlDevicesChanged, AccountID: accountID,

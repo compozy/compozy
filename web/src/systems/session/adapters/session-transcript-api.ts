@@ -1,3 +1,4 @@
+import { sessionStreamQuery, type SessionStreamCursor } from "@compozy/client-core";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
@@ -13,13 +14,6 @@ import type { NormalizedSessionTranscriptResponse, SessionTranscriptQuery } from
 import { throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
-export interface SessionStreamCursor {
-  afterSequence?: number;
-  epoch?: number;
-  generation?: number;
-  limit?: number;
-}
-
 export function buildSessionStreamUrl(
   workspaceId: string,
   id: string,
@@ -27,19 +21,7 @@ export function buildSessionStreamUrl(
   computerId?: ComputerId
 ): string {
   const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(id)}/stream`;
-  const params = new URLSearchParams({ frames: "transcript" });
-  if (cursor.afterSequence !== undefined && cursor.afterSequence > 0) {
-    params.set("after_sequence", String(cursor.afterSequence));
-  }
-  if (cursor.epoch !== undefined) {
-    params.set("epoch", String(cursor.epoch));
-  }
-  if (cursor.generation !== undefined) {
-    params.set("generation", String(cursor.generation));
-  }
-  if (cursor.limit !== undefined) {
-    params.set("limit", String(cursor.limit));
-  }
+  const params = new URLSearchParams(sessionStreamQuery(cursor));
   return computerApiPath(computerId, `${path}?${params.toString()}`);
 }
 

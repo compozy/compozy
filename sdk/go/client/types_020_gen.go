@@ -69,6 +69,7 @@ type PatchOp struct {
 type PendingInteractionPayload struct {
 	Mode               string        `json:"mode,omitempty"`
 	ChoicesOnly        bool          `json:"choices_only,omitempty"`
+	Multiple           bool          `json:"multiple,omitempty"`
 	Description        string        `json:"description,omitempty"`
 	Recommended        *int          `json:"recommended,omitzero"`
 	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`

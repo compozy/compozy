@@ -1,3 +1,4 @@
+import type { AgentAppearance } from "@compozy/client-core/identity";
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
 export type AgentsResponse = OperationResponse<"listAgents", 200>;
@@ -72,18 +73,8 @@ export type ValidateAgentMemoryResponse = OperationResponse<"validateAgentMemory
 export type AgentMemoryHistoryResponse = OperationResponse<"listAgentMemoryHistory", 200>;
 export type RollbackAgentMemoryParams = OperationRequestBody<"rollbackAgentMemory">;
 
-/** The stored or resolved identity block of `_dx.md`; open on the wire, closed here. */
-export interface AgentAppearancePayload {
-  version: number;
-  avatar: "generated" | "icon" | "emoji";
-  seed?: string;
-  generation?: number;
-  icon?: string;
-  emoji?: string;
-  color?: string;
-  /** An icon or emoji on its tinted plate (`plate`, the default) or standing alone (`none`). */
-  background?: "plate" | "none";
-}
+/** The stored or resolved identity block of `_dx.md`. */
+export type AgentAppearancePayload = AgentAppearance;
 
 export type AgentInstanceState = "starting" | "active" | "paused";
 export type AgentInstanceActivity = "idle" | "working" | "waiting" | "failed" | "unknown";

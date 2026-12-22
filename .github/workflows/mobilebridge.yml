@@ -1,0 +1,249 @@
+name: Mobile bridge
+
+# Builds the gomobile bindings of sdk/mobilebridge (iOS xcframework and Android AAR), runs the
+# IT-031 interop tests through each binding against the tunnel fixture, and prints the S2 spike-gate
+# measurements: framework size per arch, cold connect p50, resume p50, and the internal-import check.
+# The same harness opens a sealed notification with the PushEnvelope sources of the phone app.
+# The Go unit and integration suites of the bridge run in the main CI lanes.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/mobilebridge.yml"
+      - "sdk/mobilebridge/**"
+      - "mobile/modules/compozy-bridge/**/PushEnvelope.*"
+      - "internal/mobilepush/testdata/**"
+      - "internal/remoteclient/**"
+      - "internal/remoteproto/**"
+      - "internal/testutil/tunnelfixture/**"
+      - "go.mod"
+      - "go.sum"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/mobilebridge.yml"
+      - "sdk/mobilebridge/**"
+      - "mobile/modules/compozy-bridge/**/PushEnvelope.*"
+      - "internal/mobilepush/testdata/**"
+      - "internal/remoteclient/**"
+      - "internal/remoteproto/**"
+      - "internal/testutil/tunnelfixture/**"
+      - "go.mod"
+      - "go.sum"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.5"
+  # gomobile, gobind, and the bind package use this one x/mobile version in each job.
+  # mobile/modules/compozy-bridge/scripts/build-mobilebridge.sh must use the same version.
+  GOMOBILE_VERSION: v0.0.0-20261210021432-8278c22f72ca
+  FIXTURE_PORT: "47231"
+
+jobs:
+  android:
+    name: Android AAR and IT-031
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install gomobile
+        run: |
+          go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}"
+          # gomobile init installs gobind@latest, so install the pinned gobind after it.
+          gomobile init
+          go install "golang.org/x/mobile/cmd/gobind@${GOMOBILE_VERSION}"
+          # gomobile bind needs golang.org/x/mobile/bind in the module graph. This edit stays in the job.
+          go get "golang.org/x/mobile/bind@${GOMOBILE_VERSION}"
+
+      - name: Check the bridge import closure
+        run: |
+          echo "Compozy packages in the sdk/mobilebridge closure:"
+          go list -deps ./sdk/mobilebridge | grep '^github.com/compozy/compozy/' | tee closure.txt
+          if grep -v -E '^github.com/compozy/compozy/(sdk/mobilebridge|internal/remoteclient|internal/remoteproto)$' closure.txt; then
+            echo "::error::sdk/mobilebridge imports Compozy packages outside the allowed closure"
+            exit 1
+          fi
+
+      - name: Bind the Android AAR
+        run: |
+          mkdir -p sdk/mobilebridge/build/android
+          # Google Play requires 16 KB page alignment, and gomobile does not set it.
+          gomobile bind -target=android -androidapi 26 -trimpath \
+            -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" \
+            -o sdk/mobilebridge/build/android/mobilebridge.aar ./sdk/mobilebridge
+          echo "MOBILEBRIDGE_GATE platform=android internal_import=ok (gomobile bound sdk/mobilebridge with internal/remoteclient)"
+
+      - name: Report the AAR size per ABI
+        run: |
+          aar=sdk/mobilebridge/build/android/mobilebridge.aar
+          echo "MOBILEBRIDGE_GATE platform=android metric=aar_bytes value=$(stat -c %s "$aar")"
+          unzip -l "$aar" 'jni/*/libgojni.so' | awk '/libgojni.so/ { split($4, p, "/"); printf "MOBILEBRIDGE_GATE platform=android abi=%s metric=libgojni_bytes value=%s\n", p[2], $1 }' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the 16 KB page alignment
+        run: |
+          mkdir -p "$RUNNER_TEMP/aar"
+          unzip -q -o sdk/mobilebridge/build/android/mobilebridge.aar 'jni/*' -d "$RUNNER_TEMP/aar"
+          for abi in arm64-v8a x86_64; do
+            aligns=$(readelf -lW "$RUNNER_TEMP/aar/jni/$abi/libgojni.so" | awk '$1 == "LOAD" { print $NF }')
+            test -n "$aligns"
+            for align in $aligns; do
+              if (( align < 16384 )); then
+                echo "::error::$abi libgojni.so has a LOAD segment aligned to $align, want at least 0x4000"
+                exit 1
+              fi
+            done
+            echo "MOBILEBRIDGE_GATE platform=android abi=$abi metric=page_align value=ok" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobilebridge-android
+          path: sdk/mobilebridge/build/android/mobilebridge.aar
+          retention-days: 7
+
+      - name: Start the tunnel fixture
+        run: |
+          go build -o "$RUNNER_TEMP/tunnelfixture" ./internal/testutil/tunnelfixture/cmd/tunnelfixture
+          nohup "$RUNNER_TEMP/tunnelfixture" -listen "127.0.0.1:${FIXTURE_PORT}" -out "$RUNNER_TEMP/fixture.json" \
+            > "$RUNNER_TEMP/fixture.log" 2>&1 &
+          for _ in $(seq 1 50); do test -s "$RUNNER_TEMP/fixture.json" && break; sleep 0.2; done
+          test -s "$RUNNER_TEMP/fixture.json"
+          {
+            echo "FIXTURE_PIN=$(jq -r .pin "$RUNNER_TEMP/fixture.json")"
+            echo "FIXTURE_COMPUTER=$(jq -r .computer_id "$RUNNER_TEMP/fixture.json")"
+            echo "FIXTURE_GRANT=$(jq -r .grant "$RUNNER_TEMP/fixture.json")"
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare the interop project
+        run: |
+          mkdir -p sdk/mobilebridge/interop/android/libs
+          cp sdk/mobilebridge/build/android/mobilebridge.aar sdk/mobilebridge/interop/android/libs/
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run IT-031 on the Android emulator
+        uses: reactivecircus/android-emulator-runner@e93c997dcab69054e999e3924af3d21c4a736e13 # v2.9.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: sdk/mobilebridge/interop/android
+          # The emulator reaches the runner loopback at 10.0.2.2.
+          script: |
+            gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.fixtureOrigin=http://10.0.2.2:${{ env.FIXTURE_PORT }} -Pandroid.testInstrumentationRunnerArguments.fixturePin=${{ env.FIXTURE_PIN }} -Pandroid.testInstrumentationRunnerArguments.fixtureComputer=${{ env.FIXTURE_COMPUTER }} -Pandroid.testInstrumentationRunnerArguments.fixtureGrant=${{ env.FIXTURE_GRANT }}
+            adb logcat -d -s MobilebridgeGate:I > "$RUNNER_TEMP/gate.log"
+            grep MOBILEBRIDGE_GATE "$RUNNER_TEMP/gate.log"
+            grep MOBILEBRIDGE_GATE "$RUNNER_TEMP/gate.log" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show the fixture log
+        if: failure()
+        run: cat "$RUNNER_TEMP/fixture.log"
+
+  ios:
+    name: iOS xcframework and IT-031
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Install gomobile
+        run: |
+          go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}"
+          # gomobile init installs gobind@latest, so install the pinned gobind after it.
+          gomobile init
+          go install "golang.org/x/mobile/cmd/gobind@${GOMOBILE_VERSION}"
+          go get "golang.org/x/mobile/bind@${GOMOBILE_VERSION}"
+
+      - name: Bind the iOS xcframework
+        run: |
+          mkdir -p sdk/mobilebridge/build/ios
+          gomobile bind -target=ios,iossimulator -iosversion 17.4 -trimpath -ldflags="-s -w" \
+            -o sdk/mobilebridge/build/ios/Mobilebridge.xcframework ./sdk/mobilebridge
+          echo "MOBILEBRIDGE_GATE platform=ios internal_import=ok (gomobile bound sdk/mobilebridge with internal/remoteclient)"
+
+      - name: Report the framework size per arch
+        run: |
+          for slice in sdk/mobilebridge/build/ios/Mobilebridge.xcframework/*/; do
+            binary="$slice/Mobilebridge.framework/Mobilebridge"
+            test -f "$binary" || binary="$slice/Mobilebridge.framework/Versions/A/Mobilebridge"
+            for arch in $(lipo -archs "$binary"); do
+              lipo "$binary" -thin "$arch" -output "$RUNNER_TEMP/thin"
+              echo "MOBILEBRIDGE_GATE platform=ios slice=$(basename "$slice") arch=$arch metric=framework_bytes value=$(stat -f %z "$RUNNER_TEMP/thin")"
+            done
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobilebridge-ios
+          path: sdk/mobilebridge/build/ios/Mobilebridge.xcframework
+          retention-days: 7
+
+      - name: Start the tunnel fixture
+        run: |
+          go build -o "$RUNNER_TEMP/tunnelfixture" ./internal/testutil/tunnelfixture/cmd/tunnelfixture
+          nohup "$RUNNER_TEMP/tunnelfixture" -listen "127.0.0.1:${FIXTURE_PORT}" -out "$RUNNER_TEMP/fixture.json" \
+            > "$RUNNER_TEMP/fixture.log" 2>&1 &
+          for _ in $(seq 1 50); do test -s "$RUNNER_TEMP/fixture.json" && break; sleep 0.2; done
+          test -s "$RUNNER_TEMP/fixture.json"
+
+      - name: Run IT-031 on the iOS simulator
+        working-directory: sdk/mobilebridge/interop/ios
+        run: |
+          cp -R ../../build/ios/Mobilebridge.xcframework .
+          udid=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          test -n "$udid" && test "$udid" != "null"
+          manifest="$RUNNER_TEMP/fixture.json"
+          # xcodebuild passes TEST_RUNNER_<NAME> to the test process as <NAME>.
+          set +e
+          TEST_RUNNER_FIXTURE_ORIGIN=$(jq -r .origin "$manifest") \
+          TEST_RUNNER_FIXTURE_PIN=$(jq -r .pin "$manifest") \
+          TEST_RUNNER_FIXTURE_COMPUTER=$(jq -r .computer_id "$manifest") \
+          TEST_RUNNER_FIXTURE_GRANT=$(jq -r .grant "$manifest") \
+            xcodebuild test -scheme MobilebridgeInterop -destination "id=$udid" > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/xcodebuild.log"
+          test "$status" -eq 0 || exit "$status"
+          # A run without measurements did not run IT-031, so a missing line fails the job.
+          grep MOBILEBRIDGE_GATE "$RUNNER_TEMP/xcodebuild.log" > "$RUNNER_TEMP/gate.log"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/gate.log"
+
+      - name: Show the fixture log
+        if: failure()
+        run: cat "$RUNNER_TEMP/fixture.log"

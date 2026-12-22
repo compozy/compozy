@@ -511,6 +511,17 @@ them. Pointer previews, navigation, focus changes and desktop switching emit no 
 hooks. `compozy hooks list` warns about a hook bound to a retired or deprecated event; see
 [Window management](/docs/workspaces/window-management#retired-in-v070).
 
+## Remote Push Events
+
+| Event                | Sync       | Payload             | Patch                        | Fires when                                                          |
+| -------------------- | ---------- | ------------------- | ---------------------------- | ------------------------------------------------------------------- |
+| `remote.push.sent`   | async only | `RemotePushPayload` | `RemotePushObservationPatch` | After Compozy Cloud stores the notification for at least one phone. |
+| `remote.push.failed` | async only | `RemotePushPayload` | `RemotePushObservationPatch` | After this computer stops the retries of a notification.            |
+
+This family is observe-only and has no matcher fields. The payload has `event`, `timestamp`,
+`event_id`, `kind`, `session_id`, `device_count`, `state`, and an optional `reason`. It never holds the
+session title or the request text. See [Push notifications](/docs/computers/remote-host#push-notifications).
+
 ## Native tool result views
 
 `tool.post_call` says which view the result holds. `result_view` is present only for tools with

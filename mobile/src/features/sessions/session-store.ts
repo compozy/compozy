@@ -1,0 +1,500 @@
+import {
+  INITIAL_TRANSCRIPT_STREAM_STATE,
+  SESSION_MOVED_EVENT_TYPE,
+  applyTranscriptDelta,
+  applyTranscriptSnapshot,
+  entriesSessionMoveEvents,
+  flattenTranscriptEntries,
+  nextTranscriptPageParam,
+  reconcileTranscriptTail,
+  reduceTranscriptStream,
+  transcriptFrameCanApply,
+  transcriptPageFromResponse,
+  transcriptPageMatchesFence,
+  transcriptStreamCursor,
+  type TranscriptEntry,
+  type TranscriptPageParam,
+  type TranscriptPages,
+  type TranscriptStreamAction,
+  type TranscriptStreamState,
+} from "@compozy/client-core";
+import { AppState } from "react-native";
+
+import { isSuspended, toComputerApiError } from "@/data/api-error";
+import type {
+  AttachmentImage,
+  QueuedInput,
+  SessionRef,
+  SessionsApi,
+  SessionSummary,
+  StreamHandle,
+  TranscriptFrame,
+  TranscriptMessage,
+} from "@/data/sessions";
+
+import type { ComposerDraft } from "./composer/composer-store";
+import { QueueActions } from "./composer/queue-actions";
+import type { QueuedPrompt } from "./composer/queued-prompts";
+import type { SendFeedback } from "./composer/send-feedback";
+import { PromptOutbox, type SendOptions } from "./prompt-outbox";
+import type { OutgoingPrompt } from "./transcript/outgoing-message";
+
+export interface SessionSnapshot {
+  /** "unreachable" only when nothing loaded yet. A loaded transcript stays on the screen. */
+  status: "loading" | "unreachable" | "ready";
+  stream: TranscriptStreamState;
+  entries: TranscriptEntry<TranscriptMessage>[];
+  summary: SessionSummary | null;
+  /** The user's prompts on their way, or not sent. They show below the transcript. */
+  outgoing: OutgoingPrompt[];
+  /** The computer's queue in its order. It shows above the composer. */
+  queued: QueuedPrompt[];
+  /** What happened to the last prompt, for a short time. */
+  feedback: SendFeedback | null;
+  loadingOlder: boolean;
+  /** The first message of the session is loaded. */
+  atStart: boolean;
+  stopping: boolean;
+}
+
+export interface SessionStoreDeps {
+  api: SessionsApi;
+  createId(): string;
+  discardImage(uri: string): void;
+}
+
+const SUMMARY_POLL_MS = 10_000;
+const CHANGE_DELAY_MS = 300;
+const REOPEN_MIN_MS = 1_000;
+const REOPEN_MAX_MS = 15_000;
+const FEEDBACK_MS = 6_000;
+
+const FIRST: SessionSnapshot = {
+  status: "loading",
+  stream: INITIAL_TRANSCRIPT_STREAM_STATE,
+  entries: [],
+  summary: null,
+  outgoing: [],
+  queued: [],
+  feedback: null,
+  loadingOlder: false,
+  atStart: false,
+  stopping: false,
+};
+
+/**
+ * One open session: its transcript with the live stream, its status, and the prompts on their way
+ * (US-013 to US-015). The transcript pages own the resume cursor, so a drop loses no event.
+ */
+export class SessionStore {
+  private snapshot = FIRST;
+  private pages: TranscriptPages<TranscriptMessage> | undefined;
+  private queue: QueuedInput[] = [];
+  private shown: ReadonlySet<string> = new Set();
+  private readonly outbox: PromptOutbox;
+  /** Edit, steer, and remove for the messages in `queued`. */
+  readonly queueActions: QueueActions;
+  private readonly attachments = new Map<string, Promise<AttachmentImage>>();
+  private readonly listeners = new Set<() => void>();
+
+  private running = false;
+  private connecting: Promise<void> | null = null;
+  private stream: StreamHandle | null = null;
+  private watch: StreamHandle | null = null;
+  private stopListening: (() => void) | null = null;
+  private poll: ReturnType<typeof setInterval> | null = null;
+  private reopenTimer: ReturnType<typeof setTimeout> | null = null;
+  private reopenDelay = REOPEN_MIN_MS;
+  private changeTimer: ReturnType<typeof setTimeout> | null = null;
+  private readingSummary: Promise<void> | null = null;
+  private summaryDirty = false;
+  private seenAt: string | null = null;
+  private feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private leaving = false;
+
+  constructor(
+    private readonly ref: SessionRef,
+    private readonly deps: SessionStoreDeps
+  ) {
+    const events = {
+      createId: deps.createId,
+      onChange: () => this.publish(),
+      onAccepted: () => void this.readSummary(),
+      onFeedback: (feedback: SendFeedback | null) => this.showFeedback(feedback),
+    };
+    this.outbox = new PromptOutbox({
+      ...events,
+      deliver: send => deps.api.sendPrompt(ref, send),
+      discardImage: deps.discardImage,
+    });
+    this.queueActions = new QueueActions({ ...events, api: deps.api, ref });
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) this.start();
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) this.stop();
+    };
+  };
+
+  getSnapshot = () => this.snapshot;
+
+  /** Reads the transcript and opens its stream. A second call joins the first one. */
+  connect = (): Promise<void> => {
+    this.connecting ??= this.openTranscript().finally(() => {
+      this.connecting = null;
+    });
+    return this.connecting;
+  };
+
+  refresh = () => void this.readSummary();
+
+  /** The user archives or deletes the session here, so a "not found" is not news for the screen. */
+  setLeaving = (leaving: boolean) => {
+    this.leaving = leaving;
+  };
+
+  send = (draft: ComposerDraft, options?: SendOptions) => {
+    this.clearFeedback();
+    this.outbox.add(draft, options);
+  };
+
+  /** The user writes the next message, so the result of the last one is old. */
+  clearFeedback = () => {
+    if (this.snapshot.feedback) this.showFeedback(null);
+  };
+
+  retryPrompt = (messageId: string) => this.outbox.retry(messageId);
+
+  loadOlder = async (): Promise<void> => {
+    const next = this.olderPage();
+    if (!next || this.snapshot.loadingOlder) return;
+    this.publish({ loadingOlder: true });
+    try {
+      const { beforeSequence } = next;
+      const response = await this.deps.api.transcript(this.ref, { beforeSequence });
+      const current = this.olderPage();
+      const same = current?.beforeSequence === beforeSequence;
+      // A rewind or a long live turn can change the history during the read.
+      if (this.running && this.pages && same && transcriptPageMatchesFence(response, next)) {
+        this.setPages({
+          pages: [...this.pages.pages, transcriptPageFromResponse(response)],
+          pageParams: [...this.pages.pageParams, next],
+        });
+      }
+    } catch {
+      // The reader stays at the top of the loaded rows. The next scroll tries again.
+    }
+    this.publish({ loadingOlder: false });
+  };
+
+  /** Stops the turn (US-015). False when the computer did not get the request. */
+  cancelTurn = async (): Promise<boolean> => {
+    this.publish({ stopping: true });
+    try {
+      await this.deps.api.cancelTurn(this.ref);
+    } catch {
+      this.publish({ stopping: false });
+      return false;
+    }
+    await this.readSummary();
+    return true;
+  };
+
+  /** Reads each image once while the session is open. */
+  loadAttachment = (attachmentId: string): Promise<AttachmentImage> => {
+    const known = this.attachments.get(attachmentId);
+    if (known) return known;
+    const image = this.deps.api.attachmentImage(this.ref, attachmentId);
+    this.attachments.set(attachmentId, image);
+    image.catch(() => this.attachments.delete(attachmentId));
+    return image;
+  };
+
+  private start() {
+    this.running = true;
+    const appState = AppState.addEventListener("change", next => {
+      if (next !== "active") {
+        this.stopPoll();
+        return;
+      }
+      this.startPoll();
+      this.outbox.resume();
+      void this.readSummary();
+      if (!this.stream) void this.connect();
+    });
+    this.stopListening = () => appState.remove();
+    this.startPoll();
+    void this.connect();
+    void this.readSummary();
+  }
+
+  private stop() {
+    this.running = false;
+    this.stopPoll();
+    this.stopListening?.();
+    this.stopListening = null;
+    this.closeStream();
+    this.watch?.close();
+    this.watch = null;
+    if (this.changeTimer) clearTimeout(this.changeTimer);
+    this.changeTimer = null;
+    if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
+    this.feedbackTimer = null;
+    this.outbox.dispose();
+    this.queueActions.reset();
+    this.attachments.clear();
+    this.pages = undefined;
+    this.queue = [];
+    this.shown = new Set();
+    this.seenAt = null;
+    this.snapshot = FIRST;
+  }
+
+  private startPoll() {
+    this.openWatch();
+    this.poll ??= setInterval(() => {
+      this.openWatch();
+      void this.readSummary();
+      if (!this.pages) void this.connect();
+    }, SUMMARY_POLL_MS);
+  }
+
+  private stopPoll() {
+    if (this.poll) clearInterval(this.poll);
+    this.poll = null;
+  }
+
+  // Transcript
+
+  private async openTranscript(): Promise<void> {
+    if (!this.available()) return;
+    if (!this.pages) {
+      if (this.snapshot.status === "unreachable") this.publish({ status: "loading" });
+      await this.readTail();
+    }
+    if (this.running && this.pages) this.openStream();
+  }
+
+  /** Reads the newest page and joins it with the loaded ones. */
+  private async readTail(): Promise<void> {
+    try {
+      const response = await this.deps.api.transcript(this.ref);
+      if (!this.running) return;
+      this.followMoves(response.entries);
+      this.setPages(reconcileTranscriptTail(this.pages, transcriptPageFromResponse(response)));
+    } catch (cause) {
+      if (!this.running) return;
+      this.refused(cause);
+      if (!this.pages && !isSuspended(cause)) this.publish({ status: "unreachable" });
+    }
+  }
+
+  /** A session that moved away before it was opened. A session that moved here stays open. */
+  private followMoves(entries: readonly TranscriptEntry<TranscriptMessage>[]) {
+    const moved = entriesSessionMoveEvents(entries)
+      .filter(event => event.type === SESSION_MOVED_EVENT_TYPE)
+      .at(-1);
+    if (moved?.role === "source") this.dispatch({ type: "event", moveEvents: [moved] });
+  }
+
+  private openStream() {
+    // The computer ends the stream of a stopped session at once. The summary reports its restart.
+    if (this.stream || !this.available() || this.snapshot.summary?.state === "stopped") return;
+    if (this.reopenTimer) clearTimeout(this.reopenTimer);
+    this.reopenTimer = null;
+    this.dispatch({ type: "open" });
+    const handle: StreamHandle = this.deps.api.openTranscript(
+      this.ref,
+      transcriptStreamCursor(this.pages),
+      {
+        onEvent: frame => {
+          if (this.stream === handle) this.applyFrame(frame);
+        },
+        onError: error => {
+          if (this.stream !== handle || isSuspended(error)) return;
+          this.dispatch({ type: "error" });
+          // The session can be gone. The stream error alone does not say so.
+          void this.readSummary();
+        },
+        onClose: () => {
+          if (this.stream !== handle) return;
+          this.stream = null;
+          this.reopenLater();
+        },
+      }
+    );
+    this.stream = handle;
+  }
+
+  private closeStream() {
+    if (this.reopenTimer) clearTimeout(this.reopenTimer);
+    this.reopenTimer = null;
+    this.stream?.close();
+    this.stream = null;
+  }
+
+  private reopenLater() {
+    if (!this.running || !this.available()) return;
+    this.dispatch({ type: "error" });
+    this.reopenTimer ??= setTimeout(() => {
+      this.reopenTimer = null;
+      void this.connect();
+    }, this.reopenDelay);
+    this.reopenDelay = Math.min(this.reopenDelay * 2, REOPEN_MAX_MS);
+  }
+
+  private applyFrame(frame: TranscriptFrame) {
+    const payload = frame.kind === "snapshot" ? frame.snapshot : frame.delta;
+    if (!transcriptFrameCanApply(this.pages, payload)) {
+      // The frame belongs to another history, such as after a rewind. Read the history again.
+      this.closeStream();
+      this.pages = undefined;
+      void this.connect();
+      return;
+    }
+    this.reopenDelay = REOPEN_MIN_MS;
+    this.dispatch({ type: "event", moveEvents: entriesSessionMoveEvents(payload.entries) });
+    this.setPages(
+      frame.kind === "snapshot"
+        ? applyTranscriptSnapshot(this.pages, frame.snapshot, frame.cursor)
+        : applyTranscriptDelta(this.pages, frame.delta, frame.cursor)
+    );
+  }
+
+  private olderPage(): TranscriptPageParam {
+    const oldest = this.pages?.pages.at(-1);
+    return oldest && nextTranscriptPageParam(oldest);
+  }
+
+  private setPages(pages: TranscriptPages<TranscriptMessage>) {
+    this.pages = pages;
+    const entries = flattenTranscriptEntries(pages);
+    if (entries !== this.snapshot.entries) {
+      this.shown = new Set(
+        entries.filter(({ message }) => message.role === "user").map(({ message }) => message.id)
+      );
+      this.outbox.settle(this.shown);
+    }
+    this.publish({ status: "ready", entries, atStart: !this.olderPage() });
+  }
+
+  private available(): boolean {
+    return this.snapshot.stream.availability.kind === "available";
+  }
+
+  private dispatch(action: TranscriptStreamAction) {
+    const stream = reduceTranscriptStream(this.snapshot.stream, action);
+    if (stream === this.snapshot.stream) return;
+    this.publish({ stream });
+    if (!this.available()) this.closeStream();
+  }
+
+  /** Reports a refusal by the computer. Only "not found" changes what the screen shows. */
+  private refused(cause: unknown) {
+    if (this.leaving) return;
+    const { status, code } = toComputerApiError(cause);
+    if (status > 0) this.dispatch({ type: "refused", status, code });
+  }
+
+  // Status and queue
+
+  private openWatch() {
+    if (this.watch || !this.available()) return;
+    const drop = () => {
+      if (this.watch !== handle) return;
+      this.watch = null;
+      handle.close();
+    };
+    const handle: StreamHandle = this.deps.api.watchList(this.ref.computerId, {
+      onEvent: () => {
+        this.changeTimer ??= setTimeout(() => {
+          this.changeTimer = null;
+          void this.readSummary();
+        }, CHANGE_DELAY_MS);
+      },
+      onError: error => {
+        if (!isSuspended(error)) drop();
+      },
+      onClose: drop,
+    });
+    this.watch = handle;
+  }
+
+  private readSummary(): Promise<void> {
+    if (!this.running || !this.available()) return Promise.resolve();
+    if (this.readingSummary) {
+      this.summaryDirty = true;
+      return this.readingSummary;
+    }
+    this.readingSummary = this.fetchSummary().finally(() => {
+      this.readingSummary = null;
+      if (!this.summaryDirty) return;
+      this.summaryDirty = false;
+      void this.readSummary();
+    });
+    return this.readingSummary;
+  }
+
+  private async fetchSummary(): Promise<void> {
+    const queuedBefore = this.outbox.queuedIds();
+    try {
+      const [summary, queue] = await Promise.all([
+        this.deps.api.get(this.ref),
+        // The status matters more than the queue, so a failed read keeps the last queue.
+        this.deps.api.queuedPrompts(this.ref).catch(() => null),
+      ]);
+      if (!this.running) return;
+      const wasStopped = this.snapshot.summary?.state === "stopped";
+      if (queue) {
+        this.queue = queue;
+        this.outbox.syncQueue(queue, queuedBefore);
+        this.queueActions.sync(queue);
+      }
+      this.publish({ summary, stopping: this.snapshot.stopping && summary.turn_running });
+      this.markSeen(summary);
+      if (summary.state === "stopped" && !wasStopped) {
+        this.closeStream();
+        if (this.pages) await this.readTail();
+      } else if (summary.state !== "stopped" && wasStopped) {
+        await this.connect();
+      }
+    } catch (cause) {
+      // The rows stay. The stream reports the connection, and the poll reads the status again.
+      if (this.running) this.refused(cause);
+    }
+  }
+
+  /** The reader sees each result, so its "Done" or "Failed" mark does not stay in the list. */
+  private markSeen(summary: SessionSummary) {
+    if (summary.badge !== "done" && summary.badge !== "failed") return;
+    if (this.seenAt === summary.updated_at) return;
+    this.seenAt = summary.updated_at;
+    this.deps.api.markSeen(this.ref).catch(() => {
+      this.seenAt = null;
+    });
+  }
+
+  /** A result goes away by itself. A refusal stays until the user acts on it. */
+  private showFeedback(feedback: SendFeedback | null) {
+    if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
+    this.feedbackTimer =
+      feedback && feedback.kind !== "refused"
+        ? setTimeout(() => this.showFeedback(null), FEEDBACK_MS)
+        : null;
+    this.publish({ feedback });
+  }
+
+  private publish(change: Partial<SessionSnapshot> = {}) {
+    if (!this.running) return;
+    this.snapshot = {
+      ...this.snapshot,
+      ...change,
+      outgoing: this.outbox.outgoing(this.queue),
+      queued: this.queueActions.view(this.outbox.queued(this.queue, this.shown)),
+    };
+    for (const listener of this.listeners) listener();
+  }
+}

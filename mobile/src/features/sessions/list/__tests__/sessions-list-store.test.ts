@@ -1,0 +1,148 @@
+import { AppState, type NativeEventSubscription } from "react-native";
+
+import { ComputerApiError } from "@/data/api-error";
+import { fixtureHomeSessions, fixtureStudioSessions } from "@/data/fixture-sessions";
+import { FIXTURE_NOW, fixtureComputersByStatus } from "@/data/fixtures";
+import type { SessionsApi, SessionSummary, StreamHandlers } from "@/data/sessions";
+import type { ComputerSnapshot } from "@/data/types";
+
+import { listedSessions } from "../session-threads";
+import { SESSIONS_FALLBACK_POLL_MS, SessionsListStore } from "../sessions-list-store";
+
+type List = SessionsApi["list"];
+
+const { online, offline, notAllowed } = fixtureComputersByStatus;
+
+const ready = (...snapshots: ComputerSnapshot[]) =>
+  ({ status: "ready", snapshots, stale: false }) as const;
+
+function setup(rows: SessionSummary[] = fixtureStudioSessions) {
+  const computer = { rows, reachable: true };
+  const watches: StreamHandlers<void>[] = [];
+  const writeCache = jest.fn(async () => undefined);
+  const list = jest.fn<ReturnType<List>, Parameters<List>>(async () => {
+    if (!computer.reachable) throw new ComputerApiError({ status: 0 });
+    return { sessions: computer.rows, nextCursor: null };
+  });
+  const api: Partial<SessionsApi> = {
+    list,
+    writeCache,
+    readCache: async () => [
+      {
+        computerId: offline.computer.id,
+        sessions: fixtureHomeSessions,
+        savedAt: FIXTURE_NOW.toISOString(),
+      },
+    ],
+    watchList: (_id, handlers) => {
+      watches.push(handlers);
+      return { close: () => undefined };
+    },
+  };
+  const store = new SessionsListStore(api as SessionsApi);
+  const stop = store.subscribe(() => undefined);
+  return { store, stop, computer, watches, list, writeCache };
+}
+
+const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+
+/** The session rows that the user sees, with the text for a computer that does not answer. */
+function rowsOf(store: SessionsListStore): Record<string, string | null> {
+  const { list } = store.getSnapshot();
+  if (list.status !== "ready") return {};
+  const { rows } = listedSessions(list.computers, FIXTURE_NOW, "en");
+  return Object.fromEntries(rows.map(({ session, staleLabel }) => [session.id, staleLabel]));
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest
+    .spyOn(AppState, "addEventListener")
+    .mockReturnValue({ remove: () => undefined } as unknown as NativeEventSubscription);
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe("SessionsListStore", () => {
+  it("Should show live rows with the last known rows of an offline computer", async () => {
+    const { store, stop } = setup();
+    store.setComputers(ready(online, offline));
+    await advance(0);
+
+    const rows = rowsOf(store);
+    expect(rows.ses_replay).toBeNull();
+    expect(rows.ses_backup).toBe("Offline · last seen 42 min ago");
+    stop();
+  });
+
+  it("Should show no rows of a computer that refuses this phone", async () => {
+    const { store, stop, list } = setup();
+    store.setComputers(ready(notAllowed));
+    await advance(SESSIONS_FALLBACK_POLL_MS);
+
+    expect(store.getSnapshot().list).toEqual({ status: "ready", computers: [] });
+    expect(list).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("Should read the list again within 5 seconds of a change", async () => {
+    const { store, stop, computer, watches } = setup([fixtureStudioSessions[0]!]);
+    store.setComputers(ready(online));
+    await advance(0);
+
+    computer.rows = fixtureStudioSessions;
+    watches[0]!.onEvent();
+    await advance(5_000);
+    expect(Object.keys(rowsOf(store))).toHaveLength(fixtureStudioSessions.length);
+
+    // The change stream is down, so only the poll can see this change.
+    watches.at(-1)!.onError(new ComputerApiError({ status: 0 }));
+    computer.rows = [fixtureStudioSessions[0]!];
+    await advance(5_000);
+    expect(Object.keys(rowsOf(store))).toEqual([fixtureStudioSessions[0]!.id]);
+    stop();
+  });
+
+  it("Should keep the rows of a computer that stops answering and mark them", async () => {
+    const { store, stop, computer } = setup();
+    store.setComputers(ready(online));
+    await advance(0);
+
+    computer.reachable = false;
+    await store.refresh();
+    expect(rowsOf(store).ses_replay).toBe("Can't connect");
+    stop();
+  });
+
+  it("Should show a pinned session that is older than the loaded pages", async () => {
+    const { store, stop, list } = setup();
+    const [first, second] = fixtureStudioSessions;
+    const pinned = { ...second!, pinned_at: FIXTURE_NOW.toISOString() };
+    list.mockImplementation(async (_id, options) =>
+      options?.pinned
+        ? { sessions: [pinned], nextCursor: null }
+        : { sessions: [first!], nextCursor: "page_2" }
+    );
+    store.setComputers(ready(online));
+    await advance(0);
+
+    expect(Object.keys(rowsOf(store)).sort()).toEqual([first!.id, pinned.id].sort());
+    const state = store.getSnapshot().list;
+    expect(state.status === "ready" && state.computers[0]!.nextCursor).toBe("page_2");
+    stop();
+  });
+
+  it("Should write nothing to the cache after sign-out", async () => {
+    const { store, stop, writeCache } = setup();
+    store.setComputers(ready(online));
+    await advance(0);
+    stop();
+    await advance(60_000);
+
+    expect(writeCache).not.toHaveBeenCalled();
+    expect(store.getSnapshot().list).toEqual({ status: "loading" });
+  });
+});

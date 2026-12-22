@@ -1,4 +1,4 @@
-import type { ClarifyEventView } from "@/systems/session/lib/clarify-event";
+import type { ClarifyEventView } from "@compozy/client-core";
 import type { ClarificationPending } from "@/systems/session/types";
 
 /** One questionnaire item as the pending clarification read carries it. */

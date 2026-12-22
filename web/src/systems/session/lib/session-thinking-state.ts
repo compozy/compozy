@@ -5,17 +5,17 @@
 // before any content converts the pending reply into its error state.
 
 import {
+  CLARIFY_EVENT_TYPE,
   isAgentEventPayload,
   messageHasCompactionPart,
   messageHasReportPart,
-} from "./message-parts";
+} from "@compozy/client-core";
 import {
   isSessionErrorEvent,
   isQueueRemovalMarker,
   isFileMutationUnverifiedEvent,
   markerFromEvent,
 } from "@/systems/session/lib/runtime-activity-notice";
-import { CLARIFY_EVENT_TYPE } from "./clarify-event";
 import { messageHasComponentPart } from "./component-part";
 import { isSessionMoveMarker } from "./session-move-arrival";
 import { PROMPT_STEERED_MARKER, PROMPT_SUPERSEDED_MARKER } from "./steer-marker";

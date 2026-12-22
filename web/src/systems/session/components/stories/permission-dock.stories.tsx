@@ -1,7 +1,7 @@
+import type { PermissionRequest } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { CenteredSurface } from "@/storybook/story-layout";
-import type { PermissionRequest } from "@/systems/session";
 
 import { PermissionDock } from "../permission-dock";
 

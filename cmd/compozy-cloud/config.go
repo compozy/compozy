@@ -99,7 +99,15 @@ func loadServeConfig(getenv func(string) string) (serveConfig, error) {
 	if err != nil {
 		return serveConfig{}, err
 	}
+	revenueCat, err := loadRevenueCat(getenv)
+	if err != nil {
+		return serveConfig{}, err
+	}
 	resend, unsubscribeKey, err := loadResend(getenv, environment)
+	if err != nil {
+		return serveConfig{}, err
+	}
+	pushConfig, err := loadPush(getenv, environment)
 	if err != nil {
 		return serveConfig{}, err
 	}
@@ -114,10 +122,12 @@ func loadServeConfig(getenv func(string) string) (serveConfig, error) {
 			AnnualPrice:    getenv("STRIPE_PRICE_PRO_ANNUAL"),
 			HostedTunnels:  tunnels,
 			Stripe:         stripe,
+			RevenueCat:     revenueCat,
 			Email:          resend,
 			UnsubscribeKey: unsubscribeKey,
 			MetricsToken:   strings.TrimSpace(getenv("COMPOZY_CLOUD_METRICS_TOKEN")),
 			Admin:          loadAdminAccess(getenv),
+			Push:           pushConfig,
 		},
 	}
 	if err := configureOperations(&settings.Cloud, environment, getenv); err != nil {

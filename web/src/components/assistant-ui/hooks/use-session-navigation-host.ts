@@ -1,3 +1,4 @@
+import { flattenTranscriptEntries, nextTranscriptPageParam } from "@compozy/client-core";
 import { getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_chat";
@@ -34,11 +35,7 @@ import {
   type SessionSequenceIndex,
   visibleSequenceWindow,
 } from "@/systems/session/lib/session-navigation-transcript";
-import {
-  flattenTranscriptEntries,
-  nextTranscriptPageParam,
-  type SessionTranscriptData,
-} from "@/systems/session/lib/session-transcript-query";
+import { type SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import type { SessionTranscriptSearchMatch } from "@/systems/session/types";
 import { locateFindTarget } from "../session-find-ranges";
 import { useSubagentNavigationReveal } from "./use-subagent-navigation-reveal";

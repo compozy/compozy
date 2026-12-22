@@ -145,7 +145,7 @@ export {
   identitySurfaceFor,
   type IdentityColors,
   type IdentityTheme,
-} from "../lib/identity-palette";
+} from "@compozy/client-core/identity";
 export {
   runViewTransition,
   startTypedTransition,

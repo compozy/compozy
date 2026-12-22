@@ -210,14 +210,6 @@ export {
   type MergeableAutomationJob,
   type MergedAutomationJob,
 } from "./lib/merge-automation-jobs";
-export {
-  COMPUTER_SESSION_PAGE_LIMIT,
-  mergeSessionPages,
-  type ComputerSessionPageInput,
-  type MergeableSession,
-  type MergedSessionRow,
-  type MergeSessionComputer,
-} from "./lib/merge-sessions";
 export { computerScopeName } from "./lib/computer-scope-name";
 export { computerRegistryKeys } from "./lib/query-keys";
 export {

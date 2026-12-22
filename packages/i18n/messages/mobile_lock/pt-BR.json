@@ -1,0 +1,16 @@
+{
+    "mobile_lock_title": "O CompozyOS está bloqueado",
+    "mobile_lock_prompt_ios": "Use o Face ID ou o Touch ID para desbloquear.",
+    "mobile_lock_prompt_android": "Use sua impressão digital ou seu rosto para desbloquear.",
+    "mobile_lock_not_enrolled_ios": "O Face ID ou o Touch ID não está configurado neste celular. Use seu código para desbloquear.",
+    "mobile_lock_not_enrolled_android": "O desbloqueio por impressão digital ou rosto não está configurado neste celular. Use seu bloqueio de tela.",
+    "mobile_lock_too_many_ios": "Muitas tentativas sem sucesso. Use seu código para desbloquear.",
+    "mobile_lock_too_many_android": "Muitas tentativas sem sucesso. Use seu bloqueio de tela para desbloquear.",
+    "mobile_lock_not_recognized": "Não reconhecido. Tente de novo.",
+    "mobile_lock_unlock": "Desbloquear",
+    "mobile_lock_try_again": "Tentar de novo",
+    "mobile_lock_use_passcode": "Usar código",
+    "mobile_lock_use_screen_lock": "Usar bloqueio de tela",
+    "mobile_lock_unlock_reason": "Desbloquear o CompozyOS",
+    "mobile_lock_turn_off_reason": "Desativar o bloqueio do app"
+}

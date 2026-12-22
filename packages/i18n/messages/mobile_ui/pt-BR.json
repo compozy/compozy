@@ -1,0 +1,20 @@
+{
+    "mobile_ui_copied": "Copiado",
+    "mobile_ui_copy_code": "Copiar código",
+    "mobile_ui_clear_search": "Limpar busca",
+    "mobile_ui_lines_added_one": "{count} linha adicionada",
+    "mobile_ui_lines_added_other": "{count} linhas adicionadas",
+    "mobile_ui_lines_removed_one": "{count} linha removida",
+    "mobile_ui_lines_removed_other": "{count} linhas removidas",
+    "mobile_ui_label": "Etiqueta {name}",
+    "mobile_ui_pull_request_open": "Pull request {number}, aberto",
+    "mobile_ui_pull_request_draft": "Pull request {number}, rascunho",
+    "mobile_ui_pull_request_merged": "Pull request {number}, mesclado",
+    "mobile_ui_pull_request_closed": "Pull request {number}, fechado",
+    "mobile_ui_face_working": "Trabalhando",
+    "mobile_ui_face_needs_you": "Precisa de você",
+    "mobile_ui_face_failed": "Falhou",
+    "mobile_ui_face_paused": "Em pausa",
+    "mobile_ui_face_idle": "Ocioso",
+    "mobile_ui_face_starting": "Iniciando"
+}

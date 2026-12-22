@@ -1,7 +1,7 @@
+import { splitLines } from "@compozy/client-core";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import { CopyIconButton, ToolCallRow } from "@compozy/ui";
 import { DetailPayload } from "./detail-payload";
-import { splitLines } from "../../lib/tool-diff-stat";
 import { useLocale } from "@compozy/i18n/react";
 import type { UIMessage } from "../../types";
 import { GenericContent } from "./generic-content";

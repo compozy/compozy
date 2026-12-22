@@ -1645,3 +1645,141 @@ func TestAttentionNotificationMCPAuthGrantRejection(t *testing.T) {
 		}
 	})
 }
+
+// Invariant: an answer response names the actor that settled the request. A caller that lost, or
+// whose answer did not settle anything, is never reported as the resolver (Safety Invariant 18).
+// Owning layer: api/core interaction outcome.
+func TestSessionInteractionResolution(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 4, 3, 12, 0, 1, 0, time.UTC)
+	settledAt := now.Add(-time.Minute)
+	row := func(status, by string, at *time.Time) store.PendingInteraction {
+		return store.PendingInteraction{
+			InteractionID: "int-1", SessionID: "sess-attention", Kind: store.PendingInteractionKindPermission,
+			ProviderRequestID: "request-1", Status: status, CreatedAt: now.Add(-time.Hour),
+			ResolvedBy: by, ResolvedAt: at, Resolution: "allow-once",
+		}
+	}
+	settled := row(store.PendingInteractionStatusResolved, "operator", &settledAt)
+	open := row(store.PendingInteractionStatusPending, "", nil)
+	reused := settled
+	reused.InteractionID, reused.ProviderRequestID = "int-reused", "int-1"
+
+	for _, test := range []struct {
+		name     string
+		identity string
+		outcome  string
+		rows     []store.PendingInteraction
+		wantBy   string
+		wantAt   *time.Time
+	}{
+		{
+			name: "Should name the stored winner to a caller that lost", identity: "request-1",
+			outcome: store.PendingInteractionOutcomeAlreadyResolved, rows: []store.PendingInteraction{settled},
+			wantBy: "operator", wantAt: &settledAt,
+		},
+		{
+			name: "Should name nobody when the settled row is gone", identity: "request-1",
+			outcome: store.PendingInteractionOutcomeAlreadyResolved,
+		},
+		{
+			name: "Should name nobody when a full queue refused the answer", identity: "request-1",
+			outcome: store.PendingInteractionOutcomeQueueFull, rows: []store.PendingInteraction{open},
+		},
+		{
+			name: "Should name the caller while its winning answer settles", identity: "request-1",
+			outcome: store.PendingInteractionOutcomeApplied, rows: []store.PendingInteraction{open},
+			wantBy: "device:dev_phone", wantAt: &now,
+		},
+		{
+			name: "Should prefer the exact interaction over a reused request id", identity: "int-1",
+			outcome: store.PendingInteractionOutcomeApplied, rows: []store.PendingInteraction{reused, open},
+			wantBy: "device:dev_phone", wantAt: &now,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			manager := attentionRouteSessionManager()
+			manager.Attention.PendingFn = func(context.Context, string, []string) ([]store.PendingInteraction, error) {
+				return test.rows, nil
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			by, at := fixture.Handlers.InteractionResolution(
+				session.WithActingDevice(t.Context(), "dev_phone"), "sess-attention", test.identity, test.outcome,
+			)
+			if by != test.wantBy {
+				t.Fatalf("resolved by = %q, want %q", by, test.wantBy)
+			}
+			if (at == nil) != (test.wantAt == nil) || at != nil && !at.Equal(*test.wantAt) {
+				t.Fatalf("resolved at = %v, want %v", at, test.wantAt)
+			}
+		})
+	}
+
+	read := func(t *testing.T, rows ...store.PendingInteraction) *httptest.ResponseRecorder {
+		t.Helper()
+		manager := attentionRouteSessionManager()
+		manager.Attention.PendingFn = func(context.Context, string, []string) ([]store.PendingInteraction, error) {
+			return rows, nil
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		return performRequest(t, fixture.Engine, http.MethodGet,
+			"/workspaces/ws-1/sessions/sess-attention/interactions/request-1", nil)
+	}
+
+	t.Run("Should read the open request with its answer mode", func(t *testing.T) {
+		t.Parallel()
+		question := open
+		question.Kind = store.PendingInteractionKindClarify
+		question.Payload = store.PendingInteractionPayload{Choices: []string{"API", "Web"}, Multiple: true}
+		response := read(t, question)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+		}
+		var payload contract.SessionInteractionOutcomeResponse
+		testutil.DecodeJSONResponse(t, response, &payload)
+		if payload.RequestID != "request-1" || payload.Status != store.PendingInteractionStatusPending ||
+			payload.Request == nil || !payload.Request.Multiple || payload.ResolvedBy != "" {
+			t.Fatalf("open outcome = %#v, want the multiple-choice request", payload)
+		}
+	})
+
+	t.Run("Should read the decision and the resolver of a settled request", func(t *testing.T) {
+		t.Parallel()
+		response := read(t, settled)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+		}
+		var payload contract.SessionInteractionOutcomeResponse
+		testutil.DecodeJSONResponse(t, response, &payload)
+		if payload.Decision != "allow-once" || payload.Answer != "" || payload.ResolvedBy != "operator" ||
+			payload.ResolvedAt == nil || !payload.ResolvedAt.Equal(settledAt) || payload.Request != nil {
+			t.Fatalf("settled outcome = %#v", payload)
+		}
+	})
+
+	for _, test := range []struct {
+		name string
+		age  time.Duration
+		want int
+	}{
+		{"Should keep a settled request for 24 hours", core.InteractionOutcomeRetention, http.StatusOK},
+		{
+			"Should drop a settled request after 24 hours",
+			core.InteractionOutcomeRetention + time.Second, http.StatusNotFound,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			at := now.Add(-test.age)
+			response := read(t, row(store.PendingInteractionStatusResolved, "operator", &at))
+			if response.Code != test.want {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.want, response.Body.String())
+			}
+			if test.want == http.StatusNotFound && !strings.Contains(response.Body.String(), "interaction_not_found") {
+				t.Fatalf("body = %s, want interaction_not_found", response.Body.String())
+			}
+		})
+	}
+}

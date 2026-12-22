@@ -82,6 +82,50 @@ describe("User-visible literals", () => {
     expect(inspect(source)).toEqual([]);
   });
 
+  it("Should find the text of React Native props, screen options and alerts", () => {
+    const source = [
+      'const a = <Pressable accessibilityLabel="Close" accessibilityHint={open ? "Hides it" : hint}><Text>Done</Text></Pressable>;',
+      'const b = <Stack.Screen options={{ title: "Request", headerBackTitle: "Session", animation: "fade", headerSearchBarOptions: { placeholder: "Search", cancelButtonText: "Cancel" } }} />;',
+      'const c = { accessibilityLabel: "Open menu", testID: "open-menu", text: "string" };',
+      'Alert.alert("Stop?", `It stops ${name}`, [{ text: "Keep", style: "cancel" }, { text: m.stop() }]);',
+    ].join("\n");
+    expect(
+      copyFindings("mobile/src/app/request.tsx", source)
+        .map(row => row.text)
+        .sort()
+    ).toEqual(
+      [
+        "Close",
+        "Hides it",
+        "Done",
+        "Request",
+        "Session",
+        "Search",
+        "Cancel",
+        "Open menu",
+        "Stop?",
+        "It stops",
+        "Keep",
+      ].sort()
+    );
+  });
+
+  it("Should skip only the sample data and the gallery of the phone", () => {
+    const source = "const x = <Text>Sample text</Text>;";
+    for (const file of [
+      "data/fixture-sessions.tsx",
+      "data/needs-you-fixtures.tsx",
+      "data/fixtures.tsx",
+      "features/needs-you/story-entries.tsx",
+      "gallery/theme-switch.tsx",
+    ]) {
+      expect(copyFindings("mobile/src/" + file, source)).toEqual([]);
+    }
+    for (const file of ["mobile/src/features/history-view.tsx", "web/src/gallery/view.tsx"]) {
+      expect(copyFindings(file, source)).toHaveLength(1);
+    }
+  });
+
   it("Should reject added occurrences while accepting line moves", () => {
     const previous = inspect("const x = <p>Save</p>;");
     const current = inspect("\nconst x = <><p>Save</p><p>Save</p></>;");
@@ -107,6 +151,18 @@ describe("Locale dependencies", () => {
       label(); copy.title({ locale }); copy["text"]({}, { mode: 1 });
       copy.save({}, { locale }); label({}, { locale: "en" });
     }`)
+    ).toEqual(["missing locale", "missing locale", "missing locale"]);
+  });
+
+  it("Should accept the options of a constant with a locale and reject every other name", () => {
+    expect(
+      findings(`function show(locale) {
+        const options = { locale };
+        return done ? copy.done({}, options) : [1].map(() => copy.open({}, options));
+      }
+      function pass(options) { return copy.title({}, options); }
+      function empty() { const options = {}; return copy.empty({}, options); }
+      function change(locale) { let options = { locale }; return copy.change({}, options); }`)
     ).toEqual(["missing locale", "missing locale", "missing locale"]);
   });
 
@@ -191,6 +247,22 @@ it("Should resolve omitted helper locales across aliases, barrels and local scop
       .map(row => row.name)
       .sort()
   ).toEqual(["label", "local", "title"]);
+});
+
+it("Should resolve the source alias inside the phone application", () => {
+  const helper = `import { getLocale } from "@compozy/i18n";
+    export function title(value, locale = getLocale()) { return value; }`;
+  const files = new Map([
+    ["mobile/src/lib/copy.ts", helper],
+    [
+      "mobile/src/app/index.tsx",
+      `import { title } from "@/lib/copy";
+      export function Home() { return <Text>{title(1)}</Text>; }`,
+    ],
+  ]);
+  expect(projectFindings(files)).toEqual([
+    { path: "mobile/src/app/index.tsx", line: 2, name: "title", kind: "defaulted helper" },
+  ]);
 });
 
 describe("Hooks in directly called helpers", () => {

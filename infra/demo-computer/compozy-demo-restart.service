@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart the CompozyOS staging demo computer with fresh live states
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart compozy-demo.service

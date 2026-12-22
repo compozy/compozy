@@ -1,3 +1,4 @@
+import type { SessionReportData } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
@@ -26,7 +27,6 @@ import { reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { useSessionReportPart } from "../../../hooks/use-session-report-part";
 import { isLostWake, isScheduledBriefingReport, reportPayload } from "../../../lib/session-report";
-import type { SessionReportData } from "../../../types";
 import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
 import type { ReportAgent } from "../../../lib/session-report-identity";

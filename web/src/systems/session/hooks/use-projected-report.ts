@@ -1,3 +1,4 @@
+import type { SessionReportData } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -6,7 +7,6 @@ import { useQuery } from "@tanstack/react-query";
 import { agentInstanceProjectedReportsOptions, useAgentInstances } from "@/systems/agent";
 
 import { reportPayload, withProjection } from "../lib/session-report";
-import type { SessionReportData } from "../types";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 

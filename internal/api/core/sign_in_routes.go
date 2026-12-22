@@ -114,6 +114,7 @@ func registerRemoteHostSettingsRoutes(routes gin.IRouter, handlers *BaseHandlers
 	routes.GET("/devices", handlers.ListRemoteDevices)
 	routes.PATCH("/devices/:id", handlers.PatchRemoteDevice)
 	routes.DELETE("/devices/:id", handlers.RevokeRemoteDevice)
+	routes.POST("/push/test", handlers.SendRemoteTestPush)
 }
 
 func (t *SignInRoutes) Validate() {

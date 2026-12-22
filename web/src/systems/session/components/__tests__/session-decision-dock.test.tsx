@@ -1,3 +1,4 @@
+import { deriveDecidedPermissionRequestIds, derivePendingPermissions } from "@compozy/client-core";
 import { expiredInteractionsByRequest } from "../../lib/session-pending-interactions";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,10 +26,6 @@ import {
   answerSessionClarification,
   fetchSessionClarifications,
 } from "../../adapters/session-clarification-api";
-import {
-  deriveDecidedPermissionRequestIds,
-  derivePendingPermissions,
-} from "../../lib/pending-permissions";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";

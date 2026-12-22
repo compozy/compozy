@@ -132,6 +132,9 @@ func enrichSessionLifecycleError(payload *contract.ErrorPayload, err error) {
 	if errors.Is(err, session.ErrSessionArchiveRequiresStopped) {
 		payload.Code = "session_archive_requires_stopped"
 	}
+	if errors.Is(err, session.ErrRuntimeSelectionWidensPermissions) {
+		payload.Code = "runtime_change_widens_permissions"
+	}
 	// Later and pin refusals are distinct sentinels, so at most one names a code.
 	if code := cmp.Or(sessionLaterErrorCode(err), sessionPinErrorCode(err)); code != "" {
 		payload.Code = code

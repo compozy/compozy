@@ -7,7 +7,8 @@
 // load-older path reloads a released page on demand. The assistant-ui host and
 // the virtualizer stay as they are; only the page list is bounded.
 
-import { nextTranscriptPageParam, type SessionTranscriptData } from "./session-transcript-query";
+import { nextTranscriptPageParam } from "@compozy/client-core";
+import { type SessionTranscriptData } from "./session-transcript-query";
 
 /** Pages kept around the reading position, the head included. */
 export const TRANSCRIPT_KEEP_PAGES = 6;
