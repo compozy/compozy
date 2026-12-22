@@ -32,11 +32,17 @@ import type {
 } from "../../lib/window-manager-types";
 import type { WindowManagerGlobalShortcutMap } from "../../lib/window-manager-shortcut-types";
 import { SCROLL_OWNER_ATTRIBUTE, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
+import { browserApi } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace";
 import { ensureWindowSlotStore, pruneWindowSlotStores } from "../../lib/window-slot-registry";
 import { useCmdPaletteContext } from "../use-cmd-palette-context";
 import { usePaletteFocus, usePaletteTabs } from "../use-os-palette-entities";
+import { useOpenDesktopBrowser } from "../use-open-browser-home";
 import { useOsWindowMember } from "../use-os-window-member";
 import { useAnimationFrameLatest } from "../use-animation-frame-latest";
 import {
@@ -616,6 +622,42 @@ describe("usePaletteFocus", () => {
       worktreeScopeId: session.id,
       sessionId: session.instanceKey,
     });
+  });
+});
+
+// Invariant: a new Browser opens on a page of its own project or User; All projects opens on Start.
+// Owning layer: dock and palette opens; canonical suite: OS interaction hooks.
+describe("useOpenDesktopBrowser", () => {
+  it.each([
+    ["global", "/browser", {}],
+    ["ws_a", "/browser/brw_1", { workspace: "ws_a" }],
+    ["user", "/browser/brw_1", { workspace: "@user" }],
+  ])("Should open the Browser of the %s desktop on %s", async (workspaceId, pathname, search) => {
+    const list = vi
+      .spyOn(browserApi, "list")
+      .mockResolvedValue(browserTabPageFixture([browserTabFixture({ tab_id: "brw_1" })]));
+    const shell = createShell();
+    const { client, snapshot } = shell.state;
+    act(() =>
+      shell.setRuntimeState({
+        client: { ...client!, workspaceId },
+        snapshot: { ...snapshot!, workspaceId },
+      })
+    );
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(useOpenDesktopBrowser, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queries}>{shell.wrapper({ children })}</QueryClientProvider>
+      ),
+    });
+    act(() => result.current());
+    await waitFor(() =>
+      expect(shell.controller.openOrFocus).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ app: "browser", route: { pathname, search } })
+      )
+    );
+    // Start does not wait for the pages of every project.
+    if (workspaceId === "global") expect(list).not.toHaveBeenCalled();
   });
 });
 
