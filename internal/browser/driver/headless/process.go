@@ -98,7 +98,7 @@ func startPipe(cmd *exec.Cmd) (*process, error) {
 	return &process{client: cdp.New(parent), cmd: cmd, done: done}, nil
 }
 
-func launch(ctx context.Context, path, dir string, disableSandbox bool) (*process, error) {
+func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox bool) (*process, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -111,6 +111,9 @@ func launch(ctx context.Context, path, dir string, disableSandbox bool) (*proces
 	}
 	if disableSandbox {
 		args = append(args, "--no-sandbox")
+	}
+	if cfg.SitePerProcess {
+		args = append(args, "--site-per-process")
 	}
 	var log startupLog
 	// The pool owns the process after startup. Closing the first tab must not stop other tabs.
