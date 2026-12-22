@@ -6,6 +6,7 @@ import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hoste
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
 import { browserClientId } from "./browser-client-id";
+import { disconnectAfter } from "./browser-closing-pages";
 import type {
   BrowserFrameViewport,
   BrowserWireEvent,
@@ -216,6 +217,16 @@ export class BrowserWireClient {
     this.displayWaits = false;
     this.socket?.close();
     this.socket = undefined;
+  }
+  /** Keeps only the control of a page that closes. Nothing more goes to it or comes from it. */
+  closeAfter(close: Promise<unknown>) {
+    const socket = this.socket;
+    if (socket?.readyState === WebSocket.OPEN) {
+      this.send({ type: "pause" });
+      this.socket = undefined;
+      disconnectAfter(close, socket);
+    }
+    this.close();
   }
   send(input: BrowserWireInput): boolean {
     // The button is up, also when the page cannot get this message.

@@ -7,6 +7,7 @@ import { normalizeComputerId } from "@/lib/computer-scope";
 
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
+import { pageCloses } from "../lib/browser-closing-pages";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import {
@@ -39,6 +40,7 @@ function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure
     unanswered.delete(close)
   );
   unanswered.set(close, normalizeComputerId(scope.computerId));
+  for (const tab of tabs) pageCloses(browserTabKey(scope, tab.tab_id), close);
   return close;
 }
 
@@ -178,8 +180,15 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
   const client = useQueryClient();
   const scope = { workspaceId, computerId, profile };
   return {
-    closeTabs: (tabs: readonly BrowserTab[], options?: CloseOptions) =>
-      void closeBrowserTabs(client, scope, [...tabs], options),
+    closeTabs: (tabs: readonly BrowserTab[]) => void closeBrowserTabs(client, scope, [...tabs]),
+    /** Closes a tab after its window. A window that stays open answers false and keeps the tab. */
+    closeWithWindow: (tab: BrowserTab, window: Promise<boolean>) =>
+      pageCloses(
+        browserTabKey(scope, tab.tab_id),
+        window.then(closed =>
+          closed ? closeBrowserTabs(client, scope, [tab], { leaving: true }) : undefined
+        )
+      ),
     reopenTab: async (tabId: string) =>
       restored(client, scope, await browserApi.reopenTab(scope, tabId)),
     reopenLast: (home: BrowserHomeId) => reopenLastBrowserTab(client, scope, home),

@@ -9,6 +9,7 @@ import {
   type BrowserStreamState,
   type StreamDisplay,
 } from "../lib/browser-wire-client";
+import { pageClose } from "../lib/browser-closing-pages";
 import { browserTabKey, browserTabViewStore } from "../stores/browser-tab-view-store";
 import { BrowserPageContext } from "./use-browser-page-events";
 import type { BrowserPageStream } from "./use-browser-passive-actions";
@@ -125,9 +126,11 @@ export function useBrowserTabStream({
     return () => {
       listening.abort();
       client.current = null;
-      connection.close();
+      const close = pageClose(key);
+      if (close) connection.closeAfter(close);
+      else connection.close();
     };
-  }, [workspaceId, computerId, profile, tabId, readOnly, enabled]);
+  }, [workspaceId, computerId, profile, tabId, key, readOnly, enabled]);
   useEffect(() => {
     if (!reopened) return;
     // Another window was faster. The page belongs where the operator reopened it.
