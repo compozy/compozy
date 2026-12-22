@@ -22,7 +22,10 @@ const execFileAsync = promisify(execFile);
 
 export type PreviousRelease = "v0.8.13" | "v0.8.14";
 
-/** The workflow downloads each published release and verifies its checksum. */
+/**
+ * The workflow builds each release from the commit of its tag. The published binary requires an
+ * account, and a walk has no credentials. The web app of the same commit is beside the command.
+ */
 function previousBinary(release: PreviousRelease): string {
   const variable = `COMPOZY_WALK_${release.replaceAll(".", "_")}`;
   const binary = process.env[variable];
@@ -30,7 +33,6 @@ function previousBinary(release: PreviousRelease): string {
   return binary;
 }
 
-/** The previous command serves its own web app, so the repository build must not replace it. */
 async function runPrevious(
   runtime: BrowserRuntime,
   release: PreviousRelease,
@@ -38,14 +40,14 @@ async function runPrevious(
 ): Promise<void> {
   const binary = previousBinary(release);
   const { cliShim, homeDir, operatorHomeDir, workspaceDir } = launchPaths(runtime);
-  const { COMPOZY_WEB_DIST_DIR: _webDist, ...inherited } = process.env;
   await execFileAsync(binary, [...args, "-o", "json"], {
     cwd: workspaceDir,
     env: {
-      ...inherited,
+      ...process.env,
       COMPOZY_E2E_CLI_BIN: binary,
       COMPOZY_HOME: homeDir,
       HOME: operatorHomeDir,
+      COMPOZY_WEB_DIST_DIR: path.join(path.dirname(binary), "web", "dist"),
       PATH: prependPath(path.dirname(cliShim), process.env.PATH),
     },
     maxBuffer: 1024 * 1024,
@@ -54,7 +56,7 @@ async function runPrevious(
 }
 
 /**
- * Starts a published release on the isolated home of this test. The fixture already gave that home
+ * Starts a previous release on the isolated home of this test. The fixture already gave that home
  * the schema of this branch, so only the settings, the agents and the commands stay.
  */
 export async function startPreviousRelease(

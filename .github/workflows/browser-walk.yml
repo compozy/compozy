@@ -79,25 +79,27 @@ jobs:
           build COMPOZY_TEST_DAEMON_BIN compozy ./cmd/compozy
           build COMPOZY_TEST_ACPMOCK_DRIVER_BIN acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
           build COMPOZY_TEST_DATABASE_SEEDER_BIN database-seeder ./web/e2e/fixtures/runtime-database-seeder
-      # The upgrade steps start from a layout that the published release saved.
-      - name: Download v0.8.13 and v0.8.14
+      # The upgrade steps start from a layout that a previous release saved. The published binary
+      # requires an account, so the runner builds the commit of each tag without credentials.
+      - name: Build v0.8.13 and v0.8.14
         if: matrix.walk == 'restore-window'
-        env:
-          RELEASES: https://github.com/compozy/compozy/releases/download
         run: |
-          while read -r version sha256; do
-            directory="$RUNNER_TEMP/compozy-$version"
-            mkdir -p "$directory"
-            curl --fail --silent --show-error --location --retry 3 \
-              --output "$directory/release.tar.gz" "$RELEASES/$version/compozy_linux_x86_64.tar.gz"
-            echo "$sha256  $directory/release.tar.gz" | sha256sum --check
-            tar -xzf "$directory/release.tar.gz" -C "$directory"
-            binary=$(find "$directory" -type f -name compozy | head -1)
-            test -x "$binary"
-            echo "COMPOZY_WALK_${version//./_}=$binary" >> "$GITHUB_ENV"
+          while read -r version commit; do
+            source="$RUNNER_TEMP/compozy-$version"
+            git fetch --depth=1 origin "$commit"
+            git worktree add --detach "$source" "$commit"
+            (
+              cd "$source"
+              bun install --frozen-lockfile
+              bunx turbo run build --filter=./web
+              test -f web/dist/index.html
+              go build -ldflags "-X github.com/compozy/compozy/internal/version.Version=${version#v}" \
+                -o compozy ./cmd/compozy
+            ) < /dev/null
+            echo "COMPOZY_WALK_${version//./_}=$source/compozy" >> "$GITHUB_ENV"
           done <<'RELEASES'
-          v0.8.13 d434badd0596a7ff9a83b6c7810d939fe0bd61f6a655f08243e76a77da62c7aa
-          v0.8.14 d84d328922d3cdc704e9681a34a25e1b831eb718c49defa2debe9b1851de255c
+          v0.8.13 24f782f417847734f3515cf13d5bb46aaed7b73f
+          v0.8.14 17384b254af1e6252b6b8d3cfe882d2c7ba3ae93
           RELEASES
       - name: Walk the scenario
         working-directory: web

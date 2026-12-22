@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { browserStripTab } from "../fixtures/browser-agent";
+import { browserPageOnScreen, browserStripTab, clickBrowserRow } from "../fixtures/browser-agent";
 import { appWindow } from "../fixtures/os-navigation";
 import { restartRetiredKnowledgeWindowRuntime } from "../fixtures/retired-knowledge-window";
 import type { BrowserRuntime } from "../fixtures/runtime";
@@ -182,3 +182,19 @@ export async function expectQuiet(page: Page): Promise<void> {
 /** A row with a text field. The title gives its value, so a new load of the page removes it. */
 export const noteField = `<input style="display:block;box-sizing:border-box;width:100%;height:20vh;border:0;font:32px sans-serif;text-align:center"
   oninput="document.title = 'Note ' + this.value">`;
+
+/**
+ * Selects the field in the first row, and types when the page has the keyboard. The first click
+ * also takes control, which can change the size of the picture.
+ */
+export async function typeInPage(
+  browser: Locator,
+  client: BrowserClient,
+  { tabId, color, text }: { tabId: string; color: string; text: string }
+): Promise<void> {
+  await clickBrowserRow(await browserPageOnScreen(browser, color), 0);
+  await expect(browser.getByLabel("Browser keyboard input")).toBeFocused();
+  await expect.poll(async () => (await client.find(tabId))?.control.owner ?? "").toMatch(/^human:/);
+  await browserPageOnScreen(browser, color);
+  await browser.page().keyboard.type(text);
+}

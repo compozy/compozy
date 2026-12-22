@@ -41,6 +41,7 @@ import {
   launchPaths,
   noteField,
   openProject,
+  openStart,
   restartDaemon,
   selectPage,
   setBrowserSettings,
@@ -50,6 +51,7 @@ import {
   stripOrder,
   stripTab,
   stripTabs,
+  typeInPage,
 } from "./browser-steps";
 import {
   browserWindowOn,
@@ -61,7 +63,7 @@ import {
 } from "./previous-release";
 import { expect, test } from "./walk";
 
-// Web E2E-011 upgrades a layout that a seeder wrote. Here the published v0.8.14 saves the layout.
+// Web E2E-011 upgrades a layout that a seeder wrote. Here a build of v0.8.14 saves the layout.
 // Desktop E2E proves the two header controls at 566 px and the pages of the desktop runtime.
 const blue = "#1d4ed8";
 const green = "#15803d";
@@ -398,10 +400,12 @@ test("a page and its display settings", async ({ appPage, runtime, walk }) => {
   const client = browserClient(runtime, workspaceId);
   const theme = await client.open(site.url("/theme"));
   const long = await client.open(site.url(`/${title}`));
+  // The dock shows the last page, so the recent addresses are on Start.
   const browser = await openAppWindow(appPage, "Browser", "browser");
+  await openStart(browser);
   await walk.observe(
     "Display 1",
-    "Browser from the dock shows the workspace pages and the recent addresses",
+    "Browser from the dock has the workspace pages, and its Start has the recent addresses",
     appPage,
     async () => {
       expect([...(await stripOrder(browser))].sort()).toEqual([theme, long].sort());
@@ -497,8 +501,7 @@ test("one page in two windows", async ({ appPage, browser: chromium, runtime, wa
   const client = browserClient(runtime, await openProject(appPage, runtime));
   const note = await client.open(site.url("/note"));
   const first = await showPage(appPage, runtime, note);
-  await clickBrowserRow(await browserPageOnScreen(first, purple), 0);
-  await appPage.keyboard.type("lamp");
+  await typeInPage(first, client, { tabId: note, color: purple, text: "lamp" });
   await expect(browserStripTab(first, note)).toContainText("Note lamp");
   const owner = async () => (await client.find(note))?.control.owner ?? "";
   const typed = Date.now();

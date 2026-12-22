@@ -35,6 +35,7 @@ import {
   stripOrder,
   stripTab,
   stripTabs,
+  typeInPage,
 } from "./browser-steps";
 import {
   browserSubagentRuntimeOptions,
@@ -139,8 +140,7 @@ test("one page with the shortcut and from Start", async ({ appPage, runtime, wal
   );
   const [cart = "", note = "", , stock = ""] = ids;
   await selectPage(browser, note);
-  await clickBrowserRow(await browserPageOnScreen(browser, purple), 0);
-  await appPage.keyboard.type("lamp");
+  await typeInPage(browser, client, { tabId: note, color: purple, text: "lamp" });
   await expect(browserStripTab(browser, note)).toContainText("Note lamp");
   await selectPage(browser, cart);
   const requests = closeRequests(appPage);
@@ -216,7 +216,10 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
   await shop.window.getByRole("button", { name: /^Browser, 5 tabs/ }).click();
   await expect(stripTabs(browser)).toHaveCount(5);
 
-  const closedByOperator = { reason: "closed_by_user", retryable: false };
+  const closedByOperator = {
+    isError: true,
+    structuredContent: { code: "browser_tab_not_found", reason: "closed_by_user" },
+  };
   const closesNow = async (tabId: string) => {
     await expect(browserStripTab(browser, tabId)).toHaveCount(0);
     await expect.poll(async () => client.find(tabId)).toBeUndefined();
@@ -228,15 +231,24 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
   const wait = shop.call("wait", { tab_id: waited, text: "In stock", timeout_ms: 45_000 });
   await expect(stripTab(browser, waited)).toHaveAccessibleName(/In use/);
   await appPage.keyboard.press(closeKeys);
+  await walk.observe("6 · agent", "A page that an agent controls closes at once", appPage, () =>
+    closesNow(waited)
+  );
   await walk.observe(
-    "6–7 · agent",
-    "A page that an agent controls closes at once, and its open call ends with closed_by_user",
+    "7",
+    "The next call of the agent says that the operator closed the page",
     appPage,
     async () => {
-      await closesNow(waited);
-      const result = await wait;
-      expect(result.isError).toBe(true);
-      expect(result.structuredContent).toMatchObject(closedByOperator);
+      const next = await shop.call("wait", { tab_id: waited, text: "In stock" });
+      expect(next).toMatchObject(closedByOperator);
+    }
+  );
+  await walk.observe(
+    "7 · open call",
+    "The call that was open when the page closed ends with the same reason",
+    appPage,
+    async () => {
+      expect(await wait).toMatchObject(closedByOperator);
     }
   );
 
@@ -247,18 +259,20 @@ test("a page in each state with the shortcut", async ({ appPage, runtime, walk }
   await appPage.keyboard.press(closeKeys);
   await walk.observe(
     "6 and 8 · sign-in",
-    "A page with a pending sign-in closes at once, and the request ends with tab_closed",
+    "A page with a pending sign-in closes at once, and the request ends with tab_closed. The conversation keeps only a notice",
     appPage,
     async () => {
       await closesNow(login);
       expect(JSON.stringify(await request)).toContain("tab_closed");
-      await expect(shop.window.locator('[data-slot="session-sign-in-list"]')).toHaveCount(0);
+      const notice = shop.window.locator('[data-slot="session-sign-in-list"]');
+      await expect(notice).toContainText("The tab closed.");
+      await expect(notice.getByRole("button", { name: "Done signing in" })).toHaveCount(0);
+      await expect(notice.getByRole("button", { name: "Dismiss" })).toBeVisible();
     }
   );
 
   await selectPage(browser, draft);
-  await clickBrowserRow(await browserPageOnScreen(browser, blue), 0);
-  await appPage.keyboard.type("lamp");
+  await typeInPage(browser, client, { tabId: draft, color: blue, text: "lamp" });
   await expect(browserStripTab(browser, draft)).toContainText("Note lamp");
   await appPage.keyboard.press(closeKeys);
   await walk.observe(
@@ -478,8 +492,7 @@ test("a close that fails", async ({ appPage, runtime, walk }) => {
   const { browser, client, ids } = await openPages(appPage, runtime, "/cart", "/note", "/orders");
   const [, note = "", orders = ""] = ids;
   await selectPage(browser, note);
-  await clickBrowserRow(await browserPageOnScreen(browser, purple), 0);
-  await appPage.keyboard.type("lamp");
+  await typeInPage(browser, client, { tabId: note, color: purple, text: "lamp" });
   await expect(browserStripTab(browser, note)).toContainText("Note lamp");
   const refusal = await refuseCloses(appPage, note);
   await appPage.keyboard.press(closeKeys);
@@ -642,8 +655,7 @@ test("what a reopen returns", async ({ appPage, runtime, walk }) => {
   toolOutput(await shop.call("control", { tab_id: orders, action: "release" }));
   await shop.window.getByRole("button", { name: /^Browser, 4 tabs/ }).click();
   await selectPage(browser, own);
-  await clickBrowserRow(await browserPageOnScreen(browser, purple), 0);
-  await appPage.keyboard.type("lamp");
+  await typeInPage(browser, client, { tabId: own, color: purple, text: "lamp" });
   await expect(browserStripTab(browser, own)).toContainText("Note lamp");
   const facts = async (tabId: string) => {
     const tab = await client.find(tabId);
@@ -942,7 +954,11 @@ test("the archive of a session", async ({ appPage, runtime, walk }) => {
       ).toBeVisible();
     }
   );
-  await showPage(appPage, runtime, cart);
+  await appPage.goto(runtime.url(`/agents/${shopper}/sessions/${shop.sessionId}`), {
+    waitUntil: "domcontentloaded",
+  });
+  await shop.window.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+  await expect(stripTab(browser, cart)).toHaveAttribute("aria-selected", "true");
 
   await shop.close();
   agent = undefined;
