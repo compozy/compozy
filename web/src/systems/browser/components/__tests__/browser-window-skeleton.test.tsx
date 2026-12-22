@@ -1496,20 +1496,33 @@ it("keeps a page dialog answerable without a picture and finds one that opened d
   const answer = vi
     .spyOn(browserApi, "answerDialog")
     .mockRejectedValue(new BrowserApiError("Control changed.", 409, "browser_control_lost"));
+  const attach = (index: number) =>
+    act(() => {
+      sockets[index]?.onopen?.();
+      sockets[index]?.onmessage?.({
+        data: JSON.stringify({ type: "control", ...free.control, features: ["display"] }),
+      });
+    });
   act(() => sockets[0]?.onclose?.({ reason: "" }));
+  expect(screen.getByText("Reconnecting…")).toBeVisible();
   expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
   await waitFor(() => expect(sockets).toHaveLength(2));
-  act(() => {
-    sockets[1]?.onopen?.();
-    sockets[1]?.onmessage?.({
-      data: JSON.stringify({ type: "control", ...free.control, features: ["display"] }),
-    });
-  });
+  attach(1);
   // The daemon sends no picture while the dialog is open.
   await screen.findByRole("button", { name: "OK" });
+  expect(screen.queryByText("Reconnecting…")).toBeNull();
   expect(canvas).toHaveAttribute("tabindex", "-1");
 
-  act(() => sockets[1]?.onclose?.({ reason: "" }));
+  act(() => sockets[1]?.onclose?.({ reason: "browser_tab_shown_elsewhere" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show here" }));
+  expect(screen.getByText("Connecting…")).toBeVisible();
+  await waitFor(() => expect(sockets).toHaveLength(3));
+  attach(2);
+  expect(screen.getByRole("button", { name: "OK" })).toBeVisible();
+  expect(screen.queryByText("Connecting…")).toBeNull();
+
+  act(() => sockets[2]?.onclose?.({ reason: "" }));
+  expect(screen.getByText("Reconnecting…")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "OK" }));
   await waitFor(() => expect(answer).toHaveBeenCalledOnce());
   expect(answer.mock.calls[0]?.[2]).toMatchObject({ dialog_id: "dialog-1", accept: true });
