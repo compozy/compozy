@@ -35,17 +35,33 @@ export function browserAgentRuntimeOptions(...agentNames: string[]) {
   };
 }
 
+/** The body of a page, or a file that the site offers as a download. */
+export type BrowserTestResponse = string | { file: string };
+
 export interface BrowserTestSite {
   url(pathname: string): string;
+  /** Gives an address its own content. The site holds the request until a promise settles. */
+  serve(pathname: string, response: BrowserTestResponse | Promise<BrowserTestResponse>): void;
   close(): Promise<void>;
 }
 
 /** Real pages for the daemon's Chromium. The title of each page is its path. */
 export async function startBrowserTestSite(): Promise<BrowserTestSite> {
-  const server = createServer((request, response) => {
-    const title = (request.url ?? "/").replace(/[^a-z]/g, "");
+  const responses = new Map<string, BrowserTestResponse | Promise<BrowserTestResponse>>();
+  const server = createServer(async (request, response) => {
+    const pathname = request.url ?? "/";
+    const title = pathname.replace(/[^a-z]/g, "");
+    const content = (await responses.get(pathname)) ?? `<h1>${title}</h1>`;
+    if (typeof content !== "string") {
+      response.writeHead(200, {
+        "content-type": "application/octet-stream",
+        "content-disposition": `attachment; filename="${path.posix.basename(pathname)}"`,
+      });
+      response.end(content.file);
+      return;
+    }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end(`<!doctype html><title>${title}</title><h1>${title}</h1>`);
+    response.end(`<!doctype html><title>${title}</title>${content}`);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -58,6 +74,7 @@ export async function startBrowserTestSite(): Promise<BrowserTestSite> {
   }
   return {
     url: pathname => `http://${loopback}:${address.port}${pathname}`,
+    serve: (pathname, response) => void responses.set(pathname, response),
     close: () =>
       new Promise((resolve, reject) => {
         server.close(error => (error ? reject(error) : resolve()));
@@ -151,4 +168,47 @@ export function sessionBrowser(page: Page, workspaceId: string, sessionId: strin
 /** One page in the tab strip of a Browser window. */
 export function browserStripTab(browser: Locator, tabId: string): Locator {
   return browser.locator(`[data-slot="tab-strip-tab"][data-tab-id="${tabId}"]`);
+}
+
+const pageRowHeight = 20;
+
+/**
+ * A page of one color with rows of full width. The operator sees only a picture of a page, so a
+ * test finds the page by its color and a link by its row. The last row stays empty.
+ */
+export function browserRowPage(color: string, ...rows: string[]): string {
+  const row = `display:block;box-sizing:border-box;width:100%;height:${pageRowHeight}vh;margin:0`;
+  return `<style>body{margin:0;background:${color}}a,button,p{${row};font:32px/2 sans-serif;text-align:center}</style>${rows.join("")}`;
+}
+
+/** Waits until the operator sees the page of this color at its final size and can use it. */
+export async function browserPageOnScreen(browser: Locator, color: string): Promise<Locator> {
+  const canvas = browser.getByLabel("Browser page", { exact: true });
+  const expected = [1, 3, 5].map(index => Number.parseInt(color.slice(index, index + 2), 16));
+  await expect
+    .poll(() =>
+      canvas.evaluate((element, rgb) => {
+        if (!(element instanceof HTMLCanvasElement) || element.tabIndex !== 0) return false;
+        const page = element.getBoundingClientRect();
+        const area = element.parentElement?.getBoundingClientRect();
+        if (!area || area.width - page.width > 2 || area.height - page.height > 2) return false;
+        const pixel = element.getContext("2d")?.getImageData(4, element.height - 4, 1, 1).data;
+        // A frame is a JPEG image, so a color is not exact.
+        return pixel !== undefined && rgb.every((part, i) => Math.abs(part - (pixel[i] ?? 0)) < 12);
+      }, expected)
+    )
+    .toBe(true);
+  return canvas;
+}
+
+/** Clicks one row of a `browserRowPage` in its picture. The first row is 0. */
+export async function clickBrowserRow(
+  page: Locator,
+  row: number,
+  options: Omit<NonNullable<Parameters<Locator["click"]>[0]>, "position"> = {}
+): Promise<void> {
+  const box = await page.boundingBox();
+  if (!box) throw new Error("The Browser page has no bounds.");
+  const y = (box.height * (row + 0.5) * pageRowHeight) / 100;
+  await page.click({ ...options, position: { x: box.width / 2, y } });
 }
