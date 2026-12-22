@@ -9,7 +9,7 @@ import {
   startBrowserTestSite,
   type BrowserTestSite,
 } from "../fixtures/browser-agent";
-import { appWindow, openAppWindow, windowID } from "../fixtures/os-navigation";
+import { appWindow, openAppWindow, setGlobalScope, windowID } from "../fixtures/os-navigation";
 import { openPeerPage } from "../fixtures/os-shell-helpers";
 import { showTab, windowManagerSnapshot } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
@@ -44,18 +44,26 @@ const pageKeyboard = (browser: Locator) => browser.getByLabel("Browser keyboard 
 const fieldRow = `<input style="display:block;box-sizing:border-box;width:100%;height:20vh;border:0;font:32px sans-serif;text-align:center"
   oninput="document.title = 'Field ' + (this.value || 'empty')">`;
 
+/** On Linux, Control+1 also selects a desktop. A Mac client gives each chord one meaning. */
+const reportMac = (page: Page) =>
+  page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" });
+  });
+
+async function openPage(runtime: BrowserRuntime, workspaceId: string, pathname: string) {
+  const { tab_id } = await runtime.requestJSON<{ tab_id: string }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`,
+    { method: "POST", body: JSON.stringify({ url: site.url(pathname) }) }
+  );
+  return tab_id;
+}
+
 async function openPages(page: Page, runtime: BrowserRuntime, ...pathnames: string[]) {
   await ensureProjectWorkspace(page, runtime);
   if (!runtime.paths) throw new Error("The walk requires a launch-mode runtime.");
   const { id: workspaceId } = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
   const ids: string[] = [];
-  for (const pathname of pathnames) {
-    const { tab_id } = await runtime.requestJSON<{ tab_id: string }>(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`,
-      { method: "POST", body: JSON.stringify({ url: site.url(pathname) }) }
-    );
-    ids.push(tab_id);
-  }
+  for (const pathname of pathnames) ids.push(await openPage(runtime, workspaceId, pathname));
   return { ids, workspaceId };
 }
 
@@ -105,10 +113,7 @@ async function expectNoReload(page: Page) {
 }
 
 test("shortcuts of CompozyOS", async ({ appPage, runtime, walk }) => {
-  // On Linux, Control+1 also selects a desktop. A Mac client gives each chord one meaning.
-  await appPage.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" });
-  });
+  await reportMac(appPage);
   site.serve("/field", browserRowPage(blue, fieldRow));
   site.serve("/orders", browserRowPage(green));
   const { ids, workspaceId } = await openPages(appPage, runtime, "/field", "/orders");
@@ -177,6 +182,53 @@ test("shortcuts of CompozyOS", async ({ appPage, runtime, walk }) => {
       await expect(tab(orders)).toHaveAttribute("aria-selected", "true");
     });
     await focusPage(browser, green);
+  }
+});
+
+test("all projects", async ({ appPage, runtime, walk }) => {
+  await reportMac(appPage);
+  site.serve("/project-page", browserRowPage(blue));
+  site.serve("/user-page", browserRowPage(green));
+  const { ids, workspaceId } = await openPages(appPage, runtime, "/project-page");
+  const owners = new Map([
+    [ids[0] ?? "", { key: workspaceId, name: "the project", color: blue }],
+    [await openPage(runtime, "@user", "/user-page"), { key: "@user", name: "User", color: green }],
+  ]);
+  await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
+  await completeOnboardingIfPrompted(appPage);
+  await setGlobalScope(appPage, true);
+  const browser = await openAppWindow(appPage, "Browser", "browser");
+  const start = await windowID(browser);
+  await walk.observe("5", "Browser in All projects opens Start", appPage, async () => {
+    await expect(browser).toHaveAttribute("data-instance-key", "global");
+    await expect(activeTab(browser)).toHaveCount(0);
+  });
+  // The strip of Start gives the order of the pages.
+  const strip = browser.locator('[data-slot="tab-strip-tab"]');
+  await expect(strip).toHaveCount(owners.size);
+  const order = await strip.evaluateAll(tabs => tabs.map(tab => tab.getAttribute("data-tab-id")));
+  for (const [key, side, id] of [
+    ["ArrowRight", "first", order.at(0)],
+    ["ArrowLeft", "last", order.at(-1)],
+  ] as const) {
+    const owner = owners.get(id ?? "");
+    if (!id || !owner) throw new Error(`The strip has an unknown page: ${id}`);
+    await showTab(appPage, runtime, "global", start);
+    await walk.observe(
+      "5",
+      `Option+Command+${key} on Start opens the ${side} page in the Browser of ${owner.name}`,
+      appPage,
+      async () => {
+        await appPage.keyboard.press(`Meta+Alt+${key}`);
+        await expect(browser).toHaveAttribute("data-instance-key", owner.key);
+        await expect(browserStripTab(browser, id).getByRole("tab")).toHaveAttribute(
+          "aria-selected",
+          "true"
+        );
+        await expect(browser.getByText("Select the project or User")).toHaveCount(0);
+        await browserPageOnScreen(browser, owner.color);
+      }
+    );
   }
 });
 
