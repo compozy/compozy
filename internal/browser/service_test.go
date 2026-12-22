@@ -1730,6 +1730,56 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Reopen(ctx, agent, tab.TabID, ReopenRequest{})
 		requireCode(t, err, ErrorCodeTabNotReopenable)
 	})
+	t.Run("Should keep a successful click when the page closes itself before the reply", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, agent, _, _ := loginService(t)
+		committed, resume := make(chan struct{}), make(chan struct{})
+		defer close(resume)
+		// The close commits before the successful reply. Control teardown follows it.
+		m.cfg.ObserveTab = func(_ context.Context, _ Actor, _ *TabSnapshot, reason CloseReason) {
+			if reason == CloseByPage {
+				close(committed)
+				select {
+				case <-resume:
+				case <-ctx.Done():
+				}
+			}
+		}
+		var page *liveTab
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			base := &servicePage{}
+			return mockPage{PageDriver: base, call: func(
+				work context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				err := base.Call(work, sid, epoch, method, params, result)
+				args, _ := params.(map[string]any)
+				if err != nil || method != cdpDispatchMouseEvent || args[fieldType] != cdpMouseReleased {
+					return err
+				}
+				page.retirePopup(CloseByPage)
+				select {
+				case <-committed:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}}, nil
+		}
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		page, err = m.lookup(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		out, err := m.Execute(ctx, agent, opAct, tab.TabID, []byte(`{"action":"click","x":10,"y":20}`))
+		requireOK(t, err)
+		click, ok := out.(ActResult)
+		if !ok || !click.OK || click.Action != actionClick || click.TabID != tab.TabID {
+			t.Fatalf("Click result = %+v", out)
+		}
+		_, err = m.Get(ctx, agent, tab.TabID)
+		requireCloseReason(t, err, CloseByPage)
+	})
 	t.Run("Should keep the operator close reason for page calls that return after reopen", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

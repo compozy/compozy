@@ -399,7 +399,7 @@ func (m *Manager) dispatchRecorded(
 			var finish func() error
 			ctx, finish = m.pageCallContext(ctx, t)
 			defer func() {
-				if closed := finish(); closed != nil {
+				if closed := finish(); err != nil && closed != nil {
 					out, err = nil, closed
 				}
 			}()

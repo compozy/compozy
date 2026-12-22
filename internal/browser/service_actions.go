@@ -85,7 +85,7 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 		}
 		return t.matchesPage(work, a, r)
 	})
-	if closed := finish(); closed != nil {
+	if closed := finish(); err != nil && closed != nil {
 		return WaitResult{}, closed
 	}
 	return WaitResult{
