@@ -32,7 +32,8 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
           readOnly={view.locked || view.resize.isPending}
           viewport={tab.viewport}
           onResize={view.resize.mutate}
-          driving={view.driving}
+          // A page with an open dialog does not answer a new size.
+          driving={view.driving && !tab.pending_dialog}
           onClose={() => view.setDevice(false)}
         >
           <BrowserPageSurface app={app} tab={tab} view={view} page={page} onTake={onTake} />

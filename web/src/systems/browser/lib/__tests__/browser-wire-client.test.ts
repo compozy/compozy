@@ -600,6 +600,40 @@ describe("BrowserWireClient", () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
   });
+  it("keeps an answered connection while a dialog is open, and sends the last size after it", async () => {
+    const { socket, onStatus } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const features = JSON.stringify({ type: "control", features: ["display"] });
+    const sizes = (from?: TestSocket) =>
+      (from?.messages ?? []).flatMap(message =>
+        (message as { type: string }).type === "display"
+          ? [(message as { css_height: number }).css_height]
+          : []
+      );
+    client.setDisplay(display);
+    socket?.receive(features);
+    client.setDialogOpen(true);
+    client.setDisplay({ ...display, cssHeight: 140 });
+    client.setDisplay({ ...display, cssHeight: 120 });
+    expect(sizes(socket)).toEqual([160]);
+
+    socket?.close();
+    await vi.advanceTimersByTimeAsync(400);
+    const next = TestSocket.sockets[1];
+    next?.onopen?.();
+    next?.receive(features);
+    onStatus.mockClear();
+    for (let probe = 0; probe < 3; probe++) {
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(next?.messages.at(-1)).toEqual({ type: "probe" });
+      next?.receive(new ArrayBuffer(0));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(onStatus).not.toHaveBeenCalled();
+    expect(sizes(next)).toEqual([]);
+    client.setDialogOpen(false);
+    expect(sizes(next)).toEqual([120]);
+  });
   it("reconnects during a load when the probe has no answer", async () => {
     const { onStatus } = await connect();
     client.setLoading(true);
