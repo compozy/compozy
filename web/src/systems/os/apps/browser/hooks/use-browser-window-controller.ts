@@ -5,7 +5,7 @@ import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
-import type { BrowserWindowOptions } from "@/systems/browser";
+import type { BrowserShell, BrowserWindowOptions } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
 import { useSessionCreateActions } from "@/systems/session";
 import { useThemePreference } from "@/systems/theme";
@@ -190,5 +190,5 @@ export function useBrowserWindowController(windowId: string) {
         workspaceId: workspaceId === "global" ? USER_SCOPE_SELECTOR : workspaceId,
         fixedComputer: true,
       }),
-  } satisfies BrowserWindowOptions;
+  } satisfies BrowserWindowOptions & { shell: BrowserShell };
 }
