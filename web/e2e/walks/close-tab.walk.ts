@@ -415,11 +415,20 @@ test("the window, the strip and a second client", async ({
       }
     );
     // Both clients show this window. The trace has only the first client, so record the second here.
-    const tickets: unknown[] = [];
+    // The view can mount again before its first stream attaches, and then it asks for the page again.
+    let attached = false;
+    const tickets: { attached: boolean; body: unknown }[] = [];
+    peer.on("websocket", socket => {
+      if (!new URL(socket.url()).pathname.endsWith(`/browsers/${cart}/stream`)) return;
+      socket.on("framereceived", ({ payload }) => {
+        // The pictures of the page are binary frames.
+        if (typeof payload === "string" && JSON.parse(payload).type === "control") attached = true;
+      });
+    });
     peer.on("request", request => {
       const { pathname } = new URL(request.url());
       if (request.method() === "POST" && pathname.endsWith(`/browsers/${cart}/attach-ticket`)) {
-        tickets.push(request.postDataJSON());
+        tickets.push({ attached, body: request.postDataJSON() });
       }
     });
     await link.getByRole("button", { name: "Reopen", exact: true }).click();
@@ -432,8 +441,9 @@ test("the window, the strip and a second client", async ({
         await expect(addressField(link)).toHaveValue(site.url("/cart"));
         await expect.poll(async () => (await client.list()).map(tab => tab.tab_id)).toEqual([cart]);
         await browserPageOnScreen(link, blue);
-        expect(tickets[0]).toEqual({ mode: "operate", takeover: true });
-        expect(JSON.stringify(tickets.slice(1))).not.toContain("takeover");
+        expect(tickets[0]?.body).toEqual({ mode: "operate", takeover: true });
+        expect(attached).toBe(true);
+        expect(JSON.stringify(tickets.filter(ticket => ticket.attached))).not.toContain("takeover");
       }
     );
   } finally {
