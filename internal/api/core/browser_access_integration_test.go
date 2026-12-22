@@ -254,6 +254,16 @@ func testBrowserTabLifetimes(t *testing.T) {
 	child, err := m.Open(ctx, agent, browser.OpenRequest{})
 	browserCheck(t, err)
 	for _, local := range []bool{false, true} {
+		var problem browser.Error
+		send(local, "GET", "browser-login-requests", "", http.StatusBadRequest, &problem)
+		if problem.Code != browser.ErrorCodeInvalidRequest {
+			t.Fatalf("Missing login session over local=%v: %+v", local, problem)
+		}
+		var logins browser.LoginPage
+		send(local, "GET", "browser-login-requests?session_id=", "", http.StatusOK, &logins)
+		if logins.Requests == nil || len(logins.Requests) != 0 {
+			t.Fatalf("Workspace logins over local=%v: %+v", local, logins)
+		}
 		var tab browser.TabSnapshot
 		send(local, "POST", "browsers", "{}", 200, &tab)
 		var team browser.TabPage

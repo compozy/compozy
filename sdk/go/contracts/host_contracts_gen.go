@@ -84,7 +84,12 @@ var HostAPIViewPatchContract = HostAPIMethodContract[ViewFrame, EmptyResult]{Met
 var HostAPIBrowserOpenContract = HostAPIMethodContract[BrowserOpenParams, BrowserTabSnapshot]{Method: HostAPIMethodBrowserOpen}
 var HostAPIBrowserListContract = HostAPIMethodContract[BrowserListParams, BrowserTabPage]{Method: HostAPIMethodBrowserList}
 var HostAPIBrowserGetContract = HostAPIMethodContract[BrowserGetParams, BrowserTabSnapshot]{Method: HostAPIMethodBrowserGet}
+
+// HostAPIBrowserCloseContract closes one tab by ID. Use HostAPIBrowserCloseMineContract when Mine is true.
 var HostAPIBrowserCloseContract = HostAPIMethodContract[BrowserCloseParams, BrowserCloseResult]{Method: HostAPIMethodBrowserClose}
+
+// HostAPIBrowserCloseMineContract returns the closed tab IDs and individual failures.
+var HostAPIBrowserCloseMineContract = HostAPIMethodContract[BrowserCloseParams, BrowserBulkCloseResult]{Method: HostAPIMethodBrowserClose}
 var HostAPIBrowserReopenContract = HostAPIMethodContract[BrowserReopenParams, BrowserTabSnapshot]{Method: HostAPIMethodBrowserReopen}
 var HostAPIBrowserNavigateContract = HostAPIMethodContract[BrowserNavigateParams, BrowserNavigateResult]{Method: HostAPIMethodBrowserNavigate}
 var HostAPIBrowserSnapshotContract = HostAPIMethodContract[BrowserSnapshotParams, BrowserSnapshotResult]{Method: HostAPIMethodBrowserSnapshot}

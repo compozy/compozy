@@ -45,11 +45,17 @@ func (m *Manager) executeCatalog(ctx context.Context, a Actor, op, id string, ra
 		}
 		return m.UpdateTab(ctx, a, id, r)
 	case "login-list":
-		var r LoginListRequest
+		var r struct {
+			SessionID *string `json:"session_id"`
+		}
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		return m.ListPendingLogins(ctx, a, r)
+		// Only an explicit empty session_id selects the workspace Browser.
+		if r.SessionID == nil {
+			return nil, invalidAction()
+		}
+		return m.ListPendingLogins(ctx, a, LoginListRequest{SessionID: *r.SessionID})
 	default:
 		return nil, invalidAction()
 	}
