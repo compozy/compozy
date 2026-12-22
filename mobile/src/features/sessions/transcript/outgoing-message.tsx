@@ -1,10 +1,10 @@
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
-import { Image } from "expo-image";
 import { View } from "react-native";
 
 import { Button, Text } from "@/components/ui";
 
+import { SessionImage } from "../session-image";
 import { MessageBlock, MessageText } from "./user-message";
 
 /** A prompt that is not in the transcript yet. A prompt that waits shows above the composer. */
@@ -31,9 +31,8 @@ export function OutgoingMessage({
         prompt.images.length > 0 &&
         prompt.images.map(uri => (
           <View key={uri} className="size-24 overflow-hidden rounded-lg">
-            <Image
+            <SessionImage
               source={{ uri }}
-              style={{ width: "100%", height: "100%" }}
               contentFit="cover"
               accessibilityLabel={m.mobile_transcript_image_attached({}, { locale })}
             />

@@ -11,6 +11,13 @@ const SIGNED_IN: NativeSessionState = {
   account: { id: "acc_01", email: "maya@example.com", plan: "free", subscription: null },
 };
 
+const SIGNED_OUT: NativeSessionState = {
+  signedIn: false,
+  deviceId: null,
+  accountId: null,
+  account: null,
+};
+
 const nativeError = (code: string) => Object.assign(new Error("Native failure."), { code });
 
 function setup(overrides: Partial<CloudAuthDeps> = {}) {
@@ -124,6 +131,17 @@ describe("sign-out (UT-053)", () => {
     const { auth, deps } = setup({ signOut });
     await expect(auth.signOut()).resolves.toEqual({ revoked: false });
     expect(deps.deleteLocalData).toHaveBeenCalledTimes(1);
+  });
+
+  test("a start without an account finishes a sign-out that stopped halfway", async () => {
+    const ended = setup({ getSession: async () => SIGNED_OUT });
+    await expect(ended.auth.restore()).resolves.toBeNull();
+    expect(ended.deps.deleteLocalData).toHaveBeenCalledTimes(1);
+
+    // An unknown state is not a sign-out, so the data stays.
+    const unknown = setup({ getSession: () => Promise.reject(nativeError("keychain_failed")) });
+    await expect(unknown.auth.restore()).resolves.toBeNull();
+    expect(unknown.deps.deleteLocalData).not.toHaveBeenCalled();
   });
 
   test("US-007.AC-2: a remote revocation deletes local data and tells the app", async () => {

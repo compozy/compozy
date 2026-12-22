@@ -7,7 +7,15 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { AppState, Keyboard, Platform, StyleSheet, View } from "react-native";
+import {
+  AppState,
+  Keyboard,
+  Modal,
+  Platform,
+  StyleSheet,
+  View,
+  type ModalProps,
+} from "react-native";
 import { FullWindowOverlay } from "react-native-screens";
 
 import { useDataSource } from "@/data/data-source-context";
@@ -123,7 +131,8 @@ export function AppLockProvider({ active, startLocked = true, children }: AppLoc
 
 /**
  * Draws above everything. On iOS, native sheets sit above the React root view, so the
- * overlay needs its own window. On Android, sheets are part of the same view tree.
+ * overlay needs its own window. On Android, sheets are part of the same view tree, and a modal needs
+ * `ContentModal`.
  */
 function Overlay({ children }: { children: ReactNode }) {
   const content = <View style={StyleSheet.absoluteFill}>{children}</View>;
@@ -131,6 +140,17 @@ function Overlay({ children }: { children: ReactNode }) {
   return (
     <FullWindowOverlay unstable_accessibilityContainerViewIsModal>{content}</FullWindowOverlay>
   );
+}
+
+/**
+ * A modal with session content. On Android a modal is a window above the app and above the overlay,
+ * so it hides while the lock screen or the cover shows. On iOS the overlay covers it. The gallery has
+ * no lock.
+ */
+export function ContentModal(props: Omit<ModalProps, "visible">) {
+  const lock = use(AppLockContext);
+  const visible = Platform.OS === "ios" || lock === null || lock.contentVisible;
+  return <Modal {...props} visible={visible} />;
 }
 
 export function useAppLock(): AppLockContextValue {

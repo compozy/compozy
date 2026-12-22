@@ -8,6 +8,17 @@
 - **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
 - **QA.** `ET-mobile-transcript-prompt-stop` gets step 35. It is not walked.
 
+## Phone request limits — 2026-12-22
+
+- **Public surfaces.** A phone request that changes data accepts no query parameter, except those that its operation lists.
+  `GET /api/workspaces/{workspace_id}` answers a phone with the workspace registration only. The payload keeps its shape, and the other fields stay absent.
+  Desktops, browsers, CLI, UDS and SSH clients do not change.
+- **Cloud.** The sign-in quotas count one IPv6 /64 network as one client. IPv4 does not change, and no stored row needs a migration.
+- **Released apps (SD-013).** No released app build sends these query parameters or reads the workspace detail.
+- **User state, native tools, hooks, extensions, config, skill, Web and docs.** No change.
+- **Isolation.** A phone starts sessions in the default profile only.
+- **QA.** No visible behavior changes. The gate, handler and cloud integration suites own the checks.
+
 ## CompozyOS mobile app (PR #2470) — 2026-12-22
 
 - **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.
