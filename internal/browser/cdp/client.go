@@ -89,6 +89,7 @@ type Client struct {
 	mu          sync.Mutex
 	pending     map[uint64]*request
 	dialogs     map[string]bool
+	holders     map[*Session]struct{}
 	subscribers map[chan Event]struct{}
 	err         error
 	closeErr    error
@@ -104,6 +105,7 @@ func newClient(pipe PipeTransport, limit int) *Client {
 	c := &Client{
 		pipe: pipe, limit: limit, writes: make(chan *request), done: make(chan struct{}),
 		pending: make(map[uint64]*request), subscribers: make(map[chan Event]struct{}),
+		holders: make(map[*Session]struct{}),
 	}
 	c.Session = c.NewSession()
 	c.workers.Go(c.read)
@@ -133,6 +135,7 @@ func (c *Client) shutdown(err error) {
 			}
 		}
 		clear(c.pending)
+		clear(c.holders)
 		c.mu.Unlock()
 		c.closeErr = c.pipe.Close()
 	})
@@ -304,11 +307,17 @@ func (c *Client) observeReleaseLocked(e Event) {
 
 func (c *Client) retirePageLocked(sid string) {
 	delete(c.dialogs, sid)
+	c.retireHeldLocked(sid)
 	for id, r := range c.pending {
 		if r.session != sid {
 			continue
 		}
 		switch {
+		case r.fenceRelease != nil:
+			if r.mutation {
+				r.scope.finishMutation()
+			}
+			r.reply <- response{err: ErrInputInterrupted}
 		case r.stopLate != nil:
 			r.stopLate()
 		case r.dialogPaused:
@@ -367,8 +376,14 @@ func (c *Client) admit(r *request) error {
 	if r.scope.invalid {
 		return ErrControlLost
 	}
-	if key := r.fenceRelease; key != nil && (c.dialogs[r.session] || r.scope.held[*key].dialog != nil) {
-		return ErrDialogPending
+	if key := r.fenceRelease; key != nil {
+		p, held := r.scope.held[*key]
+		if !held {
+			return ErrInputInterrupted
+		}
+		if c.dialogs[r.session] || p.dialog != nil {
+			return ErrDialogPending
+		}
 	}
 	if r.mutation {
 		if r.scope.reject(r.epoch) {

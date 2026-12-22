@@ -279,12 +279,32 @@ func (s *Session) recordInput(r *request, blocked bool) {
 	switch p.Type {
 	case "keyDown", "rawKeyDown":
 		p.Type = keyUp
-		s.held[key] = p
 	case "mousePressed":
 		p.Type = "mouseReleased"
-		s.held[key] = p
 	case "mouseReleased", keyUp:
-		delete(s.held, key)
+		s.forgetHeldLocked(key)
+		return
+	default:
+		return
+	}
+	s.held[key] = p
+	s.client.holders[s] = struct{}{}
+}
+
+func (s *Session) forgetHeldLocked(key inputKey) {
+	delete(s.held, key)
+	if len(s.held) == 0 {
+		delete(s.client.holders, s)
+	}
+}
+
+func (c *Client) retireHeldLocked(sid string) {
+	for scope := range c.holders {
+		for key := range scope.held {
+			if key.session == sid {
+				scope.forgetHeldLocked(key)
+			}
+		}
 	}
 }
 
@@ -339,6 +359,7 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 	s.fencing = false
 	if failure != nil || c.err != nil {
 		clear(s.held)
+		delete(c.holders, s)
 		s.invalid = true
 		s.generation++
 		return errors.Join(ErrControlLost, failure, c.err)
@@ -419,7 +440,9 @@ func (s *Session) releaseHeld(ctx context.Context, held map[inputKey]release) er
 					current.deferred = true
 					current.dialog = nil
 					s.client.mu.Lock()
-					s.held[key] = current
+					if _, ok := s.held[key]; ok {
+						s.held[key] = current
+					}
 					s.client.mu.Unlock()
 					continue
 				}
@@ -428,7 +451,7 @@ func (s *Session) releaseHeld(ctx context.Context, held map[inputKey]release) er
 			}
 		}
 		s.client.mu.Lock()
-		delete(s.held, key)
+		s.forgetHeldLocked(key)
 		s.client.mu.Unlock()
 	}
 	return failure
