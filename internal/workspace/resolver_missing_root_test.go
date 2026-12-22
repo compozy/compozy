@@ -203,29 +203,48 @@ func TestResolveMissingRootStatCacheAndImmediateRestoration(t *testing.T) {
 	}
 }
 
-// Invariant: a registration read never uses up the only warning of a missing root, and its other failures
+// Invariant: a light read never uses up the only warning of a missing root, and its other failures
 // leave the warning to Resolve. Owner: workspace resolver; canonical suite: missing-root logging.
 func TestResolveRegistrationFailureLogging(t *testing.T) {
 	t.Parallel()
+	registration := func(ctx context.Context, r *Resolver, ref string) error {
+		_, err := r.ResolveRegistration(ctx, ref)
+		return err
+	}
+	currentConfig := func(ctx context.Context, r *Resolver, ref string) error {
+		_, err := r.ResolveCurrentAgentConfig(ctx, ref, "")
+		return err
+	}
+	removeRoot := func(t *testing.T, root string) {
+		t.Helper()
+		if err := os.RemoveAll(root); err != nil {
+			t.Fatalf("RemoveAll(root) error = %v", err)
+		}
+	}
 	for _, tc := range []struct {
-		name              string
-		fail              func(*testing.T, string)
-		want              error
-		registrationWarns int
+		name      string
+		read      func(context.Context, *Resolver, string) error
+		fail      func(*testing.T, string)
+		want      error
+		readWarns int
 	}{
 		{
-			name: "Should warn once when a registration read finds the missing root first",
-			fail: func(t *testing.T, root string) {
-				t.Helper()
-				if err := os.RemoveAll(root); err != nil {
-					t.Fatalf("RemoveAll(root) error = %v", err)
-				}
-			},
-			want:              ErrWorkspaceRootMissing,
-			registrationWarns: 1,
+			name:      "Should warn once when a registration read finds the missing root first",
+			read:      registration,
+			fail:      removeRoot,
+			want:      ErrWorkspaceRootMissing,
+			readWarns: 1,
+		},
+		{
+			name:      "Should warn once when a configuration read finds the missing root first",
+			read:      currentConfig,
+			fail:      removeRoot,
+			want:      ErrWorkspaceRootMissing,
+			readWarns: 1,
 		},
 		{
 			name: "Should leave the warning of an invalid identity to the full resolution",
+			read: registration,
 			fail: func(t *testing.T, root string) {
 				t.Helper()
 				writeFile(t, identityPath(root), `workspace_id = "invalid"`)
@@ -241,20 +260,19 @@ func TestResolveRegistrationFailureLogging(t *testing.T) {
 			resolver := newTestResolver(t, newMockWorkspaceStore(ws),
 				WithHomePaths(newTestHomePaths(t)), WithLogger(slog.New(logs)),
 			)
-			if _, err := resolver.ResolveRegistration(t.Context(), ws.ID); err != nil {
-				t.Fatalf("ResolveRegistration(healthy) error = %v", err)
+			if err := tc.read(t.Context(), resolver, ws.ID); err != nil {
+				t.Fatalf("light read of a healthy workspace error = %v", err)
 			}
 			tc.fail(t, root)
 			for range 3 {
-				if _, err := resolver.ResolveRegistration(t.Context(), ws.ID); !errors.Is(err, tc.want) {
-					t.Fatalf("ResolveRegistration(failed) error = %v, want %v", err, tc.want)
+				if err := tc.read(t.Context(), resolver, ws.ID); !errors.Is(err, tc.want) {
+					t.Fatalf("light read error = %v, want %v", err, tc.want)
 				}
 			}
 			warns := logs.count(slog.LevelWarn, "workspace.resolve.error")
 			debugs := logs.count(slog.LevelDebug, "workspace.resolve.error")
-			if warns != tc.registrationWarns || warns+debugs != 3 {
-				t.Fatalf("registration failures = %d WARN and %d DEBUG, want %d WARN of 3", warns, debugs,
-					tc.registrationWarns)
+			if warns != tc.readWarns || warns+debugs != 3 {
+				t.Fatalf("light read failures = %d WARN and %d DEBUG, want %d WARN of 3", warns, debugs, tc.readWarns)
 			}
 			if _, err := resolver.Resolve(t.Context(), ws.ID); !errors.Is(err, tc.want) {
 				t.Fatalf("Resolve(failed) error = %v, want %v", err, tc.want)
