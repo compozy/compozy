@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -168,8 +169,11 @@ func newRoad(facts Facts) *roadView {
 	if !road.OK {
 		return road
 	}
-	byWave := make(map[int]int)
-	for i, slice := range facts.Slices {
+	// Slices of one wave can run in parallel, so the road groups them by wave. The plan order stays
+	// inside each wave.
+	ordered := slices.Clone(facts.Slices)
+	slices.SortStableFunc(ordered, func(a, b Slice) int { return max(a.Wave, 1) - max(b.Wave, 1) })
+	for i, slice := range ordered {
 		total := slice.Tests.Unit + slice.Tests.Integration + slice.Tests.EndToEnd
 		v := sliceView{Slice: slice, Num: i + 1, Total: total}
 		if !slice.TestsKnown {
@@ -181,13 +185,11 @@ func newRoad(facts Facts) *roadView {
 			}
 		}
 		wave := max(slice.Wave, 1)
-		index, ok := byWave[wave]
-		if !ok || index != len(road.Waves)-1 {
+		if len(road.Waves) == 0 || road.Waves[len(road.Waves)-1].Num != wave {
 			road.Waves = append(road.Waves, waveView{Num: wave})
-			index = len(road.Waves) - 1
-			byWave[wave] = index
 		}
-		road.Waves[index].Slices = append(road.Waves[index].Slices, v)
+		last := &road.Waves[len(road.Waves)-1]
+		last.Slices = append(last.Slices, v)
 	}
 	return road
 }
