@@ -53,6 +53,7 @@ func (p *unloadTestPage) LastInput(context.Context) (DesktopActivity, error) {
 type runtimeTestPage struct {
 	servicePage
 	cookies   []Cookie
+	muteErr   error
 	exportErr error
 	onExport  func(context.Context)
 	events    chan CDPEvent
@@ -66,7 +67,7 @@ func (p *runtimeTestPage) SetMuted(_ context.Context, muted bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.methods = append(p.methods, fmt.Sprintf("SetMuted(%t)", muted))
-	return nil
+	return p.muteErr
 }
 func (p *runtimeTestPage) ExportCookies(ctx context.Context) ([]Cookie, error) {
 	if p.onExport != nil {
@@ -147,13 +148,14 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
-	attachErr error
-	purgeErr  error
-	offline   bool
-	onAttach  func(context.Context, DesktopTab)
-	reject    bool
-	pages     []*runtimeTestPage
-	relay     DesktopConnection
+	attachErr     error
+	refuseMuteFor string
+	purgeErr      error
+	offline       bool
+	onAttach      func(context.Context, DesktopTab)
+	reject        bool
+	pages         []*runtimeTestPage
+	relay         DesktopConnection
 }
 
 func (d *runtimeTestDesktop) Connected(_, client string) bool {
@@ -167,6 +169,9 @@ func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriv
 		d.onAttach(ctx, tab)
 	}
 	p := &runtimeTestPage{reject: d.reject, runtime: RuntimeDesktop}
+	if tab.ID == d.refuseMuteFor {
+		p.muteErr = errors.New("audio state is unavailable")
+	}
 	d.pages = append(d.pages, p)
 	return p, nil
 }
@@ -2184,8 +2189,11 @@ func TestServiceRuntime(t *testing.T) {
 		second, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		muted := true
-		_, err = m.UpdateTab(ctx, a, first.TabID, UpdateTabRequest{Muted: &muted})
-		requireOK(t, err)
+		for _, id := range []string{first.TabID, second.TabID} {
+			_, err = m.UpdateTab(ctx, a, id, UpdateTabRequest{Muted: &muted})
+			requireOK(t, err)
+		}
+		desktop.refuseMuteFor = second.TabID
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		req := SwitchRuntimeRequest{Runtime: RuntimeDesktop}
@@ -2217,8 +2225,8 @@ func TestServiceRuntime(t *testing.T) {
 			}
 			saved, err := db.GetBrowserTab(ctx, a.ProfileID, id)
 			requireOK(t, err)
-			if saved.RequestedRuntime != string(RuntimeHeadless) {
-				t.Fatalf("Runtime after rollback = %q", saved.RequestedRuntime)
+			if saved.RequestedRuntime != string(RuntimeHeadless) || !saved.Muted || !tab.Muted {
+				t.Fatalf("Rollback changed the source runtime or mute setting for %s", id)
 			}
 		}
 		desktop.reject = false
@@ -2240,22 +2248,25 @@ func TestServiceRuntime(t *testing.T) {
 			methods := live.driver.(*runtimeTestPage).recordedMethods()
 			wantMuted := id == first.TabID
 			muteIndex := slices.Index(methods, "SetMuted(true)")
-			if switched.Muted != wantMuted || (muteIndex >= 0) != wantMuted {
+			if switched.Muted != wantMuted {
 				t.Fatalf("Tab %s muted = %t, want %t. Driver calls = %v", id, switched.Muted, wantMuted, methods)
 			}
-			if wantMuted && muteIndex >= slices.Index(methods, "Page.enable") {
-				t.Fatalf("The new driver must mute the tab before page startup. Calls = %v", methods)
+			if muteIndex < 0 || muteIndex >= slices.Index(methods, "Page.enable") {
+				t.Fatalf("The new driver must attempt mute before page startup. Calls = %v", methods)
 			}
 			saved, err := db.GetBrowserTab(ctx, a.ProfileID, id)
 			requireOK(t, err)
-			if saved.RequestedRuntime != string(RuntimeDesktop) {
-				t.Fatalf("Runtime after switch = %q", saved.RequestedRuntime)
+			if saved.RequestedRuntime != string(RuntimeDesktop) || saved.Muted != wantMuted {
+				t.Fatalf("Tab %s saved runtime = %q, muted = %t", id, saved.RequestedRuntime, saved.Muted)
 			}
 		}
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
 		requireOK(t, err)
 		if joined.Runtime != RuntimeDesktop || joined.RuntimeReason != runtimeLeased {
 			t.Fatal("An automatic tab did not join the active desktop lease.")
+		}
+		if slices.Contains(desktop.pages[len(desktop.pages)-1].recordedMethods(), "SetMuted(true)") {
+			t.Fatal("The desktop muted a new tab with no saved mute setting.")
 		}
 		key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: "default"}
 		row, err := m.cfg.Runtime.state.store.checkpoint(ctx, key)
@@ -2271,6 +2282,16 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, m.Close(ctx, a, first.TabID))
 		_, err = m.Get(ctx, a, first.TabID)
 		requireCloseReason(t, err, CloseByUser)
+		desktop.refuseMuteFor = first.TabID
+		_, err = m.Reopen(ctx, a, first.TabID, ReopenRequest{})
+		requireOK(t, err)
+		reopened, err := m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+		saved, err := db.GetBrowserTab(ctx, a.ProfileID, first.TabID)
+		requireOK(t, err)
+		if reopened.State != "ready" || reopened.Muted || saved.Muted {
+			t.Fatal("The reopened tab kept a mute setting that the desktop rejected.")
+		}
 	})
 	for _, tc := range []struct {
 		name     string

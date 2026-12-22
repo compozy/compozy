@@ -154,29 +154,49 @@ func (m *Manager) failPending(ctx context.Context, t *liveTab, create bool, err 
 }
 
 func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archived bool) error {
+	t.mu.Lock()
+	p := placementOf(t.anchor, &t.info)
+	t.mu.Unlock()
+	return m.updatePendingPlacement(ctx, t, func(row *workspacedb.BrowserTab) bool {
+		if !row.HomeSessionID.Valid || row.HomeSessionID.String != p.home {
+			p.store(row)
+		} else if row.ShelvedAt.Valid == archived && row.Muted == p.muted {
+			return false
+		}
+		row.Muted = p.muted
+		row.ShelvedAt = sql.NullInt64{}
+		if archived {
+			row.ShelvedAt = sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}
+		}
+		return true
+	})
+}
+
+func (m *Manager) clearSavedMute(ctx context.Context, t *liveTab) error {
+	return m.updatePendingPlacement(ctx, t, func(row *workspacedb.BrowserTab) bool {
+		changed := row.Muted
+		row.Muted = false
+		return changed
+	})
+}
+
+func (m *Manager) updatePendingPlacement(
+	ctx context.Context, t *liveTab, update func(*workspacedb.BrowserTab) bool,
+) error {
 	db, _, err := m.storage(ctx, t.owner)
 	if err != nil {
 		return err
 	}
-	t.mu.Lock()
-	p := placementOf(t.anchor, &t.info)
-	t.mu.Unlock()
 	for {
 		row, err := db.GetBrowserTab(ctx, t.owner.ProfileID, t.id)
 		if err != nil {
 			return err
 		}
-		if row.Closed || row.Life != p.life {
+		if row.Closed || row.Life != t.info.Life {
 			return missingTab()
 		}
-		if !row.HomeSessionID.Valid || row.HomeSessionID.String != p.home {
-			p.store(&row)
-		} else if row.ShelvedAt.Valid == archived {
+		if !update(&row) {
 			return nil
-		}
-		row.ShelvedAt = sql.NullInt64{}
-		if archived {
-			row.ShelvedAt = sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}
 		}
 		err = db.SaveBrowserPlacements(ctx, row.ProfileID, []workspacedb.BrowserTab{row})
 		if !errors.Is(err, workspacedb.ErrBrowserRevision) {
