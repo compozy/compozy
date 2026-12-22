@@ -709,7 +709,7 @@ async function startDevServer(sessionId: string): Promise<{ child: ChildProcess;
     [
       "-e",
       `require("node:http").createServer((_, response) => response.end("shop"))
-        .listen(0, "127.0.0.1", function () { console.log(this.address().port); });`,
+        .listen(0, "127.0.0.1", function () { process.stdout.write(String(this.address().port)); });`,
     ],
     {
       detached: true,
