@@ -23,7 +23,7 @@ const meta: Meta<typeof BrowserControlStrip> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const AgentHasControl: Story = { args: stripFixtures.agent };
+export const AgentHasControl: Story = { args: stripFixtures.passive };
 
 export const YouHaveControl: Story = { args: stripFixtures.you };
 

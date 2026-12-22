@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Surface } from "@compozy/ui";
 
 import { viewportFixtures } from "../../mocks/browser-window-fixtures";
 import { BrowserViewportState } from "../browser-viewport-state";
@@ -6,6 +7,13 @@ import { BrowserViewportState } from "../browser-viewport-state";
 const meta: Meta<typeof BrowserViewportState> = {
   title: "systems/browser/components/BrowserViewportState",
   component: BrowserViewportState,
+  decorators: [
+    Story => (
+      <Surface size="flush" className="flex h-dvh w-full flex-col">
+        <Story />
+      </Surface>
+    ),
+  ],
   parameters: {
     layout: "fullscreen",
     docs: { description: { component: "What the page area shows when it has no page to show." } },

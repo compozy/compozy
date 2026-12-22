@@ -78,9 +78,8 @@ function FilePdfPreview({
   ...props
 }: FilePdfPreviewProps) {
   const load = usePdfDocument(blob ?? url, workerFactory);
-  const [scrollRef, measured] = useElementWidth();
-  const available = measured - PAGE_PADDING * 2;
-  const fitted = Math.min(MAX_PAGE_WIDTH, Math.max(0, available));
+  const [scrollRef, available] = useElementWidth();
+  const fitted = Math.min(MAX_PAGE_WIDTH, available);
   const width = Math.round((fitted * zoom) / 100);
   if (load.status === "error") return fallback;
   const pageNumbers =

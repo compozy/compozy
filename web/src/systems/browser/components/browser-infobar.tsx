@@ -152,15 +152,16 @@ export function BrowserCloseNotice({
   const locale = useLocale();
 
   if (!titles.length) return null;
-  const [title] = titles;
-  let text = m.browser_count_tabs_could_not_close(
-    { count: titles.length.toLocaleString(locale) },
-    { locale }
-  );
-  if (titles.length === 1)
-    text = title
-      ? m.browser_title_could_not_close({ title }, { locale })
-      : m.browser_one_tab_could_not_close({}, { locale });
+  const text =
+    titles.length === 1
+      ? m.browser_title_could_not_close(
+          { title: titles[0] || m.browser_untitled_page({}, { locale }) },
+          { locale }
+        )
+      : m.browser_count_tabs_could_not_close(
+          { count: titles.length.toLocaleString(locale) },
+          { locale }
+        );
   return (
     <BrowserInfobar
       text={text}

@@ -61,7 +61,8 @@ describe("FilePdfPreview", () => {
       class {
         constructor(private readonly notify: ResizeObserverCallback) {}
         observe() {
-          const entry = { contentRect: new DOMRect(0, 0, 648, 480) } as ResizeObserverEntry;
+          // The content box of a pane 648 px wide, without its padding.
+          const entry = { contentRect: new DOMRect(24, 24, 600, 480) } as ResizeObserverEntry;
           this.notify([entry], this as unknown as ResizeObserver);
         }
         unobserve() {}

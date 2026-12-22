@@ -83,8 +83,9 @@ function pageActionDisabled(
 ) {
   if (locked && !readActions.has(action)) return true;
   if (action === "back" || action === "forward") return !history?.[action];
-  if (action !== "copy") return false;
-  return target.kind === "page" || (target.kind === "field" && !target.selected);
+  // The page has no selection and no field.
+  if (target.kind === "page") return action === "copy" || action === "paste";
+  return action === "copy" && target.kind === "field" && !target.selected;
 }
 
 /** The menu of a page, or of the element under the pointer. */

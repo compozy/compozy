@@ -11,7 +11,13 @@ import {
   streamedPageActions,
 } from "./browser-menus";
 
-const shortcuts = { ...fixedBrowserShortcuts, copy: "⌘C", paste: "⌘V", selectAll: "⌘A" };
+const shortcuts = {
+  ...fixedBrowserShortcuts,
+  copy: "⌘C",
+  paste: "⌘V",
+  selectAll: "⌘A",
+  reopen: "⌘⇧T",
+};
 const searchUrl = "https://duckduckgo.com/?q=%s";
 
 const noop = () => {};

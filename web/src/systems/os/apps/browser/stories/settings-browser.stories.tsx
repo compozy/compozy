@@ -16,6 +16,16 @@ const meta = {
   parameters: {
     ...appRouteParameters("/settings/browser"),
     ...storybookMswParameters({
+      browser: [
+        compozyApiMock.get("/api/browser-profiles", () =>
+          HttpResponse.json({
+            profiles: [{ id: "default", kind: "persistent", name: "Default", cookie_count: 0 }],
+          })
+        ),
+        compozyApiMock.get("/api/browser-vault-policies", () =>
+          HttpResponse.json({ policies: [] })
+        ),
+      ],
       settings: [
         compozyApiMock.get("/api/settings/general", () =>
           HttpResponse.json({

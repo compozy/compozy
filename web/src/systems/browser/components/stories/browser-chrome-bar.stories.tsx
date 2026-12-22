@@ -27,7 +27,7 @@ export const Ready: Story = {};
 /** An open tab is a suggestion. It moves to the tab and starts no navigation. */
 export const SwitchToTab: Story = {
   play: async ({ canvasElement, args }) => {
-    const input = within(canvasElement).getByRole("combobox", { name: "Address" });
+    const input = await within(canvasElement).findByRole("combobox");
     await userEvent.click(input);
     await userEvent.clear(input);
     await userEvent.type(input, "contrast");
@@ -39,7 +39,7 @@ export const SwitchToTab: Story = {
 
 export const AddressCannotOpen: Story = {
   play: async ({ canvasElement }) => {
-    const input = within(canvasElement).getByRole("combobox", { name: "Address" });
+    const input = await within(canvasElement).findByRole("combobox");
     await userEvent.click(input);
     await userEvent.clear(input);
     await userEvent.type(input, "ftp://files.example{Enter}");
@@ -49,7 +49,14 @@ export const AddressCannotOpen: Story = {
   },
 };
 
-export const BlockedPopups: Story = { args: { popups: popupFixtures, onOpenPopup: fn() } };
+export const BlockedPopups: Story = {
+  args: { popups: popupFixtures, onOpenPopup: fn() },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: /blocked/ }));
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(await page.findByRole("menu")).toBeVisible();
+  },
+};
 
 export const Loading: Story = { args: { loading: true } };
 

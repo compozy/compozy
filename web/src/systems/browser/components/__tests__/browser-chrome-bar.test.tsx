@@ -185,7 +185,7 @@ it("names the tab that could not close, or counts them, and tries again", async 
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(actions.onRetry).toHaveBeenCalledOnce();
   rerender(<BrowserCloseNotice titles={[""]} {...actions} />);
-  expect(screen.getByRole("status")).toHaveTextContent("1 tab could not close.");
+  expect(screen.getByRole("status")).toHaveTextContent("Untitled page could not close.");
   rerender(<BrowserCloseNotice titles={["Cart", "Checkout"]} {...actions} />);
   expect(screen.getByRole("status")).toHaveTextContent("2 tabs could not close.");
   await userEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
@@ -278,6 +278,21 @@ describe("Browser menus", () => {
     expect(copy).toHaveTextContent("Ctrl+Shift+C");
     await userEvent.click(copy);
     expect(action).toHaveBeenCalledExactlyOnceWith("copy", { kind: "field", selected: true });
+  });
+  it("disables Copy and Paste on a page that has no selection and no field", async () => {
+    await openMenu(
+      <BrowserPageMenuContent
+        target={{ kind: "page" }}
+        can={desktopPageActions}
+        onAction={vi.fn()}
+      />
+    );
+    for (const name of [/^Copy/, /^Paste/])
+      expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: /^Select all/ })).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
   it("does not offer to open a link that has no page", async () => {
     const { names } = await openMenu(
