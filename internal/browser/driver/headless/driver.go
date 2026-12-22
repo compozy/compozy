@@ -339,8 +339,8 @@ func (d *Driver) dispose(ctx context.Context) error {
 	return result
 }
 
-// ProcessDone reports the end of the Chromium connection after a failed target close.
-func (d *Driver) ProcessDone() <-chan struct{} { return d.proc.client.Done() }
+// ProcessDone reports Chromium exit after a failed target close.
+func (d *Driver) ProcessDone() <-chan struct{} { return d.proc.exited }
 
 func (d *Driver) Close(ctx context.Context) error {
 	d.once.Do(func() {

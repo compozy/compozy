@@ -258,7 +258,8 @@ func (m *Manager) openProfilePage(
 		}
 		t.lease = l
 		defer func() {
-			if openErr != nil {
+			// Once a driver exists, discardOpening must stop it before the lease can end.
+			if openErr != nil && t.driver == nil {
 				l.Release(t.pageKey())
 				t.lease = nil
 			}

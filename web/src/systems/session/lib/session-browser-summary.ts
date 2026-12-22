@@ -1,12 +1,16 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 
+import type { BrowserPageNeed } from "@/systems/browser";
+
 /** What the session header says about the pages of one session Browser. */
 export interface SessionBrowserSummary {
   /** Open pages, awake or asleep. `null` while the number is not known. */
   count: number | null;
   /** Names of the agents that wait for a sign-in. */
   waiting: readonly string[];
+  /** What else the pages that agents used need from the operator. */
+  needs: readonly Exclude<BrowserPageNeed, "sign_in">[];
   /** Names of the agents that use a page now. */
   acting: readonly string[];
   /** A page that is not on screen plays sound. */
@@ -23,6 +27,7 @@ const MAX_COUNT = 99;
 export function sessionBrowserMark(summary: SessionBrowserSummary): SessionBrowserMark | null {
   if (summary.waiting.length > 0) return "attention";
   if (summary.unavailable) return null;
+  if (summary.needs.length > 0) return "attention";
   if (summary.acting.length > 0) return "running";
   return summary.audible ? "sound" : null;
 }
@@ -61,6 +66,13 @@ export function sessionBrowserLines(summary: SessionBrowserSummary, locale: Loca
   if (summary.unavailable) {
     lines.push(m.session_work_browser_unavailable({}, { locale }));
     return lines;
+  }
+  for (const need of summary.needs) {
+    lines.push(
+      need === "dialog"
+        ? m.session_work_browser_needs_dialog({}, { locale })
+        : m.session_work_browser_needs_file({}, { locale })
+    );
   }
   if (acting.length > 0) {
     const names = nameList(acting, locale);

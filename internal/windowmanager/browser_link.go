@@ -17,17 +17,26 @@ type browserLinkRepository interface {
 func (m *Manager) resolveBrowserLink(
 	ctx context.Context, snapshot *Snapshot, request CommandRequest, client *ClientView,
 ) (Command, error) {
-	source, ok := m.repository.(browserLinkRepository)
-	if !ok {
-		return request.Payload, nil
-	}
 	open, ok := browserLinkOpen(snapshot, request.Payload)
 	if !ok {
 		return request.Payload, nil
 	}
 	route := open.Window.Route
+	switch request.Actor.Kind {
+	case "web", cliActorKind, "operator", "desktop", "cmd_palette", "":
+		// Keep the operator's activation choice. API clients can omit the kind.
+	default:
+		// A background navigation must not replace the operator's page, even
+		// when the link already names its home or the catalog has no entry.
+		open.Activate = new(false)
+		if loc, valid := browserRouteLocation(snapshot.WorkspaceID, route); valid {
+			open.Window.InstanceKey = new(loc.instanceKey(route.Pathname))
+		}
+		request.Payload = open
+	}
+	source, ok := m.repository.(browserLinkRepository)
 	loc, valid := localBrowserPage(snapshot.WorkspaceID, route)
-	if !valid {
+	if !ok || !valid {
 		return request.Payload, nil
 	}
 	if snapshot.WorkspaceID == GlobalDesktopWorkspaceID {
@@ -38,12 +47,6 @@ func (m *Manager) resolveBrowserLink(
 	session, resolved := browserLinkSession(source.BrowserLinkLookup(ctx), loc)
 	if !resolved {
 		return request.Payload, nil
-	}
-	switch request.Actor.Kind {
-	case "web", cliActorKind, "operator", "desktop", "cmd_palette", "":
-		// Keep the operator's activation choice. API clients can omit the kind.
-	default:
-		open.Activate = new(false)
 	}
 	if open.activates() && loc.session == session {
 		return request.Payload, nil

@@ -289,8 +289,13 @@ func TestSessionControl(t *testing.T) {
 					return mockPage{
 						PageDriver: page,
 						call: func(ctx context.Context, sid string, epoch uint64, method string, in, out any) error {
-							if method == cdpEvaluate && in.(map[string]any)[fieldExpression] == selectedText {
-								return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+							if method == cdpEvaluate {
+								switch in.(map[string]any)[fieldExpression] {
+								case focusedChildFrame:
+									return json.Unmarshal([]byte(`{"result":{"subtype":"null"}}`), out)
+								case selectedText:
+									return json.Unmarshal([]byte(`{"result":{"value":"text"}}`), out)
+								}
 							}
 							return page.Call(ctx, sid, epoch, method, in, out)
 						},
@@ -303,18 +308,31 @@ func TestSessionControl(t *testing.T) {
 				live.mu.Lock()
 				live.info.Runtime = runtime
 				live.mu.Unlock()
+				mode := AttachOperate
+				if runtime == RuntimeDesktop {
+					mode = AttachRead
+					live.control.mu.Lock()
+					live.control.page.desktopClient = "test"
+					live.control.mu.Unlock()
+				}
 				requireOK(t, live.control.Take(ctx, agent))
 				before := live.control.Observe()
 				window := wire.NewFrameWindow(nil)
 				ticket, err := m.MintAttachTicket(
 					ctx,
 					operator,
-					AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachOperate},
+					AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, mode},
 				)
 				requireOK(t, err)
-				viewer, err := live.hub.Attach(ticket.Token, AttachOperate, window)
+				viewer, err := live.hub.Attach(ticket.Token, mode, window)
 				requireOK(t, err)
 				stream := &Stream{tab: live, viewer: viewer, window: window}
+				if runtime == RuntimeDesktop {
+					requireOK(t, stream.Handle(ctx, []byte(`{"type":"pause"}`)))
+					if !window.Paused() {
+						t.Fatal("The desktop read stream did not pause.")
+					}
+				}
 				for _, raw := range []string{
 					`{"type":"on_screen","client_id":"test","on_screen":true,"focused":true}`,
 					`{"type":"passive_action","action":"find","query":"text"}`,
@@ -341,6 +359,12 @@ func TestSessionControl(t *testing.T) {
 				}
 				if !found || !copied || live.snapshot().Zoom != 1.2 {
 					t.Fatalf("Find = %t, copy = %t, zoom = %f", found, copied, live.snapshot().Zoom)
+				}
+				if runtime == RuntimeDesktop {
+					hide := []byte(`{"type":"on_screen","client_id":"test","on_screen":false}`)
+					requireOK(t, stream.Handle(ctx, hide))
+					copyText := []byte(`{"type":"passive_action","action":"copy"}`)
+					requireCode(t, stream.Handle(ctx, copyText), ErrorCodePermissionDenied)
 				}
 			})
 		}
@@ -759,6 +783,34 @@ func TestSessionControl(t *testing.T) {
 				requireOK(t, c.Recover(t.Context(), fenceDriver{generation: 3}))
 			}
 		})
+	})
+	t.Run("Should release app, extension and system control after the last mutation becomes idle", func(t *testing.T) {
+		t.Parallel()
+		for _, owner := range []Actor{
+			{Kind: ActorApp, ID: "viewer", AppAllowed: true},
+			{Kind: ActorExtension, ID: "docs"},
+			{Kind: ActorSystem, ID: daemonID},
+		} {
+			t.Run(string(owner.Kind), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c := NewSessionControl(fenceDriver{})
+					defer c.Close()
+					requireOK(t, c.Mutate(t.Context(), owner, func(context.Context, uint64) error {
+						time.Sleep(AgentIdleTimeout)
+						return nil
+					}))
+					time.Sleep(AgentIdleTimeout - time.Second)
+					if c.Observe().Owner != owner.OwnerKey() || !c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if c.Observe().Owner != Unclaimed || c.busyForSleep() {
+						t.Fatal(c.Observe())
+					}
+				})
+			})
+		}
 	})
 	t.Run("Should release only the active agent run on settle stop or idle", func(t *testing.T) {
 		t.Parallel()

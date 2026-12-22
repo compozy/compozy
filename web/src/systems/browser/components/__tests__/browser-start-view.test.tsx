@@ -123,17 +123,20 @@ describe("Browser start", () => {
     rerender(<BrowserStartPage {...startFixture("close-failed")} />);
     expect(screen.getByRole("alert")).toHaveTextContent("2 tabs could not close.");
   });
-  it("reveals every pending sign-in with the requesting session", async () => {
+  it("reveals every page that needs the operator, with the session and the reason", async () => {
     const props = startFixture("idle");
-    const tabs = Array.from({ length: 5 }, (_, i) => ({
+    const needs = ["sign_in", "sign_in", "dialog", "file", "sign_in"] as const;
+    const tabs = needs.map((need, i) => ({
       ...props.tabs[0]!,
-      needsYou: true,
+      need,
       id: String(i),
       session: "Atlas " + i,
     }));
     render(<BrowserStartPage {...props} tabs={tabs} />);
     expect(screen.getAllByRole("button", { name: "Open tab" })).toHaveLength(3);
     await userEvent.click(screen.getByRole("button", { name: "Show all (5)" }));
+    expect(screen.getByText("Atlas 2 needs you to answer a dialog")).toBeVisible();
+    expect(screen.getByText("Atlas 3 needs you to choose a file")).toBeVisible();
     expect(screen.getByText("Atlas 4 needs you to sign in")).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Open tab" })).toHaveLength(5);
   });

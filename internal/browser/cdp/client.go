@@ -50,6 +50,7 @@ type request struct {
 	mutation        bool
 	releaseForClose bool
 	releaseObserved bool
+	pausedRequestID string
 	lateMetrics     func()
 	stopLate        func() bool
 }
@@ -227,6 +228,11 @@ func (c *Client) receive(m message) error {
 	if r == nil || r.session != m.SessionID {
 		return nil
 	}
+	// A successful debugger reply can precede the first request. Keep
+	// observing this child until Fetch pauses, it detaches or the caller leaves.
+	if r.releaseForClose && m.Error == nil {
+		return nil
+	}
 	delete(c.pending, m.ID)
 	if r.lateMetrics != nil {
 		if r.stopLate() && m.Error == nil {
@@ -248,6 +254,7 @@ func (c *Client) receive(m message) error {
 // Retire display notifications with their targets. Only a rejected page can
 // finish its debugger release on a Fetch event or detach.
 func (c *Client) observeReleaseLocked(e Event) {
+	const pausedEvent = "Fetch.requestPaused"
 	sid := e.SessionID
 	release := true
 	switch e.Method {
@@ -259,7 +266,7 @@ func (c *Client) observeReleaseLocked(e Event) {
 		sid = detached.SessionID
 	case "Inspector.targetCrashed", "Inspector.detached":
 		release = false
-	case "Fetch.requestPaused":
+	case pausedEvent:
 	default:
 		return
 	}
@@ -267,15 +274,23 @@ func (c *Client) observeReleaseLocked(e Event) {
 		if r.session != sid {
 			continue
 		}
-		if r.stopLate != nil && e.Method != "Fetch.requestPaused" {
+		if r.stopLate != nil && e.Method != pausedEvent {
 			r.stopLate()
 			delete(c.pending, id)
 		}
-		if release && r.releaseForClose && sid != "" {
-			r.releaseObserved = true
-			if r.frame == nil {
-				c.finishReleaseLocked(r)
+		if !release || !r.releaseForClose || r.releaseObserved || sid == "" {
+			continue
+		}
+		if e.Method == pausedEvent {
+			var paused struct{ RequestID string }
+			if json.Unmarshal(e.Params, &paused) != nil || paused.RequestID == "" {
+				continue
 			}
+			r.pausedRequestID = paused.RequestID
+		}
+		r.releaseObserved = true
+		if r.frame == nil {
+			c.finishReleaseLocked(r)
 		}
 	}
 }
@@ -354,12 +369,21 @@ func (s *Session) call(
 	}, params, result)
 }
 
-// ReleaseForClose lets a guarded target resume only for immediate disposal.
-// Chromium can detach or stop at Fetch before it sends the command reply.
+// ReleaseForClose cancels the first request of a rejected page before
+// disposal. Chromium can continue an unresolved request on debugger detach.
 func (s *Session) ReleaseForClose(ctx context.Context, session string) error {
-	return s.send(&request{
+	r := &request{
 		ctx: ctx, scope: s, session: session, method: "Runtime.runIfWaitingForDebugger", releaseForClose: true,
-	}, nil, nil)
+	}
+	if err := s.send(r, nil, nil); err != nil {
+		return err
+	}
+	if r.pausedRequestID == "" {
+		return nil // The target detached.
+	}
+	return s.Call(ctx, session, 0, "Fetch.failRequest", map[string]string{
+		"requestId": r.pausedRequestID, "errorReason": "BlockedByClient",
+	}, nil)
 }
 
 func (s *Session) send(r *request, params, result any) error {

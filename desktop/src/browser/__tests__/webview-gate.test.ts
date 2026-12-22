@@ -570,6 +570,21 @@ describe("page menu", () => {
     expect(f.open(params)).toMatchObject({ tab_id: approved.tab_id, ...menu });
   });
 
+  it("keeps a long selection and leaves out only its text", async () => {
+    const f = await menuGate();
+    const fits = "é".repeat(4096);
+    expect(f.open({ selectionText: fits })).toMatchObject({ target: "selection", text: fits });
+    const long = f.open({ selectionText: fits + "a" });
+    expect(long).toMatchObject({ target: "selection", text: "", selected: true });
+    f.act(long, "copy");
+    expect(f.guest.copy).toHaveBeenCalledOnce();
+    expect(f.open({ isEditable: true, selectionText: fits + "a" })).toMatchObject({
+      target: "field",
+      text: "",
+      selected: true,
+    });
+  });
+
   it("gives the point in the zoomed window and does one action at the original point", async () => {
     const f = await menuGate();
     f.product.getZoomFactor.mockReturnValue(1.5);

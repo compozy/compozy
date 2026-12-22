@@ -54,7 +54,11 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 7. Verify that the other agent receives `browser_control_agent_conflict` when it tries to act.
 8. Take control again with another viewer present. Select a different tab in your client. Verify that control expires immediately.
 9. Take control with a sign-in, dialog, file chooser, annotation and DevTools, one at a time.
+   For the dialog, have the agent trigger an alert. Check both marks before you take control.
+   - The tab says **Needs you to answer a dialog**.
+   - The session's Browser button says **A tab needs you to answer a dialog**.
 10. Wait past the timeout. Verify that control stays with you. For `browser_control_human`, check `held_by`.
+    Answer the alert. Verify that the dialog marks disappear from the tab and the session's Browser button.
 11. Close a test tab while the agent waits. Expect `browser_tab_not_found` with `reason: "closed_by_user"`.
 
 ## Inspect a visible desktop page

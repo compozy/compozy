@@ -18,7 +18,7 @@ export function startFixture(state: string, readOnly = false): StartProps {
     ...tab,
     canClose: !readOnly,
     session: tab.group.label || undefined,
-    deadline: tab.needsYou ? new Date(Date.now() + 240000).toISOString() : undefined,
+    deadline: tab.need === "sign_in" ? new Date(Date.now() + 240000).toISOString() : undefined,
   }));
   return {
     tabs,

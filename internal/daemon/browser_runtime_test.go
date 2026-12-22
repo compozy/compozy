@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -417,13 +418,13 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			t.Fatalf("Agent tab = %+v, desktop opens = %d, error = %v", tab, desktop.opens, err)
 		}
 	})
-	t.Run("Should process human input while a desktop popup waits for attachment", func(t *testing.T) {
+	t.Run("Should queue distinct desktop clicks in order without delaying human input", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			popup := &browserRelayBinding{generation: 1, attached: make(chan struct{})}
-			origin := &browserRelayBinding{generation: 1}
+			attached := make(chan struct{})
+			origin := &browserRelayBinding{tab: browser.DesktopTab{ID: "opener"}, generation: 1}
 			other := &browserRelayBinding{generation: 2}
 			s := &browserRelaySession{
 				cfg:     browser.DesktopConnection{Capabilities: []string{relayPageOpen}},
@@ -431,12 +432,13 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				notices: make(chan struct{}, 1),
 			}
 			var accepted []bool
-			var notices []string
+			var notices, opened []string
 			var stopped bool
 			origin.tab.Activity = func(_ context.Context, e browser.DesktopActivity) error {
 				ok := e.StartOpen(func(work context.Context) error {
+					opened = append(opened, e.GestureID)
 					select {
-					case <-popup.attached:
+					case <-attached:
 						return nil
 					case <-work.Done():
 						stopped = true
@@ -452,28 +454,40 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			}
 			finished := make(chan struct{})
 			go func() { defer close(finished); s.handleNotices(ctx) }()
-			open := desktoprelay.Envelope{
-				Type:      relayPageOpen,
-				TabID:     "opener",
-				DriverGen: 1,
-				Activity:  &desktoprelay.Activity{},
+			click := func(id string) {
+				s.notify(desktoprelay.Envelope{
+					Type:      relayPageOpen,
+					TabID:     origin.tab.ID,
+					DriverGen: origin.generation,
+					Activity:  &desktoprelay.Activity{GestureID: id, Cause: "operator"},
+				})
 			}
-			s.notify(open)
+			click("first")
 			synctest.Wait()
-			s.notify(open)
+			click("first")
+			click("second")
+			click("second")
+			click("third")
+			click("fourth")
+			click("overflow")
 			s.notify(desktoprelay.Envelope{Type: "human_input", TabID: "other", DriverGen: 2})
 			s.notify(desktoprelay.Envelope{Type: "fence_drained", TabID: "other", DriverGen: 2})
 			synctest.Wait()
-			if len(accepted) != 2 || !accepted[0] || accepted[1] {
+			if !slices.Equal(accepted, []bool{true, false, true, false, true, true, false}) {
 				t.Fatalf("Page open admissions = %v", accepted)
+			}
+			if !slices.Equal(opened, []string{"first"}) {
+				t.Fatalf("Pages started before attachment = %v", opened)
 			}
 			if len(notices) != 2 || notices[0] != "human_input" || notices[1] != "fence_drained" {
 				t.Fatalf("Notices before attachment = %v", notices)
 			}
+			attached <- struct{}{}
+			synctest.Wait()
 			cancel()
 			<-finished
-			if !stopped {
-				t.Fatal("The relay did not join the pending page open.")
+			if !stopped || !slices.Equal(opened, []string{"first", "second"}) {
+				t.Fatalf("Pages started = %v, second open stopped = %t", opened, stopped)
 			}
 		})
 	})
@@ -1139,6 +1153,9 @@ func TestBrowserSessionBoot(t *testing.T) {
 	}
 	q.observe(ev)
 	ev.ActivityOnly = false
+	ev.NameChanged = true
+	q.observe(ev)
+	ev.NameChanged = false
 	q.observe(ev)
 	ev.Kind = session.CatalogEventDeleted
 	ev.SessionID = "deleted"
@@ -1412,6 +1429,15 @@ func TestBrowserSessionEvents(t *testing.T) {
 	}
 	drainBrowserSessionChange(t, state.browser)
 	wantDormant()
+	if _, err := sessions.Rename(ctx, ws, managed.ID, "Release notes"); err != nil {
+		t.Fatal(err)
+	}
+	drainBrowserSessionChange(t, state.browser)
+	page, err := state.browser.List(ctx, op, browser.ListRequest{})
+	if err != nil || len(page.Tabs) != 1 || page.Tabs[0].Group.Label != "Release notes" ||
+		page.Tabs[0].State != "dormant" || page.Tabs[0].Life != tab.Life {
+		t.Fatalf("renamed session must keep its dormant tab and update the group label: %+v, %v", page, err)
+	}
 	if err := sessions.Delete(ctx, managed.ID); err != nil {
 		t.Fatal(err)
 	}

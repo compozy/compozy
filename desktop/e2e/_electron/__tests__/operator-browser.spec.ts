@@ -64,7 +64,7 @@ const stripTabs = (browser: Locator) => browser.locator('[data-slot="tab-strip-t
 const activeTab = (browser: Locator) => browser.getByRole("tab", { selected: true });
 const addressOf = (browser: Locator) => browser.getByRole("combobox", { name: "Address" });
 const clipboardText = (desktop: DesktopInstance) =>
-  desktop.app.evaluate(({ clipboard }) => clipboard.readText().trim());
+  desktop.app.evaluate(async ({ clipboard }) => (await clipboard.readText()).trim());
 
 /** The pages of one workspace, in the Browser window of the app. */
 async function openWorkspacePages(
@@ -368,7 +368,12 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   site.serve("/invoice.csv", { file: invoice });
   site.serve(
     "/files",
-    browserRowPage(blue, `<a href="/invoice.csv">Invoice</a>`, `<p>Total 42 EUR</p>`)
+    browserRowPage(
+      blue,
+      `<a href="/invoice.csv">Invoice</a>`,
+      `<p>Total 42 EUR</p>`,
+      `<textarea></textarea>`
+    )
   );
   const { desktop, page, product, subagent, tabId } = await openSessionPage(
     launchDesktop,
@@ -393,6 +398,26 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   await clickPage(desktop, page, "p", { button: "right" });
   await product.getByRole("menuitem", { name: /^Copy/ }).click();
   await expect.poll(() => clipboardText(desktop)).toBe("Total 42 EUR");
+
+  // The daemon must know this text, or the page can sleep and lose it.
+  await desktop.app.evaluate(({ webContents }, id) => {
+    const reported = new Promise<boolean>(done => {
+      webContents.fromId(id)?.ipc.once("browser:paste", () => done(true));
+    });
+    Reflect.set(globalThis, "pasteReported", reported);
+  }, page);
+  await clickPage(desktop, page, "textarea", { button: "right" });
+  await product.getByRole("menuitem", { name: /^Paste/ }).click();
+  expect(await desktop.app.evaluate(() => Reflect.get(globalThis, "pasteReported"))).toBe(true);
+  await expect
+    .poll(() =>
+      desktop.app.evaluate(
+        ({ webContents }, id) =>
+          webContents.fromId(id)?.executeJavaScript("document.querySelector('textarea').value"),
+        page
+      )
+    )
+    .toBe("Total 42 EUR");
 
   toolOutput(
     await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 60_000 })
@@ -482,8 +507,9 @@ test("shares an app page with a web client and keeps the size of the app", async
     "/shared",
     browserRowPage(
       blue,
-      `<button onclick="document.title = 'First'">First</button>`,
-      `<button onclick="document.title = 'Second'">Second</button>`
+      `<button onclick="clicks.push('First')">First</button>`,
+      `<button onclick="clicks.push('Second')">Second</button>`,
+      `<script>var clicks = [];</script>`
     )
   );
   const desktop = await launchDesktop({ environment: foreground });
@@ -508,21 +534,25 @@ test("shares an app page with a web client and keeps the size of the app", async
     const client = await web.newPage({ viewport: { width: 1000, height: 640 } });
     await client.goto(runtime.url(`/browser/${shared}`), { waitUntil: "domcontentloaded" });
     const picture = appWindow(client, "browser").getByLabel("Browser page", { exact: true });
-    // The picture keeps the shape of the page in the app, also in a window of another shape.
+    // The picture keeps the shape of the page in the app, also in a window of another shape. Its
+    // bitmap has that shape only after a frame of the correct size, and then it accepts a click.
     const [width = 0, height = 0] = before;
     await expect
-      .poll(async () => {
-        const box = await picture.boundingBox();
-        return box ? Math.abs(box.width / box.height - width / height) : 1;
-      })
-      .toBeLessThan(0.03);
-    await expect(picture).toHaveAttribute("tabindex", "0");
-    // A wrong size moves the click to another row. The web client gives its size once, soon after
-    // it shows the page, so the first click can come before the app corrects it.
-    await expect(async () => {
-      await clickBrowserRow(picture, 1);
-      await expect(browserStripTab(browser, shared)).toContainText("Second", { timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
+      .poll(() =>
+        picture.evaluate((element, shape) => {
+          if (!(element instanceof HTMLCanvasElement) || element.tabIndex !== 0) return false;
+          const box = element.getBoundingClientRect();
+          return [box.width / box.height, element.width / element.height].every(
+            ratio => Math.abs(ratio - shape) < 0.03
+          );
+        }, width / height)
+      )
+      .toBe(true);
+    // A wrong size moves the click to another row, so one click must be sufficient.
+    await clickBrowserRow(picture, 1);
+    const clicks = () =>
+      guest.evaluate(node => (node as Electron.WebviewTag).executeJavaScript("clicks"));
+    await expect.poll(clicks).toEqual(["Second"]);
     expect(await size()).toEqual(before);
   } finally {
     await web.close();

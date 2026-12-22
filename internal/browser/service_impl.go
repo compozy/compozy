@@ -70,6 +70,7 @@ type liveTab struct {
 	agents                  map[string]*agentActivity
 	incarnation             uint64
 	switchSource            uint64
+	switchFromHome          *string // Manager.mu protects the original home during a runtime switch.
 	anchor                  string
 	homeVersion             uint64 // Manager.mu protects the pending-open fence.
 	homeKnown               bool
@@ -259,16 +260,6 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 
 func (t *liveTab) stop(ctx context.Context) error {
 	return errors.Join(t.stopPage(ctx), t.stopLeasedDriver(ctx))
-}
-
-func (t *liveTab) stopLeasedDriver(ctx context.Context) error {
-	t.stopOnce.Do(func() {
-		if t.lease != nil {
-			defer t.lease.Release(t.pageKey())
-		}
-		t.driverCloseErr = t.closeDriver(ctx)
-	})
-	return t.driverCloseErr
 }
 
 // Runtime switches transfer the lease before they stop the old driver.

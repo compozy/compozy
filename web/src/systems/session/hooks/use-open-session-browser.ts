@@ -5,8 +5,8 @@ import { toast } from "@compozy/ui";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
 import {
-  browserQueries,
   cachedBrowserTab,
+  firstBrowserTab,
   type BrowserHomeId,
   type BrowserScope,
 } from "@/systems/browser";
@@ -26,7 +26,7 @@ export function useOpenSessionBrowser(scope: BrowserScope, home: BrowserHomeId =
     const tab =
       cachedBrowserTab(client, scope, tabId) ??
       // A page that is gone opens the Browser of `home`. The daemon selects its next page or Start.
-      (await client.fetchQuery(browserQueries.tab(scope, tabId)).catch(() => undefined));
+      (await firstBrowserTab(client, scope, tabId));
     return tab?.home_session_id ?? home;
   };
   const open = async (tabId?: string) => {

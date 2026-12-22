@@ -20,6 +20,7 @@ import {
 } from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
 import type { BrowserContextMenuEvent } from "../lib/browser-context-menu";
+import { browserEventError, COPY_TOO_LARGE } from "../lib/browser-stream-error";
 import type { BrowserPoint } from "../lib/browser-wire-client";
 
 export function useDesktopPickCancellation(
@@ -107,7 +108,10 @@ export function useDesktopPage({
         case "navigation":
         case "dialog":
         case "file_chooser":
+          refresh();
+          break;
         case "error":
+          if (event.code === COPY_TOO_LARGE) toast.error(browserEventError(event));
           refresh();
           break;
         case "annotation_ended":

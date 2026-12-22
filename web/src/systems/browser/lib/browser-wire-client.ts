@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
@@ -7,6 +7,7 @@ import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
 import { browserClientId } from "./browser-client-id";
 import { disconnectAfter } from "./browser-closing-pages";
+import { browserEventError, browserStreamError, COPY_TOO_LARGE } from "./browser-stream-error";
 import type {
   BrowserFrameViewport,
   BrowserWireEvent,
@@ -53,12 +54,6 @@ export interface BrowserWireOptions {
   onEvent: (event: BrowserWireEvent) => void;
   onTabMissing?: () => void;
   onStatus: (state: BrowserStreamState, reason?: string) => void;
-}
-
-export function browserStreamError(message?: string, locale: Locale = getLocale()) {
-  return message && !/agent:|sess-/i.test(message)
-    ? message
-    : m.browser_browser_action_failed({}, { locale });
 }
 
 function parseEvent(data: string): BrowserWireEvent | undefined {
@@ -352,7 +347,7 @@ export class BrowserWireClient {
         return;
       }
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
-        onStatus("error", browserStreamError(error.message, getLocale()));
+        onStatus("error", browserStreamError(error.message));
         if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
       } else this.reconnect(signal);
     }
@@ -475,13 +470,14 @@ export class BrowserWireClient {
           this.meta = event;
           return;
         }
-        // Keep the replacement dialog or an already repainted display interactive.
+        // Keep the page interactive after a stale answer, a refused copy or a repainted display.
         if (
           event.type === "error" &&
           event.code !== "browser_stale_ref" &&
+          event.code !== COPY_TOO_LARGE &&
           (event.code !== "browser_display_failed" || !this.painted)
         ) {
-          onStatus("degraded", browserStreamError(event.message || event.code, getLocale()));
+          onStatus("degraded", browserEventError(event));
         }
         onEvent(event);
       } catch {

@@ -317,6 +317,20 @@ describe("Browser menus", () => {
       link,
     });
   });
+  it("offers only Copy for a selection whose text is not reported", async () => {
+    const { names } = await openMenu(
+      <BrowserPageMenuContent
+        target={{ kind: "selection", text: "" }}
+        can={streamedPageActions}
+        onAction={vi.fn()}
+      />
+    );
+    expect(names).toEqual(["Copy"]);
+    expect(screen.getByRole("menuitem", { name: "Copy" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+  });
   it("shows the keys of the keymap, and disables what an agent's control prevents", async () => {
     const action = vi.fn();
     await openMenu(

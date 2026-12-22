@@ -64,7 +64,9 @@ const harness = vi.hoisted(() => ({
   focusedId: "browser",
   shown: true,
   windows: {} as Record<string, unknown>,
-  reopenWindow: vi.fn(),
+  reopenWindow: vi.fn(() => ({ accepted: true, completion: Promise.resolve(true) })),
+  desktop: "ws_a",
+  profile: "work",
   filters: {} as Record<string, string>,
   hasProject: true,
   directProject: false,
@@ -132,14 +134,18 @@ vi.mock("@/systems/session", async importOriginal => ({
 }));
 vi.mock("@/systems/profiles", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/profiles")>()),
-  useProfileReadScope: () => ({ destination: "work", aggregate: harness.aggregate }),
+  useProfileReadScope: () => ({ destination: harness.profile, aggregate: harness.aggregate }),
 }));
 vi.mock("../../../hooks/use-os-shell", () => ({
   useOsShell: () => ({
     manager: {
       navigateWindow: harness.navigate,
       retargetWindow: harness.retarget,
-      getState: () => ({ windows: harness.windows, focusedId: harness.focusedId }),
+      getState: () => ({
+        windows: harness.windows,
+        focusedId: harness.focusedId,
+        client: { workspaceId: harness.allProjects ? "global" : harness.desktop },
+      }),
       reopenWindow: harness.reopenWindow,
     },
     coordinator: {
@@ -173,7 +179,7 @@ vi.mock("../../../hooks/use-desktop", () => ({
       },
       activeDesktopId: "desk",
       client: {
-        workspaceId: harness.allProjects ? "global" : "ws_a",
+        workspaceId: harness.allProjects ? "global" : harness.desktop,
         focusOrder: ["browser", "local", "review"],
       },
     }),
@@ -233,6 +239,8 @@ afterEach(() => {
   harness.windows = {};
   harness.focusedId = "browser";
   harness.shown = true;
+  harness.desktop = "ws_a";
+  harness.profile = "work";
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -862,7 +870,7 @@ async function openPages(tabs: BrowserTab[], { bar = false, fresh = false } = {}
       .queryAllByRole("listitem")
       .map(item => item.textContent);
   await waitFor(() => expect(pages()).toEqual(tabs.map(tab => tab.tab_id)));
-  const { result } = renderHook(useReopenClosed, {
+  const reopen = renderHook(useReopenClosed, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -876,7 +884,10 @@ async function openPages(tabs: BrowserTab[], { bar = false, fresh = false } = {}
       Object.assign(harness, next);
       rerender(desktop());
     },
-    reopenClosed: (windowId: string | null) => act(() => result.current(windowId)),
+    reopenClosed: (windowId: string | null) => {
+      reopen.rerender();
+      act(() => reopen.result.current(windowId));
+    },
     current: () => harness.app.mock.calls.at(-1)![0],
   };
 }
@@ -1013,6 +1024,43 @@ describe("Closing Browser pages (UT-026)", () => {
     );
     expect(reopenLast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "");
     expect(harness.reopenWindow).not.toHaveBeenCalled();
+  });
+
+  it("returns the last closed window when its Browser has no page to return", async () => {
+    const { reopenClosed, current } = await openPages([first]);
+    const reopenLast = vi.spyOn(browserApi, "reopenLast").mockResolvedValue(null);
+    await act(async () => current().onClose?.());
+    expect(harness.reopenWindow).not.toHaveBeenCalled();
+    reopenClosed(null);
+    await waitFor(() => expect(harness.reopenWindow).toHaveBeenCalledOnce());
+    expect(reopenLast).toHaveBeenCalledOnce();
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { place: "project", there: { desktop: "ws_b" }, back: { desktop: "ws_a" } },
+    { place: "profile", there: { profile: "home" }, back: { profile: "work" } },
+  ])("keeps Reopen out of a Browser that closed in another $place", async ({ there, back }) => {
+    const { reopenClosed, current } = await openPages([first]);
+    const reopenLast = vi
+      .spyOn(browserApi, "reopenLast")
+      .mockResolvedValue({ ...first, life: life + 1 });
+    await act(async () => current().onClose?.());
+
+    Object.assign(harness, there);
+    reopenClosed(null);
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
+
+    Object.assign(harness, back);
+    reopenClosed(null);
+    await waitFor(() =>
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+        app: "browser",
+        route: { pathname: "/browser/brw_1", search: home },
+      })
+    );
+    expect(reopenLast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "");
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
   });
 
   it("closes the window before its last page, and shows a page that arrives when it stays", async () => {

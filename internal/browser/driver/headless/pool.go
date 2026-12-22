@@ -30,6 +30,7 @@ type Config struct {
 	MaxBrowserProcesses int
 	IdleBrowserTimeout  time.Duration
 	DisableSandbox      bool
+	SitePerProcess      bool
 }
 
 type Pool struct {
@@ -60,7 +61,7 @@ func NewPool(cfg Config) *Pool {
 		ownsInstaller: own,
 		processes:     make(map[Profile]*process),
 		starting:      make(map[Profile]chan struct{}),
-		launch:        launch,
+		launch:        cfg.launch,
 	}
 }
 

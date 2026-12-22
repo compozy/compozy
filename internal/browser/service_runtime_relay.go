@@ -412,6 +412,7 @@ func (t *liveTab) nativeViewerSize(ctx context.Context, width, height int) error
 			t.mu.Unlock()
 			return controlLost()
 		}
+		t.media.viewport.box = v
 		t.info.Viewport = v
 		event := t.info.viewportEvent(rev)
 		t.mu.Unlock()

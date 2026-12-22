@@ -777,6 +777,59 @@ func TestViewport(t *testing.T) {
 			Revision: 1, Zoom: 2, Scale: 1,
 		})
 	})
+	t.Run("Should keep the native Fill size when a web viewer resizes a desktop page", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			page := &servicePage{}
+			s := testInputStream(t, AttachOperate, page)
+			tab := s.tab
+			tab.hub.viewers[s.viewer] = struct{}{}
+			tab.info.Runtime, tab.info.Zoom, tab.info.Scale = RuntimeDesktop, 1, 1
+			tab.info.Viewport.Mode = viewportFill
+			tab.media.viewport.current = tab.info.Viewport
+			native := Viewport{Mode: viewportFill, Width: 944, Height: 733}
+			requireOK(t, tab.nativeViewerSize(ctx, native.Width, native.Height))
+			want := viewportMessage{
+				Type: fieldViewport, Viewport: native, Width: native.Width, Height: native.Height,
+				Revision: 1, Zoom: 1, Scale: 1,
+			}
+			requireViewportEvent(t, s, want)
+			requireOK(t, tab.nativeViewerSize(ctx, native.Width, native.Height))
+
+			// The relay queues the app's report before it acknowledges the metrics command.
+			reported := make(chan error, 1)
+			tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+				if method != "Emulation.clearDeviceMetricsOverride" {
+					t.Fatalf("Unexpected desktop Fill command %s", method)
+				}
+				go func() { reported <- tab.nativeViewerSize(ctx, native.Width, native.Height) }()
+				synctest.Wait()
+				return nil
+			}}
+			web := Viewport{Mode: viewportFill, Width: 720, Height: 420}
+			requireOK(t, tab.resizeMedia(ctx, 1, web))
+			requireOK(t, <-reported)
+			want.Revision++
+			requireViewportEvent(t, s, want)
+			requireOK(t, s.sendViewport())
+			requireViewportEvent(t, s, want)
+
+			tab.driver = page
+			s.viewer.display = displayRequest{CSSWidth: float64(web.Width), CSSHeight: float64(web.Height), DPR: 1}
+			tab.media.viewport.deferred.fit = true
+			requireOK(t, tab.restoreDisplay(ctx, true, false))
+			requireViewportEvent(t, s, want)
+
+			fixed := Viewport{Mode: viewportFreeform, Width: 640, Height: 480}
+			requireOK(t, tab.resizeMedia(ctx, 1, fixed))
+			requireOK(t, tab.nativeViewerSize(ctx, native.Width, native.Height))
+			requireViewportEvent(t, s, viewportMessage{
+				Type: fieldViewport, Viewport: fixed, Width: fixed.Width, Height: fixed.Height,
+				Revision: 3, Zoom: 1, Scale: 1,
+			})
+		})
+	})
 	t.Run("Should follow viewer density only for size-only presets", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

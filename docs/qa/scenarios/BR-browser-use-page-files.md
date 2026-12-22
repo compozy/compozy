@@ -46,11 +46,15 @@ Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
 22. Click a link that opens a new tab. Verify that Browser shows the new page without a question.
     - Use steps 40–43 for modified clicks and the middle mouse button on streamed pages.
-    - Let a page open a window without a click. Verify the mark in the address field, and open the page from its menu.
-    - Use an older daemon for the next two checks. Request two streamed popups. Start the first at `about:blank`.
-    - Select **Allow**. Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
-    - Change only the opener's URL fragment. Select **Block** for the second popup. Verify only the second child closes.
-    - On **This computer**, block a popup and allow another. Verify the opener stays open and one tab opens.
+    - With the current app and daemon, test a streamed page and **This computer**.
+      Let each page request a pop-up without a click. Verify that the address field shows the blocked pop-up.
+      Open the blocked address from the menu. Verify that one tab opens without a question.
+    - With an older daemon that lacks `page_open`, check both prompts.
+      - Request two streamed pop-ups. Start the first at `about:blank`. Select **Allow**.
+        Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
+        Change only the opener's URL fragment. Select **Block** for the second pop-up. Verify only the second child closes.
+      - On **This computer**, select **Block** for one pop-up and **Allow** for another.
+        Verify that the opener stays open and one tab opens.
 23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
 24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.
 25. Open the file chooser on **This computer**. Verify one dialog and one file input.

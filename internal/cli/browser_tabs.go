@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -59,16 +63,73 @@ func selectBrowserOperation(
 	return spec, nil
 }
 
-func browserOperationOutput(cmd *cobra.Command, op string, raw json.RawMessage) error {
-	switch op {
-	case cliListVerb:
-		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
-			var page browser.TabPage
-			if err := json.Unmarshal(raw, &page); err != nil {
+func browserListOutput(
+	cmd *cobra.Command, client browserTransport, path string, query url.Values, raw json.RawMessage,
+) error {
+	return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
+		var page browser.TabPage
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return "", err
+		}
+		// The cursor follows immutable IDs. A later page can contain the first pinned tab.
+		var tabs []*browser.TabSnapshot
+		for {
+			for i := range page.Tabs {
+				tabs = append(tabs, &page.Tabs[i])
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			if page.NextCursor <= query.Get("cursor") {
+				return "", io.ErrNoProgress
+			}
+			query.Set("cursor", page.NextCursor)
+			page = browser.TabPage{}
+			if err := client.doJSON(cmd.Context(), http.MethodGet, path, query, nil, &page); err != nil {
 				return "", err
 			}
-			return browserTabTable(page.Tabs), nil
-		}})
+		}
+		if query.Get(browserClosed) == toolBoolTrue {
+			// Match the order in which browser reopen selects closed tabs.
+			slices.SortFunc(tabs, func(a, b *browser.TabSnapshot) int {
+				return cmp.Or(b.ClosedAt.Compare(a.ClosedAt), cmp.Compare(b.TabID, a.TabID))
+			})
+		} else {
+			slices.SortFunc(tabs, compareBrowserTabs)
+		}
+		if cmd.Flags().Changed(listLimitField) {
+			limit, err := cmd.Flags().GetUint64(listLimitField)
+			if err != nil {
+				return "", err
+			}
+			tabs = tabs[:min(limit, uint64(len(tabs)))]
+		}
+		return browserTabTable(tabs), nil
+	}})
+}
+
+func compareBrowserTabs(a, b *browser.TabSnapshot) int {
+	if a.Pinned != b.Pinned {
+		if a.Pinned {
+			return -1
+		}
+		return 1
+	}
+	rank := func(g browser.TabGroup) int {
+		if g.Key == "operator" {
+			return -1
+		}
+		return g.Order
+	}
+	return cmp.Or(
+		cmp.Compare(rank(a.Group), rank(b.Group)),
+		cmp.Compare(a.Position, b.Position),
+		cmp.Compare(a.TabID, b.TabID),
+	)
+}
+
+func browserOperationOutput(cmd *cobra.Command, op string, raw json.RawMessage) error {
+	switch op {
 	case browserReopenOp:
 		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
 			var tab browser.TabSnapshot
@@ -114,11 +175,10 @@ func browserCloseSummary(result browser.BulkCloseResult) string {
 	return strings.Join(lines, "\n")
 }
 
-func browserTabTable(tabs []browser.TabSnapshot) string {
+func browserTabTable(tabs []*browser.TabSnapshot) string {
 	_, headers := humanTableLabels("", []string{"TAB", "GROUP", cliStateHeader, "CONTROL", "URL"})
 	rows := [][]string{headers}
-	for i := range tabs {
-		tab := &tabs[i]
+	for _, tab := range tabs {
 		label := tab.Group.Label
 		if tab.Group.Key == "operator" {
 			label = humanLabel("You")

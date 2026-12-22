@@ -103,6 +103,9 @@ func runBrowserOperation(
 	if err := client.doJSON(cmd.Context(), spec.method, path, query, params, &raw); err != nil {
 		return err
 	}
+	if spec.op == cliListVerb {
+		return browserListOutput(cmd, client, path, query, raw)
+	}
 	return browserOperationOutput(cmd, spec.op, raw)
 }
 

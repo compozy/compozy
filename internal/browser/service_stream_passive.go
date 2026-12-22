@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 )
@@ -191,31 +192,22 @@ func (s *Stream) copySelection(ctx context.Context) error {
 		return denied()
 	}
 	t.mu.Lock()
-	frame, document := t.media.mainFrameID, t.media.document
+	main, document := t.media.mainFrameID, t.media.document
 	t.mu.Unlock()
-	var world struct{ ExecutionContextID int }
-	params := map[string]string{fieldFrameID: frame, fieldWorldName: pageWorld}
-	if err := t.driver.Call(ctx, "", 0, cdpCreateWorld, params, &world); err != nil {
-		return driverError(err)
+	frame, err := t.locateInputFrame(ctx, main, nil)
+	if err != nil {
+		return err
 	}
-	if world.ExecutionContextID <= 0 {
-		return denied()
+	value, err := t.inputWorldValue(ctx, frame, 0, selectedText)
+	if err != nil {
+		return err
 	}
-	var reply evaluateReply
-	req := map[string]any{
-		fieldExpression:    selectedText,
-		fieldContextID:     world.ExecutionContextID,
-		fieldReturnByValue: true,
-		fieldSilent:        true,
-	}
-	if err := t.driver.Call(ctx, "", 0, cdpEvaluate, req, &reply); err != nil {
-		return driverError(err)
-	}
+	// Count UTF-8 bytes after JSON decoding. Quotes and escapes are not part of the selection.
 	var text string
-	if reply.ExceptionDetails != nil || json.Unmarshal(reply.Result.Value, &text) != nil {
-		return denied()
+	if json.Unmarshal(value, &text) != nil {
+		return staleRef()
 	}
-	if text == "" || len(text) > 8192 || t.values.Scrub(text) != text {
+	if text == "" || t.values.Scrub(text) != text {
 		return nil
 	}
 	c := t.control
@@ -225,20 +217,24 @@ func (s *Stream) copySelection(ctx context.Context) error {
 	t.mu.Lock()
 	same := t.media.document == document && !t.info.VaultTainted
 	t.mu.Unlock()
-	if !view.focused || !same || t.loginPinned() {
+	if !view.focused || !same || t.loginPinned() || t.frameGeneration(frame.frame) != frame.document {
 		return denied()
+	}
+	if len(text) > EvaluateLimit {
+		return s.sendViewerError(ErrorCodeResultTooLarge, "Select up to 64 KiB of text to copy.")
 	}
 	return s.sendPassive(
 		map[string]string{fieldType: clipboardEvent, fieldText: text, "client_id": view.id, "gesture_id": rand.Text()},
 	)
 }
 
-const selectedText = `(() => {
+// One extra code unit detects overflow without sending an unbounded value over CDP.
+var selectedText = fmt.Sprintf(`(limit => {
  let el = document.activeElement;
  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
   if (el.type === "password" || el.selectionStart === null || el.selectionEnd === null) return "";
-  return el.value.slice(el.selectionStart, el.selectionEnd).slice(0, 8193);
+  return el.value.slice(el.selectionStart, Math.min(el.selectionEnd, el.selectionStart + limit));
  }
- return (getSelection()?.toString() || "").slice(0, 8193);
-})()`
+ return (getSelection()?.toString() || "").slice(0, limit);
+})(%d)`, EvaluateLimit+1)

@@ -12,6 +12,13 @@ interface LocalSelection {
   openerId?: string;
 }
 
+/** A Browser that closed with its last page, and the desktop and profile it closed on. */
+interface EmptiedBrowser {
+  home: BrowserHome;
+  partition: string | null;
+  profile: string | undefined;
+}
+
 interface BrowserWindowsContext {
   selections: Readonly<Record<string, LocalSelection>>;
   /** The page each Browser showed last, by instance key. */
@@ -19,7 +26,7 @@ interface BrowserWindowsContext {
   /** When the operator last closed each Browser here, by instance key. */
   closedAt: Readonly<Record<string, number>>;
   /** The Browser whose window went with its last page, until another window closes. */
-  emptied: BrowserHome | null;
+  emptied: EmptiedBrowser | null;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string) {
@@ -64,9 +71,9 @@ export const browserWindowsStore = createStore({
       },
       emptied: null,
     }),
-    browserEmptied: (context, event: { home: BrowserHome }) => ({
+    browserEmptied: (context, { home, partition, profile }: EmptiedBrowser) => ({
       ...context,
-      emptied: event.home,
+      emptied: { home, partition, profile },
     }),
     emptiedRestored: context => ({ ...context, emptied: null }),
   },

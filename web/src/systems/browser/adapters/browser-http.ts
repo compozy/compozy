@@ -14,7 +14,9 @@ export class BrowserApiError extends Error {
     readonly reason?: BrowserCloseReason,
     readonly clearResult?: OperationResponse<"browserProfileClear", 200>,
     /** How many pages are awake and how many can be, when the limit refused the request. */
-    readonly limit?: { awake?: number; limit: number }
+    readonly limit?: { awake?: number; limit: number },
+    /** Why the desktop app does not show the page. */
+    readonly desktopCause?: string
   ) {
     super(message);
     this.name = "BrowserApiError";
@@ -88,9 +90,16 @@ async function failure(response: Response) {
   const data = await response.json().catch(() => null);
   const error = data?.error ?? data;
   const active = error?.active_runtime;
-  const message =
-    error?.code === "browser_profile_runtime_conflict" &&
-    (active === "desktop" || active === "headless")
+  const unavailable = error?.code === "browser_desktop_unavailable";
+  const desktopMessage =
+    error?.cause === "background_unsupported"
+      ? m.browser_the_desktop_app_does_not_show_this_profile
+      : m.browser_the_desktop_app_could_not_show_this_page;
+  const message = unavailable
+    ? // The daemon's text tells an agent how to continue.
+      desktopMessage({}, { locale: getLocale() })
+    : error?.code === "browser_profile_runtime_conflict" &&
+        (active === "desktop" || active === "headless")
       ? m.browser_active_profile_runtime({ runtime: active }, { locale: getLocale() })
       : typeof error === "string"
         ? error
@@ -106,7 +115,8 @@ async function failure(response: Response) {
     error?.clear_result ?? undefined,
     typeof error?.limit === "number"
       ? { awake: error.awake ?? undefined, limit: error.limit }
-      : undefined
+      : undefined,
+    unavailable ? error.cause : undefined
   );
 }
 

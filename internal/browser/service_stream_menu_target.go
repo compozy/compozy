@@ -40,12 +40,13 @@ const armMenuScript = `(({id,x,y}) => {
         if (selection && !selection.isCollapsed && selection.containsNode(node,true))
           text = selection.toString().slice(0,8193);
       }
+      const selected = text !== "";
       if (new TextEncoder().encode(text).length > 8192) text = "";
-      const target = editable(node) ? "field" : text ? "selection" : image ? "image" : link ? "link" : "page";
+      const target = editable(node) ? "field" : selected ? "selection" : image ? "image" : link ? "link" : "page";
       const url = target === "image" ? image.currentSrc : target === "link" ? link.href : "";
       const address = value => typeof value === "string" && value.length <= 8192 ? value : "";
       const link_url = target === "image" || target === "selection" ? address(link?.href) : "";
-      return {target,text,url:address(url),link_url,x:event.clientX,y:event.clientY};
+      return {target,selected,text,url:address(url),link_url,x:event.clientX,y:event.clientY};
     },
     apply(key, action) {
       if (id !== key || !node?.isConnected || node.ownerDocument !== document) return false;

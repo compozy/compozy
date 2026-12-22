@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { QuickLinks } from "./browser-start-links";
@@ -14,9 +15,10 @@ import {
   ListingRowSkeleton,
   formatRelativeTime,
 } from "@compozy/ui";
-import { AlertCircle, Globe, History, KeyRound, ServerIcon } from "@compozy/ui/icons";
+import { AlertCircle, Globe, History, KeyRound, ServerIcon, Upload } from "@compozy/ui/icons";
 import { AddressField } from "./browser-start-address";
 import { browserLocation } from "../lib/browser-address";
+import type { BrowserPageNeed } from "../lib/browser-page-need";
 import { BrowserStartTabs, type StartTab } from "./browser-start-tabs";
 import { EngineProgress, HostSetup } from "./engine-status";
 
@@ -105,7 +107,7 @@ export function BrowserStartPage(props: StartProps) {
             servers={props.servers.filter(matches)}
           />
         </div>
-        <PendingSignIns {...props} />
+        <PagesThatNeedYou {...props} />
         <EngineNotice {...props} />
         <StartResults {...props} first={first} />
         {!props.readOnly && (
@@ -130,11 +132,19 @@ export function BrowserStartPage(props: StartProps) {
   );
 }
 
-function PendingSignIns(props: StartProps) {
+const NEED_ICONS = { sign_in: KeyRound, dialog: AlertCircle, file: Upload };
+
+function needTitle(need: BrowserPageNeed, agent: string, locale: Locale) {
+  if (need === "dialog") return m.browser_agent_needs_you_to_answer_a_dialog({ agent }, { locale });
+  if (need === "file") return m.browser_agent_needs_you_to_choose_a_file({ agent }, { locale });
+  return m.browser_agent_needs_you_to_sign_in({ agent }, { locale });
+}
+
+function PagesThatNeedYou(props: StartProps) {
   const locale = useLocale();
 
   const [expanded, setExpanded] = useState(false);
-  const needs = props.tabs.filter(tab => tab.needsYou);
+  const needs = props.tabs.flatMap(tab => (tab.need ? [{ ...tab, need: tab.need }] : []));
   return (
     <>
       {needs.length > 0 && (
@@ -151,38 +161,38 @@ function PendingSignIns(props: StartProps) {
             )
           }
         >
-          {needs.slice(0, expanded ? undefined : 3).map(tab => (
-            <ListingRow key={tab.id} interactive={false} className="flex-nowrap bg-attn-tint">
-              <ListingRow.Icon>
-                <KeyRound className="size-4 text-attn" />
-              </ListingRow.Icon>
-              <ListingRow.Main>
-                <ListingRow.Title className="whitespace-normal">
-                  {m.browser_agent_needs_you_to_sign_in(
-                    { agent: tab.session || m.browser_an_agent({}, { locale }) },
-                    { locale }
-                  )}
-                </ListingRow.Title>
-                <ListingRow.Description className="whitespace-normal">
-                  {tab.deadline
-                    ? m.browser_host_expires_time(
-                        {
-                          host: browserLocation(tab.url).host,
-                          time: formatRelativeTime(tab.deadline, undefined, locale),
-                        },
-                        { locale }
-                      )
-                    : browserLocation(tab.url).host}
-                </ListingRow.Description>
-              </ListingRow.Main>
-              <ListingRow.Trail className="flex items-center gap-2">
-                {tab.project && <Pill size="xs">{tab.project}</Pill>}
-                <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
-                  {m.browser_open_tab({}, { locale })}
-                </Button>
-              </ListingRow.Trail>
-            </ListingRow>
-          ))}
+          {needs.slice(0, expanded ? undefined : 3).map(tab => {
+            const NeedIcon = NEED_ICONS[tab.need];
+            return (
+              <ListingRow key={tab.id} interactive={false} className="flex-nowrap bg-attn-tint">
+                <ListingRow.Icon>
+                  <NeedIcon className="size-4 text-attn" />
+                </ListingRow.Icon>
+                <ListingRow.Main>
+                  <ListingRow.Title className="whitespace-normal">
+                    {needTitle(tab.need, tab.session || m.browser_an_agent({}, { locale }), locale)}
+                  </ListingRow.Title>
+                  <ListingRow.Description className="whitespace-normal">
+                    {tab.deadline
+                      ? m.browser_host_expires_time(
+                          {
+                            host: browserLocation(tab.url).host,
+                            time: formatRelativeTime(tab.deadline, undefined, locale),
+                          },
+                          { locale }
+                        )
+                      : browserLocation(tab.url).host}
+                  </ListingRow.Description>
+                </ListingRow.Main>
+                <ListingRow.Trail className="flex items-center gap-2">
+                  {tab.project && <Pill size="xs">{tab.project}</Pill>}
+                  <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
+                    {m.browser_open_tab({}, { locale })}
+                  </Button>
+                </ListingRow.Trail>
+              </ListingRow>
+            );
+          })}
         </ListGroup>
       )}
     </>

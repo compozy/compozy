@@ -8,6 +8,7 @@ import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserTab, BrowserViewport, BrowserWindowAppProps } from "../types";
 import { fixedBrowserShortcuts, type BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import { browserDesktopBridge } from "../lib/browser-desktop";
+import { showBrowserError } from "../lib/browser-error";
 import { AGENTS_BROWSER_PROFILE, browserProfileName } from "../lib/browser-profile-name";
 import { BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
@@ -21,9 +22,6 @@ import { useBrowserPageMenu } from "./use-browser-page-menu";
 import { useBrowserPassiveActions } from "./use-browser-passive-actions";
 import { nextBrowserZoom } from "../lib/browser-zoom";
 
-const showError = (error: Error) => {
-  if (error.name !== "AbortError") toast.error(error.message);
-};
 export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> & {
   /** The page on screen in this client. An agent can show one without a change of the route. */
   activeTabId?: string;
@@ -89,18 +87,18 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     refresh
   );
   const { address, nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
-    useBrowserNavigation(scope, tab, props.searchUrl);
+    useBrowserNavigation(scope, tab);
   const resize = useMutation({
     scope: viewportScope,
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
     onSuccess: refresh,
-    onError: showError,
+    onError: showBrowserError,
   });
   const display = useMutation({
     mutationFn: (change: { zoom: number } | { color_scheme: string }) =>
       browserApi.act(scope, id, { action: "set_appearance", ...change }),
     onSettled: refresh,
-    onError: showError,
+    onError: showBrowserError,
   });
   const passive = useBrowserPassiveActions(scope, tab, blocked);
   const { more, ...panels } = useWindowActions({

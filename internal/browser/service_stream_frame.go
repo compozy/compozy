@@ -9,18 +9,33 @@ import (
 )
 
 func (t *liveTab) evalInputWorld(ctx context.Context, m inputFrame, epoch uint64, expression string, out any) error {
+	value, err := t.inputWorldValue(ctx, m, epoch, expression)
+	if err != nil {
+		return err
+	}
+	if len(value) > EvaluateLimit || json.Unmarshal(value, out) != nil {
+		return staleRef()
+	}
+	return nil
+}
+
+func (t *liveTab) inputWorldValue(
+	ctx context.Context,
+	m inputFrame,
+	epoch uint64,
+	expression string,
+) (json.RawMessage, error) {
 	var reply evaluateReply
 	params := map[string]any{
 		fieldExpression: expression, fieldContextID: m.world, fieldReturnByValue: true, fieldSilent: true,
 	}
 	if err := t.driver.Call(ctx, m.session, epoch, cdpEvaluate, params, &reply); err != nil {
-		return driverError(err)
+		return nil, driverError(err)
 	}
-	if reply.ExceptionDetails != nil || len(reply.Result.Value) > EvaluateLimit ||
-		json.Unmarshal(reply.Result.Value, out) != nil {
-		return staleRef()
+	if reply.ExceptionDetails != nil {
+		return nil, staleRef()
 	}
-	return nil
+	return reply.Result.Value, nil
 }
 
 // Events use frame-local CSS pixels. Input uses the viewport of the target

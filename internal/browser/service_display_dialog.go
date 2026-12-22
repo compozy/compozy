@@ -235,6 +235,9 @@ func (t *liveTab) fitViewer(
 
 func (state *ViewportState) fitBox(info *TabSnapshot, viewer *Viewer, resized bool) (Viewport, Viewport) {
 	current := info.pageViewport()
+	if info.Runtime == RuntimeDesktop {
+		return current, current
+	}
 	if viewer == nil || current.Mode != viewportFill || !resized && !state.deferred.fit ||
 		info.Control.Annotating || info.Control.DevTools ||
 		info.Control.Owner != Unclaimed && info.Control.Owner != viewer.actor.OwnerKey() ||

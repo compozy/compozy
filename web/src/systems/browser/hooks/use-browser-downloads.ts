@@ -67,13 +67,17 @@ export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocke
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), [id, blocked]);
   const own = supported ? rows.filter(row => row.status) : rows;
-  const waiting = supported
-    ? // The daemon sends the newest file first, as the store of this client does.
-      (list.data?.downloads ?? []).flatMap(
-        ({ download_id: file, filename: name, size }): BrowserDownloadRow[] =>
-          own.some(row => row.id === file) ? [] : [{ id: file, name, size }]
+  // The daemon sends the newest file first, as the store of this client does.
+  const listed = supported
+    ? (list.data?.downloads ?? []).map(
+        ({ download_id: file, filename: name, size }): BrowserDownloadRow => ({
+          id: file,
+          name,
+          size,
+        })
       )
     : noRows;
+  const waiting = listed.filter(file => !own.some(row => row.id === file.id));
   const refresh = () =>
     void client.invalidateQueries({ queryKey: browserKeys.downloads(scope, id) });
   const show = (row: BrowserDownloadRow) => browserDownloadsStore.trigger.fileChanged({ key, row });
@@ -117,9 +121,24 @@ export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocke
       operation.current?.abort();
       const controller = new AbortController();
       operation.current = controller;
-      await dismissFiles(scope, id, waiting, controller.signal);
+      // The daemon still has a file that failed here. Without its row it would wait again.
+      const files = listed.filter(
+        file => !own.some(row => row.id === file.id && row.status === "progress")
+      );
+      await dismissFiles(scope, id, files, controller.signal);
+      return new Set(files.map(file => file.id));
     },
-    onSuccess: () => browserDownloadsStore.trigger.filesCleared({ key }),
+    onSuccess: dismissed => {
+      client.setQueryData(
+        browserQueries.downloads(scope, id).queryKey,
+        current =>
+          current && {
+            ...current,
+            downloads: current.downloads.filter(file => !dismissed.has(file.download_id)),
+          }
+      );
+      browserDownloadsStore.trigger.filesCleared({ key });
+    },
     onSettled: () => {
       if (supported) refresh();
     },

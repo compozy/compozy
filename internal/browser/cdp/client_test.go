@@ -66,13 +66,10 @@ func async(f func() error) <-chan error {
 
 func TestPipe(t *testing.T) {
 	t.Run(
-		"Should accept a paused request or detach from the guarded child before its release reply",
+		"Should cancel the guarded child's first request before close in either debugger reply order",
 		func(t *testing.T) {
 			t.Parallel()
-			for _, event := range []string{
-				`{"method":"Fetch.requestPaused","sessionId":"child","params":{}}`,
-				`{"method":"Target.detachedFromTarget","sessionId":"root","params":{"sessionId":"child"}}`,
-			} {
+			for _, first := range []string{"pause", "reply", "detach"} {
 				c, p := newPeer(t, MaxFrameSize)
 				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				t.Cleanup(cancel)
@@ -82,7 +79,10 @@ func TestPipe(t *testing.T) {
 				}
 				done := async(func() error { return c.ReleaseForClose(ctx, "child") })
 				release := p.next(t, "Runtime.runIfWaitingForDebugger")
-				p.send(t, `{"method":"Fetch.requestPaused","sessionId":"other"}`)
+				if first == "reply" {
+					p.ack(t, release)
+				}
+				p.send(t, `{"method":"Fetch.requestPaused","sessionId":"other","params":{"requestId":"unrelated"}}`)
 				select {
 				case <-events:
 				case <-ctx.Done():
@@ -93,12 +93,30 @@ func TestPipe(t *testing.T) {
 					t.Fatal("An unrelated target released the child.")
 				default:
 				}
-				p.send(t, event)
+				if first == "detach" {
+					p.send(
+						t,
+						`{"method":"Target.detachedFromTarget","sessionId":"root","params":{"sessionId":"child"}}`,
+					)
+				} else {
+					p.send(t, `{"method":"Fetch.requestPaused","sessionId":"child","params":{"requestId":"held"}}`)
+					block := p.next(t, "Fetch.failRequest")
+					var params struct{ RequestID, ErrorReason string }
+					if err := json.Unmarshal(block.Params, &params); err != nil {
+						t.Fatal(err)
+					}
+					if block.SessionID != "child" || params.RequestID != "held" ||
+						params.ErrorReason != "BlockedByClient" {
+						t.Fatalf("Wrong cancellation after %s: %s %+v", first, block.SessionID, params)
+					}
+					p.ack(t, block)
+				}
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
-				p.ack(t, release)
-				// No Fetch command should let the held request reach the network.
+				if first != "reply" {
+					p.ack(t, release)
+				}
 				closePage := async(func() error { return c.Call(ctx, "", 0, "Target.closeTarget", nil, nil) })
 				p.ack(t, p.next(t, "Target.closeTarget"))
 				if err := <-closePage; err != nil {
