@@ -63,16 +63,19 @@ describe("LegalPage", () => {
     expect(tocButton.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("renders Privacy Policy with all 8 sub-processors and the hosted-route encryption note", () => {
+  it("renders Privacy Policy with its own date, all 10 sub-processors, and the hosted-route encryption note", () => {
     render(<LegalPage docId="privacy" />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeDefined();
+    expect(screen.getByText("Last updated: December 22, 2026")).toBeDefined();
     const table = screen.getByRole("table");
     for (const processor of [
       "Cloudflare",
       "Neon",
       "Stripe",
+      "RevenueCat",
       "Resend",
+      "Apple",
       "Google",
       "GitHub",
       "Sentry",

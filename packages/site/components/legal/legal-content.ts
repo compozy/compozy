@@ -81,7 +81,7 @@ export function legalDocuments(locale: Locale): Record<LegalDocId, LegalDocument
       title: m.site_legal_privacy({}, { locale }),
       route: "/legal/privacy",
       summary: m.site_legal_privacy_summary({}, { locale }),
-      lastUpdated: m.site_legal_date({}, { locale }),
+      lastUpdated: m.site_legal_privacy_date({}, { locale }),
       sections: [
         {
           id: "who-we-are",
