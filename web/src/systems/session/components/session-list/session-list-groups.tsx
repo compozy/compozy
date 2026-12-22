@@ -7,6 +7,10 @@ import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import type { SessionListGroupSpec } from "../../lib/session-list-groups";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
+import {
+  groupAlwaysOnDrawerTarget,
+  useSessionListAlwaysOnDrawer,
+} from "./session-list-always-on-placement";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
 import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
@@ -36,6 +40,12 @@ export function SessionListGroupSection({
 }) {
   const { view, testIdPrefix } = props;
   const collapsed = view.collapsedGroupKeys.has(group.key);
+  const drawer = useSessionListAlwaysOnDrawer(view, groupAlwaysOnDrawerTarget(group), {
+    currentSessionId: props.currentSessionId,
+    testId: `${testIdPrefix}-group-${group.key}`,
+  });
+  // A split subgroup sits inside its group's drawer; an offline group reads no rows.
+  const shownDrawer = nested || group.offline ? null : drawer;
   return (
     <section data-collapsed={collapsed ? "true" : undefined} data-group-key={group.key}>
       <SessionListGroupHeader
@@ -46,11 +56,13 @@ export function SessionListGroupSection({
         testIdPrefix={testIdPrefix}
         arrange={arrange}
         readOnly={readOnly || view.readOnly || group.offline}
+        drawer={shownDrawer?.toggle}
       />
       {collapsed ? null : (
         <SessionListBadgeContext
           value={nested || group.kind === "project" ? undefined : view.badgeOf}
         >
+          {shownDrawer?.block(props)}
           <SessionListGroupBody
             {...props}
             group={group}

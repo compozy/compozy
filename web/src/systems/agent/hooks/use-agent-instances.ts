@@ -144,7 +144,10 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
  * `failed` is true while a failed read (the profile list or the instances) left no instances: the
  * empty list then means "unknown", never "none".
  */
-export function useAgentInstancesState(computerId?: ComputerId): {
+export function useAgentInstancesState(
+  computerId?: ComputerId,
+  enabled = true
+): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
   failed: boolean;
@@ -153,7 +156,7 @@ export function useAgentInstancesState(computerId?: ComputerId): {
   /** Profiles the last read could not reach; their instances are unknown. */
   unreadProfiles: readonly string[];
 } {
-  const { query, names, settled, failed } = useAgentInstancesRead(computerId);
+  const { query, names, settled, failed } = useAgentInstancesRead(computerId, enabled);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,

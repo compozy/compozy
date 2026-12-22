@@ -326,3 +326,31 @@ QA impact 2026-11-12 (#1616 instance main recovery): an always-on main whose pro
 QA impact 2026-11-23 (#1293 auto-approve, task_07): every place card on the agent profile has an "Auto-approve skills" switch, off by default. Turning it on sends `PATCH /api/agent-instances/<id> {"skill_auto_approve": true}` (only that field) and the switch reads on after the response; the switch is disabled while saving, and a failure shows an error toast and leaves it off. Owner: `agent-profile-home.test.tsx` (switch on, saving). Walk: part of E2E-003, task_09. Not walked.
 
 QA impact 2026-12-18 (`always-on-unified` S6): Retired the legacy horizontal avatar strips (`AlwaysOnRow`, `AlwaysOnListTop`, `AlwaysOnGlobalRow`, `AlwaysOnProjectRow`, `AlwaysOnSignals`, `AlwaysOnCrewPopover`) and removed default `exclude_instance_main: true` from Web list/Kanban shelves. Always-on main sessions now render inline in `SessionListRowView` and `SessionBoardCardView` via `session.instance_summary`, with instance-safe row/card menus, `Archive` shelf `Restore` (`POST /api/agent-instances/{id}/unarchive` + `409 agent_instance_conflict`), conditional missing-main recovery (`POST /api/agent-instances/{id}/ensure-main`), `User` first in `Group by: Project`, and `Type: Always-on` filter. Automated coverage: `UT-010` (`session-list-shelf.test.ts`, `session-menu-tree.test.ts`) and `IT-006` (`session-list.test.tsx`, `sessions-board.test.tsx`). Not walked in a live lab on this slice; flagged for integration QA.
+
+## Always-on placement: Drawer (#2471, S2)
+
+Inline stays the default and renders exactly as above. With two ordinary sessions and two
+always-on agents in one project, open View options → Always-on agents and pick Drawer:
+
+1. The project header shows `[Bot 2 >]` after its session count and before the `+`; the
+   project's rows hold only the ordinary sessions, and its total counts only them.
+2. The drawer starts closed. Give one agent a needs-you request: the closed toggle shows the
+   amber dot and its name reads "Always-on agents, 2, collapsed, 1 needs you". With no request and
+   one agent checking, it shows the green working dot instead. Open an agent's main session or a
+   side chat under it: the closed toggle shows the selected plate with `aria-current="page"`.
+3. Open the drawer: the agents' rows, with their nested children, sit above the project's
+   sessions and folders; the toggle shows no dot and no plate. Reload: it is still open; another
+   project's drawer stays closed. Expand all and Collapse all leave every drawer as it was;
+   collapsing the project group hides the block but keeps the toggle.
+4. Type search text, set a Type facet, or add a label filter: no toggle renders and matching
+   always-on rows show inline with their hierarchy. Clearing restores the drawer.
+5. Group by None (one project in view): one "Always-on agents" drawer sits at the top of the
+   list. Group by Profile: each profile group carries its own toggle.
+6. A second window that never chose a placement follows `shell.sessions.always_on`
+   (`compozy config set shell.sessions.always_on drawer`); a window that chose Strip keeps it.
+7. Mixed versions: a remote computer whose catalog response lacks the `instance_threads` echo
+   renders its agents Inline under Drawer.
+
+Web suites: `session-list.test.tsx` ("Always-on drawer (#2471)"), `use-session-list-groups.test.tsx`
+("always-on placement reads"), `use-session-sidebar-state.test.ts`, `session-list-filter.test.ts`,
+`always-on-scope.test.ts`. CI owns verification; not walked under the dispatch restriction.

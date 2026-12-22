@@ -123,7 +123,9 @@ vi.mock("../use-session-window-order", () => ({
     computerScope: "all",
     setSort: vi.fn(),
     setGroupBy: vi.fn(),
+    alwaysOn: "inline" as const,
     setComputers: vi.fn(),
+    setAlwaysOn: vi.fn(),
     setComputerScope: vi.fn(),
   }),
 }));

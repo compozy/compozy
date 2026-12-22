@@ -16,6 +16,8 @@ export interface SessionCatalogPageView {
   total: number | undefined;
   labelBuckets?: SessionLabelBucket[];
   labelCatalogRevision?: string;
+  /** The `instance_threads` mode the daemon applied; absent from a daemon that predates it. */
+  instanceThreads?: "include" | "exclude" | "only";
   working: number | undefined;
   needsYou: number | undefined;
   loading: boolean;

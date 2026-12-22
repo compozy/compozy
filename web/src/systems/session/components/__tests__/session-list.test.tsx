@@ -7690,3 +7690,274 @@ describe("ArchivedCleanup", () => {
     expect(archivedCleanupDialog.loads).toBe(1);
   });
 });
+
+// #2471 US-003/US-004/US-006: under Drawer a project header carries a toggle for its always-on
+// agents (count and signal from the instance read), the project's rows hold no agent, and the open
+// block reads `instance_threads=only`. Only the toggle moves a drawer; a closed one keeps a
+// needs-you request and the open session visible.
+describe("Always-on drawer (#2471)", () => {
+  const WORKSPACES = [{ id: "ws-alpha", name: "Alpha" }];
+  const facet = (all: number) => ({
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    all,
+    working: 0,
+    needs_you: 0,
+    finished: 0,
+    idle: all,
+    board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+  });
+  const groups = () =>
+    projectSessionGroups(
+      { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(1) }] },
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
+    );
+  const agents = (
+    count: number,
+    patch: (index: number) => Partial<AgentInstancePayload> = () => ({})
+  ) =>
+    Array.from({ length: count }, (_, index) =>
+      agentInstanceFixture({
+        id: `ainst-${index}`,
+        main_session_id: `sess-main-${index}`,
+        workspace_id: "ws-alpha",
+        ...patch(index),
+      })
+    );
+  const row = (id: string, patch: Partial<SessionPayload> = {}) =>
+    ({
+      ...primarySessionFixture,
+      id,
+      name: `Session ${id}`,
+      archived_at: null,
+      state: "active",
+      workspace_id: "ws-alpha",
+      profile_id: "default",
+      profile_name: "default",
+      ...patch,
+    }) as SessionPayload;
+  const MAIN = row("sess-main-0", { name: "Triage main", instance_id: "ainst-0" });
+  const OWN = row("own-1", { name: "My own work" });
+
+  let opened: Set<string>;
+  let onlyStatus: number;
+  let fetcher: MockInstance<typeof globalThis.fetch>;
+  const toggle = vi.fn<(key: string) => void>();
+
+  function drawerView(overrides: Partial<SessionListViewModel> = {}) {
+    return sessionListViewFixture({
+      ...view,
+      storedGroupBy: "project",
+      groupBy: "project",
+      groupByOptions: ["none", "project"],
+      groupFilters: { limit: 100, instance_threads: "exclude" },
+      groups: groups(),
+      alwaysOn: "drawer",
+      alwaysOnPlacement: "drawer",
+      placementParams: { instance_threads: "exclude" },
+      alwaysOnDrawers: { isOpen: key => opened.has(key), toggle },
+      ...overrides,
+    });
+  }
+
+  function catalogReads() {
+    return fetcher.mock.calls
+      .map(([input]) => new URL((input as Request).url))
+      .filter(url => url.pathname === "/api/sessions");
+  }
+
+  beforeEach(() => {
+    opened = new Set();
+    onlyStatus = 200;
+    toggle.mockReset();
+    fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL((input as Request).url);
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+      if (url.pathname.endsWith("/session-folders")) return json({ folders: [] });
+      if (url.pathname === "/api/workspaces") return json({ workspaces: [] });
+      if (url.pathname !== "/api/sessions") return json({ error: "not found" }, 404);
+      const mode = url.searchParams.get("instance_threads");
+      if (mode === "only" && onlyStatus !== 200) return json({ error: "down" }, onlyStatus);
+      return json({
+        sessions: mode === "only" ? [MAIN] : [OWN],
+        page: { has_more: false, limit: 100 },
+        ...(mode ? { instance_threads: mode } : {}),
+      });
+    });
+  });
+
+  afterEach(() => {
+    fetcher.mockRestore();
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+  });
+
+  it("UT-020/UT-022/UT-034: Should place the toggle after the group toggle and open a block of agent rows above the project's own", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(4));
+    const user = userEvent.setup();
+    const { update } = renderList({ sessions: [], view: drawerView() });
+
+    const drawer = await screen.findByRole("button", {
+      name: "Always-on agents, 4, collapsed",
+    });
+    expect(drawer).toHaveAttribute("aria-expanded", "false");
+    expect(drawer.previousElementSibling).toBe(
+      screen.getByTestId("session-sidebar-group-project:ws-alpha")
+    );
+    expect(drawer.nextElementSibling).not.toBeNull();
+    expect(await screen.findByText("My own work")).toBeInTheDocument();
+    expect(screen.queryByText("Triage main")).not.toBeInTheDocument();
+    // The project's rows read without instance threads.
+    expect(
+      catalogReads().every(url => url.searchParams.get("instance_threads") === "exclude")
+    ).toBe(true);
+
+    await user.click(drawer);
+    expect(toggle).toHaveBeenCalledWith("project:ws-alpha");
+
+    opened.add("project:ws-alpha");
+    update([], drawerView());
+    const block = await screen.findByTestId(
+      "session-sidebar-group-project:ws-alpha-always-on-drawer-block"
+    );
+    expect(await within(block).findByText("Triage main")).toBeInTheDocument();
+    expect(catalogReads().some(url => url.searchParams.get("instance_threads") === "only")).toBe(
+      true
+    );
+    const openToggle = screen.getByRole("button", { name: "Always-on agents, 4, expanded" });
+    expect(openToggle).toHaveAttribute("aria-expanded", "true");
+    expect(openToggle).toHaveAttribute("aria-controls", block.id);
+    expect(openToggle).not.toHaveAttribute("aria-current");
+    // The block sits above the project's own rows.
+    expect(
+      block.compareDocumentPosition(screen.getByText("My own work")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("UT-025: Should keep the toggle and hide the block while the project group is collapsed", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    opened.add("project:ws-alpha");
+    renderList({
+      sessions: [],
+      view: drawerView({ collapsedGroupKeys: new Set(["project:ws-alpha"]) }),
+    });
+
+    expect(
+      await screen.findByRole("button", { name: "Always-on agents, 2, expanded" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("session-sidebar-group-project:ws-alpha-always-on-drawer-block")
+    ).not.toBeInTheDocument();
+  });
+
+  it("UT-026: Should show no toggle for a project without agents, and Inline shows none either", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2, () => ({ workspace_id: "ws-other" })));
+    const { update } = renderList({ sessions: [], view: drawerView() });
+    expect(await screen.findByText("My own work")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Always-on agents/ })).not.toBeInTheDocument();
+
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    update([], drawerView({ alwaysOnPlacement: "inline", placementParams: {} }));
+    expect(await screen.findByText("My own work")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Always-on agents/ })).not.toBeInTheDocument();
+  });
+
+  it("UT-028: Should show the read-error notice with retry when the open drawer's read fails", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(1));
+    onlyStatus = 500;
+    opened.add("project:ws-alpha");
+    renderList({ sessions: [], view: drawerView() });
+
+    expect(
+      await screen.findByTestId(
+        "session-sidebar-group-project:ws-alpha-always-on-drawer-block-retry"
+      )
+    ).toBeInTheDocument();
+    // The header count stays from the instance read.
+    expect(
+      screen.getByRole("button", { name: "Always-on agents, 1, expanded" })
+    ).toBeInTheDocument();
+  });
+
+  it("UT-029: Should cap the count at 99+", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(100));
+    renderList({ sessions: [], view: drawerView() });
+
+    const drawer = await screen.findByRole("button", { name: "Always-on agents, 99+, collapsed" });
+    expect(within(drawer).getByText("99+")).toBeInTheDocument();
+  });
+
+  it("UT-033/UT-035: Should mark the closed toggle with the needs-you signal and the open agent", async () => {
+    mockListAgentInstances.mockResolvedValue(
+      agents(4, index => (index === 0 ? { needs_attention: true } : { activity: "working" }))
+    );
+    renderList({ sessions: [], view: drawerView(), currentSessionId: "sess-main-0" });
+
+    const drawer = await screen.findByRole("button", {
+      name: "Always-on agents, 4, collapsed, 1 needs you",
+    });
+    expect(drawer).toHaveAttribute("aria-current", "page");
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("UT-035: Should name the toggle in Brazilian Portuguese", async () => {
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      mockListAgentInstances.mockResolvedValue(
+        agents(4, index => ({ needs_attention: index === 0 }))
+      );
+      renderList({ sessions: [], view: drawerView() });
+      expect(
+        await screen.findByRole("button", {
+          name: "Agentes sempre ativos, 4, recolhida, 1 pendência",
+        })
+      ).toBeInTheDocument();
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
+  it("UT-050: Should put one drawer at the top of a flat list", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(3));
+    renderList({
+      sessions: [OWN],
+      view: drawerView({
+        storedGroupBy: "none",
+        groupBy: "none",
+        groupByOptions: ["none"],
+        groups: [],
+        catalog: sessionListCatalogFixture({ sessions: [OWN] }),
+        scope: { kind: "project", workspaceId: "ws-alpha" },
+        lens: { profile: "default" },
+      }),
+    });
+
+    const drawer = await screen.findByRole("button", { name: "Always-on agents, 3, collapsed" });
+    expect(drawer.closest('[data-slot="always-on-top-drawer"]')).not.toBeNull();
+    expect(
+      drawer.compareDocumentPosition(screen.getByText("My own work")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("UT-010: Should offer the Always-on agents choice in the List's View options only", async () => {
+    const user = userEvent.setup();
+    const setAlwaysOn = vi.fn();
+    renderList({ view: { ...view, alwaysOn: "inline", setAlwaysOn } });
+
+    await user.click(screen.getByRole("button", { name: "View options" }));
+    expect(await screen.findByTestId("session-sidebar-always-on-inline")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.getByRole("menuitemradio", { name: "Avatar strip" })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitemradio", { name: "Drawer" }));
+    expect(setAlwaysOn).toHaveBeenCalledWith("drawer");
+  });
+});

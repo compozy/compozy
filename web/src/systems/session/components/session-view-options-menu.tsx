@@ -18,7 +18,6 @@ import {
   Zap,
   type LucideIcon,
 } from "@compozy/ui/icons";
-import type * as React from "react";
 
 import {
   Button,
@@ -28,8 +27,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Icon,
@@ -38,6 +35,7 @@ import {
 
 import {
   DEFAULT_SESSION_LIST_PREFERENCES,
+  type SessionListAlwaysOnPlacement,
   SESSION_LIST_COMPUTER_LAYOUTS,
   SESSION_LIST_SORTS,
   type SessionListComputerLayout,
@@ -52,6 +50,8 @@ import {
   LabelSortSubmenu,
   type SessionViewLabelOptions,
 } from "./session-labels/session-view-label-options";
+import { ChoiceSection, SECTION_DIVIDER } from "./session-view-options-choice-section";
+import { AlwaysOnPlacementSection } from "./session-view-options-always-on-group";
 
 export type { SessionViewLabelOptions };
 
@@ -113,51 +113,6 @@ const COMPUTER_LAYOUT_ITEMS: Record<
   },
 };
 
-/** Sections read as blocks: the rule is the line token, not the softer one between rows. */
-const SECTION_DIVIDER = "my-1.5 bg-line";
-
-interface ChoiceSectionProps<T extends string> {
-  label: string;
-  value: T;
-  options: readonly T[];
-  items: Record<T, { label: typeof m.session_sidebar_created; icon: LucideIcon }>;
-  onValueChange: (value: T) => void;
-  testId: string;
-  children?: React.ReactNode;
-}
-
-/** One titled radio section; what belongs to the choice sits under it, in the same section. */
-function ChoiceSection<T extends string>({
-  label,
-  value,
-  options,
-  items,
-  onValueChange,
-  testId,
-  children,
-}: ChoiceSectionProps<T>) {
-  const locale = useLocale();
-  return (
-    <DropdownMenuGroup>
-      <DropdownMenuLabel>{label}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={value} onValueChange={next => onValueChange(next as T)}>
-        {options.map(option => (
-          <DropdownMenuRadioItem
-            className={SESSION_MENU_CHOICE_ITEM}
-            data-testid={`${testId}-${option}`}
-            key={option}
-            value={option}
-          >
-            <Icon as={items[option].icon} size="sm" />
-            {items[option].label({}, { locale })}
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-      {children}
-    </DropdownMenuGroup>
-  );
-}
-
 export interface SessionViewOptionsMenuProps {
   sort: SessionListSort;
   onSortChange: (sort: SessionListSort) => void;
@@ -174,6 +129,11 @@ export interface SessionViewOptionsMenuProps {
   computerLayout?: {
     value: SessionListComputerLayout;
     onValueChange: (value: SessionListComputerLayout) => void;
+  };
+  /** Where always-on agents render in the List (US-001); absent on the board, which ignores it. */
+  alwaysOn?: {
+    value: SessionListAlwaysOnPlacement;
+    onValueChange: (value: SessionListAlwaysOnPlacement) => void;
   };
   /** Project grouping's "Show empty projects" (#1085), shared by the window's List and Kanban. */
   showEmptyProjects: boolean;
@@ -200,6 +160,7 @@ function deriveViewOptionsState({
   groupBy,
   groupByOptions,
   computerLayout,
+  alwaysOn,
   hideChildren,
   onHideChildrenChange,
   showAutomation,
@@ -209,6 +170,7 @@ function deriveViewOptionsState({
   groupBy: SessionListGroupBy;
   groupByOptions: readonly SessionListGroupBy[];
   computerLayout: SessionViewOptionsMenuProps["computerLayout"];
+  alwaysOn: SessionViewOptionsMenuProps["alwaysOn"];
   hideChildren: boolean;
   onHideChildrenChange: SessionViewOptionsMenuProps["onHideChildrenChange"];
   showAutomation: boolean;
@@ -240,6 +202,7 @@ function deriveViewOptionsState({
     showsChildren ||
     showsAutomation ||
     nonDefaultComputers ||
+    (alwaysOn !== undefined && alwaysOn.value !== DEFAULT_SESSION_LIST_PREFERENCES.alwaysOn) ||
     hasLabelSort ||
     hasLabelGroupBy ||
     hasLabelColumns;
@@ -318,6 +281,7 @@ export function SessionViewOptionsMenu({
   onGroupByChange,
   groupByOptions,
   computerLayout,
+  alwaysOn,
   showEmptyProjects,
   onShowEmptyProjectsChange,
   hideChildren = true,
@@ -335,6 +299,7 @@ export function SessionViewOptionsMenu({
     groupBy,
     groupByOptions,
     computerLayout,
+    alwaysOn,
     hideChildren,
     onHideChildrenChange,
     showAutomation,
@@ -408,6 +373,7 @@ export function SessionViewOptionsMenu({
             testId={testId}
           />
         ) : null}
+        {alwaysOn ? <AlwaysOnPlacementSection {...alwaysOn} testId={testId} /> : null}
         {computerLayout ? (
           <>
             <DropdownMenuSeparator className={SECTION_DIVIDER} />

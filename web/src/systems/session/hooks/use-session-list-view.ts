@@ -15,7 +15,12 @@ import {
   settledSearchCatalog,
 } from "../lib/session-list-view-helpers";
 import { sessionListShelfReadsRows } from "../lib/session-list-shelf";
-import { effectiveSessionListFilters, sessionListFacetParams } from "../lib/session-list-filter";
+import {
+  effectiveSessionListFilters,
+  sessionListFacetParams,
+  sessionListPlacementParams,
+  sessionListPlacementSuspended,
+} from "../lib/session-list-filter";
 import type { SessionListFilters } from "../types";
 import type { SessionListViewModel, UseSessionListViewOptions } from "./session-list-view-types";
 
@@ -208,6 +213,17 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     filterParams,
     groupFilters,
   });
+  // Strip and Drawer take whole instance threads out of every row and facets read (Key Decisions).
+  const placementParams = sessionListPlacementParams(
+    preferences.alwaysOn,
+    sessionListPlacementSuspended({
+      filters: listFilters,
+      search: remoteSearch,
+      labelView: labels.labelState.view,
+      shelf,
+    })
+  );
+  const placedGroupFilters = { ...read.effectiveGroupFilters, ...placementParams };
   const grouping = useSessionListGroups({
     groupBy,
     scope,
@@ -215,7 +231,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     workspaces,
     shelf,
     showAutomation,
-    filterParams: read.effectiveFilterParams,
+    filterParams: { ...read.effectiveFilterParams, ...placementParams },
     search: remoteSearch,
     worktreeId: options.worktreeId,
     pinned: read.effectiveGroupFilters.pinned,
@@ -259,7 +275,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
       matchedWorkspaceIds: options.matchedWorkspaceIds,
     },
     {
-      groupFilters: read.effectiveGroupFilters,
+      groupFilters: placedGroupFilters,
       sort: preferences.sort,
       shelf,
       labelView: labels.labelState.view,
@@ -337,7 +353,8 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
       search,
       remoteSearch,
       setSearch,
-      groupFilters: read.effectiveGroupFilters,
+      groupFilters: placedGroupFilters,
+      placementParams,
       listFilters,
       grouping,
       pinned,

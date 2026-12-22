@@ -1,4 +1,7 @@
 import type { SessionListFilters } from "../types";
+import { hasActiveLabelFilters } from "./session-labels-view-state";
+import type { SessionLabelViewState } from "./session-labels-types";
+import type { SessionListAlwaysOnPlacement } from "./session-list-preferences";
 
 /**
  * The session list's Filter (one window's choice): value facets narrow the list, and the
@@ -168,6 +171,55 @@ export function sessionListAncestorParams(
 }
 
 /**
+ * BR-8: a Filter facet, a label filter or search text turns the list into a results view, where
+ * matches render inline with their hierarchy whatever the always-on placement. Only the active
+ * shelf places agents; the other shelves list their rows as they always have.
+ */
+export function sessionListPlacementSuspended(input: {
+  filters: SessionListFilterState;
+  search: string;
+  labelView?: SessionLabelViewState;
+  shelf: string;
+}): boolean {
+  return (
+    input.shelf !== "active" ||
+    sessionListFiltering(input.filters) ||
+    input.search.trim() !== "" ||
+    (input.labelView !== undefined &&
+      // Label sections have no group header to hold a drawer, so they list agents inline too.
+      (hasActiveLabelFilters(input.labelView) || input.labelView.groupBy !== null))
+  );
+}
+
+/**
+ * The catalog parameters of an always-on placement: a strip or drawer takes whole instance
+ * threads out of the rows (and their facets, so totals equal rendered rows); Inline and a
+ * suspended placement read the list as before.
+ */
+export function sessionListPlacementParams(
+  placement: SessionListAlwaysOnPlacement,
+  suspended: boolean
+): Pick<SessionListFilters, "instance_threads"> {
+  return (placement === "strip" || placement === "drawer") && !suspended
+    ? { instance_threads: "exclude" }
+    : {};
+}
+
+/**
+ * The placement a list renders. A strip or drawer needs the daemon to have taken the threads
+ * out: a daemon that predates `instance_threads` does not echo it and still returns the agents'
+ * rows, so that list renders them Inline (mixed-version fallback). Until the echo arrives,
+ * nothing about the agents renders but their rows.
+ */
+export function renderedAlwaysOnPlacement(
+  placement: SessionListAlwaysOnPlacement,
+  params: Pick<SessionListFilters, "instance_threads">,
+  echo: SessionListFilters["instance_threads"] | undefined
+): SessionListAlwaysOnPlacement {
+  return params.instance_threads === "exclude" && echo === "exclude" ? placement : "inline";
+}
+
+/**
  * One computer's read of the list's filters. The Project facet names local workspace ids, so only
  * the local computer reads it: a remote computer reads every other facet. Pages, counts and pins
  * of every computer layout share this rule.
@@ -185,10 +237,16 @@ export function computerReadFilters(
 
 /** The facet parameters of one computer's read (`computerReadFilters`). */
 export function computerFilterParams(
-  view: { listFilters: SessionListFilterState },
+  view: {
+    listFilters: SessionListFilterState;
+    placementParams?: Pick<SessionListFilters, "instance_threads">;
+  },
   isLocal: boolean
 ): SessionListFilters {
-  return computerReadFilters(sessionListFacetParams(view.listFilters), isLocal);
+  return {
+    ...computerReadFilters(sessionListFacetParams(view.listFilters), isLocal),
+    ...view.placementParams,
+  };
 }
 
 /** The Filter control's operators: `is` and `is not` over any of the chosen values. */

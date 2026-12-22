@@ -547,6 +547,136 @@ describe("useSessionSidebarState", () => {
     });
   });
 
+  // #2471: the always-on placement is a per-window choice seeded by `shell.sessions.always_on`, like
+  // `computers`; drawers are open flags keyed like group folds that only their own toggle moves.
+  describe("per-window always-on placement and drawers", () => {
+    let daemonSessions: { always_on?: string } = {};
+    let fetcher: MockInstance<typeof globalThis.fetch>;
+
+    beforeEach(() => {
+      daemonSessions = {};
+      fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const request = input as Request;
+        if (new URL(request.url).pathname !== "/api/settings/shell") {
+          return new Response(null, { status: 404 });
+        }
+        return new Response(JSON.stringify({ config: { sessions: { ...daemonSessions } } }), {
+          headers: { "content-type": "application/json" },
+        });
+      });
+    });
+
+    afterEach(() => {
+      cleanup();
+      fetcher.mockRestore();
+    });
+
+    function renderOrder(scopeId: string) {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      return renderHook(() => useSessionWindowOrder(), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            QueryClientProvider,
+            { client },
+            createElement(WindowScopeContext, { value: scopeId }, children)
+          ),
+      }).result;
+    }
+
+    it("UT-011/UT-012: Should keep a window's placement across a reload and over the daemon seed", async () => {
+      daemonSessions = { always_on: "drawer" };
+      const one = renderOrder(WINDOW_ONE);
+      await waitFor(() => expect(one.current.alwaysOn).toBe("drawer"));
+      act(() => one.current.setAlwaysOn("strip"));
+      expect(one.current.alwaysOn).toBe("strip");
+      expect(persistedContext().byScope[WINDOW_ONE].alwaysOn).toBe("strip");
+
+      await reloadSidebarState();
+      expect(renderOrder(WINDOW_ONE).current.alwaysOn).toBe("strip");
+      expect(
+        fetcher.mock.calls.filter(([input]) => (input as Request).method === "PATCH")
+      ).toHaveLength(0);
+    });
+
+    it("UT-013: Should read an unknown stored placement as the daemon seed, and no seed as inline", async () => {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          context: { byScope: { [WINDOW_ONE]: { alwaysOn: "sideways" } }, partitionByScope: {} },
+          version: 3,
+        })
+      );
+      await reloadSidebarState();
+      expect(sessionSidebarStore.getSnapshot().context.byScope[WINDOW_ONE]!.alwaysOn).toBeNull();
+      // The settings read has not answered yet: the list renders inline meanwhile (EC-4).
+      const pending = renderOrder(WINDOW_ONE);
+      expect(pending.current.alwaysOn).toBe("inline");
+      cleanup();
+
+      daemonSessions = { always_on: "drawer" };
+      const seeded = renderOrder(WINDOW_ONE);
+      await waitFor(() => expect(seeded.current.alwaysOn).toBe("drawer"));
+    });
+
+    it("UT-015: Should open a new window on the daemon seed, never on another window's placement", async () => {
+      const one = renderOrder(WINDOW_ONE);
+      act(() => one.current.setAlwaysOn("strip"));
+      expect(sessionSidebarStore.getSnapshot().context.byScope.shell?.alwaysOn ?? null).toBeNull();
+      expect(
+        resolveSessionWindowOrder(sessionSidebarStore.getSnapshot().context.byScope, WINDOW_TWO)
+          .alwaysOn
+      ).toBeNull();
+      expect(renderOrder(WINDOW_TWO).current.alwaysOn).toBe("inline");
+    });
+
+    it("UT-023/UT-024: Should store an open drawer under its own id, leave others closed, and ignore fold-all", async () => {
+      const result = renderInScope(WINDOW_ONE);
+      expect(result.current.drawerOpen("lens\u0000project:ws_a")).toBe(false);
+
+      act(() => result.current.toggleDrawer("lens\u0000project:ws_a"));
+      expect(result.current.drawerOpen("lens\u0000project:ws_a")).toBe(true);
+      expect(result.current.drawerOpen("lens\u0000project:ws_b")).toBe(false);
+
+      act(() => result.current.setFoldAll("collapsed"));
+      act(() => result.current.setFoldAll("expanded"));
+      expect(result.current.drawerOpen("lens\u0000project:ws_a")).toBe(true);
+
+      await reloadSidebarState();
+      expect(renderInScope(WINDOW_ONE).current.drawerOpen("lens\u0000project:ws_a")).toBe(true);
+
+      // Closing drops the flag: drawers start closed, so only an open one is stored.
+      const reloaded = renderInScope(WINDOW_ONE);
+      act(() => reloaded.current.toggleDrawer("lens\u0000project:ws_a"));
+      expect(
+        sessionSidebarStore.getSnapshot().context.byScope[WINDOW_ONE]!.alwaysOnDrawers
+      ).toEqual({});
+    });
+
+    it("UT-016: Should drop remote drawer flags on computer removal and account eviction, keeping local ones", () => {
+      act(() => {
+        for (const drawerId of [
+          "lens\u0000project:ws_local",
+          "lens\u0000project:cmp_devbox:ws_1",
+          "lens\u0000project:cmp_studio:ws_2",
+        ]) {
+          sessionSidebarStore.trigger.alwaysOnDrawerToggled({ scopeId: WINDOW_ONE, drawerId });
+        }
+        sessionSidebarStore.trigger.remoteComputerRemoved({ computerId: "cmp_devbox" });
+      });
+      expect(
+        sessionSidebarStore.getSnapshot().context.byScope[WINDOW_ONE]!.alwaysOnDrawers
+      ).toEqual({
+        "lens\u0000project:ws_local": true,
+        "lens\u0000project:cmp_studio:ws_2": true,
+      });
+
+      act(() => sessionSidebarStore.trigger.remoteAccountEvicted());
+      expect(
+        sessionSidebarStore.getSnapshot().context.byScope[WINDOW_ONE]!.alwaysOnDrawers
+      ).toEqual({ "lens\u0000project:ws_local": true });
+    });
+  });
+
   // #1132: the fold is a window default, so ids it has never seen follow it and a reload keeps it.
   describe("Collapse all / Expand all", () => {
     it("Should fold ids it never saw, keep one-off exceptions, and restart them on the next choice", () => {
@@ -918,6 +1048,7 @@ describe("useSessionSidebarState", () => {
       sort: null,
       groupBy: null,
       computers: null,
+      alwaysOn: null,
       computerScope: "all",
     });
 

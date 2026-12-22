@@ -66,6 +66,8 @@ export interface SessionListGroupsInput {
 export interface SessionListGroupsModel {
   groups: SessionListGroupSpec[];
   loading: boolean;
+  /** The `instance_threads` mode the facets read applied; absent from an older daemon. */
+  instanceThreads?: "include" | "exclude" | "only";
   /** The facets read failed: no group can be listed until a retry. */
   error?: { retry: () => void };
 }
@@ -161,8 +163,10 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
     residents: shelf === "active" && !search ? instances.map(i => i.workspace_id) : [],
     profiles: profiles.data,
   });
+  const instanceThreads = grouped ? facets.data?.instance_threads : undefined;
   return {
     groups,
+    ...(instanceThreads ? { instanceThreads } : {}),
     loading: grouped && (facets.isLoading || (byProfile && profiles.isLoading)),
     error: groupsFailure(grouped, facets, byProfile ? profiles : null),
   };

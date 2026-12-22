@@ -82,6 +82,11 @@ export function SessionListControls({
         onNewFolder={onNewFolder}
         newFolderUnavailable={newFolderUnavailable}
         computerLayout={computerLayout}
+        alwaysOn={
+          view.alwaysOn && view.setAlwaysOn
+            ? { value: view.alwaysOn, onValueChange: view.setAlwaysOn }
+            : undefined
+        }
         createMenu={
           <AlwaysOnCreateMenu
             newFolderUnavailable={newFolderUnavailable}

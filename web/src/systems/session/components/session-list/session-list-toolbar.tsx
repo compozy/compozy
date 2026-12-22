@@ -46,6 +46,8 @@ export interface SessionListToolbarProps {
   createMenu?: ReactNode;
   /** Together or Separate, in View options; absent when the window shows one computer. */
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
+  /** Where always-on agents render (US-001), in View options. */
+  alwaysOn?: SessionViewOptionsMenuProps["alwaysOn"];
   /** "Archive stopped" over the list's scope, in View options. */
   archiveStopped?: SessionViewOptionsMenuProps["archiveStopped"];
   /** Label sort and label grouping options in View options. */
@@ -90,6 +92,7 @@ export function SessionListToolbar({
   newFolderUnavailable,
   createMenu,
   computerLayout,
+  alwaysOn,
   archiveStopped,
   labelOptions,
   filter,
@@ -131,6 +134,7 @@ export function SessionListToolbar({
       {filter}
       {viewOptions ?? (
         <SessionViewOptionsMenu
+          alwaysOn={alwaysOn}
           archiveStopped={archiveStopped}
           computerLayout={computerLayout}
           groupBy={groupBy}

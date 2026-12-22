@@ -60,6 +60,8 @@ export function sessionListHasPinnedRows(view: {
  */
 export function sessionListPinnedFilters(groupFilters: SessionListFilters): SessionListFilters {
   const {
+    // Pins and needs-you rows show every agent whatever the placement (#2471).
+    instance_threads: _placement,
     include_ancestors: _ancestors,
     label_view: _labelView,
     label_sort_group: _labelSortGroup,

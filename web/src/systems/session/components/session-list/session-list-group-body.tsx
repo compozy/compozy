@@ -159,7 +159,7 @@ function SessionListGroupSplit({
     workspaces,
     shelf: view.shelf,
     showAutomation: view.listFilters.automation,
-    filterParams: sessionListFacetParams(view.listFilters),
+    filterParams: { ...sessionListFacetParams(view.listFilters), ...view.placementParams },
     search: view.groupFilters.q,
     worktreeId: view.worktreeId,
     pinned: view.groupFilters.pinned,

@@ -225,5 +225,13 @@
     "session_sidebar_nested_session_many": "sessões aninhadas",
     "session_sidebar_child_session_many": "sessões filhas",
     "session_sidebar_subagent_many": "subagentes",
-    "session_sidebar_pinned_heading": "Fixadas"
+    "session_sidebar_pinned_heading": "Fixadas",
+    "session_sidebar_always_on_agents": "Agentes sempre ativos",
+    "session_sidebar_always_on_inline": "Na lista",
+    "session_sidebar_always_on_strip": "Faixa de avatares",
+    "session_sidebar_always_on_drawer": "Gaveta",
+    "session_sidebar_always_on_drawer_name": "Agentes sempre ativos, {count}, {state}",
+    "session_sidebar_always_on_drawer_name_signal": "Agentes sempre ativos, {count}, {state}, {signal}",
+    "session_sidebar_always_on_drawer_expanded": "expandida",
+    "session_sidebar_always_on_drawer_collapsed": "recolhida"
 }

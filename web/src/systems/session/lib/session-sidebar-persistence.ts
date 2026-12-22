@@ -119,3 +119,38 @@ export function closedSessionSidebarScopes(
     owner === partition && !live.has(scopeId) ? [scopeId] : []
   );
 }
+
+/**
+ * The store's persist filter skips `scopesPruned` so this document's possibly
+ * stale rail choices never overwrite another tab's. The claims and cleanup
+ * still have to survive a reload — otherwise a window closed before the next
+ * gesture keeps its entry forever — so apply the same prune to the stored
+ * blob alone, leaving every stored choice as it is.
+ */
+export function persistSessionSidebarPrune(
+  storage: { key: string; version: number },
+  partition: string,
+  liveScopeIds: readonly string[]
+): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    const raw = window.localStorage.getItem(storage.key);
+    const stored: unknown = raw === null ? null : JSON.parse(raw);
+    if (!isRecord(stored) || stored.version !== storage.version || !isRecord(stored.context)) {
+      // Nothing stored yet, or an older schema the next gesture migrates.
+      return;
+    }
+    const persisted = mergeSessionSidebarPreferences(stored.context, {
+      byScope: {},
+      partitionByScope: {},
+    });
+    const next = prunedSessionSidebarScopes(persisted, partition, liveScopeIds);
+    if (next) {
+      window.localStorage.setItem(storage.key, JSON.stringify({ ...stored, context: next }));
+    }
+  } catch {
+    // Storage unavailable or corrupt: the next gesture rewrites the blob.
+  }
+}

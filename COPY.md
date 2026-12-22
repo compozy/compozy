@@ -1140,7 +1140,11 @@ vertical name and count without extra words.
 
 The List toolbar and the Kanban header share one sliders button named "View options". Its menu holds
 "Sort by", "Group by" (only where a grouping applies), "Show empty projects" (under Project), "Filter" with
-"Hide child sessions" (Kanban only, because the List has no such filter). Beside it the List toolbar has
+"Hide child sessions" (Kanban only, because the List has no such filter), and in the List only "Always-on
+agents" with "Inline" · "Avatar strip" · "Drawer" (window choice, seeded by `shell.sessions.always_on`).
+Under Drawer each project header carries a toggle (Bot glyph, agent count, `99+` past 99, chevron)
+named "Always-on agents, {count}, {collapsed|expanded}" plus ", {n} needs you" or ", {n} working"
+while closed; a list without project headers shows one "Always-on agents" line at its top. Beside it the List toolbar has
 a fold menu with three choices: "Expand groups" (folders and project groups open, child session lists
 folded), "Expand all" and "Collapse all". The chosen one is checked, and the button's name, tooltip and
 glyph read the current state: "Groups expanded", "All expanded", "All collapsed", or "Expand or collapse"

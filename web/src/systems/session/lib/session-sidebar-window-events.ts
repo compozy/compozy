@@ -33,13 +33,14 @@ export function resolveSessionSidebarScope(
 export function resolveSessionWindowOrder(
   byScope: Record<string, SessionSidebarScopeState>,
   scopeId: string
-): Pick<SessionSidebarScopeState, "sort" | "groupBy" | "computers" | "computerScope"> {
+): Pick<SessionSidebarScopeState, "sort" | "groupBy" | "computers" | "alwaysOn" | "computerScope"> {
   const entry = byScope[scopeId];
   if (!entry) return NO_WINDOW_ORDER;
   return {
     sort: entry.sort,
     groupBy: entry.groupBy,
     computers: entry.computers,
+    alwaysOn: entry.alwaysOn,
     computerScope: entry.computerScope,
   };
 }
@@ -48,6 +49,7 @@ export const NO_WINDOW_ORDER = {
   sort: null,
   groupBy: null,
   computers: null,
+  alwaysOn: null,
   computerScope: "all" as SessionWindowComputerScope,
   labelViews: {},
 } as const;
@@ -85,6 +87,8 @@ export function withScopeState(
     sort: previousShell?.sort ?? null,
     groupBy: previousShell?.groupBy ?? null,
     computers: previousShell?.computers ?? null,
+    // A new window follows the daemon's placement seed, never another window's choice.
+    alwaysOn: previousShell?.alwaysOn ?? null,
     computerScope: DEFAULT_SCOPE_STATE.computerScope,
     // Label views stay per window and never leak through the shell entry.
     labelViews: {},
@@ -120,6 +124,7 @@ export function evictRemoteSessionSidebarState(
       ? DEFAULT_SCOPE_STATE.computerScope
       : state.computerScope;
     const nextGroups = withoutRemoteFoldFlags(state.collapsedGroups);
+    const nextDrawers = withoutRemoteFoldFlags(state.alwaysOnDrawers);
     const nextFolders = withoutRemoteFoldFlags(state.collapsedFolders);
     const nextThreads = withoutComputerThreadFlags(state.collapsedThreads);
     const nextSubagents = withoutComputerThreadFlags(state.subagentThreads);
@@ -127,6 +132,7 @@ export function evictRemoteSessionSidebarState(
     if (
       nextComputerScope !== state.computerScope ||
       nextGroups !== state.collapsedGroups ||
+      nextDrawers !== state.alwaysOnDrawers ||
       nextFolders !== state.collapsedFolders ||
       nextThreads !== state.collapsedThreads ||
       nextSubagents !== state.subagentThreads ||
@@ -137,6 +143,7 @@ export function evictRemoteSessionSidebarState(
         ...state,
         computerScope: nextComputerScope,
         collapsedGroups: nextGroups,
+        alwaysOnDrawers: nextDrawers,
         collapsedFolders: nextFolders,
         collapsedThreads: nextThreads,
         subagentThreads: nextSubagents,
@@ -165,6 +172,7 @@ export function clearRemovedComputerFromSidebarState(
     const nextScope =
       state.computerScope === target ? DEFAULT_SCOPE_STATE.computerScope : state.computerScope;
     const nextGroups = withoutRemoteFoldFlags(state.collapsedGroups, target);
+    const nextDrawers = withoutRemoteFoldFlags(state.alwaysOnDrawers, target);
     const nextFolders = withoutRemoteFoldFlags(state.collapsedFolders, target);
     const nextThreads = withoutComputerThreadFlags(state.collapsedThreads, target);
     const nextSubagents = withoutComputerThreadFlags(state.subagentThreads, target);
@@ -172,6 +180,7 @@ export function clearRemovedComputerFromSidebarState(
     if (
       nextScope !== state.computerScope ||
       nextGroups !== state.collapsedGroups ||
+      nextDrawers !== state.alwaysOnDrawers ||
       nextFolders !== state.collapsedFolders ||
       nextThreads !== state.collapsedThreads ||
       nextSubagents !== state.subagentThreads ||
@@ -182,6 +191,7 @@ export function clearRemovedComputerFromSidebarState(
         ...state,
         computerScope: nextScope,
         collapsedGroups: nextGroups,
+        alwaysOnDrawers: nextDrawers,
         collapsedFolders: nextFolders,
         collapsedThreads: nextThreads,
         subagentThreads: nextSubagents,
@@ -190,6 +200,47 @@ export function clearRemovedComputerFromSidebarState(
     } else {
       byScope[scopeId] = state;
     }
+  }
+  return changed ? { ...context, byScope } : undefined;
+}
+
+/** Moves fold flags stored under a fallback lens to the lens it resolved to; existing wins. */
+function withResolvedLensFlags(
+  flags: Record<string, boolean>,
+  from: string,
+  to: string
+): Record<string, boolean> {
+  const prefix = `${from}\u0000`;
+  const entries = Object.entries(flags).filter(([id]) => id.startsWith(prefix));
+  if (entries.length === 0) return flags;
+  const next = { ...flags };
+  for (const [id, value] of entries) {
+    next[`${to}\u0000${id.slice(prefix.length)}`] ??= value;
+    delete next[id];
+  }
+  return next;
+}
+
+/**
+ * A profile's group folds and open drawers stored under its name move to its id once the
+ * profile list resolves it. Each window resolves independently, the shell entry included.
+ */
+export function withResolvedGroupLens(
+  context: SessionSidebarContext,
+  from: string,
+  to: string
+): SessionSidebarContext | undefined {
+  if (from === to) return undefined;
+  const byScope = { ...context.byScope };
+  let changed = false;
+  for (const [scopeId, state] of Object.entries(byScope)) {
+    const collapsedGroups = withResolvedLensFlags(state.collapsedGroups, from, to);
+    const alwaysOnDrawers = withResolvedLensFlags(state.alwaysOnDrawers, from, to);
+    if (collapsedGroups === state.collapsedGroups && alwaysOnDrawers === state.alwaysOnDrawers) {
+      continue;
+    }
+    byScope[scopeId] = { ...state, collapsedGroups, alwaysOnDrawers };
+    changed = true;
   }
   return changed ? { ...context, byScope } : undefined;
 }
