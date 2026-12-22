@@ -29,6 +29,7 @@ import type { OsWindowRoute } from "../../../lib/os-types";
 import { sessionWindowRouteComputer } from "../../../lib/session-window-identity";
 import { shortcutActionLabel } from "../../../lib/window-manager-shortcuts";
 import { browserWindowsStore, localBrowserSelection } from "../../../stores/browser-windows-store";
+import { useBrowserConversationActions } from "./use-browser-conversation-actions";
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import {
   useBrowserSessions,
@@ -135,10 +136,12 @@ export function useBrowserWindowController(windowId: string) {
     computerId,
     !aggregate && Boolean(activeTabId) && annotationTab === activeTabId
   );
+  const conversationActions = useBrowserConversationActions(windowId, scope, aggregate);
   return {
     ...scope,
     ...view,
     ...tabs,
+    ...conversationActions,
     activeTabId,
     shortcuts,
     windowTitle: sessionTitle

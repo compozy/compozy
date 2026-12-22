@@ -8,9 +8,11 @@ import {
   startBrowserTestSite,
   toolOutput,
   type BrowserAgent,
+  type BrowserAgentSession,
   type BrowserTestSite,
 } from "../fixtures/browser-agent";
-import { appWindow } from "../fixtures/os-navigation";
+import { appWindow, sessionWindow } from "../fixtures/os-navigation";
+import { createNamedSessionForAgent } from "../fixtures/os-shell-helpers";
 import {
   nodeWindowIds,
   showTab,
@@ -23,7 +25,7 @@ import {
   seedLegacyBrowserWindows,
 } from "../fixtures/retired-knowledge-window";
 import type { BrowserRuntime } from "../fixtures/runtime";
-import { settingsOperatorSelectors } from "../fixtures/selectors";
+import { sessionWindowSelectors, settingsOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
 import {
@@ -262,11 +264,42 @@ test.describe("Browser of a session", () => {
     page: Page,
     runtime: BrowserRuntime,
     workspaceId: string,
-    name: string
+    name: string,
+    session?: BrowserAgentSession
   ): Promise<BrowserAgent> {
-    const agent = await startBrowserAgent(page, runtime, workspaceId, name);
+    const agent = await startBrowserAgent(page, runtime, workspaceId, name, session);
     agents.push(agent);
     return agent;
+  }
+
+  /** A quiet conversation on screen, and the page that its subagent has open. */
+  async function openReviewedSession(page: Page, runtime: BrowserRuntime, pathname: string) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const workspaceId = await openProject(page, runtime);
+    const parent = await createNamedSessionForAgent(
+      runtime,
+      workspaceId,
+      "Review the checkout",
+      shopper
+    );
+    const subagent = await startAgent(page, runtime, workspaceId, reviewer, {
+      name: "Checkout reviewer",
+      parentSessionId: parent.id,
+    });
+    const url = site.url(pathname);
+    const tabId = await subagent.open(url);
+    await page.goto(runtime.url(`/agents/${shopper}/sessions/${parent.id}`), {
+      waitUntil: "domcontentloaded",
+    });
+    const conversation = sessionWindow(page, parent.id);
+    await expect(conversation).toBeVisible({ timeout: 20_000 });
+    return {
+      browser: sessionBrowser(page, workspaceId, parent.id),
+      conversation,
+      subagent,
+      tabId,
+      url,
+    };
   }
 
   async function browserWindows(runtime: BrowserRuntime, workspaceId: string) {
@@ -380,6 +413,74 @@ test.describe("Browser of a session", () => {
     await appPage.keyboard.press("ControlOrMeta+Shift+T");
     await expect(receiptTab.getByRole("tab")).toHaveAttribute("aria-selected", "true");
     await expect(browser).toHaveCount(1);
+  });
+
+  // E2E-008
+  test("takes a subagent's sign-in from the parent conversation to done", async ({
+    appPage,
+    runtime,
+  }) => {
+    const { browser, conversation, subagent, tabId, url } = await openReviewedSession(
+      appPage,
+      runtime,
+      "/login"
+    );
+    const answer = subagent.call("request_login", {
+      tab_id: tabId,
+      reason: "It compares the staging checkout",
+    });
+    const request = conversation.getByRole("region", {
+      name: `Checkout reviewer needs you to sign in to ${new URL(url).host}`,
+    });
+    await expect(request).toContainText("It compares the staging checkout.", { timeout: 20_000 });
+    await expect(
+      conversation.getByRole("button", {
+        name: "Browser, 1 tab, Checkout reviewer needs you to sign in",
+      })
+    ).toHaveAttribute("aria-pressed", "false");
+
+    await request.getByRole("button", { name: "Open tab" }).click();
+    await expect(browser.getByRole("combobox", { name: "Address" })).toHaveValue(url, {
+      timeout: 20_000,
+    });
+    await expect(conversation).toBeVisible();
+    await browser.getByRole("button", { name: "Done signing in" }).click();
+    expect(toolOutput<{ outcome: string }>(await answer).outcome).toBe("completed");
+
+    // The subagent continues on the page. An idle agent leaves the button after three seconds.
+    const work = subagent.call("wait", { tab_id: tabId, text: "Signed in", timeout_ms: 8_000 });
+    await expect(browser.getByRole("button", { name: "Done signing in" })).toHaveCount(0);
+    await expect(
+      conversation.getByRole("button", { name: "Browser, 1 tab, Checkout reviewer is browsing" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(conversation.locator('[data-slot="session-sign-in-list"]')).toHaveCount(0);
+    await work;
+  });
+
+  // E2E-012
+  test("adds a page image and its address to the conversation", async ({ appPage, runtime }) => {
+    const { browser, conversation, url } = await openReviewedSession(appPage, runtime, "/cart");
+    const { composerTextarea, composerAttachmentTile } = sessionWindowSelectors(
+      conversation,
+      appPage
+    );
+    await composerTextarea.fill("Why is the total wrong?");
+    await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+    await expect(browser.getByRole("combobox", { name: "Address" })).toHaveValue(url, {
+      timeout: 20_000,
+    });
+    await browser.getByRole("button", { name: "More", exact: true }).click();
+    await appPage.getByRole("menuitem", { name: "Add screenshot to conversation" }).click();
+
+    await expect(composerAttachmentTile).toHaveAttribute("data-state", "ready", {
+      timeout: 15_000,
+    });
+    await expect(
+      conversation.getByRole("button", { name: "Remove cart.png", exact: true })
+    ).toBeAttached();
+    await expect(composerTextarea).toContainText("Why is the total wrong?");
+    await expect(composerTextarea).toContainText(url);
+    await expect(composerTextarea).toBeFocused();
   });
 
   // E2E-011

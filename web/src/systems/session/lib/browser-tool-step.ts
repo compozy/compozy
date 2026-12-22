@@ -17,9 +17,12 @@ export interface BrowserToolStep {
   url: string;
   /** The stored image of a screenshot call. */
   artifactId: string | null;
+  /** A private page. It exists only while its tab is open. */
+  ephemeral: boolean;
 }
 
 const PAGE_LIMIT = 120;
+const PRIVATE_PROFILE = "incognito";
 const TAB_ID = /^brw_[0-9a-z]+$/;
 const ARTIFACT_ID = /^bart_[0-9A-Za-z]+$/;
 
@@ -42,13 +45,21 @@ function matching(value: unknown, pattern: RegExp): string | null {
   return pattern.test(id) ? id : null;
 }
 
-function step(tabId: string, record: Record<string, unknown>, url: string): BrowserToolStep {
+function step(
+  tabId: string,
+  record: Record<string, unknown>,
+  input: Record<string, unknown>
+): BrowserToolStep {
   const title = text(record.title);
   return {
     tabId,
     title: /^https?:\/\//i.test(title) ? "" : title,
-    url: text(record.url) || url,
+    url: text(record.url) || text(input.url),
     artifactId: matching(record.artifact_id, ARTIFACT_ID),
+    ephemeral:
+      input.ephemeral === true ||
+      record.ephemeral === true ||
+      record.browser_profile === PRIVATE_PROFILE,
   };
 }
 
@@ -57,7 +68,6 @@ export function browserToolStep(message: UIMessage): BrowserToolStep | null {
   const result = message.toolResult;
   if (!result) return null;
   const input = message.toolInput ?? {};
-  const address = text(input.url);
   const raw = output(result.rawOutput);
   for (const source of [
     raw,
@@ -71,13 +81,13 @@ export function browserToolStep(message: UIMessage): BrowserToolStep | null {
     const record = output(source);
     const artifact = output(record.browser_artifact);
     const nested = matching(artifact.tab_id, TAB_ID);
-    if (nested) return step(nested, artifact, address);
+    if (nested) return step(nested, artifact, input);
     const tabId = matching(record.tab_id, TAB_ID);
-    if (tabId) return step(tabId, record, address);
+    if (tabId) return step(tabId, record, input);
   }
   const tabId = matching(input.tab_id, TAB_ID);
   return tabId && canonicalCompozyToolName(message.toolName ?? "").startsWith("compozy__browser_")
-    ? step(tabId, {}, address)
+    ? step(tabId, {}, input)
     : null;
 }
 

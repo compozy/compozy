@@ -81,16 +81,28 @@ export interface BrowserAgent {
   close(): Promise<void>;
 }
 
+/** The name and the parent of an agent's session. A child uses the Browser of its parent. */
+export interface BrowserAgentSession {
+  name?: string;
+  parentSessionId?: string;
+}
+
 export async function startBrowserAgent(
   page: Page,
   runtime: BrowserRuntime,
   workspaceId: string,
-  agentName: string
+  agentName: string,
+  { name, parentSessionId }: BrowserAgentSession = {}
 ): Promise<BrowserAgent> {
   if (!runtime.paths) throw new Error("Browser agent E2E requires a launch-mode runtime.");
   const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
     method: "POST",
-    body: JSON.stringify({ agent_name: agentName, workspace: workspaceId }),
+    body: JSON.stringify({
+      agent_name: agentName,
+      workspace: workspaceId,
+      name,
+      parent_session_id: parentSessionId,
+    }),
   });
   await page.goto(runtime.url(`/agents/${agentName}/sessions/${session.id}`), {
     waitUntil: "domcontentloaded",

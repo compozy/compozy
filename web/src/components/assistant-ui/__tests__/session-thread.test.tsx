@@ -142,7 +142,12 @@ import {
   peekPendingTerminalQuote,
   takePendingTerminalQuote,
 } from "@/systems/terminal/parts";
-import { discardComposerDraftAttachments, resetSessionPromptRecovery } from "@/systems/session";
+import {
+  attachToSessionComposer,
+  discardComposerDraftAttachments,
+  resetSessionPromptRecovery,
+  quotePageText,
+} from "@/systems/session";
 import { parseSideCommand, SessionSideThreadBoundary } from "@/systems/session";
 
 beforeEach(() => {
@@ -6767,6 +6772,50 @@ describe("SessionThread composer running semantics", () => {
       expect(screen.getByTestId("composer-input")).toHaveTextContent("keep this draft")
     );
     expect(composerText()).toBe("keep this draft");
+  });
+
+  // UT-031: a page image comes from another window, often before this composer is on screen.
+  it("Should take a file that arrived earlier after the saved draft and its address", async () => {
+    vi.stubGlobal("fetch", createFetchMock({ attachmentUpload: { name: "Checkout.png" } }));
+    const sessionId = primarySessionFixture.id;
+    const url = "http://localhost:3000/checkout";
+    sessionStore.trigger.composerDraftChanged({ sessionId, text: "Why is this cut?" });
+    const send = () =>
+      attachToSessionComposer(sessionId, undefined, { file: pngFile(), text: url });
+    send();
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveAttribute("data-state", "ready")
+    );
+    await waitFor(() => expect(composerText()).toBe(`Why is this cut?\n\n${url}`));
+
+    act(send);
+    await waitFor(() => expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(2));
+    expect(composerText()).toBe(`Why is this cut?\n\n${url}`);
+
+    // The address of this page is the start of the address that the draft has.
+    const root = "http://localhost:3000/";
+    act(() => attachToSessionComposer(sessionId, undefined, { file: pngFile(), text: root }));
+    await waitFor(() => expect(composerText()).toBe(`Why is this cut?\n\n${url}\n\n${root}`));
+  });
+
+  it("Should add text selected on a page after the draft as a quote with its address", async () => {
+    const sessionId = primarySessionFixture.id;
+    const url = "http://localhost:3000/checkout";
+    sessionStore.trigger.composerDraftChanged({ sessionId, text: "Is this correct?" });
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await waitFor(() => expect(composerText()).toBe("Is this correct?"));
+
+    act(() =>
+      attachToSessionComposer(sessionId, undefined, {
+        text: quotePageText(" Total\r\n\r\n$ 42.00 ", url),
+      })
+    );
+    await waitFor(() =>
+      expect(composerText()).toBe(`Is this correct?\n\n> Total\n>\n> $ 42.00\n\n${url}`)
+    );
+    expect(screen.queryByTestId("composer-attachment-tile")).toBeNull();
   });
 
   it("Should persist an edit committed before saved draft hydration is observed", async () => {
