@@ -98,6 +98,7 @@ type Viewport struct {
 type OpenRequest struct {
 	SessionID *string `json:"session_id,omitempty"`
 	// Only restoration supplies previous display settings.
+	placement      tabPlacement
 	forViewer      bool
 	origin         TabOrigin
 	zoom           float64
@@ -138,16 +139,18 @@ type ActionOutcome string
 type CloseReason string
 
 const (
-	CloseByUser         CloseReason = "closed_by_user"
-	CloseBlocked        CloseReason = "navigation_blocked"
-	CloseByPage         CloseReason = "closed_by_page"
-	CloseByAgent        CloseReason = "closed_by_agent"
-	CloseIdle           CloseReason = "idle"
-	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
-	CloseLoopEnded      CloseReason = "loop_ended"
-	CloseProfileCleared CloseReason = "profile_cleared"
-	CloseRuntimeSwitch  CloseReason = "runtime_switch"
-	CloseCrashed        CloseReason = "crashed"
+	CloseByUser          CloseReason = "closed_by_user"
+	CloseBlocked         CloseReason = "navigation_blocked"
+	CloseByPage          CloseReason = "closed_by_page"
+	CloseByAgent         CloseReason = "closed_by_agent"
+	CloseIdle            CloseReason = "idle"
+	CloseLoopCanceled    CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
+	CloseLoopEnded       CloseReason = "loop_ended"
+	CloseProfileCleared  CloseReason = "profile_cleared"
+	CloseRuntimeSwitch   CloseReason = "runtime_switch"
+	CloseCrashed         CloseReason = "crashed"
+	CloseSessionDeleted  CloseReason = "session_deleted"
+	CloseSessionArchived CloseReason = "session_archived"
 )
 
 type TabViewer struct {
