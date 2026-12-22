@@ -946,17 +946,30 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(pages()).toEqual(["brw_1"]);
   });
 
-  it("closes the window with its last page and returns both on Reopen", async () => {
+  it("closes the window, then its last page, and returns both on Reopen", async () => {
     const { closeTab, reopenClosed, current } = await openPages([first]);
     const reopenLast = vi
       .spyOn(browserApi, "reopenLast")
       .mockResolvedValue({ ...first, life: life + 1 });
-    await act(async () => current().onClose?.());
-    expect(closeTab).toHaveBeenCalledOnce();
+    const [windowClose, pageClose] = [createDeferred<boolean>(), createDeferred<void>()];
+    harness.close.mockReturnValue(windowClose.promise);
+    closeTab.mockReturnValue(pageClose.promise);
+    await act(async () => {
+      current().onClose?.();
+      current().onClose?.();
+    });
+    // The daemon changes the layout when the page closes, and then refuses the close of the window.
     expect(harness.close).toHaveBeenCalledExactlyOnceWith("browser");
+    expect(closeTab).not.toHaveBeenCalled();
+    await act(async () => windowClose.resolve(true));
+    expect(closeTab).toHaveBeenCalledOnce();
     expect(harness.navigate).not.toHaveBeenCalled();
 
+    // Before the daemon answers, the newest closed page is still an older one.
     reopenClosed(null);
+    await act(async () => {});
+    expect(reopenLast).not.toHaveBeenCalled();
+    await act(async () => pageClose.resolve());
     await waitFor(() =>
       expect(harness.open).toHaveBeenCalledExactlyOnceWith({
         app: "browser",
@@ -965,6 +978,18 @@ describe("Closing Browser pages (UT-026)", () => {
     );
     expect(reopenLast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "");
     expect(harness.reopenWindow).not.toHaveBeenCalled();
+  });
+
+  it("closes the last page and shows Start when its window cannot close", async () => {
+    const { closeTab, current } = await openPages([first]);
+    harness.close.mockResolvedValue(false);
+    await act(async () => current().onClose?.());
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first);
+    expect(harness.navigate).toHaveBeenLastCalledWith(
+      "browser",
+      { pathname: "/browser", search: home },
+      "replace"
+    );
   });
 
   it("closes a linked page that the list of its Browser does not name yet", async () => {

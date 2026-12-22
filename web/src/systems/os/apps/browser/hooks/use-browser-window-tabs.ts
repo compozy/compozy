@@ -144,6 +144,7 @@ export function useBrowserWindowTabs({
 
   function closePage(): boolean {
     if (!home || journal || !activeTabId || readOnly) return false;
+    if (leaving.current) return true;
     // A linked page can be on screen before the list of its Browser names it.
     const page =
       tabs.find(tab => tab.tab_id === activeTabId) ?? cachedBrowserTab(client, scope, activeTabId);
@@ -153,16 +154,19 @@ export function useBrowserWindowTabs({
       else select(tabs[0]?.tab_id);
       return true;
     }
-    // The window goes with its last page, so it must not turn to Start on the way.
+    // The window goes before its last page. The daemon turns a window whose page closed to Start,
+    // and that new layout refuses a close that this client sent for the old one.
     leaving.current = true;
-    if (page) commands.closeTabs([page], { leaving: true });
     void coordinator.userClose(windowId).then(closed => {
-      if (closed) {
-        if (page) browserWindowsStore.trigger.browserEmptied({ home });
+      leaving.current = false;
+      if (!closed) {
+        if (page) closeTabs([page]);
+        else select();
         return;
       }
-      leaving.current = false;
-      select();
+      if (!page) return;
+      browserWindowsStore.trigger.browserEmptied({ home });
+      commands.closeTabs([page], { leaving: true });
     });
     return true;
   }
