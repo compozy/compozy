@@ -63,7 +63,7 @@ func browserLayoutOps(
 		return nil, 0, fmt.Errorf("decode Browser layout: %w", err)
 	}
 	if snapshot.WorkspaceID != workspaceID {
-		return nil, 0, fmt.Errorf("Browser layout workspace mismatch: %w", ErrInvalidTopology)
+		return nil, 0, fmt.Errorf("saved Browser layout belongs to another workspace: %w", ErrInvalidTopology)
 	}
 	if err := ValidateSnapshot(snapshot); err != nil {
 		return nil, 0, fmt.Errorf("validate saved Browser layout: %w", err)
