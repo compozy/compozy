@@ -626,9 +626,11 @@ func writeWorkspaceProfileFixture(t *testing.T, agent string) string {
 	})}
 	for i := range workspaceProfileMembers {
 		name := fmt.Sprintf("member-%d", i)
+		// Without a runtime, a member inherits the model that the mock reports. The catalog does not have that model.
 		lead = append(lead, call("ext__swarm__add", name, map[string]any{
 			"name": name, "assignment": "Workspace activity", "brief": workspaceProfileStream,
 			"workspace": "shared", "agent": agent, "request_id": name,
+			"runtime": map[string]any{"provider": acpmock.ProviderName},
 		}))
 	}
 	lead = append(lead, acpmock.Step{Kind: acpmock.StepKindAssistant, Text: workspaceProfileEnd})
@@ -673,7 +675,7 @@ func measureWorkspaceProfileActivity(t *testing.T, h *RuntimeHarness, agent stri
 	})
 	history := seedWorkspaceProfileTranscripts(t, h, agent)
 	promptWorkspaceProfileActivity(t, h, callers[0], "/swarm "+workspaceProfileLead)
-	requireWorkspaceProfileMembers(t, h)
+	requireWorkspaceProfileMembers(t, h, callers[0])
 	var work sync.WaitGroup
 	defer work.Wait()
 	work.Go(func() {
@@ -723,10 +725,11 @@ func promptWorkspaceProfileActivity(t *testing.T, h *RuntimeHarness, id, text st
 	}
 }
 
-func requireWorkspaceProfileMembers(t *testing.T, h *RuntimeHarness) {
+func requireWorkspaceProfileMembers(t *testing.T, h *RuntimeHarness, lead string) {
 	t.Helper()
 	var page contract.SessionsResponse
-	route := "/api/workspaces/" + h.WorkspaceID + "/sessions?limit=" + strconv.Itoa(workspaceProfilePageSize)
+	route := "/api/workspaces/" + h.WorkspaceID + "/sessions?limit=" + strconv.Itoa(workspaceProfilePageSize) +
+		"&parent=" + lead
 	if err := h.HTTPJSON(t.Context(), http.MethodGet, route, nil, &page); err != nil {
 		t.Fatal(err)
 	}
@@ -738,6 +741,17 @@ func requireWorkspaceProfileMembers(t *testing.T, h *RuntimeHarness) {
 		}
 	}
 	if members != workspaceProfileMembers {
+		// A refused tool call does not fail the mock turn, so report the reason here.
+		result, err := h.SessionEvents(t.Context(), lead)
+		if err != nil {
+			t.Error(err)
+		}
+		for i := range result.Events {
+			event, err := transcript.UnmarshalAgentEvent(string(result.Events[i].Content))
+			if err == nil && event.ToolStatus() == "failed" {
+				t.Logf("lead tool call %s failed: %s", event.ToolCallID, result.Events[i].Content)
+			}
+		}
 		t.Fatalf("swarm has %d member sessions, want %d", members, workspaceProfileMembers)
 	}
 }
