@@ -5,16 +5,24 @@ import * as React from "react";
 /** One item of a strip that the arrow keys reach, in strip order. */
 export interface TabStripStop {
   value: string;
-  /** The name of an open group. The arrow keys reach it, but a closed tab never leaves focus on it. */
-  heading?: boolean;
+  /**
+   * Set for the name of a group. The arrow keys reach each name, but a closed tab never leaves focus
+   * on the name of an open group.
+   */
+  group?: "open" | "folded";
 }
 
 export interface TabStripContextValue {
   /** The strip's one tab stop. */
   tabStop: string | undefined;
+  /** The element id of a tab. The tab list refers to its tabs by id. */
+  tabId: (value: string) => string;
 }
 
-export const TabStripContext = React.createContext<TabStripContextValue>({ tabStop: undefined });
+export const TabStripContext = React.createContext<TabStripContextValue>({
+  tabStop: undefined,
+  tabId: value => value,
+});
 
 const STOP_SELECTOR = "[data-tab-strip-stop]";
 /** How long the menu of a closed tab may keep focus before the strip stops waiting for it. */
@@ -60,6 +68,10 @@ export interface UseTabStripOptions {
  */
 export function useTabStrip({ stops, activeStop, onEmptied }: UseTabStripOptions) {
   const list = React.useRef<HTMLDivElement>(null);
+  const strip = React.useId();
+  // An id list separates its ids with spaces.
+  const tabId = (value: string) => `${strip}-${encodeURIComponent(value)}`;
+  const tabIds = stops.flatMap(stop => (stop.group ? [] : [tabId(stop.value)])).join(" ");
   const [roving, setRoving] = React.useState<string>();
   const focused = React.useRef<string | null>(null);
   const known = React.useRef(stops);
@@ -97,7 +109,7 @@ export function useTabStrip({ stops, activeStop, onEmptied }: UseTabStripOptions
       heirs.current = null;
       focused.current = null;
       if (holder !== null && holder !== document.body) return;
-      const open = new Set(stops.flatMap(stop => (stop.heading ? [] : [stop.value])));
+      const open = new Set(stops.flatMap(stop => (stop.group === "open" ? [] : [stop.value])));
       const target = stopElement(
         list.current,
         order.find(value => open.has(value))
@@ -141,7 +153,7 @@ export function useTabStrip({ stops, activeStop, onEmptied }: UseTabStripOptions
     },
   };
 
-  return { list, tabStop, listProps };
+  return { list, context: { tabStop, tabId }, tabIds, listProps };
 }
 
 /** Marks the edges that hide items, so that the strip can fade there. */

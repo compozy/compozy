@@ -16,7 +16,7 @@ import { Copy, FolderTree, RefreshCw } from "@compozy/ui/icons";
 import { cn } from "@/lib/utils";
 
 import type { FileViewerMode } from "../lib/file-preview";
-import { formatFileSize } from "../lib/format-file-size";
+import { formatFileSize } from "@/lib/format-file-size";
 
 const modeLabelsForLocale = (locale: Locale): Record<FileViewerMode, string> => ({
   source: m.files_source({}, { locale }),

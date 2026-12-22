@@ -106,7 +106,7 @@ function StripExample({ folded: initial = [] }: { folded?: readonly string[] }) 
   const stops = [
     ...open(OWN).map(({ id }) => ({ value: id })),
     ...groups.flatMap(group => [
-      { value: group.id, heading: !folded.has(group.id) },
+      { value: group.id, group: folded.has(group.id) ? ("folded" as const) : ("open" as const) },
       ...(folded.has(group.id) ? [] : group.tabs.map(({ id }) => ({ value: id }))),
     ]),
   ];

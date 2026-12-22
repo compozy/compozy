@@ -346,7 +346,7 @@ it("routes address, find and close shortcuts only to the focused visible window"
     </QueryClientProvider>
   );
   const { rerender } = render(windowView(false, true));
-  const address = await screen.findByRole("textbox", { name: "Address" });
+  const address = await screen.findByRole("combobox", { name: "Address" });
   const command = (key: string) => fireEvent.keyDown(window, { key, metaKey: true });
   command("l");
   expect(address).not.toHaveFocus();
@@ -541,7 +541,7 @@ it("focuses the page when Take control succeeds", async () => {
   expect(request).not.toHaveBeenCalled();
   vi.mocked(browserApi.get).mockResolvedValue({ ...tab, control });
   await userEvent.click(take);
-  await screen.findByRole("button", { name: "Hand back" });
+  await screen.findByRole("button", { name: "Return to agent" });
   expect(request).toHaveBeenCalledOnce();
   expect(page).toHaveAttribute("data-interactive", "true");
   expect(page).toHaveFocus();
@@ -571,7 +571,7 @@ it("names the sign-in requester separately from the driver with the annotation p
   await screen.findByText("Test checkout needs you to sign in to shop.example");
 });
 
-it("confirms a streamed takeover before enabling Hand back without a second take", async () => {
+it("confirms a streamed takeover before enabling Return to agent without a second take", async () => {
   const client = new QueryClient();
   const agentTab = {
     ...tab,
@@ -592,20 +592,27 @@ it("confirms a streamed takeover before enabling Hand back without a second take
     </QueryClientProvider>
   );
   await screen.findByRole("button", { name: "Take control" });
-  expect(screen.getByText("Review changes is driving")).toBeInTheDocument();
+  expect(screen.getByText("Review changes uses this page.")).toBeInTheDocument();
   act(() => {
     client.setQueryData(browserKeys.tab(app, tab.tab_id), { ...agentTab, control });
   });
   await screen.findByText("Transferring control…");
-  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
-  snapshot.resolve({ ...agentTab, control, viewer: { ...agentTab.viewer, driving: true } });
-  expect(await screen.findByRole("button", { name: "Hand back" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull();
+  snapshot.resolve({
+    ...agentTab,
+    control,
+    viewer: { ...agentTab.viewer, driving: true },
+    use: { waiting: [{ session_id: "review", label: "" }] },
+  });
+  expect(await screen.findByRole("button", { name: "Return to agent" })).toBeEnabled();
   rerender(
     <QueryClientProvider client={client}>
       <BrowserWindowApp {...app} tabSessions={[]} />
     </QueryClientProvider>
   );
-  expect(screen.getByText("You are driving. Review changes is paused.")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "You have control. Review changes is waiting."
+  );
   expect(get).toHaveBeenCalledTimes(2);
   expect(take).not.toHaveBeenCalled();
 });
@@ -618,7 +625,7 @@ it("resolves view-only access before mounting the surface", async () => {
   expect(page).toHaveAttribute("data-interactive", "false");
   fireEvent.pointerDown(page);
   expect(request).not.toHaveBeenCalled();
-  expect(screen.getByText("View only")).toBeInTheDocument();
+  expect(screen.getByText("You can view this page only.")).toBeInTheDocument();
 });
 it.each(["human:operator", "unclaimed"])(
   "keeps the native host while DevTools suspends input for %s",
@@ -647,7 +654,7 @@ it("releases an operator tab from More without showing the agent strip", async (
   });
   displayTab(tab);
   await screen.findByLabelText("Page");
-  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Return to agent" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "More" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Release control" }));
   expect(control).toHaveBeenCalledExactlyOnceWith(
@@ -656,22 +663,25 @@ it("releases an operator tab from More without showing the agent strip", async (
     { action: "release" }
   );
 });
-it("keeps a native tab quiet when it shares a profile with other native tabs", async () => {
+it.each([
+  ["desktop", "profile_lease"],
+  ["headless", "profile_lease"],
+  ["headless", "unattended"],
+] as const)("keeps a %s tab quiet when its runtime reason is %s", async (runtime, reason) => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
-  displayTab({ ...tab, runtime: "desktop", runtime_reason: "profile_lease" });
+  displayTab({ ...tab, runtime, runtime_reason: reason });
   await screen.findByLabelText("Page");
-  expect(screen.queryByText(/streamed browser/i)).toBeNull();
   expect(screen.queryByRole("button", { name: "Use this computer" })).toBeNull();
 });
 
-it("explains a streamed profile and confirms the switch before moving any tabs", async () => {
+it("explains a streamed tab and confirms the switch before moving any tabs", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   const change = vi.spyOn(browserApi, "runtime");
   vi.mocked(browserApi.list).mockResolvedValue(
     browserTabPageFixture([tab, { ...tab, tab_id: "brw_2" }])
   );
-  displayTab({ ...tab, runtime_reason: "profile_lease" });
-  await screen.findByText(/shares the streamed browser/);
+  displayTab({ ...tab, runtime_reason: "desktop_unavailable" });
+  await screen.findByText(/desktop app was unavailable/);
   await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
   await screen.findByText(/reloads 2 tabs in Default/);
   expect(
@@ -683,7 +693,7 @@ it("explains a streamed profile and confirms the switch before moving any tabs",
   expect(change).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await userEvent.click(await screen.findByRole("button", { name: "Dismiss notice" }));
-  expect(screen.queryByText(/shares the streamed browser/)).toBeNull();
+  expect(screen.queryByText(/desktop app was unavailable/)).toBeNull();
   expect(change).not.toHaveBeenCalled();
 });
 
@@ -725,7 +735,7 @@ it.each([
     });
     const retry = await screen.findByRole("button", { name: "Retry" });
     const failedAddress = "https://shop.example/order";
-    expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue(
+    expect(screen.getByRole("combobox", { name: "Address" })).toHaveValue(
       retry_url ?? failedAddress
     );
     expect(screen.getByText("Browser · Build")).toBeInTheDocument();
@@ -1243,7 +1253,7 @@ it("keeps a page popup and the download list in the current window", async () =>
   expect(close).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Downloads (1)" }));
   await screen.findByRole("button", { name: "Save Receipt.pdf" });
-  await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await userEvent.click(screen.getByRole("button", { name: "Clear list" }));
   expect(dismiss).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ workspaceId: app.workspaceId }),
     tab.tab_id,
