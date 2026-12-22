@@ -825,16 +825,21 @@ it("reports the first input and the first text of a document at once, then once 
 
   // A move is a use of the page only while a button is down.
   navigate("drag");
-  contents.emit("before-mouse-event", event, { type: "mouseUp" });
-  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  const move = (button: string) =>
+    contents.emit("before-mouse-event", event, { type: "mouseMove", button });
+  move("none");
   vi.advanceTimersByTime(1000);
   expect(reports()).toEqual([]);
-  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  contents.emit("before-mouse-event", event, { type: "mouseDown", button: "left" });
   expect(reports()).toHaveLength(1);
   vi.advanceTimersByTime(1000);
-  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  move("left");
   expect(reports()).toEqual([{ epoch: 2, document: "drag", typed: false }]);
+  // The page gets no release when the system drags its link.
   vi.advanceTimersByTime(1000);
+  move("none");
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([]);
   navigate("third");
 
   // A shortcut is not text. An AltGr character is.
