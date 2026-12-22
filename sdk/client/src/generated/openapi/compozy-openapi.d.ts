@@ -18080,6 +18080,8 @@ export interface components {
     OpenRequest: {
       browser_profile: string;
       ephemeral: boolean;
+      /** @description ID of the source tab. It must be open in the same Browser. */
+      opener_tab_id?: string | null;
       reuse_existing: boolean;
       reveal: boolean;
       runtime: string;

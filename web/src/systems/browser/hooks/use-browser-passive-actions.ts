@@ -9,6 +9,7 @@ export interface BrowserPageStream {
   send: (input: BrowserWireInput) => boolean;
   passive: boolean;
   menu: boolean;
+  opener: boolean;
 }
 
 type PassiveInput = Extract<BrowserWireInput, { type: "passive_action" }>;
