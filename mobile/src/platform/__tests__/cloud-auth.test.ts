@@ -106,6 +106,67 @@ describe("sign-in", () => {
     });
   });
 
+  describe("with local data on the phone", () => {
+    const enroll = (id: string) => ({
+      signIn: async () => ({
+        type: "enrolled" as const,
+        deviceId: "dev_02",
+        account: { id, email: "leo@example.com", plan: "free" as const, subscription: null },
+      }),
+    });
+    const ownedBy = (account: string | null) => {
+      const store = createMemoryStore();
+      if (account !== null) store.set("session.account", account);
+      return store;
+    };
+
+    test.each([
+      ["another account", JSON.stringify({ id: "acc_01" })],
+      ["no known account", null],
+      ["an unreadable account", "{"],
+    ])("deletes the data of %s before the new account opens", async (_name, owner) => {
+      const steps: string[] = [];
+      const store = ownedBy(owner);
+      const { auth } = setup({
+        provider: enroll("acc_02"),
+        deleteLocalData: jest.fn(() => {
+          steps.push("delete");
+        }),
+        openStore: jest.fn(async () => {
+          steps.push("open");
+        }),
+        store: {
+          getString: store.getString,
+          set: (key, value) => {
+            steps.push("write");
+            store.set(key, value);
+          },
+        },
+      });
+      await expect(auth.signIn("google")).resolves.toMatchObject({ kind: "signed_in" });
+      // The deletion closes the store, so the new account is written after it opens again.
+      expect(steps).toEqual(["delete", "open", "write"]);
+      expect(JSON.parse(store.getString("session.account")!)).toMatchObject({ id: "acc_02" });
+    });
+
+    test("keeps the data when the same account signs in again", async () => {
+      const store = ownedBy(JSON.stringify({ id: "acc_02" }));
+      const { auth, deps } = setup({ provider: enroll("acc_02"), store });
+      await expect(auth.signIn("google")).resolves.toMatchObject({ kind: "signed_in" });
+      expect(deps.deleteLocalData).not.toHaveBeenCalled();
+    });
+
+    test("finishes the deletion at the next start when the app stopped after the enrollment", async () => {
+      const store = ownedBy(JSON.stringify({ id: "acc_old", email: "leo@example.com" }));
+      const { auth, deps } = setup({ store });
+      await expect(auth.restore()).resolves.toMatchObject({
+        accountId: "acc_01",
+        email: "maya@example.com",
+      });
+      expect(deps.deleteLocalData).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test.each([
     ["cloud_unreachable", "offline"],
     ["account_suspended", "account_suspended"],

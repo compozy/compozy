@@ -81,10 +81,9 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
   }
 
   /** The account of the last cloud read. The native copy is from enrollment, so its plan is old. */
-  function storedAccount(accountId: string): RawAccount | null {
+  function storedAccount(): RawAccount | null {
     try {
-      const saved = JSON.parse(deps.store.getString(KEY_ACCOUNT) ?? "null") as RawAccount | null;
-      return saved?.id === accountId ? saved : null;
+      return JSON.parse(deps.store.getString(KEY_ACCOUNT) ?? "null") as RawAccount | null;
     } catch {
       return null;
     }
@@ -93,6 +92,13 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
   function forget(): void {
     current = null;
     deps.deleteLocalData();
+  }
+
+  /** The local data belongs to one account, so it goes before another account opens the app. */
+  async function forgetFormerAccount(): Promise<void> {
+    forget();
+    // The deletion also closes the store. A value written before it opens again is lost.
+    await deps.openStore();
   }
 
   /**
@@ -130,8 +136,15 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
       }
       const accountId = native?.accountId ?? native?.account?.id;
       if (!native?.signedIn || !native.deviceId || !accountId) return null;
-      const account = storedAccount(accountId) ?? native.account ?? {};
-      current = toSession(native.deviceId, accountId, account);
+      const stored = storedAccount();
+      const known = stored?.id === accountId;
+      // The app can stop after an enrollment and before the cleanup of the former account.
+      if (stored && !known) await forgetFormerAccount();
+      current = toSession(
+        native.deviceId,
+        accountId,
+        (known ? stored : null) ?? native.account ?? {}
+      );
       return current;
     },
 
@@ -157,6 +170,8 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
         });
         if (outcome.type === "cancel") return { kind: "cancelled" };
         const { deviceId, account } = outcome;
+        // Without a readable owner, the data can belong to another account.
+        if (storedAccount()?.id !== account.id) await forgetFormerAccount();
         // The enrollment answer does not name the provider.
         return {
           kind: "signed_in",

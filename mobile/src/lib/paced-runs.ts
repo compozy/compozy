@@ -29,14 +29,14 @@ export function pacedRuns(
       await run();
     } finally {
       // A cancel during the run already ended this cycle.
-      if (timer === current) timer = setTimeout(start, gapMs);
+      if (timer === current) timer = setTimeout(() => void start(), gapMs);
     }
   }
 
   return {
     request() {
       requested = true;
-      timer ??= setTimeout(start, delayMs);
+      timer ??= setTimeout(() => void start(), delayMs);
     },
     cancel() {
       if (timer) clearTimeout(timer);
