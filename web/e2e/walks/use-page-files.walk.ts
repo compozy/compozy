@@ -449,7 +449,9 @@ test("Keys on a page that an agent used", async ({ appPage, runtime, walk }) => 
   const agent = await startBrowserAgent(appPage, runtime, workspaceId, agentName);
   try {
     const tabId = await agent.open(site.url("/order"), { reveal: true });
-    toolOutput(await agent.call("control", { tab_id: tabId, action: "release" }));
+    for (const action of ["take", "release"]) {
+      toolOutput(await agent.call("control", { tab_id: tabId, action }));
+    }
     await allowClipboard(appPage, runtime);
     const browser = sessionBrowser(appPage, workspaceId, agent.sessionId);
     await clickBrowserRow(await browserPageOnScreen(browser, blue), 0);
