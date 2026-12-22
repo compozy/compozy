@@ -60,8 +60,8 @@ function toastFailures(failures: TabFailure[], retry: () => void) {
   const locale = getLocale();
   toast.error(
     failures.length === 1
-      ? m.browser_could_not_close_the_tab({}, { locale })
-      : m.browser_could_not_close_count_tabs({ count: failures.length }, { locale }),
+      ? m.browser_1_tab_could_not_close({}, { locale })
+      : m.browser_count_tabs_could_not_close({ count: failures.length }, { locale }),
     {
       description: failures.find(failure => failure.message)?.message,
       action: { label: m.browser_retry({}, { locale }), onClick: retry },
