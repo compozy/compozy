@@ -179,6 +179,33 @@ func TestPipe(t *testing.T) {
 			t.Fatal("The command error lost the method or code, or exposed page data.")
 		}
 	})
+	t.Run("Should distinguish a canceled Fetch request from other command errors", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		const gone = "Invalid InterceptionId."
+		for _, tc := range []struct {
+			method, message string
+			code            int
+			canceled        bool
+		}{
+			{"Fetch.continueRequest", gone, -32602, true},
+			{"Fetch.failRequest", gone, -32602, true},
+			{"Fetch.continueRequest", "authChallengeResponse required.", -32602, false},
+			{"Fetch.continueRequest", "Invalid InterceptionId", -32602, false},
+			{"Fetch.continueRequest", gone, -32000, false},
+			{"Fetch.enable", gone, -32602, false},
+		} {
+			done := async(func() error { return c.Call(ctx, "", 0, tc.method, nil, nil) })
+			m := p.next(t, tc.method)
+			p.send(t, fmt.Sprintf(`{"id":%d,"error":{"code":%d,"message":%q}}`, m.ID, tc.code, tc.message))
+			err := <-done
+			if err == nil || IsCanceledFetchReply(err) != tc.canceled {
+				t.Fatalf("Unexpected classification for %s, %d, %q: %v", tc.method, tc.code, tc.message, err)
+			}
+		}
+	})
 	t.Run("Should reject large requests and disconnect on oversized events", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, 16)
