@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -36,7 +35,8 @@ type message struct {
 	ID     uint64          `json:"id"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
-		Code int `json:"code"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
 	} `json:"error"`
 }
 
@@ -55,23 +55,6 @@ type request struct {
 	pausedRequestID string
 	lateMetrics     func()
 	stopLate        func() bool
-}
-
-// CommandError excludes Chromium's message because it may contain page data.
-type CommandError struct {
-	method string
-	code   int
-}
-
-func (e *CommandError) Error() string {
-	return fmt.Sprintf("CDP %s failed with code %d", e.method, e.code)
-}
-
-// IsInvalidParams matches the command and protocol code without reading page data.
-func IsInvalidParams(err error, method string) bool {
-	const invalidParams = -32602
-	cmd, ok := errors.AsType[*CommandError](err)
-	return ok && cmd.method == method && cmd.code == invalidParams
 }
 
 type response struct {
@@ -248,7 +231,10 @@ func (c *Client) receive(m message) error {
 	}
 	res := response{result: m.Result}
 	if m.Error != nil {
-		res.err = &CommandError{method: r.method, code: m.Error.Code}
+		res.err = &CommandError{
+			method: r.method, code: m.Error.Code,
+			interceptionGone: m.Error.Code == invalidParams && m.Error.Message == "Invalid InterceptionId.",
+		}
 	}
 	if r.dialogPaused {
 		res.err = ErrDialogPending

@@ -81,6 +81,9 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
+					if t.canceledFetch(e.Method, err) {
+						continue
+					}
 					if life.Err() == nil {
 						slog.WarnContext(life, "Cannot process the browser event.", fieldTabID, t.id,
 							"method", e.Method, "error", pageFailure(err))
@@ -92,6 +95,16 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 		}
 	})
 	return nil
+}
+
+// A navigation can cancel a paused request. An unpublished page must still pass its first guard.
+func (t *liveTab) canceledFetch(method string, err error) bool {
+	if method != cdpFetchRequestPaused || !cdp.IsCanceledFetchReply(err) || t.manager == nil {
+		return false
+	}
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	return t.ready && t.manager.tabs[t.id] == t
 }
 
 // The daemon reads request metadata only. By default, each renderer also keeps up to 100 MB of

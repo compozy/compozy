@@ -2821,6 +2821,59 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("The new runtime opened %q and displayed %q.", navigated, switched.URL)
 		}
 	})
+	t.Run("Should keep the tab and guard the next request after Chromium cancels a paused request", func(t *testing.T) {
+		t.Parallel()
+		local, peer := net.Pipe()
+		client := cdp.New(local)
+		t.Cleanup(func() { requireOK(t, errors.Join(client.Close(), peer.Close())) })
+		reader := bufio.NewReader(peer)
+		m, _, a, _ := loginService(t)
+		page := &runtimeTestPage{events: make(chan CDPEvent, 2), runtime: RuntimeHeadless}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{PageDriver: page, call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if method == "Fetch.continueRequest" || method == cdpFailRequest {
+					return client.Call(ctx, sid, epoch, method, params, result)
+				}
+				return page.Call(ctx, sid, epoch, method, params, result)
+			}}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		requireOK(t, peer.SetDeadline(time.Now().Add(5*time.Second)))
+		const gone = `"error":{"code":-32602,"message":"Invalid InterceptionId."}`
+		for _, tc := range []struct{ id, address, method, reply string }{
+			{"old", "https://example.org/", "Fetch.continueRequest", gone},
+			{"blocked", "file:///blocked", cdpFailRequest, gone},
+			{"next", "https://example.org/next", "Fetch.continueRequest", `"result":{}`},
+		} {
+			params := fmt.Sprintf(`{"requestId":%q,"resourceType":"Document","request":{"url":%q}}`, tc.id, tc.address)
+			page.events <- CDPEvent{Method: cdpFetchRequestPaused, Params: json.RawMessage(params)}
+			raw, err := reader.ReadBytes(0)
+			requireOK(t, err)
+			var cmd struct {
+				ID     uint64
+				Method string
+				Params struct{ RequestID string }
+			}
+			requireOK(t, json.Unmarshal(raw[:len(raw)-1], &cmd))
+			if cmd.Method != tc.method || cmd.Params.RequestID != tc.id {
+				t.Fatalf("Got %s for %s, want %s for %s", cmd.Method, cmd.Params.RequestID, tc.method, tc.id)
+			}
+			_, err = fmt.Fprintf(peer, `{"id":%d,%s}`+"\x00", cmd.ID, tc.reply)
+			requireOK(t, err)
+		}
+		_, err = m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
+		if tab.blockedCount() != 1 {
+			t.Fatal("The tab lost the blocked navigation when Chromium canceled the request.")
+		}
+	})
 	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
 		t.Parallel()
 		m, _, a, _ := loginService(t)
