@@ -793,27 +793,39 @@ func TestBrowserSessionBoot(t *testing.T) {
 		return entry
 	}
 	before := read(statekeys.Snapshot(profile))
-	unknown := &browserLayoutLookup{
-		ctx:     ctx,
-		profile: profile,
-		indexes: map[string]*browserLayoutIndex{ws: {unresolved: map[string]bool{"brw_moved": true}}},
-	}
-	if err := f.repository.migrateBrowserLayout(
-		ctx,
-		snap.WorkspaceID,
-		unknown,
-	); !errors.Is(
-		err,
-		windowmanager.ErrBrowserLayoutDeferred,
-	) {
-		t.Fatalf("unresolved layout = %v", err)
-	}
 	// The previous home is still present on disk. A failed read of its
 	// anchor cannot make that home authoritative for the layout migration.
 	sessions := state.sessions
 	state.sessions = &fakeSessionManager{infos: []*session.Info{parent, child}}
 	state.registry = &browserSessionRegistry{retained: leaf.ID}
 	stale := get("brw_moved")
+	state.browser = newBrowserSessionRuntime(state, pool)
+	index, err := d.indexBrowserWorkspace(ctx, state, browserSessionScope(profile, ws))
+	if err != nil || index == nil {
+		t.Fatalf("partial workspace index = %+v, %v", index, err)
+	}
+	lookup := &browserLayoutLookup{
+		ctx:     ctx,
+		profile: profile,
+		indexes: map[string]*browserLayoutIndex{ws: index},
+	}
+	if _, known := lookup.LookupBrowserHome(ws, "", "brw_moved", ""); known {
+		t.Fatal("the stale home entered the layout index")
+	}
+	if home, known := lookup.LookupBrowserHome(ws, "", "brw_early", ""); !known ||
+		!home.Restorable || home.SessionID != parent.ID {
+		t.Fatalf("unrelated home = %+v, known = %t", home, known)
+	}
+	if err := f.repository.migrateBrowserLayout(
+		ctx,
+		snap.WorkspaceID,
+		lookup,
+	); !errors.Is(
+		err,
+		windowmanager.ErrBrowserLayoutDeferred,
+	) {
+		t.Fatalf("unresolved layout = %v", err)
+	}
 	boot()
 	if stale != get("brw_moved") || read(statekeys.Snapshot(profile)).Rev != before.Rev {
 		t.Fatal("a failed session read changed the tab or the saved layout")
