@@ -735,6 +735,130 @@ func TestBrowserService(t *testing.T) {
 			}
 		})
 	}
+	t.Run(
+		"Should insert successive links after their opener and notify viewers of the displaced tab",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			m, _, op, _ := loginService(t)
+			events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+			requireOK(t, err)
+			first, err := m.Open(ctx, op, OpenRequest{})
+			requireOK(t, err)
+			last, err := m.Open(ctx, op, OpenRequest{})
+			requireOK(t, err)
+			requireOK(t, m.Sleep(ctx, op, last.TabID))
+			requireSleepingPage(t, m, op, last.TabID)
+			requireTabUpserts(ctx, t, events, first.TabID, last.TabID)
+			source, err := m.lookup(ctx, op, first.TabID)
+			requireOK(t, err)
+			one, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+			requireOK(t, err)
+			two, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+			requireOK(t, err)
+			requireTabUpserts(ctx, t, events, one.TabID, two.TabID, last.TabID)
+			requireGroupPositions(t, m, op, first.TabID, one.TabID, two.TabID, last.TabID)
+			requireSleepingPage(t, m, op, last.TabID)
+		},
+	)
+	t.Run("Should retry a page insertion when a sibling closes during the placement write", func(t *testing.T) {
+		t.Parallel()
+		for _, state := range []string{"awake", "asleep"} {
+			t.Run(state, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				m, _, op, _ := loginService(t)
+				first, err := m.Open(ctx, op, OpenRequest{})
+				requireOK(t, err)
+				peer, err := m.Open(ctx, op, OpenRequest{})
+				requireOK(t, err)
+				if state == "asleep" {
+					requireOK(t, m.Sleep(ctx, op, peer.TabID))
+					requireSleepingPage(t, m, op, peer.TabID)
+				}
+				source, err := m.lookup(ctx, op, first.TabID)
+				requireOK(t, err)
+				database := m.cfg.Database
+				closed := false
+				m.cfg.Database = func(call context.Context, ws string) (*workspacedb.DB, error) {
+					db, err := database(call, ws)
+					if err != nil || call != ctx || closed {
+						return db, err
+					}
+					// The initial insert runs before the group move acquires the placement lock.
+					if m.placements.TryLock() {
+						m.placements.Unlock()
+						return db, nil
+					}
+					closed = true
+					if state == "awake" {
+						return db, m.Close(ctx, op, peer.TabID)
+					}
+					// Hold the sleeping peer in the index until after the retry.
+					_, err = db.CloseBrowserTabLife(ctx, op.ProfileID, peer.TabID, peer.Life, string(CloseByUser))
+					return db, err
+				}
+				child, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+				requireOK(t, err)
+				if !closed || child.Position != first.Position+1 {
+					t.Fatalf("Sibling closed = %t, child position = %d.", closed, child.Position)
+				}
+				if state == "asleep" {
+					requireOK(t, m.Close(ctx, op, peer.TabID))
+				}
+				requireGroupPositions(t, m, op, first.TabID, child.TabID)
+				db, err := database(ctx, op.WorkspaceID)
+				requireOK(t, err)
+				row, err := db.GetBrowserTab(ctx, op.ProfileID, child.TabID)
+				requireOK(t, err)
+				if row.Closed || row.Position != child.Position {
+					t.Fatal("The database lost the new tab or its position.")
+				}
+			})
+		}
+	})
+	t.Run("Should keep a pending direct open last when a link takes its reserved position", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		first, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		request := OpenRequest{}
+		pending, _, err := m.prepareAndReserve(ctx, op, "direct", &request, false)
+		requireOK(t, err)
+		source, err := m.lookup(ctx, op, first.TabID)
+		requireOK(t, err)
+		child, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		last, err := m.openReserved(ctx, pending, request)
+		requireOK(t, err)
+		requireGroupPositions(t, m, op, first.TabID, child.TabID, second.TabID, last.TabID)
+	})
+	t.Run("Should put children of a pinned opener first among unpinned tabs", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		other, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		parent, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		pin := true
+		_, err = m.UpdateTab(ctx, op, parent.TabID, UpdateTabRequest{Pinned: &pin})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, op, parent.TabID)
+		requireOK(t, err)
+		first, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		if first.Pinned || second.Pinned || !source.snapshot().Pinned {
+			t.Fatal("A child inherited the pin or the opener lost it.")
+		}
+		requireGroupPositions(t, m, op, first.TabID, second.TabID, other.TabID, parent.TabID)
+	})
 	t.Run("Should keep the anchor of an opener and the creator of the action after a move", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -745,13 +869,15 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		agent, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
+		peer, err := m.Open(ctx, op, OpenRequest{SessionID: &agent.HomeSessionID})
+		requireOK(t, err)
 		source, err := m.lookup(ctx, a, agent.TabID)
 		requireOK(t, err)
 		requireOK(t, source.control.Take(ctx, op))
 		fromAgent, err := m.openFromOpener(ctx, op, source, OpenRequest{})
 		requireOK(t, err)
 		if fromAgent.HomeSessionID != "root" || fromAgent.Group.Key != "operator" ||
-			fromAgent.Origin.CreatorID != op.ID {
+			fromAgent.Origin.CreatorID != op.ID || fromAgent.Position != peer.Position+1 {
 			t.Fatal(fromAgent)
 		}
 		source, err = m.lookup(ctx, op, own.TabID)
@@ -1238,6 +1364,78 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Unexpected popup = %+v", list)
 		}
 	})
+	t.Run(
+		"Should release a paused popup only after blocking scripts and requests and requesting closure",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, fail := range []string{"", "Fetch.enable", "Emulation.setScriptExecutionDisabled"} {
+				var calls []string
+				page := mockPage{
+					call: func(_ context.Context, sid string, _ uint64, method string, params, _ any) error {
+						calls = append(calls, sid+"/"+method)
+						if method == "Emulation.setScriptExecutionDisabled" {
+							flags, _ := params.(map[string]bool)
+							if !flags["value"] {
+								t.Error("The popup can execute scripts.")
+							}
+						}
+						if method == fail {
+							return errors.New("CDP unavailable")
+						}
+						return nil
+					},
+				}
+				tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{}), hub: &StreamHub{}}
+				tab.info.Runtime = RuntimeHeadless
+				tab.media.life = t.Context()
+				tab.frames = map[string]string{"frame": "embedded"}
+				requireOK(t, tab.handle(t.Context(), &ServiceConfig{}, CDPEvent{
+					SessionID: "frame",
+					Method:    "Page.windowOpen",
+					Params:    []byte(`{"url":"https://example.org/coupon"}`),
+				}))
+				requireOK(t, tab.handle(t.Context(), &ServiceConfig{}, CDPEvent{
+					Method: targetAttached, Params: []byte(`{"sessionId":"child","waitingForDebugger":true,
+					"targetInfo":{"type":"page","targetId":"popup"}}`),
+				}))
+				tab.workers.Wait()
+				want := []string{"child/Fetch.enable"}
+				if fail != "Fetch.enable" {
+					want = append(want, "child/Emulation.setScriptExecutionDisabled")
+				}
+				want = append(want, "/Target.closeTarget")
+				if fail == "" {
+					want = append(want, "child/Runtime.runIfWaitingForDebugger")
+				}
+				if !slices.Equal(calls, want) {
+					t.Fatalf("Failed command %q, popup calls = %v, want %v", fail, calls, want)
+				}
+				if !slices.Equal(tab.media.blockedPopups, []string{"https://example.org/coupon"}) {
+					t.Fatal("The iframe did not report the blocked window.")
+				}
+			}
+		},
+	)
+	t.Run("Should close a popup probe when its first request precedes the resume reply", func(t *testing.T) {
+		t.Parallel()
+		opener := &liveTab{}
+		opener.media.life = t.Context()
+		p := &popupPage{opener: opener, sid: "child", target: "popup", waiting: true}
+		var calls []string
+		p.PageDriver = mockPage{call: func(ctx context.Context, sid string, _ uint64, method string, _, _ any) error {
+			calls = append(calls, sid+"/"+method)
+			if method == "Runtime.runIfWaitingForDebugger" {
+				// A GET probe closes the original target before it opens an independent tab.
+				return p.Close(ctx)
+			}
+			return nil
+		}}
+		requireOK(t, p.runIfWaiting(t.Context()))
+		opener.workers.Wait()
+		if !slices.Equal(calls, []string{"child/Runtime.runIfWaitingForDebugger", "/Target.closeTarget"}) {
+			t.Fatalf("Unexpected probe commands = %v", calls)
+		}
+	})
 	t.Run("Should preserve the operator close in the agent error, monitor and sign-in", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1509,6 +1707,50 @@ func TestBrowserService(t *testing.T) {
 		if result.TabID != tab.id || len(page.recordedMethods()) != len(calls) {
 			t.Fatalf("Stop after completion = %+v", result)
 		}
+	})
+	t.Run("Should clear the tab strip loading state when a link starts a download", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			m := NewService(&ServiceConfig{})
+			op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "ws"}
+			events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+			requireOK(t, err)
+			<-events
+			tab := m.newLiveTab(op, "tab", OpenRequest{URL: "https://example.test/files"})
+			tab.ready, tab.opening = true, false
+			tab.control = NewSessionControl(fenceDriver{})
+			tab.logs = NewLogBuffers(tab.id, tab.values)
+			tab.media.mainFrameID = "root"
+			m.tabs[tab.id] = tab
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{}))
+			for _, id := range []string{"old", "invoice"} {
+				request := pageEvent{RequestID: id, FrameID: "root", Type: resourceDocument}
+				request.Request.URL = "https://example.test/" + id
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: "Network.requestWillBeSent"}, request))
+			}
+			abort := func(id string) {
+				t.Helper()
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed},
+					pageEvent{RequestID: id, ErrorText: loadAborted}))
+			}
+			abort("old")
+			if !tab.snapshot().Loading {
+				t.Fatal("A previous request stopped the current navigation.")
+			}
+			abort("invoice")
+			if v := tab.snapshot(); v.Loading || v.LoadError != nil || v.URL != "https://example.test/files" {
+				t.Fatalf("Page after the download started = %+v", v)
+			}
+			requireTabUpserts(ctx, t, events, tab.id)
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{}))
+			time.Sleep(catalogMergeWindow)
+			synctest.Wait()
+			if len(events) != 0 {
+				t.Fatal("The frame stop announced the download twice.")
+			}
+		})
 	})
 	t.Run("Should expose only the current main document failure after a link click", func(t *testing.T) {
 		t.Parallel()
@@ -2886,6 +3128,46 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Navigation = %+v", got)
 		}
 	})
+}
+
+func requireGroupPositions(t *testing.T, m *Manager, a Actor, ids ...string) {
+	t.Helper()
+	page, err := m.List(t.Context(), a, ListRequest{})
+	requireOK(t, err)
+	if len(page.Tabs) != len(ids) {
+		t.Fatalf("Got %d tabs, want %d.", len(page.Tabs), len(ids))
+	}
+	for i := range page.Tabs {
+		v := &page.Tabs[i]
+		want := slices.Index(ids, v.TabID) + 1
+		if want == 0 || v.Position != int64(want) || v.Group.Key != page.Tabs[0].Group.Key ||
+			v.HomeSessionID != page.Tabs[0].HomeSessionID {
+			t.Fatalf(
+				"Unexpected group or position for %s. Got %s at %d, want %d.",
+				v.TabID,
+				v.Group.Key,
+				v.Position,
+				want,
+			)
+		}
+	}
+}
+
+func requireTabUpserts(ctx context.Context, t *testing.T, events <-chan CatalogEvent, ids ...string) {
+	t.Helper()
+	for len(ids) > 0 {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				t.Fatalf("The catalog closed before it announced %v.", ids)
+			}
+			if i := slices.Index(ids, e.TabID); i >= 0 && e.Kind == "upserted" {
+				ids = slices.Delete(ids, i, i+1)
+			}
+		case <-ctx.Done():
+			t.Fatalf("Missing catalog updates for %v.", ids)
+		}
+	}
 }
 
 func requireCloseReason(t *testing.T, err error, want CloseReason) {

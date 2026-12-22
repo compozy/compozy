@@ -111,7 +111,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     passive: passive.active,
     refresh,
   });
-  const { open, openPage } = useBrowserOpenPage(props, tab);
+  const { open, openPage } = useBrowserOpenPage(props, tab, passive.stream?.opener);
   const notices = useBrowserPageInbox(props, tab, { interactive: !locked, open, openPage });
   const menu = useBrowserPageMenu(props, tab, {
     passive,

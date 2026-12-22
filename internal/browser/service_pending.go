@@ -108,34 +108,49 @@ func (m *Manager) savePending(ctx context.Context, t *liveTab, save tabSave) err
 	for {
 		latest, readErr := m.lockPending(ctx, t)
 		if readErr != nil {
-			if create && !t.profile.Ephemeral {
-				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				closeErr := m.closePending(cleanup, t)
-				cancel()
-				return errors.Join(readErr, closeErr)
-			}
-			return readErr
+			return m.failPending(ctx, t, create, readErr)
 		}
-		if (latest.ID == home.ID && latest.Archived == home.Archived && synced) || t.profile.Ephemeral {
-			delete(m.pending, t.pageKey())
-			if latest.Archived {
-				delete(m.dormant, t.id)
+		if !t.profile.Ephemeral && (!synced || latest.ID != home.ID || latest.Archived != home.Archived) {
+			m.mu.Unlock()
+			if err := m.storePendingPlacement(ctx, t, latest.Archived); err != nil {
+				return err
+			}
+			home = latest
+			synced = true
+			continue
+		}
+		if create && !latest.Archived {
+			stable, orderErr := m.orderPendingLocked(ctx, t)
+			if orderErr != nil {
 				m.mu.Unlock()
-				return missingTab()
+				return m.failPending(ctx, t, create, orderErr)
 			}
-			t.mu.Lock()
-			g := t.info.Group
-			t.mu.Unlock()
-			m.historyLocked(actorScope(t.owner))[groupID{latest.ID, g.Key}] = g
-			return nil
+			if !stable {
+				m.mu.Unlock()
+				continue
+			}
 		}
-		m.mu.Unlock()
-		if err := m.storePendingPlacement(ctx, t, latest.Archived); err != nil {
-			return err
+		delete(m.pending, t.pageKey())
+		if latest.Archived {
+			delete(m.dormant, t.id)
+			m.mu.Unlock()
+			return missingTab()
 		}
-		home = latest
-		synced = true
+		t.mu.Lock()
+		g := t.info.Group
+		t.mu.Unlock()
+		m.historyLocked(actorScope(t.owner))[groupID{latest.ID, g.Key}] = g
+		return nil
 	}
+}
+
+func (m *Manager) failPending(ctx context.Context, t *liveTab, create bool, err error) error {
+	if !create || t.profile.Ephemeral {
+		return err
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return errors.Join(err, m.closePending(cleanup, t))
 }
 
 func (m *Manager) storePendingPlacement(ctx context.Context, t *liveTab, archived bool) error {

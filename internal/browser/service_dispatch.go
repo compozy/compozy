@@ -3,10 +3,8 @@ package browser
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"io"
-	"strings"
 	"time"
 )
 
@@ -237,8 +235,8 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		if r.SessionID != nil && a.Kind != ActorHuman {
 			return nil, invalidAction()
 		}
-		candidate := "brw_" + strings.ToLower(rand.Text())
-		tab, err := m.open(ctx, a, candidate, r, false)
+		candidate := newTabID()
+		tab, err := m.openNew(ctx, a, candidate, r)
 		if err == nil && tab.TabID != candidate {
 			return reusedTab{tab}, nil
 		}

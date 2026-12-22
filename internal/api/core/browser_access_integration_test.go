@@ -178,7 +178,57 @@ func TestBrowserAccess(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should place new tabs after an opener only in the same Browser", testBrowserOpener)
 	t.Run("Should filter before each page and protect reopened tabs on both transports", testBrowserTabLifetimes)
+}
+
+func testBrowserOpener(t *testing.T) {
+	t.Parallel()
+	m := browser.NewService(&browser.ServiceConfig{
+		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
+			return new(delayedBrowserPage), nil
+		},
+		Sessions: browserTabDirectory{},
+	})
+	defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
+	send := browserTabRequests(t, browserHTTP(t, m), browserSocket(t, m), "/api/workspaces/")
+	const path = "ws/browsers"
+	const direct = `{"ephemeral":true,"session_id":"team"}`
+	var source, last browser.TabSnapshot
+	send(false, http.MethodPost, path, direct, http.StatusOK, &source)
+	send(true, http.MethodPost, path, direct, http.StatusOK, &last)
+	body := fmt.Sprintf(`{"ephemeral":true,"session_id":"child","opener_tab_id":%q}`, source.TabID)
+	for i, local := range []bool{false, true} {
+		var child browser.TabSnapshot
+		send(local, http.MethodPost, path, body, http.StatusOK, &child)
+		if child.OpenerTabID != source.TabID || child.HomeSessionID != "team" || child.Origin == nil ||
+			child.Origin.CreatorKind != browser.ActorHuman || child.Position != source.Position+int64(i)+1 {
+			t.Fatalf("Child over local=%v = %+v", local, child)
+		}
+	}
+	var moved browser.TabSnapshot
+	send(false, http.MethodGet, path+"/"+last.TabID, "", http.StatusOK, &moved)
+	if moved.Position != last.Position+2 {
+		t.Fatalf("Last tab moved from %d to %d", last.Position, moved.Position)
+	}
+	missing := func(local bool, route, input string) {
+		t.Helper()
+		var problem browser.Error
+		send(local, http.MethodPost, route, input, http.StatusNotFound, &problem)
+		if problem.Code != browser.ErrorCodeTabNotFound || problem.Reason != "" {
+			t.Fatalf("Invalid opener over local=%v = %+v", local, problem)
+		}
+	}
+	missing(false, path, strings.Replace(body, "child", "another", 1))
+	missing(false, path, strings.Replace(body, `"ephemeral":true`, `"browser_profile":"default"`, 1))
+	missing(true, path, fmt.Sprintf(`{"opener_tab_id":%q}`, source.TabID))
+	missing(false, "other/browsers", body)
+	var closed browser.CloseResult
+	send(true, http.MethodDelete, path+"/"+source.TabID, "", http.StatusOK, &closed)
+	if !closed.Closed {
+		t.Fatal("The source tab did not close.")
+	}
+	missing(false, path, body)
 }
 
 func browserTabRequests(

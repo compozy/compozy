@@ -19,6 +19,9 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[browser.OpenRequest](): func(schema *openapi3.Schema) {
+		schema.Properties["opener_tab_id"].Value.Description = "ID of the source tab. It must be open in the same Browser."
+	},
 	reflect.TypeFor[browser.NavigateRequest](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["direction"].Value, []string{"", "back", "forward", "stop"})
 	},

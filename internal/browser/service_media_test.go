@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -45,6 +46,36 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 		}
 	}
 	return p.servicePage.Call(ctx, sid, epoch, method, params, out)
+}
+
+func requireBlockedPopups(t *testing.T, window *wire.FrameWindow, opener string, want ...string) {
+	t.Helper()
+	msgs, err := window.Flush(time.Now())
+	requireOK(t, err)
+	var got []string
+	for _, msg := range msgs {
+		if msg.Binary {
+			continue
+		}
+		var event struct {
+			Type, URL           string
+			Blocked, Foreground bool
+			Opener              string `json:"opener_tab_id"`
+			Tab                 string `json:"tab_id"`
+			Client              string `json:"client_id"`
+		}
+		requireOK(t, json.Unmarshal(msg.Data, &event))
+		if event.Type != "popup" {
+			continue
+		}
+		if !event.Blocked || event.Opener != opener || event.Tab != "" || event.Foreground || event.Client != "" {
+			t.Fatal("The blocked popup message identified a new tab, a client or a different opener.")
+		}
+		got = append(got, event.URL)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Unexpected blocked popup addresses or order. Got %d entries, want %d.", len(got), len(want))
+	}
 }
 
 func TestBrowserMediaEvents(t *testing.T) {
@@ -257,7 +288,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				t,
 				s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"web","on_screen":true,"focused":true}`)),
 			)
-			if c.effect(effectPage, nil) != nil {
+			if c.backgroundLink() != nil || c.effect(effectPage, nil) != nil {
 				t.Fatal("An unsolicited page received a cause.")
 			}
 			for _, tc := range []struct {
@@ -265,7 +296,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				modifiers  int
 				foreground bool
 			}{
-				{"left", 0, true}, {"middle", 0, false}, {"left", 4, false},
+				{"left", 0, true}, {"middle", 0, false}, {"left", 2, false}, {"left", 4, false},
 			} {
 				data, err := json.Marshal(
 					map[string]any{
@@ -277,7 +308,13 @@ func TestBrowserMediaEvents(t *testing.T) {
 				)
 				requireOK(t, err)
 				requireOK(t, s.Handle(ctx, data))
-				first := c.effect(effectPage, nil)
+				first := c.backgroundLink()
+				if tc.foreground {
+					if first != nil {
+						t.Fatal("A background link consumed a foreground click.")
+					}
+					first = c.effect(effectPage, nil)
+				}
 				if first == nil || first.foreground != tc.foreground || first.client != "web" || first.id == "" {
 					t.Fatalf("Page cause = %+v", first)
 				}
@@ -308,7 +345,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 			}
 			requireOK(t, c.Mutate(ctx, agent, func(context.Context, uint64) error { return nil }))
 			requireOK(t, c.Take(ctx, s.viewer.actor))
-			requireOK(t, s.Handle(ctx, click))
+			requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"middle"}`)))
+			if c.backgroundLink() != nil {
+				t.Fatal("A background link used an operator click during an agent action.")
+			}
 			cause := c.effect(effectPage, nil)
 			if cause == nil || cause.actor.Kind != ActorAgent || cause.foreground || c.effect(effectPage, nil) != nil {
 				t.Fatalf("Concurrent causes = %+v", cause)
@@ -327,6 +367,79 @@ func TestBrowserMediaEvents(t *testing.T) {
 				t.Fatal("A new document inherited the agent flag.")
 			}
 		})
+	})
+	t.Run("Should replay only the first 20 distinct blocked addresses in the current document", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachRead, &mediaPage{})
+		tab := s.tab
+		defer tab.control.Close()
+		tab.id, tab.profile.Ephemeral = "source", true
+		tab.media.document = 1
+		notice := func(address, id string) {
+			tab.popupNotice(windowOpen{address: address, document: 1}, id)
+		}
+		replay := func(want ...string) {
+			t.Helper()
+			window := wire.NewFrameWindow(nil)
+			requireOK(t, tab.replayMedia(&Viewer{window: window}))
+			requireBlockedPopups(t, window, tab.id, want...)
+		}
+		notice(blankURL, "")
+		notice("https://example.com/open", "child")
+		notice("https://example.com/?token=hidden", "")
+		notice("https://viewer@example.com/private", "")
+		notice("file:///private", "")
+		var want []string
+		for i := range 21 {
+			address := fmt.Sprintf("https://example.com/item/%d", i)
+			notice(address, "")
+			notice(address, "")
+			if i < 20 {
+				want = append(want, address)
+			}
+		}
+		replay(want...)
+		navigate := func(method, params string) {
+			t.Helper()
+			_, err := tab.invalidateMedia(t.Context(), CDPEvent{Method: method, Params: json.RawMessage(params)})
+			requireOK(t, err)
+		}
+		navigate(cdpPageNavigatedWithinDocument, `{"frameId":"root","url":"https://example.com/#section"}`)
+		navigate(cdpPageFrameNavigated, `{"frame":{"id":"child","parentId":"root"}}`)
+		replay(want...)
+		navigate(cdpPageFrameNavigated, `{"frame":{"id":"root","loaderId":"new"}}`)
+		notice("https://example.com/late", "")
+		replay()
+	})
+	t.Run("Should check popup privacy again on each attach and emit one notice per attempt", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachRead, &mediaPage{})
+		tab := s.tab
+		defer tab.control.Close()
+		tab.id, tab.profile.Ephemeral = "source", true
+		tab.values = &RedactedValues{}
+		tab.hub.viewers[s.viewer] = struct{}{}
+		const address = "https://example.com/personal"
+		tab.expectPopup(json.RawMessage(`{"url":"https://example.com/personal"}`))
+		tab.resolvePopup(&popupPage{window: tab.popupWindow(pageEvent{})}, "")
+		requireBlockedPopups(t, s.window, tab.id, address)
+		replay := func(want ...string) {
+			t.Helper()
+			requireOK(t, tab.replayMedia(s.viewer))
+			requireBlockedPopups(t, s.window, tab.id, want...)
+		}
+		replay(address)
+		tab.info.VaultTainted = true
+		tab.expectPopup(json.RawMessage(`{"url":"https://example.com/vault"}`))
+		replay()
+		tab.info.VaultTainted = false
+		tab.control.state.LoginReqID = "login"
+		tab.expectPopup(json.RawMessage(`{"url":"https://example.com/login"}`))
+		replay()
+		tab.control.state.LoginReqID = ""
+		replay(address)
+		tab.values.Register("personal")
+		replay()
 	})
 	t.Run("Should retain a POST target and open an independent link from that popup", func(t *testing.T) {
 		t.Parallel()

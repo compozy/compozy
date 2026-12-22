@@ -289,7 +289,9 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 	}{
 		Type:         opControl,
 		ControlState: h.control.Observe(),
-		Features:     []string{"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, eventKeyReport},
+		Features: []string{
+			"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, "opener_tab_id", eventKeyReport,
+		},
 	})
 	if err != nil {
 		return err

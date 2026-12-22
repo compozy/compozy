@@ -8,6 +8,7 @@ The tab strip groups their pages by the session that opened them.
 Open **Browser** from the dock for workspace pages. Type in the address field to find tabs, development servers and recent addresses.
 
 In a streamed page, right-click a link and select **Open in new tab** to open it in the background.
+Cmd-click on macOS, Ctrl-click on Windows and Linux, and middle-click now open links in a background tab next to the source tab.
 Use the icon in the address field to review blocked pop-ups.
 A download from your click on a persistent streamed page can save directly on your computer without another prompt.
 Downloads from agent actions wait for **Save** in **Downloads**.
@@ -24,6 +25,8 @@ Restore an archived session before you try to reopen its tabs.
 
 Your CompozyOS shortcuts now work while a streamed page has the focus. Cmd+T opens a page in the same
 Browser. Shortcuts such as Cmd+K go to the page first, and to CompozyOS only if the page does not use them.
+
+A double click or a triple click now selects text in a streamed page.
 
 ## Migration notes
 
