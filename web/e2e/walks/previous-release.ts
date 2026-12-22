@@ -3,12 +3,13 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import { startBrowserAgent, type BrowserAgent } from "../fixtures/browser-agent";
 import { switchWorkspace } from "../fixtures/os-navigation";
 import {
   executeWindowManagerCommand,
+  tabForWindow,
   windowManagerSnapshot,
   type WindowManagerSnapshot,
 } from "../fixtures/os-shell-wm";
@@ -102,6 +103,46 @@ export async function showPreviousPage(
     await page.waitForTimeout(100);
   }
   throw new Error(`v0.8.14 opened no window for /browser/${route}.`);
+}
+
+/**
+ * Opens Journal in its own window, as its button did in v0.8.14. A link to Journal replaces the
+ * page of the Browser window that was used last.
+ */
+export async function openPreviousJournal(
+  runtime: BrowserRuntime,
+  workspaceId: string,
+  desktopId: string
+): Promise<string> {
+  const id = "walk-journal";
+  await executeWindowManagerCommand(runtime, workspaceId, {
+    commandId: "window.open",
+    payload: {
+      window: {
+        id,
+        app: "browser",
+        instance_key: `local:${workspaceId}:journal`,
+        route: { pathname: "/browser/journal", search: {} },
+        desktop_id: desktopId,
+      },
+    },
+  });
+  return id;
+}
+
+/** The daemon saves the active window of a desktop after two seconds without a change. */
+export async function waitForSavedActiveWindow(
+  runtime: BrowserRuntime,
+  workspaceId: string,
+  windowId: string
+): Promise<void> {
+  await expect
+    .poll(async () => {
+      const snapshot = await windowManagerSnapshot(runtime, workspaceId);
+      const tab = tabForWindow(snapshot, windowId);
+      return tab !== null && snapshot.desktops.some(desktop => desktop.active_tab_id === tab.id);
+    })
+    .toBe(true);
 }
 
 /** The window that shows this Browser route. */

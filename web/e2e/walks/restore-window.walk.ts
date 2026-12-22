@@ -55,11 +55,13 @@ import {
 } from "./browser-steps";
 import {
   browserWindowOn,
+  openPreviousJournal,
   pinWindow,
   showPreviousPage,
   startPreviousAgent,
   startPreviousRelease,
   stopPreviousRelease,
+  waitForSavedActiveWindow,
 } from "./previous-release";
 import { expect, test } from "./walk";
 
@@ -151,10 +153,13 @@ test("upgrade a layout with an active window", async ({ browser: chromium, runti
   const pinnedWindow = await show(orders);
   const splitWindow = await show(stock);
   const notesWindow = await show(notes);
-  const journalWindow = await show("journal");
+  const desktop = (await windowManagerSnapshot(runtime, workspaceId)).windows[cartWindow];
+  if (!desktop) throw new Error("v0.8.14 has no window for the cart page.");
+  const journalWindow = await openPreviousJournal(runtime, workspaceId, desktop.desktop_id);
   await pinWindow(runtime, workspaceId, pinnedWindow, true);
   await splitWindowBeside(runtime, workspaceId, splitWindow, shop.windowId, "right");
   await show(cart);
+  await waitForSavedActiveWindow(runtime, workspaceId, cartWindow);
   const addresses = Object.fromEntries((await client.list()).map(tab => [tab.tab_id, tab.url]));
 
   const saved = await upgrade(page, runtime, workspaceId, shop);
@@ -354,7 +359,11 @@ test("upgrade a layout with two desktops", async ({ browser: chromium, runtime, 
     method: "POST",
     body: JSON.stringify({ url: site.url("/cart") }),
   });
-  await show("journal");
+  await waitForSavedActiveWindow(runtime, workspaceId, cartWindow);
+  const saved = (await windowManagerSnapshot(runtime, workspaceId)).windows[cartWindow];
+  if (!saved) throw new Error("v0.8.14 has no window for the cart page.");
+  const journalWindow = await openPreviousJournal(runtime, workspaceId, saved.desktop_id);
+  await waitForSavedActiveWindow(runtime, workspaceId, journalWindow);
 
   await upgrade(page, runtime, workspaceId, shop);
   await openShell(page, runtime);
@@ -385,7 +394,10 @@ test("upgrade a layout with two desktops", async ({ browser: chromium, runtime, 
     expect(kept.map(({ instance_key }) => instance_key)).toEqual([
       `${workspaceId}:session:${shop.sessionId}`,
     ]);
-    await expect(windowOn(page, kept[0]?.id ?? "")).toBeVisible();
+    const browser = windowOn(page, kept[0]?.id ?? "");
+    await expect(browser).toBeVisible();
+    // A trial click waits for the end of the desktop animation.
+    await stripTabs(browser).first().click({ trial: true });
   });
   await page.context().close();
 });
@@ -400,6 +412,8 @@ test("a page and its display settings", async ({ appPage, runtime, walk }) => {
   const client = browserClient(runtime, workspaceId);
   const theme = await client.open(site.url("/theme"));
   const long = await client.open(site.url(`/${title}`));
+  // Recent lists only addresses that no open page shows.
+  await client.close(await client.open(site.url("/receipt")));
   // The dock shows the last page, so the recent addresses are on Start.
   const browser = await openAppWindow(appPage, "Browser", "browser");
   await openStart(browser);
@@ -410,7 +424,8 @@ test("a page and its display settings", async ({ appPage, runtime, walk }) => {
     async () => {
       expect([...(await stripOrder(browser))].sort()).toEqual([theme, long].sort());
       const recent = browser.locator('[data-slot="list-group"]').filter({ hasText: "Recent" });
-      await expect(recent.getByRole("button", { name: "theme" })).toBeVisible();
+      await expect(recent.getByRole("button", { name: "receipt" })).toBeVisible();
+      await expect(recent.getByRole("button", { name: "theme" })).toHaveCount(0);
     }
   );
 
@@ -443,6 +458,26 @@ test("a page and its display settings", async ({ appPage, runtime, walk }) => {
         expect.objectContaining({ mode: "freeform", width: 800, height: 600 }),
       ]);
       expect(await display()).toEqual(before);
+    }
+  );
+
+  await walk.observe(
+    "Display 5 · picture",
+    "The page shows its dark colors again",
+    appPage,
+    async () => {
+      const canvas = browser.getByLabel("Browser page", { exact: true });
+      await expect
+        .poll(() =>
+          canvas.evaluate(element => {
+            if (!(element instanceof HTMLCanvasElement)) return "";
+            const context = element.getContext("2d");
+            const [red = 0, greenPart = 0, bluePart = 0] =
+              context?.getImageData(4, element.height - 4, 1, 1).data ?? [];
+            return greenPart > red && greenPart > bluePart ? "dark" : "light";
+          })
+        )
+        .toBe("dark");
     }
   );
 
@@ -711,8 +746,11 @@ test("two projects and user", async ({ appPage, runtime, walk }) => {
     await expect
       .poll(
         async () =>
-          (await runtime.requestJSON<{ servers: unknown[] }>("/api/browser-servers")).servers
-            .length,
+          (
+            await runtime.requestJSON<{ servers: unknown[] }>(
+              "/api/browser-servers?all_workspaces=true"
+            )
+          ).servers.length,
         { timeout: 45_000 }
       )
       .toBe(owners.length);

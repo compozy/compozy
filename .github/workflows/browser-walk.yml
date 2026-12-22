@@ -93,6 +93,8 @@ jobs:
               bun install --frozen-lockfile
               bunx turbo run build --filter=./web
               test -f web/dist/index.html
+              # An upgrade serves a newer page. A later date here gives 304, and the old app stays.
+              find web/dist -type f -exec touch -d "$(git log -1 --format=%cI)" {} +
               go build -ldflags "-X github.com/compozy/compozy/internal/version.Version=${version#v}" \
                 -o compozy ./cmd/compozy
             ) < /dev/null
