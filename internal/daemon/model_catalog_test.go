@@ -2290,7 +2290,9 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		start := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
 		for index, workspaceID := range []string{"workspace-a", "workspace-b"} {
 			scope := modelcatalog.CatalogExecutionContext{
-				Scope: modelcatalog.ExecutionScopeWorkspace, ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID,
+				Scope:       modelcatalog.ExecutionScopeWorkspace,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: workspaceID,
 			}
 			persisted, err := scope.WithCommandFingerprint(fingerprint)
 			if err != nil {
