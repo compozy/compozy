@@ -1108,7 +1108,11 @@ describe("Closing Browser pages (UT-026)", () => {
         await waitFor(() => expect(view.pages()).toEqual(tabs.map(tab => tab.tab_id)));
       };
       const readPage = () =>
-        act(() => view.client.prefetchQuery(browserQueries.tab(scope, popup.tab_id)));
+        act(async () => {
+          await view.client.prefetchQuery(browserQueries.tab(scope, popup.tab_id));
+          // The query tells its views in a later timer, so an earlier check proves nothing.
+          await new Promise(resolve => setTimeout(resolve));
+        });
       view.present({ shown: true, pathname: "/browser/brw_2" });
       if (!direct) {
         act(() => view.current().onOpenPopup?.(popup.tab_id, second.tab_id));
