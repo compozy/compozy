@@ -51,6 +51,10 @@ func hasClosingPlanTicks(text string, width int) bool {
 }
 
 func addPlanTests(part *partPlan, value string) {
+	if !part.TestsPresent {
+		part.Tests = ""
+		part.TestsKnown = false
+	}
 	part.TestsPresent = true
 	part.Tests += " " + value
 	count := overviewTestCount(overviewIDs(value))
