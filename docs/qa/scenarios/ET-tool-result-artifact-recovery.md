@@ -6,7 +6,7 @@ persona: Rafa
 journey: J-14
 expected: An oversized post-hook redacted tool result keeps a truthful preview, opens as exact ordered bytes in Web, native tool, CLI, HTTP, and UDS, remains isolated to its workspace or profile-owned User scope, survives daemon restart until deterministic retention removes it, and preserves a bounded partial result if persistence fails.
 entry_points: Web session tool-result card; compozy__tool_artifact_read; compozy tool artifact read; GET /api/workspaces/:workspace_id/tool-artifacts/:artifact_id
-qa_status: blocked-verify
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -35,6 +35,18 @@ Through hosted MCP, call an oversized native tool (for example `compozy__session
 the artifact with `compozy__tool_artifact_read` to `eof` and match the retained bytes to the URI
 digest. Confirm `compozy__session_events` and `compozy__session_history` without `limit` return
 bounded pages with `page.has_more` and a continuation cursor.
+
+Through hosted MCP, open a static page with a short title, one button and a detailed image.
+Use a page whose viewport PNG exceeds the tool result budget.
+
+1. Call `compozy__browser_snapshot` with the page's `tab_id` and `include_image: false`. Confirm the snapshot fits inline.
+2. Repeat with `include_image: true`. Confirm the response omits the image block.
+3. Inspect only `structuredContent`. Expect `truncated: true`, one artifact URI and `read_tool: "compozy__tool_artifact_read"`.
+4. Confirm `structured` contains the tab ID, title, generation and tree with the button.
+5. Call the tool in `read_tool` with `artifacts[0].uri` as `artifact_uri` and `offset: 0`. Follow `next_offset` until `eof`.
+6. Decode each `data_base64` page. Join the bytes in order and parse the JSON.
+7. Compare the artifact's `structured` value with the second snapshot's `structuredContent.structured`. They must match.
+8. Decode the `image/png` block's `data` in `content`. Confirm the image shows the page and its button.
 
 QA impact 2026-10-19 (issue #816): hosted MCP results now always carry schema-valid
 `structuredContent`, and native session reads page by default. Walked in an isolated lab with
