@@ -1168,6 +1168,8 @@ describe("Closing Browser pages (UT-026)", () => {
     });
 
     it("returns to the opener when the desktop app selected the pop-up first", async () => {
+      // A window that shows a page has the project in its route, as the selection writes it.
+      harness.filters = { workspace: scope.workspaceId };
       const { third, popup, readList, present, current } = await followPopup({ direct: true });
       present({ shown: true, pathname: "/browser/brw_2" });
       act(() =>
