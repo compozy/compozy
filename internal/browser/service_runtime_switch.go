@@ -16,6 +16,7 @@ type runtimeSwitch struct {
 	source, target []*liveTab
 	paused         []*liveTab
 	retiring       []*liveTab
+	discarded      []*liveTab
 	dormant        map[string]dormantTab
 	whole          bool
 }
@@ -65,6 +66,17 @@ func (m *Manager) SwitchRuntime(
 	// Finish holds the lease. Only now can the selected driver save its final cookies and release it.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 	defer cancel()
+	for _, t := range op.discarded {
+		err = errors.Join(err, t.stop(cleanup))
+	}
+	result.MigratedTabs = slices.DeleteFunc(result.MigratedTabs, func(id string) bool {
+		for _, t := range op.discarded {
+			if t.id == id {
+				return true
+			}
+		}
+		return false
+	})
 	for _, t := range op.retiring {
 		m.mu.Lock()
 		err = errors.Join(err, m.closeTabLocked(cleanup, t, t.loopClose))
@@ -73,6 +85,12 @@ func (m *Manager) SwitchRuntime(
 		return result, err
 	}
 	for _, t := range op.target {
+		m.mu.Lock()
+		current := m.tabs[t.id] == t
+		m.mu.Unlock()
+		if !current {
+			continue
+		}
 		err = errors.Join(err, m.storeTabRuntime(cleanup, t.owner, t.id, profile.BrowserProfile, string(r.Runtime)))
 	}
 	for id, d := range op.dormant {
@@ -86,6 +104,9 @@ func (m *Manager) SwitchRuntime(
 	// A popup worker can wait in Acquire. Join it after the lease unlocks.
 	// The replacements retain the lease, so stop only the old drivers.
 	for _, old := range op.source {
+		if slices.Contains(op.discarded, old) {
+			continue
+		}
 		err = errors.Join(err, old.stopDriver(cleanup))
 	}
 	return result, err
@@ -323,6 +344,10 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		}
 		m.mu.Lock()
 		for _, t := range op.source {
+			if m.tabs[t.id] != t || t.closing {
+				op.discarded = append(op.discarded, t)
+				continue
+			}
 			t.attaching = nil
 			switch {
 			case t.loopClose != "":
@@ -349,6 +374,11 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	}
 	for i, t := range op.target {
 		old := op.source[i]
+		if m.tabs[old.id] != old || old.closing {
+			op.discarded = append(op.discarded, old, t)
+			err = missingTab()
+			continue
+		}
 		old.hub.retire()
 		t.lease = old.lease
 		// SwitchRuntime holds the lease lock until Finish returns.

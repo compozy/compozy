@@ -167,7 +167,7 @@ func (m *Manager) open(
 		if !restore && !t.profile.Ephemeral {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			return TabSnapshot{}, errors.Join(denied(), m.markClosed(clean, a, id))
+			return TabSnapshot{}, errors.Join(denied(), m.closePending(clean, t))
 		}
 		return TabSnapshot{}, missingTab()
 	}

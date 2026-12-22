@@ -129,7 +129,7 @@ func (r *RefRegistry) annotationSequence() uint64 {
 }
 
 func (s *mediaAnnotation) verify(a Actor, r AnnotationIdentity) error {
-	if s.engine == nil || s.id != r.Session || s.actor != a {
+	if s.engine == nil || s.id != r.Session || !s.actor.sameIdentity(a) {
 		return denied()
 	}
 	current := s.engine.control.Refs().annotationSequence()
@@ -164,7 +164,7 @@ func (t *liveTab) disconnectMedia(v *Viewer) error {
 	}
 	if t.hub != nil {
 		for _, viewer := range t.hub.Viewers() {
-			if viewer != v && viewer.mode == AttachOperate && viewer.actor == v.actor {
+			if viewer != v && viewer.mode == AttachOperate && viewer.actor.sameIdentity(v.actor) {
 				return nil
 			}
 		}
@@ -176,7 +176,7 @@ func (t *liveTab) releaseMedia(a Actor) error {
 	s := &t.media.annotation
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.actor != a || s.engine == nil {
+	if !s.actor.sameIdentity(a) || s.engine == nil {
 		return nil
 	}
 	return s.cancel(a, s.id)
@@ -186,7 +186,7 @@ func (s *mediaAnnotation) cancel(a Actor, id string) error {
 	if s.engine == nil {
 		return nil
 	}
-	if s.actor != a || s.id != id {
+	if !s.actor.sameIdentity(a) || s.id != id {
 		return denied()
 	}
 	err := s.engine.Cancel(a, id)
