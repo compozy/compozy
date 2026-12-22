@@ -33,6 +33,7 @@ import {
   type WindowManagerSnapshot,
 } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
+import { osShellSelectors } from "../fixtures/selectors";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 
 import {
@@ -326,6 +327,29 @@ test("upgrade a layout with an active window", async ({ browser: chromium, runti
       const split = browserWindowOn(restarted, stock);
       expect(split && restarted.windows[split]?.instance_key).toBe(sessionKey);
       expect(split && tabForWindow(restarted, split)?.root.kind).toBe("leaf");
+    }
+  );
+  // No click opened these windows after the restart, so no window published its own title.
+  const osTab = osShellSelectors(page).tabOfWindow;
+  await walk.observe(
+    "12 · names",
+    "The OS tab of a session Browser has the name of its session before the first click on it",
+    page,
+    async () => {
+      await expect(osTab(pinnedWindow)).toHaveAttribute("aria-selected", "false");
+      await expect(osTab(pinnedWindow)).toContainText("Browser · Review the shop");
+      await expect(osTab(notesWindow)).toContainText("Browser");
+      await expect(osTab(notesWindow)).not.toContainText("Review the shop");
+    }
+  );
+  await showTab(page, runtime, workspaceId, pinnedWindow);
+  await walk.observe(
+    "12 · name after the click",
+    "The name stays the same when the window opens",
+    page,
+    async () => {
+      await expectPicture(windowOn(page, pinnedWindow));
+      await expect(osTab(pinnedWindow)).toContainText("Browser · Review the shop");
     }
   );
   await page.context().close();
