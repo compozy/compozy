@@ -15,9 +15,25 @@ export function SessionToolCallPreview({
   page: boolean;
   children: ReactNode;
 }) {
+  if (page)
+    return (
+      <span
+        title={title}
+        className="flex min-w-0 items-baseline gap-1.5 group-data-[expanded=true]/tool-row:block"
+      >
+        <span className="min-w-0 truncate font-medium text-fg group-data-[expanded=true]/tool-row:whitespace-normal">
+          {children}
+        </span>{" "}
+        {detail ? (
+          <span className="min-w-0 shrink-[3] truncate text-transcript-meta text-muted-foreground">
+            {detail}
+          </span>
+        ) : null}
+      </span>
+    );
   return (
     <span title={title}>
-      {page ? <span className="font-medium text-fg">{children}</span> : children}
+      {children}
       {detail ? (
         <>
           {" "}
