@@ -140,28 +140,34 @@ func (p *popupPage) Close(ctx context.Context) error {
 	waiting := p.waiting
 	p.mu.Unlock()
 	if waiting {
-		// Closing a paused target queues an unload in the same renderer as
-		// window.open. Block requests and scripts before releasing that pause.
-		if err := headless.BlockPageExecution(ctx, p.PageDriver, p.sid); err != nil {
-			waiting = false
-			slog.DebugContext(ctx, "Cannot isolate the paused popup.", fieldTabID, p.opener.id)
-		}
+		// The opener must route Fetch and detach while the child resumes.
+		// stopPage joins this work before it closes the shared driver.
+		p.opener.workers.Go(func() {
+			err := headless.ClosePausedPage(context.WithoutCancel(ctx), p.targetDriver(), p.sid, p.closeTarget)
+			if err != nil && !errors.Is(err, os.ErrClosed) {
+				slog.WarnContext(ctx, "Cannot close the rejected browser popup.", fieldTabID, p.opener.id)
+				p.opener.failEventWorker(p.opener.media.life)
+			}
+		})
+		return nil
 	}
 	err := p.closeTarget(ctx)
-	if waiting && err == nil {
-		p.opener.workers.Go(p.releaseOnClose)
-	}
 	if errors.Is(err, os.ErrClosed) {
 		return nil
 	}
 	return err
 }
 
-func (p *popupPage) closeTarget(ctx context.Context) error {
+func (p *popupPage) targetDriver() PageDriver {
 	driver := p.PageDriver
 	if parent, ok := driver.(*popupPage); ok {
 		driver = parent.PageDriver
 	}
+	return driver
+}
+
+func (p *popupPage) closeTarget(ctx context.Context) error {
+	driver := p.targetDriver()
 	if page, ok := driver.(*headlessPage); ok {
 		return page.ClosePopup(ctx, p.sid, p.target)
 	}
@@ -179,16 +185,6 @@ func (p *popupPage) runIfWaiting(ctx context.Context) error {
 	p.waiting = false
 	p.mu.Unlock()
 	return p.PageDriver.Call(ctx, p.sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
-}
-
-func (p *popupPage) releaseOnClose() {
-	ctx, cancel := context.WithTimeout(p.opener.media.life, popupTimeout)
-	defer cancel()
-	// Detach can win the race with the reply. Keep the opener's event worker free.
-	err := p.PageDriver.Call(ctx, p.sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
-	if err != nil && !errors.Is(err, os.ErrClosed) && ctx.Err() == nil {
-		slog.DebugContext(ctx, "Cannot release the closing popup.", fieldTabID, p.opener.id)
-	}
 }
 
 // Only the opener's event worker changes the routing table. Never deliver child events to the opener.
@@ -324,14 +320,16 @@ func (t *liveTab) attachPopup(ctx context.Context, event pageEvent) error {
 	t.popups[p.sid] = p
 	p.window = t.popupWindow(event)
 	if p.window.cause == nil {
-		return t.rejectPopup(ctx, p)
+		t.resolvePopup(p, "")
+		return p.Close(ctx)
 	}
 	if !event.TargetInfo.CanAccessOpener && p.window.address != blankURL {
 		p.probe = make(chan struct{})
 	}
 	if err := t.guard(ctx, p.sid, targetPage); err != nil {
 		p.probe = nil
-		return t.rejectPopup(ctx, p)
+		t.resolvePopup(p, "")
+		return p.Close(ctx)
 	}
 	return nil
 }

@@ -1365,10 +1365,12 @@ func TestBrowserService(t *testing.T) {
 		}
 	})
 	t.Run(
-		"Should release a paused popup only after blocking scripts and requests and requesting closure",
+		"Should release a guarded popup before close and close even if a guard or release fails",
 		func(t *testing.T) {
 			t.Parallel()
-			for _, fail := range []string{"", "Fetch.enable", "Emulation.setScriptExecutionDisabled"} {
+			for _, fail := range []string{
+				"", "Fetch.enable", "Emulation.setScriptExecutionDisabled", "Runtime.runIfWaitingForDebugger",
+			} {
 				var calls []string
 				page := mockPage{
 					call: func(_ context.Context, sid string, _ uint64, method string, params, _ any) error {
@@ -1399,14 +1401,16 @@ func TestBrowserService(t *testing.T) {
 					"targetInfo":{"type":"page","targetId":"popup"}}`),
 				}))
 				tab.workers.Wait()
+				requireOK(t, tab.popups["child"].Close(t.Context()))
+				tab.workers.Wait()
 				want := []string{"child/Fetch.enable"}
 				if fail != "Fetch.enable" {
 					want = append(want, "child/Emulation.setScriptExecutionDisabled")
 				}
-				want = append(want, "/Target.closeTarget")
-				if fail == "" {
+				if fail == "" || fail == "Runtime.runIfWaitingForDebugger" {
 					want = append(want, "child/Runtime.runIfWaitingForDebugger")
 				}
+				want = append(want, "/Target.closeTarget")
 				if !slices.Equal(calls, want) {
 					t.Fatalf("Failed command %q, popup calls = %v, want %v", fail, calls, want)
 				}
@@ -1420,18 +1424,29 @@ func TestBrowserService(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			guard := make(chan struct{})
+			var closed bool
 			page := mockPage{call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
-				if method == "Fetch.enable" {
+				switch method {
+				case "Fetch.enable":
 					select {
 					case <-guard:
 					case <-ctx.Done():
 						return ctx.Err()
 					}
+				case "Runtime.runIfWaitingForDebugger":
+					<-ctx.Done()
+					return ctx.Err()
+				case "Target.closeTarget":
+					closed = ctx.Err() == nil
 				}
 				return nil
 			}}
-			tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{}), hub: &StreamHub{}}
-			tab.media.life = t.Context()
+			tab := &liveTab{
+				driver:  page,
+				control: NewSessionControl(fenceDriver{}),
+				hub:     &StreamHub{tickets: &AttachTickets{}},
+			}
+			tab.media.life, tab.cancel = context.WithCancel(t.Context())
 			event := pageEvent{SessionID: "child", WaitingForDebugger: true}
 			event.TargetInfo.TargetID = "popup"
 			handled := make(chan error, 1)
@@ -1442,7 +1457,11 @@ func TestBrowserService(t *testing.T) {
 			}
 			close(guard)
 			requireOK(t, <-handled)
-			tab.workers.Wait()
+			started := time.Now()
+			requireOK(t, tab.stopPage(t.Context()))
+			if !closed || time.Since(started) > time.Second {
+				t.Fatal("Tab shutdown did not wait for a bounded release and close.")
+			}
 		})
 	})
 	t.Run("Should close a popup probe when its first request precedes the resume reply", func(t *testing.T) {

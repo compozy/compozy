@@ -101,7 +101,7 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	if err := d.Call(boot, "", 0, "Page.enable", nil, nil); err != nil {
 		return nil, err
 	}
-	if err := d.Call(boot, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
+	if err := d.Call(boot, "", 0, resumeDebugger, nil, nil); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -307,7 +307,7 @@ func (d *Driver) ClosePopup(ctx context.Context, sid, target string) error {
 		return os.ErrClosed
 	}
 	if err == nil {
-		// Keep the session routable for the debugger release until detach.
+		// Keep routing events until detach, but do not dispose of this target twice.
 		d.sessions[sid] = ""
 	}
 	return err

@@ -234,8 +234,8 @@ func TestDriverEvents(t *testing.T) {
 		d, calls := scriptedPage(t, []step{
 			{"Fetch.enable", "{}"},
 			{"Emulation.setScriptExecutionDisabled", "{}"},
-			{"Target.closeTarget", "{}"},
 			{"Runtime.runIfWaitingForDebugger", "{}"},
+			{"Target.closeTarget", "{}"},
 		})
 		d.proc.pages.begin()
 		d.proc.pages.begin()
@@ -258,7 +258,7 @@ func TestDriverEvents(t *testing.T) {
 		}
 		seen := <-calls
 		if len(seen) != 4 || seen[0].Session != "orphan" || seen[1].Session != "orphan" ||
-			seen[2].Session != "" || seen[2].Params["targetId"] != "unclaimed" || seen[3].Session != "orphan" {
+			seen[2].Session != "orphan" || seen[3].Session != "" || seen[3].Params["targetId"] != "unclaimed" {
 			t.Fatalf("Unexpected target cleanup: %v", seen)
 		}
 	})
