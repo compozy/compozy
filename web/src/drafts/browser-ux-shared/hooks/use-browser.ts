@@ -21,7 +21,10 @@ export function stripOrder(pages: readonly Page[], groups: readonly PageGroup[])
 function neighbour(order: readonly Page[], closing: ReadonlySet<string>, activeId: string): string {
   const at = order.findIndex(page => page.id === activeId);
   const next = order.slice(at + 1).find(page => !closing.has(page.id));
-  const previous = order.slice(0, at).findLast(page => !closing.has(page.id));
+  const previous = order
+    .slice(0, at)
+    .filter(page => !closing.has(page.id))
+    .at(-1);
   return (next ?? previous)?.id ?? "";
 }
 
@@ -65,8 +68,8 @@ export function useBrowser(fixture: BrowserFixture, recentlyClosed: readonly Pag
     setClosed([...gone.reverse(), ...closed]);
   }
 
-  function reopen(id = closed[0]?.page.id) {
-    const entry = closed.find(item => item.page.id === id);
+  function reopen(id?: string) {
+    const entry = id ? closed.find(item => item.page.id === id) : closed[0];
     if (!entry) return;
     const next = [...pages];
     next.splice(Math.min(entry.index, next.length), 0, { ...entry.page, acting: false });
