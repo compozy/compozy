@@ -72,6 +72,7 @@ export function fixtureSessionSummary(
   return {
     type: "user",
     agent_name: "claude",
+    profile_name: "default",
     provider,
     badge: "idle",
     board_column: "done",
