@@ -393,7 +393,8 @@ test("a page and its display settings", async ({ appPage, runtime, walk }) => {
     appPage,
     async () => {
       expect([...(await stripOrder(browser))].sort()).toEqual([theme, long].sort());
-      await expect(browser.getByRole("group", { name: /^Recent/ })).toContainText("theme");
+      const recent = browser.locator('[data-slot="list-group"]').filter({ hasText: "Recent" });
+      await expect(recent.getByRole("button", { name: "theme" })).toBeVisible();
     }
   );
 
