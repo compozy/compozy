@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -3934,6 +3935,9 @@ func TestIsolatedRunBaseIntegration(t *testing.T) {
 
 func newCloneIntegrationFixture(t *testing.T) (*realGitFixture, *lockedLogBuffer) {
 	t.Helper()
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("clone path requires macOS or Linux")
+	}
 	f := newRealGitFixture(t)
 	f.settings.CopyList = nil
 	f.settings.SetupCommand = ""
@@ -4510,6 +4514,19 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			cancel()
 			return copyCloneFixture(src, dst)
 		}
+		rollbacks := 0
+		f.service.runner = &cloneCommandRunner{
+			RealGitRunner: f.runner,
+			before: func(_ context.Context, _ string, args []string) error {
+				if slices.Contains(args, "worktree") && slices.Contains(args, "remove") {
+					rollbacks++
+					if count := active.Load(); count != 0 {
+						t.Errorf("active workers at rollback = %d, want 0", count)
+					}
+				}
+				return nil
+			},
+		}
 		_, err := f.service.Create(
 			ctx,
 			f.workspace.ID,
@@ -4525,6 +4542,9 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		}
 		if _, statErr := os.Stat(checkoutPath); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf("checkout remains after cancellation: %v", statErr)
+		}
+		if rollbacks != 1 {
+			t.Fatalf("checkout rollbacks = %d, want 1", rollbacks)
 		}
 		if active.Load() != 0 {
 			t.Fatal("workers still active")

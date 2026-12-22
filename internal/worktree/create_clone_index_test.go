@@ -25,6 +25,8 @@ func TestCloneIndex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		recordIndexStat(raw, entries[0], indexStat{ctimeSec: 1, ctimeNsec: 2, mtimeSec: 3, mtimeNsec: 4,
+			dev: 5, ino: 6, uid: 7, gid: 8, size: 9})
 		before := append([]byte(nil), raw...)
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, ".GIT"), nil, 0o600); err != nil {
