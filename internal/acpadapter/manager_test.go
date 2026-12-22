@@ -557,6 +557,70 @@ func TestUpdates(t *testing.T) {
 		}
 	})
 
+	t.Run("Should show the reason of npm without its advice", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, t.TempDir(), &fakeNPM{})
+		f.npm.failures = map[string]error{f.baseline: errors.New("exit status 1: stderr=npm error code ETARGET\n" +
+			"npm error notarget No matching version found for pi-acp@1.0.0 with a date before 12/14/2026.\n" +
+			"npm error notarget In most cases you or one of your dependencies are requesting\n" +
+			"npm error notarget a package version that doesn't exist.\n" +
+			"npm error A complete log of this run can be found in: /home/user/.npm/_logs/debug-0.log\n")}
+		if _, err := f.Acquire(t.Context(), testAdapter, Request{}); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("Acquire() error = %v, want ErrUnavailable", err)
+		}
+		if failure := f.status(t).LastError; failure == nil ||
+			!strings.HasSuffix(failure.Message, "pi-acp@1.0.0 with a date before 12/14/2026.") {
+			t.Fatalf("LastError = %+v, want the reason last", failure)
+		}
+	})
+
+	t.Run("Should try a release again after npm could not install it", func(t *testing.T) {
+		t.Parallel()
+		for name, cause := range map[string]error{
+			"Should survive an offline registry": errOffline,
+			"Should survive a timeout":           context.DeadlineExceeded,
+			"Should respect the minimum release age of the user": errors.New(
+				"npm error notarget No matching version found for pi-acp@1.0.0 with a date before 12/14/2026.",
+			),
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				f := installed(t, &fakeNPM{failures: map[string]error{testNext: cause}})
+				f.publish(testNext, 48*time.Hour)
+				const checks = maxAttempts + 1
+				for range checks {
+					f.check()
+					f.start(t, f.baseline)
+				}
+				if got := f.installs(t); got != 1+checks {
+					t.Fatalf("installs = %d, want the baseline and one for each check", got)
+				}
+				status := f.status(t)
+				if status.State != StateFailed || status.LastError == nil || status.LastError.Version != testNext ||
+					status.LastError.Message != cause.Error() {
+					t.Fatalf("Status() = %+v, want the reason of npm for %s", status, testNext)
+				}
+				f.npm.failures = nil
+				f.check()
+				f.start(t, testNext)
+			})
+		}
+	})
+
+	t.Run("Should stop after two installs of a release without its entry point", func(t *testing.T) {
+		t.Parallel()
+		f := installed(t, &fakeNPM{})
+		f.npm.omitEntry = true
+		f.publish(testNext, 48*time.Hour)
+		for range maxAttempts + 2 {
+			f.check()
+			f.start(t, f.baseline)
+		}
+		if got := f.installs(t); got != 1+maxAttempts {
+			t.Fatalf("installs = %d, want the baseline and two attempts", got)
+		}
+	})
+
 	t.Run("Should keep the active version when the registry is offline", func(t *testing.T) {
 		t.Parallel()
 		f := installed(t, &fakeNPM{offline: true})

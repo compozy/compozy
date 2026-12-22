@@ -14,6 +14,14 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
+// defectError means that npm installed a version, but the version is not usable.
+// Each other install failure comes from the host, the network, or a policy of the
+// user, and says nothing about the version.
+type defectError struct{ cause error }
+
+func (e *defectError) Error() string { return e.cause.Error() }
+func (e *defectError) Unwrap() error { return e.cause }
+
 // install builds one version in a private directory and publishes it only after
 // each check passes. A crash at any point leaves no version directory.
 func (m *Manager) install(ctx context.Context, s store, version string, niceness int) (err error) {
@@ -41,7 +49,7 @@ func (m *Manager) install(ctx context.Context, s store, version string, niceness
 	}
 	r, err := s.verify(staging, version, expected)
 	if err != nil {
-		return err
+		return &defectError{cause: err}
 	}
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {

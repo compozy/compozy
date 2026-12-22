@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -259,10 +260,15 @@ func (m *Manager) fail(u *unit, version string, cause error) error {
 	}))
 }
 
+// npmAdvice matches the last lines of npm, which hide the reason of a failure.
+var npmAdvice = regexp.MustCompile(
+	`(?m)^npm (?:error|ERR!) (?:A complete log of this run|notarget In most cases|notarget a package version that).*$`,
+)
+
 // failureMessage makes the public text of a failure. The cause can include the
 // output of npm, of an install script, or of the adapter. The end has the reason.
 func failureMessage(err error) string {
-	text := strings.Join(strings.Fields(redact.String(err.Error())), " ")
+	text := strings.Join(strings.Fields(npmAdvice.ReplaceAllString(redact.String(err.Error()), "")), " ")
 	if cut := len(text) - failureTextLimit; cut > 0 {
 		text = "…" + strings.ToValidUTF8(text[cut:], "")
 	}

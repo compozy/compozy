@@ -37,7 +37,11 @@ Use an isolated home and an isolated npm cache. Do not send a prompt and do not 
    runs byte for byte, and the status has no managed adapter. A `CLAUDE_CONFIG_DIR` prefix keeps it.
 9. Stop CompozyOS during an install. Confirm that all npm processes end and that no partial version
    stays.
-10. Compare CLI, HTTP, UDS, both native tools, and Settings → Providers for one provider in both
+10. Put `package-lock=false`, `save=false`, and `node-options=--no-warnings` in the user `.npmrc`. Confirm
+    that an update installs and that the adapter process has these Node options. Then set
+    `min-release-age` above the age of the release. Confirm that the installed version stays, that the
+    status shows the reason of npm, and that each later check tries the release again.
+11. Compare CLI, HTTP, UDS, both native tools, and Settings → Providers for one provider in both
     languages.
 
 Owning checks: `TestCandidates`, `TestMatch`, `TestUpdates`, `TestNPMRegistryAnswers`,
