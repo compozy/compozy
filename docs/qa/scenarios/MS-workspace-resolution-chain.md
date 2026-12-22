@@ -6,7 +6,7 @@ persona: Ada
 journey: J-operate-workspace-context
 expected: Workspace-scoped CLI commands resolve positional ref, flag, environment, validated session identity, then nearest enclosing cwd in that order without registering a nested directory.
 entry_points: compozy workspace info; compozy loop run; compozy session new; compozy config set --scope workspace
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260729-nearest-workspace-case-alias
 fix_status: fixed
 retest_status: pass
@@ -47,3 +47,6 @@ Read the detail with `include_sessions=false`. Confirm that it keeps agents, ski
 
 Run `task list --workspace <id>` with an active managed session identity. Compare its workspace with the operator result.
 Request the session by ID with `skip_mcp_summary=true`. Verify its ID, profile, and workspace, and verify the response omits `mcp_summary`.
+
+QA impact 2026-12-21 (#2408): the `include_sessions=false` read is new and was not walked.
+The earlier pass covers the other steps.
