@@ -692,6 +692,7 @@ test.describe("Browser of a session", () => {
           `<script>onmessage = ({ data }) => { document.title = data; }</script>`
         )
       );
+      site.serve("/orders", browserRowPage(green, `<script>window.open("/coupon")</script>`));
       site.serve("/ad-ready", adReady.promise);
       site.serve(
         "/news",
@@ -751,6 +752,14 @@ test.describe("Browser of a session", () => {
       await expect(homeTab).toHaveAccessibleName(/^signed in/);
       await expect(browser.getByRole("tab", { name: /^signin/ })).toHaveCount(0);
       await expect(browser.getByRole("tab", { name: /^privacy/ })).toHaveCount(1);
+
+      // This page tried to open its window during its load, before the operator showed it.
+      await browser.getByRole("tab", { name: /^orders/ }).click();
+      await browserPageOnScreen(browser, green);
+      await expect(browser.getByRole("tab", { name: /^coupon/ })).toHaveCount(0);
+      await blocked.click();
+      await appPage.getByRole("menuitem", { name: /\/coupon/ }).click();
+      await expect(activeTab(browser)).toHaveAccessibleName(/^coupon/);
     });
 
     // E2E-014
