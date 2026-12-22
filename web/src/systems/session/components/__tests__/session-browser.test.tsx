@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AgentIdentitySource } from "@/systems/agent/lib/agent-identity";
+import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
 import {
   browserApi,
   pendingBrowserAnnotationsStore,
@@ -16,6 +18,8 @@ import {
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import type { SubagentPayload } from "../../adapters/subagent-api";
+import { sessionKeys } from "../../lib/query-keys";
 import {
   pendingLoginsFixture,
   SESSION_BROWSER_BUTTON_STATES,
@@ -65,6 +69,48 @@ const login: BrowserLoginRequest = {
   delivery_state: "pending",
 };
 
+const agents: AgentIdentitySource[] = [
+  {
+    name: "Atlas",
+    label: "Atlas",
+    resolved_appearance: { version: 1, avatar: "emoji", emoji: "🧭", color: "#7c5cff" },
+  },
+  {
+    name: "reviewer",
+    label: "Reviewer",
+    resolved_appearance: { version: 1, avatar: "emoji", emoji: "🔍", color: "#22a06b" },
+  },
+];
+const readAgents = () => agents;
+const reviewer: SubagentPayload = {
+  subagent_id: "sub-reviewer",
+  workspace_id: scope.workspaceId,
+  parent_session_id: sessionId,
+  parent_turn_id: "turn-one",
+  child_session_id: "sess-reviewer",
+  origin: "delegated",
+  provider_tool_call_id: null,
+  title: "Checkout reviewer",
+  role: "general",
+  status: "running",
+  work_state: "working",
+  runtime: { agent: "reviewer", provider: "codex", model: "", reasoning_effort: "", speed: "" },
+  depth: 1,
+  progress: "",
+  result: null,
+  result_preview: "",
+  result_truncated: false,
+  error: null,
+  wait_timed_out: false,
+  archived_at: null,
+  delivery: "none",
+  isolation: "shared",
+  created_at: "2026-12-01T12:00:00Z",
+  started_at: "2026-12-01T12:00:00Z",
+  settled_at: null,
+  updated_at: "2026-12-01T12:00:00Z",
+};
+
 /** The answer that the Browser window gives on the page of the request. */
 function FinishOnPage() {
   const { resolve } = useBrowserLoginRequests(scope, [tab]);
@@ -78,6 +124,11 @@ function FinishOnPage() {
 
 function renderInShell(view: ReactNode, windows: Record<string, unknown> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The open conversation holds the roster of its subagents.
+  client.setQueryData(sessionKeys.subagents(scope.workspaceId, sessionId), {
+    pages: [{ subagents: [reviewer] }],
+    pageParams: [""],
+  });
   const userOpen = vi.fn().mockResolvedValue("browser-window");
   const userClose = vi.fn().mockResolvedValue(true);
   const shell = {
@@ -90,7 +141,9 @@ function renderInShell(view: ReactNode, windows: Record<string, unknown> = {}) {
   } as unknown as OsShellHandle;
   render(
     <QueryClientProvider client={client}>
-      <OsShellContext value={shell}>{view}</OsShellContext>
+      <AgentIdentityCatalogContext value={readAgents}>
+        <OsShellContext value={shell}>{view}</OsShellContext>
+      </AgentIdentityCatalogContext>
     </QueryClientProvider>
   );
   return { user: userEvent.setup(), userOpen, userClose, client };
@@ -319,6 +372,22 @@ describe("Session Browser controls", () => {
       outcome: "canceled",
     });
     expect(screen.queryByText(/Complete the CAPTCHA/)).toBeNull();
+  });
+
+  it("shows the face of the agent that asks, for the session and for its subagent", async () => {
+    vi.spyOn(browserApi, "pendingLogins").mockResolvedValue(
+      pendingLoginsFixture(
+        { login, tab, agent: "Release check" },
+        {
+          login: { ...login, request_id: "login-two", session_id: "sess-reviewer" },
+          tab,
+          agent: "Checkout reviewer",
+        }
+      )
+    );
+    renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+    expect(await screen.findByRole("region", { name: /^Release check/ })).toHaveTextContent("🧭");
+    expect(screen.getByRole("region", { name: /^Checkout reviewer/ })).toHaveTextContent("🔍");
   });
 
   it("returns a declined request when the daemon refuses the answer", async () => {
