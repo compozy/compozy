@@ -233,15 +233,24 @@ func TestDriverEvents(t *testing.T) {
 	})
 	t.Run("Should skip a closed popup before Chromium sends its detach event", func(t *testing.T) {
 		t.Parallel()
-		d, calls := scriptedPage(t, []step{{"Target.closeTarget", "{}"}})
+		d, calls := scriptedPage(t, []step{{"Target.closeTarget", "{}"}, {"Target.closeTarget", "{}"}})
 		d.target = "page"
 		d.sessions["popup"] = "child"
-		d.PopupClosed("child")
+		if d.ClosePopup(t.Context(), "popup", "other") == nil || d.ClosePopup(t.Context(), "root", "page") == nil {
+			t.Fatal("The popup close accepted an unrelated target.")
+		}
+		if err := d.ClosePopup(t.Context(), "popup", "child"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.session("popup"); err != nil {
+			t.Fatal("The debugger release lost its session before detach.")
+		}
 		if err := d.dispose(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if seen := <-calls; len(seen) != 1 || seen[0].Params["targetId"] != "page" {
-			t.Fatalf("expected only the root close: %v", seen)
+		if seen := <-calls; len(seen) != 2 || seen[0].Session != "" || seen[0].Params["targetId"] != "child" ||
+			seen[1].Params["targetId"] != "page" {
+			t.Fatalf("Expected one browser command per target, got %v", seen)
 		}
 	})
 	t.Run("Should close a popup before the root and release the process once", func(t *testing.T) {

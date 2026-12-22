@@ -147,25 +147,38 @@ func (p *popupPage) Close(ctx context.Context) error {
 			slog.DebugContext(ctx, "Cannot isolate the paused popup.", fieldTabID, p.opener.id)
 		}
 	}
-	// The browser attached this target. The opener's session may not own it.
-	err := p.PageDriver.Call(ctx, p.sid, 0, "Target.closeTarget", map[string]string{"targetId": p.target}, nil)
-	if err != nil {
-		err = p.PageDriver.Call(ctx, p.sid, 0, "Page.close", nil, nil)
-	}
+	err := p.closeTarget(ctx)
 	if waiting && err == nil {
 		p.opener.workers.Go(p.releaseOnClose)
-	}
-	driver := p.PageDriver
-	if parent, ok := driver.(*popupPage); ok {
-		driver = parent.PageDriver
-	}
-	if page, ok := driver.(*headlessPage); ok && err == nil {
-		page.PopupClosed(p.target)
 	}
 	if errors.Is(err, os.ErrClosed) {
 		return nil
 	}
 	return err
+}
+
+func (p *popupPage) closeTarget(ctx context.Context) error {
+	driver := p.PageDriver
+	if parent, ok := driver.(*popupPage); ok {
+		driver = parent.PageDriver
+	}
+	if page, ok := driver.(*headlessPage); ok {
+		return page.ClosePopup(ctx, p.sid, p.target)
+	}
+	return driver.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": p.target}, nil)
+}
+
+func (p *popupPage) runIfWaiting(ctx context.Context) error {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return os.ErrClosed
+	}
+	// Fetch can deliver the first request before Chromium replies to resume.
+	// The probe already owns the release when that request triggers a close.
+	p.waiting = false
+	p.mu.Unlock()
+	return p.PageDriver.Call(ctx, p.sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
 }
 
 func (p *popupPage) blockExecution(ctx context.Context) error {
@@ -185,16 +198,6 @@ func (p *popupPage) releaseOnClose() {
 	if err != nil && !errors.Is(err, os.ErrClosed) && ctx.Err() == nil {
 		slog.DebugContext(ctx, "Cannot release the closing popup.", fieldTabID, p.opener.id)
 	}
-}
-
-func (p *popupPage) runIfWaiting(ctx context.Context) error {
-	if err := p.Call(ctx, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
-		return err
-	}
-	p.mu.Lock()
-	p.waiting = false
-	p.mu.Unlock()
-	return nil
 }
 
 // Only the opener's event worker changes the routing table. Never deliver child events to the opener.

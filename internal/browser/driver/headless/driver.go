@@ -319,18 +319,26 @@ func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url stri
 	return err
 }
 
-// PopupClosed keeps the session routable until detach without scheduling a second close.
-func (d *Driver) PopupClosed(target string) {
+// ClosePopup uses the browser connection. The popup session can disappear
+// before Chromium sends the reply to Target.closeTarget.
+func (d *Driver) ClosePopup(ctx context.Context, sid, target string) error {
+	d.mu.Lock()
+	owned := !d.closed && sid != d.root && target != "" && target != d.target && d.sessions[sid] == target
+	d.mu.Unlock()
+	if !owned {
+		return os.ErrClosed
+	}
+	err := d.closeTarget(ctx, target)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed || target == "" || target == d.target {
-		return
+	if d.closed || d.sessions[sid] != target {
+		return os.ErrClosed
 	}
-	for sid, id := range d.sessions {
-		if id == target {
-			d.sessions[sid] = ""
-		}
+	if err == nil {
+		// Keep the session routable for the debugger release until detach.
+		d.sessions[sid] = ""
 	}
+	return err
 }
 
 func (d *Driver) dispose(ctx context.Context) error {

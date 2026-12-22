@@ -1403,7 +1403,7 @@ func TestBrowserService(t *testing.T) {
 				if fail != "Fetch.enable" {
 					want = append(want, "child/Emulation.setScriptExecutionDisabled")
 				}
-				want = append(want, "child/Target.closeTarget")
+				want = append(want, "/Target.closeTarget")
 				if fail == "" {
 					want = append(want, "child/Runtime.runIfWaitingForDebugger")
 				}
@@ -1416,6 +1416,26 @@ func TestBrowserService(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should close a popup probe when its first request precedes the resume reply", func(t *testing.T) {
+		t.Parallel()
+		opener := &liveTab{}
+		opener.media.life = t.Context()
+		p := &popupPage{opener: opener, sid: "child", target: "popup", waiting: true}
+		var calls []string
+		p.PageDriver = mockPage{call: func(ctx context.Context, sid string, _ uint64, method string, _, _ any) error {
+			calls = append(calls, sid+"/"+method)
+			if method == "Runtime.runIfWaitingForDebugger" {
+				// A GET probe closes the original target before it opens an independent tab.
+				return p.Close(ctx)
+			}
+			return nil
+		}}
+		requireOK(t, p.runIfWaiting(t.Context()))
+		opener.workers.Wait()
+		if !slices.Equal(calls, []string{"child/Runtime.runIfWaitingForDebugger", "/Target.closeTarget"}) {
+			t.Fatalf("Unexpected probe commands = %v", calls)
+		}
+	})
 	t.Run("Should preserve the operator close in the agent error, monitor and sign-in", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
