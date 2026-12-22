@@ -16,9 +16,7 @@ type pendingLoopOpen struct {
 	reason CloseReason
 }
 
-func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*liveTab, error) {
 	if reason := m.pendingLoopOpens[t.id].reason; reason != "" {
 		return nil, closedTabError(reason)
 	}
@@ -32,14 +30,22 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 		return nil, missingTab()
 	}
 	count := 0
+	var best *liveTab
+	bestRank := 3
 	for _, old := range m.tabs {
 		if !old.same(t.owner) {
 			continue
 		}
 		count++
 		if reuse && old.canReuse(t) {
-			return old, nil
+			rank := reuseRank(t.owner, t.info.HomeSessionID, old.snapshotForRestore())
+			if rank < bestRank || rank == bestRank && old.id < best.id {
+				best, bestRank = old, rank
+			}
 		}
+	}
+	if best != nil {
+		return best, nil
 	}
 	cfg := m.liveConfig()
 	if len(m.tabs) >= cfg.MaxTabs || count >= cfg.WorkspaceTabs {
@@ -51,7 +57,7 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 
 // A restore can join an existing tab with the same owner. The caller holds Manager.mu.
 func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
-	if !restore || !existing.same(t.owner) {
+	if !restore || !existing.same(t.owner) || existing.info.Life != t.info.Life {
 		return nil, denied()
 	}
 	if existing.ready || existing.opening && existing.restore != nil && t.restore != nil &&
@@ -63,7 +69,8 @@ func reserveExisting(existing, t *liveTab, restore bool) (*liveTab, error) {
 
 func (m *Manager) canRestoreLocked(t *liveTab) bool {
 	d, ok := m.dormant[t.id]
-	return ok && !d.closing && d.workspace == t.owner.WorkspaceID && d.profile == t.owner.ProfileID
+	return ok && max(1, d.request.placement.life) == t.info.Life && !d.closing && d.workspace == t.owner.WorkspaceID &&
+		d.profile == t.owner.ProfileID
 }
 
 func (t *liveTab) canReuse(candidate *liveTab) bool {
@@ -106,7 +113,7 @@ func (m *Manager) prepareAndReserve(
 	if restore {
 		tab.restore = &tabRestore{done: make(chan struct{}), viewer: r.forViewer}
 	}
-	existing, err = m.reserve(tab, r.ReuseExisting, restore)
+	existing, err = m.reserve(ctx, tab, r.ReuseExisting, restore)
 	return tab, existing, err
 }
 
@@ -127,6 +134,7 @@ func (m *Manager) open(
 	defer func() {
 		if err != nil && t.opening {
 			m.mu.Lock()
+			delete(m.pending, t.pageKey())
 			if m.tabs[id] == t {
 				delete(m.tabs, id)
 			}
@@ -150,10 +158,9 @@ func (m *Manager) open(
 	if restore {
 		save = saveDisplay
 	}
-	if err := m.persist(ctx, t, save); err != nil {
+	if err := m.savePending(ctx, t, save); err != nil {
 		return TabSnapshot{}, err
 	}
-	m.mu.Lock()
 	if m.tabs[id] != t || m.closed || t.driverStopped() || m.removing[a.WorkspaceID] != "" ||
 		restore && !m.canRestoreLocked(t) {
 		m.mu.Unlock()
@@ -177,6 +184,7 @@ func (m *Manager) open(
 	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
+	m.opened(ctx, a, view, r.Reveal, restore)
 	return view, nil
 }
 
@@ -229,7 +237,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	t.control = NewSessionControl(t.driver)
 
 	t.hub = t.newHub()
-	if err := m.openLogin(ctx, t, restore, ""); err != nil {
+	if err := m.openLogin(ctx, t, restore, t.info.OpenerTabID); err != nil {
 		return err
 	}
 	t.logs = NewLogBuffers(t.id, t.values)
@@ -251,9 +259,19 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 	origin := r.origin
 	if origin.CreatorKind == "" {
-		origin = TabOrigin{CreatorKind: a.Kind, Background: a.Kind == ActorAgent}
+		origin = creatorOf(a)
 	}
-	return &liveTab{
+	p := r.placement
+	if p.opener == "" && p.life == 0 {
+		if a.Kind == ActorAgent {
+			p.anchor = a.ID
+		}
+		if a.Kind == ActorHuman && r.SessionID != nil {
+			p.anchor = *r.SessionID
+		}
+	}
+	t := &liveTab{
+		anchor: p.anchor, homeKnown: p.life != 0 || p.opener != "",
 		incarnation:      m.nextPage.Add(1),
 		requestedRuntime: cmp.Or(r.Runtime, RuntimeAuto),
 		opening:          true,
@@ -281,4 +299,6 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 			PendingFileChoosers: []FileChooser{},
 		},
 	}
+	p.apply(&t.info)
+	return t
 }
