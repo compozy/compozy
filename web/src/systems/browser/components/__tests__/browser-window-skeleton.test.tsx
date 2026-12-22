@@ -34,7 +34,7 @@ import type { BrowserWireEvent } from "../../lib/browser-wire-client";
 import { browserDownloadsStore } from "../../stores/browser-downloads-store";
 import { browserTabKey, browserTabViewStore } from "../../stores/browser-tab-view-store";
 import { BrowserInfobar } from "../browser-infobar";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { browserDesktopBridge, type BrowserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
 import { BrowserViewportState } from "../browser-viewport-state";
@@ -2134,7 +2134,16 @@ it("scrolls, copies and opens the menu of a page that an agent drives (UT-028)",
 it("gives the menu actions of a desktop page to the app and not to the daemon", async () => {
   const send = vi.fn<BrowserPageStream["send"]>(() => true);
   shownPage.stream = { send, connected: true, passive: false, menu: false, opener: true };
-  const menuAction = vi.fn().mockResolvedValue(undefined);
+  const stage = document.createElement("div");
+  stage.dataset.browserGuest = tab.tab_id;
+  const page = document.createElement("webview");
+  page.tabIndex = 0;
+  stage.append(page);
+  document.body.append(stage);
+  onTestFinished(() => stage.remove());
+  // Chromium does the action in the page that has the focus, and an open menu has it.
+  const focused: (Element | null)[] = [];
+  const menuAction = vi.fn(async () => void focused.push(document.activeElement));
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, menuAction } });
   displayTab({ ...tab, runtime: "desktop" });
   await screen.findByLabelText("Page");
@@ -2156,6 +2165,7 @@ it("gives the menu actions of a desktop page to the app and not to the daemon", 
     await userEvent.click(await screen.findByRole("menuitem", { name }));
     expect(menuAction).toHaveBeenLastCalledWith(tab.tab_id, action, action);
   }
+  expect(focused).toEqual([page, page]);
   expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "context_action" }));
 });
 

@@ -95,6 +95,8 @@ Check its address and confirm that the source stays selected. Close the new tab 
     - Select the blocked address from the menu and verify that the page opens.
 45. Double-click a word in a paragraph. Copy the selection and verify that it contains only that word.
 46. Triple-click the same paragraph. Copy the selection and verify that it contains the entire paragraph.
+    - On **This computer**, right-click the selection and select **Copy**. Check the clipboard.
+    - Right-click a text field and select **Paste**. Verify the text in the field.
 47. Click a download link. Verify that the tab stops showing the loading icon and the original page stays visible.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.
