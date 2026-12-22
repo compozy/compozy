@@ -2,7 +2,7 @@ import type { InteractionResolver, InteractionState } from "@compozy/client-core
 import { LocaleProvider } from "@compozy/i18n/react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
-import { Text } from "react-native";
+import { Dimensions, Text } from "react-native";
 
 import { createFixtureNeedsYou } from "@/data/fixture-needs-you";
 import { fixtureRequests, type RequestFixture } from "@/data/needs-you-fixtures";
@@ -33,6 +33,8 @@ const INCOMPLETE = /The full request is not available here/;
 const labels = () => screen.getAllByRole("button").map(button => button.props.accessibilityLabel);
 
 describe("RequestCard", () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it("Should show the exact command and keep every choice in reach (US-018)", async () => {
     const onDecide = jest.fn();
     await render(<RequestCard entry={storyEntry(fixtureRequests.command)} onDecide={onDecide} />);
@@ -47,6 +49,9 @@ describe("RequestCard", () => {
   });
 
   it("Should shorten only the visible label of the one-time approval in Portuguese", async () => {
+    // Jest reports a font scale of 2, where the choices stack and keep their full labels.
+    const phone = { width: 390, height: 844, scale: 3, fontScale: 1 };
+    jest.spyOn(Dimensions, "get").mockReturnValue(phone);
     await render(
       <LocaleProvider locale="pt-BR">
         <RequestCard entry={storyEntry(fixtureRequests.command)} />
