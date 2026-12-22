@@ -375,8 +375,8 @@ it("delivers the first free press once after the daemon confirms a human writer"
     [{ type: "keyDown", keyCode: "k", modifiers: [] }],
     [{ type: "char", keyCode: "k", modifiers: [] }],
     [{ type: "keyUp", keyCode: "k", modifiers: [] }],
-    [{ type: "mouseDown" }],
-    [{ type: "mouseUp" }],
+    [{ type: "mouseDown", modifiers: [] }],
+    [{ type: "mouseUp", modifiers: [] }],
   ]);
   event.preventDefault.mockClear();
   contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
@@ -785,6 +785,20 @@ it("reports the first input and the first text of a document at once, then once 
   contents.emit("before-mouse-event", event, { type: "mouseWheel" });
   vi.advanceTimersByTime(1000);
   expect(reports()).toEqual([]);
+
+  // A move is a use of the page only while a button is down.
+  navigate("drag");
+  contents.emit("before-mouse-event", event, { type: "mouseUp" });
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  vi.advanceTimersByTime(1000);
+  expect(reports()).toEqual([]);
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(reports()).toHaveLength(1);
+  vi.advanceTimersByTime(1000);
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  expect(reports()).toEqual([{ epoch: 2, document: "drag", typed: false }]);
+  vi.advanceTimersByTime(1000);
+  navigate("third");
 
   // A shortcut is not text. An AltGr character is.
   contents.emit("before-input-event", event, { type: "keyDown", key: "b", control: true });

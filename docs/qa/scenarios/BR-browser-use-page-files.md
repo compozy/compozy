@@ -83,6 +83,8 @@ Check its address and confirm that the source stays selected. Close the new tab 
 40. On macOS, hold Command and click each link.
 41. On Windows and Linux, hold Control and click each link.
 42. Click each link with the middle mouse button.
+    - Repeat steps 40–42 on **This computer**. Start each step on a page that you did not click before.
+    - Verify that the first click also opens a new tab and that the source stays on its page.
 43. Right-click a link on the streamed page. Repeat on **This computer** with the desktop app zoom above 100%.
     - Verify that the same Browser menu opens at the pointer. Check **Copy link address** against the target URL.
     - Right-click the link again. Select **Open in new tab**. Verify the URL and confirm the source stays selected.

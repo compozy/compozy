@@ -5,6 +5,7 @@ import type { GuestGestures } from "./guest-gestures";
 import type { BrowserChord } from "./browser-keymap";
 import { GuestInput } from "./guest-input";
 import { GuestShortcuts } from "./guest-shortcuts";
+import type { ModifierKey } from "./modifier-keys";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -32,6 +33,7 @@ export interface GuestOptions {
   reportsInput?: boolean;
   /** The keys that the web shell uses now. */
   keymap?: () => readonly BrowserChord[] | undefined;
+  modifiers?: () => ModifierKey[];
   gestures?: GuestGestures;
 }
 
@@ -71,7 +73,7 @@ export class GuestDriver {
   constructor(
     guest: WebContents,
     emit: Emit,
-    { reportsInput, keymap, gestures }: GuestOptions = {}
+    { reportsInput, keymap, modifiers, gestures }: GuestOptions = {}
   ) {
     this.#gestures = gestures;
     this.#guest = guest;
@@ -121,6 +123,7 @@ export class GuestDriver {
         (this.#draining && !this.#awaitingFence && !this.#humanActive),
       blocked: press => this.#draining || (press && this.#humanInput()),
       keymap: () => keymap?.(),
+      modifiers: () => modifiers?.() ?? [],
       shortcut,
       delivered: ({ typed, press, offered }) => {
         this.#activity?.input(this.#epoch, typed);

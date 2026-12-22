@@ -5,6 +5,7 @@ import {
   type BrowserPress,
   type LegacyBrowserPress,
 } from "./browser-keymap";
+import type { ModifierKey } from "./modifier-keys";
 import { isBrowserShortcut } from "./renderer-bridge";
 
 type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
@@ -55,6 +56,8 @@ interface GuestInputHost {
   blocked: (press: boolean) => boolean;
   /** The keys of the web shell. An older one sends none. */
   keymap: () => readonly BrowserChord[] | undefined;
+  /** The modifier keys that the operator holds. A mouse event of Electron does not have them. */
+  modifiers: () => ModifierKey[];
   /** A key that the shell takes before the page. */
   shortcut: (press: BrowserPress | LegacyBrowserPress) => void;
   delivered: (input: DeliveredInput) => void;
@@ -65,15 +68,8 @@ function causes({ isAutoRepeat, key }: Electron.Input): boolean {
   return !isAutoRepeat && !["Alt", "AltGraph", "Shift"].includes(key);
 }
 
-function opensInFront({ button, modifiers = [] }: Electron.MouseInputEvent): boolean {
-  return (
-    button !== "middle" &&
-    !modifiers.some(name => /^(?:control|ctrl|meta|cmd|command)$/iu.test(name))
-  );
-}
-
-function dragging(mouse: Electron.MouseInputEvent): boolean {
-  return mouse.modifiers?.some(name => /button/iu.test(name)) ?? false;
+function opensInFront(button: string | undefined, modifiers: readonly ModifierKey[]): boolean {
+  return button !== "middle" && !modifiers.includes("control") && !modifiers.includes("meta");
 }
 
 const commandEvents = new Map<unknown, Electron.MouseInputEvent["type"]>([
@@ -89,6 +85,7 @@ export class GuestInput {
   readonly #commands = new Set<{ type: Electron.MouseInputEvent["type"] }>();
   readonly #host: GuestInputHost;
   #replaying = false;
+  #dragging = false;
   constructor(guest: WebContents, host: GuestInputHost) {
     this.#host = host;
     const { locked, blocked, delivered } = host;
@@ -139,18 +136,21 @@ export class GuestInput {
         return;
       }
       const press = mouse.type === "mouseDown";
+      if (press) this.#dragging = true;
+      if (mouse.type === "mouseUp") this.#dragging = false;
+      const modifiers = host.modifiers();
       const delivers = {
         typed: false,
-        press: press ? { foreground: opensInFront(mouse) } : undefined,
+        press: press ? { foreground: opensInFront(mouse.button, modifiers) } : undefined,
       };
       if (!blocked(press)) {
         // Scroll is a passive action, as in a streamed page. It does not keep the operator's control.
-        if (press || (mouse.type === "mouseMove" && dragging(mouse))) delivered(delivers);
+        if (press || (mouse.type === "mouseMove" && this.#dragging)) delivered(delivers);
         return;
       }
       event.preventDefault();
-      if (press) this.#enqueue({ ...mouse }, delivers);
-      else if (mouse.type === "mouseUp") this.#enqueue({ ...mouse });
+      if (press) this.#enqueue({ ...mouse, modifiers }, delivers);
+      else if (mouse.type === "mouseUp") this.#enqueue({ ...mouse, modifiers });
     });
   }
 
