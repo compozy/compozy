@@ -507,8 +507,9 @@ test("shares an app page with a web client and keeps the size of the app", async
     "/shared",
     browserRowPage(
       blue,
-      `<button onclick="document.title = 'First'">First</button>`,
-      `<button onclick="document.title = 'Second'">Second</button>`
+      `<button onclick="clicks.push('First')">First</button>`,
+      `<button onclick="clicks.push('Second')">Second</button>`,
+      `<script>var clicks = [];</script>`
     )
   );
   const desktop = await launchDesktop({ environment: foreground });
@@ -533,21 +534,25 @@ test("shares an app page with a web client and keeps the size of the app", async
     const client = await web.newPage({ viewport: { width: 1000, height: 640 } });
     await client.goto(runtime.url(`/browser/${shared}`), { waitUntil: "domcontentloaded" });
     const picture = appWindow(client, "browser").getByLabel("Browser page", { exact: true });
-    // The picture keeps the shape of the page in the app, also in a window of another shape.
+    // The picture keeps the shape of the page in the app, also in a window of another shape. Its
+    // bitmap has that shape only after a frame of the correct size, and then it accepts a click.
     const [width = 0, height = 0] = before;
     await expect
-      .poll(async () => {
-        const box = await picture.boundingBox();
-        return box ? Math.abs(box.width / box.height - width / height) : 1;
-      })
-      .toBeLessThan(0.03);
-    await expect(picture).toHaveAttribute("tabindex", "0");
-    // A wrong size moves the click to another row. The web client gives its size once, soon after
-    // it shows the page, so the first click can come before the app corrects it.
-    await expect(async () => {
-      await clickBrowserRow(picture, 1);
-      await expect(browserStripTab(browser, shared)).toContainText("Second", { timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
+      .poll(() =>
+        picture.evaluate((element, shape) => {
+          if (!(element instanceof HTMLCanvasElement) || element.tabIndex !== 0) return false;
+          const box = element.getBoundingClientRect();
+          return [box.width / box.height, element.width / element.height].every(
+            ratio => Math.abs(ratio - shape) < 0.03
+          );
+        }, width / height)
+      )
+      .toBe(true);
+    // A wrong size moves the click to another row, so one click must be sufficient.
+    await clickBrowserRow(picture, 1);
+    const clicks = () =>
+      guest.evaluate(node => (node as Electron.WebviewTag).executeJavaScript("clicks"));
+    await expect.poll(clicks).toEqual(["Second"]);
     expect(await size()).toEqual(before);
   } finally {
     await web.close();
