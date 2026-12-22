@@ -129,11 +129,11 @@ func TestBrowserHandlers(t *testing.T) {
 		h.Browser = stub
 		router := gin.New()
 		allowed := []string{"get", "list", "close", "bulk-close", "reopen", "reopen-latest", "update"}
-		operations := append(allowed,
+		operations := slices.Concat(allowed, []string{
 			"catalog-stream", "login-list", "find", "control", "evaluate", "install", "vault-put", "login-resolve",
 			"profile-import", "runtime", "annotation-start", "relay-ticket",
 			"journal-facets", "recent-visits", "downloads", "download-dismiss",
-		)
+		})
 		for _, op := range operations {
 			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))
 		}
@@ -561,4 +561,45 @@ func TestBrowserCatalogFrames(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestBrowserWaitControlAvailable(t *testing.T) {
+	t.Parallel()
+	for _, transport := range []string{"httpapi", "udsapi"} {
+		t.Run(transport, func(t *testing.T) {
+			t.Parallel()
+			m, _, id := newProbeTab(t, &probePage{})
+			h := NewBaseHandlers(&BaseHandlerConfig{TransportName: transport})
+			h.Browser = m
+			router := gin.New()
+			router.POST("/workspaces/:workspace_id/browsers/:tab_id/wait", h.BrowserOperation("wait"))
+			path := "/workspaces/ws/browsers/" + id + "/wait"
+			for _, tc := range []struct {
+				payload string
+				status  int
+			}{
+				{`{"control_available":true,"timeout_ms":100}`, http.StatusOK},
+				{`{"control_available":true,"text":"hello"}`, http.StatusBadRequest},
+			} {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(tc.payload))
+				req.Header.Set("Content-Type", "application/json")
+				router.ServeHTTP(rec, req)
+				if rec.Code != tc.status {
+					t.Fatalf("Wait status = %d, body = %s", rec.Code, rec.Body)
+				}
+				if tc.status != http.StatusOK {
+					continue
+				}
+				var result browser.WaitResult
+				if err := json.Unmarshal(
+					rec.Body.Bytes(),
+					&result,
+				); err != nil || result.TabID != id || !result.Matched ||
+					result.Condition != "control_available" {
+					t.Fatalf("Wait result = %+v, error = %v", result, err)
+				}
+			}
+		})
+	}
 }

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type EventPostRecordPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 type EventPostRecordPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -216,23 +220,4 @@ type FireLimitConfig struct {
 
 type ForgeCapabilitiesRequest struct {
 	RemoteURLs []string `json:"remote_urls"`
-}
-
-type ForgeCapabilitiesResponse struct {
-	SupportsPRDiscovery bool       `json:"supports_pr_discovery,omitempty"`
-	Served              bool       `json:"served"`
-	Available           bool       `json:"available"`
-	Winner              string     `json:"winner,omitempty"`
-	Provider            string     `json:"provider,omitempty"`
-	ServedRemote        string     `json:"served_remote,omitempty"`
-	RequestNoun         string     `json:"request_noun,omitempty"`
-	OpenActionLabel     string     `json:"open_action_label,omitempty"`
-	ViewActionLabel     string     `json:"view_action_label,omitempty"`
-	SupportsDraft       bool       `json:"supports_draft,omitempty"`
-	CompareURLTemplate  string     `json:"compare_url_template,omitempty"`
-	TemplatePaths       []string   `json:"template_paths,omitempty"`
-	CredentialSource    string     `json:"credential_source,omitempty"`
-	DefaultBranch       string     `json:"default_branch,omitempty"`
-	Cause               string     `json:"cause,omitempty"`
-	RetryAfter          *time.Time `json:"retry_after,omitempty"`
 }

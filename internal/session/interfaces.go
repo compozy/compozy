@@ -81,6 +81,7 @@ type WindowReconciler interface {
 
 // PromptRunIdentity is the complete authority tuple for one active prompt run.
 type PromptRunIdentity struct {
+	StartedAt   time.Time
 	LoopRunID   string
 	TurnID      string
 	WorkspaceID string

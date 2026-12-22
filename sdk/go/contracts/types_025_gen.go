@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type SessionsUsageSummaryResult struct {
+	Sessions []SessionUsageRow `json:"sessions"`
+	Complete bool              `json:"complete"`
+}
+
 type SessionsVerdictParams struct {
 	Workspace    string                         `json:"workspace,omitempty"`
 	Agent        string                         `json:"agent"`
@@ -288,5 +293,3 @@ type SpawnTTLExpiredPayload struct {
 }
 
 type Speed string
-
-type State string

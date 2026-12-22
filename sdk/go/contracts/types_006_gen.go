@@ -35,6 +35,13 @@ type BrowserSnapshotResult struct {
 	Image       []uint8  `json:"image,omitempty"`
 }
 
+type BrowserTabOrigin struct {
+	CreatorKind string `json:"creator_kind"`
+	CreatorID   string `json:"creator_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	Background  bool   `json:"background"`
+}
+
 type BrowserTabPage struct {
 	Awake         int                  `json:"awake"`
 	AgentsActive  int                  `json:"agents_active"`
@@ -216,9 +223,4 @@ type CmdPaletteConfirmation struct {
 	Title   string `json:"title"`
 	Body    string `json:"body,omitempty"`
 	Confirm string `json:"confirm"`
-}
-
-type CmdPaletteExecutionPolicy struct {
-	SingleFlight *bool `json:"single_flight,omitempty"`
-	RetrySafe    *bool `json:"retry_safe,omitempty"`
 }

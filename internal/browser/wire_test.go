@@ -449,6 +449,37 @@ func testInputStream(t *testing.T, mode string, page PageDriver) *Stream {
 
 func TestStreamInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should clear only the departing stream from the page visibility hold", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, mockPage{})
+		s.window.Pause(true)
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		other := &Viewer{mode: AttachRead, actor: s.viewer.actor, window: &viewerBuffer{}, hub: s.tab.hub}
+		other.actor.ID = "other"
+		s.tab.hub.viewers[other] = struct{}{}
+		second := &Stream{viewer: other, tab: s.tab}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
+		requireOK(t, second.Handle(ctx, []byte(`{"type":"on_screen","client_id":"other","on_screen":true}`)))
+		requireCode(
+			t,
+			second.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":false}`)),
+			ErrorCodePermissionDenied,
+		)
+		requireOK(t, other.Disconnect(ctx))
+		if !s.tab.control.sleepHeld() {
+			t.Fatal("A paused desktop viewer lost its hold.")
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":false}`)))
+		if s.tab.control.sleepHeld() {
+			t.Fatal("A hidden page kept its hold.")
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
+		requireOK(t, s.viewer.Disconnect(ctx))
+		if s.tab.control.sleepHeld() {
+			t.Fatal("A disconnected viewer kept its hold.")
+		}
+	})
 	t.Run("Should bind credentials to the current challenge and document", func(t *testing.T) {
 		t.Parallel()
 		calls := 0
@@ -1153,7 +1184,7 @@ func TestStreamInput(t *testing.T) {
 			t.Fatalf("retry display = %+v, viewport = %+v, theme = %s", s.viewer.display, s.tab.info.Viewport, theme)
 		}
 	})
-	t.Run("Should claim a free viewport on the first wheel and retain CSS coordinates", func(t *testing.T) {
+	t.Run("Should scroll a free viewport in CSS coordinates without taking control", func(t *testing.T) {
 		t.Parallel()
 		var events []map[string]any
 		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
@@ -1180,13 +1211,8 @@ func TestStreamInput(t *testing.T) {
 		}
 		messages, err := s.window.Flush(time.Time{})
 		requireOK(t, err)
-		if len(messages) != 1 {
-			t.Fatalf("control messages = %+v", messages)
-		}
-		var state ControlState
-		requireOK(t, json.Unmarshal(messages[0].Data, &state))
-		if state.Owner != s.viewer.actor.OwnerKey() {
-			t.Fatalf("owner after scroll = %s", state.Owner)
+		if state := s.tab.control.Observe(); len(messages) != 0 || state.Owner != Unclaimed || state.Epoch != 1 {
+			t.Fatalf("Control after scroll = %+v, messages = %+v", state, messages)
 		}
 	})
 	t.Run("Should sample the latest viewport cursor without delaying a press", func(t *testing.T) {

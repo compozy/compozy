@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type State string
+
 type SteerDeliveryMode string
 
 const (
@@ -259,20 +261,4 @@ type TaskUnblockedPayload struct {
 	Details        json.RawMessage `json:"details,omitempty"`
 	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
 	ClearNote      string          `json:"clear_note,omitempty"`
-}
-
-type TerminalClosedPayload struct {
-	Event       HookEvent    `json:"event"`
-	Timestamp   time.Time    `json:"timestamp"`
-	WorkspaceID string       `json:"workspace_id"`
-	ProfileID   string       `json:"profile_id"`
-	TerminalID  string       `json:"terminal_id,omitempty"`
-	ActorKind   string       `json:"actor_kind"`
-	ActorID     string       `json:"actor_id"`
-	SessionID   string       `json:"session_id,omitempty"`
-	RunID       string       `json:"run_id,omitempty"`
-	Generation  int64        `json:"generation,omitempty"`
-	At          time.Time    `json:"at"`
-	Exit        TerminalExit `json:"exit"`
-	Reason      string       `json:"reason"`
 }
