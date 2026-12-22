@@ -10,6 +10,7 @@ import {
   type BrowserTestSite,
 } from "../fixtures/browser-agent";
 import { appWindow, openAppWindow, windowID } from "../fixtures/os-navigation";
+import { openPeerPage } from "../fixtures/os-shell-helpers";
 import { showTab, windowManagerSnapshot } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { settingsOperatorSelectors } from "../fixtures/selectors";
@@ -200,12 +201,14 @@ test("page first", async ({ appPage, browser: client, runtime, walk }) => {
     await expect(commandPalette(appPage)).toHaveCount(0);
   });
 
-  const context = await client.newContext();
+  await selectPage(browser, shared);
+  await browserPageOnScreen(browser, green);
+  const secondPage = await openPeerPage(client, runtime);
   try {
-    const secondPage = await context.newPage();
     const secondBrowser = await showPage(secondPage, runtime, shared);
-    await browserPageOnScreen(secondBrowser, green);
-    await selectPage(browser, shared);
+    // One operator has a page in one window at a time. The other window shows this message.
+    const away = secondBrowser.locator('[data-state="elsewhere"]');
+    await expect(away).toContainText("This page is in another window");
     await focusPage(browser, green);
     await appPage.keyboard.press("ControlOrMeta+k");
     await walk.observe("11", "The palette opens in the client with the key", appPage, () =>
@@ -215,9 +218,10 @@ test("page first", async ({ appPage, browser: client, runtime, walk }) => {
       await secondPage.waitForTimeout(reportWindow);
       await expect(commandPalette(secondPage)).toHaveCount(0);
       await expect(activeTab(secondBrowser)).toHaveAccessibleName(/^arrived/);
+      await expect(away).toBeVisible();
     });
   } finally {
-    await context.close();
+    await secondPage.context().close();
   }
 });
 
