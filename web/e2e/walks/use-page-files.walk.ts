@@ -12,6 +12,7 @@ import {
   toolOutput,
   type BrowserTestSite,
 } from "../fixtures/browser-agent";
+import type { BrowserRuntime } from "../fixtures/runtime";
 import {
   addressField,
   browserClient,
@@ -392,35 +393,68 @@ test("Links in the background", async ({ appPage, runtime, walk }) => {
   await openInBackground("42 middle click", 2, { button: "middle" });
 });
 
-test("Copy of one word", async ({ appPage, runtime, walk }) => {
-  // The line fills its row, so a click in the middle of the row is on the middle word.
-  site.serve(
-    "/order",
-    browserRowPage(blue, `<p style="line-height:20vh">Order confirmed today</p>`)
-  );
+// The line fills its row, so a click in the middle of the row is on the middle word.
+const orderLine = `<p style="line-height:20vh">Order confirmed today</p>`;
+
+/** Shows a page with one row that nobody controls, in an app that can read the clipboard. */
+async function showFreePage(appPage: Page, runtime: BrowserRuntime, row: string) {
+  site.serve("/order", browserRowPage(blue, row));
   const workspaceId = await openProject(appPage, runtime);
   const tabId = await browserClient(runtime, workspaceId).open(site.url("/order"));
   const browser = await showPage(appPage, runtime, tabId);
   await appPage.context().grantPermissions(["clipboard-read", "clipboard-write"], {
     origin: new URL(runtime.url("/")).origin,
   });
+  return browser;
+}
 
-  // The first click takes control, and the page accepts no key until the client knows that.
-  const page = await browserPageOnScreen(browser, blue);
-  const driving = appPage.waitForResponse(async response => {
-    if (!new URL(response.url()).pathname.endsWith(`/browsers/${tabId}`)) return false;
-    const tab = (await response.json()) as { viewer?: { driving: boolean } };
-    return tab.viewer?.driving === true;
-  });
-  await clickBrowserRow(page, 3);
-  await driving;
+const expectClipboard = (page: Page, text: string) =>
+  expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+
+test("Copy of one word", async ({ appPage, runtime, walk }) => {
+  const browser = await showFreePage(appPage, runtime, orderLine);
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 0, { clickCount: 2 });
   await appPage.keyboard.press("ControlOrMeta+c");
   await walk.observe(
     "45 double-click a word and copy",
     "The page selects one word, and the clipboard has only that word",
     appPage,
-    () =>
-      expect.poll(() => appPage.evaluate(() => navigator.clipboard.readText())).toBe("confirmed")
+    () => expectClipboard(appPage, "confirmed")
+  );
+});
+
+test("Keys straight after the first click", async ({ appPage, runtime, walk }) => {
+  const field = `<input aria-label="Quantity" style="display:block;box-sizing:border-box;width:100%;height:20vh;border:0;font:32px sans-serif">`;
+  const browser = await showFreePage(appPage, runtime, field);
+  // This click takes control. No wait comes between it and the keys.
+  await clickBrowserRow(await browserPageOnScreen(browser, blue), 0);
+  await appPage.keyboard.type("42 boxes");
+  await appPage.keyboard.press("ControlOrMeta+a");
+  await appPage.keyboard.press("ControlOrMeta+c");
+  await walk.observe(
+    "45 type straight after the first click on a free page",
+    "The field has all the characters in order, and the clipboard has the same text",
+    appPage,
+    () => expectClipboard(appPage, "42 boxes")
+  );
+});
+
+test("First drag on a free page", async ({ appPage, runtime, walk }) => {
+  const browser = await showFreePage(appPage, runtime, orderLine);
+  const canvas = await browserPageOnScreen(browser, blue);
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("The Browser page has no bounds.");
+  // The press takes control. The drag starts and ends beside the text of the first row.
+  const y = box.y + box.height / 10;
+  await appPage.mouse.move(box.x + box.width * 0.02, y);
+  await appPage.mouse.down();
+  await appPage.mouse.move(box.x + box.width * 0.98, y, { steps: 12 });
+  await appPage.mouse.up();
+  await appPage.keyboard.press("ControlOrMeta+c");
+  await walk.observe(
+    "45 drag over a line as the first action on a free page",
+    "The page selects the whole line, and the clipboard has the line",
+    appPage,
+    () => expectClipboard(appPage, "Order confirmed today")
   );
 });
