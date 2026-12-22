@@ -415,6 +415,42 @@ func TestBrowserService(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should return an empty owner list when a reused tab cannot wake at either limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, tab.TabID))
+		blocker, err := m.Open(ctx, op, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		m.cfg.MaxTabs = 1
+		for _, scope := range []string{"daemon", "workspace"} {
+			if scope == "workspace" {
+				m.cfg.WorkspaceTabs = 1
+			}
+			_, err = m.Open(ctx, a, OpenRequest{ReuseExisting: true, Reveal: true})
+			requireCode(t, err, ErrorCodeTabLimitReached)
+			e, ok := errors.AsType[*Error](err)
+			if !ok || e.Scope != scope || e.OwnTabIDs == nil || len(e.OwnTabIDs) != 0 {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(e)
+			requireOK(t, err)
+			var fields map[string]json.RawMessage
+			requireOK(t, json.Unmarshal(data, &fields))
+			if string(fields["own_tab_ids"]) != "[]" || bytes.Contains(data, []byte(blocker.TabID)) {
+				t.Fatal(string(data))
+			}
+			requireSleepingPage(t, m, a, tab.TabID)
+		}
+		requireOK(t, m.Close(ctx, op, blocker.TabID))
+		woke, err := m.Open(ctx, a, OpenRequest{ReuseExisting: true})
+		requireOK(t, err)
+		if woke.TabID != tab.TabID || woke.State != tabReady {
+			t.Fatal(woke)
+		}
+	})
 	for _, outcome := range []string{"close", "cancel", "stop error", "success"} {
 		t.Run("Should hold the slot during a slow unload with "+outcome, func(t *testing.T) {
 			t.Parallel()
@@ -812,6 +848,82 @@ func TestBrowserService(t *testing.T) {
 				t.Fatalf("Reused %s, want %s.", reused.TabID, id)
 			}
 			requireOK(t, m.Close(ctx, op, id))
+		}
+	})
+	t.Run("Should prefer awake matches within each reuse rank and wake the best sleeping match", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		m.cfg.Sessions = browserHomes(a)
+		root := "root"
+		var want []string
+		for _, tc := range []struct {
+			actor   Actor
+			session *string
+		}{{a, nil}, {op, &root}, {op, nil}} {
+			req := OpenRequest{SessionID: tc.session}
+			first, err := m.Open(ctx, tc.actor, req)
+			requireOK(t, err)
+			second, err := m.Open(ctx, tc.actor, req)
+			requireOK(t, err)
+			sleeping := min(first.TabID, second.TabID)
+			requireOK(t, m.Sleep(ctx, op, sleeping))
+			requireSleepingPage(t, m, a, sleeping)
+			want = append(want, max(first.TabID, second.TabID), sleeping)
+		}
+		for _, id := range want {
+			got, err := m.Open(ctx, a, OpenRequest{ReuseExisting: true})
+			requireOK(t, err)
+			if got.TabID != id || got.State != tabReady {
+				t.Fatalf("Reused %s in state %s, want awake tab %s.", got.TabID, got.State, id)
+			}
+			requireOK(t, m.Close(ctx, op, id))
+		}
+	})
+	t.Run("Should reveal the reused home without another open hook or catalog insertion", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		m.cfg.Sessions = browserHomes(a)
+		opened := 0
+		m.cfg.ObserveTab = func(_ context.Context, _ Actor, _ *TabSnapshot, reason CloseReason) {
+			if reason == "" {
+				opened++
+			}
+		}
+		next := "next"
+		tab, err := m.Open(ctx, op, OpenRequest{SessionID: &next})
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, op, tab.TabID))
+		requireSleepingPage(t, m, a, tab.TabID)
+		events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+		requireOK(t, err)
+		for _, asleep := range []bool{true, false} {
+			before := m.catalogCursor()
+			raw := []byte(`{"reuse_existing":true,"reveal":true}`)
+			out, err := m.Execute(ctx, a, opOpen, "", raw)
+			requireOK(t, err)
+			view := out.(TabSnapshot)
+			if view.TabID != tab.TabID || view.HomeSessionID != next || view.Life != tab.Life || opened != 1 {
+				t.Fatal(view, opened)
+			}
+			if !asleep && m.catalogCursor() != before {
+				t.Fatal("Reusing an awake tab changed the catalog.")
+			}
+			reveals := 0
+			for len(events) > 0 {
+				event := <-events
+				if r := event.Reveal; r != nil {
+					reveals++
+					if r.TabID != tab.TabID || r.HomeSessionID != next || r.ExpiresIn != 10*time.Second ||
+						event.EventID != "" {
+						t.Fatal(event)
+					}
+				}
+			}
+			if reveals != 1 {
+				t.Fatalf("Got %d reveal events, want one.", reveals)
+			}
 		}
 	})
 	t.Run("Should page scoped tabs by immutable id across reorder and pin changes", func(t *testing.T) {
@@ -1634,6 +1746,13 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		if other.TabID == first.TabID || other.URL != report {
 			t.Fatal("The address without the query reused the failed report.")
+		}
+		requireOK(t, m.Sleep(ctx, operator, first.TabID))
+		requireSleepingPage(t, m, operator, first.TabID)
+		woke, err := m.Open(ctx, operator, OpenRequest{URL: destination, ReuseExisting: true})
+		requireOK(t, err)
+		if woke.TabID != first.TabID || woke.State != tabReady {
+			t.Fatal("The full address did not wake the original tab.")
 		}
 	})
 	t.Run("Should preserve the failed desktop address when switching runtimes", func(t *testing.T) {
