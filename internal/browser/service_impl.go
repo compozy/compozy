@@ -41,6 +41,7 @@ type Manager struct {
 	groups           map[SessionScope]groupHistory
 	pending          map[pageKey]*liveTab
 	placements       sync.Mutex
+	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
 	cfg              ServiceConfig
