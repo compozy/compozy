@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -14,6 +15,7 @@ import (
 )
 
 type ServiceConfig struct {
+	ObserveTab             func(context.Context, Actor, TabSnapshot, CloseReason)
 	Sessions               SessionDirectory
 	LiveConfig             func() LiveConfig
 	Runtime                RuntimeConfig
@@ -35,6 +37,7 @@ type ServiceConfig struct {
 }
 
 type Manager struct {
+	nextPage         atomic.Uint64
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
 	cfg              ServiceConfig
@@ -49,6 +52,8 @@ type Manager struct {
 }
 
 type liveTab struct {
+	incarnation       uint64
+	attachingPage     uint64
 	profileGeneration int64
 	createdAfter      int64
 	iconVersion       uint64
@@ -117,6 +122,7 @@ func NewService(options *ServiceConfig) *Manager {
 		removing:         make(map[string]string),
 		tickets:          NewAttachTickets(),
 	}
+	m.nextPage.Store(uint64(time.Now().UnixMilli()))
 	m.initLogin()
 	return m
 }
@@ -279,7 +285,7 @@ func (m *Manager) listedTabsLocked(a Actor) ([]string, int) {
 
 func (t *liveTab) stop(ctx context.Context) error {
 	if t.lease != nil {
-		defer t.lease.Release(t.id)
+		defer t.lease.Release(t.pageKey())
 	}
 	return t.stopDriver(ctx)
 }

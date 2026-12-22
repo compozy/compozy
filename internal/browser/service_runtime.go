@@ -35,6 +35,7 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	Incarnation                           uint64
 	Writer                                func() ActorKind
 	ViewerSize                            func(context.Context, int, int) error
 	LoadFailed                            func(string, int)
@@ -151,7 +152,7 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 		driver, err := m.cfg.Runtime.Desktop.Open(ctx, m.desktopTab(t, p))
 		if err != nil {
 			m.mu.Lock()
-			if source := m.tabs[t.id]; source != nil {
+			if source := m.tabs[t.id]; source != nil && source.attachingPage == t.incarnation {
 				source.attaching = nil
 			}
 			m.mu.Unlock()
@@ -193,11 +194,24 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 	defer m.mu.Unlock()
 	// During a runtime switch the source still holds the reservation.
 	if source := m.tabs[t.id]; source != nil && !source.ready {
+		source.attachingPage = t.incarnation
 		source.attaching = &TabSnapshot{
-			TabID: t.id, BrowserProfile: t.profile.BrowserProfile, Runtime: RuntimeDesktop,
-			State: "attaching", RuntimeReason: t.info.RuntimeReason,
-			URL: blankURL, Viewport: t.info.Viewport, Zoom: t.info.Zoom, ColorScheme: t.info.ColorScheme,
-			Control: ControlState{Owner: Unclaimed, Draining: true}, PendingFileChoosers: []FileChooser{},
+			Life:                t.info.Life,
+			HomeSessionID:       t.info.HomeSessionID,
+			Group:               t.info.Group,
+			Position:            t.info.Position,
+			Origin:              t.info.Origin,
+			TabID:               t.id,
+			BrowserProfile:      t.profile.BrowserProfile,
+			Runtime:             RuntimeDesktop,
+			State:               "attaching",
+			RuntimeReason:       t.info.RuntimeReason,
+			URL:                 blankURL,
+			Viewport:            t.info.Viewport,
+			Zoom:                t.info.Zoom,
+			ColorScheme:         t.info.ColorScheme,
+			Control:             ControlState{Owner: Unclaimed, Draining: true},
+			PendingFileChoosers: []FileChooser{},
 		}
 	}
 }
@@ -355,7 +369,7 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 	defer s.gate.RUnlock()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.tabs[t.id]; !ok {
+	if _, ok := l.tabs[t.pageKey()]; !ok {
 		return nil
 	}
 	s.mu.Lock()
