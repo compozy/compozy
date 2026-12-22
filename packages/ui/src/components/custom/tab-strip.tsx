@@ -278,7 +278,7 @@ export interface TabStripTabProps extends Omit<
 
 const TAB_INK = {
   default: "text-fg-2",
-  quiet: "text-subtle",
+  quiet: "text-[color-mix(in_oklab,var(--color-subtle)_90%,var(--color-fg))]",
   strong: "text-fg",
 } as const;
 

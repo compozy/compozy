@@ -189,6 +189,7 @@
     "browser_save_artifact": "Save artifact",
     "browser_save_this_private_image_in_the_session": "Save this private image in the session",
     "browser_screenshot": "Screenshot",
+    "browser_add_screenshot_to_conversation": "Add screenshot to conversation",
     "browser_screenshot_saved": "Screenshot saved",
     "browser_search_covers_loaded_entries_clear_the_search_to": "Search covers loaded entries. Clear the search to export all filtered entries.",
     "browser_search_loaded_entries": "Search loaded entries",

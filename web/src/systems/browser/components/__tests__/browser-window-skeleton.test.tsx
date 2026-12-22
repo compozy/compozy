@@ -9,6 +9,7 @@ import { browserKeys } from "../../lib/query-keys";
 import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
+import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
@@ -182,6 +183,58 @@ it.each([
     expect(onClose).not.toHaveBeenCalled();
   }
   expect(request).toHaveBeenCalledOnce();
+});
+
+function ClosedPages() {
+  const closed = useBrowserRecentlyClosed(app, "");
+  return (
+    <ul aria-label="Closed pages">
+      {closed.map(page => (
+        <li key={page.tab_id}>{page.title}</li>
+      ))}
+    </ul>
+  );
+}
+
+it("shows the page again after Reopen and takes it off the closed tabs", async () => {
+  const user = userEvent.setup();
+  let open = false;
+  const closedTab: BrowserTab = { ...tab, closed_at: "2026-12-22T04:00:00Z" };
+  vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) => {
+    if (filters?.closed) return browserTabPageFixture(open ? [] : [closedTab]);
+    return browserTabPageFixture(open ? [tab] : []);
+  });
+  const get = vi.spyOn(browserApi, "get").mockImplementation(async () => {
+    if (open) return tab;
+    throw new BrowserApiError(
+      "Tab not found.",
+      404,
+      "browser_tab_not_found",
+      undefined,
+      "loop_ended"
+    );
+  });
+  const reopen = vi.spyOn(browserApi, "reopenTab").mockImplementation(async () => {
+    open = true;
+    return tab;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrowserWindowApp {...app} />
+      <ClosedPages />
+    </QueryClientProvider>
+  );
+  await user.click(await screen.findByRole("button", { name: "Reopen" }));
+  await screen.findByLabelText("Page");
+  await waitFor(() =>
+    expect(screen.getByRole("list", { name: "Closed pages" })).toBeEmptyDOMElement()
+  );
+  expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  expect(reopen).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id
+  );
+  expect(get).toHaveBeenCalledTimes(2);
 });
 
 function WindowToolbar() {
