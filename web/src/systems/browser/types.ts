@@ -66,6 +66,8 @@ export interface BrowserWindowAppProps extends BrowserScope {
   tabId?: string;
   readOnly?: boolean;
   onOpenTab: (tabId: string, owner?: string) => void;
+  /** Shows a pop-up in place of its opener. Without it, `onOpenTab` shows the pop-up. */
+  onOpenPopup?: (tabId: string, openerId: string) => void;
   onOpenJournal: () => void;
   onOpenSettings: () => void;
   onOpenSession: (sessionId: string, owner?: string) => void;

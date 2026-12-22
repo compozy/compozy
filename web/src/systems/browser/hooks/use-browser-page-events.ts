@@ -263,8 +263,9 @@ export function useBrowserPageInbox(
     if (blocked) return;
     if (event.blocked) return addPopup(event.url);
     // Each client gets the event. Only the client of the gesture goes to the new page.
-    if (event.tab_id && event.foreground && event.client_id === (await browserClientId()))
-      app.onOpenTab(event.tab_id);
+    if (!event.tab_id || !event.foreground || event.client_id !== (await browserClientId())) return;
+    if (app.onOpenPopup) app.onOpenPopup(event.tab_id, tab.tab_id);
+    else app.onOpenTab(event.tab_id);
   }
   return {
     openPopup(value: string) {

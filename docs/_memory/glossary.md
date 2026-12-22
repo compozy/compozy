@@ -285,6 +285,14 @@ A **bundled procedural instruction** that a CompozyOS session can activate befor
 
 ---
 
+### Spec page
+
+The **spec page** is `_overview.html` in a spec directory: one self-contained page of about 2,000 words that a person reads before approving a spec. The agent writes `_overview.md` with the `cy-spec-page` skill. The `ext__spec_cycle__render_overview` tool checks it, adds facts read from the spec files, and writes the page. The spec files stay the authority. The page never replaces them.
+
+**UI label:** "spec page" in prose. Keep `_overview.md` and `_overview.html` as file names. Do not call it a summary, a report or a spec viewer.
+
+---
+
 ### Command palette identifiers
 
 **Command palette** is the prose name for the daemon-canonical command catalog and invocation surface.
