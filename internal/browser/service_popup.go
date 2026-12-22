@@ -324,16 +324,14 @@ func (t *liveTab) attachPopup(ctx context.Context, event pageEvent) error {
 	t.popups[p.sid] = p
 	p.window = t.popupWindow(event)
 	if p.window.cause == nil {
-		t.resolvePopup(p, "")
-		return p.Close(ctx)
+		return t.rejectPopup(ctx, p)
 	}
 	if !event.TargetInfo.CanAccessOpener && p.window.address != blankURL {
 		p.probe = make(chan struct{})
 	}
 	if err := t.guard(ctx, p.sid, targetPage); err != nil {
 		p.probe = nil
-		t.resolvePopup(p, "")
-		return p.Close(ctx)
+		return t.rejectPopup(ctx, p)
 	}
 	return nil
 }

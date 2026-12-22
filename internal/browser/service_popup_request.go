@@ -124,6 +124,20 @@ func (t *liveTab) discardPopup(p *popupPage) bool {
 	return true
 }
 
+func (t *liveTab) rejectPopup(ctx context.Context, p *popupPage) error {
+	t.resolvePopup(p, "")
+	if !p.waiting {
+		return p.Close(ctx)
+	}
+	// The opener must still route Fetch and detach events during cleanup.
+	t.workers.Go(func() {
+		if !t.discardPopup(p) {
+			t.failEventWorker(t.media.life)
+		}
+	})
+	return nil
+}
+
 func (t *liveTab) popupRequestPaused(p *popupPage, e CDPEvent) bool {
 	if !p.decided.CompareAndSwap(false, true) {
 		return true

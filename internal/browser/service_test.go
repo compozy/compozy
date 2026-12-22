@@ -1416,6 +1416,35 @@ func TestBrowserService(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should let the opener process events during rejected popup cleanup", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			guard := make(chan struct{})
+			page := mockPage{call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
+				if method == "Fetch.enable" {
+					select {
+					case <-guard:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return nil
+			}}
+			tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{}), hub: &StreamHub{}}
+			tab.media.life = t.Context()
+			event := pageEvent{SessionID: "child", WaitingForDebugger: true}
+			event.TargetInfo.TargetID = "popup"
+			handled := make(chan error, 1)
+			go func() { handled <- tab.attachPopup(t.Context(), event) }()
+			synctest.Wait()
+			if len(handled) == 0 {
+				t.Error("The opener waited for the popup guard.")
+			}
+			close(guard)
+			requireOK(t, <-handled)
+			tab.workers.Wait()
+		})
+	})
 	t.Run("Should close a popup probe when its first request precedes the resume reply", func(t *testing.T) {
 		t.Parallel()
 		opener := &liveTab{}
