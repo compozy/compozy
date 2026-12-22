@@ -1,20 +1,57 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { browserApi } from "../adapters/browser-api";
+import { browserDesktopBridge, subscribeToBrowser } from "../lib/browser-desktop";
 import { browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserTab } from "../types";
 import { useBrowserTabs } from "./use-browser-tabs";
 import type { BrowserWindowOptions } from "./use-browser-window";
 
-function useResumeSnapshot(current: BrowserTab | undefined, awaitingDetail: boolean) {
+function useResumeSnapshot(current: BrowserTab | undefined, fetching: boolean, failed: boolean) {
   const [dormant, setDormant] = useState<BrowserTab>();
   // A sibling can refresh the list while the daemon reserves this tab. Only a
   // successful detail response can end the dormant attempt, even after an error.
-  if (dormant && awaitingDetail) return dormant;
+  // The attaching view does not end it, but a page of the desktop app mounts from that view.
+  if (dormant && (fetching || failed))
+    return fetching && current?.state === "attaching" ? current : dormant;
   const next = current?.state === "dormant" ? current : undefined;
   if (dormant !== next) setDormant(next);
   return current;
+}
+
+/**
+ * Gives a page of the desktop app a place to attach to while the daemon wakes it. The read that
+ * wakes the page ends only after the app hosts it, so a second read gets the view to mount.
+ */
+function useAttachingView(app: BrowserWindowOptions, id: string, asleep: boolean) {
+  const client = useQueryClient();
+  const { workspaceId, profile, computerId } = app;
+  const shown = app.visible !== false && !app.readOnly && !isRemoteComputerId(computerId);
+  useEffect(() => {
+    const bridge = asleep && shown ? browserDesktopBridge() : undefined;
+    if (!bridge) return;
+    const scope = { workspaceId, profile, computerId };
+    const queryKey = browserKeys.tab(scope, id);
+    const read = new AbortController();
+    const stop = subscribeToBrowser(bridge, id, "open_tab", () => {
+      browserApi.get(scope, id, read.signal).then(
+        view => {
+          // The first read can end before this one. Its answer is the final one.
+          const waking = client.getQueryState(queryKey)?.fetchStatus === "fetching";
+          if (waking && view.state === "attaching") client.setQueryData(queryKey, view);
+        },
+        // The read that wakes the page reports the failure.
+        () => undefined
+      );
+    });
+    return () => {
+      stop();
+      read.abort();
+    };
+  }, [asleep, client, computerId, id, profile, shown, workspaceId]);
 }
 
 export function useSavedTab(app: BrowserWindowOptions, id: string) {
@@ -28,7 +65,8 @@ export function useSavedTab(app: BrowserWindowOptions, id: string) {
     listed?.state === "dormant" && pages.dataUpdatedAt > cached.dataUpdatedAt
       ? listed
       : (cached.data ?? listed);
-  const snapshot = useResumeSnapshot(latest, cached.fetchStatus !== "idle" || cached.isError);
+  const snapshot = useResumeSnapshot(latest, cached.fetchStatus !== "idle", cached.isError);
+  useAttachingView(app, id, snapshot?.state === "dormant");
   // Disable the restore list observer before refreshing other windows. A child effect
   // runs first and can refetch the dormant row over a successful detail response.
   const resumed = listed?.state === "dormant" && snapshot?.state === "ready";
