@@ -23,8 +23,9 @@ func main() {
 
 // toolDisplayTitles names each tool for catalogs such as the marketplace pages.
 var toolDisplayTitles = map[string]string{
-	"attach":     "Attach spec folder",
-	"panel_read": "Read Spec Cycle panel",
+	"render_overview": "Render spec overview",
+	"attach":          "Attach spec folder",
+	"panel_read":      "Read Spec Cycle panel",
 }
 
 func generate(check bool) error {
