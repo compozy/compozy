@@ -37,10 +37,10 @@ func windowManagerSnapshotProfile(key string) (string, bool) {
 
 // windowManagerRepository persists one typed aggregate per workspace, for one profile.
 type windowManagerRepository struct {
-	browserTabs browserRestorer
-	service     clientstate.Service
-	profileID   string
-	logger      *slog.Logger
+	browserHomes browserLayoutSource
+	service      clientstate.Service
+	profileID    string
+	logger       *slog.Logger
 
 	mu    sync.Mutex
 	locks map[windowmanager.WorkspaceID]*sync.Mutex
@@ -48,7 +48,8 @@ type windowManagerRepository struct {
 	// has seen or written; see emptyDesktopsPending.
 	emptyDesktopsSettled sync.Map
 	// Each partition lock protects its unconfirmed direct Browser links across focus commits.
-	liveBrowserLayouts sync.Map
+	liveBrowserLayouts     sync.Map
+	deferredBrowserLayouts sync.Map
 
 	// writeMu guards the durable-write section, not just the flag: a commit holds
 	// it shared from before its seal check until after its store write returns, so
@@ -133,6 +134,14 @@ func (r *windowManagerRepository) Load(
 			windowmanager.ErrSnapshotNotFound,
 		)
 	}
+	return r.loadBrowserLayout(ctx, workspaceID, nil)
+}
+
+func (r *windowManagerRepository) loadBrowserLayout(
+	ctx context.Context,
+	workspaceID windowmanager.WorkspaceID,
+	lookup windowmanager.BrowserHomeLookup,
+) (windowmanager.Snapshot, error) {
 	entry, err := r.service.Get(
 		ctx,
 		clientstate.WorkspaceID(workspaceID),
@@ -149,7 +158,7 @@ func (r *windowManagerRepository) Load(
 	if err != nil {
 		return snapshot, err
 	}
-	snapshot, err = r.reconcileLoadedSnapshot(ctx, workspaceID, snapshot, entry)
+	snapshot, err = r.reconcileLoadedSnapshot(ctx, workspaceID, snapshot, entry, lookup)
 	if err != nil {
 		return snapshot, err
 	}
@@ -258,6 +267,7 @@ func (r *windowManagerRepository) DeleteWorkspace(
 		return err
 	}
 	r.liveBrowserLayouts.Delete(workspaceID)
+	r.deferredBrowserLayouts.Delete(workspaceID)
 	r.emptyDesktopsSettled.Delete(workspaceID)
 	return nil
 }
@@ -302,6 +312,7 @@ func (r *windowManagerRepository) lockFor(workspaceID windowmanager.WorkspaceID)
 func (r *windowManagerRepository) forgetWorkspace(workspaceID windowmanager.WorkspaceID) {
 	r.mu.Lock()
 	r.liveBrowserLayouts.Delete(workspaceID)
+	r.deferredBrowserLayouts.Delete(workspaceID)
 	delete(r.locks, workspaceID)
 	r.mu.Unlock()
 }
