@@ -259,17 +259,23 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 	f := newInstanceCatalogFixture(t)
 	main := f.adopt(t, "coder")
 	f.register(t, "sess-ordinary", "peer")
-	nest := func(id, parent string, kind store.LineageKind) {
+	// Like real children, each row takes its parent's depth plus one under the main's
+	// root, and a continuation or fork names the agent it derives from.
+	nest := func(id, parent string, depth int, kind store.LineageKind) {
 		t.Helper()
 		f.register(t, id, "coder")
-		f.exec(t, "UPDATE sessions SET parent_session_id=?, root_session_id=?, lineage_kind=? WHERE id=?",
-			parent, main.MainSessionID, string(kind), id)
+		origin := ""
+		if kind.Derived() {
+			origin = "coder"
+		}
+		f.exec(t, "UPDATE sessions SET parent_session_id=?, root_session_id=?, spawn_depth=?, lineage_kind=?, "+
+			"origin_agent_name=? WHERE id=?", parent, main.MainSessionID, depth, string(kind), origin, id)
 	}
-	nest("sess-child", main.MainSessionID, store.LineageKindProvenance)
-	nest("sess-subagent", "sess-child", store.LineageKindProvenance)
-	nest("sess-child-continued", "sess-child", store.LineageKindContinue)
-	nest("sess-fork", main.MainSessionID, store.LineageKindFork)
-	nest("sess-fork-child", "sess-fork", store.LineageKindProvenance)
+	nest("sess-child", main.MainSessionID, 1, store.LineageKindProvenance)
+	nest("sess-subagent", "sess-child", 2, store.LineageKindProvenance)
+	nest("sess-child-continued", "sess-child", 2, store.LineageKindContinue)
+	nest("sess-fork", main.MainSessionID, 1, store.LineageKindFork)
+	nest("sess-fork-child", "sess-fork", 2, store.LineageKindProvenance)
 
 	thread := []string{main.MainSessionID, "sess-child", "sess-child-continued", "sess-subagent"}
 	operator := []string{"sess-fork", "sess-fork-child", "sess-ordinary"}

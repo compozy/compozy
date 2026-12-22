@@ -3003,6 +3003,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
 		addSessionCatalogListFacetParameters(t, baseline, current)
+		// #2471: catalog reads accept instance_threads and echo the applied mode.
+		addSessionCatalogInstanceThreads(t, baseline)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
@@ -5781,6 +5783,39 @@ func addSessionCatalogPinnedParameter(t *testing.T, baseline map[string]any) {
 			schema := parameter["schema"].(map[string]any)
 			schema["enum"] = append(schema["enum"].([]any), "pinned")
 		}
+	}
+}
+
+// addSessionCatalogInstanceThreads inserts the always-on thread mode after
+// exclude_instance_main on each catalog read and adds its optional echo to the
+// page and facets responses.
+func addSessionCatalogInstanceThreads(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	mode := func() map[string]any {
+		return map[string]any{"type": "string", "enum": []any{"include", "exclude", "only"}}
+	}
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
+		operation := paths[path].(map[string]any)["get"].(map[string]any)
+		parameters := operation["parameters"].([]any)
+		at := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "exclude_instance_main"
+		})
+		if at < 0 {
+			t.Fatalf("approved instance_threads: %s has no exclude_instance_main parameter", path)
+		}
+		operation["parameters"] = slices.Insert(parameters, at+1, any(map[string]any{
+			"in": "query", "name": "instance_threads", "schema": mode(),
+		}))
+		schema := operation
+		for _, key := range []string{"responses", "200", "content", "application/json", "schema", "properties"} {
+			next, ok := schema[key].(map[string]any)
+			if !ok {
+				t.Fatalf("approved instance_threads: %s response has no %s", path, key)
+			}
+			schema = next
+		}
+		schema["instance_threads"] = mode()
 	}
 }
 
