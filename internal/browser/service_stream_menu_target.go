@@ -88,7 +88,15 @@ func (t *liveTab) readMenuTarget(ctx context.Context, m *contextMenu, msg *strea
 	if err != nil {
 		return nil, err
 	}
+	// A navigation can invalidate the pending menu during the frame lookup.
+	c := m.viewer.hub.control
+	c.mu.Lock()
+	if c.page.menu != m {
+		c.mu.Unlock()
+		return nil, nil
+	}
 	m.menuFrame = frame
+	c.mu.Unlock()
 	args, err := json.Marshal(map[string]any{"id": m.id, "x": frame.x, "y": frame.y})
 	if err != nil {
 		return nil, err

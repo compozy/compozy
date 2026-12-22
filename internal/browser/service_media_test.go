@@ -53,6 +53,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		var pasted string
+		var navigateDuringLookup func()
 		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
 			switch method {
 			case cdpCreateWorld:
@@ -60,6 +61,9 @@ func TestBrowserMediaEvents(t *testing.T) {
 			case cdpEvaluate:
 				expr := params.(map[string]any)[fieldExpression].(string)
 				if strings.HasPrefix(expr, menuFrameAtPoint) {
+					if navigateDuringLookup != nil {
+						navigateDuringLookup()
+					}
 					return json.Unmarshal([]byte(`{"result":{"type":"object","subtype":"null"}}`), out)
 				}
 				if expr == "globalThis.compozyMenu.read()" {
@@ -69,6 +73,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 					)
 				}
 				return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+			case cdpDispatchMouseEvent:
+				if navigateDuringLookup != nil {
+					t.Fatal("The click reached a new document after the frame lookup.")
+				}
 			case cdpInsertText:
 				pasted = params.(map[string]any)[fieldText].(string)
 			}
@@ -181,6 +189,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 		}
 		pasted = ""
 		stale(s, next)
+		navigateDuringLookup = func() {
+			c.invalidateMenu(CDPEvent{Method: cdpPageFrameNavigated}, pageEvent{FrameID: "child"})
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mousePressed","button":"right","x":20,"y":30}`)))
 	})
 	t.Run("Should bound and scrub the menu target and refuse a client image address", func(t *testing.T) {
 		t.Parallel()
