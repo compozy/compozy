@@ -7745,6 +7745,7 @@ describe("Always-on drawer (#2471)", () => {
 
   let opened: Set<string>;
   let onlyStatus: number;
+  let details: Record<string, SessionPayload>;
   let fetcher: MockInstance<typeof globalThis.fetch>;
   const toggle = vi.fn<(key: string) => void>();
 
@@ -7773,6 +7774,7 @@ describe("Always-on drawer (#2471)", () => {
   beforeEach(() => {
     opened = new Set();
     onlyStatus = 200;
+    details = {};
     toggle.mockReset();
     fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
       const url = new URL((input as Request).url);
@@ -7783,6 +7785,8 @@ describe("Always-on drawer (#2471)", () => {
         });
       if (url.pathname.endsWith("/session-folders")) return json({ folders: [] });
       if (url.pathname === "/api/workspaces") return json({ workspaces: [] });
+      const detail = details[url.pathname.replace("/api/sessions/", "")];
+      if (detail) return json({ session: detail });
       if (url.pathname !== "/api/sessions") return json({ error: "not found" }, 404);
       const mode = url.searchParams.get("instance_threads");
       if (mode === "only" && onlyStatus !== 200) return json({ error: "down" }, onlyStatus);
@@ -7909,6 +7913,39 @@ describe("Always-on drawer (#2471)", () => {
     });
     expect(drawer).toHaveAttribute("aria-current", "page");
     expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("UT-033: Should plate the toggle for a child of the main and not for a child of an operator fork of it [BUG-2]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(1));
+    const lineage = (kind: string, parent: string) =>
+      ({ kind, parent_session_id: parent, root_session_id: "sess-main-0" }) as never;
+    details = {
+      "fork-1": row("fork-1", { lineage: lineage("fork", "sess-main-0") }),
+      "fork-child": row("fork-child", { lineage: lineage("spawn", "fork-1") }),
+      "child-1": row("child-1", { lineage: lineage("spawn", "sess-main-0") }),
+    };
+    const { update } = renderList({
+      sessions: [],
+      view: drawerView(),
+      currentSessionId: "fork-child",
+    });
+    const drawer = await screen.findByRole("button", { name: "Always-on agents, 1, collapsed" });
+    // The walk reads the fork's own lineage before it settles outside the thread.
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(
+          ([input]) => new URL((input as Request).url).pathname === "/api/sessions/fork-1"
+        )
+      ).toBe(true)
+    );
+    await waitFor(() => expect(drawer).not.toHaveAttribute("aria-current"));
+
+    update([], drawerView(), "child-1");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Always-on agents, 1, collapsed" })
+      ).toHaveAttribute("aria-current", "page")
+    );
   });
 
   it("UT-035: Should name the toggle in Brazilian Portuguese", async () => {

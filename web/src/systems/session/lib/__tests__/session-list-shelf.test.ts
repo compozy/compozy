@@ -348,6 +348,35 @@ describe("Group by: Project ordering (User first, UT-010)", () => {
     );
     expect(togetherGroups.map(group => group.scope.kind)).toEqual(["user", "project"]);
   });
+
+  it("UT-027: Should keep a project holding only always-on agents while empty projects are hidden", () => {
+    // Strip/Drawer read facets without instance threads: beta lists only for its agent's needs-you.
+    const groups = withInstanceProjectGroups(
+      projectSessionGroups(
+        {
+          by_workspace: [
+            { workspace_id: "ws-alpha", facets: facet(2) },
+            { workspace_id: "ws-beta", facets: { ...facet(0), instances_needing_attention: 1 } },
+          ],
+        },
+        { workspaces, lens: { profile: "default" } },
+        "en"
+      ),
+      ["ws-beta", "ws-beta"],
+      { workspaces, lens: { profile: "default" }, ready: true },
+      "en"
+    );
+    const viewGroups = projectGroupsForView(
+      groups,
+      { workspaces, lens: { profile: "default" }, showEmpty: false },
+      "en"
+    );
+
+    expect(viewGroups.map(group => [group.key, group.total])).toEqual([
+      ["project:ws-beta", 0],
+      ["project:ws-alpha", 2],
+    ]);
+  });
 });
 
 describe("Always-on row view model and batch eligibility (UT-010)", () => {
