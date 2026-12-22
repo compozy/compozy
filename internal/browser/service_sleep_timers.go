@@ -27,6 +27,7 @@ func (m *Manager) refreshFinishTimes(ctx context.Context, now time.Time, only *S
 			byScope[s] = make(map[string][]*liveTab)
 		}
 		t.finishRead = seq
+		t.finishPending = true
 		id := t.info.Origin.SessionID
 		byScope[s][id] = append(byScope[s][id], t)
 	}
@@ -42,6 +43,7 @@ func (m *Manager) refreshFinishTimes(ctx context.Context, now time.Time, only *S
 		for id, tabs := range pages {
 			for _, t := range tabs {
 				if m.tabs[t.id] == t && t.finishRead == seq {
+					t.finishPending = false
 					t.refreshFinished(now, facts[id])
 				}
 			}
@@ -67,9 +69,9 @@ func (t *liveTab) refreshFinished(now time.Time, fact SessionFact) {
 
 func (t *liveTab) due(now time.Time, cfg LiveConfig) string {
 	switch {
-	case t.creatorArchived:
+	case !t.finishPending && t.creatorArchived:
 		return "archive"
-	case !t.finishedAt.IsZero() && now.Sub(t.finishedAt) >= cfg.FinishedTimeout:
+	case !t.finishPending && !t.finishedAt.IsZero() && now.Sub(t.finishedAt) >= cfg.FinishedTimeout:
 		return sleepFinished
 	case cfg.IdleTimeout > 0 && now.Sub(t.activity) >= cfg.IdleTimeout:
 		return sleepIdle

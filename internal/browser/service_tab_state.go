@@ -112,7 +112,7 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		return TabSnapshot{}, err
 	}
 	remote := m.cfg.Runtime.Remote != nil && m.cfg.Runtime.Remote(ctx)
-	if err := m.lockIndexed(ctx, a); err != nil {
+	if err := m.lockPage(ctx, a, id); err != nil {
 		return TabSnapshot{}, err
 	}
 	if m.closed || m.removing[a.WorkspaceID] != "" {

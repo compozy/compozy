@@ -1621,6 +1621,7 @@ func TestBrowserService(t *testing.T) {
 		window.Pause(true)
 		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, window)
 		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
 		_, active, err := stream.CaptureDelay(ctx)
 		requireOK(t, err)
 		now := time.Now().Add(time.Hour)
@@ -1633,10 +1634,9 @@ func TestBrowserService(t *testing.T) {
 		}
 		requireOK(t, stream.Close(ctx))
 		requireOK(t, m.Sweep(ctx, now))
-		_, err = m.Get(ctx, operator, tab.TabID)
-		requireCloseReason(t, err, CloseIdle)
+		requireSleepingPage(t, m, operator, tab.TabID)
 	})
-	t.Run("Should expire an idle tab despite metadata reads", func(t *testing.T) {
+	t.Run("Should put an idle page to sleep despite metadata reads", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, agent, _, _ := loginService(t)
@@ -1651,9 +1651,15 @@ func TestBrowserService(t *testing.T) {
 		m.cfg.Journal = j
 		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Minute)))
 		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Hour)))
-		_, err = m.Get(ctx, agent, tab.TabID)
-		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, &tab, ActorSystem, CloseIdle)
+		requireSleepingPage(t, m, agent, tab.TabID)
+		if len(j.operations) != 0 {
+			t.Fatal(j.operations)
+		}
+		woke, err := m.Get(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		if woke.State != tabReady || woke.Life != tab.Life {
+			t.Fatal(woke)
+		}
 	})
 	t.Run("Should close only the finished Loop tabs and record the saved page once", func(t *testing.T) {
 		t.Parallel()
@@ -2394,4 +2400,16 @@ func testPageICO(dimensions []byte, images ...[]byte) []byte {
 		data = append(data, img...)
 	}
 	return data
+}
+
+func requireSleepingPage(t *testing.T, m *Manager, a Actor, id string) {
+	t.Helper()
+	page, err := m.List(t.Context(), a, ListRequest{State: "asleep"})
+	requireOK(t, err)
+	for i := range page.Tabs {
+		if page.Tabs[i].TabID == id && page.Tabs[i].Control.Owner == Unclaimed {
+			return
+		}
+	}
+	t.Fatalf("Tab %s is not asleep. List = %+v", id, page)
 }

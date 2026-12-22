@@ -98,8 +98,9 @@ func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot
 }
 
 func (m *Manager) prepareAndReserve(
-	ctx context.Context, a Actor, id string, r *OpenRequest, restore bool,
+	ctx context.Context, a Actor, id string, r *OpenRequest, wake *tabRestore,
 ) (tab, existing *liveTab, err error) {
+	restore := wake != nil
 	// Fresh opens have no dormant row to invalidate during authorization and URL checks.
 	if !restore && a.LoopRunID != "" {
 		m.mu.Lock()
@@ -115,9 +116,7 @@ func (m *Manager) prepareAndReserve(
 		return nil, nil, err
 	}
 	tab = m.newLiveTab(a, id, *r)
-	if restore {
-		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{})}
-	}
+	tab.restore = wake
 	existing, err = m.reserve(ctx, tab, r.ReuseExisting, restore)
 	return tab, existing, err
 }
@@ -129,7 +128,14 @@ func (m *Manager) open(
 	r OpenRequest,
 	restore bool,
 ) (_ TabSnapshot, err error) {
-	t, existing, err := m.prepareAndReserve(ctx, a, id, &r, restore)
+	var wake *tabRestore
+	if restore {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		wake = &tabRestore{from: r.fromPage, done: make(chan struct{}), cancel: cancel}
+	}
+	t, existing, err := m.prepareAndReserve(ctx, a, id, &r, wake)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
@@ -316,8 +322,12 @@ func (m *Manager) discardOpening(ctx context.Context, t *liveTab, err error) err
 	delete(m.pending, t.pageKey())
 	if m.tabs[t.id] == t {
 		delete(m.tabs, t.id)
+	} else if t.restore != nil {
+		err = m.missingLocked(t.owner, t.id)
 	}
 	m.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
+	defer cancel()
 	m.dropLogin(t)
 	childErr := m.retireMatching(ctx, func(child *liveTab) bool {
 		p, ok := child.driver.(*popupPage)

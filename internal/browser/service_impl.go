@@ -39,6 +39,7 @@ type Manager struct {
 	finishSeq        uint64
 	unloads          map[pageKey]*pageUnload
 	nextPage         atomic.Uint64
+	nextRef          atomic.Uint64
 	groups           map[SessionScope]groupHistory
 	pending          map[pageKey]*liveTab
 	placements       sync.Mutex
@@ -61,6 +62,7 @@ type liveTab struct {
 	calls                   int
 	finishedAt              time.Time
 	finishRead              uint64
+	finishPending           bool
 	creatorArchived         bool
 	stopOnce                sync.Once
 	stopErr, driverCloseErr error
@@ -236,7 +238,9 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 	if err := m.authorize(ctx, a); err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
+	if err := m.lockPage(ctx, a, id); err != nil {
+		return nil, err
+	}
 	defer m.mu.Unlock()
 	t := m.tabs[id]
 	if t == nil || !t.ready || !t.same(a) || m.removing[a.WorkspaceID] != "" {
@@ -317,7 +321,9 @@ func (m *Manager) mintAttachTicket(ctx context.Context, a Actor, b AttachBinding
 	if err := m.restoreForViewer(ctx, a, b); err != nil {
 		return AttachTicket{}, err
 	}
-	m.mu.Lock()
+	if err := m.lockPage(ctx, a, b.TabID); err != nil {
+		return AttachTicket{}, err
+	}
 	defer m.mu.Unlock()
 	t := m.tabs[b.TabID]
 	if t == nil || !t.ready || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {

@@ -9,6 +9,30 @@ import (
 	"time"
 )
 
+func (m *Manager) countPages(a Actor, out *StatusResult) {
+	cfg := m.liveConfig()
+	profileWide := a.WorkspaceID == "" && a.Kind != ActorApp
+	out.Limit = cfg.WorkspaceTabs
+	if profileWide {
+		out.Limit = cfg.MaxTabs
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.tabs {
+		if t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
+			out.Awake++
+			if t.ready {
+				out.ActiveTabs++
+			}
+		}
+	}
+	for id, d := range m.dormant {
+		if m.tabs[id] == nil && !d.closing && d.profile == a.ProfileID && (profileWide || d.listed(a)) {
+			out.Asleep++
+		}
+	}
+}
+
 // A close removes the tab immediately. Its unloading page still holds a slot
 // until the driver confirms the stop or its process exits.
 func (m *Manager) capacityLocked(a Actor) error {

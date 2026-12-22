@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	sleepManual   = "manual"
 	sleepIdle     = "idle"
 	sleepFinished = "finished"
 	sleepLimit    = "limit"
@@ -18,6 +19,44 @@ type pageUnload struct {
 	done             chan struct{}
 	stopping, failed bool
 	processDone      <-chan struct{}
+}
+
+// A caller joins at most one restore for each sleeping incarnation. Pin
+// the live page until the dispatch, including its journal write, returns.
+func (m *Manager) beginPageCall(ctx context.Context, a Actor, id string) (func(), error) {
+	if err := m.authorize(ctx, a); err != nil {
+		return nil, err
+	}
+	for {
+		if err := m.lockPage(ctx, a, id); err != nil {
+			return nil, err
+		}
+		t := m.tabs[id]
+		if t != nil && t.same(a) && t.ready {
+			t.calls++
+			m.mu.Unlock()
+			return func() {
+				m.mu.Lock()
+				t.calls--
+				m.mu.Unlock()
+			}, nil
+		}
+		if t != nil && t.same(a) && t.opening && t.restore != nil {
+			m.mu.Unlock()
+			if err := t.restore.wait(ctx); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		saved := t == nil && m.dormant[id].listed(a)
+		m.mu.Unlock()
+		if !saved {
+			return func() {}, nil
+		}
+		if _, err := m.Get(ctx, a, id); err != nil {
+			return nil, err
+		}
+	}
 }
 
 func (m *Manager) Sleep(ctx context.Context, a Actor, id string) error {
@@ -40,7 +79,12 @@ func (m *Manager) Sleep(ctx context.Context, a Actor, id string) error {
 	if _, dependent := t.driver.(*popupPage); dependent {
 		return nil
 	}
-	return m.unloadLocked(ctx, t, sleepIdle, now)
+	return m.unloadLocked(ctx, t, sleepManual, now)
+}
+
+func (m *Manager) stoppingLocked(t *liveTab) bool {
+	u := m.unloads[t.pageKey()]
+	return u != nil && u.stopping
 }
 
 func (m *Manager) canSleepLocked(t *liveTab, now time.Time) bool {
@@ -64,13 +108,13 @@ func (m *Manager) sleepBlockedLocked(t *liveTab, now time.Time) bool {
 	busy := t.info.Audible || t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 ||
 		t.media.chooser != nil || t.media.transfers != nil || t.media.authRequest != "" || t.media.answering != nil
 	t.mu.Unlock()
-	if busy || t.hub.hasViewerOrTicket(now) {
+	if busy || t.hub.hasPendingTicket(now) {
 		return true
 	}
 	c := t.control
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.state.Owner != Unclaimed || c.state.Draining || c.state.LoginReqID != "" ||
+	return c.sleepHeldLocked() || c.state.Owner != Unclaimed || c.state.Draining || c.state.LoginReqID != "" ||
 		c.state.Annotating || c.state.DevTools || len(c.queue) > 0
 }
 
@@ -89,9 +133,12 @@ func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, no
 		defer release()
 	}
 	current := m.tabs[t.id] == t
-	canceled := cause != sleepLimit && cause != sleepIdle && t.due(now, m.liveConfig()) != cause
+	canceled := cause != sleepLimit && cause != sleepManual && t.due(now, m.liveConfig()) != cause
 	if current && (err != nil || ctx.Err() != nil || canceled || m.sleepBlockedLocked(t, now)) {
 		delete(m.unloads, t.pageKey())
+		if errors.Is(err, errPageInUse) {
+			return ctx.Err()
+		}
 		return errors.Join(err, ctx.Err())
 	}
 	u.stopping = true
@@ -119,17 +166,14 @@ func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, no
 }
 
 func (m *Manager) prepareSleep(ctx context.Context, t *liveTab) (func(), error) {
+	if err := t.prepareUnload(ctx); err != nil {
+		return nil, err
+	}
 	release, err := m.holdLastCheckpoint(ctx, t)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.persist(ctx, t, saveDisplay); err != nil {
-		return release, err
-	}
-	if page, ok := any(t).(interface{ prepareUnload(context.Context) error }); ok {
-		return release, page.prepareUnload(ctx)
-	}
-	return release, nil
+	return release, m.persist(ctx, t, saveDisplay)
 }
 
 func (t *liveTab) sleepingTab() dormantTab {

@@ -74,6 +74,39 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should reload the address with cookies and zoom and invalidate earlier refs", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, err := r.Cookie("theme"); err != nil {
+				http.SetCookie(w, &http.Cookie{Name: "theme", Value: "dark", Path: "/"})
+				fmt.Fprint(w, "<button>Initial</button>")
+				return
+			}
+			fmt.Fprint(w, "<button>Restored</button>")
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/tab", zoom: 1.25})
+		requireOK(t, err)
+		before, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{})
+		requireOK(t, err)
+		old := formRef(t, before, "Initial")
+		requireOK(t, m.Sleep(ctx, a, tab.TabID))
+		requireSleepingPage(t, m, a, tab.TabID)
+		_, err = m.Execute(ctx, a, opSnapshot, tab.TabID, nil)
+		requireOK(t, err)
+		after, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if after.URL != tab.URL || after.Zoom != 1.25 || after.Life != tab.Life {
+			t.Fatal(after)
+		}
+		fresh, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{})
+		requireOK(t, err)
+		formRef(t, fresh, "Restored")
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Ref: old})
+		requireCode(t, err, ErrorCodeStaleRef)
+	})
 	t.Run("Should migrate readable tabs and record each deleted home once across boot retries", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -238,6 +271,7 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, time.Now().Add(2*time.Second)))
 		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
 		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
 		later := time.Now().Add(time.Hour)
 		requireOK(t, m.Sweep(ctx, later))
 		view, err := m.Get(ctx, operator, tab.TabID)
@@ -247,8 +281,7 @@ func TestBrowserPersistence(t *testing.T) {
 		}
 		requireOK(t, stream.Close(ctx))
 		requireOK(t, m.Sweep(ctx, later))
-		_, err = m.Get(ctx, operator, tab.TabID)
-		requireCloseReason(t, err, CloseIdle)
+		requireSleepingPage(t, m, operator, tab.TabID)
 	})
 	t.Run("Should restore the requested headless runtime and keep legacy tabs automatic", func(t *testing.T) {
 		t.Parallel()
