@@ -21,6 +21,11 @@ export class BrowserApiError extends Error {
   }
 }
 
+/** The tab of this request is not open. */
+export function isMissingTab(error: Error | null): error is BrowserApiError {
+  return error instanceof BrowserApiError && error.code === "browser_tab_not_found";
+}
+
 export function segment(id: string) {
   if (!id?.trim() || id === "." || id === "..")
     throw new BrowserApiError(

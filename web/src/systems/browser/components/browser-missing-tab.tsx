@@ -1,19 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { useLocale } from "@compozy/i18n/react";
 
 import { BrowserApiError } from "../adapters/browser-http";
 import { useBrowserRecentlyClosed } from "../hooks/use-browser-home";
-import { useBrowserTabCommands } from "../hooks/use-browser-tab-commands";
+import { useReopenBrowserTab } from "../hooks/use-browser-tab-commands";
 import type { BrowserWindowOptions } from "../hooks/use-browser-window";
 import { browserPageTitle } from "../lib/browser-address";
 import { closedTabText, goneTabText, reopenBlock } from "../lib/browser-page-status";
 import type { BrowserTab } from "../types";
 import { BrowserViewportState } from "./browser-viewport-state";
-
-export function isMissingTab(error: Error | null): error is BrowserApiError {
-  return error instanceof BrowserApiError && error.code === "browser_tab_not_found";
-}
 
 interface MissingTabProps {
   app: BrowserWindowOptions;
@@ -57,7 +52,6 @@ const neverReturns = new Set<BrowserApiError["reason"]>(["profile_cleared", "ses
 function ClosedTab({ app, id, tab, error, onReturned }: MissingTabProps) {
   const locale = useLocale();
   const [openedAt] = useState(Date.now);
-  const { reopenTab } = useBrowserTabCommands(app);
   const listed = useBrowserRecentlyClosed(app, app.home ?? "").find(item => item.tab_id === id);
   const page = listed ?? tab;
   const secret = page?.browser_profile === "incognito";
@@ -66,7 +60,7 @@ function ClosedTab({ app, id, tab, error, onReturned }: MissingTabProps) {
     title: page && browserPageTitle(page.title, page.url, locale),
     closedAt: listed?.closed_at,
   };
-  const reopen = useMutation({ mutationFn: () => reopenTab(id), onSuccess: onReturned });
+  const reopen = useReopenBrowserTab(app, id);
   const refused =
     reopen.error instanceof BrowserApiError && reopen.error.code === "browser_tab_not_reopenable";
   if (refused || secret || neverReturns.has(error.reason))
@@ -83,7 +77,7 @@ function ClosedTab({ app, id, tab, error, onReturned }: MissingTabProps) {
       state="closed"
       title={text.title}
       description={reopen.error?.message ?? text.description}
-      onRetry={app.readOnly ? undefined : () => reopen.mutate()}
+      onRetry={app.readOnly ? undefined : () => reopen.mutate(undefined, { onSuccess: onReturned })}
       pending={reopen.isPending}
       onBrowser={app.onOpenStart}
     />

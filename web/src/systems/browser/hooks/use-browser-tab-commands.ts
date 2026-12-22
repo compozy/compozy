@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { toast } from "@compozy/ui";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
@@ -138,6 +138,15 @@ export async function reopenLastBrowserTab(
 ) {
   const tab = await browserApi.reopenLast(scope, home);
   return tab && restored(client, scope, tab);
+}
+
+/** Returns one closed tab, for the view that explains why it is not open. */
+export function useReopenBrowserTab(scope: BrowserScope, tabId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => browserApi.reopenTab(scope, tabId),
+    onSuccess: tab => restored(client, scope, tab),
+  });
 }
 
 /** What an operator can do to tabs. Only a close reports its own failure. */

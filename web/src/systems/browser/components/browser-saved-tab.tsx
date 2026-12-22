@@ -4,14 +4,14 @@ import * as m from "@compozy/i18n/messages/browser";
 import { Progress, useTopbarSlot } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
-import { BrowserApiError } from "../adapters/browser-http";
+import { BrowserApiError, isMissingTab } from "../adapters/browser-http";
 import type { BrowserWindowOptions } from "../hooks/use-browser-window";
 import { useLiveTab, useSavedTab } from "../hooks/use-browser-window-tab";
 import { browserLocation } from "../lib/browser-address";
 import { tabLimitText } from "../lib/browser-page-status";
 import type { BrowserTab } from "../types";
 import { BrowserChromeBar } from "./browser-chrome-bar";
-import { BrowserMissingTab, isMissingTab } from "./browser-missing-tab";
+import { BrowserMissingTab } from "./browser-missing-tab";
 import { BrowserTabWindow } from "./browser-tab-window";
 import { BrowserViewportState } from "./browser-viewport-state";
 import { BrowserWindowSkeleton } from "./browser-window-skeleton";
