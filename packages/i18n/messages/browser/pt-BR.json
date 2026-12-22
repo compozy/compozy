@@ -298,6 +298,7 @@
     "browser_remove_selection": "Remover seleção",
     "browser_start_session": "Iniciar sessão",
     "browser_reset_zoom": "Redefinir zoom",
+    "browser_select_less_text_to_copy": "Selecione até 64 KiB de texto para copiar.",
     "browser_could_not_copy_the_address": "Não foi possível copiar o endereço.",
     "browser_copy_address": "Copiar endereço",
     "browser_appearance_label": "Aparência",

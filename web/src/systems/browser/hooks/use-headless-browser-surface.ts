@@ -202,7 +202,11 @@ export function useHeadlessBrowserSurface({
         onPageEvent(event);
         break;
       case "error":
-        toast.error(browserStreamError(event.message || event.code, locale));
+        toast.error(
+          event.code === "browser_result_too_large"
+            ? m.browser_select_less_text_to_copy({}, { locale })
+            : browserStreamError(event.message || event.code, locale)
+        );
         // This client can show a zoom that the daemon refused.
         refresh();
         break;
