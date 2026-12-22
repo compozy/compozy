@@ -466,7 +466,8 @@ describe("BrowserDeviceToolbar", () => {
       const { run, pageFirst, install, dispose, press } = pageKeys();
       const id = press(keys.palette);
       dispose();
-      onTestFinished(install());
+      const again = install();
+      onTestFinished(() => again());
       pageFirst.report(id, false);
       expect(run).toHaveBeenCalledOnce();
     });

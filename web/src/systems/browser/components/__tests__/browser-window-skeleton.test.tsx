@@ -1215,13 +1215,13 @@ it("waits for the tab when an older daemon does not name the viewer that drives"
   control({ owner: "human:operator", epoch: 2 });
   expect(canvas).toHaveAttribute("tabindex", "-1");
   expect(input()).toEqual(["mousePressed", "mouseReleased"]);
-  act(() =>
+  act(() => {
     client.setQueryData(browserKeys.tab(app, tab.tab_id), {
       ...free,
       control: { ...free.control, owner: "human:operator", epoch: 2 },
       viewer: { can_close: true, can_drive: true, driving: true },
-    })
-  );
+    });
+  });
   await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
 });
 it("reads the tab again when control changes during an older read", async () => {
@@ -1534,8 +1534,8 @@ it("lists the newest download first, before and after a save", async () => {
   vi.spyOn(browserApi, "download").mockResolvedValue(new Blob(["file"]));
   vi.spyOn(browserApi, "dismissDownload").mockResolvedValue({ ok: true });
   const waiting = [
-    { filename: "report.csv", download_id: "newest", size: 2048, state: "ready" },
-    { filename: "invoice.csv", download_id: "oldest", size: 20, state: "ready" },
+    { filename: "report.csv", download_id: "newest", size: 2048, state: "ready" as const },
+    { filename: "invoice.csv", download_id: "oldest", size: 20, state: "ready" as const },
   ];
   vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: waiting });
   const client = new QueryClient();
