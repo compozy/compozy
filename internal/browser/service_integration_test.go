@@ -84,14 +84,15 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, err)
 		for _, id := range []string{a.ID, "restricted"} {
 			r := workspacedb.BrowserTab{
-				ID:             id,
-				ProfileID:      a.ProfileID,
-				BrowserProfile: profileDefault,
-				CreatorKind:    "agent",
-				CreatorID:      id,
-				OwnerSessionID: id,
-				LastURL:        blankURL,
-				ViewportJSON:   "{}",
+				ID:                    id,
+				ProfileID:             a.ProfileID,
+				BrowserProfile:        profileDefault,
+				CreatorKind:           "agent",
+				CreatorID:             id,
+				OwnerSessionID:        id,
+				LastURL:               blankURL,
+				ViewportJSON:          "{}",
+				TaintedSecretRefsJSON: "[]",
 			}
 			requireOK(t, db.SaveBrowserTab(ctx, r, true))
 		}
@@ -178,7 +179,8 @@ func TestBrowserPersistence(t *testing.T) {
 		if page.Total != 2 {
 			t.Fatal(page)
 		}
-		for _, v := range page.Tabs {
+		for i := range page.Tabs {
+			v := &page.Tabs[i]
 			if v.HomeSessionID != "root" || v.Group != second.Group || v.Origin.CreatorID != a.ID ||
 				v.Origin.SessionID != a.ID {
 				t.Fatal(v)
