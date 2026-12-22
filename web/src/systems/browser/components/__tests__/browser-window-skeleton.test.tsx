@@ -366,52 +366,57 @@ it.each(["Retry", "refocus"])("keeps a failed resume inactive until %s", async a
   expect(get).toHaveBeenCalledTimes(2);
 });
 
-it.each(["ready", "failed"])(
-  "mounts a sleeping page of the desktop app before its wake is %s",
-  async outcome => {
-    const opens = new Set<(data: Record<string, unknown>) => void>();
-    const on = vi.fn<BrowserDesktopBridge["on"]>((event, handler) => {
-      if (event === "open_tab") opens.add(handler);
-      return () => void opens.delete(handler);
+it.each([
+  ["selected", "ready"],
+  ["selected", "failed"],
+  ["restored", "ready"],
+  ["restored", "failed"],
+])("mounts a %s page of the desktop app before its wake is %s", async (start, outcome) => {
+  const opens = new Set<(data: Record<string, unknown>) => void>();
+  const on = vi.fn<BrowserDesktopBridge["on"]>((event, handler) => {
+    if (event === "open_tab") opens.add(handler);
+    return () => void opens.delete(handler);
+  });
+  vi.stubGlobal("compozyShell", { browser: { on } });
+  const saved: BrowserTab = { ...tab, state: "dormant", runtime: "desktop" };
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
+  // The daemon ends the first read only after the window mounts the page.
+  const wake = createDeferred<BrowserTab>();
+  const get = vi
+    .spyOn(browserApi, "get")
+    .mockReturnValueOnce(wake.promise)
+    .mockResolvedValue({ ...saved, state: "attaching" });
+  const client = new QueryClient();
+  // The strip starts the wake when the operator selects the page.
+  if (start === "selected") void client.prefetchQuery(browserQueries.tab(app, saved.tab_id));
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused visible />
+    </QueryClientProvider>
+  );
+  await waitFor(() => expect(get).toHaveBeenCalledOnce());
+  const open = (tab_id: string) =>
+    act(() => {
+      for (const handler of opens) handler({ tab_id });
     });
-    vi.stubGlobal("compozyShell", { browser: { on } });
-    const saved: BrowserTab = { ...tab, state: "dormant", runtime: "desktop" };
-    vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([saved]));
-    // The daemon ends the first read only after the window mounts the page.
-    const wake = createDeferred<BrowserTab>();
-    const get = vi
-      .spyOn(browserApi, "get")
-      .mockReturnValueOnce(wake.promise)
-      .mockResolvedValue({ ...saved, state: "attaching" });
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <BrowserWindowApp {...app} focused visible />
-      </QueryClientProvider>
-    );
-    await waitFor(() => expect(get).toHaveBeenCalledOnce());
-    const open = (tab_id: string) =>
-      act(() => {
-        for (const handler of opens) handler({ tab_id });
-      });
-    open("brw_other");
-    expect(get).toHaveBeenCalledOnce();
-    expect(screen.queryByLabelText("Page")).toBeNull();
+  open("brw_other");
+  expect(get).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText("Page")).toBeNull();
 
-    open(saved.tab_id);
-    expect(await screen.findByLabelText("Page")).toHaveAttribute("data-interactive", "false");
-    if (outcome === "ready") {
-      wake.resolve({ ...saved, state: "ready" });
-      await waitFor(() =>
-        expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true")
-      );
-    } else {
-      wake.reject(new Error("Offline"));
-      await screen.findByRole("button", { name: "Retry" });
-      expect(screen.queryByLabelText("Page")).toBeNull();
-    }
-    expect(get).toHaveBeenCalledTimes(2);
+  open(saved.tab_id);
+  expect(await screen.findByLabelText("Page")).toHaveAttribute("data-interactive", "false");
+  if (outcome === "ready") {
+    wake.resolve({ ...saved, state: "ready" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true")
+    );
+  } else {
+    wake.reject(new Error("Offline"));
+    await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByLabelText("Page")).toBeNull();
   }
-);
+  expect(get).toHaveBeenCalledTimes(2);
+});
 
 it("keeps a background page asleep while its window is hidden and wakes the same page when it shows", async () => {
   const client = new QueryClient();
@@ -1124,6 +1129,90 @@ it("translates the desktop attachment failure without requesting a new guest", a
   } finally {
     unmount();
     on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: current.tab_id });
+  }
+});
+
+it("attaches a page again when it wakes in the window that kept its place", async () => {
+  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
+  const bridge: BrowserDesktopBridge = {
+    authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "persist:page" }),
+    setDisplay: vi.fn(),
+    showDownload: vi.fn(),
+    toggleDevTools: vi.fn(),
+    pick: vi.fn(),
+    on,
+  };
+  function NativePage() {
+    const { host } = useDesktopPage({
+      scope: app,
+      tab: { ...tab, runtime: "desktop" },
+      bridge,
+      visible: false,
+      interactive: true,
+      readOnly: false,
+      agentName: "Review",
+      onPopup: vi.fn(),
+    });
+    return <div hidden ref={host} />;
+  }
+  const { unmount } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NativePage />
+    </QueryClientProvider>
+  );
+  const stage = () => document.querySelector(`[data-browser-guest="${tab.tab_id}"]`);
+  const notice = (name: string) =>
+    act(() => on.mock.calls.find(([event]) => event === name)?.[1]({ tab_id: tab.tab_id }));
+  await waitFor(() => expect(stage()?.querySelector("webview")).not.toBeNull());
+  notice("release");
+  expect(stage()?.querySelector("webview")).toBeNull();
+  notice("open_tab");
+  await waitFor(() => expect(stage()?.querySelector("webview")).not.toBeNull());
+  expect(bridge.authorize).toHaveBeenCalledTimes(2);
+  notice("release");
+  unmount();
+  expect(stage()).toBeNull();
+});
+
+it("waits for the desktop app to connect, and gives the operator their own text", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+    const refuse = (cause: string) =>
+      Response.json(
+        {
+          error: {
+            code: "browser_desktop_unavailable",
+            message: "Open the URL without browser_profile.",
+            cause,
+          },
+        },
+        { status: 409 }
+      );
+    const request = vi
+      .spyOn(api, "daemonFetch")
+      .mockImplementationOnce(async () => refuse("not_connected"))
+      .mockImplementationOnce(async () => refuse("not_connected"))
+      .mockImplementation(async () => refuse("attach_failed"));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserWindowApp {...app} />
+      </QueryClientProvider>
+    );
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(request).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Tab unavailable")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Tab unavailable")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The desktop app could not show this page. Make sure that the app is connected, then try again."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/browser_profile/)).toBeNull();
+  } finally {
+    vi.useRealTimers();
   }
 });
 

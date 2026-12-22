@@ -314,6 +314,8 @@
     "browser_size_only": "Apenas tamanho",
     "browser_downloads": "Downloads",
     "browser_the_desktop_app_was_unavailable_when_this_tab": "O app para desktop estava indisponível quando esta aba foi aberta. A página é transmitida.",
+    "browser_the_desktop_app_could_not_show_this_page": "O app para desktop não conseguiu mostrar esta página. Confira se o app está conectado e tente de novo.",
+    "browser_the_desktop_app_does_not_show_this_profile": "O app para desktop não mostra páginas deste perfil do navegador.",
     "browser_the_browser_could_not_start_on_this_computer": "Não foi possível iniciar o navegador neste computador. A página é transmitida.",
     "browser_this_page_streams_from_a_remote_computer": "Esta página é transmitida de um Computador Remoto.",
     "browser_could_not_refresh_this_tab": "Não foi possível atualizar esta aba.",

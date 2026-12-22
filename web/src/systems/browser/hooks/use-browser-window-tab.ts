@@ -26,12 +26,12 @@ function useResumeSnapshot(current: BrowserTab | undefined, fetching: boolean, f
  * Gives a page of the desktop app a place to attach to while the daemon wakes it. The read that
  * wakes the page ends only after the app hosts it, so a second read gets the view to mount.
  */
-function useAttachingView(app: BrowserWindowOptions, id: string, asleep: boolean) {
+function useAttachingView(app: BrowserWindowOptions, id: string, waiting: boolean) {
   const client = useQueryClient();
   const { workspaceId, profile, computerId } = app;
   const shown = app.visible !== false && !app.readOnly && !isRemoteComputerId(computerId);
   useEffect(() => {
-    const bridge = asleep && shown ? browserDesktopBridge() : undefined;
+    const bridge = waiting && shown ? browserDesktopBridge() : undefined;
     if (!bridge) return;
     const scope = { workspaceId, profile, computerId };
     const queryKey = browserKeys.tab(scope, id);
@@ -51,7 +51,7 @@ function useAttachingView(app: BrowserWindowOptions, id: string, asleep: boolean
       stop();
       read.abort();
     };
-  }, [asleep, client, computerId, id, profile, shown, workspaceId]);
+  }, [client, computerId, id, profile, shown, waiting, workspaceId]);
 }
 
 export function useSavedTab(app: BrowserWindowOptions, id: string) {
@@ -66,7 +66,8 @@ export function useSavedTab(app: BrowserWindowOptions, id: string) {
       ? listed
       : (cached.data ?? listed);
   const snapshot = useResumeSnapshot(latest, cached.fetchStatus !== "idle", cached.isError);
-  useAttachingView(app, id, snapshot?.state === "dormant");
+  // The choice of a page starts its wake before this window has a view of it.
+  useAttachingView(app, id, !snapshot || snapshot.state === "dormant");
   // Disable the restore list observer before refreshing other windows. A child effect
   // runs first and can refetch the dormant row over a successful detail response.
   const resumed = listed?.state === "dormant" && snapshot?.state === "ready";

@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { BrowserApiError } from "../adapters/browser-http";
 import { browserApi as api } from "../adapters/browser-api";
 import type {
@@ -9,6 +10,7 @@ import type {
   BrowserLogFilters,
   BrowserThumbnailWidth,
 } from "../types";
+import { browserDesktopBridge } from "./browser-desktop";
 import { keepNewerTabPages } from "./query-catalog";
 import { browserKeys as keys } from "./query-keys";
 
@@ -21,6 +23,19 @@ export function browserFeatureUnavailable(error: unknown) {
 
 function journalRecovery(query: { state: { error: unknown } }) {
   return browserFeatureUnavailable(query.state.error) ? false : recoveryInterval;
+}
+
+/** About 30 s. After that, the operator decides when to try again. */
+const appConnectAttempts = 16;
+
+/** The app connects some moments after this window loads. Before that, it cannot show a page. */
+function appConnects({ computerId }: BrowserScope, error: unknown) {
+  return (
+    error instanceof BrowserApiError &&
+    error.desktopCause === "not_connected" &&
+    !isRemoteComputerId(computerId) &&
+    Boolean(browserDesktopBridge())
+  );
 }
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
@@ -112,7 +127,8 @@ export const browserQueries = {
       queryKey: keys.tab(scope, id),
       queryFn: ({ signal }) => api.get(scope, id, signal),
       enabled: active(scope) && Boolean(id),
-      retry: false,
+      retry: (failures, error) => failures < appConnectAttempts && appConnects(scope, error),
+      retryDelay: failures => Math.min(2_000, 250 * 2 ** failures),
     }),
   clearPreview: (scope: BrowserProfileScope, id: string) =>
     queryOptions({

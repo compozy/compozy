@@ -163,7 +163,9 @@ function LiveTab({
       <BrowserMissingTab app={app} id={id} tab={tab.data} error={error} onReturned={onReturned} />
     );
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
-  if (!tab.data || tab.data.state === "dormant" || denied)
+  // The page never came. A retry mounts it again.
+  const stopped = Boolean(error) && !tab.isFetching && tab.data?.state === "attaching";
+  if (!tab.data || tab.data.state === "dormant" || denied || stopped)
     return (
       <BrowserViewportState
         state="unavailable"
