@@ -170,7 +170,7 @@ func (p *popupPage) Close(ctx context.Context) error {
 
 func (p *popupPage) blockExecution(ctx context.Context) error {
 	// Fetch holds every request until detach. A rejected target has no consumer.
-	patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
+	patterns := fetchRequestPatterns()
 	if err := p.PageDriver.Call(ctx, p.sid, 0, "Fetch.enable", map[string]any{"patterns": patterns}, nil); err != nil {
 		return err
 	}
