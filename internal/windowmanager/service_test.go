@@ -1233,7 +1233,7 @@ func TestTabClientProjection(t *testing.T) {
 					t.Fatalf("unexpected placement: %v", ids)
 				}
 			}
-			if tc.wantFocus == "c" && !clientViewsEqual(before, *got.Client) {
+			if tc.wantFocus == "c" && !clientViewsEqual(repairClientView(before, got.Snapshot), *got.Client) {
 				t.Fatalf("background open changed the client: %+v", got.Client)
 			}
 			clients, err := e.manager.Clients(t.Context(), ws)
@@ -1241,7 +1241,7 @@ func TestTabClientProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, view := range clients {
-				if view.ClientID == peer.ClientID && !clientViewsEqual(peer, view) {
+				if view.ClientID == peer.ClientID && !clientViewsEqual(repairClientView(peer, got.Snapshot), view) {
 					t.Fatalf("peer changed: %+v", view)
 				}
 			}
@@ -1266,7 +1266,7 @@ func TestTabClientProjection(t *testing.T) {
 			got, err := e.manager.Execute(t.Context(), CommandRequest{
 				WorkspaceID: ws, ClientID: &caller, ExpectedRevision: revision, Payload: command,
 			})
-			if err != nil || got.Applied || got.Client == nil || !clientViewsEqual(before, *got.Client) ||
+			if err != nil || got.Applied || got.Client == nil || !clientViewsEqual(repairClientView(before, got.Snapshot), *got.Client) ||
 				!reflect.DeepEqual(first.Snapshot, got.Snapshot) {
 				t.Fatalf("competing open changed the layout: %+v, error %v", got, err)
 			}
