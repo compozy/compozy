@@ -1,0 +1,101 @@
+import type { BrowserControl, BrowserTab, BrowserViewport } from "../types";
+
+export type FrameMeta = { revision: number; generation: number; scale: number };
+export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
+export type BrowserPoint = { x: number; y: number };
+export type BrowserWireInput =
+  | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
+  | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
+  | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
+  | ({
+      type: "mouse";
+      action: "mouseMoved" | "mousePressed" | "mouseReleased";
+      button: string;
+      buttons: number;
+      clickCount: number;
+      modifiers: number;
+    } & BrowserPoint)
+  | ({ type: "wheel"; deltaX: number; deltaY: number; modifiers: number } & BrowserPoint)
+  | {
+      type: "key";
+      action: "rawKeyDown" | "keyUp" | "keyDown";
+      key: string;
+      code: string;
+      windowsVirtualKeyCode?: number;
+      text: string;
+      modifiers: number;
+    }
+  | { type: "text"; text: string }
+  | { type: "on_screen"; client_id: string; on_screen: boolean; focused: boolean }
+  /** What an operator can do to a page while an agent has its control. */
+  | ({ type: "passive_action" } & (
+      | ({ action: "wheel"; deltaX: number; deltaY: number; modifiers: number } & BrowserPoint)
+      | { action: "find"; query: string; direction: "forward" | "backward" }
+      | { action: "zoom"; zoom: number }
+      | { action: "copy" }
+    ))
+  | { type: "resize"; width: number; height: number }
+  | { type: "navigate"; url: string }
+  | {
+      type: "dialog";
+      dialog_id: string;
+      document_gen: number;
+      accept: boolean;
+      prompt_text?: string;
+      username?: string;
+      password?: string;
+    }
+  | ({ type: "select_menu"; selector?: string } & (
+      | { index: number; value?: string }
+      | { value: string; index?: number }
+    ));
+
+/** Only the client whose gesture caused an effect gets these. */
+interface BrowserGestureOwner {
+  client_id?: string;
+  gesture_id?: string;
+}
+export type BrowserWireEvent =
+  | ({ type: "control"; features?: string[] } & BrowserControl)
+  | {
+      type: "viewport";
+      viewport: BrowserViewport;
+      width?: number;
+      height?: number;
+      revision?: number;
+      scale?: number;
+      zoom?: number;
+    }
+  | ({ type: "frame_meta" } & FrameMeta)
+  | { type: "navigation" }
+  | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
+  | { type: "cursor"; css: string }
+  | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
+  | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
+  | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
+  | {
+      type: "select_menu";
+      options: { label: string; value?: string; disabled?: boolean; selected?: boolean }[];
+      selector?: string;
+      x?: number;
+      y?: number;
+    }
+  | ({
+      type: "download";
+      filename: string;
+      download_id?: string;
+      doc_id?: string;
+      auto_save?: boolean;
+    } & BrowserGestureOwner)
+  | {
+      type: "popup";
+      url: string;
+      tab_id?: string;
+      opener_tab_id?: string;
+      blocked?: boolean;
+      client_id?: string;
+      foreground?: boolean;
+    }
+  | ({ type: "clipboard"; text: string } & BrowserGestureOwner)
+  | { type: "find_result"; count: number; active_index: number; truncated: boolean }
+  | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };

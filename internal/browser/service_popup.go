@@ -355,7 +355,7 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 		zoom: view.Zoom, colorScheme: view.ColorScheme})
 	child := m.newLiveTab(actor, "brw_"+strings.ToLower(rand.Text()), request)
 	child.profileGeneration, child.createdAfter = t.profileGeneration, t.createdAfter
-	if _, err := m.reserve(ctx, child, false, false); err != nil {
+	if _, err := m.reserve(ctx, child, &request); err != nil {
 		return err
 	}
 	defer func() {

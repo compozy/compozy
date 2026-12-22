@@ -96,8 +96,8 @@ describe("browserTabLayout", () => {
 describe("Browser tab strip", () => {
   it("names the groups, the tabs and their states", () => {
     strip("marks");
-    const list = screen.getByRole("tablist", { name: "Browser tabs" });
-    const group = within(list).getByRole("group", { name: "Checkout reviewer, 2 tabs" });
+    expect(screen.getByRole("tablist", { name: "Browser tabs" })).toBeInTheDocument();
+    const group = screen.getByRole("group", { name: "Checkout reviewer, 2 tabs" });
     expect(within(group).getAllByRole("tab")).toHaveLength(2);
     expect(
       screen.getByRole("tab", {

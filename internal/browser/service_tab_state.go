@@ -111,8 +111,8 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 	if err := m.authorize(ctx, a); err != nil {
 		return TabSnapshot{}, err
 	}
-	remote := m.cfg.Runtime.Remote != nil && m.cfg.Runtime.Remote(ctx)
-	if err := m.lockIndexed(ctx, a); err != nil {
+	localOperator := m.isLocalOperator(ctx, a)
+	if err := m.lockPage(ctx, a, id); err != nil {
 		return TabSnapshot{}, err
 	}
 	if m.closed || m.removing[a.WorkspaceID] != "" {
@@ -120,7 +120,7 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		return TabSnapshot{}, missingTab()
 	}
 	if t := m.tabs[id]; t != nil && t.same(a) {
-		if !t.ready && t.attaching != nil && a.Kind == ActorHuman && a.IsOperator && !remote {
+		if !t.ready && t.attaching != nil && localOperator {
 			view := *t.attaching
 			view.State = "attaching"
 			if !t.opening {
@@ -130,6 +130,14 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 			m.mu.Unlock()
 			return view, nil
 		}
+		if t.opening && t.restore != nil {
+			m.mu.Unlock()
+			view, err := m.existingView(ctx, a, t)
+			if err != nil {
+				return TabSnapshot{}, err
+			}
+			return m.labelTab(ctx, a, &view), nil
+		}
 		if !t.opening {
 			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
@@ -137,7 +145,7 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		}
 	}
 	dormant, found := m.dormant[id]
-	if !found || dormant.workspace != a.WorkspaceID || dormant.profile != a.ProfileID {
+	if !found || !dormant.listed(a) {
 		err := m.missingLocked(a, id)
 		m.mu.Unlock()
 		return TabSnapshot{}, err

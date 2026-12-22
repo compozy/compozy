@@ -142,9 +142,7 @@ func (op *runtimeSwitch) reserve(ids []string) error {
 	tabs := make([]*liveTab, 0, len(ids))
 	for _, id := range ids {
 		t := m.tabs[id]
-		if t == nil || !t.ready || t.loopClose != "" || t.owner.ProfileID != op.actor.ProfileID ||
-			m.removing[t.owner.WorkspaceID] != "" ||
-			t.profile.BrowserProfile != op.profile.BrowserProfile {
+		if !op.canReserveLocked(t) {
 			return missingTab()
 		}
 		if !op.canSwitch(t.owner.WorkspaceID) {
@@ -162,6 +160,13 @@ func (op *runtimeSwitch) reserve(ids []string) error {
 	m.cleanup.Add(1)
 	op.source = tabs
 	return nil
+}
+
+func (op *runtimeSwitch) canReserveLocked(t *liveTab) bool {
+	m := op.manager
+	return t != nil && t.ready && m.unloads[t.pageKey()] == nil && t.loopClose == "" &&
+		t.owner.ProfileID == op.actor.ProfileID && m.removing[t.owner.WorkspaceID] == "" &&
+		t.profile.BrowserProfile == op.profile.BrowserProfile
 }
 
 func stoppedSwitchTab() error {

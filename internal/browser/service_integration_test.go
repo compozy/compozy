@@ -74,6 +74,40 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should reload the address with cookies and zoom and invalidate earlier refs", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, err := r.Cookie("theme"); err != nil {
+				http.SetCookie(w, &http.Cookie{Name: "theme", Value: "dark", Path: "/"})
+				fmt.Fprint(w, "<button>Initial</button>")
+				return
+			}
+			fmt.Fprint(w, "<button>Restored</button>")
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/tab", zoom: 1.25})
+		requireOK(t, err)
+		before, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{})
+		requireOK(t, err)
+		old := formRef(t, before, "Initial")
+		requireOK(t, m.Sleep(ctx, a, tab.TabID))
+		requireSleepingPage(t, m, a, tab.TabID)
+		result, err := m.Execute(ctx, a, opSnapshot, tab.TabID, nil)
+		requireOK(t, err)
+		after, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if after.URL != tab.URL || after.Zoom != 1.25 || after.Life != tab.Life {
+			t.Fatal(after)
+		}
+		fresh, ok := result.(SnapshotResult)
+		if !ok || formRef(t, fresh, "Restored") == old {
+			t.Fatal("The first snapshot after wake reused a stale ref.")
+		}
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Ref: old})
+		requireCode(t, err, ErrorCodeStaleRef)
+	})
 	t.Run("Should migrate readable tabs and record each deleted home once across boot retries", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -98,7 +132,8 @@ func TestBrowserPersistence(t *testing.T) {
 		}
 		dir.unreadable = "restricted"
 		dir.fail = errors.New("cannot resolve session")
-		if !errors.Is(m.ReconcileBrowserHomes(ctx, dir.scope), dir.fail) {
+		unresolved, err := m.ReconcileBrowserHomes(ctx, dir.scope)
+		if !errors.Is(err, dir.fail) || len(unresolved) != 1 || !unresolved[dir.unreadable] {
 			t.Fatal("Missing partial boot error.")
 		}
 		good, err := db.GetBrowserTab(ctx, a.ProfileID, a.ID)
@@ -120,8 +155,8 @@ func TestBrowserPersistence(t *testing.T) {
 			}
 			hooks++
 		}
-		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
-		requireOK(t, m.ReconcileBrowserHomes(ctx, dir.scope))
+		requireResolvedHomes(t, m, dir.scope)
+		requireResolvedHomes(t, m, dir.scope)
 		if hooks != 1 || len(journal.operations) != 1 {
 			t.Fatal(hooks, journal.operations)
 		}
@@ -162,18 +197,20 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		next := NewService(&ServiceConfig{Database: m.cfg.Database, OpenPage: m.cfg.OpenPage, Sessions: dir})
 		t.Cleanup(func() { requireOK(t, next.Shutdown(context.WithoutCancel(ctx))) })
-		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		requireResolvedHomes(t, next, dir.scope)
 		db, _, err := next.storage(ctx, op)
 		requireOK(t, err)
 		before, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
 		requireOK(t, err)
-		requireOK(t, next.ReconcileBrowserHomes(ctx, dir.scope))
+		requireResolvedHomes(t, next, dir.scope)
 		after, err := db.GetBrowserTab(ctx, a.ProfileID, second.TabID)
 		requireOK(t, err)
 		if after.Revision != before.Revision || after.Life != 1 {
 			t.Fatal(before, after)
 		}
 		requireOK(t, next.ReconcileWorkspace(ctx, op, func() (map[string]bool, error) { return nil, nil }, nil))
+		next.cfg.IdleTimeout = time.Minute
+		requireOK(t, next.Sweep(ctx, time.Now().Add(48*time.Hour)))
 		page, err := next.List(ctx, a, ListRequest{Mine: true, State: "asleep"})
 		requireOK(t, err)
 		if page.Total != 2 {
@@ -235,6 +272,7 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, time.Now().Add(2*time.Second)))
 		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
 		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
 		later := time.Now().Add(time.Hour)
 		requireOK(t, m.Sweep(ctx, later))
 		view, err := m.Get(ctx, operator, tab.TabID)
@@ -244,8 +282,7 @@ func TestBrowserPersistence(t *testing.T) {
 		}
 		requireOK(t, stream.Close(ctx))
 		requireOK(t, m.Sweep(ctx, later))
-		_, err = m.Get(ctx, operator, tab.TabID)
-		requireCloseReason(t, err, CloseIdle)
+		requireSleepingPage(t, m, operator, tab.TabID)
 	})
 	t.Run("Should restore the requested headless runtime and keep legacy tabs automatic", func(t *testing.T) {
 		t.Parallel()
@@ -1013,4 +1050,13 @@ func TestBrowserDelayedFence(t *testing.T) {
 			requireOK(t, err)
 		})
 	})
+}
+
+func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
+	t.Helper()
+	unresolved, err := m.ReconcileBrowserHomes(t.Context(), s)
+	requireOK(t, err)
+	if len(unresolved) != 0 {
+		t.Fatal(unresolved)
+	}
 }

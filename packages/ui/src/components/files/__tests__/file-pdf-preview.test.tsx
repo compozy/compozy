@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FilePdfPreview } from "../file-pdf-preview";
 
@@ -21,13 +21,18 @@ function loadTask(numPages: number) {
   };
 }
 
-function preview(blob: Blob) {
-  return <FilePdfPreview blob={blob} title="receipt.pdf" workerFactory={workerFactory} />;
+function preview(blob: Blob, zoom?: number) {
+  return (
+    <FilePdfPreview blob={blob} title="receipt.pdf" zoom={zoom} workerFactory={workerFactory} />
+  );
 }
 
 describe("FilePdfPreview", () => {
   beforeEach(() => {
     getDocument.mockReset();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("Should load the supplied bytes and release the previous PDF on replacement", async () => {
@@ -48,6 +53,36 @@ describe("FilePdfPreview", () => {
     expect(new TextDecoder().decode(getDocument.mock.calls[1][0].data)).toBe("second");
     unmount();
     expect(second.destroy).toHaveBeenCalledOnce();
+  });
+
+  it("Should scale each page from the width that fits the pane", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly notify: ResizeObserverCallback) {}
+        observe() {
+          // The content box of a pane 648 px wide, without its padding.
+          const entry = { contentRect: new DOMRect(24, 24, 600, 480) } as ResizeObserverEntry;
+          this.notify([entry], this as unknown as ResizeObserver);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    getDocument.mockReturnValue(loadTask(1));
+    const blob = new Blob(["zoom"]);
+    const { rerender } = render(preview(blob));
+    const page = await screen.findByRole("region", { name: "Page 1" });
+    expect(page).toHaveStyle({ width: "600px" });
+    rerender(preview(blob, 150));
+    expect(page).toHaveStyle({ width: "900px" });
   });
 
   it("Should ignore bytes that become available after the preview closes", async () => {

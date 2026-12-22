@@ -9,7 +9,6 @@ type ErrorCode string
 
 const (
 	ErrorCodeTabNotReopenable           ErrorCode = "browser_tab_not_reopenable"
-	ErrorCodeNotImplemented             ErrorCode = "not_implemented"
 	ErrorCodeDisabled                   ErrorCode = "browser_disabled"
 	ErrorCodeOperatorOnly               ErrorCode = "browser_operator_only"
 	ErrorCodeTabNotFound                ErrorCode = "browser_tab_not_found"
@@ -68,8 +67,6 @@ func HTTPStatus(code ErrorCode) int {
 		return 403
 	case ErrorCodeTabNotFound:
 		return 404
-	case ErrorCodeNotImplemented:
-		return http.StatusNotImplemented
 	case ErrorCodeTabNotReopenable, ErrorCodeTabLimitReached,
 		ErrorCodeTabShownElsewhere,
 		ErrorCodeProcessLimitReached,

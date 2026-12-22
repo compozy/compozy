@@ -26,6 +26,7 @@ import {
   paletteDomainEnabled,
   type OsPaletteDomainContext,
 } from "../lib/os-palette-domain-context";
+import { BROWSER_SESSION_SEARCH_KEY } from "../lib/browser-window-identity";
 import type { OsPaletteWorkspaceCatalogs } from "./use-os-palette-workspace-catalogs";
 import { usePaletteInfiniteCatalog } from "./use-palette-infinite-catalog";
 
@@ -234,8 +235,12 @@ function useBrowserSection(context: OsPaletteDomainContext) {
         app: "browser",
         route: {
           pathname: "/browser/" + tab.tab_id,
-          search:
-            workspaceId === "global" && tab.workspace_id ? { workspace: tab.workspace_id } : {},
+          search: {
+            ...(workspaceId === "global" && tab.workspace_id
+              ? { workspace: tab.workspace_id }
+              : {}),
+            ...(tab.home_session_id ? { [BROWSER_SESSION_SEARCH_KEY]: tab.home_session_id } : {}),
+          },
         },
       },
       ["browser", "tab"]

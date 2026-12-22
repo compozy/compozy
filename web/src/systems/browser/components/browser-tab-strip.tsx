@@ -78,7 +78,7 @@ export function BrowserTabStrip({
   let activeStop = activeId;
   for (const { key, color, tabs: members } of sections) {
     const folded = collapsed.has(key) && color !== undefined;
-    if (color) stops.push({ value: browserGroupStop(key), heading: !folded });
+    if (color) stops.push({ value: browserGroupStop(key), group: folded ? "folded" : "open" });
     if (!folded) stops.push(...members.map(tab => ({ value: tab.id })));
     else if (members.some(tab => tab.id === activeId)) activeStop = browserGroupStop(key);
   }

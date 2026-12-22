@@ -1,5 +1,5 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,11 @@ import {
   DEV_SERVER_TERMINAL,
   SSH_STAGING_TERMINAL,
 } from "@/systems/terminal/mocks/terminal-fixtures";
+import { BrowserApiError, browserApi } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
@@ -175,28 +180,147 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("opens the Browser tab from a nested artifact in the transcript project", async () => {
-    const userOpen = vi.fn().mockResolvedValue("browser-window");
-    const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
-    const message = makeToolMessage({
-      toolName: "compozy__browser_screenshot",
-      toolInput: {},
-      toolResult: {
-        rawOutput: { structuredContent: { browser_artifact: { tab_id: "brw_image" } } },
-      },
-    });
-    render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
-    fireEvent.click(await screen.findByRole("button", { name: "Open in Browser" }));
-    expect(userOpen).toHaveBeenCalledWith(
+  // UT-027
+  describe("browser steps", () => {
+    const page = {
+      tab_id: "brw_image",
+      title: "Checkout",
+      url: "http://localhost:3000/checkout",
+    };
+    const openTab = browserTabFixture({ ...page, home_session_id: "ses_build" });
+    const browserWindow = (tabId: string) =>
       expect.objectContaining({
         app: "browser",
-        instanceKey: "brw_image",
-        route: { pathname: "/browser/brw_image", search: { workspace: "ws-atlas" } },
-      })
-    );
+        instanceKey: "ws-atlas:session:ses_build",
+        route: {
+          pathname: `/browser/${tabId}`,
+          search: { workspace: "ws-atlas", session: "ses_build" },
+        },
+      });
+
+    function renderStep(
+      toolName: string,
+      result: Record<string, unknown> = page,
+      toolInput: Record<string, unknown> = {}
+    ) {
+      const userOpen = vi.fn().mockResolvedValue("browser-window");
+      const shell = {
+        coordinator: { userOpen },
+        projection: { get: () => ({ windows: {}, client: { workspaceId: "ws-atlas" } }) },
+      } as unknown as OsShellHandle;
+      const message = makeToolMessage({
+        role: "tool_result",
+        toolName,
+        toolInput,
+        toolResult: { rawOutput: { structuredContent: result } },
+      });
+      render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
+      return { userOpen };
+    }
+
+    it.each([
+      ["compozy__browser_open", "Opened"],
+      ["compozy__browser_navigate", "Opened"],
+      ["compozy__browser_close", "Closed"],
+      ["compozy__browser_reopen", "Reopened"],
+    ])("names the page of %s after %s and links to it", async (toolName, verb) => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      const { userOpen } = renderStep(toolName);
+      expect(queryToolName()).toHaveTextContent(new RegExp(`^${verb}$`));
+      expect(queryPreview()).toHaveTextContent("Checkout localhost:3000");
+      fireEvent.click(await screen.findByRole("button", { name: "Show tab" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
+      );
+    });
+
+    it("opens the page of a nested artifact in the Browser of its session", async () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      const { userOpen } = renderStep("compozy__browser_screenshot", {
+        browser_artifact: { tab_id: "brw_image" },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Show tab" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
+      );
+    });
+
+    it("names the address when the page has no title", () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      renderStep(
+        "compozy__browser_open",
+        { tab_id: "brw_image" },
+        { url: "https://ui.example.com/radio" }
+      );
+      expect(queryToolName()).toHaveTextContent(/^Opened$/);
+      expect(queryPreview()).toHaveTextContent(/^ui\.example\.com\/radio$/);
+    });
+
+    it("opens the address of a closed tab in a new tab", async () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
+      const open = vi
+        .spyOn(browserApi, "open")
+        .mockResolvedValue({ ...openTab, tab_id: "brw_again" });
+      const { userOpen } = renderStep("compozy__browser_navigate");
+      fireEvent.click(await screen.findByRole("button", { name: "Open in new tab" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_again"))
+      );
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "ws-atlas" }),
+        expect.objectContaining({ url: page.url })
+      );
+    });
+
+    it("opens the full image of a screenshot and releases both", async () => {
+      const createObjectURL = vi.fn(() => "blob:page");
+      const revokeObjectURL = vi.fn();
+      vi.stubGlobal(
+        "URL",
+        class extends URL {
+          static createObjectURL = createObjectURL;
+          static revokeObjectURL = revokeObjectURL;
+        }
+      );
+      const thumbnail = new Blob(["small"], { type: "image/png" });
+      const full = new Blob(["full"], { type: "image/png" });
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      vi.spyOn(browserApi, "thumbnail").mockResolvedValue(thumbnail);
+      const artifact = vi.spyOn(browserApi, "artifact").mockResolvedValue(full);
+      renderStep("compozy__browser_save_screenshot", { ...page, artifact_id: "bart_ABC234" });
+      const trigger = await screen.findByRole("button", { name: "Open the image of Checkout" });
+      expect(artifact).not.toHaveBeenCalled();
+      fireEvent.click(trigger);
+      expect(await screen.findByRole("img", { name: "Checkout" })).toHaveAttribute(
+        "src",
+        "blob:page"
+      );
+      expect(createObjectURL).toHaveBeenCalledWith(full);
+      cleanup();
+      expect(revokeObjectURL).toHaveBeenCalledTimes(createObjectURL.mock.calls.length);
+    });
+
+    it("says that an image expired and offers a retry only for a failed read", async () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      const thumbnail = vi
+        .spyOn(browserApi, "thumbnail")
+        .mockRejectedValue(new BrowserApiError("Not found", 404, "browser_tab_not_found"));
+      const screenshot = { ...page, artifact_id: "bart_ABC234" };
+      renderStep("compozy__browser_save_screenshot", screenshot);
+      expect(await screen.findByText("This image expired.")).toBeVisible();
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+      cleanup();
+      thumbnail.mockRejectedValue(new BrowserApiError("Unavailable", 503, "browser_failed"));
+      renderStep("compozy__browser_save_screenshot", screenshot);
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(thumbnail).toHaveBeenCalledTimes(3));
+    });
   });
 
   it("Should translate a live tool verb and preserve the command in the same row", () => {

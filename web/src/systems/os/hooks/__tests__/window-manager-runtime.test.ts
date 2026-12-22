@@ -1133,6 +1133,54 @@ describe("WindowManagerRuntime", () => {
     runtime.stop();
   });
 
+  it("Should open a window beside another one without asking for the focus", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(
+      windowManagerKeys.snapshot("workspace:test", "marketing"),
+      snapshotWithTabPair()
+    );
+    queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
+    const { answers } = deferCommandAnswers();
+    const runtime = new WindowManagerRuntime(queryClient);
+    runtime.bind({ workspaceId: "workspace:test", profileId: "marketing", clientId: "client:web" });
+    runtime.setClient({
+      ...CLIENT_VIEW_DEFAULTS,
+      workspaceId: "workspace:test",
+      clientId: "client:web",
+      presentationRevision: 1,
+      activeDesktopId: "desktop:one",
+      focusedWindowId: "app:agents",
+      focusOrder: ["app:agents"],
+      connectedAt: "2026-07-22T00:00:00Z",
+    });
+    const route = { pathname: "/browser/brw_1", search: { session: "ses_1" } };
+    runtime.openInBackground({
+      app: "browser",
+      instanceKey: "ws_a:session:ses_1",
+      route,
+      desktopId: "desktop:one",
+      besideWindowId: "app:agents",
+    });
+    await flushCommandQueue();
+    expect(answers).toHaveLength(1);
+    expect(vi.mocked(executeWindowManagerCommand).mock.calls[0]?.[4]).toMatchObject({
+      commandId: "window.open",
+      payload: {
+        activate: false,
+        window: {
+          app: "browser",
+          instance_key: "ws_a:session:ses_1",
+          route,
+          desktop_id: "desktop:one",
+          insert_tiled: true,
+          beside_window_id: "app:agents",
+        },
+      },
+    });
+    expect(runtime.getState().focusedId).toBe("app:agents");
+    runtime.stop();
+  });
+
   it("Should open a forced-new terminal at the accepted revision of its queued adoption", async () => {
     const queryClient = new QueryClient();
     const sourceId = "app:agents";

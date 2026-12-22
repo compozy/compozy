@@ -25,12 +25,20 @@ const showError = (error: Error) => {
   if (error.name !== "AbortError") toast.error(error.message);
 };
 export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> & {
+  /** The page on screen in this client. An agent can show one without a change of the route. */
+  activeTabId?: string;
+  onSelectTab?: (tabId: string) => void;
+  onNewTab?: () => void;
+  /** Closes pages for good, and shows the next one when the active page is among them. */
+  onCloseTabs?: (tabs: readonly BrowserTab[]) => void;
+  onReopenLast?: () => void;
   journalKind?: string;
   tabSessions?: BrowserWindowAppProps["sessions"];
   onOpenJournal: (tabId?: string, kind?: string) => void;
   focused?: boolean;
   visible?: boolean;
   resolvedTheme?: "light" | "dark";
+  /** Closes the page on screen, and the window with its last page. */
   onClose?: () => void;
   stale?: boolean;
   onCreateSession?: () => void;
@@ -116,7 +124,11 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     zoom,
     ...panels,
     ...notices,
-    pageEvents: { ...notices.pageEvents, annotationEnded: editor.annotationEnded },
+    pageEvents: {
+      ...notices.pageEvents,
+      annotationEnded: editor.annotationEnded,
+      focused: props.focused,
+    },
     refresh,
     resize,
     chrome: {

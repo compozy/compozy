@@ -99,6 +99,19 @@ func (s *service) updateGeneralSection(
 	} else if desired.PreserveTerminalAppearance {
 		desired.Terminal.Appearance = cfg.Terminal.Appearance
 	}
+	if desired.Browser != nil {
+		b := *desired.Browser
+		if desired.PreserveIdleTabTimeout {
+			b.IdleTabTimeout = cfg.Browser.IdleTabTimeout
+		}
+		if desired.PreserveFinishedTabTimeout {
+			b.FinishedTabTimeout = cfg.Browser.FinishedTabTimeout
+		}
+		if desired.PreserveHumanControlTimeout {
+			b.HumanControlTimeout = cfg.Browser.HumanControlTimeout
+		}
+		desired.Browser = &b
+	}
 	changed := diffGeneralSettings(&cfg, desired)
 	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		return applyGeneralSettings(editor, desired)

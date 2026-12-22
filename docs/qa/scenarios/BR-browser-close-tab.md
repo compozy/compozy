@@ -1,12 +1,12 @@
 ---
 id: BR-browser-close-tab
 area: BR
-title: Close the last view of a browser tab
+title: Close a browser page with one action and reopen it
 persona: Marina
 journey: J-integrated-browser
-expected: Personal tabs close with their last view. Shared work continues until the operator explicitly closes it.
-entry_points: Browser window, window menu, keyboard
-qa_status: skipped
+expected: One action closes a page for good, with no question. A close that fails returns the page and offers Retry. The reopen shortcut returns the same page.
+entry_points: Browser window, Browser Start, keyboard
+qa_status: pending
 bug_ids:
 fix_status:
 retest_status:
@@ -16,38 +16,55 @@ last_report:
 overlaps: BR-browser-restore-window
 ---
 
-1. Open two pages in one browser profile. Record both tab IDs.
-2. Close one window with its tab strip button. Check Browser and request the closed tab by ID.
-3. Verify that the closed tab is absent and the other page retains its form data.
-4. Repeat with the window toolbar, **Close tab**, and Command+W or Control+W.
-5. Open two views of one page. Close one view. Confirm that the other still accepts input.
-6. Close a split group. Verify one close request per eligible page.
-7. Repeat while an agent drives, during sign-in, and with a background task. Verify that each page remains available.
-8. Select **Close anyway** for a page you can close. Check that only that page closes.
-9. Close a read-only view. Verify that the server receives no delete request.
-10. Fail a close request. Check that the window stays open. Retry after recovery.
-11. Switch workspaces and profiles. Check that neither operation closes the original page.
-12. Close a page from an agent. Check the reason, then select **Reopen**.
-13. Repeat on a Remote Computer and with a local native tab.
-14. Open a popup that closes itself. Verify that only the popup disappears, without a closure notice.
-15. Block a popup navigation with a guard. Verify that Browser explains why the popup closed.
-16. Restart the daemon with a saved background tab. Check the **Dormant** label on the tab and in its window.
-17. Close the window. Verify that the page stays dormant. Select **Close anyway** and verify deletion without a page load.
-18. Repeat with another dormant tab. Select **Reopen** and verify that the page retains its original tab ID.
-19. Revoke access or remove a tab. Verify that a 403 or 404 from the initial GET permits window closure.
-20. Disconnect the remote computer. Select **Close window only**. Reconnect and verify that the page remains available.
-21. Close a split with one slow page. Verify concurrent requests and a progress notice until the last response.
-22. Return 401 or 500 for the tab GET or DELETE. Verify that the window stays open.
-23. Select **Close window only**. Verify that the window closes without another DELETE.
-24. Repeat with a 409 response. Verify that the window stays open and the notice has no close action.
-25. Close the last window while the tab connects or switches runtimes. Verify that the window stays open.
-26. Retry when the tab is ready. Verify that the page and the window close together.
-27. Start a runtime switch after the initial GET returns `ready`. Send the DELETE during the switch.
-28. Verify that a 409 keeps the window open. Retry after migration and verify that the tab closes.
-    Repeat the switch. Simulate a 404 from DELETE and check the next GET.
-29. If the tab is switching or ready, verify the window stays open. Only an explicit retry sends another DELETE.
-30. Repeat with a tab that another user closed. Verify that a second 404 from GET permits window closure.
-31. Close an unclaimed native tab. Press a key during cookie export and force the export to fail.
-32. Verify that the window stays open and the page receives no queued key.
-33. Without a reload, run **Find** and close the search bar. Press a button on the page.
-34. Verify that the search succeeds and the page registers exactly one press.
+Integrated Browser · US-009, US-010 · E2E-005
+
+**Close**
+
+1. Open three pages in one Browser. Record the tab IDs. Enter text in the form of the second page.
+2. Close the first page with Command+W or Control+W. Verify that it closes at once, with no dialog and no toast.
+3. Verify that the window shows the next page and that the second page keeps its form text.
+4. Open Browser Start. Close a page with **Close tab** in its row. Verify the same result.
+5. Close a page twice in quick succession. Verify one close and no error.
+6. Repeat step 2 on each of these pages. Verify that each page closes at once:
+   - a page that an agent controls
+   - a page that a monitor watches
+   - a page with a pending sign-in
+   - a page that is asleep
+   - a page that loads or changes its runtime
+   - a page with a "leave site?" handler
+7. Verify that the next agent call returns `browser_tab_not_found` with the reason `closed_by_user`.
+8. Verify that the monitor ends with `browser_closed` and that the sign-in request ends with `tab_closed`.
+9. Select **Close idle tabs** on Start. Verify that only the pages that are asleep close.
+10. Select **Close all** on Start. Verify that all pages close with no question.
+11. Close the last page of a Browser with the keyboard. Verify that its window closes too.
+12. Open two pages. Close the window with its own close button. Open Browser again and verify that both pages stay listed.
+13. Open a read-only view. Verify that the keyboard shortcut sends no close request.
+
+**Close from another place**
+
+14. Close the visible page from an agent. Verify that the window stays open and shows the next page, or Start.
+15. Open a link to that closed page. Verify that the window gives the close reason. Select **Reopen** and verify the same tab ID.
+16. Archive a session that has its own Browser. Verify that its window closes.
+17. Open a popup that closes itself. Verify that only the popup goes away, without a closure notice.
+18. Block a popup navigation with a guard. Verify that Browser explains why the popup closed.
+
+**Failure**
+
+19. Return 500 for one close request. Verify that the page returns to its place with its form text.
+20. Verify one error message with **Retry**. Restore the daemon and select **Retry**. Verify that the page closes.
+21. Return 500 again and dismiss the message. Verify that the page stays open and the message does not return.
+22. Close many pages from Start and let some fail. Verify that only those pages return, with one message that gives the count.
+23. Return 500 for the last page of a Browser. Verify that its window closes and a toast offers **Retry**.
+24. Close a page that another client already closed. Verify that no error appears.
+25. Disconnect a Remote Computer and close one of its pages. Verify one error message. Reconnect and select **Retry**.
+
+**Reopen**
+
+26. Close two pages. Focus the Browser window and press Command+Shift+T or Control+Shift+T twice.
+27. Verify that the newest page returns first. Compare the tab ID, address, zoom, viewport, group and position of each page.
+28. Verify that the form text does not return.
+29. Close the last page and its window. Press the shortcut. Verify that the window and the page return.
+30. Close a page and reopen it at once. Wait 10 seconds. Verify that the page stays open.
+31. Close a private page and press the shortcut. Verify that the next persistent page returns.
+32. Press the shortcut when the Browser has no page to return. Verify that nothing changes.
+33. Repeat steps 2, 19 and 26 on a Remote Computer and with a page in the desktop app.

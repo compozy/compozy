@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
+import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import type { BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
 import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
@@ -27,7 +28,7 @@ describe("Browser start", () => {
     const tab = await screen.findByRole("option", { name: /Team sign-in/ });
     expect(field).toHaveAttribute("aria-activedescendant", tab.id);
     await user.keyboard("{ArrowDown}");
-    const search = screen.getByRole("option", { name: /Search for/ });
+    const search = screen.getByRole("option", { name: /Search DuckDuckGo/ });
     expect(field).toHaveAttribute("aria-activedescendant", search.id);
     expect(search).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowUp}");
@@ -106,7 +107,7 @@ describe("Browser start", () => {
     await user.keyboard("localhost:3000");
     expect(input).toHaveAttribute("aria-expanded", "true");
     expect(input).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
-    const address = screen.getByRole("option", { name: "Open localhost:3000" });
+    const address = screen.getByRole("option", { name: "http://localhost:3000 Open" });
     expect(input).toHaveAttribute("aria-activedescendant", address.id);
     expect(address).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Enter}");
@@ -218,9 +219,7 @@ function start(state = "installed", tabs = [tab], recentError?: Error, workspace
   });
   if (recentError) recent.mockRejectedValue(recentError);
   const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "new" });
-  const close = vi
-    .spyOn(browserApi, "close")
-    .mockResolvedValue({ tab_id: tab.tab_id, closed: true });
+  const close = vi.spyOn(browserApi, "closeTab").mockResolvedValue(undefined);
   render(
     <QueryClientProvider client={client}>
       <BrowserStartView {...props} />
@@ -230,6 +229,8 @@ function start(state = "installed", tabs = [tab], recentError?: Error, workspace
 }
 afterEach(() => {
   vi.restoreAllMocks();
+  // A client remembers the tabs it closed. Each case is a new client.
+  browserTabViewStore.trigger.scopeEvicted();
 });
 describe("Browser start controller", () => {
   it.each<[string, Partial<BrowserTab>]>([
@@ -242,7 +243,7 @@ describe("Browser start controller", () => {
     await waitFor(() =>
       expect(close).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ workspaceId: "start-test" }),
-        tab.tab_id
+        expect.objectContaining({ tab_id: tab.tab_id })
       )
     );
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -264,7 +265,9 @@ describe("Browser start controller", () => {
     await user.click(button);
     expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("existing");
     await user.type(screen.getByRole("combobox", { name: "Address" }), "storefront");
-    expect(await screen.findByRole("option", { name: /Storefront.*Asleep/ })).toBeVisible();
+    expect(
+      await screen.findByRole("option", { name: /Storefront.*Asleep.*Switch to tab/ })
+    ).toBeVisible();
     await user.keyboard("{Enter}");
     expect(props.onOpenTab).toHaveBeenCalledTimes(2);
     expect(props.onOpenTab).toHaveBeenLastCalledWith("existing");
@@ -342,7 +345,7 @@ describe("Browser start controller", () => {
     await waitFor(() =>
       expect(close).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ workspaceId: "start-test" }),
-        "existing"
+        expect.objectContaining({ tab_id: "existing" })
       )
     );
     expect(props.onOpenTab).not.toHaveBeenCalled();
@@ -363,30 +366,33 @@ describe("Browser start controller", () => {
   });
   it("keeps a tab that the daemon refuses to close, with one message until a later close succeeds", async () => {
     const { close } = start("installed", [tab, { ...tab, tab_id: "other", title: "Orders" }]);
-    close.mockImplementation(async (_, tab_id) => {
-      if (tab_id === "other") throw new BrowserApiError("Refused", 500, "browser_failed");
-      return { tab_id, closed: true };
-    });
+    vi.spyOn(browserApi, "closeTabs").mockResolvedValue([
+      { tab_id: "other", code: "browser_failed", message: "Refused" },
+    ]);
     await userEvent.click(await screen.findByRole("button", { name: "Close all" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("1 tab could not close.");
     expect(screen.getByRole("button", { name: "Orders" })).toBeVisible();
-    close.mockClear();
-    close.mockResolvedValue({ tab_id: "other", closed: true });
     const row = screen.getByRole("group", { name: "Orders" });
     await userEvent.click(within(row).getByRole("button", { name: "Close tab" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-    expect(close).toHaveBeenCalledExactlyOnceWith(expect.anything(), "other");
+    expect(close).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ tab_id: "other" })
+    );
   });
-  it("refreshes the tab list once after concurrent closes finish", async () => {
+  it("closes every tab in one request and refreshes the list once", async () => {
     const tabs = Array.from({ length: 6 }, (_, index) => ({ ...tab, tab_id: "open-" + index }));
-    const { close, list } = start("installed", tabs);
+    const { list } = start("installed", tabs);
+    const close = vi.spyOn(browserApi, "closeTabs").mockResolvedValue([]);
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: "6 open tabs" });
     list.mockResolvedValue(browserTabPageFixture());
-    close.mockImplementation(async (_, tab_id) => ({ tab_id, closed: true }));
     await user.click(screen.getByRole("button", { name: "Close all" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "6 open tabs" })).toBeNull());
-    expect(close.mock.calls.map(([, id]) => id).sort()).toEqual(tabs.map(t => t.tab_id));
+    expect(close).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspaceId: "start-test" }),
+      tabs.map(({ tab_id }) => expect.objectContaining({ tab_id }))
+    );
     expect(list).toHaveBeenCalledTimes(2);
   });
 });
