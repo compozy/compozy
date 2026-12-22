@@ -74,6 +74,31 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should retain the position of a page and its children across a Manager restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		first, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		last, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, op, first.TabID)
+		requireOK(t, err)
+		child, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		next := NewService(&ServiceConfig{Database: m.cfg.Database, OpenPage: m.cfg.OpenPage})
+		t.Cleanup(func() { requireOK(t, next.Shutdown(context.WithoutCancel(ctx))) })
+		requireOK(t, next.ReconcileWorkspace(ctx, op, func() (map[string]bool, error) { return nil, nil }, nil))
+		requireGroupPositions(t, next, op, first.TabID, child.TabID, last.TabID)
+		_, err = next.Get(ctx, op, first.TabID)
+		requireOK(t, err)
+		restored, err := next.lookup(ctx, op, first.TabID)
+		requireOK(t, err)
+		sibling, err := next.openFromOpener(ctx, op, restored, OpenRequest{})
+		requireOK(t, err)
+		requireGroupPositions(t, next, op, first.TabID, child.TabID, sibling.TabID, last.TabID)
+	})
 	t.Run("Should reload the address with cookies and zoom and invalidate earlier refs", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
@@ -773,6 +798,8 @@ func TestBrowserInteractions(t *testing.T) {
 		defer site.Close()
 		view, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Ephemeral: true})
 		requireOK(t, err)
+		neighbor, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
 		tab, err := m.lookup(ctx, a, view.TabID)
 		requireOK(t, err)
 		action, err := m.Act(ctx, a, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
@@ -786,11 +813,12 @@ func TestBrowserInteractions(t *testing.T) {
 					child = entry.TabID
 				}
 			}
-			return len(list.Tabs) == 2 && child != "" && tab.snapshot().Title == "Connected", err
+			return len(list.Tabs) == 3 && child != "" && tab.snapshot().Title == "Connected", err
 		}))
 		if action.PopupTabID != child || !action.HumanActionRequired {
 			t.Fatalf("Popup action = %+v, want child %s", action, child)
 		}
+		requireGroupPositions(t, m, a, view.TabID, child, neighbor.TabID)
 		requireOK(t, m.Close(ctx, a, view.TabID))
 		_, err = m.Get(ctx, a, child)
 		requireCloseReason(t, err, CloseByAgent)

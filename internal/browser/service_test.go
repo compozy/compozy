@@ -735,6 +735,74 @@ func TestBrowserService(t *testing.T) {
 			}
 		})
 	}
+	t.Run(
+		"Should insert successive links after their opener and notify viewers of the displaced tab",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			m, _, op, _ := loginService(t)
+			events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+			requireOK(t, err)
+			first, err := m.Open(ctx, op, OpenRequest{})
+			requireOK(t, err)
+			last, err := m.Open(ctx, op, OpenRequest{})
+			requireOK(t, err)
+			requireOK(t, m.Sleep(ctx, op, last.TabID))
+			requireSleepingPage(t, m, op, last.TabID)
+			requireTabUpserts(t, ctx, events, first.TabID, last.TabID)
+			source, err := m.lookup(ctx, op, first.TabID)
+			requireOK(t, err)
+			one, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+			requireOK(t, err)
+			two, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+			requireOK(t, err)
+			requireTabUpserts(t, ctx, events, one.TabID, two.TabID, last.TabID)
+			requireGroupPositions(t, m, op, first.TabID, one.TabID, two.TabID, last.TabID)
+			requireSleepingPage(t, m, op, last.TabID)
+		},
+	)
+	t.Run("Should keep a pending direct open last when a link takes its reserved position", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		first, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		request := OpenRequest{}
+		pending, _, err := m.prepareAndReserve(ctx, op, "direct", &request, false)
+		requireOK(t, err)
+		source, err := m.lookup(ctx, op, first.TabID)
+		requireOK(t, err)
+		child, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		last, err := m.openReserved(ctx, pending, request)
+		requireOK(t, err)
+		requireGroupPositions(t, m, op, first.TabID, child.TabID, second.TabID, last.TabID)
+	})
+	t.Run("Should put children of a pinned opener first among unpinned tabs", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		other, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		parent, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		pin := true
+		_, err = m.UpdateTab(ctx, op, parent.TabID, UpdateTabRequest{Pinned: &pin})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, op, parent.TabID)
+		requireOK(t, err)
+		first, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.openFromOpener(ctx, op, source, OpenRequest{})
+		requireOK(t, err)
+		if first.Pinned || second.Pinned || !source.snapshot().Pinned {
+			t.Fatal("A child inherited the pin or the opener lost it.")
+		}
+		requireGroupPositions(t, m, op, first.TabID, second.TabID, other.TabID, parent.TabID)
+	})
 	t.Run("Should keep the anchor of an opener and the creator of the action after a move", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -745,13 +813,15 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		agent, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
+		peer, err := m.Open(ctx, op, OpenRequest{SessionID: &agent.HomeSessionID})
+		requireOK(t, err)
 		source, err := m.lookup(ctx, a, agent.TabID)
 		requireOK(t, err)
 		requireOK(t, source.control.Take(ctx, op))
 		fromAgent, err := m.openFromOpener(ctx, op, source, OpenRequest{})
 		requireOK(t, err)
 		if fromAgent.HomeSessionID != "root" || fromAgent.Group.Key != "operator" ||
-			fromAgent.Origin.CreatorID != op.ID {
+			fromAgent.Origin.CreatorID != op.ID || fromAgent.Position != peer.Position+1 {
 			t.Fatal(fromAgent)
 		}
 		source, err = m.lookup(ctx, op, own.TabID)
@@ -2886,6 +2956,46 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Navigation = %+v", got)
 		}
 	})
+}
+
+func requireGroupPositions(t *testing.T, m *Manager, a Actor, ids ...string) {
+	t.Helper()
+	page, err := m.List(t.Context(), a, ListRequest{})
+	requireOK(t, err)
+	if len(page.Tabs) != len(ids) {
+		t.Fatalf("Got %d tabs, want %d.", len(page.Tabs), len(ids))
+	}
+	for i := range page.Tabs {
+		v := &page.Tabs[i]
+		want := slices.Index(ids, v.TabID) + 1
+		if want == 0 || v.Position != int64(want) || v.Group.Key != page.Tabs[0].Group.Key ||
+			v.HomeSessionID != page.Tabs[0].HomeSessionID {
+			t.Fatalf(
+				"Unexpected group or position for %s. Got %s at %d, want %d.",
+				v.TabID,
+				v.Group.Key,
+				v.Position,
+				want,
+			)
+		}
+	}
+}
+
+func requireTabUpserts(t *testing.T, ctx context.Context, events <-chan CatalogEvent, ids ...string) {
+	t.Helper()
+	for len(ids) > 0 {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				t.Fatalf("The catalog closed before it announced %v.", ids)
+			}
+			if i := slices.Index(ids, e.TabID); i >= 0 && e.Kind == "upserted" {
+				ids = slices.Delete(ids, i, i+1)
+			}
+		case <-ctx.Done():
+			t.Fatalf("Missing catalog updates for %v.", ids)
+		}
+	}
 }
 
 func requireCloseReason(t *testing.T, err error, want CloseReason) {

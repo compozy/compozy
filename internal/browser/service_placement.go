@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
@@ -191,6 +192,82 @@ func (m *Manager) placeLocked(t *liveTab, home string) {
 		t.info.Group = b.choose(k)
 	}
 	t.info.HomeSessionID = home
+}
+
+// A reservation at the group's end keeps its place until the page can open.
+// Serialize the final insertion with PATCH, then recheck any concurrent home change.
+// The caller holds Manager.mu on entry and on return.
+func (m *Manager) orderPendingLocked(ctx context.Context, t *liveTab) (bool, error) {
+	version := t.homeVersion
+	if !m.placements.TryLock() {
+		// A session update can stop the opener and wait for its workers.
+		m.mu.Unlock()
+		err := m.placements.LockContext(ctx)
+		m.mu.Lock()
+		if err != nil {
+			return false, err
+		}
+	}
+	defer m.placements.Unlock()
+	for version == t.homeVersion && m.pending[t.pageKey()] == t {
+		t.mu.Lock()
+		v := t.info
+		t.mu.Unlock()
+		if v.OpenerTabID == "" {
+			// Most direct opens still own the last position. Avoid sorting their peers.
+			layout := m.layoutLocked(actorScope(t.owner), t.id)
+			if layout.last[groupID{v.HomeSessionID, v.Group.Key}] < v.Position {
+				return true, nil
+			}
+		}
+		changes := pendingInsertion(&v, m.groupPeersLocked(t.owner, &v))
+		if len(changes) == 0 {
+			return true, nil
+		}
+		m.mu.Unlock()
+		err := m.writePlacements(ctx, t.owner, changes)
+		m.mu.Lock()
+		if errors.Is(err, workspacedb.ErrBrowserRevision) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		m.applyPlacementsLocked(t.owner, changes)
+		return version == t.homeVersion && m.pending[t.pageKey()] == t, nil
+	}
+	return false, nil
+}
+
+func pendingInsertion(v *TabSnapshot, peers []*TabSnapshot) []tabUpdate {
+	target := tabUpdate{view: v}
+	i := slices.IndexFunc(peers, func(p *TabSnapshot) bool { return p.TabID == v.OpenerTabID })
+	if i < 0 {
+		// A sibling insertion can occupy an ordinary open's reserved position.
+		if !slices.ContainsFunc(peers, func(p *TabSnapshot) bool { return p.Position == v.Position }) {
+			return nil
+		}
+		v.Position = peers[len(peers)-1].Position + 1
+		return []tabUpdate{target}
+	}
+	index := i + 1
+	if peers[i].Pinned {
+		index = 0
+	}
+	// Pinned tabs have their own strip. Keep adjacent children in open order.
+	for j := index; j < len(peers); j++ {
+		if peers[j].Pinned {
+			continue
+		}
+		if peers[j].OpenerTabID != v.OpenerTabID {
+			break
+		}
+		index = j + 1
+	}
+	if index == len(peers) && v.Position > peers[index-1].Position {
+		return nil
+	}
+	return insertTab(target, peers, index)
 }
 
 func (m *Manager) reopenPlacementLocked(a Actor, row workspacedb.BrowserTab) workspacedb.BrowserTab {
