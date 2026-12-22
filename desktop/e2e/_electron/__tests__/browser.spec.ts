@@ -191,10 +191,13 @@ for (const scale of [1, 2])
       await expect(pageTab).toHaveAttribute("aria-selected", "true");
       await expect(guest).toBeInViewport();
       expect((await metrics()).values.start).toEqual(initial.values.start);
-      // The last page closes its window and releases the guest.
+      // The button of the last page releases its guest, and the same window shows Start.
       await head.getByRole("button", { name: "Close tab", exact: true }).click();
-      await expect(windowTab).toHaveCount(0);
       await expect(guest).toHaveCount(0);
+      await expect(pageTab).toHaveCount(0);
+      await expect(windowTab).toHaveAttribute("aria-selected", "true");
+      await expect(browser.getByText("Recent", { exact: true })).toBeVisible();
+      await expect(address).toBeFocused();
     } finally {
       server.closeAllConnections();
       server.close();

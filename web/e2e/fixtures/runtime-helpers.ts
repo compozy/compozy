@@ -15,6 +15,8 @@ interface RuntimeModeLaunch {
 export type RuntimeMode = RuntimeModeAttach | RuntimeModeLaunch;
 
 export interface RuntimeConfigInput {
+  /** `[browser].executable_path`; the Chromium that renders the pages of Browser tabs. */
+  chromium?: { executablePath: string; sandbox: boolean };
   extensionsAllowUnverified?: boolean;
   extensionsGitHubBaseURL?: string;
   host: string;
@@ -87,6 +89,14 @@ export function renderRuntimeConfig(input: RuntimeConfigInput): string {
     "[mcp.oauth]",
     `redirect_uri = ${tomlString(`http://127.0.0.1:${input.port}/api/mcp/oauth/callback`)}`,
     "",
+    ...(input.chromium === undefined
+      ? []
+      : [
+          "[browser]",
+          `executable_path = ${tomlString(input.chromium.executablePath)}`,
+          `sandbox = ${input.chromium.sandbox ? "true" : "false"}`,
+          "",
+        ]),
     ...(input.modelsDevEnabled === undefined
       ? []
       : [

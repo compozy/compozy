@@ -129,7 +129,7 @@ func (w *FrameWindow) Control(data []byte) error {
 		w.clearFrames()
 	}
 	switch kind {
-	case "viewport", "cursor", "control", "pointer", "dialog", "select_menu", "login_request":
+	case "viewport", "cursor", "control", "pointer", "dialog", "select_menu", "context_menu", "login_request":
 		for i, c := range w.controls {
 			if c.kind == kind {
 				w.controlBytes -= len(c.data)

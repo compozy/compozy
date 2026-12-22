@@ -179,14 +179,15 @@ func (t *liveTab) openIndependent(ctx context.Context, cause *pageCause, address
 	return t.manager.openFromOpener(ctx, cause.actor, t, r)
 }
 
+func (t *liveTab) safePageAddress(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.User == nil && t.values.Scrub(address) == address &&
+		(address == blankURL || u.Host != "" && (u.Scheme == schemeHTTPS || u.Scheme == schemeHTTP))
+}
+
 func (t *liveTab) popupNotice(cause *pageCause, address, id string) {
 	view := t.snapshot()
-	if view.VaultTainted || view.Control.LoginReqID != "" || t.values.Scrub(address) != address {
-		return
-	}
-	u, err := url.Parse(address)
-	if err != nil || u.User != nil ||
-		address != blankURL && (u.Host == "" || u.Scheme != "https" && u.Scheme != "http") {
+	if view.VaultTainted || view.Control.LoginReqID != "" || !t.safePageAddress(address) {
 		return
 	}
 	event := map[string]any{fieldType: "popup", "opener_tab_id": t.id, fieldURL: address, "blocked": id == ""}

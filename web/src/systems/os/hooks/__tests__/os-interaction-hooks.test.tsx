@@ -1682,7 +1682,7 @@ describe("useVisitedTabs", () => {
   });
 });
 
-// Invariant: a pane keeps the scroll offsets of its scroll containers and its focused element
+// Invariant: a pane keeps the scroll offsets of its scroll containers, its focused element and caret
 // across a slot change and across being hidden and shown, unless focus was given elsewhere; DOM
 // focus returns only into the window that holds the client's authoritative focus, so a restore
 // never reads as the operator choosing a window [AS-F-20, R13-02].
@@ -1822,6 +1822,40 @@ describe("WindowPaneHosts", () => {
     expect(document.activeElement).toBe(field);
     cleanup();
   });
+
+  it.each(["a slot change", "a reorder of the slots"])(
+    "Should keep the caret of a contenteditable composer across %s",
+    async move => {
+      const { hosts, surface, first, second } = setup();
+      const composer = document.createElement("div");
+      composer.setAttribute("contenteditable", "true");
+      const text = document.createTextNode("The total is wrong");
+      composer.append(text);
+      surface.append(composer);
+      const desk = document.createElement("div");
+      desk.dataset.slot = "os-desk-layer";
+      document.body.append(desk);
+      onTestFinished(() => desk.remove());
+      desk.append(first, second);
+      const leave = hosts.place("w", first);
+      composer.focus();
+      document.getSelection()?.collapse(text, 9);
+      document.dispatchEvent(new Event("selectionchange"));
+
+      if (move === "a slot change") {
+        leave();
+        hosts.place("w", second);
+      } else {
+        desk.append(first);
+        expect(document.activeElement).toBe(document.body);
+      }
+
+      await waitFor(() => expect(document.activeElement).toBe(composer));
+      const selection = document.getSelection();
+      expect([selection?.anchorNode, selection?.anchorOffset]).toEqual([text, 9]);
+      expect(selection?.isCollapsed).toBe(true);
+    }
+  );
 
   it("Should leave focus where the move gave it, and still restore scroll", () => {
     const { hosts, scroller, field, first, second, scrollTo, loseLayoutState, cleanup } = setup();

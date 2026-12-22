@@ -8,6 +8,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { ArtifactCollector } from "./artifacts";
+import { provisionChromium } from "./runtime-chromium";
 import { seedRuntimeDatabase } from "./runtime-database";
 import {
   closeExtensionRegistryServer,
@@ -68,6 +69,8 @@ export interface RuntimePaths {
 
 export interface BrowserRuntimeOptions {
   artifactRootDir: string;
+  /** Gives the daemon the pinned Chromium, so its Browser tabs load real pages. */
+  chromium?: boolean;
   env?: NodeJS.ProcessEnv;
   extensionsAllowUnverified?: boolean;
   host?: string;
@@ -196,6 +199,13 @@ async function createBrowserRuntimeAttempt(
     await writeFile(
       paths.configFile,
       renderRuntimeConfig({
+        chromium: options.chromium
+          ? {
+              executablePath: await provisionChromium(repoRoot),
+              // The runner does not permit the user namespaces that the sandbox needs.
+              sandbox: env.GITHUB_ACTIONS !== "true",
+            }
+          : undefined,
         extensionsAllowUnverified: options.extensionsAllowUnverified,
         extensionsGitHubBaseURL: extensionRegistry?.baseURL,
         host: boundHost,

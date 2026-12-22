@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import type { WindowManagerSnapshot } from "./os-shell-wm";
 import type { BrowserRuntime } from "./runtime";
 import { buildLaunchRuntimeEnv, prependPath } from "./runtime-helpers";
 import { stopRegisteredDaemon } from "./runtime-process";
@@ -98,10 +99,42 @@ export async function seedLegacyWindowLayout(
   ]);
 }
 
-async function runLegacyWindowSeeder(
+/** Browser tabs that each had a window in v0.8.14, by the place of that window. */
+export interface LegacyBrowserWindowsSeed {
+  workspaceId: string;
+  /** Windows alone in an OS tab. The first one is on screen. */
+  plain: readonly string[];
+  pinned: readonly string[];
+  /** The window that shares the tab which was on screen before. */
+  split: string;
+}
+
+/** The id of the seeded window of a Browser tab. */
+export function legacyBrowserWindowId(browserTabId: string): string {
+  return `legacy-${browserTabId}`;
+}
+
+/** Leaves the home as v0.8.14 saved it: one window for each tab, and tabs that name no Browser. */
+export async function seedLegacyBrowserWindows(
+  runtime: BrowserRuntime,
+  seed: LegacyBrowserWindowsSeed
+): Promise<WindowManagerSnapshot> {
+  return runLegacyWindowSeeder<WindowManagerSnapshot>(runtime, [
+    "--workspace",
+    seed.workspaceId,
+    "--browser-plain",
+    seed.plain.join(","),
+    "--browser-pinned",
+    seed.pinned.join(","),
+    "--browser-split",
+    seed.split,
+  ]);
+}
+
+async function runLegacyWindowSeeder<Snapshot = RetiredKnowledgeLegacySnapshot>(
   runtime: BrowserRuntime,
   seederArgs: readonly string[]
-): Promise<RetiredKnowledgeLegacySnapshot> {
+): Promise<Snapshot> {
   if (runtime.mode !== "launch" || runtime.paths === undefined) {
     throw new Error("legacy window seeding requires a launch-mode isolated runtime");
   }
@@ -126,7 +159,7 @@ async function runLegacyWindowSeeder(
     cwd: repoRoot,
     maxBuffer: 16 * 1024 * 1024,
   });
-  return JSON.parse(stdout) as RetiredKnowledgeLegacySnapshot;
+  return JSON.parse(stdout) as Snapshot;
 }
 
 export async function restartRetiredKnowledgeWindowRuntime(runtime: BrowserRuntime): Promise<void> {
