@@ -98,7 +98,7 @@ test.describe("Browser tab window", () => {
     await appPage.goto(runtime.url("/browser/brw_window"), { waitUntil: "domcontentloaded" });
     await completeOnboardingIfPrompted(appPage);
     const pane = appWindow(appPage, "browser");
-    const address = pane.getByRole("textbox", { name: "Address" });
+    const address = pane.getByRole("combobox", { name: "Address" });
     await expect(address).toBeEditable({ timeout: 20000 });
     await address.click();
     await appPage.keyboard.press("Control+l");
