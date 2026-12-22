@@ -254,7 +254,8 @@ func TestDaemonComputersS7(t *testing.T) {
 		remoteRuns := authJSON[contract.RunsResponse](
 			t, restarted.uds(t, http.MethodGet, bridgeAPI(devboxID, runsPath), nil),
 		).Runs
-		if len(remoteRuns) != 1 || remoteRuns[0].ID != completedID || remoteRuns[0].Status != automationpkg.RunCompleted {
+		if len(remoteRuns) != 1 || remoteRuns[0].ID != completedID ||
+			remoteRuns[0].Status != automationpkg.RunCompleted {
 			t.Fatalf("remote runs after restart = %+v, want completed run %s", remoteRuns, completedID)
 		}
 	})
