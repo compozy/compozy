@@ -287,14 +287,12 @@ function ProfileConfirmation({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const locale = useLocale();
-
   const preview = useProfileActionScope(scope, profile.id, true);
   const disabled = preview.count == null || Boolean(preview.error) || pending;
   return (
     <BrowserProfileConfirm
       clear
-      profile={profile.id === "default" ? m.web_routes_default({}, { locale }) : profile.name}
+      profile={profile.name}
       count={preview.count}
       disabled={disabled}
       pending={pending}

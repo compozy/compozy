@@ -98,7 +98,7 @@ function renderPage({
   preview = clearPreview,
 } = {}) {
   let profiles = [
-    profile("default"),
+    { ...profile("default"), name: "Default" },
     ...(agents ? [{ ...profile("compozy_agents"), name: "Agents" }] : []),
     ...Array.from({ length: named }, (_, i) => profile("qa-" + i)),
   ];
@@ -198,7 +198,7 @@ describe("BrowserSettingsPage", () => {
     expect(screen.queryByRole("combobox", { name: "Workspace" })).toBeNull();
     expect(screen.getByText("24 / 24")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create profile" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Delete default" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete Default" })).toBeNull();
     expect(screen.getByText("Incognito")).toBeInTheDocument();
   });
 
@@ -224,20 +224,23 @@ describe("BrowserSettingsPage", () => {
     }
   );
 
-  it("Should translate the name of the agents' profile in its row and as an import destination", async () => {
+  it("Should translate the names of the built-in profiles in their rows and as import destinations", async () => {
     const previous = getLocalePreference();
     const { user } = renderPage({ agents: true });
     try {
       await screen.findByRole("button", { name: "Delete Agents" });
+      expect(screen.getAllByText("Default")).not.toHaveLength(0);
       act(() => {
         setLocalePreference("pt-BR");
       });
       expect(screen.getByRole("button", { name: "Excluir Agentes" })).toBeEnabled();
+      expect(screen.queryByText("Default")).toBeNull();
       await user.click(
         screen.getByRole("button", { name: "Importar cookies de outro navegador…" })
       );
       await user.click(await screen.findByRole("combobox", { name: "Perfil do navegador" }));
       expect(await screen.findByRole("option", { name: "Agentes" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Padrão" })).toBeInTheDocument();
     } finally {
       act(() => {
         setLocalePreference(previous);
