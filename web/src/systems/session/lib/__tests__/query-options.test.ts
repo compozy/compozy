@@ -345,6 +345,8 @@ describe("User-scope clarification reads", () => {
     expect(sessionResolvedInteractionsOptions("", "sess_1").enabled).toBe(true);
     expect(sessionClarificationsOptions("", "").enabled).toBe(false);
     expect(sessionClarificationsOptions("", "sess_1", false).enabled).toBe(false);
+    expect(sessionExpiredInteractionsOptions("", "").enabled).toBe(false);
+    expect(sessionExpiredInteractionsOptions("", "sess_1", { enabled: false }).enabled).toBe(false);
   });
 });
 
