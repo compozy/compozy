@@ -8,8 +8,9 @@ in the tab strip. Open **Browser** from the dock for pages that belong to the wo
 
 **Close tab** now closes the page immediately, even during an agent action or a sign-in.
 Previously, some tabs stayed open or required confirmation. Select **Reopen** to recover a page.
-To reopen the last eligible tab in this Browser, press Cmd+Shift+T. The tab keeps its ID, group
-and address. The page loads again without form entries.
+To reopen the last eligible tab in this Browser, press
+Cmd+Shift+T, or Ctrl+Shift+T on Windows and Linux. The tab keeps its ID, group and address.
+The page loads again without form entries.
 
 You can recover eligible tabs among the last 50 closed in each Browser for up to seven days.
 Incognito tabs and tabs from cleared or deleted browser profiles cannot return.
