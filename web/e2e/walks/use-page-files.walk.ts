@@ -396,15 +396,20 @@ test("Links in the background", async ({ appPage, runtime, walk }) => {
 // The line fills its row, so a click in the middle of the row is on the middle word.
 const orderLine = `<p style="line-height:20vh">Order confirmed today</p>`;
 
+const field = `<input aria-label="Quantity" style="display:block;box-sizing:border-box;width:100%;height:20vh;border:0;font:32px sans-serif">`;
+
+const allowClipboard = (page: Page, runtime: BrowserRuntime) =>
+  page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: new URL(runtime.url("/")).origin,
+  });
+
 /** Shows a page with one row that nobody controls, in an app that can read the clipboard. */
 async function showFreePage(appPage: Page, runtime: BrowserRuntime, row: string) {
   site.serve("/order", browserRowPage(blue, row));
   const workspaceId = await openProject(appPage, runtime);
   const tabId = await browserClient(runtime, workspaceId).open(site.url("/order"));
   const browser = await showPage(appPage, runtime, tabId);
-  await appPage.context().grantPermissions(["clipboard-read", "clipboard-write"], {
-    origin: new URL(runtime.url("/")).origin,
-  });
+  await allowClipboard(appPage, runtime);
   return browser;
 }
 
@@ -424,7 +429,6 @@ test("Copy of one word", async ({ appPage, runtime, walk }) => {
 });
 
 test("Keys straight after the first click", async ({ appPage, runtime, walk }) => {
-  const field = `<input aria-label="Quantity" style="display:block;box-sizing:border-box;width:100%;height:20vh;border:0;font:32px sans-serif">`;
   const browser = await showFreePage(appPage, runtime, field);
   // This click takes control. No wait comes between it and the keys.
   await clickBrowserRow(await browserPageOnScreen(browser, blue), 0);
@@ -437,6 +441,37 @@ test("Keys straight after the first click", async ({ appPage, runtime, walk }) =
     appPage,
     () => expectClipboard(appPage, "42 boxes")
   );
+});
+
+test("Keys on a page that an agent used", async ({ appPage, runtime, walk }) => {
+  site.serve("/order", browserRowPage(blue, field));
+  const workspaceId = await openProject(appPage, runtime);
+  const agent = await startBrowserAgent(appPage, runtime, workspaceId, agentName);
+  try {
+    const tabId = await agent.open(site.url("/order"), { reveal: true });
+    for (const action of ["take", "release"]) {
+      toolOutput(await agent.call("control", { tab_id: tabId, action }));
+    }
+    await allowClipboard(appPage, runtime);
+    const browser = sessionBrowser(appPage, workspaceId, agent.sessionId);
+    await clickBrowserRow(await browserPageOnScreen(browser, blue), 0);
+    // The control strip appears and makes the page smaller while these keys arrive.
+    const text = "42 boxes for the north warehouse";
+    await appPage.keyboard.type(text, { delay: 25 });
+    await appPage.keyboard.press("ControlOrMeta+a");
+    await appPage.keyboard.press("ControlOrMeta+c");
+    await walk.observe(
+      "45 type straight after the first click on a page that an agent used",
+      "The strip shows Return to agent, and the clipboard has all the characters in order",
+      appPage,
+      async () => {
+        await expect(browser.getByRole("button", { name: "Return to agent" })).toBeVisible();
+        await expectClipboard(appPage, text);
+      }
+    );
+  } finally {
+    await agent.close();
+  }
 });
 
 test("First drag on a free page", async ({ appPage, runtime, walk }) => {
