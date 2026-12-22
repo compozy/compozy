@@ -26,6 +26,7 @@ O CompozyOS usa um diretório de dados por usuário e diretórios `.compozy/` op
 | `$COMPOZY_HOME/logs/compozy.log`                                                   | Global                        | Arquivo de log estruturado do daemon.                                                                                          |
 | `$COMPOZY_HOME/support-bundles/`                                                   | Global                        | Pacotes de suporte criados pelo daemon e arquivos baixados pelas operações.                                                    |
 | `$COMPOZY_HOME/providers/<provider>/`                                              | Provider                      | Diretório isolado do provedor quando `home_policy` está definido.                                                              |
+| `$COMPOZY_HOME/tools/acp/`                                                         | Global                        | Adaptadores ACP que o CompozyOS instala para provedores integrados.                                                            |
 | `$COMPOZY_HOME/sessions/<session-id>/events.db`                                    | Sessão                        | Banco de eventos da sessão enquanto ela está ativa.                                                                            |
 | `$COMPOZY_HOME/sessions/<session-id>/meta.json`                                    | Sessão                        | Metadados da sessão.                                                                                                           |
 | `$COMPOZY_HOME/agents/<name>/AGENT.md`                                             | Agente global                 | Definição de agente disponível para todo o usuário.                                                                            |
@@ -68,6 +69,7 @@ A descoberta de recursos começa pelo perfil mais específico. A ordem é perfil
 | `$COMPOZY_HOME/logs/`             | sim                                        | Diretório pai dos logs do daemon.                                                                                                   |
 | `$COMPOZY_HOME/extensions/`       | não                                        | Raiz das extensões gerenciadas instaladas. A instalação de uma extensão gerenciada cria esse diretório.                             |
 | `$COMPOZY_HOME/support-bundles/`  | não                                        | O daemon cria o diretório ao gerar um pacote de suporte. A CLI também pode criá-lo ao baixar um pacote.                             |
+| `$COMPOZY_HOME/tools/acp/`        | não                                        | Adaptadores ACP gerenciados. O daemon cria o diretório ao iniciar.                                                                  |
 
 `EnsureHomeLayout` cria a raiz, `agents`, `skills`, `loops`, `profiles`, o diretório do perfil `default` e os diretórios `sessions` e `logs`. Cada funcionalidade cria os próprios arquivos.
 
