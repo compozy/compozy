@@ -144,7 +144,7 @@ function GroupTray({ first }: { first?: boolean }) {
 
 const InGroupContext = React.createContext(false);
 
-export interface TabStripGroupProps extends React.ComponentProps<"div"> {
+export interface TabStripGroupProps extends Omit<React.ComponentProps<"div">, "color"> {
   /** The accessible name, with the number of tabs. */
   label: string;
   /** The identity of the group. It never tells a state. */
@@ -286,6 +286,61 @@ const HAIRLINE = cn(
   "not-data-active:[[data-slot=tab-strip-tab]:not([data-active]):not([data-pinned])+&]:before:block"
 );
 
+/** What a tab shows: its icon, title and mark. A pinned tab keeps the icon, with the mark on it. */
+function TabFace({
+  title,
+  icon,
+  mark,
+  pinned,
+}: Pick<TabStripTabProps, "title" | "icon" | "mark" | "pinned">) {
+  if (pinned) {
+    return (
+      <span className="relative grid size-4 shrink-0 place-items-center">
+        {icon}
+        {mark ? (
+          <span className="absolute -end-1 -top-1 grid place-items-center rounded-pill bg-canvas p-px">
+            {mark}
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      {mark ? <span className="grid shrink-0">{mark}</span> : null}
+    </>
+  );
+}
+
+/** The buttons at the end of a tab. Only the active tab shows its close button at rest. */
+function TabActions({
+  actions,
+  active,
+  onClose,
+  closeLabel,
+}: Pick<TabStripTabProps, "actions" | "active" | "onClose" | "closeLabel">) {
+  if (!actions && !onClose) return null;
+  return (
+    <span className="flex shrink-0 items-center pe-1 empty:hidden">
+      {actions}
+      {onClose ? (
+        <TabStripAction
+          aria-label={closeLabel}
+          className={cn(
+            "text-subtle",
+            !active && "hidden group-hover/strip-item:grid group-data-dragging/strip-item:hidden"
+          )}
+          onClick={onClose}
+        >
+          <XIcon aria-hidden="true" className="size-3" />
+        </TabStripAction>
+      ) : null}
+    </span>
+  );
+}
+
 /** One page of the strip. The rest props go to its box, so it can be the trigger of a context menu. */
 function TabStripTab({
   value,
@@ -369,20 +424,7 @@ function TabStripTab({
               />
             }
           >
-            <span className="relative grid size-4 shrink-0 place-items-center">
-              {icon}
-              {pinned && mark ? (
-                <span className="absolute -end-1 -top-1 grid place-items-center rounded-pill bg-canvas p-px">
-                  {mark}
-                </span>
-              ) : null}
-            </span>
-            {pinned ? null : (
-              <>
-                <span className="min-w-0 flex-1 truncate">{title}</span>
-                {mark ? <span className="grid shrink-0">{mark}</span> : null}
-              </>
-            )}
+            <TabFace title={title} icon={icon} mark={mark} pinned={pinned} />
           </TooltipTrigger>
           {tooltip ? (
             <TooltipContent side="bottom" className="block max-w-72 space-y-0.5">
@@ -390,23 +432,8 @@ function TabStripTab({
             </TooltipContent>
           ) : null}
         </Tooltip>
-        {pinned || (!actions && !onClose) ? null : (
-          <span className="flex shrink-0 items-center pe-1 empty:hidden">
-            {actions}
-            {onClose ? (
-              <TabStripAction
-                aria-label={closeLabel}
-                className={cn(
-                  "text-subtle",
-                  !active &&
-                    "hidden group-hover/strip-item:grid group-data-dragging/strip-item:hidden"
-                )}
-                onClick={onClose}
-              >
-                <XIcon aria-hidden="true" className="size-3" />
-              </TabStripAction>
-            ) : null}
-          </span>
+        {pinned ? null : (
+          <TabActions actions={actions} active={active} onClose={onClose} closeLabel={closeLabel} />
         )}
       </span>
     </span>
@@ -437,7 +464,7 @@ function TabStripAction({ className, onPointerDown, ...props }: React.ComponentP
   );
 }
 
-export interface TabStripGroupLabelProps extends React.ComponentProps<"span"> {
+export interface TabStripGroupLabelProps extends Omit<React.ComponentProps<"span">, "color"> {
   color: TabStripColor;
 }
 

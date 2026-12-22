@@ -23,7 +23,7 @@ function Harness({
 }: HarnessProps) {
   const [ids, setIds] = useState(initial);
   const [folded, setFolded] = useState(false);
-  const grouped = ids.filter(id => id === "Gamma" || id === "Delta");
+  const grouped: string[] = ids.filter(id => id === "Gamma" || id === "Delta");
   const own = ids.filter(id => !grouped.includes(id));
   const tab = (id: string) => (
     <TabStripTab
