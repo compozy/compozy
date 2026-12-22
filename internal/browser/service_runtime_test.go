@@ -1369,6 +1369,107 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, m.RollbackWorkspaceRemoval(ctx, handle))
 		requireOK(t, request())
 	})
+	t.Run("Should save a background link without a guest, a visit or an awake slot", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		m.cfg.WorkspaceTabs = 1
+		owner, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		page, err := m.lookup(ctx, op, owner.TabID)
+		requireOK(t, err)
+		child, err := page.openIndependent(ctx, &pageCause{actor: op}, firstVisitURL)
+		requireOK(t, err)
+		if child.State != "dormant" || child.URL != firstVisitURL || child.OpenerTabID != owner.TabID ||
+			child.AttachCause != "" || len(desktop.pages) != 1 || desktop.pages[0].isClosed() {
+			t.Fatalf("Unexpected background tab: %+v", child)
+		}
+		list, err := m.List(ctx, op, ListRequest{})
+		requireOK(t, err)
+		if list.Total != 2 || list.Awake != 1 {
+			t.Fatalf("Total = %d, awake = %d", list.Total, list.Awake)
+		}
+		db, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, op.ProfileID, child.TabID)
+		requireOK(t, err)
+		if row.LastURL != firstVisitURL || row.OpenerTabID != owner.TabID {
+			t.Fatal("The stored tab lost its address or opener.")
+		}
+		visits, err := m.cfg.Runtime.Catalog.Visits(ctx, op.ProfileID)
+		requireOK(t, err)
+		if len(visits) != 0 {
+			t.Fatal("The browser recorded a visit before the page loaded.")
+		}
+	})
+
+	t.Run("Should report a fresh open and its opener only while the new guest attaches", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		owner, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		var attaching TabSnapshot
+		var getErr error
+		desktop.onAttach = func(ctx context.Context, tab DesktopTab) {
+			attaching, getErr = m.Get(ctx, op, tab.ID)
+		}
+		child, err := m.Open(ctx, op, OpenRequest{OpenerTabID: &owner.TabID})
+		requireOK(t, err)
+		requireOK(t, getErr)
+		if child.AttachCause != "" || attaching.State != "attaching" || attaching.AttachCause != "open" ||
+			attaching.TabID != child.TabID || attaching.OpenerTabID != owner.TabID {
+			t.Fatalf("Unexpected attaching view: %+v", attaching)
+		}
+		saved, err := m.Open(ctx, op, OpenRequest{OpenerTabID: &owner.TabID, Background: true})
+		requireOK(t, err)
+		if saved.State != "dormant" || len(desktop.pages) != 2 {
+			t.Fatal("The background request did not honor the desktop lease.")
+		}
+		woke, err := m.Get(ctx, op, saved.TabID)
+		requireOK(t, err)
+		requireOK(t, getErr)
+		if woke.State != tabReady || attaching.State != "attaching" || attaching.AttachCause != "" ||
+			attaching.TabID != saved.TabID || attaching.OpenerTabID != owner.TabID || len(desktop.pages) != 3 {
+			t.Fatalf("Unexpected wake: %+v", attaching)
+		}
+	})
+
+	t.Run("Should publish a dormant tab only when the guest misses its attachment deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		m.cfg.WorkspaceTabs = 1
+		events, err := m.CatalogStream(ctx, op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+		requireOK(t, err)
+		<-events
+		desktop.attachErr = context.DeadlineExceeded
+		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeTimeout)
+		desktop.attachErr = errors.Join(DesktopUnavailable("attach_failed"), ErrDesktopAttachTimeout)
+		view, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop, URL: firstVisitURL})
+		requireOK(t, err)
+		if view.State != "dormant" || view.URL != firstVisitURL || view.AttachCause != "" {
+			t.Fatalf("Unexpected result for an unmounted guest: %+v", view)
+		}
+		select {
+		case event := <-events:
+			if event.Kind != "upserted" || event.TabID != view.TabID || event.Reveal != nil {
+				t.Fatal(event)
+			}
+		default:
+			t.Fatal("The attaching window did not receive the catalog update.")
+		}
+		_, err = m.Get(ctx, op, view.TabID)
+		requireCode(t, err, ErrorCodeDesktopUnavailable)
+		desktop.attachErr = nil
+		live, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless, Background: true})
+		requireOK(t, err)
+		if live.State != tabReady || live.Runtime != RuntimeHeadless {
+			t.Fatal("The dormant tab retained a slot or the desktop lease.")
+		}
+	})
+
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

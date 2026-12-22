@@ -639,6 +639,22 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if canceled := <-result; !errors.Is(canceled.err, context.Canceled) {
 			t.Fatalf("Canceled attach returned %v", canceled.err)
 		}
+		expiring, expire := context.WithCancelCause(ctx)
+		defer expire(nil)
+		unmounted := pending
+		unmounted.Incarnation++
+		workers.Go(func() {
+			driver, err := desktop.Open(expiring, unmounted)
+			result <- opened{driver, err}
+		})
+		third := next("open_tab")
+		expire(browser.ErrDesktopAttachTimeout)
+		if released := next("release"); released.DriverGen != third.DriverGen || released.TabID != unmounted.ID {
+			t.Fatalf("Unexpected timeout release: %+v", released)
+		}
+		if expired := <-result; !errors.Is(expired.err, browser.ErrDesktopAttachTimeout) {
+			t.Fatalf("Guest timeout returned %v", expired.err)
+		}
 		for _, stale := range []desktoprelay.Envelope{
 			{Type: "cdp_event", TabID: pending.ID, DriverGen: second.DriverGen},
 			{Type: "cdp_event", TabID: tab.ID, DriverGen: second.DriverGen},

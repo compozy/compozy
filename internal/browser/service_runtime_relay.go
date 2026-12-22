@@ -304,6 +304,9 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 		delete(m.tabs, t.id)
 	}
 	recoverable := m.canRestoreLocked(t) && !m.closed && m.removing[t.owner.WorkspaceID] == ""
+	if recoverable {
+		m.publishCatalog(catalogUpsert(t.owner, t.id, info.HomeSessionID))
+	}
 	m.mu.Unlock()
 	if !visible || !recoverable || !m.desktopConnected(t.owner.ProfileID) {
 		return cleanup

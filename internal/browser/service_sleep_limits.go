@@ -19,7 +19,7 @@ func (m *Manager) countPages(a Actor, out *StatusResult) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, t := range m.tabs {
-		if t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
+		if !t.slotDeferred && t.owner.ProfileID == a.ProfileID && (profileWide || t.same(a)) {
 			out.Awake++
 			if t.ready {
 				out.ActiveTabs++
@@ -39,6 +39,10 @@ func (m *Manager) capacityLocked(a Actor) error {
 	workspace, total := 0, len(m.tabs)
 	own := []string{}
 	for _, t := range m.tabs {
+		if t.slotDeferred {
+			total--
+			continue
+		}
 		if !t.same(a) {
 			continue
 		}

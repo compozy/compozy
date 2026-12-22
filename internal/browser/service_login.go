@@ -223,7 +223,7 @@ func (m *Manager) sweepLogin(ctx context.Context) error {
 
 func (m *Manager) closeLogin(ctx context.Context, t *liveTab, mark bool) error {
 	defer m.dropLogin(t)
-	if !mark || !t.loginPinned() {
+	if !mark || t.control == nil || !t.loginPinned() {
 		return nil
 	}
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

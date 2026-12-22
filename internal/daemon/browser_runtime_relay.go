@@ -428,7 +428,13 @@ func (s *browserRelaySession) attach(
 	defer func() {
 		if attachErr != nil {
 			s.forget(b)
-			attachErr = errors.Join(attachErr, s.relay.Release(transport, binding), s.refreshPolicy(transport))
+			cleanup := errors.Join(s.relay.Release(transport, binding), s.refreshPolicy(transport))
+			if cleanup != nil && errors.Is(attachErr, browser.ErrDesktopAttachTimeout) {
+				// Save a dormant tab only after the relay retired its pending binding.
+				attachErr = cleanup
+			} else {
+				attachErr = errors.Join(attachErr, cleanup)
+			}
 		}
 	}()
 	line, err := json.Marshal(s.openTab(b))
@@ -440,6 +446,9 @@ func (s *browserRelaySession) attach(
 	}
 	select {
 	case <-ctx.Done():
+		if errors.Is(context.Cause(ctx), browser.ErrDesktopAttachTimeout) {
+			return nil, browser.ErrDesktopAttachTimeout
+		}
 		return nil, ctx.Err()
 	case <-s.socket.done:
 		return nil, relayUnavailable()

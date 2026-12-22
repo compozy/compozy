@@ -64,8 +64,13 @@ func (m *Manager) selectOpenProfile(
 	return nil
 }
 
+var (
+	errOpenDormant = errors.New("the new desktop tab has no window")
+	errNeedsSlot   = errors.New("the new headless tab needs an awake slot")
+)
+
 func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) error {
-	wait, err := m.tryOpenRuntime(ctx, t, r)
+	wait, err := m.openWithSlot(ctx, t, r)
 	if wait == nil || r.Runtime == RuntimeAuto || r.Runtime == "" {
 		return err
 	}
@@ -79,8 +84,28 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		return err
 	}
 	// Retry once with the current profile, lease and cookie checkpoint.
-	_, err = m.tryOpenRuntime(ctx, t, r)
+	_, err = m.openWithSlot(ctx, t, r)
 	return err
+}
+
+// Check a background request before evicting a page. Only a headless
+// driver needs a slot. Sleeping a sibling can take the profile's open lock.
+func (m *Manager) openWithSlot(ctx context.Context, t *liveTab, r OpenRequest) (<-chan struct{}, error) {
+	wait, err := m.tryOpenRuntime(ctx, t, r)
+	if !errors.Is(err, errNeedsSlot) {
+		return wait, err
+	}
+	m.mu.Lock()
+	if !m.canPublishLocked(t) || m.pending[t.pageKey()] != t {
+		m.mu.Unlock()
+		return nil, missingTab()
+	}
+	_, err = m.makeRoomLocked(ctx, t, false, false)
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return m.tryOpenRuntime(ctx, t, r)
 }
 
 func (m *Manager) tryOpenRuntime(ctx context.Context, t *liveTab, r OpenRequest) (<-chan struct{}, error) {
@@ -129,7 +154,7 @@ func (m *Manager) tryOpenRuntime(ctx context.Context, t *liveTab, r OpenRequest)
 	}
 	t.profileGeneration = int64(p.Generation)
 	t.createdAfter = p.lastDecision
-	return m.openProfilePage(ctx, t, p, kind, auto, desktop)
+	return m.openProfilePage(ctx, t, p, kind, auto, desktop, r.Background)
 }
 
 func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenRequest) (RuntimeKind, bool, error) {
@@ -190,7 +215,7 @@ func (cfg *RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenReq
 }
 
 func (m *Manager) openProfilePage(
-	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, auto, desktop bool,
+	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, auto, desktop, background bool,
 ) (wait <-chan struct{}, openErr error) {
 	s := m.cfg.Runtime.state
 	first := true
@@ -234,7 +259,17 @@ func (m *Manager) openProfilePage(
 	if err := m.reconcileRuntimeChoice(ctx, t, kind, auto && !first); err != nil {
 		return nil, err
 	}
+	if kind == RuntimeDesktop && background && t.restore == nil && t.owner.Kind == ActorHuman {
+		return nil, errOpenDormant
+	}
+	if t.slotDeferred {
+		return nil, errNeedsSlot
+	}
 	if err := m.launchPage(ctx, t, p, kind); err != nil {
+		if errors.Is(err, ErrDesktopAttachTimeout) && ctx.Err() == nil && t.restore == nil &&
+			t.owner.Kind == ActorHuman && m.desktopConnected(p.ProfileID) {
+			return nil, errOpenDormant
+		}
 		return nil, err
 	}
 	if first && !t.profile.Ephemeral {

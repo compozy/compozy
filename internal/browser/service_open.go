@@ -31,6 +31,14 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*tabMatch, err
 		return nil, denied()
 	}
 	if existing := m.tabs[t.id]; existing != nil {
+		if existing == t && t.slotDeferred {
+			// A background request resolved to headless. It now needs an awake slot.
+			if err := m.capacityLocked(t.owner); err != nil {
+				return nil, err
+			}
+			t.slotDeferred = false
+			return nil, nil
+		}
 		return reserveExisting(existing, t, restore)
 	}
 	if restore && !m.canRestoreLocked(t) {
@@ -41,8 +49,10 @@ func (m *Manager) reserveLocked(t *liveTab, reuse, restore bool) (*tabMatch, err
 			return match, nil
 		}
 	}
-	if err := m.capacityLocked(t.owner); err != nil {
-		return nil, err
+	if !t.slotDeferred {
+		if err := m.capacityLocked(t.owner); err != nil {
+			return nil, err
+		}
 	}
 	m.tabs[t.id] = t
 	return nil, nil
@@ -197,6 +207,7 @@ func (m *Manager) prepareAndReserve(
 		return nil, nil, err
 	}
 	tab = m.newLiveTab(a, id, *r)
+	tab.slotDeferred = !restore && a.Kind == ActorHuman && r.Background
 	if restore {
 		tab.restore = &tabRestore{from: r.fromPage, done: make(chan struct{})}
 	}
@@ -244,8 +255,16 @@ func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (
 			err = m.discardOpening(ctx, t, err)
 		}
 	}()
-	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
-		return TabSnapshot{}, err
+	startErr := m.startReservedTab(ctx, t, r, restore)
+	dormant := errors.Is(startErr, errOpenDormant)
+	if dormant {
+		// Save the opener's login state with the first row, as for an awake tab.
+		if err := m.openLogin(ctx, t, false, t.info.OpenerTabID); err != nil {
+			return TabSnapshot{}, err
+		}
+		defer m.dropLogin(t)
+	} else if startErr != nil {
+		return TabSnapshot{}, startErr
 	}
 	save := saveNewTab
 	if restore {
@@ -271,6 +290,16 @@ func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		return TabSnapshot{}, errors.Join(closed, m.closeTabLocked(clean, t, t.loopClose))
+	}
+	if dormant {
+		saved := t.sleepingTab()
+		delete(m.tabs, id)
+		m.dormant[id] = saved
+		m.mu.Unlock()
+		view := saved.snapshot(id, m.isLocalOperator(ctx, a))
+		view = m.labelTab(ctx, a, &view)
+		m.opened(ctx, a, &view, false, false)
+		return view, nil
 	}
 	t.ready = true
 	t.activity = time.Now()
