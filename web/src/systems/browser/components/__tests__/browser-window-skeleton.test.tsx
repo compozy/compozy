@@ -385,7 +385,7 @@ it.each([
   const get = vi
     .spyOn(browserApi, "get")
     .mockReturnValueOnce(wake.promise)
-    .mockResolvedValue({ ...saved, state: "attaching" });
+    .mockResolvedValueOnce({ ...saved, state: "attaching" });
   const client = new QueryClient();
   // The strip starts the wake when the operator selects the page.
   if (start === "selected") void client.prefetchQuery(browserQueries.tab(app, saved.tab_id));
@@ -410,12 +410,24 @@ it.each([
     await waitFor(() =>
       expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true")
     );
+    expect(get).toHaveBeenCalledTimes(2);
   } else {
     wake.reject(new Error("Offline"));
-    await screen.findByRole("button", { name: "Retry" });
+    const retry = await screen.findByRole("button", { name: "Retry" });
     expect(screen.queryByLabelText("Page")).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+
+    // The old view mounts the page at once, and the page then attaches by itself.
+    const again = createDeferred<BrowserTab>();
+    get.mockReturnValueOnce(again.promise);
+    await userEvent.click(retry);
+    expect(await screen.findByLabelText("Page")).toHaveAttribute("data-interactive", "false");
+    again.resolve({ ...saved, state: "ready" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true")
+    );
+    expect(get).toHaveBeenCalledTimes(3);
   }
-  expect(get).toHaveBeenCalledTimes(2);
 });
 
 it("keeps a background page asleep while its window is hidden and wakes the same page when it shows", async () => {
