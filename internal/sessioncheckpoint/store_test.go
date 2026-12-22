@@ -688,6 +688,57 @@ func TestSeed(t *testing.T) {
 		}
 	})
 
+	t.Run("Should expire an unused complete pack after an earlier collection", func(t *testing.T) {
+		t.Parallel()
+		// The helper expire makes the files one hour old.
+		const retention = 30 * time.Minute
+		for name, stopped := range map[string]bool{
+			"Should expire it when the retention ends":               false,
+			"Should expire it after a stop between the two removals": true,
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t)
+				f.write("a", "original")
+				f.commit()
+				base := f.capture("")
+				dir := f.store.shadow(f.root).dir
+				record, ok := readSeedRecord(dir)
+				if !ok {
+					t.Fatal("the capture has no seed record")
+				}
+				if err := f.store.UnpinRefs(t.Context(), f.root, []string{base.RefName}); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.store.Prune(t.Context(), retention); err != nil {
+					t.Fatal(err)
+				}
+				for _, file := range []string{filepath.Join(dir, gcRecordFile), packFile(dir, record.Pack, ".keep")} {
+					if _, err := os.Stat(file); err != nil {
+						t.Fatalf("first collection: %v", err)
+					}
+				}
+				expire(t, dir)
+				seed, old := filepath.Join(dir, seedRecordFile), time.Now().Add(-time.Hour)
+				if err := os.Chtimes(seed, old, old); err != nil {
+					t.Fatal(err)
+				}
+				if stopped {
+					if err := os.Remove(seed); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := f.store.Prune(t.Context(), retention); err != nil {
+					t.Fatal(err)
+				}
+				left, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "*"))
+				if err != nil || len(left) != 0 {
+					t.Fatalf("unused pack = %v, %v", left, err)
+				}
+			})
+		}
+	})
+
 	t.Run("Should not collect a shadow while an import uses its objects", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

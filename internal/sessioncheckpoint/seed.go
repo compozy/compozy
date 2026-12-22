@@ -363,6 +363,9 @@ func (s *Store) releaseSeed(dir string, cutoff time.Time) error {
 	if err != nil || info.ModTime().After(cutoff) {
 		return err
 	}
+	if err := forgetCollection(dir); err != nil {
+		return err
+	}
 	// Remove the record first. A crash then leaves an orphan .keep file, never a false donor.
 	return errors.Join(
 		os.Remove(filepath.Join(dir, seedRecordFile)),
@@ -373,6 +376,12 @@ func (s *Store) releaseSeed(dir string, cutoff time.Time) error {
 // A crash between the pack and its record would protect the pack forever.
 func removeOrphanKeeps(dir string) error {
 	keeps, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "pack-*.keep"))
+	if err != nil || len(keeps) == 0 {
+		return err
+	}
+	if err := forgetCollection(dir); err != nil {
+		return err
+	}
 	for _, keep := range keeps {
 		err = errors.Join(err, os.Remove(keep))
 	}
