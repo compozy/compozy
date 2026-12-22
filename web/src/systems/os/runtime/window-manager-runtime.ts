@@ -10,7 +10,9 @@ import {
 import {
   browserOpenTarget,
   browserPageWindow,
+  browserRouteSession,
   isBrowserPageLink,
+  isBrowserPageRoute,
 } from "../lib/browser-window-identity";
 import { mruWindowInstance, randomOsWindowId } from "../lib/window-instance-lookup";
 import {
@@ -229,14 +231,15 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
       partition: this.binding?.workspaceId ?? null,
     });
     const outcome = this.semanticOpens.openOrFocus(open);
-    return open.app === "browser" && open.route && isBrowserPageLink(open.route)
+    return open.app === "browser" && open.route && isBrowserPageRoute(open.route)
       ? this.landPageLink(open.route, outcome)
       : outcome;
   };
 
   /**
    * The daemon opens a page link in the Browser of the page, which can be another window than the
-   * one this client asked for. Focusing a window that already shows the page changes no layout, so
+   * one this client asked for. A link to a closed page can even name a session that is archived or
+   * that the page left. Focusing a window that already shows the page changes no layout, so
    * the daemon answers it unapplied: the link landed all the same.
    */
   private landPageLink(
@@ -254,6 +257,9 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
         const state = this.view;
         const shown = browserPageWindow(state, binding.workspaceId, link, outcome.windowId);
         if (shown === null) return applied;
+        const session = browserRouteSession(link);
+        // The Browser that the link names shows the page, so the outcome already names its window.
+        if (session && browserRouteSession(state.windows[shown]!.route) === session) return applied;
         landing.windowId = shown;
         return applied || shown === state.focusedId;
       }),
