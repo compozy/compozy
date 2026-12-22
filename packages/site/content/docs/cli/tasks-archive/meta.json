@@ -1,4 +1,7 @@
 {
     "title": "Tasks Archive",
-    "pages": ["index", "export"]
+    "pages": [
+        "index",
+        "export"
+    ]
 }

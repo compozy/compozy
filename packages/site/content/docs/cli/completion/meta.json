@@ -1,4 +1,10 @@
 {
     "title": "Completion",
-    "pages": ["index", "bash", "fish", "powershell", "zsh"]
+    "pages": [
+        "index",
+        "bash",
+        "fish",
+        "powershell",
+        "zsh"
+    ]
 }

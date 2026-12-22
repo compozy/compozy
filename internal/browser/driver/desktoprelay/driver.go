@@ -82,7 +82,7 @@ func (d *Driver) invalidateLocked() {
 	}
 	d.detached = true
 	d.generation++
-	delete(d.relay.drivers, d.binding.TabID)
+	delete(d.relay.drivers, d.binding.key())
 	d.abortLocked(lost(), false)
 	d.finishFenceLocked(lost())
 	for ch, stop := range d.events {
@@ -135,6 +135,14 @@ func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.A
 		// A slow command cannot authorize another writer or destroy the page.
 		return lost()
 	}
+}
+
+func (d *Driver) PrepareUnload(ctx context.Context, id string) error {
+	return d.send(ctx, Envelope{Type: "prepare_unload", RequestID: id})
+}
+
+func (d *Driver) SetMuted(ctx context.Context, muted bool) error {
+	return d.send(ctx, Envelope{Type: "set_muted", Muted: &muted})
 }
 
 func (d *Driver) send(ctx context.Context, e Envelope) error {

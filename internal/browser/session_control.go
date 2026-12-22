@@ -22,6 +22,7 @@ type TakeoverDriver interface {
 // SessionControl owns one tab. A queue belongs to one epoch. A takeover
 // discards the queue without waiting for callbacks in the previous epoch.
 type SessionControl struct {
+	page       pageActivity
 	admission  displayMutex
 	mu         sync.Mutex
 	driver     TakeoverDriver
@@ -238,6 +239,9 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 	c.state.Draining = true
 	c.owner = to
 	c.state.Owner = Unclaimed
+	if to.Kind == ActorHuman && c.page.legacy {
+		c.page.typed = true
+	}
 	if to.Kind != "" {
 		c.state.Owner = to.OwnerKey()
 	}
@@ -379,6 +383,8 @@ func (c *SessionControl) Close() {
 	defer c.mu.Unlock()
 	c.stopIdle()
 	c.state.Draining = true
+	c.page.dependent = 0
+	clear(c.page.views)
 	c.invalid = false
 	c.state.Epoch++
 	c.refs.takeover(c.state.Epoch)

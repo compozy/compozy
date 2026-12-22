@@ -15,7 +15,7 @@ type pageEvent struct {
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
 	TargetInfo                                                                  struct{ Type, TargetID, OpenerID string }
-	Frame                                                                       struct{ ID, URL, ParentID string }
+	Frame                                                                       struct{ ID, URL, ParentID, LoaderID string }
 	Request                                                                     struct{ URL, Method string }
 	Response                                                                    struct {
 		URL             string

@@ -258,6 +258,7 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 		h.control.admission.Lock()
 	}
 	v.closed = true
+	v.forgetScreen()
 	h.mu.Lock()
 	delete(h.viewers, v)
 	if v.mode != AttachOperate {
@@ -297,7 +298,7 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 		Type string `json:"type"`
 		ControlState
 		Features []string `json:"features"`
-	}{opControl, h.control.Observe(), []string{"display", "frame_meta"}})
+	}{opControl, h.control.Observe(), []string{"display", "frame_meta", "on_screen"}})
 	if err != nil {
 		return err
 	}

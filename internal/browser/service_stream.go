@@ -121,6 +121,7 @@ func (s *Stream) Close(ctx context.Context) error {
 	err := s.setCasting(ctx, false)
 	select {
 	case <-s.Replaced():
+		s.viewer.forgetScreen()
 		return err
 	default:
 	}
@@ -159,6 +160,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	kind, _, err := wire.DecodeClient(raw)
 	if err != nil {
 		return err
+	}
+	if kind == "on_screen" {
+		return s.reportScreen(ctx, raw)
 	}
 	if kind == "display" {
 		return s.handleDisplay(ctx, raw)
@@ -250,6 +254,13 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	call := func(method string, p map[string]any) error {
 		if t.pauseStreamInput(epoch, method, p) {
 			return nil
+		}
+		if method == cdpInsertText || method == cdpDispatchKeyEvent && msg.Text != "" {
+			t.control.mu.Lock()
+			if t.control.state.Epoch == epoch {
+				t.control.page.typed = true
+			}
+			t.control.mu.Unlock()
 		}
 		err := t.dispatchInput(ctx, "", epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {

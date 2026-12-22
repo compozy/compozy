@@ -449,6 +449,37 @@ func testInputStream(t *testing.T, mode string, page PageDriver) *Stream {
 
 func TestStreamInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should clear only the departing stream from the page visibility hold", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, mockPage{})
+		s.window.Pause(true)
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		other := &Viewer{mode: AttachRead, actor: s.viewer.actor, window: &viewerBuffer{}, hub: s.tab.hub}
+		other.actor.ID = "other"
+		s.tab.hub.viewers[other] = struct{}{}
+		second := &Stream{viewer: other, tab: s.tab}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
+		requireOK(t, second.Handle(ctx, []byte(`{"type":"on_screen","client_id":"other","on_screen":true}`)))
+		requireCode(
+			t,
+			second.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":false}`)),
+			ErrorCodePermissionDenied,
+		)
+		requireOK(t, other.Disconnect(ctx))
+		if !s.tab.control.sleepHeld() {
+			t.Fatal("A paused desktop viewer lost its hold.")
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":false}`)))
+		if s.tab.control.sleepHeld() {
+			t.Fatal("A hidden page kept its hold.")
+		}
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"viewer","on_screen":true}`)))
+		requireOK(t, s.viewer.Disconnect(ctx))
+		if s.tab.control.sleepHeld() {
+			t.Fatal("A disconnected viewer kept its hold.")
+		}
+	})
 	t.Run("Should bind credentials to the current challenge and document", func(t *testing.T) {
 		t.Parallel()
 		calls := 0

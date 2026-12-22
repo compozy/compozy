@@ -98,7 +98,8 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}
 	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
-		OperatorID: a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
+		Capabilities: t.capabilities,
+		OperatorID:   a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
 		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: ok && replace,
 		Policy: cfg.Policy, Hooks: m.cfg.Hooks, Pending: cfg.Purges.Pending, Acknowledge: s.profiles.AcknowledgePurge,
 	}, conn)
@@ -132,6 +133,8 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
 		Incarnation: t.incarnation,
+		Viewport:    t.info.Viewport,
+		Activity:    t.desktopActivity,
 		ProfileID:   p.ProfileID,
 		WorkspaceID: t.owner.WorkspaceID,
 		ID:          t.id,

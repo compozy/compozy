@@ -1,4 +1,11 @@
 {
     "title": "Devices",
-    "pages": ["index", "approve", "deny", "list", "revoke", "scopes"]
+    "pages": [
+        "index",
+        "approve",
+        "deny",
+        "list",
+        "revoke",
+        "scopes"
+    ]
 }

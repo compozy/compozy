@@ -328,6 +328,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		var writer atomic.Pointer[browser.ActorKind]
 		writer.Store(new(browser.ActorAgent))
 		tab := browser.DesktopTab{
+			Incarnation: 101,
 			ID:          "test",
 			ProfileID:   "alpha",
 			WorkspaceID: "team",
@@ -356,7 +357,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		open := next("open_tab")
 		if open.TabID != tab.ID || open.WorkspaceID != tab.WorkspaceID || open.ProductWCID != 17 ||
-			open.DriverGen == 0 {
+			open.DriverGen != tab.Incarnation || open.Width != 0 || open.Height != 0 {
 			t.Fatal("The relay lost the product binding.")
 		}
 		open.Type = "authorize_tab_req"
@@ -389,6 +390,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		pending := tab
 		pending.ID = "pending"
+		pending.Incarnation++
 		attach, abort := context.WithCancel(ctx)
 		defer abort()
 		workers.Go(func() { driver, err := desktop.Open(attach, pending); result <- opened{driver, err} })

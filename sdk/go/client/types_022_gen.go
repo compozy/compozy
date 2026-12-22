@@ -20,6 +20,7 @@ type RelayTicketRequest struct {
 
 // RelayTicketResult is a daemon API value.
 type RelayTicketResult struct {
+	Capabilities     []string `json:"capabilities,omitempty"`
 	Ticket           string   `json:"ticket"`
 	ProtectedOrigins []string `json:"protected_origins"`
 }

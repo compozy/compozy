@@ -1,0 +1,147 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+type DesktopActivity struct {
+	Type, ClientID, Document string
+	Epoch                    uint64
+	Typed, Audible           bool
+	Count                    int
+}
+
+type desktopInput interface {
+	DesktopClient() string
+	Supports(string) bool
+	LastInput(context.Context) (DesktopActivity, error)
+}
+
+type clientView struct {
+	id               string
+	visible, focused bool
+}
+
+// A SessionControl lives for exactly one page incarnation. Its mutex protects these fields.
+type pageActivity struct {
+	tab           *liveTab
+	views         map[*Viewer]clientView
+	document      string
+	typed         bool
+	dependent     int
+	desktopClient string
+	legacy        bool
+	lastInput     time.Time
+}
+
+func (c *SessionControl) bindPage(t *liveTab) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.page.tab = t
+	if guest, ok := t.driver.(desktopInput); ok {
+		c.page.desktopClient = guest.DesktopClient()
+		c.page.legacy = !guest.Supports("input_activity")
+	}
+}
+
+func (c *SessionControl) documentChanged(loader string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if loader == "" || loader != c.page.document {
+		c.page.document = loader
+		c.page.typed = false
+	}
+}
+
+func (c *SessionControl) sleepHeld() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sleepHeldLocked()
+}
+
+func (c *SessionControl) sleepHeldLocked() bool {
+	if c.page.typed || c.page.dependent > 0 {
+		return true
+	}
+	for _, v := range c.page.views {
+		if v.visible {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *liveTab) desktopActivity(ctx context.Context, e DesktopActivity) error {
+	m := t.manager
+	m.mu.Lock()
+	if m.tabs[t.id] != t || !t.ready || m.closed || m.removing[t.owner.WorkspaceID] != "" {
+		m.mu.Unlock()
+		return missingTab()
+	}
+	m.mu.Unlock()
+	switch e.Type {
+	case "audible":
+		t.mu.Lock()
+		changed := t.info.Audible != e.Audible
+		t.info.Audible = e.Audible
+		t.mu.Unlock()
+		if changed {
+			t.publishActivity(false)
+		}
+	case "input_activity", "dependent_window":
+		c := t.control
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.page.desktopClient != e.ClientID {
+			return denied()
+		}
+		if e.Type == "dependent_window" {
+			c.page.dependent = e.Count
+			return nil
+		}
+		if e.Document != c.page.document {
+			return nil
+		}
+		c.page.typed = c.page.typed || e.Typed
+		if c.state.Epoch == e.Epoch && c.owner.Kind == ActorHuman && !c.state.Draining {
+			c.page.lastInput = time.Now()
+		}
+	default:
+		return invalidAction()
+	}
+	return ctx.Err()
+}
+
+var errPageInUse = errors.New("the browser page is in use")
+
+func (t *liveTab) prepareUnload(ctx context.Context) error {
+	c := t.control
+	if c.sleepHeld() {
+		return errPageInUse
+	}
+	guest, ok := t.driver.(desktopInput)
+	if !ok || !guest.Supports("input_activity") {
+		return nil
+	}
+	work, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	e, err := guest.LastInput(work)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			c.page.typed = true
+		}
+		return err
+	}
+	if e.Document != c.page.document || e.ClientID != c.page.desktopClient {
+		return errPageInUse
+	}
+	c.page.typed = c.page.typed || e.Typed
+	if c.sleepHeldLocked() {
+		return errPageInUse
+	}
+	return nil
+}

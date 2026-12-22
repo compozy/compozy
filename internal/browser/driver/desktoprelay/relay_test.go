@@ -87,6 +87,62 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the new guest when an earlier incarnation retires", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		old := attach(t, r, s)
+		next := TabBinding{TabID: "tab", Partition: "jar", ProductWCID: 7, DriverGen: 2}
+		must(t, r.Register(next))
+		must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7, DriverGen: 2}))
+		grant := <-s.frames
+		must(
+			t,
+			send(
+				t,
+				r,
+				Envelope{Type: "attached", TabID: "tab", DriverGen: 2, GuestWCID: 9, AttachNonce: grant.AttachNonce},
+			),
+		)
+		must(t, old.Close(t.Context()))
+		if release := <-s.frames; release.Type != "release" || release.DriverGen != 1 {
+			t.Fatal(release)
+		}
+		current, err := r.BoundDriver(next)
+		must(t, err)
+		if current.DriverGeneration() != 2 {
+			t.Fatal("An old release changed the active generation.")
+		}
+		if err := send(
+			t,
+			r,
+			Envelope{Type: "input_activity", TabID: "tab", DriverGen: 1, Epoch: 1, Typed: new(true)},
+		); !errors.Is(
+			err,
+			ErrStaleGuest,
+		) {
+			t.Fatalf("Stale activity error = %v", err)
+		}
+		must(t, current.PrepareUnload(t.Context(), "request"))
+		if msg := <-s.frames; msg.Type != "prepare_unload" || msg.DriverGen != 2 || msg.RequestID != "request" {
+			t.Fatal(msg)
+		}
+		must(
+			t,
+			send(
+				t,
+				r,
+				Envelope{
+					Type:      "input_activity",
+					TabID:     "tab",
+					DriverGen: 2,
+					Epoch:     1,
+					Document:  "doc",
+					Typed:     new(false),
+					RequestID: "request",
+				},
+			),
+		)
+	})
 	t.Run("Should reserve event capacity and isolate a stalled subscriber", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

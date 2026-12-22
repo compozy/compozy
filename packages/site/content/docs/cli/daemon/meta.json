@@ -1,4 +1,11 @@
 {
     "title": "Daemon",
-    "pages": ["index", "bootstrap", "profile", "restart", "start", "stop"]
+    "pages": [
+        "index",
+        "bootstrap",
+        "profile",
+        "restart",
+        "start",
+        "stop"
+    ]
 }

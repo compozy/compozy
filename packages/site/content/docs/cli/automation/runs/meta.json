@@ -1,4 +1,8 @@
 {
     "title": "Runs",
-    "pages": ["index", "cancel", "get"]
+    "pages": [
+        "index",
+        "cancel",
+        "get"
+    ]
 }

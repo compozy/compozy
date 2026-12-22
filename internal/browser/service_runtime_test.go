@@ -100,18 +100,22 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
-	purgeErr error
-	offline  bool
-	onAttach func(context.Context, DesktopTab)
-	reject   bool
-	pages    []*runtimeTestPage
-	relay    DesktopConnection
+	attachErr error
+	purgeErr  error
+	offline   bool
+	onAttach  func(context.Context, DesktopTab)
+	reject    bool
+	pages     []*runtimeTestPage
+	relay     DesktopConnection
 }
 
 func (d *runtimeTestDesktop) Connected(_, client string) bool {
 	return !d.offline && (client == "" || client == "desktop")
 }
 func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriver, error) {
+	if d.attachErr != nil {
+		return nil, d.attachErr
+	}
 	if d.onAttach != nil {
 		d.onAttach(ctx, tab)
 	}
@@ -1831,6 +1835,171 @@ func TestServiceRuntime(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should hold only the current document and keep the input time bound to its epoch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, b DesktopTab) { binding = b }
+		view, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		c := live.control
+		c.documentChanged("first")
+		requireOK(t, c.Take(ctx, operator))
+		c.mu.Lock()
+		before := c.page.lastInput
+		c.mu.Unlock()
+		old := DesktopActivity{Type: "input_activity", Epoch: 1, Document: "first", Typed: true}
+		requireOK(t, binding.Activity(ctx, old))
+		c.mu.Lock()
+		after := c.page.lastInput
+		c.mu.Unlock()
+		if !c.sleepHeld() || before != after {
+			t.Fatal("An earlier epoch lost its typed flag or changed the control timer.")
+		}
+		c.documentChanged("second")
+		requireOK(t, binding.Activity(ctx, old))
+		if c.sleepHeld() {
+			t.Fatal("An earlier document blocked sleep.")
+		}
+		requireOK(t, binding.Activity(ctx, DesktopActivity{Type: "dependent_window", Count: 1}))
+		if !c.sleepHeld() {
+			t.Fatal("A dependent window did not hold its opener.")
+		}
+		desktop.offline = true
+		requireOK(t, binding.Notify(ctx, "disconnected", false, 0, operator.ID))
+		if c.sleepHeld() {
+			t.Fatal("A disconnected desktop kept its window hold.")
+		}
+	})
+	t.Run("Should negotiate only declared desktop capabilities without changing the old ticket", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		raw := []byte(`{"desktop_client_id":"desk","product_wc_id":17}`)
+		for _, tc := range []struct {
+			header string
+			want   []string
+		}{
+			{"", nil},
+			{"future_only", nil},
+			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
+		} {
+			req := ctx
+			if tc.header != "" {
+				req = WithDesktopCapabilities(ctx, tc.header)
+			}
+			value, err := m.relayTicket(req, a, raw)
+			requireOK(t, err)
+			result := value.(RelayTicketResult)
+			if (tc.header == "") != (result.Capabilities == nil) || slices.Contains(result.Capabilities, "unknown") ||
+				tc.header != "" && !slices.Contains(result.Capabilities, "background_guest") {
+				t.Fatalf("Capabilities = %v", result.Capabilities)
+			}
+			client, server := net.Pipe()
+			requireOK(t, m.ServeDesktopRelay(ctx, a, result.Ticket, server))
+			requireOK(t, errors.Join(client.Close(), server.Close()))
+			if !slices.Equal(desktop.relay.Capabilities, tc.want) {
+				t.Fatalf("Negotiated = %v", desktop.relay.Capabilities)
+			}
+		}
+	})
+	t.Run("Should restore three desktop guests without another reveal", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, desktop, _ := runtimeService(t)
+		agent := Actor{
+			Kind:          ActorAgent,
+			ID:            "agent",
+			ProfileID:     operator.ProfileID,
+			WorkspaceID:   operator.WorkspaceID,
+			RunID:         "run",
+			RunGeneration: 1,
+		}
+		var bindings []DesktopTab
+		desktop.onAttach = func(_ context.Context, b DesktopTab) { bindings = append(bindings, b) }
+		for range 3 {
+			view, err := m.Open(ctx, agent, OpenRequest{Reveal: true})
+			requireOK(t, err)
+			if view.Runtime != RuntimeDesktop {
+				t.Fatalf("Runtime = %s", view.Runtime)
+			}
+		}
+		events, err := m.CatalogStream(ctx, operator, CatalogRequest{WorkspaceID: operator.WorkspaceID})
+		requireOK(t, err)
+		<-events
+		desktop.offline = true
+		for _, b := range bindings {
+			requireOK(t, b.Notify(ctx, "disconnected", false, 0, operator.ID))
+			if m.dormant[b.ID].request.Reveal {
+				t.Fatal("Recovery requested a reveal.")
+			}
+		}
+		desktop.offline = false
+		m.restoreDesktop(ctx, operator)
+		if len(bindings) != 6 {
+			t.Fatalf("Guest count = %d", len(bindings))
+		}
+		for len(events) > 0 {
+			if e := <-events; e.Reveal != nil {
+				t.Fatal("Recovery emitted a reveal.")
+			}
+		}
+		requireOK(t, m.Reveal(ctx, agent, RevealEvent{TabID: bindings[3].ID, TurnAge: 41 * time.Second}))
+		for {
+			select {
+			case e := <-events:
+				if e.Reveal == nil {
+					continue
+				}
+				if e.EventID != "" || e.Reveal.TurnAge != 41*time.Second || e.Reveal.ExpiresIn != 10*time.Second {
+					t.Fatal(e)
+				}
+				return
+			default:
+				t.Fatal("Missing live reveal.")
+			}
+		}
+	})
+	t.Run("Should free the failed desktop slot and leave no stored row", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		m.cfg.WorkspaceTabs = 2
+		_, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		agent := Actor{
+			Kind:          ActorAgent,
+			ID:            "agent",
+			ProfileID:     a.ProfileID,
+			WorkspaceID:   a.WorkspaceID,
+			RunID:         "run",
+			RunGeneration: 1,
+		}
+		desktop.attachErr = DesktopUnavailable("attach_failed")
+		_, err = m.Open(ctx, agent, OpenRequest{})
+		if failure, ok := errors.AsType[*Error](
+			err,
+		); !ok || failure.Code != ErrorCodeDesktopUnavailable ||
+			failure.Cause != "attach_failed" {
+			t.Fatalf("Open error = %v", err)
+		}
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		rows, err := db.ListBrowserTabs(ctx, a.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 1 {
+			t.Fatalf("Stored rows = %d", len(rows))
+		}
+		desktop.attachErr = nil
+		view, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		if view.Runtime != RuntimeDesktop || view.RuntimeReason != runtimeLeased {
+			t.Fatalf("Runtime = %s, reason = %s", view.Runtime, view.RuntimeReason)
+		}
+	})
 	t.Run("Should bind a single use relay ticket to the operator profile and product window", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -26,6 +26,11 @@ var ErrOversize = errors.New("desktop CDP message exceeds 64 MiB")
 var ErrStaleGuest = errors.New("the desktop guest is no longer active")
 
 type Envelope struct {
+	Document        string                          `json:"document,omitempty"`
+	Typed           *bool                           `json:"typed,omitempty"`
+	Count           *int                            `json:"count,omitempty"`
+	Audible         *bool                           `json:"audible,omitempty"`
+	Muted           *bool                           `json:"muted,omitempty"`
 	Reason          string                          `json:"reason,omitempty"`
 	Human           bool                            `json:"human,omitempty"`
 	Width           int                             `json:"width,omitempty"`
@@ -173,7 +178,7 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	case "purge_ack":
 		return r.ack(ctx, e)
 	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
-		envelopeFenceDrained, "shown", "load_failed", "viewer_size":
+		envelopeFenceDrained, "shown", "load_failed", "viewer_size", "input_activity", "dependent_window", "audible":
 		return r.handleGuest(ctx, e)
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
@@ -185,7 +190,7 @@ func (r *Relay) guestLocked(e Envelope) (*Driver, error) {
 	if e.TabID == "" || e.DriverGen == 0 && e.Type != envelopeHumanInput && e.Type != envelopeFenceDrained {
 		return nil, denied()
 	}
-	d := r.drivers[e.TabID]
+	d := r.drivers[pageKey{e.TabID, r.lastGen[e.TabID]}]
 	if d == nil || e.DriverGen != 0 && e.DriverGen != d.generation {
 		return nil, ErrStaleGuest
 	}
@@ -297,6 +302,18 @@ func (d *Driver) handleLocked(e Envelope) error {
 		d.finishFenceLocked(nil)
 	case "load_failed":
 		return d.failNavigationLocked(e)
+	case "input_activity":
+		if e.Typed == nil || len(e.Document) > 512 || e.Epoch == 0 {
+			return denied()
+		}
+	case "dependent_window":
+		if e.Count == nil || *e.Count < 0 {
+			return denied()
+		}
+	case "audible":
+		if e.Audible == nil {
+			return denied()
+		}
 	case "shown", "viewer_size":
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)

@@ -1,0 +1,97 @@
+package daemon
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
+)
+
+type unloadRequest struct {
+	id     string
+	result chan browser.DesktopActivity
+}
+
+func activityCapability(kind string) string {
+	if kind == "audible" {
+		return "audio_state"
+	}
+	return kind
+}
+
+func (s *browserRelaySession) applyActivity(
+	ctx context.Context,
+	b *browserRelayBinding,
+	e desktoprelay.Envelope,
+) error {
+	if b.tab.Activity == nil {
+		return nil
+	}
+	event := browser.DesktopActivity{Type: e.Type, Epoch: e.Epoch, Document: e.Document, ClientID: s.cfg.ClientID}
+	if e.Typed != nil {
+		event.Typed = *e.Typed
+	}
+	if e.Count != nil {
+		event.Count = *e.Count
+	}
+	if e.Audible != nil {
+		event.Audible = *e.Audible
+	}
+	if err := b.tab.Activity(ctx, event); err != nil {
+		return err
+	}
+	if e.Type == "input_activity" && e.RequestID != "" {
+		b.unloadMu.Lock()
+		defer b.unloadMu.Unlock()
+		if req := b.unload; req != nil && req.id == e.RequestID {
+			select {
+			case req.result <- event:
+			default:
+			}
+		}
+	}
+	return nil
+}
+
+func (p *browserDesktopPage) DesktopClient() string { return p.session.cfg.ClientID }
+
+func (p *browserDesktopPage) Supports(capability string) bool {
+	return slices.Contains(p.session.cfg.Capabilities, capability)
+}
+
+func (p *browserDesktopPage) SetMuted(ctx context.Context, muted bool) error {
+	if !p.Supports("audio_state") {
+		return browser.DesktopUnavailable("app_outdated")
+	}
+	return p.Driver.SetMuted(ctx, muted)
+}
+
+func (p *browserDesktopPage) LastInput(ctx context.Context) (browser.DesktopActivity, error) {
+	if !p.Supports("input_activity") {
+		return browser.DesktopActivity{}, browser.DesktopUnavailable("app_outdated")
+	}
+	b := p.binding
+	req := &unloadRequest{id: rand.Text(), result: make(chan browser.DesktopActivity, 1)}
+	b.unloadMu.Lock()
+	if b.unload != nil {
+		b.unloadMu.Unlock()
+		return browser.DesktopActivity{}, errors.New("the desktop guest already has an unload request")
+	}
+	b.unload = req
+	b.unloadMu.Unlock()
+	defer func() { b.unloadMu.Lock(); b.unload = nil; b.unloadMu.Unlock() }()
+	if err := p.Driver.PrepareUnload(ctx, req.id); err != nil {
+		return browser.DesktopActivity{}, err
+	}
+	select {
+	case <-ctx.Done():
+		return browser.DesktopActivity{}, ctx.Err()
+	case <-p.session.socket.done:
+		return browser.DesktopActivity{}, relayUnavailable()
+	case answer := <-req.result:
+		return answer, nil
+	}
+}

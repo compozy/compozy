@@ -18,7 +18,14 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 	if !present {
 		return nil, nil
 	}
-	advertised = []string{"background_guest", "input_activity", "dependent_window", "page_open", "gesture", "audio_state"}
+	advertised = []string{
+		"background_guest",
+		"input_activity",
+		"dependent_window",
+		"page_open",
+		"gesture",
+		"audio_state",
+	}
 	for value := range strings.SplitSeq(header, ",") {
 		name := strings.TrimSpace(value)
 		if slices.Contains(advertised, name) && !slices.Contains(negotiated, name) {

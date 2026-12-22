@@ -1,4 +1,11 @@
 {
     "title": "Provider",
-    "pages": ["index", "inspect", "list", "auth", "models", "usage"]
+    "pages": [
+        "index",
+        "inspect",
+        "list",
+        "auth",
+        "models",
+        "usage"
+    ]
 }
