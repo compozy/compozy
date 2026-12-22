@@ -270,12 +270,14 @@ describe("a child's sign-in (US-016 AC-3)", () => {
     ]);
   });
 
-  it("Should stay silent only while the parent is on screen", () => {
+  it("Should stay silent only while the parent or the child is on screen", () => {
     const world = harness([reviewer, auditor]);
-    world.setContext({ focusedSessionId: "sess-parent", appActive: true });
-    world.engine.ingestEdge(relayed("sess-reviewer"));
-    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
-    expect(world.batches).toHaveLength(0);
+    for (const focusedSessionId of ["sess-parent", "sess-reviewer"]) {
+      world.setContext({ focusedSessionId, appActive: true });
+      world.engine.ingestEdge(relayed("sess-reviewer"));
+      vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+      expect(world.batches).toHaveLength(0);
+    }
 
     world.setContext({ focusedSessionId: "sess-other" });
     world.engine.ingestEdge(relayed("sess-auditor"));

@@ -28,6 +28,10 @@ Browser. Shortcuts such as Cmd+K go to the page first, and to CompozyOS only if 
 
 A double click or a triple click now selects text in a streamed page.
 
+When a subagent asks you to sign in, you now get a notification with its name and the reason.
+Select the notification to open the parent session. You do not get it while you are in the
+conversation of the parent or of that subagent. Previously, the request was only listed in **Needs you**.
+
 ## Migration notes
 
 - **Saved windows.** Earlier layouts could have one window per page. The upgrade combines ordinary

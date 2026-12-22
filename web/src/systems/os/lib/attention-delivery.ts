@@ -172,7 +172,12 @@ function waitingSessionId(edge: SessionAttentionEventPayload): string {
 }
 
 function suppressed(edge: PendingEdge, context: AttentionDeliveryContext): boolean {
-  return isFocusSuppressed(edge.openSessionId, context) || isMuted(edge.workspaceId, context);
+  // A child's request shows in its own conversation and in its parent's.
+  return (
+    isFocusSuppressed(edge.sessionId, context) ||
+    isFocusSuppressed(edge.openSessionId, context) ||
+    isMuted(edge.workspaceId, context)
+  );
 }
 
 function agentNotificationSignature(notification: OperatorNotificationEventPayload): string {
