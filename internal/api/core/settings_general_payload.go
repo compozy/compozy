@@ -132,14 +132,8 @@ func generalSettingsFromPayload(
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
 	}
-	value.Browser, err = browserSettingsFromPayload(payload.Browser)
-	if err != nil {
+	if err := applyBrowserSettingsPayload(&value, payload.Browser); err != nil {
 		return settingspkg.GeneralSettings{}, err
-	}
-	if b := payload.Browser; b != nil {
-		value.PreserveFinishedTabTimeout = b.FinishedTabTimeout == nil
-		value.PreserveIdleTabTimeout = b.IdleTabTimeout == nil
-		value.PreserveHumanControlTimeout = b.HumanControlTimeout == nil
 	}
 	value.Voice, err = voiceSettingsFromPayload(payload.Voice)
 	if err != nil {
@@ -232,6 +226,21 @@ func idleReleaseAfterFromPayload(raw string) (*time.Duration, error) {
 		)
 	}
 	return &after, nil
+}
+
+func applyBrowserSettingsPayload(value *settingspkg.GeneralSettings, p *contract.SettingsBrowserPayload) error {
+	if p == nil {
+		return nil
+	}
+	b, err := browserSettingsFromPayload(p)
+	if err != nil {
+		return err
+	}
+	value.Browser = b
+	value.PreserveFinishedTabTimeout = p.FinishedTabTimeout == nil
+	value.PreserveIdleTabTimeout = p.IdleTabTimeout == nil
+	value.PreserveHumanControlTimeout = p.HumanControlTimeout == nil
+	return nil
 }
 
 func browserSettingsFromPayload(p *contract.SettingsBrowserPayload) (*compozyconfig.BrowserConfig, error) {

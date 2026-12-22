@@ -94,16 +94,17 @@ func TestBrowserPersistence(t *testing.T) {
 		old := formRef(t, before, "Initial")
 		requireOK(t, m.Sleep(ctx, a, tab.TabID))
 		requireSleepingPage(t, m, a, tab.TabID)
-		_, err = m.Execute(ctx, a, opSnapshot, tab.TabID, nil)
+		result, err := m.Execute(ctx, a, opSnapshot, tab.TabID, nil)
 		requireOK(t, err)
 		after, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
 		if after.URL != tab.URL || after.Zoom != 1.25 || after.Life != tab.Life {
 			t.Fatal(after)
 		}
-		fresh, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{})
-		requireOK(t, err)
-		formRef(t, fresh, "Restored")
+		fresh, ok := result.(SnapshotResult)
+		if !ok || formRef(t, fresh, "Restored") == old {
+			t.Fatal("The first snapshot after wake reused a stale ref.")
+		}
 		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Ref: old})
 		requireCode(t, err, ErrorCodeStaleRef)
 	})

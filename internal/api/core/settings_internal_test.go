@@ -495,6 +495,18 @@ func TestBrowserSettingsPayload(t *testing.T) {
 			}
 			*tc.key = before
 		}
+		partial := *payload.Browser
+		partial.IdleTabTimeout = nil
+		partial.HumanControlTimeout = nil
+		var settings settingspkg.GeneralSettings
+		if err := applyBrowserSettingsPayload(&settings, &partial); err != nil {
+			t.Fatal(err)
+		}
+		if !settings.PreserveIdleTabTimeout || !settings.PreserveHumanControlTimeout ||
+			settings.PreserveFinishedTabTimeout ||
+			settings.Browser.FinishedTabTimeout != 0 {
+			t.Fatal("The update confused an omitted timeout with zero.")
+		}
 		payload.Browser.Remote.MaxQuality = 100
 		if _, err := browserSettingsFromPayload(payload.Browser); err == nil {
 			t.Fatal("The update accepted an invalid remote quality.")

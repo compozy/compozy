@@ -166,8 +166,7 @@ func (m *Manager) open(
 	if err := m.savePending(ctx, t, save); err != nil {
 		return TabSnapshot{}, err
 	}
-	if m.tabs[id] != t || m.closed || t.driverStopped() || m.removing[a.WorkspaceID] != "" ||
-		restore && !m.canRestoreLocked(t) {
+	if !m.canPublishLocked(t) {
 		m.mu.Unlock()
 		if !restore && !t.profile.Ephemeral {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -195,6 +194,11 @@ func (m *Manager) open(
 		slog.InfoContext(ctx, "browser.tab.woke", fieldTabID, id, "duration_ms", time.Since(started).Milliseconds())
 	}
 	return view, nil
+}
+
+func (m *Manager) canPublishLocked(t *liveTab) bool {
+	return m.tabs[t.id] == t && !m.closed && !t.driverStopped() && m.removing[t.owner.WorkspaceID] == "" &&
+		(t.restore == nil || m.canRestoreLocked(t))
 }
 
 func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) error {
