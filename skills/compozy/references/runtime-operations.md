@@ -1512,6 +1512,25 @@ as a timeout. Both paths retain the `spawn_reaper:ttl_expired` stop origin.
 
 Loop Goal sessions also record the session that started the Loop as internal creation provenance when that origin is available. They remain `type=system`: the parent/root/depth fields are informational and do not grant safe-spawn policy, caps, TTL, or parent-stop cleanup. If the origin was deleted before Goal creation, the Goal is created as its own root; deleting an origin after creation preserves the Goal and its recorded lineage.
 
+## Managed ACP Adapters
+
+CompozyOS installs the npm ACP adapter of a built-in `npx` provider in
+`$COMPOZY_HOME/tools/acp/<package>/<version>` and starts it directly with Node. This covers Claude,
+Codex, Qwen Code, and the providers with the Pi harness. A custom command, a pinned version, an extra
+argument, or a preceding npm or Node setting stays on the configured command.
+
+- Read the state with `compozy provider adapter status <provider> [-o json]` or
+  `GET /api/providers/{provider_id}` (`adapter`, absent without a managed adapter). States:
+  `not_installed`, `current`, `update_available`, `installing`, `failed`, `blocked`.
+- Change it with `compozy provider adapter check|update|rollback <provider>` or
+  `POST /api/providers/{provider_id}/adapter/{check|update|rollback}`. A busy adapter, a missing
+  previous version, or an unmanaged provider returns `409`. A failed registry check returns `502`.
+- `update` returns while the install runs. Poll the status until the state is not `installing`.
+- Only new sessions use a changed version. A running session keeps its version and its files.
+- After `rollback`, `held` is `true`. Automatic updates wait for a newer release or for `update`.
+- `last_error` has the last problem. A failed first install falls back to `npx`, so a session can start
+  while the state is `failed`. Do not delete `$COMPOZY_HOME/tools/acp` to repair a state.
+
 ## Provider Usage (experimental)
 
 The daemon collects subscription limits, reset times, credits, balances, and spending caps per

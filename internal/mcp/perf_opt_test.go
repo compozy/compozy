@@ -1,9 +1,12 @@
 package mcp
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -287,4 +290,108 @@ func BenchmarkFilterUnsafeMCPMetadata(b *testing.B) {
 			b.Fatalf("len(got.Tools) = %d, want %d", len(got.Tools), len(views))
 		}
 	}
+}
+
+// Every production registry carries extension tools, so the fleet benchmark includes one provider of them.
+// One operation is a cold read for each bound session after a change, as on an epoch advance.
+func BenchmarkHostedProjectionFleetWithExtension(b *testing.B) {
+	const sessions, extensionTools = 37, 40
+	resolver := hostedPolicyResolver(func(context.Context, tools.Scope) (tools.PolicyInputs, error) {
+		inputs := tools.DefaultPolicyInputs()
+		inputs.ExternalDefault = tools.ExternalDefaultEnabled
+		return inputs, nil
+	})
+	extension := hostedExtensionProvider{availability: make(map[tools.ToolID]tools.Availability)}
+	for i := range extensionTools {
+		view := hostedToolView(tools.ToolID(fmt.Sprintf("ext__notes__tool_%02d", i)))
+		view.Descriptor.Source = tools.SourceRef{Kind: tools.SourceExtension, Owner: "notes"}
+		view.Descriptor.Backend = tools.BackendRef{
+			Kind: tools.BackendExtensionHost, ExtensionID: "notes", Handler: "run",
+		}
+		extension.descriptors = append(extension.descriptors, view.Descriptor)
+		extension.availability[view.Descriptor.ID] = tools.Available()
+	}
+	registry := runtimeHostedRegistry(b, 309, 806, resolver, extension)
+	records := make([]*hostedBindRecord, sessions)
+	for i := range records {
+		records[i] = &hostedBindRecord{
+			bindID: fmt.Sprintf("bind-%d", i), sessionID: fmt.Sprintf("session-%d", i),
+			workspaceID: "workspace", profileID: "profile", digestMemo: new(hostedProjectionDigestMemo),
+		}
+	}
+	project := func(b *testing.B) {
+		ctx := tools.WithCachedMCPProjection(b.Context())
+		for _, record := range records {
+			response, err := buildHostedProjection(registry.FreshReadContext(ctx), registry, record)
+			if err != nil || len(response.Tools) != 309+806+extensionTools {
+				b.Fatalf("projection tools=%d, err=%v", len(response.Tools), err)
+			}
+		}
+	}
+	if _, err := buildHostedProjection(registry.FreshReadContext(b.Context()), registry, records[0]); err != nil {
+		b.Fatal(err)
+	}
+	project(b)
+	b.Run("UnchangedMemo", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			project(b)
+		}
+	})
+	b.Run("NewBinds", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			for _, record := range records {
+				record.digestMemo = new(hostedProjectionDigestMemo)
+			}
+			project(b)
+		}
+	})
+}
+
+// Invariant: sessions share the JSON of one immutable snapshot, and never the JSON of a different snapshot.
+// Owner: hosted projection snapshots; canonical suite: hosted projection sharing.
+func TestEncodeSnapshotSharesOnlyIdenticalSnapshots(t *testing.T) {
+	t.Parallel()
+	service := new(HostedService)
+	encode := func(response HostedProjectionResponse, duringWrite func()) []byte {
+		t.Helper()
+		var body []byte
+		if err := service.EncodeSnapshot(response, func(written []byte) {
+			body = written
+			duringWrite()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		want, err := json.Marshal(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(body, want) {
+			t.Fatalf("snapshot JSON = %s, want %s", body, want)
+		}
+		return body
+	}
+	snapshot := func(views ...tools.ToolView) HostedProjectionResponse {
+		return new(hostedProjectionDigestMemo).snapshot(views)
+	}
+	full := snapshot(hostedToolView("compozy__alpha"), hostedToolView("compozy__beta"))
+	// A second session reads the snapshot after a collection, while the first response is written.
+	var second []byte
+	first := encode(full, func() {
+		runtime.GC()
+		second = encode(full, func() {})
+	})
+	if &second[0] != &first[0] {
+		t.Fatal("an identical snapshot was encoded again during a write")
+	}
+	narrow := encode(snapshot(hostedToolView("compozy__alpha")), func() {})
+	prefix := full
+	prefix.Tools = full.Tools[:1]
+	for name, body := range map[string][]byte{"separate": narrow, "prefix": encode(prefix, func() {})} {
+		if bytes.Contains(body, []byte("compozy__beta")) {
+			t.Fatalf("%s snapshot exposed a tool that it does not contain", name)
+		}
+	}
+	encode(HostedProjectionResponse{Digest: full.Digest}, func() {})
 }

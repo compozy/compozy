@@ -367,6 +367,21 @@ INSERT INTO items SELECT i%10 FROM fixture`); err != nil {
 				t.Fatal("foreground commit restarted the WAL after maintenance")
 			}
 		}
+		const oversizedRows = restartWALRetainBytes>>20 + 4
+		if _, err := db.ExecContext(
+			ctx, strings.Repeat("INSERT INTO items VALUES (zeroblob(1048576));", oversizedRows),
+		); err != nil {
+			t.Fatal(err)
+		}
+		if grown, err := os.Stat(path + "-wal"); err != nil || grown.Size() <= restartWALRetainBytes {
+			t.Fatalf("fixture WAL = %v, error = %v, want more than %d bytes", grown, err, restartWALRetainBytes)
+		}
+		if err := guard.checkpoint(ctx, checkpointDB); err != nil {
+			t.Fatal(err)
+		}
+		if kept, err := os.Stat(path + "-wal"); err != nil || kept.Size() > restartWALRetainBytes {
+			t.Fatalf("WAL after restart = %v, error = %v, want at most %d bytes", kept, err, restartWALRetainBytes)
+		}
 		before = salt()
 		framesBefore, _, err := walCheckpointProgress(ctx, checkpointDB)
 		if err != nil {
@@ -432,7 +447,7 @@ INSERT INTO items SELECT i%10 FROM fixture`); err != nil {
 			t.Fatal("maintenance did not restart after the old reader released its snapshot")
 		}
 		var count, version int
-		wantCount := 7 + 9*walRestartFrames
+		wantCount := 7 + 9*walRestartFrames + oversizedRows
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM items").Scan(&count); err != nil || count != wantCount {
 			t.Fatalf("rows = %d, error = %v, want %d", count, err, wantCount)
 		}

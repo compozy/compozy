@@ -48,6 +48,7 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	}
 	// Proofs from the previous boot let unchanged sessions skip their database open and repair pass.
 	watermarks := loadBootSessionWatermarks(d.homePaths, state.logger)
+	state.sessionWatermarks = watermarks
 	defer watermarks.save(state.logger)
 	infos, err = upgradeBootSessionDatabases(ctx, state, infos, d.migrationProgressReporter(), watermarks)
 	if err != nil {

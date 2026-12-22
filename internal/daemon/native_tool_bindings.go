@@ -62,6 +62,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 		),
 	)
 	addNativeToolBindings(bindings, n.providerUsageToolBindings())
+	addNativeToolBindings(bindings, n.providerAdapterToolBindings())
 	addNativeToolBindings(bindings, n.vaultToolBindings(availability.vault))
 	addNativeToolBindings(bindings, n.worktreeToolBindings(availability.worktrees))
 	addNativeToolBindings(bindings, n.providerModelToolBindings(

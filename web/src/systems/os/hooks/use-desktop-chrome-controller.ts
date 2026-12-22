@@ -17,10 +17,10 @@ import {
 /** Owns the state and supporting models required to mount the desktop chrome. */
 export function useDesktopChromeController(firstRun: boolean) {
   const hosted = isHostedBrowserMode();
-  const { signedIn } = useAccountRemoteEviction(!hosted);
+  const { signedIn, streamsAllowed } = useAccountRemoteEviction(!hosted);
   const { enabledComputers, canRead } = useComputers({ enabled: !hosted && signedIn });
   const labelRecovery = useSessionLabelCatalogRecovery(enabledComputers);
-  useComputersStream(canRead, labelRecovery);
+  useComputersStream(canRead && streamsAllowed, labelRecovery);
   const activeWorkspace = useActiveWorkspace();
   const chrome = useDesktopChrome(
     activeWorkspace.desktopWorkspaceId,

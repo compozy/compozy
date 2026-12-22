@@ -164,6 +164,7 @@ export {
 } from "./lib/query-options";
 export { continueAfterSignIn } from "./lib/sign-in-continuation";
 export {
+  canOpenAccountStreams,
   formatRateLimitedMessage,
   isAccountGateBlocked,
   isAccountGraceActive,

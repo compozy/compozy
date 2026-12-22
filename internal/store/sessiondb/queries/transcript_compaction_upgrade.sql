@@ -1,18 +1,29 @@
 -- name: ListMissingUnarchivedCompactionEntries :many
+-- Every reader open runs this check. The anti-join reads covering indexes only, because
+-- a scan of the active rows reads most of the database after the first compaction. The LIMIT
+-- keeps SQLite from merging the anti-join into the outer query.
 WITH compaction_presence AS (
   SELECT 1 FROM events WHERE type = 'session.compaction_fired' LIMIT 1
+),
+unprojected AS (
+  SELECT e.transcript_entry_key, e.sequence
+  FROM events AS e INDEXED BY idx_events_transcript_entry_sequence
+  WHERE e.transcript_entry_key > ''
+    AND NOT EXISTS (SELECT 1 FROM transcript_entries AS p WHERE p.entry_key = e.transcript_entry_key)
+  LIMIT -1
 )
-SELECT e.transcript_entry_key
-FROM compaction_presence CROSS JOIN events AS e
-WHERE e.archived = 0 AND e.transcript_entry_key <> ''
-  AND NOT EXISTS (SELECT 1 FROM transcript_entries AS p WHERE p.entry_key = e.transcript_entry_key)
+SELECT u.transcript_entry_key
+FROM compaction_presence CROSS JOIN unprojected AS u
+WHERE EXISTS (
+    SELECT 1 FROM events AS a INDEXED BY idx_events_active_sequence
+    WHERE a.archived = 0 AND a.sequence = u.sequence)
   AND EXISTS (
     SELECT 1 FROM events AS f
     WHERE f.type = 'session.compaction_fired'
-      AND e.sequence BETWEEN json_extract(f.content, '$.raw.from_sequence')
+      AND u.sequence BETWEEN json_extract(f.content, '$.raw.from_sequence')
                          AND json_extract(f.content, '$.raw.to_sequence'))
-GROUP BY e.transcript_entry_key
-ORDER BY MIN(e.sequence);
+GROUP BY u.transcript_entry_key
+ORDER BY MIN(u.sequence);
 
 -- name: GetTranscriptEntryUpgradeCutoff :one
 -- A fired event precedes archival and can represent a failed attempt. The last

@@ -24,6 +24,22 @@ func (c *Client) UpdateProfile(ctx context.Context, params UpdateProfileParams, 
 	return &out, nil
 }
 
+// UpdateProviderAdapterParams carries the path, query, and header parameters.
+type UpdateProviderAdapterParams struct {
+	ProviderID string `url:"provider_id"`
+}
+
+// UpdateProviderAdapter Start an install of the newest adapter release for new sessions
+func (c *Client) UpdateProviderAdapter(ctx context.Context, params UpdateProviderAdapterParams) (*ProviderAdapterResponse, error) {
+	path := "/api/providers/{provider_id}/adapter/update"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	var out ProviderAdapterResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // UpdateSessionLabelsParams carries the path, query, and header parameters.
 type UpdateSessionLabelsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -205,6 +221,16 @@ func (c *Client) UpdateSettingsPersona(ctx context.Context, params UpdateSetting
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
+	var out SettingsApplyResponse
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateSettingsProviderAdapters Update the managed ACP adapter settings section
+func (c *Client) UpdateSettingsProviderAdapters(ctx context.Context, body SettingsProviderAdaptersUpdateRequest) (*SettingsApplyResponse, error) {
+	path := "/api/settings/provider-adapters"
 	var out SettingsApplyResponse
 	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
@@ -416,29 +442,4 @@ func (c *Client) ValidateAgentDefinitionSoul(ctx context.Context, params Validat
 type ValidateAgentHeartbeatParams struct {
 	Name    string  `url:"name"`
 	Profile *string `url:"profile"`
-}
-
-// ValidateAgentHeartbeat Validate a proposed HEARTBEAT.md body
-func (c *Client) ValidateAgentHeartbeat(ctx context.Context, params ValidateAgentHeartbeatParams, body HeartbeatValidateByPathRequest) (*HeartbeatPolicyPayload, error) {
-	path := "/api/agents/{name}/heartbeat/validate"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HeartbeatPolicyPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ValidateAgentMemoryParams carries the path, query, and header parameters.
-type ValidateAgentMemoryParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

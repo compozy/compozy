@@ -64,6 +64,9 @@ type HostedProxyOptions struct {
 	DiscoveryRefreshTimeout time.Duration
 	// PendingDiscoveryTTL defaults to 30 s when nonpositive.
 	PendingDiscoveryTTL time.Duration
+
+	// TrimMemory runs once the proxy is idle after it applies or lists a projection. Nil disables it.
+	TrimMemory func()
 }
 
 // RunHostedProxy binds to the daemon and serves hosted Compozy tools over MCP stdio.
@@ -116,11 +119,14 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 	)
 	defer hostedServerToolFingerprints.Delete(mcpServer)
 	catalog := newHostedProxyCatalog(opts)
+	defer catalog.memory.stop()
 	mcpServer.AddReceivingMiddleware(privateToolListCacheMiddleware())
 	mcpServer.AddReceivingMiddleware(catalog.middleware(client, bind.BindID))
 	mcpServer.AddReceivingMiddleware(catalog.callMiddleware(mcpServer, client, bind.BindID))
 	mcpServer.AddReceivingMiddleware(hostedProviderProtocolVersionMiddleware())
 	catalog.apply(mcpServer, client, bind.BindID, HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog})
+	// The server owns its registered tools, so the process does not keep the decoded projection too.
+	bind.Tools, bind.Catalog = nil, tools.AdvertisedCatalog{}
 	budgeted := catalog.budgeted()
 	if budgeted {
 		stdout = hostedListOutput{Writer: stdout, catalog: catalog}

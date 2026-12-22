@@ -32,6 +32,8 @@ func (s *service) updateConfigBackedSection(
 		return s.updateAttentionSection(ctx, req)
 	case SectionProviderUsage:
 		return s.updateProviderUsageSection(ctx, req)
+	case SectionProviderAdapters:
+		return s.updateProviderAdaptersSection(ctx, req)
 	case SectionShell:
 		return s.updateShellSection(ctx, req)
 	case SectionObservability:

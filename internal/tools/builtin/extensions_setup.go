@@ -1,25 +1,31 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 // extensionSetupTools read or complete the inputs of one installed extension in the caller's trusted
 // workspace and profile. A call without inputs is a read; agents never overwrite inputs that are set (D7).
-var extensionSetupTools = []toolspkg.Descriptor{
-	nativeExtensionDescriptorWithOutput(
-		toolspkg.ToolIDExtensionsSetup,
-		"extensions_setup",
-		"Extensions Setup",
-		"Read input state of one installed extension, or write inputs that are missing, invalid or "+
-			"daemon_env in the caller's workspace and profile. Inputs already set are operator-only "+
-			"(extension_input_overwrite_denied); values are never returned.",
-		extensionSetupInputSchema,
-		extensionSetupOutputSchema,
-		toolspkg.RiskMutating,
-		false,
-		[]string{extensionsExtensionsKey, "setup", inputsTagKey, extensionsMutationKey},
-		[]string{"extension setup", "configure extension inputs", "missing extension inputs"},
-	),
-}
+var extensionSetupTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		nativeExtensionDescriptorWithOutput(
+			toolspkg.ToolIDExtensionsSetup,
+			"extensions_setup",
+			"Extensions Setup",
+			"Read input state of one installed extension, or write inputs that are missing, invalid or "+
+				"daemon_env in the caller's workspace and profile. Inputs already set are operator-only "+
+				"(extension_input_overwrite_denied); values are never returned.",
+			extensionSetupInputSchema,
+			extensionSetupOutputSchema,
+			toolspkg.RiskMutating,
+			false,
+			[]string{extensionsExtensionsKey, "setup", inputsTagKey, extensionsMutationKey},
+			[]string{"extension setup", "configure extension inputs", "missing extension inputs"},
+		),
+	}
+})
 
 const extensionSetupInputSchema = `{
 	"type":"object",

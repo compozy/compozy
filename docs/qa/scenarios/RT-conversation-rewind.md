@@ -55,6 +55,20 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 7. Open an overlapping session. Check that preview names only visible conflicts and disables file restore. Confirm **Conversation only**.
 8. Repeat in User scope, outside Git and with snapshots disabled or pruned. Verify the conversation remains rewindable.
 
+### Capture files in difficult repositories
+
+Use a disposable clone for each case. Read `file_state` and `unavailable_reason` with `compozy session checkpoints <session-id> -o json`.
+
+1. Start a session in a large repository that has no snapshot yet. Set `session.checkpoints.capture_timeout` to `500ms`.
+   Send a prompt. Expect the turn to start without a wait for the import, and `failed` with `capture_timeout` on the checkpoint.
+2. Send more prompts during the import. Expect the same state, and only one `seed-*` directory for the repository under `$COMPOZY_HOME/checkpoints/`.
+3. After the import ends, set the limit back and send a prompt. Expect a `ready` checkpoint that can restore files.
+4. Set `core.excludesFile` to a symbolic link to a regular file with one ignore pattern. Send a prompt.
+   Expect a `ready` checkpoint. Restore files and verify that the ignored file stays unchanged.
+5. Point the link to a missing file. Send a prompt. Expect `failed` with `capture_failed`, and a conversation that remains rewindable.
+6. Commit in the checkout while the first import runs, inside the capture time limit. Expect `failed` with `capture_failed` for that checkpoint.
+   Send the next prompt. Expect a `ready` checkpoint with the new `head_sha`.
+
 ### Check other clients and recovery
 
 - Compare CLI, HTTP, UDS and `compozy__session_checkpoints` search results. Check `compozy__session_rewind_preview` before `compozy__session_rewind`.

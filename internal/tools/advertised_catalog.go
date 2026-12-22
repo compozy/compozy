@@ -192,7 +192,7 @@ func (r *RuntimeRegistry) advertisedProjection(
 		return nil, err
 	}
 	if cacheable {
-		if plan := r.hostedCache.lookupPlan(planKey); plan != nil && !plan.hasOtherExternal {
+		if plan := r.hostedCache.lookupPlan(planKey); plan != nil {
 			return r.resolveHostedPlanViews(ctx, scope, plan), nil
 		}
 	}
@@ -205,11 +205,8 @@ func (r *RuntimeRegistry) advertisedProjection(
 		return nil, err
 	}
 	if cacheable {
-		plan := buildHostedPolicyPlan(candidates)
-		if !plan.hasOtherExternal {
-			plan = r.hostedCache.storePlan(planKey, plan)
-			return r.resolveHostedPlanViews(ctx, scope, plan), nil
-		}
+		plan := r.hostedCache.storePlan(planKey, buildHostedPolicyPlan(candidates))
+		return r.resolveHostedPlanViews(ctx, scope, plan), nil
 	}
 	return r.buildAdvertisedViewsUncached(ctx, scope, candidates), nil
 }
@@ -244,11 +241,11 @@ func (r *RuntimeRegistry) resolveHostedPlanViews(
 	scope Scope,
 	plan *hostedPolicyPlan,
 ) []ToolView {
-	availHash, nativeValues, mcpValues := plan.resolveAvailabilities(ctx, r, scope)
+	availHash, values := plan.resolveAvailabilities(ctx, r, scope)
 	if cached := plan.lookupVariant(availHash); cached != nil {
 		return cached.views
 	}
-	views := plan.buildViews(ctx, nativeValues, mcpValues)
+	views := plan.buildViews(ctx, values)
 	entry := &hostedCacheEntry{views: views}
 	plan.storeVariant(availHash, entry)
 	registerHostedCacheEntry(entry)

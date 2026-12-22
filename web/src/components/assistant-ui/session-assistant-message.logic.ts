@@ -33,11 +33,7 @@ import {
   PROMPT_SUPERSEDED_MARKER,
 } from "@/systems/session/lib/steer-marker";
 import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
-import {
-  isRecord,
-  stringField,
-  toTimelineParts,
-} from "@/systems/session/lib/timeline-message-parts";
+import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
 import type { SessionInteractionRecord } from "@/systems/session/types";
 
 import { queueClearTraceCount } from "./session-queue-trace.logic";
@@ -223,7 +219,6 @@ interface AssistantMessageFacts {
   renders: boolean;
   /** True when the message only renders steer receipt bubble(s) — a turn boundary. */
   isSteerReceiptOnly: boolean;
-  turnId: string | undefined;
 }
 
 export interface AssistantMessagePlacement {
@@ -289,7 +284,7 @@ function messageFacts(
   const cached = index.facts.get(position);
   if (cached) return cached;
   const message = messages[position]!;
-  const traceCount = queueClearTraceCount(messages, message.id);
+  const traceCount = queueClearTraceCount(messages, position);
   const nonOwnerSendIds = nonOwnerSessionSendToolCallIds(messages, message);
   const visible = visibleAssistantContent(
     message.content,
@@ -305,7 +300,6 @@ function messageFacts(
     hasRenderableContent,
     renders: traceCount !== 0 && (hasRenderableContent || failed),
     isSteerReceiptOnly: !failed && isSteerReceiptOnlyContent(visible, index.provenance),
-    turnId: toTimelineParts(message).find(part => part.turnId)?.turnId,
   };
   index.facts.set(position, facts);
   return facts;
@@ -358,10 +352,29 @@ const UNPLACED: AssistantMessagePlacement = {
   isTail: false,
 };
 
+// Equal placements share one object, so a delta that moves nothing re-renders no other message.
+// Six flags bound the table at 64 entries; a queue-clear trace carries its own count and stays out.
+const sharedPlacements = new Map<number, AssistantMessagePlacement>();
+
+function sharedPlacement(placement: AssistantMessagePlacement): AssistantMessagePlacement {
+  if (placement.traceCount !== null) return placement;
+  const key =
+    Number(placement.renders) |
+    (Number(placement.hasRenderableContent) << 1) |
+    (Number(placement.isSteerReceiptOnly) << 2) |
+    (Number(placement.joinsPrevious) << 3) |
+    (Number(placement.joinsNext) << 4) |
+    (Number(placement.isTail) << 5);
+  const shared = sharedPlacements.get(key);
+  if (shared) return shared;
+  sharedPlacements.set(key, placement);
+  return placement;
+}
+
 /**
  * Whether an assistant message draws, what it draws, and how it sits inside
- * the agent's run of messages. Referentially stable for an unchanged thread,
- * so a selector can return it directly.
+ * the agent's run of messages. Referentially stable while the placement itself
+ * is unchanged, so a selector can return it directly.
  */
 export function assistantMessagePlacement(
   messages: readonly AssistantThreadMessage[],
@@ -377,7 +390,7 @@ export function assistantMessagePlacement(
   if (position === undefined) return UNPLACED;
   const facts = messageFacts(messages, index, position);
   const canJoin = facts.renders && !facts.isSteerReceiptOnly;
-  const placement: AssistantMessagePlacement = {
+  const placement = sharedPlacement({
     traceCount: facts.traceCount,
     renders: facts.renders,
     hasRenderableContent: facts.hasRenderableContent,
@@ -385,7 +398,7 @@ export function assistantMessagePlacement(
     joinsPrevious: canJoin && joinsNeighbour(messages, index, position, -1),
     joinsNext: canJoin && joinsNeighbour(messages, index, position, 1),
     isTail: facts.renders && isTrailingMessage(messages, index, position),
-  };
+  });
   index.placements.set(id, placement);
   return placement;
 }

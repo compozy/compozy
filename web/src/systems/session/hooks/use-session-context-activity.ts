@@ -16,6 +16,7 @@ import {
 import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import { isRuntimeActivityEvent } from "@/systems/session/lib/runtime-activity-notice";
 import type {
+  AgentEventPayload,
   SessionGoalSnapshot,
   SessionPayload,
   SessionUsagePayload,
@@ -79,25 +80,50 @@ export function useSessionContextActivity(
   };
 }
 
-function activityTranscriptSummary(
-  messages: ReturnType<typeof useSessionTranscriptThreadMessages>
-) {
-  const parts = messages.flatMap(message => toTimelineParts(message));
-  const latestWarning = [...parts]
-    .reverse()
-    .find(
-      part =>
-        part.kind === "data" &&
-        isAgentEventPayload(part.data) &&
-        part.data.type === "runtime_warning" &&
-        isRuntimeActivityEvent(part.data)
-    );
+type TranscriptMessages = ReturnType<typeof useSessionTranscriptThreadMessages>;
+
+interface MessageActivitySummary {
+  toolCount: number;
+  thoughts: number;
+  warning: AgentEventPayload | null;
+}
+
+// A delta replaces only the live message, so the settled messages keep their counts.
+const messageSummaries = new WeakMap<TranscriptMessages[number], MessageActivitySummary>();
+
+function messageActivitySummary(message: TranscriptMessages[number]): MessageActivitySummary {
+  const known = messageSummaries.get(message);
+  if (known) return known;
+  const summary: MessageActivitySummary = { toolCount: 0, thoughts: 0, warning: null };
+  for (const part of toTimelineParts(message)) {
+    if (part.kind === "tool") summary.toolCount += 1;
+    else if (part.kind === "reasoning") summary.thoughts += 1;
+    else if (
+      part.kind === "data" &&
+      isAgentEventPayload(part.data) &&
+      part.data.type === "runtime_warning" &&
+      isRuntimeActivityEvent(part.data)
+    ) {
+      summary.warning = part.data;
+    }
+  }
+  messageSummaries.set(message, summary);
+  return summary;
+}
+
+function activityTranscriptSummary(messages: TranscriptMessages) {
+  let toolCount = 0;
+  let thoughts = 0;
+  let latest: AgentEventPayload | null = null;
+  for (const message of messages) {
+    const summary = messageActivitySummary(message);
+    toolCount += summary.toolCount;
+    thoughts += summary.thoughts;
+    latest = summary.warning ?? latest;
+  }
   return {
-    toolCount: parts.filter(part => part.kind === "tool").length,
-    thoughts: parts.filter(part => part.kind === "reasoning").length,
-    warning:
-      latestWarning?.kind === "data" && isAgentEventPayload(latestWarning.data)
-        ? latestWarning.data.text || latestWarning.data.runtime?.last_activity_detail
-        : undefined,
+    toolCount,
+    thoughts,
+    warning: latest ? latest.text || latest.runtime?.last_activity_detail : undefined,
   };
 }

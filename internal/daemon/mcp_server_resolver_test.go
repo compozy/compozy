@@ -1070,6 +1070,31 @@ func TestOperatorConsentedMCPSourceGrants(t *testing.T) {
 			t.Fatalf("grants = %#v, want %#v", grants, want)
 		}
 	})
+	// Invariant: a policy read without the definition digest keeps the verdict of the full consent check,
+	// and denies every source while the digest key is unavailable.
+	t.Run("Should admit exactly the sources that the full consent check admits", func(t *testing.T) {
+		t.Parallel()
+		current := state(authed)
+		sources, err := daemonMCPSources(t.Context(), current)
+		if err != nil || len(sources) != 6 {
+			t.Fatalf("sources = %#v, %v", sources, err)
+		}
+		for _, source := range sources {
+			full, err := mcpSourceConsent(t.Context(), current, scope, source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read, err := mcpSourceAdmission(t.Context(), current, scope, source)
+			if err != nil || read.Admitted != full.Admitted || read.Waiting != full.Waiting ||
+				read.Disabled != full.Disabled {
+				t.Fatalf("admission of %q = %+v, %v, want the verdict of %+v", source.ResourceID, read, err, full)
+			}
+		}
+		current.mcpDigestKeys = nil
+		if grants, err := operatorConsentedSourceGrants(t.Context(), current, scope); err != nil || len(grants) != 0 {
+			t.Fatalf("grants without a digest key = %#v, %v", grants, err)
+		}
+	})
 	t.Run("Should not fail policy when one catalog record cannot be enumerated", func(t *testing.T) {
 		t.Parallel()
 		broken := newResourceCatalog(cloneDaemonMCPServer)

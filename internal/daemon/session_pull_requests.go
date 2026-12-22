@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -22,6 +23,41 @@ type sessionPullRequestAdapter struct {
 	resolver worktree.WorkspaceResolver
 	runtime  func() extensionRuntime
 	runner   worktree.GitRunner
+}
+
+// worktreeRootResolver resolves a workspace root without its config, agents, and skills.
+type worktreeRootResolver interface {
+	ResolveWorktreeWorkspaceRoot(context.Context, string) (string, error)
+}
+
+var _ worktreeRootResolver = daemonWorktreeWorkspaceResolver{}
+
+// ResolveWorktreeWorkspaceRoot applies the same registration, root, and identity checks as
+// ResolveWorktreeWorkspace. Catalog reads repeat it, so it must not load runtime resources.
+func (r daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspaceRoot(
+	ctx context.Context,
+	workspaceID string,
+) (string, error) {
+	registrations, ok := r.resolver.(interface {
+		ResolveRegistration(context.Context, string) (workspace.Workspace, error)
+	})
+	if !ok {
+		resolved, err := r.ResolveWorktreeWorkspace(ctx, workspaceID, "")
+		return resolved.Root, err
+	}
+	registered, err := registrations.ResolveRegistration(ctx, workspaceID)
+	if err != nil {
+		return "", fmt.Errorf("daemon: resolve worktree workspace root: %w", err)
+	}
+	return registered.RootDir, nil
+}
+
+func (a sessionPullRequestAdapter) workspaceRoot(ctx context.Context, workspaceID string) (string, error) {
+	if roots, ok := a.resolver.(worktreeRootResolver); ok {
+		return roots.ResolveWorktreeWorkspaceRoot(ctx, workspaceID)
+	}
+	resolved, err := a.resolver.ResolveWorktreeWorkspace(ctx, workspaceID, "")
+	return resolved.Root, err
 }
 
 func (a sessionPullRequestAdapter) PullRequests(
@@ -51,9 +87,9 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 	for _, key := range keys {
 		repo, ok := repos[key.WorkspaceID]
 		if !ok {
-			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
+			root, err := a.workspaceRoot(ctx, key.WorkspaceID)
 			if err == nil {
-				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, workspace.Root); keyErr == nil {
+				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, root); keyErr == nil {
 					repo = identity
 				}
 			}
@@ -114,9 +150,9 @@ func (a sessionPullRequestAdapter) pullRequests(
 	for _, key := range keys {
 		repo, ok := repos[key.WorkspaceID]
 		if !ok {
-			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
+			root, err := a.workspaceRoot(ctx, key.WorkspaceID)
 			if err == nil {
-				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, workspace.Root); keyErr == nil {
+				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, root); keyErr == nil {
 					repo = identity
 				}
 			}
@@ -163,11 +199,11 @@ func (a sessionPullRequestAdapter) RefreshBranch(
 	ctx context.Context,
 	key session.BranchKey,
 ) (session.PullRequestView, error) {
-	workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
+	root, err := a.workspaceRoot(ctx, key.WorkspaceID)
 	if err != nil {
 		return session.PullRequestView{}, err
 	}
-	repo, err := a.service.RepoKey(ctx, workspace.Root)
+	repo, err := a.service.RepoKey(ctx, root)
 	if err != nil {
 		return session.PullRequestView{
 			Lookup: session.PullRequestLookup{
@@ -339,12 +375,12 @@ func (a sessionPullRequestAdapter) workspaceRoots(
 		if _, ok := roots[id]; ok {
 			continue
 		}
-		ws, err := a.resolver.ResolveWorktreeWorkspace(ctx, id, "")
+		root, err := a.workspaceRoot(ctx, id)
 		if err != nil && retryTransient && ctx.Err() == nil && !errors.Is(err, workspace.ErrWorkspaceRootMissing) {
-			ws, err = a.resolver.ResolveWorktreeWorkspace(ctx, id, "")
+			root, err = a.workspaceRoot(ctx, id)
 		}
 		if err == nil {
-			roots[id] = ws.Root
+			roots[id] = root
 		}
 	}
 	return roots
@@ -359,12 +395,12 @@ func (a sessionPullRequestAdapter) DefaultBranches(
 	for _, key := range keys {
 		names, ok := defaultsByWorkspace[key.WorkspaceID]
 		if !ok {
-			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
+			root, err := a.workspaceRoot(ctx, key.WorkspaceID)
 			if err != nil {
 				defaultsByWorkspace[key.WorkspaceID] = nil
 				continue
 			}
-			names = a.service.DefaultBranchNames(ctx, workspace.Root)
+			names = a.service.DefaultBranchNames(ctx, root)
 			defaultsByWorkspace[key.WorkspaceID] = names
 		}
 		if len(names) == 0 {
