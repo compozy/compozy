@@ -48,7 +48,9 @@ function Harness({
         label="Pages"
         stops={[
           ...own.map(value => ({ value })),
-          ...(grouped.length > 0 ? [{ value: "docs", heading: !folded }] : []),
+          ...(grouped.length > 0
+            ? [{ value: "docs", group: folded ? ("folded" as const) : ("open" as const) }]
+            : []),
           ...(folded ? [] : grouped.map(value => ({ value }))),
         ]}
         activeStop="Alpha"
@@ -149,6 +151,20 @@ describe("TabStrip", () => {
     expect(screen.queryByRole("tab", { name: "Gamma" })).toBeNull();
     await user.keyboard("{Enter}");
     expect(tab("Gamma")).toBeVisible();
+  });
+
+  it("Should own only the tabs that show, in strip order", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const owned = () =>
+      (screen.getByRole("tablist", { name: "Pages" }).getAttribute("aria-owns") ?? "")
+        .split(" ")
+        .map(id => document.getElementById(id));
+    expect(owned()).toEqual(["Alpha", "Beta", "Gamma", "Delta"].map(tab));
+    expect(screen.getByRole("tablist")).toBeEmptyDOMElement();
+    await user.click(screen.getByRole("button", { name: "Docs" }));
+    expect(owned()).toEqual(["Alpha", "Beta"].map(tab));
   });
 
   it("Should close with a middle-click and open the context menu with Shift+F10", async () => {
