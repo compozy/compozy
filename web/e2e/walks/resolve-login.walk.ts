@@ -311,19 +311,17 @@ test("parent out of view", async ({ appPage, runtime, walk }) => {
   await expect(appWindow(appPage, "settings")).toBeVisible();
   await expect(parent.window).toBeHidden();
 
+  // A notification stays for 5.5 seconds, so the two requests arrive together.
   const first = requestSignIn(checkout, checkoutTab, compareReason);
-  await walk.observe(
-    "Resolve 8 notification",
-    "The notification names the subagent and gives its reason.",
-    appPage,
-    () => expect(toastOf(appPage, "Checkout reviewer")).toContainText(compareReason)
-  );
   const second = requestSignIn(prices, pricesTab, auditReason);
   await walk.observe(
-    "Resolve 8 second notification",
-    "A second subagent of the same parent has its own notification.",
+    "Resolve 8 notifications",
+    "Each subagent of the parent has its own notification with its name and its reason.",
     appPage,
-    () => expect(toastOf(appPage, "Price auditor")).toContainText(auditReason)
+    async () => {
+      await expect(toastOf(appPage, "Checkout reviewer")).toContainText(compareReason);
+      await expect(toastOf(appPage, "Price auditor")).toContainText(auditReason);
+    }
   );
 
   // Without its notification, the operator uses Needs you. The other steps do not need to stop.
@@ -346,10 +344,10 @@ test("parent out of view", async ({ appPage, runtime, walk }) => {
   expect((await first.answer).outcome).toBe("completed");
   await walk.observe(
     "Resolve 8 answered",
-    "The answer removes only the notification of its subagent. The other request stays.",
+    "The answer ends only the request of its subagent. The other request stays.",
     appPage,
     async () => {
-      await expect(toastOf(appPage, "Checkout reviewer")).toHaveCount(0);
+      await expect(card).toHaveCount(0);
       await expect(signInCard(parent.window, "Price auditor", secondSite)).toBeVisible();
       expect(second.outcomes).toEqual([]);
     }
