@@ -62,6 +62,7 @@ func restoreStatePreservingRoutes(snapshot *Snapshot, state State) {
 		}
 		window.Route = current.route
 		window.NavStack = current.navStack
+		restoreBrowserInstance(snapshot.WorkspaceID, &window)
 		snapshot.Windows[windowID] = window
 	}
 }

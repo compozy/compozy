@@ -22,6 +22,7 @@ func (r *reducer) navigateWindow(snapshot *Snapshot, command NavigateWindowComma
 		}
 		window.Route = cloneRouteIntent(window.NavStack[len(window.NavStack)-1])
 		window.NavStack = window.NavStack[:len(window.NavStack)-1]
+		restoreBrowserInstance(snapshot.WorkspaceID, &window)
 	} else {
 		if command.Mode != NavigateReplace && command.Mode != NavigatePush {
 			return false, fmt.Errorf("navigation mode %q: %w", command.Mode, ErrInvalidCommand)
