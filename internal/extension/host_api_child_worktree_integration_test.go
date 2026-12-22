@@ -5,6 +5,7 @@ package extensionpkg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -316,5 +317,49 @@ func assertNoHostTestChildWorktree(
 	}
 	if checkouts := trees.git(t, "worktree", "list", "--porcelain"); strings.Contains(checkouts, request.Branch) {
 		t.Fatalf("failed creation left a Git checkout: %q", checkouts)
+	}
+}
+
+type recordingChildCheckoutService struct {
+	hostAPIChildWorktrees
+	options worktree.CreateOptions
+}
+
+func (r *recordingChildCheckoutService) CreateOrAdoptChild(ctx context.Context, workspace string, options worktree.CreateOptions) (*worktree.Worktree, bool, error) {
+	r.options = options
+	return r.hostAPIChildWorktrees.CreateOrAdoptChild(ctx, workspace, options)
+}
+
+func TestHostAPICloneDonorSelection(t *testing.T) {
+	t.Parallel()
+	for _, base := range []string{"caller_head", "main"} {
+		for _, linked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("Should select donor for base %s linked %t", base, linked), func(t *testing.T) {
+				t.Parallel()
+				trees := &childHostTestTrees{}
+				env := newChildHostAPITestEnv(t, trees)
+				path := trees.workspace.Root
+				if linked {
+					item, _, err := trees.service.CreateOrAdoptChild(t.Context(), env.workspaceID, worktree.CreateOptions{ID: "wt-donor", Name: "Donor", Branch: "donor", BaseRef: "HEAD", ProfileID: store.DefaultProfileID})
+					if err != nil {
+						t.Fatal(err)
+					}
+					path = item.Path
+				}
+				recording := &recordingChildCheckoutService{hostAPIChildWorktrees: trees.service}
+				handler := &HostAPIHandler{children: hostAPISessionChildren{worktrees: recording}}
+				_, _, _, err := handler.provisionChildCheckout(t.Context(), env.workspaceID, path, &extensioncontract.SessionChildWorktree{ID: "wt-clone", Name: "Clone", Branch: "clone", Base: base})
+				if err != nil {
+					t.Fatal(err)
+				}
+				expected := ""
+				if base == "caller_head" {
+					expected = path
+				}
+				if recording.options.DonorPath != expected {
+					t.Fatalf("donor=%q want %q", recording.options.DonorPath, expected)
+				}
+			})
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -3924,6 +3926,386 @@ func TestIsolatedRunBaseIntegration(t *testing.T) {
 		}
 		if _, err := f.service.CommitsAheadOf(t.Context(), f.workspace.ID, wt.ID, "missing-ref"); err == nil {
 			t.Fatal("unreadable base was treated as zero commits")
+		}
+	})
+}
+
+func newCloneIntegrationFixture(t *testing.T) (*realGitFixture, *lockedLogBuffer) {
+	t.Helper()
+	f := newRealGitFixture(t)
+	f.settings.CopyList = nil
+	f.settings.SetupCommand = ""
+	f.service.Reconfigure(f.settings, f.worktreesRoot)
+	f.service.cloneFile = copyCloneFixture
+	logs := &lockedLogBuffer{}
+	f.service.logger = slog.New(slog.NewJSONHandler(logs, nil))
+	return f, logs
+}
+
+func copyCloneFixture(src, dst string) error {
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, raw, 0o600); err != nil {
+		return err
+	}
+	old := time.Unix(1000000000, 0)
+	return os.Chtimes(dst, old, old)
+}
+
+func createCloneFixture(t *testing.T, f *realGitFixture, name, donor string) *Worktree {
+	t.Helper()
+	item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: name, DonorPath: donor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return item
+}
+
+func writeCloneFixture(t *testing.T, root, path, content string, mode os.FileMode) {
+	t.Helper()
+	target := filepath.Join(root, path)
+	if err := os.MkdirAll(filepath.Dir(target), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertCloneTrees(t *testing.T, f *realGitFixture, left, right string) {
+	t.Helper()
+	paths := strings.Split(f.git(left, "ls-files", "-z"), "\x00")
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		a, err := os.Lstat(filepath.Join(left, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.Lstat(filepath.Join(right, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Mode() != b.Mode() {
+			t.Fatalf("mode %s: %v != %v", path, a.Mode(), b.Mode())
+		}
+		if a.IsDir() {
+			continue
+		}
+		if a.Mode()&os.ModeSymlink != 0 {
+			x, err := os.Readlink(filepath.Join(left, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			y, err := os.Readlink(filepath.Join(right, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if x != y {
+				t.Fatalf("symlink %s", path)
+			}
+		} else {
+			x, err := os.ReadFile(filepath.Join(left, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			y, err := os.ReadFile(filepath.Join(right, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(x, y) {
+				t.Fatalf("bytes %s", path)
+			}
+		}
+	}
+	if status := f.git(right, "status", "--porcelain"); status != "" {
+		t.Fatalf("status=%s", status)
+	}
+}
+
+func TestCloneCheckoutIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should match Git conversions modes submodules and hooks", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		for path, content := range map[string]string{"nested/file": "nested\n", "empty": "", "exec": "#!/bin/sh\n", "filtered": "filter\n", "ident": "$Id$\n", "encoded": "encoded\n", "crlf": "line\n"} {
+			writeCloneFixture(t, root, path, content, 0o644)
+		}
+		if err := os.Chmod(filepath.Join(root, "exec"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("nested/file", filepath.Join(root, "link")); err != nil {
+			t.Fatal(err)
+		}
+		writeCloneFixture(t, root, ".gitattributes", "filtered filter=fixture\nident ident\nencoded working-tree-encoding=UTF-16LE\ncrlf eol=crlf\n", 0o644)
+		writeCloneFixture(t, root, ".gitignore", ".env\n.hooks/\n", 0o644)
+		writeCloneFixture(t, root, ".gitmodules", "[submodule \"module\"]\npath = module\nurl = https://example.invalid/module.git\n", 0o644)
+		f.git(root, "config", "filter.fixture.clean", "cat")
+		f.git(root, "config", "filter.fixture.smudge", "sed s/filter/smudged/")
+		// Add the encoding fixture as UTF-16LE, then restore raw donor bytes.
+		writeCloneFixture(t, root, "encoded", "e\x00n\x00c\x00o\x00d\x00e\x00d\x00\n\x00", 0o644)
+		f.git(root, "add", ".")
+		f.git(root, "commit", "-m", "clone fixture")
+		head := f.git(root, "rev-parse", "HEAD")
+		f.git(root, "update-index", "--add", "--cacheinfo", "160000,"+head+",module")
+		f.git(root, "commit", "-m", "gitlink")
+		f.git(root, "config", "submodule.recurse", "true")
+		writeCloneFixture(t, root, "encoded", "encoded\n", 0o644)
+		hookLog := filepath.Join(t.TempDir(), "hooks")
+		writeCloneFixture(t, root, ".hooks/post-checkout", "#!/bin/sh\nprintf '%s %s %s %s\\n' \"$1\" \"$2\" \"$3\" \"$PWD\" >> '"+hookLog+"'\n", 0o755)
+		f.git(root, "config", "core.hooksPath", ".hooks")
+		plain := createCloneFixture(t, f, "Plain", "")
+		cloned := createCloneFixture(t, f, "Cloned", filepath.Join(root, "nested"))
+		assertCloneTrees(t, f, plain.Path, cloned.Path)
+		expected := len(strings.Split(f.git(root, "ls-files", "-z"), "\x00")) - 1 - 4 - 2
+		if !strings.Contains(logs.String(), fmt.Sprintf(`"cloned_files":%d`, expected)) {
+			t.Fatal(logs.String())
+		}
+		info, err := os.Stat(filepath.Join(cloned.Path, "nested/file"))
+		if err != nil || info.ModTime() != time.Unix(1000000000, 0) {
+			t.Fatalf("clone replaced: %v %v", info, err)
+		}
+		hooks, err := os.ReadFile(hookLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(hooks)), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("hooks=%s", hooks)
+		}
+		for i, item := range []*Worktree{plain, cloned} {
+			if !strings.HasSuffix(lines[i], item.Path) {
+				t.Fatalf("hook cwd=%s", lines[i])
+			}
+		}
+		if strings.TrimSuffix(lines[0], plain.Path) != strings.TrimSuffix(lines[1], cloned.Path) {
+			t.Fatalf("hook args=%s", hooks)
+		}
+		writeCloneFixture(t, root, ".hooks/post-checkout", "#!/bin/sh\nexit 3\n", 0o755)
+		for i, donor := range []string{"", root} {
+			name := fmt.Sprintf("hook-failure-%d", i)
+			_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: name, DonorPath: donor})
+			if err == nil {
+				t.Fatal("hook failure accepted")
+			}
+			if listing := f.git(root, "worktree", "list", "--porcelain"); strings.Contains(listing, name) {
+				t.Fatal(listing)
+			}
+			if branches := f.git(root, "branch", "--list", name); branches != "" {
+				t.Fatal(branches)
+			}
+		}
+	})
+	t.Run("Should reject changed clone bytes and preserve donor state", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		for _, path := range []string{"edited", "deleted", "exec", "private", "readonly", "corrupt"} {
+			writeCloneFixture(t, root, path, "committed\n", 0o644)
+		}
+		f.git(root, "add", ".")
+		f.git(root, "commit", "-m", "donor fixture")
+		plain := createCloneFixture(t, f, "Plain", "")
+		writeCloneFixture(t, root, "edited", "changed\n", 0o644)
+		if err := os.Remove(filepath.Join(root, "deleted")); err != nil {
+			t.Fatal(err)
+		}
+		for path, mode := range map[string]os.FileMode{"exec": 0o755, "private": 0o600, "readonly": 0o444} {
+			if err := os.Chmod(filepath.Join(root, path), mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeCloneFixture(t, root, "untracked", "private", 0o600)
+		index := filepath.Join(root, ".git/index")
+		before, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.service.cloneFile = func(src, dst string) error {
+			if err := copyCloneFixture(src, dst); err != nil {
+				return err
+			}
+			if filepath.Base(src) == "corrupt" {
+				return os.WriteFile(dst, []byte("wrong bytes"), 0o600)
+			}
+			return nil
+		}
+		cloned := createCloneFixture(t, f, "Changed", root)
+		assertCloneTrees(t, f, plain.Path, cloned.Path)
+		after, err := os.ReadFile(index)
+		if err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("donor index changed: %v", err)
+		}
+		assertFileContent(t, filepath.Join(root, "edited"), "changed\n")
+		assertFileContent(t, filepath.Join(root, "corrupt"), "committed\n")
+		for path, mode := range map[string]os.FileMode{"exec": 0o755, "private": 0o600, "readonly": 0o444} {
+			info, err := os.Stat(filepath.Join(root, path))
+			if err != nil || info.Mode().Perm() != mode {
+				t.Fatalf("donor mode %s: %v", path, err)
+			}
+		}
+		for _, path := range []string{"untracked", ".env"} {
+			if _, err := os.Stat(filepath.Join(cloned.Path, path)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("extra path %s", path)
+			}
+		}
+	})
+	t.Run("Should retain accepted files after cloning becomes unavailable", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		for i := range 12 {
+			writeCloneFixture(t, root, fmt.Sprintf("file%d", i), "content", 0o644)
+		}
+		f.git(root, "add", ".")
+		f.git(root, "commit", "-m", "partial fixture")
+		var calls atomic.Int64
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(dst) == "probe" {
+				return copyCloneFixture(src, dst)
+			}
+			if calls.Add(1) > 3 {
+				return syscall.EXDEV
+			}
+			return copyCloneFixture(src, dst)
+		}
+		cloned := createCloneFixture(t, f, "Partial", root)
+		if !strings.Contains(logs.String(), `"cloned_files":3`) {
+			t.Fatal(logs.String())
+		}
+		if status := f.git(cloned.Path, "status", "--porcelain"); status != "" {
+			t.Fatal(status)
+		}
+		preserved := 0
+		for _, path := range strings.Split(f.git(cloned.Path, "ls-files", "-z"), "\x00") {
+			if path == "" {
+				continue
+			}
+			info, err := os.Stat(filepath.Join(cloned.Path, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.ModTime() == time.Unix(1000000000, 0) {
+				preserved++
+			}
+		}
+		if preserved != 3 {
+			t.Fatalf("preserved=%d", preserved)
+		}
+	})
+	t.Run("Should remove only an owned index lock and complete with Git", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		f.service.renameIndex = func(from, to string) error {
+			if _, err := os.Stat(from); err != nil {
+				t.Error(err)
+			}
+			return os.ErrPermission
+		}
+		item := createCloneFixture(t, f, "IndexFailure", f.workspace.Root)
+		if _, err := os.Stat(filepath.Join(item.GitDir, "index.lock")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("lock remains: %v", err)
+		}
+		if status := f.git(item.Path, "status", "--porcelain"); status != "" {
+			t.Fatal(status)
+		}
+		if !strings.Contains(logs.String(), `"reason":"clone_failed"`) {
+			t.Fatal(logs.String())
+		}
+	})
+	t.Run("Should keep the initialization lock through reset", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		observed := false
+		f.service.runner = &cloneCommandRunner{RealGitRunner: f.runner, before: func(ctx context.Context, dir string, args []string) error {
+			if len(args) > 0 && args[0] == "reset" {
+				observed = true
+				if listing := f.git(f.workspace.Root, "worktree", "list", "--porcelain"); !strings.Contains(listing, "locked initializing") {
+					t.Error(listing)
+				}
+			}
+			return nil
+		}}
+		item := createCloneFixture(t, f, "Locked", f.workspace.Root)
+		if !observed {
+			t.Fatal("reset was not observed")
+		}
+		if listing := f.git(f.workspace.Root, "worktree", "list", "--porcelain"); strings.Contains(listing, "locked initializing") {
+			t.Fatal(listing)
+		}
+		if status := f.git(item.Path, "status", "--porcelain"); status != "" {
+			t.Fatal(status)
+		}
+	})
+	t.Run("Should recover a locked partial clone after restart", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		path := filepath.Join(f.worktreesRoot, "crashed-clone")
+		f.git(f.workspace.Root, "branch", "crashed-clone", "HEAD")
+		f.git(f.workspace.Root, "worktree", "add", "--no-checkout", "--lock", "--reason", gitAddLockReason, path, "crashed-clone")
+		f.git(path, "-c", "index.version=2", "read-tree", "HEAD")
+		writeCloneFixture(t, path, "README.md", "partial", 0o600)
+		gitDir := f.git(path, "rev-parse", "--absolute-git-dir")
+		now := time.Unix(1000000000, 0)
+		item := Worktree{ID: "wt-crashed-clone", WorkspaceID: f.workspace.ID, Name: "crashed-clone", Branch: "crashed-clone", Path: path, GitDir: gitDir, State: StatePending, PendingPhase: PhaseCheckout, Origin: OriginManual, SetupState: SetupNone, BaseRef: "main", CreatedBranch: true, CreatedHead: f.git(path, "rev-parse", "HEAD"), CreatedAt: now, UpdatedAt: now}
+		if err := f.store.Insert(t.Context(), item); err != nil {
+			t.Fatal(err)
+		}
+		recovered := f.newService(f.runner)
+		if err := recovered.RecoverCreations(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{path, gitDir} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("retained %s: %v", path, err)
+			}
+		}
+		if branches := f.git(f.workspace.Root, "branch", "--list", "crashed-clone"); branches != "" {
+			t.Fatal(branches)
+		}
+	})
+
+	t.Run("Should join cancelled workers before rollback", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		checkoutPath := filepath.Join(f.worktreesRoot, "cancelled-clone-checkout")
+		var active atomic.Int64
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(dst) == "probe" {
+				return copyCloneFixture(src, dst)
+			}
+			active.Add(1)
+			defer active.Add(-1)
+			if listing := f.git(f.workspace.Root, "worktree", "list", "--porcelain"); !strings.Contains(listing, "locked initializing") {
+				t.Error(listing)
+			}
+			cancel()
+			return copyCloneFixture(src, dst)
+		}
+		_, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: "CancelledClone", Path: checkoutPath, DonorPath: f.workspace.Root})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel error=%v", err)
+		}
+		if _, statErr := os.Stat(checkoutPath); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("checkout remains after cancellation: %v", statErr)
+		}
+		if active.Load() != 0 {
+			t.Fatal("workers still active")
+		}
+		if listing := f.git(f.workspace.Root, "worktree", "list", "--porcelain"); strings.Contains(listing, "cancelledclone") {
+			t.Fatal(listing)
+		}
+		if branches := f.git(f.workspace.Root, "branch", "--list", "cancelledclone"); branches != "" {
+			t.Fatal(branches)
 		}
 	})
 }
