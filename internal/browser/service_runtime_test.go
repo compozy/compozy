@@ -349,6 +349,8 @@ func TestServiceRuntime(t *testing.T) {
 		defer cancel()
 		m, a, _, _ := loginService(t)
 		old := newSleepDriver()
+		release := sync.OnceFunc(func() { close(old.release) })
+		defer release()
 		var opens atomic.Int32
 		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
 			if opens.Add(1) == 1 {
@@ -372,16 +374,28 @@ func TestServiceRuntime(t *testing.T) {
 		if _, err := m.Get(short, a, tab.TabID); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatal(err)
 		}
-		results := make(chan error, 5)
-		for range 5 {
+		const actions = 5
+		joined, results := make(chan struct{}, actions), make(chan error, actions)
+		for range actions {
+			waiter := &wakeWaitContext{Context: ctx, joined: sync.OnceFunc(func() { joined <- struct{}{} })}
 			go func() {
-				_, err := m.Execute(ctx, a, opAct, tab.TabID, []byte(`{"action":"set_appearance","zoom":1.1}`))
+				_, err := m.Execute(waiter, a, opAct, tab.TabID, []byte(`{"action":"set_appearance","zoom":1.1}`))
 				results <- err
 			}()
 		}
-		close(old.release)
+		// Each action first reads Done when lockPage waits for this unload.
+		for range actions {
+			select {
+			case <-joined:
+			case err := <-results:
+				t.Fatalf("An action returned before the driver stopped: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		release()
 		requireOK(t, <-stopped)
-		for range 5 {
+		for range actions {
 			requireOK(t, <-results)
 		}
 		after, err := m.lookup(ctx, a, tab.TabID)
