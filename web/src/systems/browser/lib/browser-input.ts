@@ -320,6 +320,7 @@ export function installBrowserInput(
 ) {
   const controller = new AbortController();
   const { signal } = controller;
+  const pointing = new AbortController();
   const releaseKeys = installKeyboard(proxy, send, signal, shell);
   const buttons = new Map<number, MouseInput>();
   let move: MouseInput | undefined;
@@ -355,8 +356,8 @@ export function installBrowserInput(
   };
   proxy.addEventListener("blur", leave, { signal });
   window.addEventListener("blur", leave, { signal });
-  el.addEventListener("lostpointercapture", releaseButtons, { signal });
-  el.addEventListener("pointercancel", releaseButtons, { signal });
+  el.addEventListener("lostpointercapture", releaseButtons, { signal: pointing.signal });
+  el.addEventListener("pointercancel", releaseButtons, { signal: pointing.signal });
   const isMac = primaryShortcutModifier(navigator.platform) === "meta";
   // On a Mac, Control with the left button is a secondary click until that button goes up.
   let secondary = false;
@@ -430,11 +431,11 @@ export function installBrowserInput(
       awaitingMouse = undefined;
       press(event);
     },
-    { signal }
+    { signal: pointing.signal }
   );
-  el.addEventListener("pointerdown", pointer, { signal });
-  el.addEventListener("pointerup", pointer, { signal });
-  el.addEventListener("pointermove", pointer, { signal });
+  el.addEventListener("pointerdown", pointer, { signal: pointing.signal });
+  el.addEventListener("pointerup", pointer, { signal: pointing.signal });
+  el.addEventListener("pointermove", pointer, { signal: pointing.signal });
   el.addEventListener("contextmenu", e => e.preventDefault(), { signal });
   el.addEventListener(
     "wheel",
@@ -443,13 +444,19 @@ export function installBrowserInput(
       wheel = wheelStep(el, event, viewport, wheel);
       schedule();
     },
-    { signal, passive: false }
+    { signal: pointing.signal, passive: false }
   );
-  return () => {
-    controller.abort();
+  /** Coordinates end with the picture. The keyboard can stay for the next picture of the page. */
+  return ({ keepKeyboard = false } = {}) => {
+    pointing.abort();
     // Control can change between the pointer event and the next frame.
     move = undefined;
     wheel = undefined;
+    if (keepKeyboard) {
+      releaseButtons();
+      return;
+    }
+    controller.abort();
     release();
   };
 }

@@ -318,6 +318,90 @@ describe("BrowserWireClient", () => {
       { type: "frame_cap", max_width: 640 },
     ]);
   });
+  it("sends a held size when the button goes up without a message", async () => {
+    const { socket } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const mouse = {
+      type: "mouse" as const,
+      button: "left",
+      clickCount: 1,
+      modifiers: 0,
+      x: 1,
+      y: 1,
+    };
+    const sizes = () =>
+      (socket?.messages ?? []).flatMap(message =>
+        (message as { type: string }).type === "display"
+          ? [(message as { css_height: number }).css_height]
+          : []
+      );
+    socket?.receive(JSON.stringify({ type: "control", features: ["display"] }));
+    client.setDisplay(display);
+    async function pressThenResize(cssHeight: number) {
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.send({ ...mouse, action: "mousePressed", buttons: 1 })).toBe(true);
+      client.setDisplay({ ...display, cssHeight });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sizes()).not.toContain(cssHeight);
+    }
+    await pressThenResize(120);
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(client.send({ ...mouse, action: "mouseReleased", buttons: 0 })).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sizes()).toEqual([160, 120]);
+    await pressThenResize(100);
+    client.pause(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sizes()).toEqual([160, 120, 100]);
+  });
+  it("sends keys during a size change of the same document only", async () => {
+    const { socket } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const text = { type: "text" as const, text: "a" };
+    const move = {
+      type: "mouse" as const,
+      action: "mouseMoved" as const,
+      button: "none",
+      buttons: 0,
+      clickCount: 0,
+      modifiers: 0,
+      x: 1,
+      y: 1,
+    };
+    async function paint(revision: number, generation: number) {
+      socket?.receive(JSON.stringify({ type: "frame_meta", revision, generation }));
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    socket?.receive(JSON.stringify({ type: "control", features: ["display", "resize_keys"] }));
+    client.setDisplay(display);
+    // Nobody saw the page yet.
+    expect(client.send(text)).toBe(false);
+    await paint(1, 7);
+    client.setDisplay({ ...display, cssHeight: 120 });
+    expect(client.send(text)).toBe(true);
+    const viewport = { mode: "fill", width: 320, height: 120 };
+    socket?.receive(JSON.stringify({ type: "viewport", viewport, revision: 2 }));
+    expect(client.send(text)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual({ ...text, revision: 1, generation: 7 });
+    expect(client.send(move)).toBe(false);
+    await paint(2, 7);
+    expect(client.send(move)).toBe(true);
+
+    client.setDisplay(display);
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(client.send(text)).toBe(false);
+    await paint(2, 8);
+    expect(client.send(text)).toBe(true);
+    // The picture of another document ends the keys, also without a navigation event.
+    socket?.receive(JSON.stringify({ type: "frame_meta", revision: 2, generation: 9 }));
+    expect(client.send(text)).toBe(false);
+    await paint(2, 9);
+    client.pause(true);
+    client.pause(false);
+    expect(client.send(text)).toBe(false);
+  });
   it("keeps the painted viewport interactive when a display error arrives after repaint", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();
     socket?.receive(new ArrayBuffer(8));

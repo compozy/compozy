@@ -1125,7 +1125,7 @@ async function showFreePage() {
     static OPEN = 1;
     readyState = 1;
     bufferedAmount = 0;
-    sent: { type: string; action?: string; key?: string }[] = [];
+    sent: { type: string; action?: string; css_height?: number }[] = [];
     onopen?: () => void;
     onmessage?: (event: { data: unknown }) => void;
     close = vi.fn();
@@ -1149,18 +1149,19 @@ async function showFreePage() {
   Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
   act(() => {
     socket.onopen?.();
+    const features = ["display", "resize_keys"];
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "control", ...free.control, driving: false, features }),
+    });
     socket.onmessage?.({ data: new ArrayBuffer(8) });
   });
   await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+  const receive = (event: object) => act(() => socket.onmessage?.({ data: JSON.stringify(event) }));
   const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
-    act(() =>
-      socket.onmessage?.({
-        data: JSON.stringify({ type: "control", ...tab.control, ...event }),
-      })
-    );
+    receive({ type: "control", ...tab.control, ...event });
   const input = () =>
     socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
-  return { free, client, get, canvas, control, input };
+  return { free, client, get, canvas, socket, receive, control, input };
 }
 function pressPage(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
@@ -1179,6 +1180,34 @@ it("keeps the first drag and the next keys of the press that takes a free page",
   // Another view of the same operator took the page.
   control({ owner: "human:operator", epoch: 3, driving: false });
   expect(canvas).toHaveAttribute("tabindex", "-1");
+});
+it("keeps the keyboard on the page during a size change, until the page changes", async () => {
+  const { canvas, socket, receive, control, input } = await showFreePage();
+  const proxy = screen.getByLabelText("Browser keyboard input");
+  const type = (key: string) => {
+    fireEvent.keyDown(proxy, { key, code: `Key${key.toUpperCase()}` });
+    fireEvent.keyUp(proxy, { key, code: `Key${key.toUpperCase()}` });
+  };
+  pressPage(canvas);
+  control({ owner: "human:operator", epoch: 2, driving: true });
+  fireEvent.pointerUp(canvas, { button: 0, buttons: 0, pointerId: 1 });
+  // The control strip takes space from the page.
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+    new DOMRect(0, 0, 800, 560)
+  );
+  fireEvent(window, new Event("resize"));
+  await waitFor(() =>
+    expect(socket.sent).toContainEqual(
+      expect.objectContaining({ type: "display", css_height: 560 })
+    )
+  );
+  type("a");
+  pressPage(canvas);
+  const sent = ["mousePressed", "mouseReleased", "keyDown", "keyUp"];
+  expect(input()).toEqual(sent);
+  receive({ type: "navigation" });
+  type("b");
+  expect(input()).toEqual(sent);
 });
 it("waits for the tab when an older daemon does not name the viewer that drives", async () => {
   const { free, client, canvas, control, input } = await showFreePage();

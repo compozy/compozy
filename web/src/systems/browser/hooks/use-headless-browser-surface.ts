@@ -12,6 +12,7 @@ import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-
 import { browserKeys } from "../lib/query-keys";
 import {
   browserStreamError,
+  PAGE_RESIZED,
   type BrowserFrameViewport,
   type BrowserWireEvent,
   type BrowserPoint,
@@ -237,27 +238,29 @@ export function useHeadlessBrowserSurface({
   });
   const viewport = painted?.viewport ?? tab.viewport;
   const paintSignal = painted?.signal;
-  const canInput =
+  const canType =
     !paused &&
     acceptsStreamInput(tab, interactive, readOnly) &&
     stream.state === "live" &&
     !!paintSignal &&
-    !paintSignal.aborted;
+    (!paintSignal.aborted || paintSignal.reason === PAGE_RESIZED);
+  const canInput = canType && !paintSignal?.aborted;
   const { send } = stream;
   const { width, height, mode } = viewport;
   useEffect(() => {
     const el = canvas.current;
-    if (!el || !canInput || !keyboard.current || !paintSignal || paintSignal.aborted) return;
+    if (!el || !canType || !keyboard.current || !paintSignal || paintSignal.aborted) return;
     const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current, {
       match: event => matchKey(event),
       pageFirst,
     });
-    paintSignal.addEventListener("abort", dispose, { once: true });
+    const pictureEnds = () => dispose({ keepKeyboard: paintSignal.reason === PAGE_RESIZED });
+    paintSignal.addEventListener("abort", pictureEnds, { once: true });
     return () => {
-      paintSignal.removeEventListener("abort", dispose);
-      if (!paintSignal.aborted) dispose();
+      paintSignal.removeEventListener("abort", pictureEnds);
+      dispose();
     };
-  }, [canInput, width, height, mode, send, paintSignal, pageFirst]);
+  }, [canType, width, height, mode, send, paintSignal, pageFirst]);
   return {
     stream,
     setSurface,
