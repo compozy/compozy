@@ -49,6 +49,9 @@ func (n *daemonNativeTools) providerAdapterManage(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if n.deps.ProviderAdapters.ProviderAdapter(provider) == nil {
+		return toolspkg.ToolResult{}, providerAdapterToolError(req.ToolID, core.ErrProviderAdapterNotManaged)
+	}
 	switch input.Action {
 	case "check":
 		err = n.deps.ProviderAdapters.CheckProviderAdapter(ctx, provider)
