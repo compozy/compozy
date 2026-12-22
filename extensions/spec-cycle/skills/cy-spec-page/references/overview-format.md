@@ -45,7 +45,7 @@ rows:
 
 ## Components
 
-Use a component only when it shows an idea better than a paragraph. One idea gets one component. A section with only prose is correct.
+Use a component only when it shows an idea better than a paragraph. One idea gets one component. A section with only prose is valid.
 
 ### `spec:facts`
 
@@ -88,24 +88,30 @@ Fields: `before` and `after` (column headings, optional, the page language gives
 
 ### `spec:change`
 
-The same conversation or list before and after, as two windows. Each item is one turn: `text` is the message of the person, and `icon` with `detail` is the result line below it. An item with `tone: good` and no `detail` draws a cut line, such as "the conversation continues here". Use it to show the visible result of the change. Do not use it for an abstract rule or for a list of files: write files in prose or in `spec:steps` screen lines.
+The same conversation or list before and after, as two windows. Use it to show the visible result of the change. Do not use it for an abstract rule.
+
+- An item with `turn: true` is one turn of the conversation. `text` is the message of the person, and `detail` is the reply line of the agent below it. The reply icon is `bot` by default.
+- An item without `turn` is a plain row: `icon`, `text`, and `detail` at the right. Use plain rows for files and states.
+- An item with `tone: good`, no `icon` and no `detail` draws a cut line, such as "the conversation continues here".
 
 ```spec:change
 before:
   heading: Before
   title: Faster session list
   items:
-    - { text: Fix the pagination, icon: bot, detail: Changed 3 files }
-    - { text: Add dark mode, icon: bot, detail: Changed 1 file, tone: bad }
+    - { turn: true, text: Fix the pagination, detail: Changed 3 files }
+    - { turn: true, text: Add dark mode, detail: Changed 1 file, tone: bad }
+    - { icon: pencil, text: "`web/src/tokens.css`", detail: changed, tone: bad }
 after:
   heading: After the rewind
   title: Faster session list
   items:
-    - { text: Fix the pagination, icon: bot, detail: Changed 3 files }
+    - { turn: true, text: Fix the pagination, detail: Changed 3 files }
     - { text: The conversation continues here, tone: good }
+    - { icon: check, text: "`web/src/tokens.css`", detail: as before, tone: good }
 ```
 
-Fields per side: `heading`, `title`, `items` (`icon`, `text`, `detail`, `tone`).
+Fields per side: `heading`, `title`, `items` (`turn`, `icon`, `text`, `detail`, `tone`).
 
 ### `spec:steps`
 
@@ -152,7 +158,7 @@ Fields: `icon`, `title`, `text`, `main`, `points` (items).
 
 ### `spec:decide`
 
-An ordered list of yes or no questions. One answer goes to the next question. The other answer stops at an outcome. Use it for an eligibility rule with conditions in a fixed order. Do not use it for fewer than two questions.
+An ordered list of yes or no questions. One answer goes to the next question. The other answer stops at an outcome. Use it for an eligibility rule with conditions in a set order. Do not use it for fewer than two questions.
 
 ```spec:decide
 questions:
@@ -189,9 +195,14 @@ Numbers with their default and allowed range. Use it for configurable limits tha
 ```spec:limits
 - { label: Time of the copy before a message, value: 5, unit: s, min: 0.5, max: 30, text: Above the limit the message continues without a copy. }
 - { label: Copies per session, value: 100, min: 10, max: 1000, text: Above the limit old copies are deleted. }
+- { label: Time a copy is kept, value: 336, unit: h, min: 1, max: 2160, value_label: 14 days, min_label: 1 hour, max_label: 90 days, text: Above the limit the copy expires. }
 ```
 
-Fields: `label`, `value`, `unit`, `min`, `max`, `text`. Set `min` and `max` together or omit both. `value`, `min` and `max` share one unit. When no unit keeps all three numbers readable, such as 1 hour to 90 days, omit `min` and `max` and write the range in `text`.
+Fields: `label`, `value`, `unit`, `min`, `max`, `value_label`, `min_label`, `max_label`, `text`.
+
+- Set `min` and `max` together or omit both. `value`, `min` and `max` share one base unit. They only place the point on the slider.
+- When a raw number reads badly, such as 336 hours, add `value_label`, `min_label` and `max_label`. Each label replaces its shown number. A `min_label` or `max_label` without its number is an error.
+- A range of 100 times or more uses a log scale.
 
 ### `spec:phases`
 
@@ -207,7 +218,7 @@ Groups of consecutive system steps that share one result on failure. Use it to e
   failure: { title: The files return, text: The safety copy reverses the restored files., tone: warn }
 ```
 
-Fields: `title`, `tone`, `steps` (strings), `failure` (outcome).
+Fields: `title`, `tone`, `steps` (strings), `failure` (outcome). The page shows "Failed here?" before `failure.title`. Write the result in the title, not the question.
 
 ### `spec:decisions`
 
