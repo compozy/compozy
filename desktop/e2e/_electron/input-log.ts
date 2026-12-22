@@ -32,6 +32,16 @@ function watchDocument(prefix: string): void {
       },
       { capture: true, passive: true }
     );
+  for (const method of ["focus", "blur"] as const) {
+    const original = HTMLElement.prototype[method];
+    HTMLElement.prototype[method] = function (this: HTMLElement, ...options: [FocusOptions?]) {
+      const stack = new Error().stack?.split("\n").slice(2, 7).join(" <") ?? "";
+      const before = name(document.activeElement);
+      original.apply(this, options);
+      const inert = this.closest("[inert]") ? " in an inert area" : "";
+      log(`${method}() ${name(this)}${inert}, active ${before} => ${name(document.activeElement)} ${stack}`);
+    };
+  }
   let shown = "window";
   new MutationObserver(() => {
     const menu = document.querySelector('[role="menu"], [data-testid="os-command-palette"]');
@@ -54,7 +64,7 @@ export async function recordInput({ app }: DesktopInstance): Promise<void> {
       const watch = (contents: Electron.WebContents) => {
         const add = (text: string) => {
           const line = `${Date.now()} ${contents.getType()} ${contents.id} ${text}`;
-          return lines.length < 4_000 ? lines.push(line) - 1 : -1;
+          return lines.length < 20_000 ? lines.push(line) - 1 : -1;
         };
         // The app can stop the event in a later listener.
         const native = (event: Electron.Event, text: string) => {
