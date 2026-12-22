@@ -19,12 +19,37 @@ const (
 )
 
 func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) error {
+	wait, err := m.tryOpenRuntime(ctx, t, r)
+	if wait == nil || r.Runtime == RuntimeAuto || r.Runtime == "" {
+		return err
+	}
+	// Both gates must be free while a compatible page can still join the lease.
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-wait:
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Retry once with the current profile, lease and cookie checkpoint.
+	_, err = m.tryOpenRuntime(ctx, t, r)
+	return err
+}
+
+func (m *Manager) tryOpenRuntime(ctx context.Context, t *liveTab, r OpenRequest) (<-chan struct{}, error) {
 	cfg := &m.cfg.Runtime
 	s := cfg.state
 	s.gate.RLock()
 	defer s.gate.RUnlock()
 	if err := m.authorize(ctx, t.owner); err != nil {
-		return err
+		return nil, err
+	}
+	m.mu.Lock()
+	current := m.canPublishLocked(t)
+	m.mu.Unlock()
+	if !current {
+		return nil, missingTab()
 	}
 	if !t.profile.Ephemeral {
 		key := ProcessKey{
@@ -33,20 +58,20 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		}
 		release, err := s.beginOpen(ctx, key)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer release()
 	}
 	kind, desktop, err := m.requestedRuntime(ctx, t, r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	auto := kind == RuntimeAuto
 	p, err := cfg.openProfile(ctx, t, r)
 	if err != nil {
 		unavailable := p.BrowserProfile != "" && errors.Is(err, &Error{Code: ErrorCodeDesktopUnavailable})
 		if !unavailable || (!auto && kind != RuntimeHeadless) {
-			return err
+			return nil, err
 		}
 		if desktop && auto {
 			t.info.RuntimeReason = runtimeAttachFailed
@@ -54,7 +79,7 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		desktop = false
 	}
 	if p.Generation > math.MaxInt64 {
-		return denied()
+		return nil, denied()
 	}
 	t.profileGeneration = int64(p.Generation)
 	t.createdAfter = p.lastDecision
@@ -110,7 +135,7 @@ func (cfg *RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenReq
 
 func (m *Manager) openProfilePage(
 	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, auto, desktop bool,
-) (openErr error) {
+) (wait <-chan struct{}, openErr error) {
 	s := m.cfg.Runtime.state
 	first := true
 	if t.profile.Ephemeral {
@@ -123,7 +148,7 @@ func (m *Manager) openProfilePage(
 	} else {
 		l, err := s.leases.For(p.ProcessKey, p.Generation)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		// Only a restore can carry a saved runtime that predates the active lease.
 		if t.restore != nil {
@@ -132,9 +157,9 @@ func (m *Manager) openProfilePage(
 				auto = true
 			}
 		}
-		kind, err = l.Acquire(t.pageKey(), kind, desktop)
+		kind, wait, err = l.tryAcquire(t.pageKey(), kind, desktop)
 		if err != nil {
-			return err
+			return wait, err
 		}
 		t.lease = l
 		defer func() {
@@ -147,15 +172,15 @@ func (m *Manager) openProfilePage(
 		first = len(ids) == 1
 	}
 	if err := m.reconcileRuntimeChoice(ctx, t, kind, auto && !first); err != nil {
-		return err
+		return nil, err
 	}
 	if err := m.launchPage(ctx, t, p, kind); err != nil {
-		return err
+		return nil, err
 	}
 	if first && !t.profile.Ephemeral {
-		return m.restoreProfileCookies(ctx, t, p)
+		return nil, m.restoreProfileCookies(ctx, t, p)
 	}
-	return nil
+	return nil, nil
 }
 
 func (m *Manager) reconcileRuntimeChoice(ctx context.Context, t *liveTab, kind RuntimeKind, leased bool) error {

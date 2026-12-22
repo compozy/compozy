@@ -11,6 +11,9 @@ func (m *Manager) cleanupClosedTab(ctx context.Context, t *liveTab, unloading bo
 	if !unloading {
 		// Reserve the final cookie export before a new page can acquire the profile.
 		release, err := m.holdLastCheckpoint(ctx, t)
+		if t.lease != nil {
+			t.lease.markClosing(t.pageKey())
+		}
 		if err != nil {
 			m.reportCloseCleanup(ctx, t, "cookie_checkpoint", err)
 		}
