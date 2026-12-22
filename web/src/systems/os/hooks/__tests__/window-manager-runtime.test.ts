@@ -3466,6 +3466,39 @@ describe("WindowManagerRuntime", () => {
       });
       await expect(outcome.completion).resolves.toBe(true);
       expect(outcome.windowId).toBe("w-split");
+
+      // Two opens in a row: the second waits for the first, then brings its own window to the front.
+      const first = runtime.openOrFocus({
+        app: "browser",
+        route: { ...sessionRoute, pathname: "/browser/brw_2" },
+      });
+      const second = runtime.openOrFocus({ app: "browser", route: sessionRoute });
+      await waitForCommand(2);
+      answers[1]!({
+        ...answer("w-session", true),
+        snapshot: browsers("/browser/brw_2", 9, split),
+        client: {
+          ...client,
+          presentationRevision: 3,
+          focusedWindowId: "w-session",
+          focusOrder: ["w-session", "w-split"],
+        },
+      });
+      await expect(first.completion).resolves.toBe(true);
+      await waitForCommand(3);
+      expect(sentCommands()).toEqual(["focus w-split", "focus w-session", "focus w-split"]);
+      answers[2]!({
+        ...answer("w-split", true),
+        snapshot: browsers("/browser/brw_2", 10, split),
+        client: {
+          ...client,
+          presentationRevision: 4,
+          focusedWindowId: "w-split",
+          focusOrder: ["w-split", "w-session"],
+        },
+      });
+      await expect(second.completion).resolves.toBe(true);
+      expect(second.windowId).toBe("w-split");
     });
 
     it("Should name the window that shows the page when the focus is already elsewhere", async () => {

@@ -102,7 +102,11 @@ export class WindowManagerSemanticOpenCoordinator {
     });
     if (existing === null) return await this.retry(bindingKey, target, land);
     land(existing.id);
-    if (target.route === undefined || sameOsWindowRoute(existing.route, target.route)) return true;
+    if (target.route === undefined || sameOsWindowRoute(existing.route, target.route)) {
+      // The open before this one can have put another window of the same instance in front.
+      if (target.windowId === undefined || state.focusedId === existing.id) return true;
+      return await this.retry(bindingKey, target, land);
+    }
     const navigation = this.delegate.navigate(existing.id, target.route, target.navigateMode);
     return navigation.accepted && (await navigation.completion);
   }
