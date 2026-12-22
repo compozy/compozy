@@ -1,4 +1,8 @@
-import type { InteractionAnswerResult, PendingInteraction } from "@compozy/client-core";
+import {
+  needsYouItemKey,
+  type InteractionAnswerResult,
+  type PendingInteraction,
+} from "@compozy/client-core";
 
 import { ComputerApiError } from "./api-error";
 import type { NeedsYouApi, NeedsYouComputer, RequestTarget } from "./needs-you";
@@ -83,7 +87,9 @@ export function createFixtureNeedsYou(
         computerName: entry.computer.name,
         session: entry.sessions?.get(ask.session_id) ?? null,
         interaction: outcome ? null : ask,
-        permission: outcome ? null : (entry.permissions?.get(ask.provider_request_id) ?? null),
+        permission: outcome
+          ? null
+          : (entry.permissions?.get(needsYouItemKey(target.computerId, ask)) ?? null),
         read: outcome
           ? {
               kind: ask.kind,

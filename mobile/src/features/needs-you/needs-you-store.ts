@@ -346,8 +346,7 @@ export class NeedsYouStore {
       );
       this.queue = queue.items.map(item => ({
         item,
-        permission:
-          permissions.get(item.computerId)?.get(item.interaction.provider_request_id) ?? null,
+        permission: permissions.get(item.computerId)?.get(item.key) ?? null,
         phase: IDLE,
         draft: "",
       }));

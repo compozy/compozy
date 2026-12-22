@@ -1,6 +1,7 @@
 import {
   PERMISSION_INTERACTION_KIND,
   QUESTION_INTERACTION_KIND,
+  needsYouItemKey,
   type NeedsYouSession,
   type PendingInteraction,
   type PermissionRequest,
@@ -226,7 +227,9 @@ export function needsYouComputer(
   computer: { id: string; name: string; online?: boolean },
   ...requests: RequestFixture[]
 ): NeedsYouComputer {
-  const permissions = requests.flatMap(request => request.permission ?? []);
+  const permissions = requests.flatMap(({ interaction: ask, permission: request }) =>
+    request ? [[needsYouItemKey(computer.id, ask), request] as const] : []
+  );
   return {
     computer: {
       id: computer.id,
@@ -235,7 +238,7 @@ export function needsYouComputer(
     },
     interactions: requests.map(request => request.interaction),
     sessions: fixtureSessions,
-    permissions: new Map(permissions.map(request => [request.requestId, request])),
+    permissions: new Map(permissions),
   };
 }
 

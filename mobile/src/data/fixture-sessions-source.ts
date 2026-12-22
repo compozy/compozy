@@ -22,7 +22,7 @@ import {
   userMessage,
   type FixtureEntry,
 } from "./fixture-transcripts";
-import { FIXTURE_NOW } from "./fixtures";
+import { FIXTURE_NOW, fixtureComputersByStatus } from "./fixtures";
 import type {
   CachedSessionList,
   QueuedInput,
@@ -34,7 +34,6 @@ import type {
 } from "./sessions";
 
 const ONLINE_COMPUTER = "cmp_studio";
-const OFFLINE_COMPUTER = "cmp_home";
 const FENCE = { epoch: 1, generation: 1 } as const;
 const TOKEN_MS = 120;
 
@@ -89,7 +88,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
   let created = 0;
   let cache: CachedSessionList[] = [
     {
-      computerId: OFFLINE_COMPUTER,
+      computer: fixtureComputersByStatus.offline.computer,
       sessions: fixtureHomeSessions.map(session => toToday(session, startedAt)),
       savedAt: new Date(startedAt).toISOString(),
     },

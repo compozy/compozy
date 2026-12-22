@@ -3,7 +3,7 @@ import type { KeyValueStore } from "@/data/key-value-store";
 import type { CachedSessionList } from "@/data/sessions";
 
 /** The number changes with the shape of the rows. The next list replaces a copy that is not read. */
-const KEY_SESSION_LISTS = "sessions.lists.2";
+const KEY_SESSION_LISTS = "sessions.lists.3";
 
 /** Keeps the last session list of each computer in the encrypted store (Business Rule 35). */
 export function createSessionCache(

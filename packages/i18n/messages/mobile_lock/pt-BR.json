@@ -7,6 +7,7 @@
     "mobile_lock_too_many_ios": "Muitas tentativas sem sucesso. Use seu código para desbloquear.",
     "mobile_lock_too_many_android": "Muitas tentativas sem sucesso. Use seu bloqueio de tela para desbloquear.",
     "mobile_lock_not_recognized": "Não reconhecido. Tente de novo.",
+    "mobile_lock_cancel": "Cancelar",
     "mobile_lock_unlock": "Desbloquear",
     "mobile_lock_try_again": "Tentar de novo",
     "mobile_lock_use_passcode": "Usar código",

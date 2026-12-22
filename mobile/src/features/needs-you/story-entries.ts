@@ -23,9 +23,8 @@ export function storyEntries(computers: readonly NeedsYouComputer[]): NeedsYouEn
   return buildNeedsYouQueue(computers).items.map(item => ({
     item,
     permission:
-      computers
-        .find(entry => entry.computer.id === item.computerId)
-        ?.permissions?.get(item.interaction.provider_request_id) ?? null,
+      computers.find(entry => entry.computer.id === item.computerId)?.permissions?.get(item.key) ??
+      null,
     phase: { kind: "idle", problem: null },
     draft: "",
   }));

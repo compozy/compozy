@@ -29,9 +29,9 @@ export const CONNECTING_COMPUTER_STATUS = "connecting";
  */
 export interface NeedsYouComputer extends NeedsYouComputerInput {
   /**
-   * The permission requests as the session transcript holds them, by request ID. They
-   * carry the exact command or file change, which the pending interaction does not have
-   * (US-018.AC-1).
+   * The permission requests as the session transcript holds them, by `needsYouItemKey`: two
+   * sessions can use the same request ID. They carry the exact command or file change, which
+   * the pending interaction does not have (US-018.AC-1).
    */
   permissions?: ReadonlyMap<string, PermissionRequest>;
 }

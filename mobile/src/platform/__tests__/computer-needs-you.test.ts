@@ -1,9 +1,11 @@
+import { needsYouItemKey } from "@compozy/client-core";
+
 import { ComputerApiError } from "@/data/api-error";
 import { createComputerCalls } from "@/data/computer-calls";
-import { fixtureQuestion, fixtureStudioSessions } from "@/data/fixture-sessions";
+import { fixturePermission, fixtureQuestion, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { fixturePermissionTranscript } from "@/data/fixture-transcripts";
 import { fixtureComputersByStatus } from "@/data/fixtures";
-import type { StreamHandlers, TranscriptPageData } from "@/data/sessions";
+import type { SessionRef, StreamHandlers, TranscriptPageData } from "@/data/sessions";
 import type { ComputerSnapshot } from "@/data/types";
 
 import {
@@ -30,7 +32,8 @@ function setup(snapshots: ComputerSnapshot[] = [online]) {
     nextCursor: null as string | null,
   }));
   const transcript = jest.fn(
-    async () => ({ entries: fixturePermissionTranscript }) as unknown as TranscriptPageData
+    async (_ref: SessionRef) =>
+      ({ entries: fixturePermissionTranscript }) as unknown as TranscriptPageData
   );
   const respond = jest.fn(async (_path: string, _init?: RequestInit) => json({}));
   const deps: ComputerNeedsYouDeps = {
@@ -76,7 +79,38 @@ describe("createComputerNeedsYouApi", () => {
     expect(studio?.sessions?.get("ses_ledger_v2")?.name).toBe(
       "Cut settlement reads over to ledger v2"
     );
-    expect(studio?.permissions?.get("perm_01JFREFUND")?.toolInput).toHaveProperty("command");
+    const key = needsYouItemKey(online.computer.id, fixturePermission);
+    expect(studio?.permissions?.get(key)?.toolInput).toHaveProperty("command");
+  });
+
+  it("Should keep the command of each session when two sessions use one request ID", async () => {
+    const { api, list, transcript } = setup();
+    const asks = ["ses_one", "ses_two"].map(session_id => ({
+      ...fixturePermission,
+      session_id,
+      interaction_id: `int_${session_id}`,
+    }));
+    list.mockResolvedValue({
+      sessions: asks.map(ask => ({
+        ...waiting[0]!,
+        id: ask.session_id,
+        pending_interactions: [ask],
+      })),
+      nextCursor: null,
+    });
+    transcript.mockImplementation(async ({ sessionId }) => {
+      const entries = JSON.stringify(fixturePermissionTranscript).replace(
+        "make migrate ENV=staging VERSION=0142_partial_refunds",
+        `deploy ${sessionId}`
+      );
+      return { entries: JSON.parse(entries) } as unknown as TranscriptPageData;
+    });
+
+    const [studio] = await api.list();
+    const commands = asks.map(
+      ask => studio?.permissions?.get(needsYouItemKey(online.computer.id, ask))?.toolInput
+    );
+    expect(commands).toEqual([{ command: "deploy ses_one" }, { command: "deploy ses_two" }]);
   });
 
   it("Should leave out a question that does not stop the agent", async () => {

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/mobile_lock";
 import * as LocalAuthentication from "expo-local-authentication";
 
 import type { BiometricsApi } from "./data-source";
@@ -18,7 +20,7 @@ export const expoBiometrics: BiometricsApi = {
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage: reason,
       disableDeviceFallback: !options?.allowPasscode,
-      cancelLabel: "Cancel",
+      cancelLabel: m.mobile_lock_cancel({}, { locale: getLocale() }),
     });
     if (result.success) return "success";
     switch (result.error) {

@@ -142,7 +142,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
             sessionId: interaction.session_id,
           };
           const request = await permissionOf(ref, interaction);
-          if (request) requests.set(interaction.provider_request_id, request);
+          if (request) requests.set(needsYouItemKey(id, interaction), request);
         })
       );
       return {

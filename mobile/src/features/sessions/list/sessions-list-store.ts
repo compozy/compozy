@@ -2,8 +2,14 @@ import { AppState } from "react-native";
 
 import { isSuspended } from "@/data/api-error";
 import { toCachedSummary } from "@/data/session-summary";
-import type { SessionListPage, SessionsApi, SessionSummary, StreamHandle } from "@/data/sessions";
-import type { ComputerSnapshot } from "@/data/types";
+import type {
+  CachedSessionList,
+  SessionListPage,
+  SessionsApi,
+  SessionSummary,
+  StreamHandle,
+} from "@/data/sessions";
+import type { ComputerConnection, ComputerSnapshot } from "@/data/types";
 
 import type { ComputersListState } from "../../computers/computers-list";
 import {
@@ -21,6 +27,8 @@ const CHANGE_DELAY_MS = 300;
 const CACHE_DELAY_MS = 1_000;
 /** Rows of one computer in the encrypted cache. */
 export const CACHED_ROWS = 50;
+/** The state of a cached computer while the cloud does not list the computers. */
+const CLOUD_UNREACHABLE: ComputerConnection = { state: "grant_error", code: "cloud_unreachable" };
 
 interface ComputerEntry {
   id: string;
@@ -60,7 +68,7 @@ export class SessionsListStore {
   private computers: ComputersListState = { status: "loading" };
   private readonly entries = new Map<string, ComputerEntry>();
   private readonly listeners = new Set<() => void>();
-  private cached: Map<string, { sessions: SessionSummary[]; savedAt: string }> | null = null;
+  private cached: Map<string, CachedSessionList> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private cacheTimer: ReturnType<typeof setTimeout> | null = null;
   private stopListening: (() => void) | null = null;
@@ -178,9 +186,9 @@ export class SessionsListStore {
   private async readCache() {
     const lists = await this.api.readCache().catch(() => []);
     if (!this.stopListening) return;
-    this.cached = new Map(lists.map(list => [list.computerId, list]));
+    this.cached = new Map(lists.map(list => [list.computer.id, list]));
     for (const entry of this.entries.values()) this.useCached(entry);
-    this.publish();
+    this.syncComputers();
   }
 
   private useCached(entry: ComputerEntry) {
@@ -200,6 +208,11 @@ export class SessionsListStore {
         this.entries.delete(entry.id);
       }
       for (const computer of snapshots) this.syncComputer(computer);
+    } else if (this.computers.status === "error") {
+      // An offline launch has no list of computers, so the cache names them.
+      for (const { computer } of this.cached?.values() ?? []) {
+        this.syncComputer({ computer, connection: CLOUD_UNREACHABLE });
+      }
     }
     this.publish();
   }
@@ -322,11 +335,11 @@ export class SessionsListStore {
   private saveCache() {
     this.cacheTimer ??= setTimeout(() => {
       this.cacheTimer = null;
-      const lists = [...this.entries.values()].flatMap(({ id, access, sessions, savedAt }) =>
+      const lists = [...this.entries.values()].flatMap(({ computer, access, sessions, savedAt }) =>
         savedAt && access !== "none"
           ? [
               {
-                computerId: id,
+                computer: computer.computer,
                 sessions: sessions.slice(0, CACHED_ROWS).map(toCachedSummary),
                 savedAt,
               },
@@ -339,11 +352,12 @@ export class SessionsListStore {
   }
 
   private listState(): SessionsListState {
-    if (this.computers.status !== "ready") return { status: this.computers.status };
+    if (this.computers.status === "loading" || !this.cached) return { status: "loading" };
     const shown = [...this.entries.values()].filter(entry => entry.access !== "none");
     const waiting = shown.some(entry => entry.access === "live" && !entry.settled);
     const empty = shown.every(entry => entry.sessions.length === 0);
-    if (!this.cached || (waiting && empty)) return { status: "loading" };
+    if (this.computers.status === "error" && empty) return { status: "error" };
+    if (waiting && empty) return { status: "loading" };
     return {
       status: "ready",
       computers: shown.map(entry => {

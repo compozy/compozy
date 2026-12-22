@@ -12,6 +12,7 @@ import type { AgentAppearance } from "@compozy/client-core/identity";
 import type { ComputerApiError } from "./api-error";
 import type { SessionActionsApi } from "./session-actions";
 import type { SessionSummary } from "./session-summary";
+import type { AccountComputer } from "./types";
 
 type Schemas = components["schemas"];
 
@@ -58,9 +59,10 @@ export interface SessionListOptions {
   query?: SessionListQuery;
 }
 
-/** The last known rows of one computer. The phone shows them while the computer is offline. */
+/** The last known rows of one computer. The phone shows them while it cannot reach the computer. */
 export interface CachedSessionList {
-  computerId: string;
+  /** The last record of the account, so the rows also show while the cloud does not answer. */
+  computer: AccountComputer;
   sessions: SessionSummary[];
   /** ISO time of the read. */
   savedAt: string;

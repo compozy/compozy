@@ -1,3 +1,4 @@
+import { setLocalePreference } from "@compozy/i18n";
 import * as LocalAuthentication from "expo-local-authentication";
 
 import { expoBiometrics } from "../expo-biometrics";
@@ -26,6 +27,19 @@ describe("expoBiometrics", () => {
     await expoBiometrics.authenticate("Unlock CompozyOS", { allowPasscode: true });
     expect(native.authenticateAsync).toHaveBeenLastCalledWith(
       expect.objectContaining({ disableDeviceFallback: false })
+    );
+  });
+
+  it.each([
+    ["en", "Cancel"],
+    ["pt-BR", "Cancelar"],
+  ] as const)("Should name the cancel button in %s", async (locale, cancelLabel) => {
+    setLocalePreference(locale);
+    native.authenticateAsync.mockResolvedValue({ success: true });
+    await expoBiometrics.authenticate("Unlock CompozyOS");
+    setLocalePreference("system");
+    expect(native.authenticateAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cancelLabel })
     );
   });
 

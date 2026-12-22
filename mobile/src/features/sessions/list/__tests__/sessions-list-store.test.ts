@@ -16,7 +16,7 @@ const { online, offline, notAllowed } = fixtureComputersByStatus;
 const ready = (...snapshots: ComputerSnapshot[]) =>
   ({ status: "ready", snapshots, stale: false }) as const;
 
-function setup(rows: SessionSummary[] = fixtureStudioSessions) {
+function setup(rows: SessionSummary[] = fixtureStudioSessions, cached = [offline.computer]) {
   const computer = { rows, reachable: true };
   const watches: StreamHandlers<void>[] = [];
   const writeCache = jest.fn(async () => undefined);
@@ -27,13 +27,12 @@ function setup(rows: SessionSummary[] = fixtureStudioSessions) {
   const api: Partial<SessionsApi> = {
     list,
     writeCache,
-    readCache: async () => [
-      {
-        computerId: offline.computer.id,
+    readCache: async () =>
+      cached.map(record => ({
+        computer: record,
         sessions: fixtureHomeSessions,
         savedAt: FIXTURE_NOW.toISOString(),
-      },
-    ],
+      })),
     watchList: (_id, handlers) => {
       watches.push(handlers);
       return { close: () => undefined };
@@ -75,6 +74,29 @@ describe("SessionsListStore", () => {
     const rows = rowsOf(store);
     expect(rows.ses_replay).toBeNull();
     expect(rows.ses_backup).toBe("Offline · last seen 42 min ago");
+    stop();
+  });
+
+  it("Should show the cached rows when the app starts without the cloud", async () => {
+    const { store, stop, list } = setup(fixtureStudioSessions, [online.computer]);
+    store.setComputers({ status: "error" });
+    await advance(SESSIONS_FALLBACK_POLL_MS);
+    expect(rowsOf(store).ses_backup).toBe("Can't connect");
+    expect(list).not.toHaveBeenCalled();
+
+    // The cloud answers again, so the rows of the computer replace the cached ones.
+    store.setComputers(ready(online));
+    await advance(0);
+    expect(rowsOf(store).ses_replay).toBeNull();
+    expect(rowsOf(store)).not.toHaveProperty("ses_backup");
+    stop();
+  });
+
+  it("Should report the failure when no row is cached", async () => {
+    const { store, stop } = setup(fixtureStudioSessions, []);
+    store.setComputers({ status: "error" });
+    await advance(0);
+    expect(store.getSnapshot().list).toEqual({ status: "error" });
     stop();
   });
 
