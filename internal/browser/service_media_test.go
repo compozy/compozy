@@ -213,6 +213,44 @@ func TestBrowserMediaEvents(t *testing.T) {
 		c.documentChanged("new")
 		requireCode(t, c.desktopGesture(e), ErrorCodePermissionDenied)
 	})
+	t.Run("Should spend the original gesture before the desktop open starts", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachRead, &mediaPage{})
+		s.viewer.actor.IsOperator = true
+		s.tab.owner = s.viewer.actor
+		c := s.tab.control
+		defer c.Close()
+		c.bindPage(s.tab)
+		c.page.desktopClient = "desk"
+		c.documentChanged("doc")
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"on_screen","client_id":"desk","on_screen":true}`)))
+		page := DesktopActivity{
+			ClientID:  "desk",
+			GestureID: "original",
+			Document:  "doc",
+			Cause:     "operator",
+			URL:       blankURL,
+		}
+		requireOK(t, c.desktopGesture(page))
+		called := false
+		page.StartOpen = func(_ func(context.Context) error) bool {
+			called = true
+			if c.effect(effectPage, &page) != nil {
+				t.Fatal("The worker started with an unspent gesture.")
+			}
+			return true
+		}
+		requireOK(t, s.tab.desktopOpen(page))
+		if !called {
+			t.Fatal("The gesture did not start the page open.")
+		}
+		page.GestureID = "later"
+		requireOK(t, c.desktopGesture(page))
+		if c.effect(effectPage, &page) == nil {
+			t.Fatal("The first open consumed a later gesture.")
+		}
+	})
 	t.Run("Should send the automatic download decision only to the initiating live socket", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

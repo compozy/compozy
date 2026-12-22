@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -41,6 +42,11 @@ func (s *browserRelaySession) applyActivity(
 	}
 	event := browser.DesktopActivity{Type: e.Type, Epoch: e.Epoch, Document: e.Document, ClientID: s.cfg.ClientID}
 	event.GestureID, event.Cause, event.URL, event.Foreground = e.GestureID, e.Cause, e.URL, e.Foreground
+	if e.Type == relayPageOpen {
+		event.StartOpen = func(open func(context.Context) error) bool {
+			return s.startPageOpen(ctx, b, open)
+		}
+	}
 	if e.Typed != nil {
 		event.Typed = *e.Typed
 	}
@@ -64,6 +70,25 @@ func (s *browserRelaySession) applyActivity(
 		return nil
 	}
 	return b.tab.Activity(ctx, event)
+}
+
+// The notice loop claims the cause before this worker starts. A slow attach
+// can occupy one worker for the opener without delaying input to other tabs.
+func (s *browserRelaySession) startPageOpen(
+	ctx context.Context,
+	b *browserRelayBinding,
+	open func(context.Context) error,
+) bool {
+	if ctx.Err() != nil || !b.opening.CompareAndSwap(false, true) {
+		return false
+	}
+	s.opens.Go(func() {
+		defer b.opening.Store(false)
+		if err := open(ctx); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "Cannot open a desktop browser page.", "tab_id", b.tab.ID)
+		}
+	})
+	return true
 }
 
 func (p *browserDesktopPage) DesktopClient() string { return p.session.cfg.ClientID }

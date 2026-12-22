@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -309,6 +310,66 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should process human input while a desktop popup waits for attachment", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			popup := &browserRelayBinding{generation: 1, attached: make(chan error)}
+			origin := &browserRelayBinding{generation: 1}
+			other := &browserRelayBinding{generation: 2}
+			s := &browserRelaySession{
+				cfg:     browser.DesktopConnection{Capabilities: []string{relayPageOpen}},
+				tabs:    map[relayPage]*browserRelayBinding{{"opener", 1}: origin, {"other", 2}: other},
+				notices: make(chan struct{}, 1),
+			}
+			var accepted []bool
+			var notices []string
+			var stopped bool
+			origin.tab.Activity = func(_ context.Context, e browser.DesktopActivity) error {
+				ok := e.StartOpen(func(work context.Context) error {
+					select {
+					case err := <-popup.attached:
+						return err
+					case <-work.Done():
+						stopped = true
+						return work.Err()
+					}
+				})
+				accepted = append(accepted, ok)
+				return nil
+			}
+			other.tab.Notify = func(_ context.Context, kind string, _ bool, _ uint64, _ string) error {
+				notices = append(notices, kind)
+				return nil
+			}
+			finished := make(chan struct{})
+			go func() { defer close(finished); s.handleNotices(ctx) }()
+			open := desktoprelay.Envelope{
+				Type:      relayPageOpen,
+				TabID:     "opener",
+				DriverGen: 1,
+				Activity:  &desktoprelay.Activity{},
+			}
+			s.notify(open)
+			synctest.Wait()
+			s.notify(open)
+			s.notify(desktoprelay.Envelope{Type: "human_input", TabID: "other", DriverGen: 2})
+			s.notify(desktoprelay.Envelope{Type: "fence_drained", TabID: "other", DriverGen: 2})
+			synctest.Wait()
+			if len(accepted) != 2 || !accepted[0] || accepted[1] {
+				t.Fatalf("Page open admissions = %v", accepted)
+			}
+			if len(notices) != 2 || notices[0] != "human_input" || notices[1] != "fence_drained" {
+				t.Fatalf("Notices before attachment = %v", notices)
+			}
+			cancel()
+			<-finished
+			if !stopped {
+				t.Fatal("The relay did not join the pending page open.")
+			}
+		})
+	})
 	t.Run("Should honor only a negotiated failure for the pending guest", func(t *testing.T) {
 		t.Parallel()
 		b := &browserRelayBinding{attached: make(chan error, 1)}

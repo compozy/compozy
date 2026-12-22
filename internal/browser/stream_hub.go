@@ -194,7 +194,7 @@ func (v *Viewer) handle(
 		return c.Release(ctx, v.actor)
 	case inputWheel:
 		v.mu.Unlock()
-		return c.passive(ctx, &passiveInput{viewer: v, dispatch: dispatch})
+		return c.passive(ctx, &passiveInput{viewer: v, action: inputWheel, dispatch: dispatch})
 	case inputMouse, fieldKey, "text":
 		// A hover or late release must not claim the page, even if its owner just left.
 		if passive {

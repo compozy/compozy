@@ -29,13 +29,14 @@ func (c *SessionControl) humanInputLocked(viewer *Viewer) {
 	c.page.lastInput = time.Now()
 	c.page.departed = false
 	c.page.client = c.owner.ID
-	if viewer != nil {
+	switch {
+	case viewer != nil:
 		if view, ok := c.page.views[viewer]; ok {
 			c.page.client = view.id
 		}
-	} else if c.page.desktopClient != "" && c.owner.ID == operatorGroup {
+	case c.page.desktopClient != "" && c.owner.ID == operatorGroup:
 		c.page.client = c.page.desktopClient
-	} else {
+	default:
 		for v, view := range c.page.views {
 			if v.mode == AttachOperate && c.owns(v.actor) {
 				c.page.client = view.id

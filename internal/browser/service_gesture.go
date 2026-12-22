@@ -113,6 +113,10 @@ func (c *SessionControl) desktopGesture(e DesktopActivity) error {
 func (c *SessionControl) effect(effect pageEffect, relay *DesktopActivity) *pageCause {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.effectLocked(effect, relay)
+}
+
+func (c *SessionControl) effectLocked(effect pageEffect, relay *DesktopActivity) *pageCause {
 	g := &c.page.gestures
 	if c.closed || effect == effectDownload && g.agentActed {
 		return nil
@@ -216,22 +220,24 @@ func (t *liveTab) sendCopy(text string) {
 	}
 }
 
-func (t *liveTab) desktopOpen(ctx context.Context, e DesktopActivity) error {
+func (t *liveTab) desktopOpen(e DesktopActivity) error {
 	c := t.control
 	c.mu.Lock()
 	current := c.page.desktopClient == e.ClientID && (e.Document == "" || e.Document == c.page.document)
-	c.mu.Unlock()
-	if !current {
+	if !current || e.StartOpen == nil {
+		c.mu.Unlock()
 		return denied()
 	}
-	cause := c.effect(effectPage, &e)
-	if cause == nil {
-		t.popupNotice(nil, e.URL, "")
-		return nil
+	cause := c.effectLocked(effectPage, &e)
+	c.mu.Unlock()
+	if cause == nil || !e.StartOpen(func(ctx context.Context) error {
+		work, cancel := context.WithTimeout(ctx, popupTimeout)
+		defer cancel()
+		tab, err := t.openIndependent(work, cause, e.URL)
+		t.popupNotice(cause, e.URL, tab.TabID)
+		return err
+	}) {
+		t.popupNotice(cause, e.URL, "")
 	}
-	work, cancel := context.WithTimeout(ctx, popupTimeout)
-	defer cancel()
-	tab, err := t.openIndependent(work, cause, e.URL)
-	t.popupNotice(cause, e.URL, tab.TabID)
-	return err
+	return nil
 }

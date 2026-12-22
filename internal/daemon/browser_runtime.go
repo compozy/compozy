@@ -272,6 +272,7 @@ func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
 }
 
 func (s *browserRelaySession) handleNotices(ctx context.Context) {
+	defer s.opens.Wait()
 	for {
 		select {
 		case <-ctx.Done():

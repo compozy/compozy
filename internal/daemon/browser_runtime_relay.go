@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -36,6 +37,7 @@ type browserRelaySession struct {
 	tabs     map[relayPage]*browserRelayBinding
 	notices  chan struct{}
 	queued   []desktoprelay.Envelope
+	opens    sync.WaitGroup
 }
 
 type relayPage struct {
@@ -44,6 +46,7 @@ type relayPage struct {
 }
 
 type browserRelayBinding struct {
+	opening    atomic.Bool
 	unloadMu   sync.Mutex
 	unload     *unloadRequest
 	tab        browser.DesktopTab
@@ -407,7 +410,7 @@ func (s *browserRelaySession) forget(b *browserRelayBinding) {
 	}
 }
 
-// The v0.8.14 app can send hidden guest input to the composer. Do not park a guest there.
+// The v0.8.14 app cannot host a page without a window.
 func (s *browserRelaySession) backgroundGuests() bool {
 	return slices.Contains(s.cfg.Capabilities, "background_guest")
 }

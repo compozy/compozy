@@ -221,6 +221,44 @@ func TestSessionControl(t *testing.T) {
 			t.Fatal("The disconnected desktop kept control or visibility.")
 		}
 	})
+	t.Run("Should allow only the operator in control to scroll and zoom during sign-in", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		receipt := LoginReceipt{LoginRequestRecord: LoginRequestRecord{ID: "sign-in"}, Requester: agent}
+		requireOK(t, tab.pinLogin(ctx, receipt))
+		before := tab.control.Observe()
+		stream := func(a Actor) *Stream {
+			w := wire.NewFrameWindow(nil)
+			v := &Viewer{hub: tab.hub, mode: AttachOperate, actor: a, window: w}
+			return &Stream{tab: tab, viewer: v, window: w}
+		}
+		owner := stream(operator)
+		operator.ID = "other"
+		other := stream(operator)
+		for _, msg := range []string{
+			`{"type":"wheel","deltaY":10}`,
+			`{"type":"passive_action","action":"wheel","deltaY":20}`,
+			`{"type":"passive_action","action":"zoom","zoom":1.2}`,
+		} {
+			requireCode(t, other.Handle(ctx, []byte(msg)), ErrorCodePermissionDenied)
+			requireOK(t, owner.Handle(ctx, []byte(msg)))
+		}
+		for _, msg := range []string{
+			`{"type":"passive_action","action":"copy"}`,
+			`{"type":"passive_action","action":"find","query":"private"}`,
+		} {
+			requireCode(t, owner.Handle(ctx, []byte(msg)), ErrorCodePermissionDenied)
+		}
+		if tab.control.Observe() != before || tab.snapshot().Zoom != 1.2 {
+			t.Fatal("The passive action changed control or failed to set the zoom.")
+		}
+		requireOK(t, tab.finishLogin(ctx, "sign-in"))
+	})
 	t.Run("Should perform passive actions in either runtime without changing the agent epoch", func(t *testing.T) {
 		t.Parallel()
 		for _, runtime := range []RuntimeKind{RuntimeDesktop, RuntimeHeadless} {
@@ -324,10 +362,17 @@ func TestSessionControl(t *testing.T) {
 			for range 3 {
 				requireOK(t, s.Handle(ctx, []byte(`{"type":"passive_action","action":"wheel","deltaY":5}`)))
 			}
+			for _, step := range []string{
+				`{"type":"wheel","deltaY":6,"modifiers":1}`,
+				`{"type":"wheel","deltaY":7,"modifiers":1,"generation":2}`,
+				`{"type":"wheel","deltaY":8}`,
+			} {
+				requireOK(t, s.Handle(ctx, []byte(step)))
+			}
 			close(start)
 			requireOK(t, <-done)
 			requireOK(t, <-done)
-			if !slices.Equal(order, []int{1, 15, 2}) || before != c.Observe() {
+			if !slices.Equal(order, []int{1, 15, 6, 7, 8, 2}) || before != c.Observe() {
 				t.Fatalf("Action order = %v, state = %+v", order, c.Observe())
 			}
 			reader := testInputStream(t, AttachRead, mockPage{})

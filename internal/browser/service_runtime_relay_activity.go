@@ -7,6 +7,7 @@ import (
 )
 
 type DesktopActivity struct {
+	StartOpen                func(func(context.Context) error) bool
 	Type, ClientID, Document string
 	GestureID, Cause, URL    string
 	Foreground               bool
@@ -95,7 +96,7 @@ func (t *liveTab) desktopActivity(ctx context.Context, e DesktopActivity) error 
 	case "gesture":
 		return t.control.desktopGesture(e)
 	case "page_open":
-		return t.desktopOpen(ctx, e)
+		return t.desktopOpen(e)
 	case "audible":
 		t.mu.Lock()
 		changed := t.info.Audible != e.Audible
