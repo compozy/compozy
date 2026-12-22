@@ -216,9 +216,9 @@ func TestBrowserMediaChromium(t *testing.T) {
 			requireOK(t, err)
 			before := stream.tab.control.Observe()
 			text := name + " field value"
-			requirePassiveCopy(t, stream, text)
+			requirePassiveCopy(t, stream, text, "")
 			stream.tab.values.Register(text)
-			requirePassiveCopy(t, stream, "")
+			requirePassiveCopy(t, stream, "", "")
 			if stream.tab.control.Observe() != before || before.Owner != agent.OwnerKey() {
 				t.Fatalf("Copy changed control in the %s frame.", name)
 			}
@@ -371,6 +371,53 @@ func TestBrowserMediaChromium(t *testing.T) {
 			if item := selectField(); item.Selected || item.Text != "" {
 				t.Fatal("The menu disclosed a registered value.")
 			}
+		})
+		t.Run("Should keep Copy for long selections and refuse a partial copy", func(t *testing.T) {
+			selectText := func(target string, size int) {
+				t.Helper()
+				expr := fmt.Sprintf(`(() => {
+				  const text = "é".repeat(%d / 2);
+				  if (%q === "field") {
+				    const field = document.querySelector("input");
+				    field.value = text;
+				    field.select();
+				  } else {
+				    document.activeElement.blur();
+				    const link = document.querySelector("a");
+				    link.textContent = text;
+				    getSelection().selectAllChildren(link);
+				  }
+				  return true;
+				})()`, size, target)
+				_, err := m.Evaluate(ctx, agent, tab.TabID, EvaluateRequest{Expression: expr})
+				requireOK(t, err)
+			}
+			for _, tc := range []struct {
+				target  string
+				y, size int
+			}{
+				{"selection", 10, menuTextLimit},
+				{"selection", 10, menuTextLimit + 2},
+				{"field", 206, EvaluateLimit},
+			} {
+				selectText(tc.target, tc.size)
+				press(t, tc.y)
+				items := read(t)
+				if len(items) != 1 || items[0].Target != tc.target || !items[0].Selected {
+					t.Fatalf("The menu lost the %d-byte %s selection.", tc.size, tc.target)
+				}
+				text := strings.Repeat("é", tc.size/2)
+				menuText := text
+				if tc.size > menuTextLimit {
+					menuText = ""
+				}
+				if items[0].Text != menuText {
+					t.Fatal("The menu sent incomplete or excessive text.")
+				}
+				requirePassiveCopy(t, s, text, "")
+			}
+			selectText("field", EvaluateLimit+2)
+			requirePassiveCopy(t, s, "", ErrorCodeResultTooLarge)
 		})
 	})
 	t.Run(
@@ -1381,22 +1428,34 @@ func TestBrowserMediaChromium(t *testing.T) {
 	})
 }
 
-func requirePassiveCopy(t *testing.T, stream *Stream, want string) {
+func requirePassiveCopy(t *testing.T, stream *Stream, want string, wantError ErrorCode) {
 	t.Helper()
 	requireOK(t, stream.Handle(t.Context(), []byte(`{"type":"passive_action","action":"copy"}`)))
 	messages, err := stream.window.Flush(time.Now())
 	requireOK(t, err)
 	for _, msg := range messages {
-		var event struct{ Type, Text string }
-		if !msg.Binary && json.Unmarshal(msg.Data, &event) == nil && event.Type == clipboardEvent {
+		var event struct {
+			Type, Text, Message string
+			Code                ErrorCode
+		}
+		if msg.Binary || json.Unmarshal(msg.Data, &event) != nil {
+			continue
+		}
+		switch event.Type {
+		case clipboardEvent:
 			if want == "" || event.Text != want {
 				t.Fatal("Copy sent an unexpected selection.")
 			}
 			want = ""
+		case eventError:
+			if wantError == "" || event.Code != wantError || event.Message == "" {
+				t.Fatalf("Unexpected Copy error %q.", event.Code)
+			}
+			wantError = ""
 		}
 	}
-	if want != "" {
-		t.Fatal("Copy did not send the selection.")
+	if want != "" || wantError != "" {
+		t.Fatal("Copy did not send the expected result.")
 	}
 }
 
