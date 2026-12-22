@@ -128,6 +128,7 @@ func (m *Manager) open(
 	r OpenRequest,
 	restore bool,
 ) (_ TabSnapshot, err error) {
+	started := time.Now()
 	var wake *tabRestore
 	if restore {
 		var cancel context.CancelFunc
@@ -190,6 +191,9 @@ func (m *Manager) open(
 	m.mu.Unlock()
 	view = m.labelTab(ctx, a, &view)
 	m.opened(ctx, a, &view, r.Reveal, restore)
+	if restore {
+		slog.InfoContext(ctx, "browser.tab.woke", fieldTabID, id, "duration_ms", time.Since(started).Milliseconds())
+	}
 	return view, nil
 }
 

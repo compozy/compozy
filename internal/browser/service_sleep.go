@@ -144,6 +144,8 @@ func (m *Manager) unloadLocked(ctx context.Context, t *liveTab, cause string, no
 	u.stopping = true
 	m.mu.Unlock()
 	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
+	m.tickets.InvalidateTab(t.owner.ProfileID, t.owner.WorkspaceID, t.pageKey())
+	m.dropLogin(t)
 	stopErr := t.stop(stop)
 	cancel()
 	m.mu.Lock()
