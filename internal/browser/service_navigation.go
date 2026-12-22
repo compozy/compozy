@@ -13,6 +13,9 @@ import (
 
 func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
 	req.TabID = t.id
+	t.mu.Lock()
+	req.HomeSessionID = t.info.HomeSessionID
+	t.mu.Unlock()
 	req.Actor = t.owner
 	// The desktop relay can request a guard before the tab has a controller.
 	ready := true

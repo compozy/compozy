@@ -50,28 +50,28 @@ func TestStreamHub(t *testing.T) {
 		r := NewAttachTickets()
 		now := time.Unix(1, 0)
 		r.now = func() time.Time { return now }
-		ticket, err := r.Mint(actor, b, false)
+		ticket, err := r.Mint(actor, b, false, 0)
 		requireOK(t, err)
 		wrong := b
 		wrong.Mode = AttachRead
-		_, err = r.Claim(ticket.Token, wrong)
+		_, err = r.Claim(ticket.Token, wrong, 0)
 		requireCode(t, err, ErrorCodePermissionDenied)
-		claimed, err := r.Claim(ticket.Token, b)
+		claimed, err := r.Claim(ticket.Token, b, 0)
 		requireOK(t, err)
 		if claimed.Token != "" || claimed.Actor != actor {
 			t.Fatal("wrong binding")
 		}
-		_, err = r.Claim(ticket.Token, b)
+		_, err = r.Claim(ticket.Token, b, 0)
 		requireCode(t, err, ErrorCodePermissionDenied)
-		ticket, err = r.Mint(actor, b, false)
+		ticket, err = r.Mint(actor, b, false, 0)
 		requireOK(t, err)
 		now = now.Add(30 * time.Second)
-		_, err = r.Claim(ticket.Token, b)
+		_, err = r.Claim(ticket.Token, b, 0)
 		requireCode(t, err, ErrorCodePermissionDenied)
 		app := actor
 		app.Kind = ActorApp
 		app.AppAllowed = true
-		_, err = r.Mint(app, b, false)
+		_, err = r.Mint(app, b, false, 0)
 		requireCode(t, err, ErrorCodePermissionDenied)
 	})
 	t.Run("Should revoke only the retired hub's tickets when the new hub reuses the tab ID", func(t *testing.T) {
@@ -79,9 +79,16 @@ func TestStreamHub(t *testing.T) {
 		tickets := NewAttachTickets()
 		old := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
 		next := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
+		old.incarnation, next.incarnation = 1, 2
+		concurrent, err := next.mintTicket(actor, b, false)
+		requireOK(t, err)
 		before, err := old.mintTicket(actor, b, false)
 		requireOK(t, err)
+		_, err = next.Attach(before.Token, b.Mode, &viewerBuffer{})
+		requireCode(t, err, ErrorCodePermissionDenied)
 		old.retire()
+		_, err = tickets.Claim(concurrent.Token, b, next.incarnation)
+		requireOK(t, err)
 		_, err = next.Attach(before.Token, b.Mode, &viewerBuffer{})
 		requireCode(t, err, ErrorCodePermissionDenied)
 		stale, err := old.mintTicket(actor, b, false)
@@ -255,7 +262,7 @@ func TestStreamHub(t *testing.T) {
 			a.ID = id
 			binding := b
 			binding.Mode = mode
-			ticket, err := r.Mint(a, binding, false)
+			ticket, err := r.Mint(a, binding, false, 0)
 			requireOK(t, err)
 			v, err := h.Attach(ticket.Token, mode, w)
 			requireOK(t, err)
@@ -395,7 +402,7 @@ func TestStreamHub(t *testing.T) {
 	t.Run("Should cancel blocked input when the viewer disconnects", func(t *testing.T) {
 		t.Parallel()
 		tickets := NewAttachTickets()
-		ticket, err := tickets.Mint(actor, b, false)
+		ticket, err := tickets.Mint(actor, b, false, 0)
 		requireOK(t, err)
 		control := NewSessionControl(fenceDriver{})
 		hub := NewStreamHub("p", "ws", "tab", tickets, control)

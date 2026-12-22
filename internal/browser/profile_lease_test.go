@@ -59,27 +59,45 @@ func (f *switchFixture) Finish(_ context.Context, commit bool) error {
 
 func TestProfileLease(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the new page lease after a late release", func(t *testing.T) {
+		t.Parallel()
+		var registry ProfileLeases
+		l, err := registry.For(ProcessKey{"p", "default"}, 1)
+		requireOK(t, err)
+		first, next := pageKey{"tab", 1}, pageKey{"tab", 2}
+		_, err = l.Acquire(first, RuntimeHeadless, false)
+		requireOK(t, err)
+		_, err = l.Acquire(next, RuntimeHeadless, false)
+		requireOK(t, err)
+		l.Release(first)
+		l.Release(first)
+		_, err = l.Acquire(pageKey{"other", 3}, RuntimeDesktop, true)
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		l.Release(next)
+		_, err = l.Acquire(pageKey{"other", 3}, RuntimeDesktop, true)
+		requireOK(t, err)
+	})
 	t.Run("Should join the active lease and isolate CompozyOS profiles", func(t *testing.T) {
 		t.Parallel()
 		var registry ProfileLeases
 		key := ProcessKey{"p", "default"}
 		l, err := registry.For(key, 7)
 		requireOK(t, err)
-		_, err = l.Acquire("a", RuntimeDesktop, true)
+		_, err = l.Acquire(pageKey{"a", 1}, RuntimeDesktop, true)
 		requireOK(t, err)
 		same, err := registry.For(key, 7)
 		requireOK(t, err)
-		rt, err := same.Acquire("b", RuntimeAuto, false)
+		rt, err := same.Acquire(pageKey{"b", 1}, RuntimeAuto, false)
 		requireOK(t, err)
 		if rt != RuntimeDesktop {
 			t.Fatal(rt)
 		}
-		_, err = l.Acquire("c", RuntimeHeadless, false)
+		_, err = l.Acquire(pageKey{"c", 1}, RuntimeHeadless, false)
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		key.ProfileID = "other"
 		other, err := registry.For(key, 1)
 		requireOK(t, err)
-		_, err = other.Acquire("c", RuntimeHeadless, false)
+		_, err = other.Acquire(pageKey{"c", 1}, RuntimeHeadless, false)
 		requireOK(t, err)
 	})
 	t.Run("Should replace cookies and advance the generation only after durable success", func(t *testing.T) {
@@ -94,17 +112,17 @@ func TestProfileLease(t *testing.T) {
 			l, err := registry.For(key, 7)
 			requireOK(t, err)
 			for _, tab := range []string{"a", "b"} {
-				_, err = l.Acquire(tab, RuntimeHeadless, false)
+				_, err = l.Acquire(pageKey{tab, 1}, RuntimeHeadless, false)
 				requireOK(t, err)
 			}
 			op := &switchFixture{failed: fail}
 			syncer := CookieSync{testCipher{aead}, op}
 			req := SwitchRuntimeRequest{Runtime: RuntimeDesktop}
-			_, err = l.SwitchRuntime(t.Context(), "a", req, syncer, op)
+			_, err = l.SwitchRuntime(t.Context(), pageKey{"a", 1}, req, syncer, op)
 			requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 			req.Scope = "profile"
 			l.savedGeneration = 7
-			result, err := l.SwitchRuntime(t.Context(), "a", req, syncer, op)
+			result, err := l.SwitchRuntime(t.Context(), pageKey{"a", 1}, req, syncer, op)
 			if l.savedGeneration != 0 {
 				t.Fatal("switch retained a stale checkpoint digest")
 			}
