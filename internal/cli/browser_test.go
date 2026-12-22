@@ -151,3 +151,34 @@ func TestBrowserLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestBrowserWaitControlAvailable(t *testing.T) {
+	t.Parallel()
+	for _, spec := range browserCommands {
+		if spec.op != "wait" {
+			continue
+		}
+		cmd := newBrowserOperation(commandDeps{}, spec)
+		if err := cmd.ParseFlags([]string{"--control-available", "--timeout-ms", "23"}); err != nil {
+			t.Fatal(err)
+		}
+		params, _, err := browserArguments(cmd, spec, []string{"brw_test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(
+			raw,
+			&fields,
+		); err != nil || fields["control_available"] != true || fields["timeout_ms"] != float64(23) ||
+			len(fields) != 2 {
+			t.Fatalf("Wait payload = %s, error = %v", raw, err)
+		}
+		return
+	}
+	t.Fatal("The browser wait command is absent.")
+}
