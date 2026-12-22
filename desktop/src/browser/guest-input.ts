@@ -72,7 +72,12 @@ function opensInFront(button: string | undefined, modifiers: readonly ModifierKe
   return button !== "middle" && !modifiers.includes("control") && !modifiers.includes("meta");
 }
 
-const commandEvents = new Map<unknown, Electron.MouseInputEvent["type"]>([
+interface CommandMouse {
+  type: Electron.MouseInputEvent["type"];
+  button: unknown;
+}
+
+const commandEvents = new Map<unknown, CommandMouse["type"]>([
   ["mousePressed", "mouseDown"],
   ["mouseReleased", "mouseUp"],
   ["mouseMoved", "mouseMove"],
@@ -82,7 +87,8 @@ const commandEvents = new Map<unknown, Electron.MouseInputEvent["type"]>([
 export class GuestInput {
   readonly #pending: { input: Input; delivers: DeliveredInput | undefined }[] = [];
   /** Mouse events of debugger commands that did not arrive yet. */
-  readonly #commands = new Set<{ type: Electron.MouseInputEvent["type"] }>();
+  readonly #commands = new Set<CommandMouse>();
+  #sending: CommandMouse | undefined;
   readonly #host: GuestInputHost;
   #replaying = false;
   #dragging = false;
@@ -158,22 +164,36 @@ export class GuestInput {
    * Electron reports the mouse of a debugger command as input of the operator, without a mark. If
    * the guest stops that event, Chromium still answers the command with success.
    */
-  async command(type: unknown, send: () => Promise<unknown>): Promise<unknown> {
-    const event = commandEvents.get(type);
-    if (!event) return send();
-    const command = { type: event };
+  async command(
+    params: Record<string, unknown> | undefined,
+    send: () => Promise<unknown>
+  ): Promise<unknown> {
+    const type = commandEvents.get(params?.type);
+    if (!type) return send();
+    const command = { type, button: params?.button };
     this.#commands.add(command);
     try {
-      return await send();
+      this.#sending = command;
+      const answer = send();
+      this.#sending = undefined;
+      return await answer;
     } finally {
+      this.#sending = undefined;
       this.#commands.delete(command);
     }
   }
 
-  /** Each command lets one event of its type through. */
-  #fromCommand({ type }: Electron.MouseInputEvent): boolean {
+  /**
+   * Each command lets one event through. The event arrives during the call that sends the command,
+   * and no input of the operator can arrive in that call. Only a cross-site frame can delay it,
+   * because Chromium asks the page for the target. The position is then relative to that frame, so
+   * the type and the button identify the command.
+   */
+  #fromCommand({ type, button }: Electron.MouseInputEvent): boolean {
+    if (this.#sending) return this.#sending.type === type && this.#commands.delete(this.#sending);
     for (const command of this.#commands)
-      if (command.type === type) return this.#commands.delete(command);
+      if (command.type === type && (type === "mouseMove" || command.button === button))
+        return this.#commands.delete(command);
     return false;
   }
 

@@ -323,12 +323,26 @@ it.each([
 
 it("lets the mouse of a command through while the operator's mouse is locked", async () => {
   const events = { mousePressed: "mouseDown", mouseReleased: "mouseUp", mouseMoved: "mouseMove" };
+  type Step = ReturnType<typeof Promise.withResolvers<void>>;
+  let target: Step | undefined;
+  let answer: Step | undefined;
+  let started = Promise.withResolvers<void>();
+  const sent: string[] = [];
   const stopped: string[] = [];
-  const mouse = (type: string, from: string) =>
-    contents.emit("before-mouse-event", { preventDefault: () => stopped.push(from) }, { type });
-  // Electron reports the mouse event of a command before Chromium answers the command.
+  const mouse = (type: string, from: string, button = "left") =>
+    contents.emit(
+      "before-mouse-event",
+      { preventDefault: () => stopped.push(from) },
+      { type, button }
+    );
   const { driver, contents, emit } = makeGuest(async (_method, params) => {
-    mouse(events[(params as { type: keyof typeof events }).type], "command");
+    const type = events[(params as { type: keyof typeof events }).type];
+    sent.push(type);
+    started.resolve();
+    // Chromium asks the page for the target of a click in a cross-site frame.
+    if (target) await target.promise;
+    mouse(type, "command");
+    if (answer) await answer.promise;
   });
   const act = (type: string) =>
     driver.call({
@@ -339,14 +353,36 @@ it("lets the mouse of a command through while the operator's mouse is locked", a
     });
   await driver.drain(2, { active: true });
   await act("mouseMoved");
-  await act("mousePressed");
   mouse("mouseMove", "operator");
+  expect(stopped).toEqual(["operator"]);
+
+  // The operator presses at the same position before Chromium answers the command.
+  answer = Promise.withResolvers<void>();
+  started = Promise.withResolvers<void>();
+  const press = act("mousePressed");
+  await started.promise;
   mouse("mouseDown", "operator");
+  answer.resolve();
+  await press;
   expect(stopped).toEqual(["operator", "operator"]);
 
+  target = Promise.withResolvers<void>();
+  started = Promise.withResolvers<void>();
+  const release = act("mouseReleased");
+  await started.promise;
+  mouse("mouseDown", "operator");
+  mouse("mouseUp", "operator", "right");
+  target.resolve();
+  await release;
+  mouse("mouseUp", "operator");
+  expect(stopped).toEqual(Array(5).fill("operator"));
+
   // The fence also ends the press of the agent with a command.
+  target = undefined;
+  await act("mousePressed");
   await driver.drain(3, { human: true });
-  expect(stopped).toHaveLength(2);
+  expect(sent).toEqual(["mouseMove", "mouseDown", "mouseUp", "mouseDown", "mouseUp"]);
+  expect(stopped).toHaveLength(5);
   expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 3 });
   expect(emit).not.toHaveBeenCalledWith("human_input", expect.anything());
 });
