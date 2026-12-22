@@ -1,6 +1,7 @@
 import { BrowserControlLayer } from "../browser-control-layer";
 import { BrowserControlStrip } from "../browser-control-strip";
 import { BrowserDownloads } from "../browser-downloads";
+import { BrowserCloseNotice } from "../browser-infobar";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -176,6 +177,19 @@ it("shows one action for each download and keeps files in progress when it clear
   expect(clear).toHaveBeenCalledOnce();
   rerender(<BrowserDownloads items={items.slice(0, 1)} {...actions} onClear={clear} />);
   expect(screen.queryByRole("button", { name: "Clear list" })).toBeNull();
+});
+it("names the tab that could not close, or counts them, and tries again", async () => {
+  const actions = { onRetry: vi.fn(), onDismiss: vi.fn() };
+  const { rerender } = render(<BrowserCloseNotice titles={["Cart"]} {...actions} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Cart could not close.");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(actions.onRetry).toHaveBeenCalledOnce();
+  rerender(<BrowserCloseNotice titles={[""]} {...actions} />);
+  expect(screen.getByRole("status")).toHaveTextContent("1 tab could not close.");
+  rerender(<BrowserCloseNotice titles={["Cart", "Checkout"]} {...actions} />);
+  expect(screen.getByRole("status")).toHaveTextContent("2 tabs could not close.");
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+  expect(actions.onDismiss).toHaveBeenCalledOnce();
 });
 it("keeps private profile actions out of the menu while preserving narrow toolbar actions", async () => {
   const user = userEvent.setup();

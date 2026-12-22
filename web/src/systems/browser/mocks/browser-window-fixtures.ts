@@ -113,6 +113,7 @@ export const noticeFixtures = {
   reconnecting: { text: "Reconnecting…" },
   error: { text: "Could not refresh this tab.", label: "Retry" },
 };
+export const closeFailures = ["Order confirmed · Northstar", "Checkout · Northstar"];
 export const viewportFixtures = {
   dormant: { state: "dormant", onRetry: noop, onBrowser: noop },
   closed: {
