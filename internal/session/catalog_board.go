@@ -308,8 +308,7 @@ func catalogWorkspaceIDs(query ListQuery) []string {
 }
 
 // filterInstanceThreadMatches applies the durable InstanceThreads rule to live
-// rows, which the page overlays instead of reading from the catalog. A live
-// hierarchy child the catalog has not saved yet joins through its parent.
+// rows, which the page overlays instead of reading from the catalog.
 func (m *Manager) filterInstanceThreadMatches(
 	ctx context.Context,
 	query ListQuery,
@@ -318,39 +317,84 @@ func (m *Manager) filterInstanceThreadMatches(
 	if query.InstanceThreads == store.SessionInstanceThreadsInclude || len(matches) == 0 {
 		return matches, nil
 	}
-	members := make(map[string]struct{}, len(matches))
-	if len(query.InstanceMainIDs) > 0 {
-		reader, ok := m.sessionCatalog.(store.SessionInstanceThreadReader)
-		if !ok || reader == nil {
-			return nil, errors.New("session: instance thread catalog is required")
-		}
-		candidates := make([]string, 0, 2*len(matches))
-		for index := range matches {
-			candidates = append(candidates, matches[index].ID)
-			if parent := store.HierarchyParentSessionID(matches[index].Lineage); parent != "" {
-				candidates = append(candidates, parent)
-			}
-		}
-		ids, err := reader.InstanceThreadSessionIDs(ctx, query.InstanceMainIDs, candidates)
-		if err != nil {
-			return nil, fmt.Errorf("session: read instance thread sessions: %w", err)
-		}
-		for _, id := range ids {
-			members[id] = struct{}{}
-		}
+	members, err := m.liveInstanceThreadMembers(ctx, query.InstanceMainIDs, matches)
+	if err != nil {
+		return nil, err
 	}
 	only := query.InstanceThreads == store.SessionInstanceThreadsOnly
 	return slices.DeleteFunc(matches, func(info store.SessionInfo) bool {
-		_, member := members[info.ID]
-		if !member {
-			_, member = members[store.HierarchyParentSessionID(info.Lineage)]
-		}
-		return member != only
+		return members[info.ID] != only
 	}), nil
 }
 
+// liveInstanceThreadMembers reports which live rows belong to a thread seeded by
+// mainIDs. The catalog answers for saved rows. A live row the catalog has not
+// saved yet, such as a derived continuation before its receipt commits, joins
+// through its thread parent, walked transitively among the live rows.
+func (m *Manager) liveInstanceThreadMembers(
+	ctx context.Context, mainIDs []string, matches []store.SessionInfo,
+) (map[string]bool, error) {
+	members := make(map[string]bool, len(matches))
+	if len(mainIDs) == 0 {
+		return members, nil
+	}
+	reader, ok := m.sessionCatalog.(store.SessionInstanceThreadReader)
+	if !ok || reader == nil {
+		return nil, errors.New("session: instance thread catalog is required")
+	}
+	parents := make(map[string]string, len(matches))
+	candidates := make([]string, 0, 2*len(matches))
+	for index := range matches {
+		parent := instanceThreadParentID(matches[index].Lineage, mainIDs)
+		parents[matches[index].ID] = parent
+		candidates = append(candidates, matches[index].ID)
+		if parent != "" {
+			candidates = append(candidates, parent)
+		}
+	}
+	ids, err := reader.InstanceThreadSessionIDs(ctx, mainIDs, candidates)
+	if err != nil {
+		return nil, fmt.Errorf("session: read instance thread sessions: %w", err)
+	}
+	for _, id := range ids {
+		members[id] = true
+	}
+	var resolve func(id string) bool
+	resolve = func(id string) bool {
+		member, known := members[id]
+		parent, live := parents[id]
+		if known || !live {
+			return member
+		}
+		members[id] = false // a malformed lineage cycle resolves outside the thread
+		members[id] = parent != "" && resolve(parent)
+		return members[id]
+	}
+	for id := range parents {
+		resolve(id)
+	}
+	return members, nil
+}
+
+// instanceThreadParentID names the session a row joins a thread through,
+// matching the catalog walk: its hierarchy parent, or the source of a
+// continuation unless that source is a main.
+func instanceThreadParentID(lineage *store.SessionLineage, mainIDs []string) string {
+	if parent := store.HierarchyParentSessionID(lineage); parent != "" {
+		return parent
+	}
+	if lineage == nil || store.LineageKind(strings.TrimSpace(string(lineage.Kind))) != store.LineageKindContinue {
+		return ""
+	}
+	if source := strings.TrimSpace(lineage.ParentSessionID); !slices.Contains(mainIDs, source) {
+		return source
+	}
+	return ""
+}
+
 // withInstanceThreads carries the thread mode and its seeds on a copy of the
-// list facets, leaving the caller's facets, and so its cursor, untouched.
+// list facets, leaving the caller's facets, and so its cursor, untouched. A
+// non-nil result does not imply a Filter facet is set.
 func withInstanceThreads(
 	facets *store.SessionListFacets, mode store.SessionInstanceThreads, mainIDs []string,
 ) *store.SessionListFacets {
