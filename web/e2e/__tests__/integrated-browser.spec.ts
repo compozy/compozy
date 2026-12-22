@@ -1,8 +1,18 @@
-import { appWindow } from "../fixtures/os-navigation";
-import { settingsOperatorSelectors } from "../fixtures/selectors";
+import type { Page } from "@playwright/test";
+
+import { appWindow, sessionWindow } from "../fixtures/os-navigation";
+import { createNamedSession } from "../fixtures/os-shell-helpers";
+import { osShellRuntimeOptions } from "../fixtures/os-shell-wm";
+import type { BrowserRuntime } from "../fixtures/runtime";
+import { sessionWindowSelectors, settingsOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
-import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
+import type { BrowserLoginRequest, BrowserTab } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { pendingLoginsFixture } from "@/systems/session/mocks/session-browser-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 
 test("the Browser window opens its start screen and links to Browser settings", async ({
@@ -242,5 +252,189 @@ test.describe("Streamed browser scale", () => {
       expect(Math.min(x, viewport.width - 1 - x)).toBeLessThan(12);
       expect(Math.min(y, viewport.height - 1 - y)).toBeLessThan(12);
     }
+  });
+});
+
+// S6 and S12 own what a session shows of its Browser and what it takes from it. The daemon suites
+// own the home of a page, the relay of a sign-in and the capture.
+test.describe("Browser of a session", () => {
+  test.use({ runtimeOptions: osShellRuntimeOptions, viewport: { width: 1440, height: 900 } });
+
+  const reviewer = { session_id: "sess-reviewer", label: "Checkout reviewer" };
+
+  /** A real session, and the page that `read` returns in its Browser. */
+  async function openSessionWithPage(
+    appPage: Page,
+    runtime: BrowserRuntime,
+    read: (home: Partial<BrowserTab>) => BrowserTab
+  ) {
+    if (!runtime.paths) throw new Error("A session Browser requires an isolated runtime.");
+    await ensureProjectWorkspace(appPage, runtime);
+    const workspace = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
+    const session = await createNamedSession(runtime, workspace.id, "Review the checkout");
+    const tab = () =>
+      read({
+        workspace_id: workspace.id,
+        home_session_id: session.id,
+        group: { key: "agent:reviewer", label: reviewer.label, color: 1, order: 1 },
+        origin: { creator_kind: "agent", background: true },
+        viewer: { can_drive: true, driving: false, can_close: true },
+        use: { acting: [reviewer] },
+        state: "ready",
+      });
+    await appPage.route(/\/browsers(?:\?.*)?$/, route => {
+      const closed = new URL(route.request().url()).searchParams.get("closed") === "true";
+      return route.fulfill({ json: browserTabPageFixture(closed ? [] : [tab()]) });
+    });
+    await appPage.route(new RegExp(`/browsers/${tab().tab_id}(?:\\?.*)?$`), route =>
+      route.fulfill({ json: tab() })
+    );
+    return {
+      tab,
+      open: async () => {
+        await appPage.goto(runtime.url(`/agents/${session.agent_name}/sessions/${session.id}`), {
+          waitUntil: "domcontentloaded",
+        });
+        await completeOnboardingIfPrompted(appPage);
+        const conversation = sessionWindow(appPage, session.id);
+        await expect(conversation).toBeVisible({ timeout: 20_000 });
+        return conversation;
+      },
+    };
+  }
+
+  // E2E-008
+  test("takes a subagent's sign-in from the parent conversation to done", async ({
+    appPage,
+    runtime,
+  }) => {
+    const login: BrowserLoginRequest = {
+      request_id: "login-staging",
+      tab_id: "brw_staging",
+      session_id: reviewer.session_id,
+      status: "pending",
+      url: "https://staging.shop.example/login",
+      title: "Sign in",
+      reason: "It compares the staging checkout",
+      expected_url_pattern: "",
+      timeout_seconds: 900,
+      deadline_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      delivery_mode: "session",
+      delivery_state: "sent",
+    };
+    let status = "pending";
+    const { tab, open } = await openSessionWithPage(appPage, runtime, home =>
+      browserTabFixture({
+        ...home,
+        tab_id: login.tab_id,
+        title: login.title,
+        url: login.url,
+        control: {
+          owner: "unclaimed",
+          epoch: 1,
+          annotating: false,
+          devtools: false,
+          draining: false,
+          login_req_id: status === "pending" ? login.request_id : undefined,
+        },
+      })
+    );
+    const answers: unknown[] = [];
+    await appPage.route(/\/browser-login-requests(?:\?.*)?$/, route =>
+      route.fulfill({
+        json:
+          status === "pending"
+            ? pendingLoginsFixture({ login, tab: tab(), agent: reviewer.label })
+            : pendingLoginsFixture(),
+      })
+    );
+    await appPage.route(/\/login-requests\/login-staging(?:\?.*)?$/, route =>
+      route.fulfill({ json: { ...login, status } })
+    );
+    await appPage.route(/\/login-requests\/login-staging\/resolve(?:\?.*)?$/, route => {
+      const answer = route.request().postDataJSON() as { outcome: string };
+      answers.push(answer);
+      status = answer.outcome;
+      return route.fulfill({ json: { ...login, status } });
+    });
+
+    const conversation = await open();
+    const request = conversation.getByRole("region", {
+      name: "Checkout reviewer needs you to sign in to staging.shop.example",
+    });
+    await expect(request).toContainText("It compares the staging checkout.", { timeout: 20_000 });
+    await expect(
+      conversation.getByRole("button", {
+        name: "Browser, 1 tab, Checkout reviewer needs you to sign in",
+      })
+    ).toHaveAttribute("aria-pressed", "false");
+
+    await request.getByRole("button", { name: "Open tab" }).click();
+    const browser = appWindow(appPage, "browser");
+    await expect(browser.getByRole("combobox", { name: "Address" })).toHaveValue(login.url, {
+      timeout: 20_000,
+    });
+    await expect(conversation).toBeVisible();
+    await browser.getByRole("button", { name: "Done signing in" }).click();
+
+    await expect(browser.getByRole("button", { name: "Done signing in" })).toHaveCount(0);
+    await expect(
+      conversation.getByRole("button", { name: "Browser, 1 tab, Checkout reviewer is browsing" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(conversation.locator('[data-slot="session-sign-in-list"]')).toHaveCount(0);
+    expect(answers).toEqual([{ outcome: "completed" }]);
+  });
+
+  // E2E-012
+  test("adds a page image and its address to the conversation", async ({ appPage, runtime }) => {
+    const { tab, open } = await openSessionWithPage(appPage, runtime, home =>
+      browserTabFixture({
+        ...home,
+        tab_id: "brw_cart",
+        title: "Cart",
+        url: "https://shop.example/cart",
+      })
+    );
+    const image = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    await appPage.route(/\/browsers\/brw_cart\/screenshot(?:\?.*)?$/, route =>
+      route.fulfill({
+        json: {
+          artifact_id: "cart",
+          artifact_url: "/browser-artifacts/cart",
+          screenshot_path: "cart.png",
+          tab_id: "brw_cart",
+        },
+      })
+    );
+    await appPage.route(/\/browser-artifacts\/cart(?:\?.*)?$/, route =>
+      route.fulfill({ contentType: "image/png", body: image })
+    );
+
+    const conversation = await open();
+    const { composerTextarea, composerAttachmentTile } = sessionWindowSelectors(
+      conversation,
+      appPage
+    );
+    await composerTextarea.fill("Why is the total wrong?");
+    await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+    const browser = appWindow(appPage, "browser");
+    await expect(browser.getByRole("combobox", { name: "Address" })).toHaveValue(tab().url, {
+      timeout: 20_000,
+    });
+    await browser.getByRole("button", { name: "More", exact: true }).click();
+    await appPage.getByRole("menuitem", { name: "Add screenshot to conversation" }).click();
+
+    await expect(composerAttachmentTile).toHaveAttribute("data-state", "ready", {
+      timeout: 15_000,
+    });
+    await expect(
+      conversation.getByRole("button", { name: "Remove Cart.png", exact: true })
+    ).toBeAttached();
+    await expect(composerTextarea).toContainText("Why is the total wrong?");
+    await expect(composerTextarea).toContainText("https://shop.example/cart");
+    await expect(composerTextarea).toBeFocused();
   });
 });
