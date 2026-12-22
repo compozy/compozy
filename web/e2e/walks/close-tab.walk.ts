@@ -57,6 +57,8 @@ const reopenKeys = "ControlOrMeta+Shift+T";
 const oneClose = /\/browsers\/brw_[0-9a-z]+(?:\?.*)?$/;
 const manyCloses = /\/browser-close(?:\?.*)?$/;
 
+const actionLimit = 60_000;
+
 let site: BrowserTestSite;
 let agent: DelegatingAgent | undefined;
 
@@ -66,8 +68,10 @@ test.use({
     workers: [checkout, contrast],
   }),
 });
-test.beforeEach(async () => {
+test.beforeEach(async ({ appPage }) => {
   agent = undefined;
+  // Without a limit, one action that cannot occur uses all the time of its test.
+  appPage.setDefaultTimeout(actionLimit);
   site = await startBrowserTestSite();
   site.serve("/note", browserRowPage(purple, noteField));
   site.serve("/cart", browserRowPage(blue));
@@ -395,6 +399,7 @@ test("the window, the strip and a second client", async ({
   );
 
   const peer = await openPeerPage(chromium, runtime);
+  peer.setDefaultTimeout(actionLimit);
   try {
     await peer.goto(runtime.url(`/browser/${cart}`), { waitUntil: "domcontentloaded" });
     const link = appWindow(peer, "browser");
@@ -605,6 +610,9 @@ test("many closes and the last page that fail", async ({ appPage, runtime, walk 
     await route.continue();
   });
   await selectPage(browser, stock);
+  // The message of the two failures stays until the operator dismisses it.
+  await browser.getByRole("button", { name: "Dismiss notice" }).click();
+  await expect(closeNotice(browser)).toHaveCount(0);
   await closeWithButton(browser, orders);
   await walk.observe(
     "24",
@@ -909,8 +917,8 @@ test("two groups, a partial failure and a read-only view", async ({ appPage, run
   await profiles.switcher.click();
   await profiles.switcherAll.click();
   await expect(profiles.switcher).toHaveAccessibleName("Profile: All profiles");
-  // This view has its own windows, so the operator opens the Browser of the session in it.
-  await shop.window.getByRole("button", { name: /^Browser/ }).click();
+  // The Browser stays open beside the session. The button of the session would close it.
+  await expect(browser).toBeVisible();
   const requests = closeRequests(appPage);
   await stripTab(browser, second[0] ?? "").click();
   await appPage.keyboard.press(closeKeys);
@@ -962,7 +970,7 @@ test("the archive of a session", async ({ appPage, runtime, walk }) => {
   await appPage.goto(runtime.url(`/agents/${shopper}/sessions/${shop.sessionId}`), {
     waitUntil: "domcontentloaded",
   });
-  await shop.window.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+  // The Browser is still open beside the session.
   await expect(stripTab(browser, cart)).toHaveAttribute("aria-selected", "true");
 
   await shop.close();
