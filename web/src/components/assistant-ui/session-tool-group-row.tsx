@@ -1,6 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_chat";
 import {
+  AppWindow,
   Bot,
   FilePlus2,
   Trash2,
@@ -47,6 +48,7 @@ const CATEGORY_ICON: Record<SessionToolSummaryCategory, LucideIcon> = {
   list: FolderOpen,
   search: Search,
   subagent: Bot,
+  browser: AppWindow,
   tool: Wrench,
 };
 
