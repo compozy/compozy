@@ -1,0 +1,49 @@
+import { useLocale } from "@compozy/i18n/react";
+
+import { BrowserNeedsYouCard, browserSignInTitle } from "@/systems/browser";
+
+import type { SessionSignIn } from "../hooks/use-session-sign-in-requests";
+
+export interface SessionSignInListProps {
+  items: readonly SessionSignIn[];
+  readOnly: boolean;
+  onOpenTab: (item: SessionSignIn) => void;
+  onDecline: (item: SessionSignIn) => void;
+  onDismiss: (item: SessionSignIn) => void;
+}
+
+/** The sign-in requests above the composer. A new request is announced once, politely. */
+export function SessionSignInList({
+  items,
+  readOnly,
+  onOpenTab,
+  onDecline,
+  onDismiss,
+}: SessionSignInListProps) {
+  const locale = useLocale();
+  return (
+    <>
+      <div role="status" aria-atomic="false" aria-relevant="additions" className="sr-only">
+        {items.map(({ request }) =>
+          request.outcome === "pending" ? (
+            <p key={request.id}>{browserSignInTitle(request, locale)}</p>
+          ) : null
+        )}
+      </div>
+      {items.length > 0 ? (
+        <div className="space-y-2" data-slot="session-sign-in-list">
+          {items.map(item => (
+            <BrowserNeedsYouCard
+              key={item.request.id}
+              request={item.request}
+              readOnly={readOnly}
+              onOpenTab={() => onOpenTab(item)}
+              onDecline={() => onDecline(item)}
+              onDismiss={() => onDismiss(item)}
+            />
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}

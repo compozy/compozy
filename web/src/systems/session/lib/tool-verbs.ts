@@ -352,6 +352,12 @@ export const TOOL_LABELS: Record<string, ToolLabels> = {
     failure: m.transcript_tools_close_browser_tab_failure,
     declined: m.transcript_tools_close_browser_tab_declined,
   },
+  compozy__browser_reopen: {
+    active: m.transcript_tools_reopening_browser_tab_active,
+    past: m.transcript_tools_reopened_browser_tab_past,
+    failure: m.transcript_tools_reopen_browser_tab_failure,
+    declined: m.transcript_tools_reopen_browser_tab_declined,
+  },
   compozy__automation_jobs_create: {
     active: m.transcript_tools_creating_automation_active,
     past: m.transcript_tools_created_automation_past,

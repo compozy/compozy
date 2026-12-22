@@ -17,6 +17,8 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { browserApi, type BrowserLoginRequest, type BrowserTab } from "@/systems/browser";
+import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   profileScopeParams,
   resetProfileViews,
@@ -662,6 +664,78 @@ describe("attention block [UT-051]", () => {
     expect(io.answer.mock.calls[1]).toEqual(
       expect.arrayContaining([WORKSPACE, "sess-api", "clar-1", { choice_index: 0 }])
     );
+  });
+
+  // A browser sign-in has the clarification kind but no clarification row, so a lookup never ends.
+  it("Should show a browser sign-in as a card that opens its page or declines", async () => {
+    const login = {
+      request_id: "login-1",
+      tab_id: "brw_staging",
+      session_id: "sess-api",
+      status: "pending",
+      url: "https://staging.shop.example/login",
+      title: "Sign in",
+      reason: "It compares the staging checkout.",
+      expected_url_pattern: "",
+      timeout_seconds: 900,
+      deadline_at: "2099-12-09T15:15:00Z",
+      delivery_mode: "session",
+      delivery_state: "sent",
+    } satisfies BrowserLoginRequest;
+    const page = createDeferred<BrowserLoginRequest>();
+    vi.spyOn(browserApi, "list").mockResolvedValue({
+      tabs: [{ tab_id: login.tab_id, control: { login_req_id: login.request_id } } as BrowserTab],
+      next_cursor: "",
+    });
+    vi.spyOn(browserApi, "getLogin").mockReturnValue(page.promise);
+    const resolve = vi
+      .spyOn(browserApi, "resolveLogin")
+      .mockResolvedValue({ ...login, status: "canceled" });
+    const userOpen = vi.fn().mockResolvedValue("browser-window");
+    io.clarifications.mockResolvedValue([]);
+    io.sessions.set(
+      "sess-api",
+      live(
+        session("sess-api", {
+          pending_interactions: [
+            ask({
+              provider_request_id: login.request_id,
+              tool_id: "compozy__browser_request_login",
+              title: "Browser sign-in requested",
+              description: login.reason,
+              expires_at: login.deadline_at,
+            }),
+          ],
+        })
+      )
+    );
+    render(
+      <OsShellContext value={{ coordinator: { userOpen } } as unknown as OsShellHandle}>
+        <PanelBlockList blocks={[{ type: "attention", sessions: ["sess-api"], items: [] }]} />
+      </OsShellContext>,
+      { wrapper: Providers }
+    );
+
+    // The ask alone names the agent and the reason. The actions wait for the page.
+    expect(screen.getByText("api needs you to sign in")).toBeInTheDocument();
+    expect(screen.getByText(/It compares the staging checkout\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
+
+    page.resolve(login);
+    expect(
+      await screen.findByText("api needs you to sign in to staging.shop.example")
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open tab" }));
+    expect(userOpen).toHaveBeenCalledWith(expect.objectContaining({ app: "browser" }));
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(screen.queryByTestId("panel-attention-ask-int-1")).toBeNull());
+    expect(resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: WORKSPACE }),
+      login.tab_id,
+      login.request_id,
+      { outcome: "canceled" }
+    );
+    expect(io.clarifications).not.toHaveBeenCalled();
   });
 
   it("Should say so in one line when nothing waits", () => {

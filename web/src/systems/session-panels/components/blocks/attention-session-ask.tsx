@@ -13,7 +13,8 @@ import { pendingInteractionPermission } from "@/systems/session/lib/session-pend
 import type { SessionPendingInteraction } from "@/systems/session/types";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
-import type { PanelAttentionAsk } from "../../lib/panel-attention";
+import { isBrowserSignIn, type PanelAttentionAsk } from "../../lib/panel-attention";
+import { AttentionSignIn } from "./attention-sign-in";
 
 /** A question that the session read model lists before its clarification read has it. */
 const CLARIFICATION_CATCH_UP_MS = 2_000;
@@ -121,6 +122,13 @@ export function AttentionSessionAsk({
           permission={pendingInteractionPermission(ask)}
           sessionId={ask.session_id}
           workspaceId={workspaceId}
+        />
+      ) : isBrowserSignIn(ask) ? (
+        <AttentionSignIn
+          ask={ask}
+          countLabel={countLabel}
+          onResolved={onResolved}
+          session={session}
         />
       ) : (
         <AttentionQuestion
