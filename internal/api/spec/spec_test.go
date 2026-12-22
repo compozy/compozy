@@ -3002,9 +3002,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
-		addSessionCatalogListFacetParameters(t, baseline, current)
-		// #2471: catalog reads accept instance_threads and echo the applied mode.
+		// #2471: catalog reads accept instance_threads and echo the applied mode. It runs
+		// before the facet parameters, which insert at their index in the current document.
 		addSessionCatalogInstanceThreads(t, baseline)
+		addSessionCatalogListFacetParameters(t, baseline, current)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
