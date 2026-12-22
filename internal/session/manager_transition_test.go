@@ -3565,8 +3565,12 @@ func newScopedOrphanResolutionHarness(
 	ctx := testutil.Context(t)
 	h := newHarness(t)
 	cleanupTestManager(t, h.manager)
-	owner := h.manager
-	var restartOpts []Option
+	catalog := openManagerInputQueueStore(t)
+	registerManagerInputQueueWorkspace(t, catalog, h)
+	var (
+		target      *Session
+		restartOpts []Option
+	)
 	if userScope {
 		resolved, err := h.resolver.Resolve(ctx, h.workspaceID)
 		if err != nil {
@@ -3576,40 +3580,24 @@ func newScopedOrphanResolutionHarness(
 		restartOpts = append(restartOpts, WithWorkspaceResolver(
 			&userLifecycleResolver{WorkspaceResolver: h.resolver, resolved: resolved},
 		))
-		owner = newManagerWithHarness(t, h, restartOpts...)
+		// The owner records the User session and its creation witness in the shared catalog,
+		// which Global ownership requires on restart.
+		owner := newManagerWithHarness(t, h, append(restartOpts,
+			WithSessionCatalog(catalog), WithEventLedger(catalog), WithSessionPromptAdmissionStore(catalog),
+		)...)
 		cleanupTestManager(t, owner)
-	}
-	var target *Session
-	if userScope {
-		var err error
 		target, err = owner.Create(ctx, &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"})
 		if err != nil {
 			t.Fatalf("Create(User scope) error = %v", err)
 		}
-	} else {
-		target = createSession(t, h)
-	}
-	if err := owner.Stop(ctx, target.ID); err != nil {
-		t.Fatalf("Stop() error = %v", err)
-	}
-	catalog := openManagerInputQueueStore(t)
-	registerManagerInputQueueWorkspace(t, catalog, h)
-	if userScope {
-		if err := catalog.RegisterSession(ctx, new(store.SessionInfo{
-			ProfileID:     store.DefaultProfileID,
-			ID:            target.ID,
-			Name:          "User Orphan",
-			AgentName:     "coder",
-			Provider:      "claude",
-			SessionType:   string(SessionTypeUser),
-			State:         string(StateActive),
-			RuntimeStatus: store.SessionRuntimeReady,
-			CreatedAt:     time.Date(2026, 5, 21, 11, 0, 0, 0, time.UTC),
-			UpdatedAt:     time.Date(2026, 5, 21, 11, 0, 0, 0, time.UTC),
-		})); err != nil {
-			t.Fatalf("RegisterSession(User scope) error = %v", err)
+		if err := owner.Stop(ctx, target.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
 		}
 	} else {
+		target = createSession(t, h)
+		if err := h.manager.Stop(ctx, target.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
 		registerManagerInputQueueSession(t, catalog, h, target)
 	}
 	if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
