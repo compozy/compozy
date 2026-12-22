@@ -634,6 +634,31 @@ describe("BrowserWireClient", () => {
     client.setDialogOpen(false);
     expect(sizes(next)).toEqual([120]);
   });
+  it("connects a lost stream again only when its page is on screen", async () => {
+    const wake = wakeSources();
+    const { socket, onStatus } = await connect({ wake });
+    client.setOnScreen(true, false);
+    client.setOnScreen(false, false);
+    onStatus.mockClear();
+    socket?.close();
+    for (const name of ["focus", "online", "pageshow"]) wake.events.dispatchEvent(new Event(name));
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+    expect(onStatus.mock.calls).toEqual([["connecting"]]);
+    client.setOnScreen(true, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(TestSocket.sockets).toHaveLength(2);
+
+    // The page leaves the screen before the retry of a loss that the operator saw.
+    TestSocket.sockets[1]?.close();
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
+    client.setOnScreen(false, false);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(TestSocket.sockets).toHaveLength(2);
+    client.setOnScreen(true, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(TestSocket.sockets).toHaveLength(3);
+  });
   it("reconnects during a load when the probe has no answer", async () => {
     const { onStatus } = await connect();
     client.setLoading(true);

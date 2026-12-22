@@ -90,6 +90,9 @@ export class BrowserWireClient {
   private supportsDisplay = false;
   private awaitingControl = false;
   private onScreen = { on_screen: false, focused: false };
+  private offScreen = false;
+  /** Ends the wait for the next connection. */
+  private resume?: () => void;
   private supportsOnScreen = false;
   private painted = false;
   private supportsResizeKeys = false;
@@ -128,8 +131,12 @@ export class BrowserWireClient {
   /**
    * Tells the daemon whether this client shows the page, and whether the operator works in it.
    * Only a focused client gets what the page copies. The end of the stream clears both.
+   * A new connection wakes a sleeping page, so a lost stream waits until the page is on screen.
    */
   setOnScreen(shown: boolean, inFocus: boolean) {
+    const returns = shown && this.offScreen;
+    this.offScreen = !shown;
+    if (returns) this.resume?.();
     const next = { on_screen: shown, focused: shown && inFocus };
     if (next.on_screen === this.onScreen.on_screen && next.focused === this.onScreen.focused)
       return;
@@ -189,6 +196,7 @@ export class BrowserWireClient {
     void this.connect(options?.takeover);
   }
   close() {
+    this.resume = undefined;
     clearTimeout(this.retry);
     clearTimeout(this.watchdog);
     this.controller?.abort();
@@ -269,12 +277,13 @@ export class BrowserWireClient {
     if (signal.aborted) return;
     this.close();
     const delay = Math.min(15000, 400 * 2 ** this.failures++);
-    this.options.onStatus("reconnecting");
+    this.options.onStatus(this.offScreen ? "connecting" : "reconnecting");
     // Only listen while a retry is pending. A burst of wake events spends one ticket.
     this.controller = new AbortController();
     const wake = this.controller;
     const retry = () => {
-      if (wake.signal.aborted) return;
+      if (wake.signal.aborted || this.offScreen) return;
+      this.resume = undefined;
       wake.abort();
       clearTimeout(this.retry);
       void this.connect();
@@ -283,6 +292,7 @@ export class BrowserWireClient {
       this.failures = 0;
       retry();
     };
+    this.resume = resume;
     const events = this.options.wake?.events ?? globalThis.window;
     const visibility = this.options.wake?.visibility ?? globalThis.document;
     for (const name of ["focus", "online", "pageshow"]) {

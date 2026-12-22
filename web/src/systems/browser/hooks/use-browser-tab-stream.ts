@@ -75,6 +75,7 @@ export function useBrowserTabStream({
   });
   useEffect(() => {
     if (!enabled) return;
+    let started = false;
     let lost = false;
     const connection = new BrowserWireClient({
       scope: { workspaceId, computerId, profile },
@@ -90,7 +91,8 @@ export function useBrowserTabStream({
       onFrame: (jpeg, signal, viewport) => frame(jpeg, signal, viewport),
       onStatus: (state, reason) => {
         if (state === "connecting" || state === "reconnecting") setFeatures(undefined);
-        if (["reconnecting", "elsewhere", "error"].includes(state)) lost = true;
+        if (started && state !== "live" && state !== "degraded") lost = true;
+        started = true;
         setStatus(previous =>
           previous.state === state && previous.reason === reason ? previous : { state, reason }
         );

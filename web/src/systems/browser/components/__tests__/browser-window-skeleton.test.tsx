@@ -412,6 +412,25 @@ it("keeps a background page asleep while its window is hidden and wakes the same
   expect(open).not.toHaveBeenCalled();
 });
 
+it("reads a changed page again only when its window shows, because a read wakes a sleeping page", async () => {
+  const client = new QueryClient();
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
+  const view = (visible: boolean) => (
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused={visible} visible={visible} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(true));
+  await screen.findByLabelText("Page");
+  rerender(view(false));
+  get.mockClear();
+  await act(() => client.invalidateQueries({ queryKey: browserKeys.tab(app, tab.tab_id) }));
+  expect(screen.getByLabelText("Page")).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+  rerender(view(true));
+  await waitFor(() => expect(get).toHaveBeenCalledOnce());
+});
+
 it("routes address, find and close shortcuts only to the focused visible window", async () => {
   const client = new QueryClient();
   const onClose = vi.fn();
@@ -1162,8 +1181,8 @@ async function showFreePage() {
   const receive = (event: object) =>
     act(async () => {
       socket.onmessage?.({ data: JSON.stringify(event) });
-      // TanStack Query tells the page about the new tab in a later task.
-      await new Promise(resolve => setTimeout(resolve, 0));
+      // Query observers render in the next timer task.
+      await new Promise(resolve => setTimeout(resolve));
     });
   const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
     receive({ type: "control", ...tab.control, ...event });
