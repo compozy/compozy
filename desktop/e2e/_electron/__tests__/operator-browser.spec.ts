@@ -448,7 +448,9 @@ test("opens a link and copies its address from the menu of an app page", async (
   const { browser, product, pages } = await openWorkspacePages(desktop, "/home");
   const [home = ""] = pages;
   const page = await showDesktopPage(product, browser, home, "/home");
-  const menuItems = product.getByRole("menuitem");
+  // The system bar of the shell has menu items too.
+  const menu = product.locator('[data-slot="context-menu-content"]');
+  const menuItems = menu.getByRole("menuitem");
   // On macOS, a right-click also selects the text of the link.
   const selection = process.platform === "darwin" ? ["Copy", "Search DuckDuckGo"] : [];
   const linkMenu = ["Open in new tab", "Copy link address", ...selection, "Inspect"];
@@ -480,15 +482,15 @@ test("opens a link and copies its address from the menu of an app page", async (
       await expect(menuItems).toHaveCount(0);
       const point = await clickPage(desktop, page, "a", { button: "right" });
       await expect(menuItems).toHaveText(linkMenu, { timeout: 5_000 });
-      const distance = await guest.evaluate(
+      const expected = await guest.evaluate(
         (node, at) => {
           const area = node.getBoundingClientRect();
-          const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
-          if (!menu) return Infinity;
-          return Math.max(Math.abs(menu.x - area.x - at.x), Math.abs(menu.y - area.y - at.y));
+          return { x: area.x + at.x, y: area.y + at.y };
         },
         { x: point.x / zoom, y: point.y / zoom }
       );
+      const box = await menu.evaluate(node => node.getBoundingClientRect().toJSON());
+      const distance = Math.max(Math.abs(box.x - expected.x), Math.abs(box.y - expected.y));
       expect(distance).toBeLessThanOrEqual(12);
     }).toPass({ timeout: 20_000 });
     if (level === 0) break;
