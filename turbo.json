@@ -90,6 +90,10 @@
             "dependsOn": ["build"],
             "outputs": []
         },
+        "@compozy/mobile#typecheck": {
+            "dependsOn": ["//#codegen-check", "transit", "^build"],
+            "outputs": []
+        },
         "@compozy/client-core#typecheck": {
             "dependsOn": ["//#codegen-check", "^build"],
             "outputs": []
