@@ -61,6 +61,22 @@ func TestGeneralSettingsBrowser(t *testing.T) {
 		if _, err := svc.ApplySection(ctx, req); !errors.Is(err, ErrConflict) {
 			t.Fatalf("stale revision error = %v", err)
 		}
+		update.PreserveIdleTabTimeout = true
+		update.PreserveFinishedTabTimeout = true
+		update.PreserveHumanControlTimeout = true
+		update.Browser = new(compozyconfig.DefaultBrowserConfig())
+		update.Browser.DefaultRuntime = "headless"
+		req.ExpectedRevision = after.Revision
+		if _, err := svc.ApplySection(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		after = read()
+		got := after.General.Settings.Browser
+		if got.IdleTabTimeout != want.IdleTabTimeout || got.FinishedTabTimeout != 0 ||
+			got.HumanControlTimeout != want.HumanControlTimeout {
+			t.Fatal(got)
+		}
+		want = *got
 		update.Browser = nil
 		update.Redact.Enabled = !update.Redact.Enabled
 		req.ExpectedRevision = after.Revision

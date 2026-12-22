@@ -463,6 +463,9 @@ func TestBrowserSettingsPayload(t *testing.T) {
 		b := compozyconfig.DefaultBrowserConfig()
 		b.TerminalOpen = true
 		b.CookieImportEnabled = false
+		b.FinishedTabTimeout = 0
+		b.IdleTabTimeout = time.Hour
+		b.HumanControlTimeout = 5 * time.Second
 		b.DefaultZoom = 1.25
 		b.Remote.Enabled = false
 		b.ExecutablePath = "/private/browser"
@@ -471,6 +474,26 @@ func TestBrowserSettingsPayload(t *testing.T) {
 		if err != nil || got == nil || got.DefaultZoom != b.DefaultZoom || got.Remote != b.Remote ||
 			!got.TerminalOpen || got.CookieImportEnabled || got.ExecutablePath != "" {
 			t.Fatalf("browser payload = %+v, error = %v", got, err)
+		}
+		if got.FinishedTabTimeout != 0 || got.IdleTabTimeout != b.IdleTabTimeout ||
+			got.HumanControlTimeout != b.HumanControlTimeout {
+			t.Fatal(got)
+		}
+		for _, tc := range []struct {
+			key   **string
+			input string
+		}{
+			{&payload.Browser.IdleTabTimeout, "0s"},
+			{&payload.Browser.HumanControlTimeout, "0s"},
+			{&payload.Browser.FinishedTabTimeout, "25h"},
+			{&payload.Browser.FinishedTabTimeout, ""},
+		} {
+			before := *tc.key
+			*tc.key = &tc.input
+			if _, err := browserSettingsFromPayload(payload.Browser); err == nil {
+				t.Fatalf("Accepted invalid timeout %q", tc.input)
+			}
+			*tc.key = before
 		}
 		payload.Browser.Remote.MaxQuality = 100
 		if _, err := browserSettingsFromPayload(payload.Browser); err == nil {

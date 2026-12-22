@@ -136,6 +136,11 @@ func generalSettingsFromPayload(
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
 	}
+	if b := payload.Browser; b != nil {
+		value.PreserveFinishedTabTimeout = b.FinishedTabTimeout == nil
+		value.PreserveIdleTabTimeout = b.IdleTabTimeout == nil
+		value.PreserveHumanControlTimeout = b.HumanControlTimeout == nil
+	}
 	value.Voice, err = voiceSettingsFromPayload(payload.Voice)
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
@@ -245,6 +250,24 @@ func browserSettingsFromPayload(p *contract.SettingsBrowserPayload) (*compozycon
 	b.JournalRetentionDays = p.JournalRetentionDays
 	b.CookieImportEnabled = p.CookieImportEnabled
 	b.Remote = compozyconfig.BrowserRemoteConfig(p.Remote)
+	for _, field := range []struct {
+		name string
+		raw  *string
+		dst  *time.Duration
+	}{
+		{"finished_tab_timeout", p.FinishedTabTimeout, &b.FinishedTabTimeout},
+		{"idle_tab_timeout", p.IdleTabTimeout, &b.IdleTabTimeout},
+		{"human_control_timeout", p.HumanControlTimeout, &b.HumanControlTimeout},
+	} {
+		if field.raw == nil {
+			continue
+		}
+		duration, err := time.ParseDuration(strings.TrimSpace(*field.raw))
+		if err != nil {
+			return nil, NewSettingsValidationError(fmt.Errorf("general.config.browser.%s: %w", field.name, err))
+		}
+		*field.dst = duration
+	}
 	if err := b.Validate(); err != nil {
 		return nil, NewSettingsValidationError(err)
 	}
