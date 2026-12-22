@@ -70,6 +70,7 @@ type liveTab struct {
 	agents                  map[string]*agentActivity
 	incarnation             uint64
 	switchSource            uint64
+	switchFromHome          *string // Manager.mu protects the original home during a runtime switch.
 	anchor                  string
 	homeVersion             uint64 // Manager.mu protects the pending-open fence.
 	homeKnown               bool

@@ -1902,6 +1902,79 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatalf("New page after the late stop = %+v, lease = %v, %v", current, runtime, ids)
 		}
 	})
+	for _, tc := range []struct {
+		name     string
+		rollback bool
+		runtime  RuntimeKind
+	}{
+		{"Should preserve session moves and archives on switch commit", false, RuntimeDesktop},
+		{"Should preserve session moves and archives on switch rollback", true, RuntimeHeadless},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, op, desktop, _ := runtimeService(t)
+			agent := Actor{Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+				ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID}
+			dir := browserHomes(agent)
+			m.cfg.Sessions = dir
+			peer := agent
+			peer.ID = "peer"
+			dir.homes[peer.ID] = "next"
+			archive := "archive"
+			dir.facts[archive] = SessionFact{ID: archive}
+			req := OpenRequest{BrowserProfile: profileDefault, Runtime: RuntimeHeadless}
+			stays, err := m.Open(ctx, peer, req)
+			requireOK(t, err)
+			moves, err := m.Open(ctx, agent, req)
+			requireOK(t, err)
+			req.SessionID = &archive
+			hidden, err := m.Open(ctx, op, req)
+			requireOK(t, err)
+			source, err := m.lookup(ctx, op, hidden.TabID)
+			requireOK(t, err)
+			desktop.reject = tc.rollback
+			hiddenIndex := -1
+			desktop.onAttach = func(ctx context.Context, binding DesktopTab) {
+				switch binding.ID {
+				case moves.TabID:
+					dir.homes[agent.ID] = "next"
+					requireOK(t, m.SessionChanged(ctx, dir.scope, agent.ID))
+				case hidden.TabID:
+					hiddenIndex = len(desktop.pages)
+					dir.facts[archive] = SessionFact{ID: archive, Archived: true}
+					requireOK(t, m.SessionChanged(ctx, dir.scope, archive))
+				}
+			}
+			result, err := m.SwitchRuntime(
+				ctx,
+				op,
+				stays.TabID,
+				SwitchRuntimeRequest{Runtime: RuntimeDesktop, Scope: "profile"},
+			)
+			if (err != nil) != tc.rollback || slices.Contains(result.MigratedTabs, hidden.TabID) {
+				t.Fatalf("Switch = %+v, error = %v", result, err)
+			}
+			moved, err := m.Get(ctx, op, moves.TabID)
+			requireOK(t, err)
+			if moved.Runtime != tc.runtime || moved.HomeSessionID != stays.HomeSessionID ||
+				moved.Group.Key != moves.Group.Key || moved.Group.Order <= stays.Group.Order ||
+				moved.Group.Color == stays.Group.Color || moved.Position != 1 {
+				t.Fatalf("Moved tab = %+v, existing group = %+v", moved, stays.Group)
+			}
+			_, err = m.Get(ctx, op, hidden.TabID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			db, _, err := m.storage(ctx, op)
+			requireOK(t, err)
+			row, err := db.GetBrowserTab(ctx, op.ProfileID, hidden.TabID)
+			requireOK(t, err)
+			_, _, ids := source.lease.State()
+			if !row.ShelvedAt.Valid || row.Closed || slices.Contains(ids, hidden.TabID) ||
+				!source.driver.(*runtimeTestPage).isClosed() || hiddenIndex < 0 || !desktop.pages[hiddenIndex].isClosed() {
+				t.Fatalf("Archived tab = %+v, leased tabs = %v", row, ids)
+			}
+		})
+	}
 	t.Run("Should retain both source tabs on a failed import and switch them together on retry", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
