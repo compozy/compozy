@@ -1,4 +1,5 @@
 import type { WebContents } from "electron";
+import { gateSending } from "./gate-host";
 import { isBrowserShortcut } from "./renderer-bridge";
 
 type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
@@ -14,7 +15,7 @@ export class GuestInput {
     shortcut: (key: string, meta: boolean) => void
   ) {
     guest.on("before-input-event", (event, input) => {
-      if (this.#replaying) return;
+      if (this.#replaying || gateSending()) return;
       if (locked()) {
         event.preventDefault();
         return;
@@ -46,7 +47,7 @@ export class GuestInput {
       }
     });
     guest.on("before-mouse-event", (event, mouse) => {
-      if (this.#replaying) return;
+      if (this.#replaying || gateSending()) return;
       if (locked()) {
         event.preventDefault();
         return;

@@ -18,6 +18,7 @@ export interface ProbeBeat {
   readonly height: number;
   readonly value: string;
   readonly clicks: number;
+  readonly enters: number;
   /** Identifies the document. It changes only if the page loads again. */
   readonly document: number;
 }
@@ -46,7 +47,7 @@ function probePage(name: string, hostile: boolean): string {
   <p id="count">clicks:0</p><div id="spin"></div>
   <script>
     const cells=[...document.querySelectorAll("#band i")],field=document.getElementById("field");
-    let frames=0,timers=0,nonce=0,clicks=0;const documentID=performance.timeOrigin;
+    let frames=0,timers=0,nonce=0,clicks=0,enters=0;const documentID=performance.timeOrigin;
     const bits=(value,count)=>Array.from({length:count},(_,i)=>(value>>>(count-1-i))&1);
     function paint(){
       const tick=Math.floor(Date.now()/100)%(2**${tickBits});
@@ -55,14 +56,16 @@ function probePage(name: string, hostile: boolean): string {
     (function frame(){frames++;document.getElementById("spin").style.transform="rotate("+frames+"deg)";requestAnimationFrame(frame)})();
     setInterval(()=>{timers++;paint()},50);
     document.getElementById("press").onclick=()=>{document.getElementById("count").textContent="clicks:"+ ++clicks};
+    addEventListener("keydown",event=>{if(event.isTrusted&&event.key==="Enter")enters++});
     document.getElementById("alert").onclick=()=>setTimeout(()=>alert("probe"),0);
     document.getElementById("popup").onclick=()=>window.open("/page/${name}-popup","probe-popup","width=300,height=200");
     ${hostile ? "setInterval(()=>{window.focus();field.focus()},100);" : ""}
+    ${name.startsWith("g5") ? "field.value='state-'+Math.random().toString(36).slice(2);" : ""}
     let sending=false;
     setInterval(async()=>{
       if(sending)return;sending=true;
       try{
-        const reply=await fetch("/beat/${name}",{method:"POST",body:JSON.stringify({frames,timers,nonce,visibility:document.visibilityState,focused:document.hasFocus(),width:innerWidth,height:innerHeight,value:field.value,clicks,document:documentID})});
+        const reply=await fetch("/beat/${name}",{method:"POST",body:JSON.stringify({frames,timers,nonce,visibility:document.visibilityState,focused:document.hasFocus(),width:innerWidth,height:innerHeight,value:field.value,clicks,enters,document:documentID})});
         nonce=(await reply.json()).nonce;paint();
       }catch{}finally{sending=false}
     },200);

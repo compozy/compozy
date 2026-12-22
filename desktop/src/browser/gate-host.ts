@@ -1,0 +1,159 @@
+// Throwaway gate code. This branch never merges.
+import { BaseWindow, WebContentsView, type BrowserWindow, type WebContents } from "electron";
+import type { CdpRelay } from "./cdp-relay";
+import type { AttachGrant } from "./webview-gate";
+
+export const gate = {
+  /** "detached": no parent while hidden. "window": a never-shown window is the parent. */
+  view: process.env.COMPOZY_GATE_VIEW,
+  direct: process.env.COMPOZY_GATE_DIRECT === "1",
+  unthrottled: process.env.COMPOZY_GATE_UNTHROTTLED === "1",
+  probe: process.env.COMPOZY_GATE_PROBE,
+};
+
+let sending = false;
+export const gateSending = () => sending;
+
+/** Delivers one Input command to the widget of the guest, without the host hit test. */
+export async function directInput(
+  guest: WebContents,
+  method: string,
+  params: Record<string, unknown>
+): Promise<unknown> {
+  const send = (event: Parameters<WebContents["sendInputEvent"]>[0]) => {
+    sending = true;
+    try {
+      guest.sendInputEvent(event);
+    } finally {
+      sending = false;
+    }
+  };
+  if (method === "Input.insertText") {
+    await guest.insertText(String(params.text));
+    return {};
+  }
+  if (method === "Input.dispatchKeyEvent") {
+    if (Array.isArray(params.commands)) {
+      await guest.debugger.sendCommand("Runtime.evaluate", {
+        expression: 'document.execCommand("selectAll")',
+      });
+      return {};
+    }
+    if (!params.key) return {};
+    const keyCode = String(params.key);
+    if (params.type === "keyUp") send({ type: "keyUp", keyCode });
+    else {
+      send({ type: "keyDown", keyCode });
+      if (params.text) send({ type: "char", keyCode });
+    }
+    return {};
+  }
+  const point = { x: Math.round(Number(params.x)), y: Math.round(Number(params.y)) };
+  if (params.type === "mouseWheel") {
+    send({
+      type: "mouseWheel",
+      ...point,
+      deltaX: -Number(params.deltaX),
+      deltaY: -Number(params.deltaY),
+    });
+    return {};
+  }
+  const type =
+    params.type === "mousePressed"
+      ? "mouseDown"
+      : params.type === "mouseReleased"
+        ? "mouseUp"
+        : "mouseMove";
+  send({ type, ...point, button: "left", clickCount: Number(params.clickCount ?? 0) });
+  return {};
+}
+
+interface Page {
+  view: WebContentsView;
+  shown: boolean;
+}
+const pages = new Map<string, Page>();
+let parking: BaseWindow | undefined;
+const size = { x: 0, y: 0, width: 1280, height: 720 };
+
+function park(window: BrowserWindow, page: Page) {
+  if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
+  if (gate.view === "window") {
+    parking ??= new BaseWindow({ show: false, width: 1280, height: 720, focusable: false });
+    parking.contentView.addChildView(page.view);
+  }
+  page.view.setBounds(size);
+}
+
+export async function openGateView(
+  window: BrowserWindow,
+  relay: CdpRelay,
+  tab: string,
+  preload: string,
+  address: (grant: AttachGrant) => string
+) {
+  const grant = await relay.authorize(tab, window.webContents.id);
+  const view = new WebContentsView({
+    webPreferences: {
+      partition: grant.partition,
+      preload,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      webviewTag: false,
+      disableHtmlFullscreenWindowResize: true,
+      ...(gate.unthrottled ? { backgroundThrottling: false } : {}),
+    },
+  });
+  const page = { view, shown: false };
+  pages.get(tab)?.view.webContents.close();
+  pages.set(tab, page);
+  park(window, page);
+  view.webContents.once("destroyed", () => {
+    if (!window.isDestroyed()) window.contentView.removeChildView(view);
+    if (parking && !parking.isDestroyed()) parking.contentView.removeChildView(view);
+    if (pages.get(tab) === page) pages.delete(tab);
+  });
+  void view.webContents.loadURL(address(grant)).catch(() => undefined);
+  if (!relay.attach(window, view.webContents, grant)) {
+    console.error("gate: attach failed", tab);
+    view.webContents.close();
+  }
+}
+
+/** Follows the slot of the shown page and carries the shell results to the probe server. */
+export function followGateSlot(window: BrowserWindow, display: (tab: string) => Promise<void>) {
+  if (!gate.probe && !gate.view) return;
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy || window.isDestroyed()) return;
+    busy = true;
+    try {
+      const { items, slot } = (await window.webContents.executeJavaScript(
+        "window.__gateDrain ? window.__gateDrain() : { items: [] }"
+      )) as {
+        items: unknown[];
+        slot?: { id: string; x: number; y: number; width: number; height: number };
+      };
+      for (const item of items)
+        await fetch(gate.probe + "/shell", { method: "POST", body: JSON.stringify(item) });
+      if (!gate.view) return;
+      for (const [id, page] of pages) {
+        const shown = slot?.id === id;
+        if (shown) {
+          const { x, y, width, height } = slot;
+          if (!page.shown) window.contentView.addChildView(page.view);
+          page.view.setBounds({ x, y, width, height });
+          if (!page.shown) void display(id).catch(() => undefined);
+        } else if (page.shown) park(window, page);
+        page.shown = shown;
+      }
+    } catch {
+      // The shell can load again at any time.
+    } finally {
+      busy = false;
+    }
+  }, 50);
+  window.once("closed", () => clearInterval(timer));
+}

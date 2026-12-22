@@ -210,6 +210,7 @@ const brief = (beat: ProbeBeat | undefined) =>
     height: beat.height,
     value: beat.value,
     clicks: beat.clicks,
+    enters: beat.enters,
     document: beat.document,
   };
 const rate = async (name: string, ms = 5_000) => {
@@ -292,12 +293,57 @@ async function typed(length: number, interval = 0.03) {
     received: value.length,
     keydowns: after.keys,
     exact: value === text,
+    ...(value === text
+      ? {}
+      : { tail: value.slice(-80), agentWords: value.split("agent").length - 1 }),
     lost: text.length - value.length,
     ms: end - start,
     focusEvents: after.events,
     activations: activations(start, end),
     latencyMs: quantiles(after.latencies),
     longTasks: after.longTasks,
+  };
+}
+
+/** One agent click, type and fill, with the effect on the page and on the shell. */
+async function deliver(name: string, id: string, before: () => Promise<unknown>) {
+  await before();
+  await shell("reset");
+  const start = await shell("collect");
+  const page = probe.latest(name)!;
+  const word = "agent" + (Date.now() % 1e5);
+  const results: string[] = [];
+  for (const args of [
+    ["--action", "click", "--selector", "#press"],
+    ["--action", "type", "--selector", "#field", "--text", word],
+    ["--action", "press", "--selector", "#field", "--key", "Enter"],
+  ])
+    results.push(
+      await browser(["act", id, ...args]).then(
+        () => "ok",
+        error => String(error).slice(0, 200)
+      )
+    );
+  await sleep(700);
+  const end = await shell("collect");
+  const after = probe.latest(name)!;
+  const address = end.browserShown ? await shell("address") : undefined;
+  return {
+    results,
+    page: {
+      clicks: after.clicks - page.clicks,
+      typed: after.value.includes(word),
+      enters: after.enters - page.enters,
+    },
+    shell: {
+      wasInComposer: start.inComposer,
+      inComposer: end.inComposer,
+      active: end.active,
+      composerGotText: (end.composer ?? "").includes("agent"),
+      addressGotText: address ? String(address.address).includes("agent") : null,
+      href: end.href,
+      events: end.events,
+    },
   };
 }
 
@@ -353,6 +399,11 @@ async function usable(name: string, id: string) {
       await browser(["act", id, "--action", "type", "--selector", "#field", "--text", text]);
       await until("type", () => probe.latest(name)!.value.includes(text), 3_000);
     }),
+    press: await step(async () => {
+      const enters = probe.latest(name)!.enters;
+      await browser(["act", id, "--action", "press", "--selector", "#field", "--key", "Enter"]);
+      await until("press", () => probe.latest(name)!.enters > enters, 3_000);
+    }),
     wait: await step(() =>
       browser(["wait", id, "--text", `clicks:${clicks + 1}`, "--timeout-ms", "5000"])
     ),
@@ -396,7 +447,7 @@ try {
 
   const launched = Date.now();
   app = Bun.spawn([executable], {
-    env: environment,
+    env: { ...environment, COMPOZY_GATE_PROBE: probe.origin },
     stdout: openSync(join(out, "app.log"), "a"),
     stderr: openSync(join(out, "app.err"), "a"),
   });
@@ -405,7 +456,15 @@ try {
     () => existsSync(join(home, "app.sock")) || existsSync(join(home, "app.json")),
     90_000
   );
-  await until("desktop relay", async () => (await run(["lsappinfo", "info", "-only", "name", String(app!.pid)])).stdout && (await osa(`tell application "System Events" to count windows of (first process whose unix id is ${app!.pid})`)) !== "0", 60_000);
+  await until(
+    "desktop relay",
+    async () =>
+      (await run(["lsappinfo", "info", "-only", "name", String(app!.pid)])).stdout &&
+      (await osa(
+        `tell application "System Events" to count windows of (first process whose unix id is ${app!.pid})`
+      )) !== "0",
+    60_000
+  );
   await sleep(3_000);
   report.launch = { ms: Date.now() - launched, front: await front() };
   await shot("launched");
@@ -430,13 +489,19 @@ try {
     return { usage: await usage(5_000) };
   });
 
-  await until("desktop relay", async () => (await browser(["status"]).catch(() => undefined))?.desktop_bridge, 60_000);
+  await until(
+    "desktop relay",
+    async () => (await browser(["status"]).catch(() => undefined))?.desktop_bridge,
+    60_000
+  );
   report["G1"] = { error: "not run" };
   rows.add("G1");
   await row("G1", async () => {
     const attach = [await open("channel"), await open("main")];
     const settled = await shell("state");
-    return { attach, shell: settled, rate: await rate("main") };
+    const early = await rate("main");
+    await sleep(5_000);
+    return { attach, shell: settled, early, settled: await rate("main") };
   });
   const main = tabs.find(tab => tab.name === "main")!;
   await shot("g1");
@@ -445,6 +510,11 @@ try {
     log("composer", state.inComposer, state.href, state.windows);
   }
 
+  await row("G3 input", async () => ({
+    composerFocused: await deliver("main", main.id, () => shell("focus")),
+    nothingFocused: await deliver("main", main.id, () => shell("blur")),
+  }));
+  await shot("g3-input");
   await row("G3 baseline", () => typed(500));
   await row("G3", async () => {
     let working = true;
@@ -527,47 +597,44 @@ try {
   );
 
   await row("G5", async () => {
-    const steps: unknown[] = [];
-    await browser([
-      "act",
-      main.id,
-      "--action",
-      "fill",
-      "--selector",
-      "#field",
-      "--text",
-      "kept state",
-    ]);
+    const page = await open("g5");
+    const steps: Record<string, unknown>[] = [];
+    report["G5 steps"] = steps;
     const record = async (label: string) => {
       const state = await shell("state");
-      const guest = state.guests.find((entry: any) => entry.id === main.id);
       steps.push({
         label,
-        page: brief(probe.latest("main")),
-        guest,
+        page: brief(probe.latest("g5")),
+        guest: state.guests.find((entry: any) => entry.id === page.id),
         shown: state.browserShown,
+        inComposer: state.inComposer,
         windows: state.windows,
         viewport: state.viewport,
-        rate: await rate("main", 2_000),
+        rate: await rate("g5", 3_000),
       });
+      save();
       await shot("g5-" + label);
     };
     await record("hidden");
     for (const cycle of [1, 2]) {
       const start = Date.now();
-      await cli(["app", "open", `/browser/${main.id}?workspace=${workspace}`]);
+      await shell("go", { path: `/browser/${page.id}?workspace=${workspace}` });
       await until("shown", async () => (await shell("state")).browserShown > 0, 8_000).catch(
         () => undefined
       );
       steps.push({ shownMs: Date.now() - start });
       await sleep(1_500);
       await record("shown-" + cycle);
-      await cli(["app", "open", `/session/${operator}?workspace=${workspace}`]);
+      if (cycle === 1)
+        steps.push({
+          label: "agent input while the page is shown and the address field has focus",
+          ...(await deliver("g5", page.id, () => shell("address"))),
+        });
+      await shell("go", { path: `/session/${operator}?workspace=${workspace}` });
       await sleep(2_000);
       await record("hidden-" + cycle);
     }
-    const documents = new Set(probe.beats("main").map(beat => beat.document));
-    return { documents: documents.size, steps };
+    return { documents: new Set(probe.beats("g5").map(beat => beat.document)).size };
   });
 
   await row("G4", async () => {
@@ -658,6 +725,8 @@ try {
   ];
   for (const [label, enter, leave] of states)
     await row("G2 " + label, async () => {
+      const page = await open("g2-" + label);
+      await sleep(1_000);
       const entered = await enter();
       await sleep(5_000);
       await shot("g2-" + label);
@@ -665,7 +734,7 @@ try {
       const minimized = await osa(
         `tell application "System Events" to get value of attribute "AXMinimized" of window 1 of (first process whose unix id is ${app!.pid})`
       );
-      const result = await usable("main", main.id);
+      const result = await usable("g2-" + label, page.id);
       const attach = await open("attach-" + label).catch(error => ({
         error: String(error).slice(0, 300),
       }));

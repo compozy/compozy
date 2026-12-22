@@ -13,6 +13,15 @@
   const note = (kind, detail) => events.push({ at: Date.now(), kind, detail });
   for (const type of ["focusin", "focusout"])
     document.addEventListener(type, event => note(type, name(event.target)), true);
+  // A trusted pointer or key event here shows input that did not reach the page.
+  for (const type of ["mousedown", "click"])
+    document.addEventListener(
+      type,
+      event =>
+        event.isTrusted &&
+        note("pointer-" + type, name(event.target) + "@" + event.clientX + "," + event.clientY),
+      true
+    );
   for (const type of ["blur", "focus"])
     window.addEventListener(type, event => event.target === window && note("window-" + type, ""));
   document.addEventListener("visibilitychange", () => note("visibility", document.visibilityState));
@@ -94,6 +103,26 @@
         );
       return state();
     },
+    // The router listens to pushState, so this shows a page without a new document.
+    go: ({ path }) => {
+      history.pushState({}, "", path);
+      return { path };
+    },
+    address: () => {
+      const input = document.querySelector(
+        '[data-slot="os-window-surface"][data-app="browser"][data-shown] input'
+      );
+      input?.focus();
+      return {
+        ...state(),
+        address: input?.value ?? null,
+        focusedAddress: !!input && document.activeElement === input,
+      };
+    },
+    blur: () => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return state();
+    },
     reset: () => {
       events.length = 0;
       latencies = [];
@@ -119,9 +148,32 @@
       outbox.push({ seq: command.seq, result });
     } catch {}
   }, 100);
+  let drained = false;
+  window.__gateDrain = () => {
+    drained = true;
+    const surface = document.querySelector(
+      '[data-slot="os-window-surface"][data-app="browser"][data-shown]'
+    );
+    const slot = surface?.querySelector("[data-scroll-owner].size-full");
+    const id = /^\/browser\/([^/]+)/.exec(location.pathname)?.[1];
+    const r = slot?.getBoundingClientRect();
+    return {
+      items: outbox.splice(0),
+      slot:
+        id && r?.width && r.height
+          ? {
+              id,
+              x: Math.round(r.left),
+              y: Math.round(r.top),
+              width: Math.round(r.width),
+              height: Math.round(r.height),
+            }
+          : undefined,
+    };
+  };
   let sending = false;
   setInterval(async () => {
-    if (sending || !outbox.length) return;
+    if (drained || sending || !outbox.length) return;
     sending = true;
     const views = [...document.querySelectorAll("webview")];
     views.sort((a, b) => Number(b.src.includes("channel")) - Number(a.src.includes("channel")));

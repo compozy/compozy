@@ -10,6 +10,9 @@ on:
       rows:
         description: JSON list of row groups, one runner for each
         default: '["G1,G3,G5,G4", "G2,G6"]'
+      variants:
+        description: JSON list of hosts to measure
+        default: '["released", "webview", "webview-unthrottled", "view", "view-window"]'
 
 env:
   CGO_ENABLED: 0
@@ -87,8 +90,9 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
-        variant: [new, new-unthrottled, released]
+        variant: ${{ fromJSON(inputs.variants) }}
         rows: ${{ fromJSON(inputs.rows) }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -119,7 +123,12 @@ jobs:
           GATE_VARIANT: ${{ matrix.variant }}
           GATE_ROWS: ${{ matrix.rows }}
         run: |
-          [ "$GATE_VARIANT" = new-unthrottled ] && export COMPOZY_GATE_UNTHROTTLED=1
+          case "$GATE_VARIANT" in
+            webview) export COMPOZY_GATE_DIRECT=1 ;;
+            webview-unthrottled) export COMPOZY_GATE_DIRECT=1 COMPOZY_GATE_UNTHROTTLED=1 ;;
+            view) export COMPOZY_GATE_VIEW=detached COMPOZY_GATE_UNTHROTTLED=1 ;;
+            view-window) export COMPOZY_GATE_VIEW=window COMPOZY_GATE_UNTHROTTLED=1 ;;
+          esac
           export GATE_APP="$PWD/.tmp/app/CompozyOS.app/Contents/MacOS/CompozyOS"
           export GATE_RUNTIME="$PWD/.tmp/runtime/compozy" GATE_ACPMOCK="$PWD/.tmp/runtime/acpmock-driver"
           export GATE_NATIVE="$PWD/.tmp/native" GATE_DIST="$PWD/.tmp/dist" GATE_OUT="$PWD/.tmp/out"

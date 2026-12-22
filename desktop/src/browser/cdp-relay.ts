@@ -93,6 +93,7 @@ export class CdpRelay {
   readonly #guests = new Map<string, Guest>();
   readonly #purges = new Map<string, string>();
   readonly #crashes = new Map<string, ReturnType<typeof webviewCrashRecovery>>();
+  gateOpen: ((tab: string) => void) | undefined;
   #closed = false;
   #line = "";
 
@@ -310,7 +311,8 @@ export class CdpRelay {
         this.#opens.set(tab_id, driver_gen);
         this.#grants.delete(tab_id);
         previous?.driver.close();
-        this.#product.send("browser:open_tab", request);
+        if (this.gateOpen) this.gateOpen(tab_id);
+        else this.#product.send("browser:open_tab", request);
         return;
       }
       case "nav_guard_policy":

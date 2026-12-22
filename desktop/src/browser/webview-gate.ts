@@ -8,6 +8,7 @@ import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { showBrowserDownload } from "./native-download";
 import { partitionHash } from "./browser-session";
+import { followGateSlot, gate, openGateView } from "./gate-host";
 
 export interface AttachGrant {
   tab_id: string;
@@ -79,7 +80,7 @@ export function validateWebviewAttach(
     allowRunningInsecureContent: false,
     plugins: false,
     disableHtmlFullscreenWindowResize: true,
-    ...(process.env.COMPOZY_GATE_UNTHROTTLED === "1" ? { backgroundThrottling: false } : {}),
+    ...(gate.unthrottled ? { backgroundThrottling: false } : {}),
   });
   for (const key of Object.keys(params)) {
     if (key !== "src" && key !== "partition") Reflect.deleteProperty(params, key);
@@ -153,6 +154,11 @@ export function installWebviewGate(
             throw new Error("The product window is unavailable.");
           }
           const relay = bindBrowserRelay(product, stream, origins);
+          if (gate.view)
+            relay.gateOpen = tab =>
+              void openGateView(window, relay, tab, preload, attachURL).catch(error =>
+                console.error("gate: open failed", tab, error)
+              );
           clearTimeout(retry);
           retry = undefined;
           const stable = setTimeout(() => {
@@ -176,6 +182,9 @@ export function installWebviewGate(
       });
     return connecting;
   }
+  followGateSlot(window, async tab => {
+    await relays.get(product)?.setDisplay(window, tab, true, 1);
+  });
   // Connect on product load so pending purges do not require opening a tab.
   // The browser may be disabled. An explicit open retries and reports failure.
   product.on("did-finish-load", () => {
