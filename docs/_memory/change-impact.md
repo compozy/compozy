@@ -16,7 +16,7 @@ The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex an
 - **QA.** S1 updates RT-agy-acp-provider. The integrated walk includes ET-compozy-native-tool-invocation, ET-048, ET-mcp-protocol-interop,
   ET-session-mcp-control-states, RT-mcp-hot-activation-next-message, RT-copilot-acp-provider and RT-hosted-mcp-large-catalog.
 
-## Swarm coordination reliability — 2026-12-21
+## Swarm coordination reliability (PR #2429) — 2026-12-21
 
 - **User state (SD-013, L-040).** No SQLite migration and no new configuration key. The Swarm schema version does not change.
   A pending wake from an older version keeps its idempotency key and attempt count.
