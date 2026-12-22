@@ -16,6 +16,7 @@ import {
 } from "../fixtures/browser-agent";
 import type { BrowserRuntime, RuntimePaths } from "../fixtures/runtime";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
+import { browserButton } from "./session-browser";
 import { expect, test as base } from "./walk";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -543,7 +544,7 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
     } else {
       const control =
         kind === "dialog"
-          ? `<button onclick="confirmOrder(this)">Confirm</button>
+          ? `<button id="confirm" onclick="confirmOrder(this)">Confirm</button>
             <script>
               function confirmOrder(button) {
                 alert("Confirm order");
@@ -557,7 +558,32 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
             </script>`
           : `<button onclick="document.querySelector('input').click()">Add receipt</button><input hidden type=file>`;
       id = await c.open("/confirm", browserRowPage("#15803d", control));
-      await clickBrowserRow(await browserPageOnScreen(c.browser, "#15803d"), 0);
+      const canvas = await browserPageOnScreen(c.browser, "#15803d");
+      if (kind === "dialog") {
+        await take({ ...c, id });
+        const result = await c.agent.call("act", {
+          tab_id: id,
+          action: "click",
+          selector: "#confirm",
+        });
+        await walk.observe(
+          "Wait 10 · dialog before takeover",
+          "The tab and the session Browser button tell the operator to answer the agent's dialog.",
+          appPage,
+          async () => {
+            expect(toolOutput(result)).toMatchObject({ ok: false, dialog_pending: true });
+            await expect(browserStripTab(c.browser, id).getByRole("tab")).toHaveAccessibleName(
+              /Needs you to answer a dialog/
+            );
+            await expect(browserButton(c.agent.window)).toHaveAccessibleName(
+              /A tab needs you to answer a dialog/
+            );
+          }
+        );
+        await c.browser.getByRole("button", { name: "Take control", exact: true }).click();
+      } else {
+        await clickBrowserRow(canvas, 0);
+      }
       marker = appPage
         .getByRole("dialog")
         .or(appPage.getByRole("alertdialog"))
@@ -624,6 +650,20 @@ for (const kind of ["login", "dialog", "file_chooser", "annotation"] as const) {
             return Math.round(area.width) + "x" + Math.round(area.height);
           });
           await expect(browserStripTab(c.browser, id)).toContainText("Answered " + size);
+        }
+      );
+      await walk.observe(
+        "Wait 10 · dialog after the answer",
+        "The tab and the session Browser button no longer ask for a dialog answer.",
+        appPage,
+        async () => {
+          const tab = browserStripTab(c.browser, id).getByRole("tab");
+          const button = browserButton(c.agent.window);
+          await expect(marker).toBeHidden();
+          await expect(tab).toBeVisible();
+          await expect(button).toBeVisible();
+          await expect(tab).not.toHaveAccessibleName(/answer a dialog/);
+          await expect(button).not.toHaveAccessibleName(/answer a dialog/);
         }
       );
     }
