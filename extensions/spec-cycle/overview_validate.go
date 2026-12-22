@@ -76,7 +76,7 @@ func validateOverviewValues(content string, base int, problems *OverviewValidati
 func overviewYAMLMapping(node *yaml.Node) map[string]*yaml.Node {
 	values := make(map[string]*yaml.Node)
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		values[node.Content[i].Value] = node.Content[i+1]
+		values[node.Content[i].Value] = overviewYAMLTarget(node.Content[i+1])
 	}
 	return values
 }
@@ -98,6 +98,7 @@ func validateOverviewMapping(node *yaml.Node, base int, problems *OverviewValida
 }
 func validateOverviewScalar(key string, value *yaml.Node, base int, problems *OverviewValidationError) {
 	line := base + value.Line - 1
+	value = overviewYAMLTarget(value)
 	switch key {
 	case "turn":
 		if value.Tag != "!!bool" {
@@ -158,7 +159,7 @@ func validateOverviewComponent(kind, content string, base int, problems *Overvie
 	if yaml.Unmarshal([]byte(content), &document) != nil || len(document.Content) != 1 {
 		return
 	}
-	root := document.Content[0]
+	root := overviewYAMLTarget(document.Content[0])
 	if root.Kind != yaml.SequenceNode {
 		return
 	}
@@ -169,6 +170,7 @@ func validateOverviewComponent(kind, content string, base int, problems *Overvie
 		return
 	}
 	for _, item := range root.Content {
+		item = overviewYAMLTarget(item)
 		switch {
 		case kind == timelineKind:
 			validateOverviewTimeline(item, base, problems)
@@ -203,6 +205,7 @@ func validateOverviewLimit(item *yaml.Node, base int, problems *OverviewValidati
 }
 
 func overviewLimitNumber(node *yaml.Node) (float64, bool) {
+	node = overviewYAMLTarget(node)
 	var value float64
 	err := node.Decode(&value)
 	return value, err == nil && node.Tag != yamlNullTag && !math.IsNaN(value) &&
@@ -210,13 +213,26 @@ func overviewLimitNumber(node *yaml.Node) (float64, bool) {
 }
 
 func validateOverviewTimeline(lane *yaml.Node, base int, problems *OverviewValidationError) {
-	events := overviewYAMLField(lane, "events")
+	lane = overviewYAMLTarget(lane)
+	if lane.Kind != yaml.MappingNode {
+		problems.add(base+lane.Line-1, "Use a mapping for each timeline lane")
+		return
+	}
+	events := overviewYAMLTarget(overviewYAMLField(lane, "events"))
 	if events == nil || events.Kind != yaml.SequenceNode {
 		return
 	}
 	for _, event := range events.Content {
-		if overviewYAMLField(event, "at") == nil {
+		event = overviewYAMLTarget(event)
+		if event.Kind != yaml.MappingNode || overviewYAMLField(event, "at") == nil {
 			problems.add(base+event.Line-1, "Set at for each timeline event")
 		}
 	}
+}
+
+func overviewYAMLTarget(node *yaml.Node) *yaml.Node {
+	for node != nil && node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+	return node
 }

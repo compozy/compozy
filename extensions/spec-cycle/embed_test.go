@@ -60,7 +60,8 @@ func TestEmbeddedResources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if manifest.Resources.Tools["render_overview"].ConcurrencySafe {
+		tool, exists := manifest.Resources.Tools["render_overview"]
+		if !exists || tool.ConcurrencySafe {
 			t.Fatal("overview publication must be serialized")
 		}
 		definition, err := Describe()

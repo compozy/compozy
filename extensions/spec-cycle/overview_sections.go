@@ -112,6 +112,9 @@ func (p *overviewParser) component(fence *ast.FencedCodeBlock) {
 		p.problems.add(line, "Add a value to spec:"+kind)
 	default:
 		decodeOverviewYAML(content.String(), target, line+1, "spec:"+kind, p.problems)
+		if kind == "decisions" && block.Decisions == nil {
+			block.Decisions = []overview.Decision{}
+		}
 		if kind == deliveryTab && block.Delivery == nil {
 			block.Delivery = []overview.SliceLabel{}
 		}

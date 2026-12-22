@@ -45,6 +45,15 @@ func overviewFixture(t *testing.T) string {
 // This suite owns validation, source facts, and atomic publication of the approval page.
 func TestOverviewGeneration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should cancel while another publication holds the lock", func(t *testing.T) {
+		overviewPublication <- struct{}{}
+		defer func() { <-overviewPublication }()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := RenderOverview(ctx, t.TempDir(), "", false); !errors.Is(err, context.Canceled) {
+			t.Fatalf("publication error = %v", err)
+		}
+	})
 	t.Run("Should publish complete pages during concurrent calls", func(t *testing.T) {
 		t.Parallel()
 		dir := overviewFixture(t)
@@ -71,36 +80,56 @@ func TestOverviewGeneration(t *testing.T) {
 			"_overview.md", "_spec.md", "_user_stories.md", "_tests.md", "_slices.md", "_dx.md", "_uiux.md",
 			"adrs/ADR-001.md",
 		} {
-			dir := overviewFixture(t)
-			for _, optional := range []string{"_dx.md", "_uiux.md"} {
-				if err := os.WriteFile(filepath.Join(dir, optional), []byte("# Details"), 0o644); err != nil {
+			t.Run("Should restrict publication using "+restricted, func(t *testing.T) {
+				dir := overviewFixture(t)
+				for _, optional := range []string{"_dx.md", "_uiux.md"} {
+					if err := os.WriteFile(filepath.Join(dir, optional), []byte("# Details"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				docs, _, err := overviewDocuments(t.Context(), dir)
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			docs, _, err := overviewDocuments(t.Context(), dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			docs["_overview.md"] = nil
-			for name := range docs {
-				if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
+				docs["_overview.md"] = nil
+				for name := range docs {
+					if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Chmod(filepath.Join(dir, restricted), 0o640); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if err := os.Chmod(filepath.Join(dir, restricted), 0o640); err != nil {
-				t.Fatal(err)
-			}
-			result, err := RenderOverview(t.Context(), dir, dir, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			info, err := os.Stat(result.Path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
-				t.Fatalf("source %s: mode = %o", restricted, info.Mode().Perm())
-			}
+				result, err := RenderOverview(t.Context(), dir, dir, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(result.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+					t.Fatalf("source %s: mode = %o", restricted, info.Mode().Perm())
+				}
+				if err := os.Chmod(result.Path, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				for _, sourceMode := range []os.FileMode{0o600, 0o644} {
+					if err := os.Chmod(filepath.Join(dir, restricted), sourceMode); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := RenderOverview(t.Context(), dir, dir, false); err != nil {
+						t.Fatal(err)
+					}
+					info, err := os.Stat(result.Path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+						t.Fatalf("source %s at %o: mode = %o", restricted, sourceMode, info.Mode().Perm())
+					}
+				}
+			})
 		}
 	})
 	t.Run("Should exclude withdrawn cases but retain reference IDs", func(t *testing.T) {
@@ -111,21 +140,21 @@ func TestOverviewGeneration(t *testing.T) {
 			retired                                                        []string
 		}{
 			{
-				name:    "nearest matching kind",
+				name:    "Should handle nearest matching kind",
 				stories: "US-001 (WITHDRAWN)\nUS-002\n",
 				tests:   "| US-001 | UT-001, UT-003 (withdrawn) |\nUT-002\n",
 				slice:   "UT-001, UT-003", storiesCount: 1, unit: 2, unlinked: 1, sliceUnit: 1,
 				retired: []string{"US-001", "UT-003"},
 			},
 			{
-				name:    "heading with another kind",
+				name:    "Should handle heading with another kind",
 				stories: "US-001\nUS-002\n",
 				tests:   "UT-001\n### UT-003: Title for US-002 (WiThDrAwN)\n",
 				slice:   "UT-001, UT-003", storiesCount: 2, unit: 1, sliceUnit: 1,
 				retired: []string{"UT-003"},
 			},
 			{
-				name:    "full ranges and all test layers",
+				name:    "Should handle full ranges and all test layers",
 				stories: "US-001–US-003 (withdrawn)\nUS-004\n",
 				tests: "UT-001–UT-003 (withdrawn)\nIT-001 to IT-003 (withdrawn)\n" +
 					"E2E-001—E2E-003 (withdrawn)\nUT-004\nIT-004\nE2E-004\n",
@@ -134,7 +163,7 @@ func TestOverviewGeneration(t *testing.T) {
 				retired: []string{"US-002", "UT-002", "IT-002", "E2E-002"},
 			},
 			{
-				name:    "source authority and line boundary",
+				name:    "Should handle source authority and line boundary",
 				stories: "US-001\n(withdrawn)\n",
 				tests:   "UT-001\n(withdrawn)\nUS-001 (withdrawn)\n",
 				slice:   "UT-001 (withdrawn)", storiesCount: 1, unit: 1, sliceUnit: 1,
@@ -173,18 +202,20 @@ func TestOverviewGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		summary = append(summary, []byte("\n```spec:delivery\n[]\n```\n\n```spec:decisions\n[]\n```\n")...)
-		page, err := parseOverview(summary, docs, facts, ids)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sections := page.Groups[0].Sections
-		blocks := sections[len(sections)-1].Blocks
-		if blocks[len(blocks)-2].Delivery == nil {
-			t.Fatal("delivery component was lost")
-		}
-		if blocks[len(blocks)-1].Decisions == nil {
-			t.Fatal("decisions component was lost")
+		for _, literal := range []string{"[]", "null", "~"} {
+			authored := string(summary) + "\n```spec:delivery\n[]\n```\n\n```spec:decisions\n" + literal + "\n```\n"
+			page, err := parseOverview([]byte(authored), docs, facts, ids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sections := page.Groups[0].Sections
+			blocks := sections[len(sections)-1].Blocks
+			if blocks[len(blocks)-2].Delivery == nil {
+				t.Fatal("delivery component was lost")
+			}
+			if blocks[len(blocks)-1].Decisions == nil {
+				t.Fatal("decisions component was lost")
+			}
 		}
 	})
 	t.Run("Should report all problems and preserve the existing page", func(t *testing.T) {
@@ -284,7 +315,7 @@ func TestOverviewGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Fatalf("mode = %o", info.Mode().Perm())
 		}
 	})

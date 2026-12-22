@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/compozy/compozy/extensions/spec-cycle/overview"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -35,7 +34,7 @@ type overviewStamp struct {
 	Sources map[string]string `json:"sources"`
 }
 
-var overviewPublication sync.Mutex
+var overviewPublication = make(chan struct{}, 1)
 
 var overviewStampPattern = regexp.MustCompile(`<meta\s+name="spec-cycle-stamp"\s+content="([^"]*)"`)
 
@@ -52,9 +51,13 @@ func (p *provider) renderOverviewTool(ctx context.Context, req sdk.ToolRequest[o
 
 // RenderOverview creates the approval page from the authored summary and source documents.
 func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryReviewed bool) (OverviewResult, error) {
-	overviewPublication.Lock()
-	defer overviewPublication.Unlock()
 	result := OverviewResult{Stale: []string{}, Warnings: []string{}}
+	select {
+	case overviewPublication <- struct{}{}:
+		defer func() { <-overviewPublication }()
+	case <-ctx.Done():
+		return result, fmt.Errorf("wait for overview publication: %w", ctx.Err())
+	}
 	if err := ctx.Err(); err != nil {
 		return result, fmt.Errorf("start overview: %w", err)
 	}
@@ -112,7 +115,7 @@ func writeOverviewPage(ctx context.Context, path string, page *overview.Page, mo
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("overview output must be a regular file")
 		}
-		mode = info.Mode().Perm()
+		mode &= info.Mode().Perm()
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
 		return fmt.Errorf("read overview permissions: %w", statErr)
 	}

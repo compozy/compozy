@@ -2,7 +2,6 @@ package speccycle
 
 import (
 	"bytes"
-	"html"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/util"
@@ -47,12 +46,12 @@ func overviewNormalText(source []byte) string {
 	start := 0
 	for i := 0; i+1 < len(source); i++ {
 		if source[i] == '\\' && util.IsPunct(source[i+1]) {
-			output.WriteString(html.UnescapeString(string(source[start:i])))
+			output.WriteString(string(util.ResolveEntityNames(util.ResolveNumericReferences(source[start:i]))))
 			i++
 			output.WriteByte(source[i])
 			start = i + 1
 		}
 	}
-	output.WriteString(html.UnescapeString(string(source[start:])))
+	output.WriteString(string(util.ResolveEntityNames(util.ResolveNumericReferences(source[start:]))))
 	return output.String()
 }

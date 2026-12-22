@@ -14,6 +14,30 @@ import (
 
 func TestOverviewValidation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should validate aliased limits lanes and events as their targets", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			kind, body string
+			valid      bool
+		}{
+			{"limits", "- &limit {value: 5, min: 0, max: 10}\n- *limit", true},
+			{"limits", "- &limit {value: 11, min: 0, max: 10}\n- *limit", false},
+			{"limits", "- &limit null\n- *limit", false},
+			{"limits", "- &limit scalar\n- *limit", false},
+			{"timeline", "- &lane {events: &events [{at: 1}]}\n- *lane\n- {events: *events}", true},
+			{"timeline", "- events: [&event {at: 1}, *event]", true},
+			{"timeline", "- events: [&event {text: Missing}, *event]", false},
+			{"timeline", "- &lane null\n- *lane", false},
+			{"timeline", "- events: [&event scalar, *event]", false},
+		} {
+			problems := &OverviewValidationError{}
+			validateOverviewValues(tc.body, 1, problems)
+			validateOverviewComponent(tc.kind, tc.body, 1, problems)
+			if (len(problems.Problems) == 0) != tc.valid {
+				t.Fatalf("%s: %v", tc.body, problems)
+			}
+		}
+	})
 	t.Run("Should read ADRs from literal paths and honor canceled reads", func(t *testing.T) {
 		t.Parallel()
 		dir := filepath.Join(t.TempDir(), "spec[review]")
@@ -76,6 +100,8 @@ func TestOverviewValidation(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct{ source, title, anchor string }{
 			{"Costs &amp; limits", "Costs & limits", "costs--limits"},
+			{"Copyright &copy", "Copyright &copy", "copyright-copy"},
+			{"Copyright &copy;", "Copyright ©", "copyright-"},
 			{"Costs &#38; limits", "Costs & limits", "costs--limits"},
 			{`Costs \* limits`, "Costs * limits", "costs--limits"},
 			{"`&amp;` limits", "&amp; limits", "amp-limits"},
