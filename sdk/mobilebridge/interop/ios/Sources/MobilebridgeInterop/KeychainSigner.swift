@@ -9,7 +9,13 @@ public final class KeychainSigner: NSObject, MobilebridgeSignerProtocol {
     private let privateKey: SecKey
     private let jwk: String
 
-    public init() throws {
+    private init(key: SecKey, jwk: String) {
+        privateKey = key
+        self.jwk = jwk
+    }
+
+    /// NSObject has a non-throwing `init()`, so a throwing one cannot override it.
+    public static func generate() throws -> KeychainSigner {
         let attributes: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeySizeInBits as String: 256,
@@ -22,8 +28,7 @@ public final class KeychainSigner: NSObject, MobilebridgeSignerProtocol {
               let point = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else {
             throw error!.takeRetainedValue() as Error
         }
-        privateKey = key
-        jwk = Self.jwk(point: point)
+        return KeychainSigner(key: key, jwk: jwk(point: point))
     }
 
     public func publicJWK() -> String { jwk }

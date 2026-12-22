@@ -23,14 +23,19 @@ const readChanges = async (api: SessionsApi, ref: SessionRef) => (await api.chan
 
 /** The details of one session, live while the sheet is open. Null until the session loads. */
 export function useSessionDetails(ref: SessionRef, onClosed: () => void) {
-  const { sessions } = useDataSource();
+  const { sessions, storage } = useDataSource();
   const now = useNow();
   const locale = useLocale();
   // The screen below the sheet already reads the session. Without it, the sheet reads by itself.
   const [store] = useState(
     () =>
       openSessionStore(ref) ??
-      new SessionStore(ref, { api: sessions, createId: () => Crypto.randomUUID(), discardImage })
+      new SessionStore(ref, {
+        api: sessions,
+        storage,
+        createId: () => Crypto.randomUUID(),
+        discardImage,
+      })
   );
   const { summary, entries, stopping, status } = useSyncExternalStore(
     store.subscribe,

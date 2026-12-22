@@ -17,6 +17,7 @@ import type { NeedsYouEntry } from "./needs-you-store";
 import { choiceVariant, MAX_ROW, permissionChoiceLayout } from "./permission-choices";
 import {
   describePermission,
+  detailsShown,
   permissionFolder,
   permissionNote,
   permissionTitle,
@@ -24,12 +25,7 @@ import {
 } from "./permission-request";
 import { permissionIcon } from "./request-icon";
 import { RequestChange, RequestText } from "./request-text";
-import {
-  isTerminalOpen,
-  permissionToolName,
-  terminalRisk,
-  type TerminalRisk,
-} from "./terminal-request";
+import { permissionToolName, terminalRisk, type TerminalRisk } from "./terminal-request";
 
 /** Above this Dynamic Type scale, or on a narrower screen, three choices do not fit in one row. */
 const STACK_FONT_SCALE: Record<Locale, number> = { en: 1.15, "pt-BR": 1.08 };
@@ -62,8 +58,7 @@ export function PermissionCard({
   const subject = useMemo(() => describePermission(permission), [permission]);
   const tool = permissionToolName(permission, card.toolId ?? card.title);
   const risk = terminalRisk(tool, permission?.toolInput ?? {});
-  // To open a terminal needs no command, so its request is complete without one.
-  const complete = subject !== null || (permission !== null && isTerminalOpen(tool));
+  const complete = detailsShown(permission, subject, tool);
   const note = permissionNote(card.title, subject);
   const folder = permissionFolder(permission);
   return (
@@ -85,7 +80,12 @@ export function PermissionCard({
           </Text>
         )}
         {risk === "irreversible" && <CannotBeUndone />}
-        <Subject subject={subject} complete={complete} />
+        {subject && <Subject subject={subject} />}
+        {!complete && (
+          <Text variant="callout" tone="warning">
+            {m.mobile_needs_you_incomplete({}, { locale })}
+          </Text>
+        )}
         {permission && risk === "unclassifiable" && (
           <Text variant="meta" tone="muted">
             {m.mobile_needs_you_unclassified({}, { locale })}
@@ -149,21 +149,16 @@ function FolderLine({ folder }: { folder: string }) {
   );
 }
 
-function Subject({ subject, complete }: { subject: PermissionSubject | null; complete: boolean }) {
+/** The name of a language for `highlightCode`. A path has none. */
+const LANGUAGE = { command: "bash", text: "json", resource: "text" };
+
+function Subject({ subject }: { subject: PermissionSubject }) {
   const locale = useLocale();
-  if (!subject) {
-    if (complete) return null;
-    return (
-      <Text variant="callout" tone="warning">
-        {m.mobile_needs_you_incomplete({}, { locale })}
-      </Text>
-    );
-  }
   if (subject.kind === "change") return <RequestChange change={subject} />;
   return (
     <RequestText
       text={subject.text}
-      language={subject.kind === "command" ? "bash" : "json"}
+      language={LANGUAGE[subject.kind]}
       moreLabel={
         subject.kind === "command"
           ? m.mobile_needs_you_full_command({}, { locale })

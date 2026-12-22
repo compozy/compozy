@@ -5,9 +5,12 @@ import {
   primaryPermissionSubject,
   toPermissionRequest,
   type CompozyPermissionData,
+  type PermissionRequest,
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
+
+import { commandLine } from "@/features/needs-you/terminal-request";
 
 import type { Message } from "./messages";
 import type { ReceiptRow } from "./transcript-rows";
@@ -95,12 +98,19 @@ function isPermission(data: unknown): data is CompozyPermissionData {
   return isAgentEventPayload(data) && typeof data.request_id === "string";
 }
 
+/** The command with all its arguments, or the file. Null for a command that has no exact line. */
+function receiptSubject(request: PermissionRequest): string | null {
+  const { command, args } = request.toolInput;
+  if (typeof command === "string" && command.trim() !== "") return commandLine(command, args);
+  return primaryPermissionSubject(request);
+}
+
 /** Reads a settled request. An open one has its own card below the transcript. */
 export function permissionReceipt(data: unknown, locale: Locale): PermissionReceipt | null {
   if (!isPermission(data)) return null;
   const actor = data.resolved_by ?? "";
   const request = toPermissionRequest(data);
-  const subject = primaryPermissionSubject(request);
+  const subject = receiptSubject(request);
   const common = {
     toolCallId: data.provider_tool_call_id?.trim() || data.tool_call_id?.trim() || null,
     automatic: actor === "policy" || actor === "rule",

@@ -25,7 +25,6 @@ import type {
   AttachmentImage,
   QueuedInput,
   SessionRef,
-  SessionsApi,
   SessionSummary,
   StreamHandle,
   TranscriptFrame,
@@ -36,7 +35,8 @@ import type { ComposerDraft } from "./composer/composer-store";
 import { QueueActions } from "./composer/queue-actions";
 import type { QueuedPrompt } from "./composer/queued-prompts";
 import type { SendFeedback } from "./composer/send-feedback";
-import { PromptOutbox, type SendOptions } from "./prompt-outbox";
+import type { PromptOutbox, PromptOutboxView, SendOptions } from "./prompt-outbox";
+import { sessionOutbox, type SessionOutboxDeps } from "./session-outbox";
 import type { OutgoingPrompt } from "./transcript/outgoing-message";
 
 export interface SessionSnapshot {
@@ -55,12 +55,6 @@ export interface SessionSnapshot {
   /** The first message of the session is loaded. */
   atStart: boolean;
   stopping: boolean;
-}
-
-export interface SessionStoreDeps {
-  api: SessionsApi;
-  createId(): string;
-  discardImage(uri: string): void;
 }
 
 const SUMMARY_POLL_MS = 10_000;
@@ -91,7 +85,9 @@ export class SessionStore {
   private pages: TranscriptPages<TranscriptMessage> | undefined;
   private queue: QueuedInput[] = [];
   private shown: ReadonlySet<string> = new Set();
-  private readonly outbox: PromptOutbox;
+  /** The prompts on their way. It stays when this store stops. */
+  readonly outbox: PromptOutbox;
+  private readonly view: PromptOutboxView;
   /** Edit, steer, and remove for the messages in `queued`. */
   readonly queueActions: QueueActions;
   private readonly attachments = new Map<string, Promise<AttachmentImage>>();
@@ -114,20 +110,15 @@ export class SessionStore {
 
   constructor(
     private readonly ref: SessionRef,
-    private readonly deps: SessionStoreDeps
+    private readonly deps: SessionOutboxDeps
   ) {
-    const events = {
-      createId: deps.createId,
+    this.view = {
       onChange: () => this.publish(),
       onAccepted: () => void this.readSummary(),
       onFeedback: (feedback: SendFeedback | null) => this.showFeedback(feedback),
     };
-    this.outbox = new PromptOutbox({
-      ...events,
-      deliver: send => deps.api.sendPrompt(ref, send),
-      discardImage: deps.discardImage,
-    });
-    this.queueActions = new QueueActions({ ...events, api: deps.api, ref });
+    this.outbox = sessionOutbox(ref, deps);
+    this.queueActions = new QueueActions({ ...deps, ...this.view, ref });
   }
 
   subscribe = (listener: () => void) => {
@@ -215,17 +206,20 @@ export class SessionStore {
 
   private start() {
     this.running = true;
+    const leaveOutbox = this.outbox.open(this.view);
     const appState = AppState.addEventListener("change", next => {
       if (next !== "active") {
         this.stopPoll();
         return;
       }
       this.startPoll();
-      this.outbox.resume();
       void this.readSummary();
       if (!this.stream) void this.connect();
     });
-    this.stopListening = () => appState.remove();
+    this.stopListening = () => {
+      appState.remove();
+      leaveOutbox();
+    };
     this.startPoll();
     void this.connect();
     void this.readSummary();
@@ -243,7 +237,6 @@ export class SessionStore {
     this.changeTimer = null;
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     this.feedbackTimer = null;
-    this.outbox.dispose();
     this.queueActions.reset();
     this.attachments.clear();
     this.pages = undefined;

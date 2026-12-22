@@ -18,6 +18,7 @@ import { createComputerSessionsApi } from "@/data/computer-sessions";
 import type { CompozyDataSource } from "@/data/data-source";
 import { expoBiometrics } from "@/data/expo-biometrics";
 import { createMemoryStore, type KeyValueStore } from "@/data/key-value-store";
+import { forgetOutboxes } from "@/features/sessions/session-outbox";
 
 import { createCloudAccount } from "./account/cloud-account";
 import { createCloudAuth } from "./auth/cloud-auth";
@@ -134,6 +135,7 @@ export function createNativeDataSource(): CompozyDataSource {
     deleteLocalData: () => {
       computers.reset();
       notifications.reset();
+      forgetOutboxes(sessions);
       reset();
     },
   });

@@ -4,7 +4,7 @@ area: ET
 title: Answer permission requests and questions from the phone
 persona: Iris
 journey: J-operate-from-phone
-expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision."
+expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision."
 entry_points: Phone app Needs you tab and badge; permission card; question card; request dock of the session screen; GET …/interactions/{request_id}
 qa_status: untested
 bug_ids:
@@ -39,6 +39,8 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
      "1/2". Answer it. The second one shows. Answer that one. The composer returns with the draft
      that it had.
    - Request a command longer than the card. **Show full command** opens all of it.
+   - Request a tool of an MCP server and a notebook edit. Each card shows all the arguments, not only
+     the name of the tool or the path.
 4. Trigger a request and answer it on the desktop first. The phone item leaves the list within 5
    seconds. Tap the notification of that request, if it still shows: "Already answered on the
    computer".
@@ -59,4 +61,4 @@ needs a TestFlight build and a Play internal testing build from the release cand
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
 The UI parity round of the same date replaced the inline transcript cards with the request dock and
-added **More choices**.
+added **More choices**. On 2026-12-22 the card changed to show the complete input of each tool.

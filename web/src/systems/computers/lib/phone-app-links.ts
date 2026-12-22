@@ -16,12 +16,16 @@ const GOOGLE_PLAY_PACKAGE = "com.compozy.app";
 export function phoneAppLinks(appStoreId: string | null = APP_STORE_ID): PhoneAppLink[] {
   const googlePlay: PhoneAppLink = {
     store: "google_play",
-    label: "Google Play",
+    label: /* i18n-keep: store brand name */ "Google Play",
     href: `https://play.google.com/store/apps/details?id=${GOOGLE_PLAY_PACKAGE}`,
   };
   if (!appStoreId) return [googlePlay];
   return [
-    { store: "apple", label: "App Store", href: `https://apps.apple.com/app/id${appStoreId}` },
+    {
+      store: "apple",
+      label: /* i18n-keep: store brand name */ "App Store",
+      href: `https://apps.apple.com/app/id${appStoreId}`,
+    },
     googlePlay,
   ];
 }

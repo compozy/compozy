@@ -103,6 +103,15 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
 32. Open a finished turn, then change the language to Portuguese in **Settings** and return. The
     session, the open turn, and the scroll position stay. The fold line, the tool calls, the
     receipts, and **Changes** show Portuguese. Commands, paths, output, and answers do not change.
+33. Turn the network off, send a prompt with a photo, and leave the session at once. Open the session
+    again. The prompt shows "Not sent" with its photo. Turn the network on and retry.
+    `compozy session history <session>` on the computer shows one prompt.
+34. Turn the network off and send a prompt. Type another text, then end the app from the app switcher.
+    Start the app and open the session. The field has the text of the prompt, then the other text.
+    Send a prompt that the computer accepts, end the app, and start it again. The field is empty.
+
+QA impact 2026-12-22: steps 33 and 34 added for a prompt that is not sent when the user leaves. Not
+walked.
 
 QA impact 2026-12-22: step 32 added for the two languages of the transcript. Not walked.
 

@@ -12,7 +12,12 @@ import { presentOutcome, problemText } from "../interaction-copy";
 import { NeedsYouStoreProvider } from "../needs-you-context";
 import { MOVED_CARDS_GUARD_MS, NeedsYouStore } from "../needs-you-store";
 import { choiceVariant, permissionChoiceLayout } from "../permission-choices";
-import { changeSummary, describePermission, permissionTitle } from "../permission-request";
+import {
+  changeSummary,
+  describePermission,
+  detailsShown,
+  permissionTitle,
+} from "../permission-request";
 import { RequestCard, type RequestCardProps } from "../request-card";
 import { storyEntry } from "../story-entries";
 
@@ -22,6 +27,8 @@ function EditableCard({ onAnswer }: Pick<RequestCardProps, "onAnswer">) {
   const entry = storyEntry(fixtureRequests.choices, undefined, draft);
   return <RequestCard entry={entry} onAnswer={onAnswer} onDraft={setDraft} />;
 }
+
+const INCOMPLETE = /The full request is not available here/;
 
 const labels = () => screen.getAllByRole("button").map(button => button.props.accessibilityLabel);
 
@@ -62,7 +69,24 @@ describe("RequestCard", () => {
 
   it("Should warn when the request details did not arrive", async () => {
     await render(<RequestCard entry={storyEntry(fixtureRequests.noDetails)} />);
-    expect(screen.getByText(/The full request is not available here/)).toBeOnTheScreen();
+    expect(screen.getByText(INCOMPLETE)).toBeOnTheScreen();
+  });
+
+  it.each([
+    ["a tool of a server", fixtureRequests.toolInput, "Reconcile the shadow entries"],
+    ["a notebook with a path", fixtureRequests.notebook, "refunds.groupby('country').sum()"],
+  ])(
+    "Should show the input of %s, not only its resource (US-018.AC-1)",
+    async (_name, ask, text) => {
+      await render(<RequestCard entry={storyEntry(ask)} />);
+      expect(screen.getByLabelText(text, { exact: false })).toBeOnTheScreen();
+      expect(screen.queryByText(INCOMPLETE)).toBeNull();
+    }
+  );
+
+  it("Should say that the request is not complete when only the title of the tool arrived", async () => {
+    await render(<RequestCard entry={storyEntry(fixtureRequests.noInput)} />);
+    expect(screen.getByText(INCOMPLETE)).toBeOnTheScreen();
   });
 
   it("Should show the arguments of a terminal command and say that nobody can undo it", async () => {
@@ -297,6 +321,48 @@ describe("describePermission", () => {
     const toolInput = { command: "git", args: ["push", { force: true }] };
     const subject = describePermission({ ...permission, toolInput });
     expect(subject?.kind === "text" && subject.text).toContain('"force": true');
+  });
+
+  it("Should show the command line of a command that runs in the background", () => {
+    const toolInput = { command: "make dev", run_in_background: true };
+    expect(describePermission({ ...permission, toolInput })).toEqual({
+      kind: "command",
+      text: "make dev",
+    });
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    [
+      "a command with an environment",
+      { command: "make", env: { STAGE: "prod" } },
+      '"STAGE": "prod"',
+    ],
+    [
+      "an edit tool with a command",
+      { command: "insert", path: "a.txt", text: "b" },
+      '"path": "a.txt"',
+    ],
+    ["a new file with a mode", { path: "a.sh", content: "ls", mode: "0755" }, '"mode": "0755"'],
+  ])("Should show the raw input of %s, so no field is hidden", (_name, toolInput, field) => {
+    const subject = describePermission({ ...permission, toolInput });
+    expect(subject?.kind === "text" && subject.text).toContain(field);
+  });
+
+  it("Should use the resource only without an input, and never as the full request", () => {
+    const shown = (request: typeof permission) => {
+      const subject = describePermission(request);
+      return { subject, complete: detailsShown(request, subject, request.toolName) };
+    };
+    const file = { ...permission, toolInput: {}, resource: "config/rollout.yaml" };
+    expect(shown(file)).toEqual({
+      subject: { kind: "resource", text: "config/rollout.yaml" },
+      complete: false,
+    });
+    expect(shown({ ...file, resource: file.toolName })).toEqual({ subject: null, complete: false });
+    expect(shown({ ...file, toolInput: { limit: 5 } })).toMatchObject({
+      subject: { kind: "text" },
+      complete: true,
+    });
   });
 
   it("Should show the raw input when one edit has an unknown form", () => {

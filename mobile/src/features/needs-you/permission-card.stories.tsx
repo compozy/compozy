@@ -24,6 +24,8 @@ const {
   fileChange,
   newFile,
   toolInput,
+  notebook,
+  noInput,
   noDetails,
   twoChoices,
   irreversible,
@@ -59,6 +61,11 @@ export const FileChange: Story = { args: { entry: storyEntry(fileChange) } };
 export const NewFile: Story = { args: { entry: storyEntry(newFile) } };
 
 export const ToolInput: Story = { args: { entry: storyEntry(toolInput) } };
+
+export const Notebook: Story = { args: { entry: storyEntry(notebook) } };
+
+/** The agent sent no input, so the card says that the request is not complete. */
+export const NoInput: Story = { args: { entry: storyEntry(noInput) } };
 
 /** The transcript request is not loaded, so the card has only the title. */
 export const NoDetails: Story = { args: { entry: storyEntry(noDetails) } };

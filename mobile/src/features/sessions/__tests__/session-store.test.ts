@@ -10,6 +10,7 @@ import {
   userMessage,
   type FixtureEntry,
 } from "@/data/fixture-transcripts";
+import { createMemoryStore } from "@/data/key-value-store";
 import type {
   QueuedInput,
   SessionsApi,
@@ -18,6 +19,8 @@ import type {
   TranscriptFrame,
 } from "@/data/sessions";
 
+import { createDraftStorage } from "../composer/draft-storage";
+import { forgetOutboxes } from "../session-outbox";
 import { sessionScreenModel } from "../session-screen-state";
 import { SessionStore } from "../session-store";
 
@@ -36,7 +39,8 @@ interface Opened {
   handlers: StreamHandlers<TranscriptFrame>;
 }
 
-function setup() {
+/** Each call is one launch of the app. A later launch gets the `storage` of the earlier one. */
+function setup(storage = createMemoryStore()) {
   const computer = {
     summary: RUNNING as SessionSummary | null,
     queue: [] as QueuedInput[],
@@ -71,13 +75,18 @@ function setup() {
     },
   };
   let id = 0;
-  const store = new SessionStore(REF, {
-    api: api as SessionsApi,
-    createId: () => `id_${++id}`,
-    discardImage: () => undefined,
-  });
-  const stop = store.subscribe(() => undefined);
-  return { store, stop, computer, api, streams, sent };
+  const discarded: string[] = [];
+  /** Opens the screen of the session. */
+  const open = () => {
+    const store = new SessionStore(REF, {
+      api: api as SessionsApi,
+      storage,
+      createId: () => `id_${++id}`,
+      discardImage: uri => discarded.push(uri),
+    });
+    return { store, stop: store.subscribe(() => undefined) };
+  };
+  return { ...open(), open, computer, api, streams, sent, storage, discarded };
 }
 
 function delta(...entries: FixtureEntry[]): TranscriptFrame {
@@ -220,6 +229,7 @@ describe("SessionStore prompts (US-014)", () => {
   });
 
   it("Should deliver a prompt again after the app returns from the background", async () => {
+    jest.replaceProperty(AppState, "currentState", "background");
     const { store, stop, computer, sent } = setup();
     await advance(0);
     computer.send = async () => {
@@ -234,6 +244,21 @@ describe("SessionStore prompts (US-014)", () => {
     await advance(0);
     expect(sent).toHaveLength(2);
     expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    stop();
+  });
+
+  it("Should deliver again at once when the app is active before the error arrives", async () => {
+    jest.replaceProperty(AppState, "currentState", "active");
+    const { store, stop, computer, sent } = setup();
+    await advance(0);
+    computer.send = async () => {
+      if (sent.length === 1) throw new ComputerApiError({ status: 0, code: SUSPENDED_CODE });
+      return { disposition: "direct" };
+    };
+    store.send(DRAFT);
+    await advance(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.messageId).toBe(sent[0]!.messageId);
     stop();
   });
 
@@ -343,6 +368,160 @@ describe("SessionStore prompts (US-014)", () => {
     store.send({ ...DRAFT, text: "/goal Ship the importer" });
     await advance(0);
     expect(outgoing(store)).toEqual([]);
+    stop();
+  });
+});
+
+describe("SessionStore prompts after the user leaves (US-014.EC-1)", () => {
+  const PHOTO = "file:///cache/one.jpg";
+  const DRAFT = {
+    text: "Continue",
+    quote: "The ledger adds first.",
+    attachments: [],
+    imageUris: [PHOTO],
+  };
+  const offline = async () => {
+    throw new ComputerApiError({ status: 0 });
+  };
+
+  /** Sends a prompt and leaves the session before the computer answers. */
+  async function leaveInFlight() {
+    const launch = setup();
+    await advance(0);
+    let accept: (result: Partial<SendPromptResult>) => void = () => undefined;
+    let refuse: (cause: unknown) => void = () => undefined;
+    launch.computer.send = () =>
+      new Promise((resolve, reject) => {
+        accept = resolve;
+        refuse = reject;
+      });
+    launch.store.send(DRAFT, { takeBack: () => true });
+    await advance(0);
+    launch.stop();
+    return {
+      ...launch,
+      accept: (result: Partial<SendPromptResult>) => accept(result),
+      refuse: (cause: unknown) => refuse(cause),
+    };
+  }
+
+  it("Should show a failed prompt with its image again and retry the same message", async () => {
+    const { store, stop, open, computer, sent, discarded } = setup();
+    await advance(0);
+    computer.send = offline;
+    store.send(DRAFT);
+    await advance(0);
+    stop();
+
+    const next = open();
+    await advance(0);
+    expect(next.store.getSnapshot().outgoing).toMatchObject([
+      { id: sent[0]!.messageId, images: [PHOTO], status: "failed" },
+    ]);
+    expect(discarded).toEqual([]);
+
+    computer.send = async () => ({ disposition: "direct" });
+    next.store.retryPrompt(sent[0]!.messageId);
+    await advance(0);
+    expect(sent[1]).toMatchObject({
+      messageId: sent[0]!.messageId,
+      idempotencyKey: sent[0]!.idempotencyKey,
+    });
+    next.stop();
+  });
+
+  it("Should show a prompt that failed after the user left, and keep the newer draft", async () => {
+    const { open, refuse, storage } = await leaveInFlight();
+    const drafts = createDraftStorage(storage, REF);
+    drafts.write("The next message");
+    refuse(new ComputerApiError({ status: 0 }));
+    await advance(0);
+
+    const { store, stop } = open();
+    await advance(0);
+    expect(store.getSnapshot().outgoing).toMatchObject([{ images: [PHOTO], status: "failed" }]);
+    expect(drafts.read()).toBe("The next message");
+    stop();
+  });
+
+  it("Should give a prompt that was refused after the user left to the next composer", async () => {
+    const { open, refuse, discarded } = await leaveInFlight();
+    refuse(new ComputerApiError({ status: 409, code: "queue_full" }));
+    await advance(0);
+
+    const { store, stop } = open();
+    await advance(0);
+    expect(store.outbox.takeRefused()).toEqual([DRAFT]);
+    expect(store.getSnapshot().outgoing).toEqual([]);
+    expect(discarded).toEqual([]);
+    stop();
+  });
+
+  it("Should not bring back a prompt that the computer accepted after the user left", async () => {
+    const { open, accept, storage, sent, discarded } = await leaveInFlight();
+    accept({ disposition: "direct" });
+    await advance(0);
+    expect(discarded).toEqual([PHOTO]);
+
+    const { store, stop } = open();
+    await advance(0);
+    expect(store.getSnapshot().outgoing).toEqual([]);
+    expect(sent).toHaveLength(1);
+    stop();
+
+    setup(storage).stop();
+    expect(createDraftStorage(storage, REF).read()).toBe("");
+  });
+
+  it("Should deliver an interrupted prompt with no open screen", async () => {
+    jest.replaceProperty(AppState, "currentState", "background");
+    const { refuse, computer, sent } = await leaveInFlight();
+    refuse(new ComputerApiError({ status: 0, code: SUSPENDED_CODE }));
+    await advance(0);
+    expect(sent).toHaveLength(1);
+
+    computer.send = async () => ({ disposition: "direct" });
+    for (const listener of appListeners) listener("active");
+    await advance(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.messageId).toBe(sent[0]!.messageId);
+  });
+
+  it("Should join the unsent text with the draft at the next launch, without the quote", async () => {
+    const storage = createMemoryStore();
+    const write = jest.spyOn(storage, "set");
+    const { store, computer } = setup(storage);
+    await advance(0);
+    computer.send = offline;
+    store.send(DRAFT);
+    await advance(0);
+    const drafts = createDraftStorage(storage, REF);
+    // The field stays empty while the prompt has its own row.
+    expect(drafts.read()).toBe("");
+    drafts.write("The next message");
+
+    const next = setup(storage);
+    await advance(0);
+    expect(drafts.read()).toBe("Continue\n\nThe next message");
+    expect(next.store.getSnapshot().outgoing).toEqual([]);
+    expect(JSON.stringify(write.mock.calls)).not.toContain("ledger");
+
+    // The text joins the draft only once.
+    setup(storage);
+    expect(drafts.read()).toBe("Continue\n\nThe next message");
+  });
+
+  it("Should forget every prompt at sign-out", async () => {
+    const { api, open, refuse, storage, discarded } = await leaveInFlight();
+    forgetOutboxes(api as SessionsApi);
+    refuse(new ComputerApiError({ status: 0 }));
+    await advance(0);
+    expect(discarded).toEqual([PHOTO]);
+
+    const { store, stop } = open();
+    await advance(0);
+    expect(store.getSnapshot().outgoing).toEqual([]);
+    expect(createDraftStorage(storage, REF).read()).toBe("");
     stop();
   });
 });

@@ -78,6 +78,11 @@ export function canSendDraft({ text, quote, images, editing }: ComposerState): b
   );
 }
 
+/** Puts texts below each other and leaves the empty ones out. */
+export function joinText(...parts: readonly string[]): string {
+  return parts.filter(part => part.trim()).join("\n\n");
+}
+
 /** The message that the agent reads: the quote as a markdown quote, then the text. */
 export function draftPrompt({ text, quote }: Pick<ComposerDraft, "text" | "quote">): string {
   const body = text.trim();
@@ -144,7 +149,7 @@ export class ComposerStore {
     const { editing, text } = this.state;
     if (!editing) return;
     this.set({ editing: null });
-    this.setText([editing.draftText, text].filter(part => part.trim()).join("\n\n"));
+    this.setText(joinText(editing.draftText, text));
   };
 
   /** Puts a part of the transcript with the message. A new quote replaces the one before it. */
@@ -200,14 +205,24 @@ export class ComposerStore {
   restore = (draft: ComposerDraft): boolean => {
     const { text, quote, images, editing } = this.state;
     if (text || quote || images.length > 0 || editing) return false;
+    this.rejoin(draft);
+    return true;
+  };
+
+  /** Puts a refused draft of an earlier visit before the draft that the field has now. */
+  rejoin = (draft: ComposerDraft) => {
+    const { text, quote, images } = this.state;
     const returned = draft.imageUris.map((uri, index) => {
       const id = this.deps.createId();
       this.work.set(id, { uri, upload: null, ref: draft.attachments[index] ?? null });
       return { id, uri, status: "ready" as const };
     });
-    this.set({ text: draft.text, quote: draft.quote ?? null, images: returned, notice: null });
-    this.deps.drafts?.write(draft.text);
-    return true;
+    this.set({
+      quote: joinText(draft.quote ?? "", quote ?? "") || null,
+      images: [...returned, ...images],
+      notice: null,
+    });
+    this.setText(joinText(draft.text, text));
   };
 
   /** Deletes the local copies of the images that were not sent. */

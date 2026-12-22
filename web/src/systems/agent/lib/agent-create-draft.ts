@@ -1,9 +1,7 @@
-import { agentAvatarAppearance } from "@compozy/client-core/identity";
+import { type AgentAvatarAppearance, agentAvatarAppearance } from "@compozy/client-core/identity";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { isReasoningEffort, type ReasoningEffort, type RuntimeSpeed } from "@/lib/api-contract";
-
-import type { AgentAvatarAppearance } from "@compozy/ui";
 
 import { joinAgentCategorySegments } from "./agent-category";
 import { normalizeRuntimeSpeed, runtimeACPSelections } from "./agent-effective-runtime";

@@ -118,7 +118,7 @@ describe("fixture OIDC provider", () => {
   it("publishes only the public half of the key", async () => {
     const response = await handleFixtureOidc(new Request(`${ORIGIN}/jwks`), env, NOW);
     const { keys } = (await response.json()) as { keys: object[] };
-    expect(keys.map(key => Object.keys(key).toSorted())).toEqual([
+    expect(keys.map(key => Object.keys(key).sort())).toEqual([
       ["alg", "e", "kid", "kty", "n", "use"],
     ]);
   });

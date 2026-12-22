@@ -67,7 +67,10 @@ export function useSessionComposer({
   // A stopped session has no stream, and that is not a lost connection.
   const reachable = summary?.state === "stopped" || snapshot.stream.connection === "live";
 
-  useEffect(() => () => composer.dispose(), [composer]);
+  useEffect(() => {
+    store.outbox.takeRefused().forEach(composer.rejoin);
+    return composer.dispose;
+  }, [composer, store]);
   // The runtime sheet closes over this screen with another selection.
   useFocusEffect(store.refresh);
 

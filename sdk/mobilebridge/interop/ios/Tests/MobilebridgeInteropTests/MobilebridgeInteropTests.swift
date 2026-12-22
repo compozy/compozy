@@ -28,7 +28,7 @@ final class MobilebridgeInteropTests: XCTestCase {
     }
 
     private func newClient(_ fixture: Fixture) throws -> MobilebridgeClient {
-        let client = MobilebridgeNewClient(try KeychainSigner(), StaticGrantSource(grant: fixture.grant))
+        let client = MobilebridgeNewClient(try KeychainSigner.generate(), StaticGrantSource(grant: fixture.grant))
         return try XCTUnwrap(client)
     }
 

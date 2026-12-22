@@ -1,3 +1,28 @@
+## CompozyOS mobile app (PR #2470) — 2026-12-22
+
+- **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.
+  The app needs a new native build for Skia, localization, the notification extension and the permission texts.
+- **User state (SD-013, L-040).** Cloud migration `00016_mobile.sql` is additive and lossless. It adds the Apple provider, phone device data,
+  store purchases, push registrations, the push outbox and re-authentication codes. The daemon has no SQLite migration: the push emitter keeps no state.
+- **Public surfaces.** Additive only. The cloud adds `/v1/mobile/*`, `/v1/devices/self/push`, `/v1/computers/{id}/notifications`,
+  the store billing routes and the Apple callback. Account responses get new fields. Account deletion can return
+  `fresh_auth_required` and `store_subscription_active`. The computer adds `POST /api/remote/push/test`, `GET /api/mobile/session-options`,
+  `GET /api/mobile/runtime-options` and one interaction read. `GET /api/remote` gets `push`. Device lists get `kind`, `platform` and `model`.
+  The CLI adds `compozy remote push test` and a push block in `compozy remote status`.
+- **Cloud and computer wire.** The new `remoteproto` fields are optional, and released computers ignore them.
+  The cloud gives no phone grant to a computer that did not report `mobile_gate.v1`.
+- **Phone boundary.** `mobileOperationGate` limits a phone to the mobile operation set and its request fields. Terminal, file contents, settings,
+  ACP options and label definitions stay refused. A phone manages only the default profile. A runtime change never raises the permission mode.
+- **Native tools.** `compozy__remote_push_test` is new and open world. `compozy__remote_status` gets `push`. A phone cannot call native tools.
+- **Extensibility, hooks and config.** The events `remote.push.sent` and `remote.push.failed` are new. `[remote.push]` adds `enabled` (true)
+  and `preview` (`full`). An older release refuses a `config.toml` that contains this section. The extension SDK, MCP serve and the marketplace do not change.
+- **Isolation.** A phone creates a session only in a registered workspace. An alert carries its workspace ID only for routing.
+  The computer seals the alert text for one phone. No new path exists between accounts or workspaces.
+- **Web and packages.** Session logic and identity colors move from `web/` and `packages/ui` to `packages/client-core`, without aliases.
+  Sign-in adds "Continue with Apple". Settings adds the phone app line. `mobile/` and `packages/client-core` are new workspaces.
+- **Skill and docs.** The official skill updates `computers.md`. Both site locales add the phone app guide and update the remote guides.
+- **QA.** `J-operate-from-phone` and 15 `ET-mobile-*` scenarios are new. They are not walked, because they need store and push credentials.
+
 ## Managed ACP adapters (#2408) — 2026-12-21
 
 - **User state (SD-013, L-040).** No SQLite migration. `$COMPOZY_HOME/tools/acp` is new and can be rebuilt.

@@ -13,13 +13,13 @@ import { untitledSession } from "@/features/sessions/session-status";
 export default function SessionLabelsRoute() {
   const locale = useLocale();
   const params = useLocalSearchParams<SessionRouteParams & { title?: string }>();
-  const { state, busy, error, toggle, retry } = useSessionLabels(sessionRefOf(params));
+  const { state, busy, failure, toggle, retry } = useSessionLabels(sessionRefOf(params));
   return (
     <SessionLabelsSheet
       title={params.title ?? untitledSession(locale)}
       state={state}
       busy={busy}
-      error={error}
+      failure={failure}
       onToggle={label => void toggle(label)}
       onRetry={retry}
     />

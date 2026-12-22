@@ -89,4 +89,22 @@ describe("composer draft", () => {
     expect(composer.take()).toEqual(draft);
     expect(discarded).toEqual([]);
   });
+
+  it("Should put a refused draft of an earlier visit before the text in the field", () => {
+    const { composer, storage } = setup();
+    composer.setText("The next message");
+    composer.rejoin({
+      text: "Look at this",
+      quote: "The ledger adds first.",
+      attachments: [{ id: "att_1" } as PromptAttachmentRef],
+      imageUris: ["file:///cache/one.jpg"],
+    });
+    expect(setup(storage).composer.getSnapshot().text).toBe("Look at this\n\nThe next message");
+    expect(composer.take()).toEqual({
+      text: "Look at this\n\nThe next message",
+      quote: "The ledger adds first.",
+      attachments: [{ id: "att_1" }],
+      imageUris: ["file:///cache/one.jpg"],
+    });
+  });
 });

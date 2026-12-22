@@ -24,8 +24,10 @@ export function useSessionScreen(
   { initialTitle, onClosed }: { initialTitle?: string; onClosed(): void }
 ) {
   const locale = useLocale();
-  const { sessions } = useDataSource();
-  const [store] = useState(() => new SessionStore(ref, { api: sessions, createId, discardImage }));
+  const { sessions, storage } = useDataSource();
+  const [store] = useState(
+    () => new SessionStore(ref, { api: sessions, storage, createId, discardImage })
+  );
   const session = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [retrying, setRetrying] = useState(false);
   const fork = useForkSession();

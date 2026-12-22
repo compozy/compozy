@@ -113,6 +113,10 @@ The native splash and the first frame of the welcome screen are equal: the symbo
 
 A build without its RevenueCat key shows "Can't load plans. Try again." on the paywall. Never use a `test_` key: the SDK rejects it in a release build, and Compozy Cloud does not accept its purchases.
 
+Git ignores the generated messages of `packages/i18n`. An EAS build makes them in its `eas-build-post-install` hook, before it bundles the app. `eas update` runs no build hook, so run `bun run i18n` at the repository root before it.
+
+The **Mobile native** workflow bundles the app and compiles the Swift and Kotlin code of each pull request, without a signature.
+
 An update over the air reaches only the builds with the same native fingerprint. The **Mobile (native fingerprint)** check reports whether a pull request changes it. `bun run fingerprint` prints it locally.
 
 `store/README.md` holds the store submission steps.

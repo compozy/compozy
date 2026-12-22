@@ -697,5 +697,9 @@
     "Update the managed ACP adapter settings section": "Atualizar as configurações dos adapters ACP gerenciados",
     "Read the npm registry for a newer adapter release without an install": "Consultar o registry npm em busca de uma versão mais nova do adapter, sem instalar",
     "Use the previous adapter version for new sessions": "Usar a versão anterior do adapter nas novas sessões",
-    "Start an install of the newest adapter release for new sessions": "Iniciar a instalação da versão mais nova do adapter para novas sessões"
+    "Start an install of the newest adapter release for new sessions": "Iniciar a instalação da versão mais nova do adapter para novas sessões",
+    "List the providers and models a phone can select for a session": "Listar os providers e modelos que um celular pode selecionar para uma sessão",
+    "List the workspaces and agents a phone can pick for a new session": "Listar os workspaces e agentes que um celular pode escolher para uma nova sessão",
+    "Send a test notification to the phones of this account": "Enviar uma notificação de teste aos celulares desta conta",
+    "Get the stored outcome of one session interaction": "Consultar o resultado armazenado de uma interação da sessão"
 }

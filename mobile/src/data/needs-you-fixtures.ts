@@ -35,6 +35,11 @@ function interaction(
   };
 }
 
+/** The computer sends the path of the file, or the title of the tool when there is no file. */
+function requestResource(tool: string, { file_path, notebook_path }: Record<string, unknown>) {
+  return String(file_path ?? notebook_path ?? tool);
+}
+
 function permission(
   id: string,
   minutesAgo: number,
@@ -55,7 +60,7 @@ function permission(
       toolName: tool,
       toolInput,
       action: "",
-      resource: "",
+      resource: requestResource(tool, toolInput),
       supportedDecisions: ask.decisions,
       turnId: ask.turn_id,
     },
@@ -111,6 +116,13 @@ export const fixtureRequests = {
     title: "Reconcile the shadow entries",
     priority: 2,
   }),
+  notebook: permission("notebook", 5, "NotebookEdit", {
+    notebook_path: "analysis/refunds.ipynb",
+    cell_id: "cell-7",
+    new_source: "refunds.groupby('country').sum()",
+  }),
+  /** The agent sent the title of the tool and no input. */
+  noInput: permission("no_input", 5, "linear__create_issue", {}),
   noDetails: permission("no_details", 2, "Fetch https://status.northstar.dev", null),
   twoChoices: permission(
     "two_choices",

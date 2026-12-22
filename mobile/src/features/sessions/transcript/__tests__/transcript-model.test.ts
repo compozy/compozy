@@ -16,6 +16,7 @@ import {
 } from "@/data/fixture-transcripts";
 import type { TranscriptMessagePart } from "@/data/sessions";
 
+import { permissionReceipt } from "../receipt-model";
 import { transcriptRows } from "../transcript-model";
 import { isLiveRow, newsKeys, unreadCount, type TranscriptRow } from "../transcript-rows";
 
@@ -253,6 +254,19 @@ describe("transcriptRows", () => {
     expect(only(rows, "answer")[0]?.items).toEqual([
       expect.objectContaining({ answer: "The three smallest partners" }),
     ]);
+  });
+
+  it("keeps the arguments of a refused command", () => {
+    const data = {
+      type: "permission",
+      request_id: "perm_args",
+      title: "compozy__terminal_exec",
+      resource: "compozy__terminal_exec",
+      decision: "reject-once",
+      resolved_by: "operator",
+      raw: { tool_input: { command: "git", args: ["push", "--force"] } },
+    };
+    expect(permissionReceipt(data, "en")?.row.subject).toBe("git push --force");
   });
 });
 

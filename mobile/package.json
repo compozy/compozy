@@ -18,7 +18,8 @@
         "lint": "bunx oxfmt --check . && bunx oxlint --type-aware --deny-warnings .",
         "typecheck": "sb-rn-get-stories --config-path .rnstorybook && tsrs --noEmit",
         "test": "jest --ci",
-        "eas-build-pre-install": "bash modules/compozy-bridge/scripts/build-mobilebridge.sh"
+        "eas-build-pre-install": "bash modules/compozy-bridge/scripts/build-mobilebridge.sh",
+        "eas-build-post-install": "bun ../packages/i18n/scripts/generate.ts --ensure"
     },
     "dependencies": {
         "@compozy/client": "workspace:*",

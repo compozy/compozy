@@ -1,4 +1,4 @@
-import { permissionSubject, type PermissionRequest } from "@compozy/client-core";
+import type { PermissionRequest } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 
@@ -22,7 +22,34 @@ export type PermissionSubject =
       everyMatch: boolean;
     }
   /** The tool input as text. */
-  | { kind: "text"; text: string };
+  | { kind: "text"; text: string }
+  /** The file of a request without an input. What the tool does to it is not known. */
+  | { kind: "resource"; text: string };
+
+const PATH_KEYS = ["file_path", "path"];
+const BEFORE_KEYS = ["old_string", "old_text", "oldText"];
+const AFTER_KEYS = ["new_string", "new_text", "newText"];
+/** The card shows these, or they do not change what the command does. */
+const COMMAND_KEYS = [
+  "command",
+  "args",
+  "cwd",
+  "workdir",
+  "risk",
+  "description",
+  "timeout",
+  "run_in_background",
+  "yield_ms",
+  "visible",
+  "output",
+];
+
+/** False when the input has a field that the card would hide. */
+function hasOnly(input: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.entries(input).every(
+    ([key, value]) => value === null || value === undefined || keys.includes(key)
+  );
+}
 
 function text(input: Record<string, unknown>, ...keys: string[]): string | null {
   for (const key of keys) {
@@ -38,27 +65,31 @@ interface Replacement {
   everyMatch: boolean;
 }
 
-function replacement(input: unknown): Replacement | null {
+function replacement(input: unknown, otherKeys: readonly string[] = []): Replacement | null {
   if (typeof input !== "object" || input === null) return null;
   const record = input as Record<string, unknown>;
-  const before = text(record, "old_string", "old_text", "oldText");
-  const after = text(record, "new_string", "new_text", "newText");
+  if (!hasOnly(record, [...otherKeys, ...BEFORE_KEYS, ...AFTER_KEYS, "replace_all"])) return null;
+  const before = text(record, ...BEFORE_KEYS);
+  const after = text(record, ...AFTER_KEYS);
   if (before === null || after === null) return null;
   return { before, after, everyMatch: record.replace_all === true };
 }
 
 /** All replacements of a file tool. Null when one has an unknown form, so no part is hidden. */
 function replacements(input: Record<string, unknown>): Replacement[] | null {
-  const items = Array.isArray(input.edits) ? input.edits.map(replacement) : [replacement(input)];
+  const list = Array.isArray(input.edits) && hasOnly(input, [...PATH_KEYS, "edits"]);
+  const items = list
+    ? (input.edits as unknown[]).map(edit => replacement(edit))
+    : [replacement(input, PATH_KEYS)];
   const known = items.filter(item => item !== null);
   return known.length > 0 && known.length === items.length ? known : null;
 }
 
 function fileChange(input: Record<string, unknown>): PermissionSubject | null {
-  const path = text(input, "file_path", "path")?.trim();
+  const path = text(input, ...PATH_KEYS)?.trim();
   if (!path) return null;
   const edits = replacements(input);
-  if (!edits && "edits" in input) return null;
+  if (!edits && !hasOnly(input, [...PATH_KEYS, "content"])) return null;
   const content = edits ? null : text(input, "content");
   if (!edits && content === null) return null;
   const diff = edits
@@ -88,20 +119,35 @@ function rawInput(input: Record<string, unknown>): PermissionSubject | null {
 /**
  * Describes a permission request. Null when the transcript request is not loaded, because the
  * pending interaction alone does not carry the input. A form that this file does not know shows
- * as the raw input, never as a guess.
+ * as the raw input, never as a guess. So does a known form with a field that the card would hide.
  */
 export function describePermission(request: PermissionRequest | null): PermissionSubject | null {
   if (!request) return null;
   const { toolInput } = request;
   const { command } = toolInput;
   if (typeof command === "string" && command.trim() !== "") {
-    const line = commandLine(command, toolInput.args);
+    const line = hasOnly(toolInput, COMMAND_KEYS) ? commandLine(command, toolInput.args) : null;
     return line ? { kind: "command", text: line } : rawInput(toolInput);
   }
-  const change = fileChange(toolInput);
-  if (change) return change;
-  const subject = permissionSubject(request);
-  return subject ? { kind: "text", text: subject } : null;
+  return fileChange(toolInput) ?? rawInput(toolInput) ?? requestResource(request);
+}
+
+/** The computer sends the title of the tool as the resource when the request names no file. */
+function requestResource({ resource, toolName }: PermissionRequest): PermissionSubject | null {
+  const name = resource.trim();
+  return name !== "" && name !== toolName.trim() ? { kind: "resource", text: name } : null;
+}
+
+/** The card shows all that the person allows. If not, it says so and has no main action. */
+export function detailsShown(
+  request: PermissionRequest | null,
+  subject: PermissionSubject | null,
+  tool: string
+): boolean {
+  if (!request) return false;
+  // To open a terminal needs no input, so its request is complete without one.
+  if (!subject) return isTerminalOpen(tool);
+  return subject.kind !== "resource";
 }
 
 /** Folder where a command runs, when the request names it. */
@@ -173,8 +219,9 @@ export function permissionTitle(
  */
 export function permissionNote(agentTitle: string, subject: PermissionSubject | null) {
   const plain = agentTitle.replace(/`/g, "").trim();
-  // Without a subject, or with the raw input, the title of the card already has these words.
-  if (!subject || subject.kind === "text" || TOOL_ID.test(plain)) return null;
+  // Without a command or a change, the title of the card already has these words.
+  if (subject?.kind !== "command" && subject?.kind !== "change") return null;
+  if (TOOL_ID.test(plain)) return null;
   const shown = subject.kind === "change" ? subject.path : subject.text;
   return shown.includes(plain) || plain.includes(shown) ? null : plain;
 }

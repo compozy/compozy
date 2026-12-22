@@ -1,4 +1,4 @@
-import { isAgentEventPayload } from "@compozy/client-core";
+import { isAgentEventPayload, type AgentEventPayload } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { useSecondClock } from "@/hooks/use-second-clock";
 import { lastSettledTurn } from "@/systems/session/lib/session-thread-status";
@@ -16,7 +16,6 @@ import {
 } from "@/systems/session/lib/session-activity-view";
 import { isRuntimeActivityEvent } from "@/systems/session/lib/runtime-activity-notice";
 import type {
-  AgentEventPayload,
   SessionGoalSnapshot,
   SessionPayload,
   SessionUsagePayload,
