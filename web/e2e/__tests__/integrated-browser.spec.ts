@@ -769,14 +769,13 @@ test.describe("Browser of a session", () => {
     }) => {
       const invoice = "item,total\nshirt,42\n";
       site.serve("/invoice.csv", { file: invoice });
-      site.serve(
-        "/files",
-        browserRowPage(blue, `<a href="/invoice.csv">Invoice</a>`, `<p>Total 42 EUR</p>`)
-      );
+      const invoiceLink = `<a href="/invoice.csv">Invoice</a>`;
+      site.serve("/exports", browserRowPage(green, invoiceLink));
+      site.serve("/files", browserRowPage(blue, invoiceLink, `<p>Total 42 EUR</p>`));
       const { browser, conversation, subagent, tabId, workspaceId } = await openReviewedSession(
         appPage,
         runtime,
-        "/files"
+        "/exports"
       );
       const own = await openOperatorPage(runtime, workspaceId, "/files", subagent.sessionId);
       await allowClipboard(appPage, runtime);
@@ -901,8 +900,13 @@ test.describe("Streamed browser scale", () => {
         },
       })
     );
+    type Size = { width: number; height: number };
+    let requested: Size | undefined;
+    let painted: Size | undefined;
     await appPage.routeWebSocket(/\/browsers\/brw_stream\/stream\?/, socket => {
+      const sent: (Size | undefined)[] = [];
       const frame = () => {
+        sent.push(requested);
         socket.send(JSON.stringify({ type: "frame_meta", revision: 1, generation: 1, scale: dpr }));
         socket.send(jpeg);
       };
@@ -911,11 +915,15 @@ test.describe("Streamed browser scale", () => {
           type: string;
           action?: string;
           dpr: number;
+          css_width: number;
+          css_height: number;
           theme?: string;
           x: number;
           y: number;
         };
+        if (message.type === "ack") painted = sent.shift();
         if (message.type === "display") {
+          requested = { width: message.css_width, height: message.css_height };
           firstDisplay.resolve(message);
           frame();
         }
@@ -937,17 +945,27 @@ test.describe("Streamed browser scale", () => {
     const display = await firstDisplay.promise;
     expect(display.dpr).toBe(dpr);
     expect(display.theme).toBe(await appPage.locator("html").getAttribute("data-theme"));
+    // The Browser ignores clicks from a size change until it paints a frame of the new size.
     await expect
-      .poll(() =>
-        canvas.evaluate(element => {
-          if (!(element instanceof HTMLCanvasElement)) return false;
+      .poll(async () => {
+        const area = await canvas.evaluate(element => {
           const { width, height } = element.getBoundingClientRect();
+          const parent = element.parentElement?.getBoundingClientRect();
           return (
+            element instanceof HTMLCanvasElement &&
             element.width === Math.round(width * window.devicePixelRatio) &&
-            element.height === Math.round(height * window.devicePixelRatio)
+            element.height === Math.round(height * window.devicePixelRatio) &&
+            parent && { width: parent.width, height: parent.height }
           );
-        })
-      )
+        });
+        return (
+          !!area &&
+          !!painted &&
+          painted === requested &&
+          Math.abs(painted.width - area.width) < 1 &&
+          Math.abs(painted.height - area.height) < 1
+        );
+      })
       .toBe(true);
     const box = await canvas.boundingBox();
     if (!box) throw new Error("The browser canvas has no bounds.");

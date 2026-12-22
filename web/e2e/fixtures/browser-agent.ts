@@ -195,7 +195,9 @@ export async function browserPageOnScreen(browser: Locator, color: string): Prom
         if (!(element instanceof HTMLCanvasElement) || element.tabIndex !== 0) return false;
         const page = element.getBoundingClientRect();
         const area = element.parentElement?.getBoundingClientRect();
-        if (!area || area.width - page.width > 2 || area.height - page.height > 2) return false;
+        // The Browser ignores clicks from a size change until it shows a picture of the new size.
+        if (!area || Math.abs(area.width - page.width) > 2) return false;
+        if (Math.abs(area.height - page.height) > 2) return false;
         const pixel = element.getContext("2d")?.getImageData(4, element.height - 4, 1, 1).data;
         // A frame is a JPEG image, so a color is not exact.
         return pixel !== undefined && rgb.every((part, i) => Math.abs(part - (pixel[i] ?? 0)) < 12);
