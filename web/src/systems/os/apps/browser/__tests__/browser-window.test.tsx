@@ -1524,12 +1524,12 @@ describe("The tab strip of a Browser window", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("folds a group in this client and closes it in one request", async () => {
-    const members = ["Payment", "Receipt"].map((title, position) =>
-      pageTab("brw_1" + position, title, { group, position })
-    );
+  it("folds a group in this client and closes it in one request, in strip order", async () => {
+    // The daemon lists tabs by id. Their place in the strip is different.
+    const receipt = pageTab("brw_10", "Receipt", { group, position: 2 });
+    const payment = pageTab("brw_11", "Payment", { group, position: 1 });
     const closeTabs = vi.spyOn(browserApi, "closeTabs").mockResolvedValue([]);
-    await openWindow([pageTab("brw_1", "Checkout"), ...members]);
+    await openWindow([pageTab("brw_1", "Checkout"), receipt, payment]);
     const name = screen.getByRole("button", { name: "Checkout reviewer, 2 tabs" });
     await userEvent.click(name);
     expect(name).toHaveAttribute("aria-expanded", "false");
@@ -1538,7 +1538,10 @@ describe("The tab strip of a Browser window", () => {
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: /Checkout reviewer/ })).toBeNull()
     );
-    expect(closeTabs).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), members);
+    expect(closeTabs).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), [
+      payment,
+      receipt,
+    ]);
     expect(tab("Checkout")).toBeVisible();
   });
 
